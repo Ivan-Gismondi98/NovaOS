@@ -62,6 +62,8 @@ fn mario(session: &mut Session) -> Outcome {
     session.key(ENTER)?;
     session.look("davanti")?;
     session.call(Shortcut::Dock, "t")?;
+    // Prima che il dock abbia la tastiera, i tasti vanno ancora alla finestra.
+    session.look("dock-raggiunto")?;
     session.key(DOWN)?;
     session.look("dock-con-la-tastiera")?;
     session.key(ESCAPE)?;
@@ -1426,6 +1428,55 @@ fn lettore(output: &Path) -> Outcome<String> {
     Ok(mario.end(End::ShutDown)?.0)
 }
 
+/// Attesa della fine di una frase, più lunga di ognuna.
+const PHRASE: &str = "riposa 10";
+
+/// La voce del sistema. Le frasi da sentire per intero sono in `tools/nova-dev/src/sound.rs`.
+fn voce(output: &Path) -> Outcome<String> {
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    // Prima dell'accesso nessuno ha ancora scelto il lettore.
+    session.line("tasti ctrl meta_l ret");
+    session.line("attendi Lettore dello schermo pronto");
+    session.line(PHRASE);
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+
+    session.enter("mario", Some(MARIO), READER, applications())?;
+    session.look("vuota")?;
+    // Finisce il suono dell'accesso.
+    session.line("pausa");
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.line(PHRASE);
+    session.write("app")?;
+    session.key(ENTER)?;
+    session.look("appunti")?;
+    session.key(TAB)?;
+    session.line(PHRASE);
+    session.lock()?;
+    session.look("bloccata")?;
+    session.line(PHRASE);
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")?;
+    let actions = mario.end(End::ShutDown)?.0;
+    // Questa voce si sente: non scrive nel registro ciò che dice.
+    let actions = actions
+        .lines()
+        .filter(|line| !line.starts_with("attendi Voce"));
+    Ok(actions.collect::<Vec<_>>().join("\n"))
+}
+
 /// Pagina delle impostazioni.
 const GESTURES: &str = "Interazione e gesti";
 const KEYBOARD: &str = "Tastiera";
@@ -1454,6 +1505,10 @@ fn main() -> Outcome {
         }
         Some("lettore") => {
             let actions = lettore(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("voce") => {
+            let actions = voce(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("inattivita") => {

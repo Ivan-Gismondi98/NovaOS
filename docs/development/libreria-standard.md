@@ -27,6 +27,8 @@ I programmi che avvia a sua volta ricevono le stesse cartelle, con gli stessi di
 
 `std::os::nova::take_service(nome)` consegna, una volta sola, il canale verso un servizio che il programma ha ricevuto.
 
+Un servizio dichiarato sul disco trova con il nome `gestore` il canale verso il [gestore dei servizi](../services/gestore-dei-servizi.md), e non riceve altri dati di avvio: apre le sue cartelle con la funzione qui sotto. Oggi lo fa la [voce](../decisions/0172-voce-italiana.md).
+
 `std::os::nova::attach_folder(percorso, canale)` aggiunge una cartella arrivata dopo l'avvio, come quella di un [disco esterno](../storage/dischi-esterni.md), e `detach_folder` la toglie.
 
 `std::os::nova::CommandExt` avvia un programma con meno diritti: `folder` indica le sole cartelle da concedere, `no_folders` nessuna, `service` un canale da consegnare, `max_threads` il numero massimo di thread, compresi quelli dei programmi che avvierà, `max_memory` la memoria, che si dimezza se non è disponibile, `signals` gli handle con cui avvisare i programmi di un livello di compatibilità, `can_place` il permesso di tradurre [programmi per Linux](../compat/programmi-linux.md). Lo usa l'avvio delle [applicazioni](../services/permessi.md).

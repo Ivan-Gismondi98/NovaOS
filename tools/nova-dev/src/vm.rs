@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -211,6 +212,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::VirtualDesktops) => Some(desktop::check_virtual_desktops),
         Devices::Desktop(Script::Login) => Some(desktop::check_login),
         Devices::Desktop(Script::Reader) => Some(desktop::check_reader),
+        Devices::Desktop(Script::Voice) => Some(desktop::check_voice),
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
@@ -221,10 +223,10 @@ pub(crate) fn boot(
         Devices::Disks(Interface::Sata) => Some(disk::slow_down_sata),
         _ => None,
     };
-    // Attese vere, che si aggiungono al resto: un minuto senza usare il computer, e la fine di ogni suono.
+    // Attese vere, che si aggiungono al resto: un minuto senza usare il computer, e la fine di ogni suono o frase.
     let rest = match scenario.devices {
         Devices::Desktop(Script::Idle) => 60,
-        Devices::Desktop(Script::Heard) => 30,
+        Devices::Desktop(Script::Heard | Script::Voice) => 30,
         _ => 0,
     };
     let timeout = options.timeout + Duration::from_secs(rest);
@@ -275,6 +277,7 @@ pub(crate) fn boot(
             volume::check_files(&work_dir.0)?;
         }
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
+        Devices::Desktop(Script::Voice) => sound::check_voice(&work_dir.0)?,
         Devices::Desktop(Script::Sounds) => {
             volume::check_sounds(&work_dir.0)?;
             sound::check_settings(&work_dir.0)?;
@@ -398,6 +401,9 @@ fn start_in(
 
     Ok(Qemu(child))
 }
+
+/// Porta della scheda audio, dopo quelle di schermo, tastiera, mouse e tocco.
+const SOUND_PORT: u32 = 14;
 
 /// Come QEMU esegue il codice della macchina.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1075,7 +1081,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // La prima scheda ha una sola uscita; la seconda un'uscita e un ingresso.
         // Ogni coda ha il proprio interrupt.
         // Dopo le porte di schermo, tastiera, mouse e tocco, se ci sono.
-        let first = if is_used { 14 } else { 9 };
+        let first = if is_used { SOUND_PORT } else { 9 };
         for (index, streams) in [1, 2].into_iter().enumerate() {
             let bus = first + index as u32;
             add("-device", port(bus));
@@ -1111,7 +1117,7 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::HdaSound
             | Devices::Permissions
             | Devices::SoundFault
-            | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard)
+            | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard | Script::Voice)
     )
 }
 
@@ -1150,7 +1156,15 @@ pub(crate) fn open(
     directory: &Path,
 ) -> Result<(), Error> {
     let log = image.with_extension("log");
-    let changes = |args: Vec<OsString>| for_a_person(args, &options.display);
+    let sound = pulse_server(
+        env::var("PULSE_SERVER").ok().as_deref(),
+        env::var("XDG_RUNTIME_DIR").ok().as_deref(),
+    )
+    .is_some_and(|path| UnixStream::connect(path).is_ok());
+    if !sound {
+        println!("Non trovo l'audio di questo computer: NOVA OS resta in silenzio.");
+    }
+    let changes = |args: Vec<OsString>| for_a_person(args, &options.display, sound);
     let image = Some((image, scenario));
     let mut qemu = start_in(&options.vm, directory, &log, image, changes)?;
     let status = qemu.0.wait()?;
@@ -1160,8 +1174,18 @@ pub(crate) fn open(
     Err(format!("QEMU è terminato ({status}){}", log_tail(&read_log(&log)?)).into())
 }
 
-/// Le prove osservano lo schermo da sole: una persona ha bisogno di una finestra, dell'ora vera e di poter riavviare.
-fn for_a_person(args: Vec<OsString>, display: &str) -> Vec<OsString> {
+/// Dove risponde il servizio audio del computer, PulseAudio o PipeWire. WSL ne indica uno proprio. QEMU non parte se glielo
+/// si chiede e non c'è.
+fn pulse_server(server: Option<&str>, runtime: Option<&str>) -> Option<PathBuf> {
+    match server {
+        Some(server) => server.strip_prefix("unix:").map(PathBuf::from),
+        None => Some(Path::new(runtime?).join("pulse/native")),
+    }
+}
+
+/// Le prove osservano lo schermo da sole: una persona ha bisogno di una finestra, dell'ora vera, di sentire e di poter
+/// riavviare.
+fn for_a_person(args: Vec<OsString>, display: &str, sound: bool) -> Vec<OsString> {
     let mut kept = Vec::new();
     let mut args = args.into_iter();
     while let Some(option) = args.next() {
@@ -1172,6 +1196,19 @@ fn for_a_person(args: Vec<OsString>, display: &str) -> Vec<OsString> {
         }
     }
     kept.extend(["-display", display, "-rtc", "base=utc"].map(OsString::from));
+    if sound {
+        let port = format!(
+            "pcie-root-port,id=port{SOUND_PORT},chassis={}",
+            SOUND_PORT + 1
+        );
+        let card = format!(
+            "virtio-sound-pci,disable-legacy=on,iommu_platform=on,bus=port{SOUND_PORT},audiodev=casse,streams=1,\
+             vectors=4"
+        );
+        let output = "pa,id=casse,out.frequency=48000,out.channels=2,out.format=s16";
+        let args = ["-audiodev", output, "-device", &port, "-device", &card];
+        kept.extend(args.map(OsString::from));
+    }
     kept
 }
 
@@ -1364,6 +1401,19 @@ mod tests {
         let args = qemu_args(Accelerator::Kvm, path, path, path, image).unwrap();
         assert!(args.contains(&"q35,accel=kvm,kernel-irqchip=split".into()));
         assert!(args.contains(&"host".into()));
+    }
+
+    #[test]
+    fn a_person_hears_the_system_only_when_the_computer_can_play() {
+        let path = |server, runtime| pulse_server(server, runtime);
+        let wsl = Some(PathBuf::from("/mnt/wslg/PulseServer"));
+        assert_eq!(path(Some("unix:/mnt/wslg/PulseServer"), Some("/run")), wsl);
+        assert_eq!(path(None, Some("/run")), Some("/run/pulse/native".into()));
+        assert_eq!(path(Some("tcp:computer"), Some("/run")), None);
+        assert_eq!(path(None, None), None);
+        let args = |sound| for_a_person(vec!["-no-reboot".into()], "gtk", sound);
+        assert!(!args(false).contains(&"-audiodev".into()));
+        assert!(args(true).contains(&"-audiodev".into()));
     }
 
     #[test]

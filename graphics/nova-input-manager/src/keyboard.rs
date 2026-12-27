@@ -40,6 +40,7 @@ pub(crate) struct Keyboard {
     repeat: Option<Repeat>,
     mode: Option<Mode>,
     is_restored: bool,
+    is_reader_asked: bool,
 }
 
 impl Keyboard {
@@ -52,6 +53,7 @@ impl Keyboard {
             repeat: None,
             mode: None,
             is_restored: false,
+            is_reader_asked: false,
         }
     }
 
@@ -76,6 +78,11 @@ impl Keyboard {
     /// Vero se una scorciatoia ha appena ristabilito il profilo Standard.
     pub(crate) fn take_restored(&mut self) -> bool {
         core::mem::take(&mut self.is_restored)
+    }
+
+    /// Vero se una scorciatoia ha appena acceso o spento il lettore dello schermo.
+    pub(crate) fn take_reader_request(&mut self) -> bool {
+        core::mem::take(&mut self.is_reader_asked)
     }
 
     /// Restituisce un'operazione che non riguarda le finestre.
@@ -118,6 +125,16 @@ impl Keyboard {
     /// Operazione di una scorciatoia del sistema. Quelle che riguardano il contenuto di una finestra
     /// spettano al programma, che riceve i tasti.
     fn shortcut(&mut self, engine: &mut Engine, shortcut: Interaction) -> Option<Operation> {
+        let reader = Modifiers {
+            control: true,
+            system: true,
+            ..Modifiers::NONE
+        };
+        if shortcut == Interaction::shortcut(reader, Key::Enter) {
+            // Riservata: chi non vede deve poterla usare anche prima dell'accesso, quando nessuno ha ancora scelto.
+            self.is_reader_asked = true;
+            return Some(Operation::Nothing);
+        }
         let control_alt = |key| {
             let modifiers = Modifiers {
                 control: true,

@@ -20,6 +20,7 @@ use nova_preferences_client::{
     Settings,
 };
 use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
+use nova_program::startup;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::{Outcome as ProcessOutcome, Priority};
 use nova_rt::{CallError, MAX_HANDLES};
@@ -642,7 +643,11 @@ impl Services {
                 .collect(),
         });
         let mut buffer = [0; MAX_DEFINITION];
-        let data = declaration.definition.encode(&mut buffer);
+        let definition = Definition {
+            arguments: [startup::SERVICE, 0],
+            ..declaration.definition
+        };
+        let data = definition.encode(&mut buffer);
         let data = data.ok_or(Problem::Reply)?;
         Ok(self.manager.send(DEFINE, data, Some(program.0))?)
     }

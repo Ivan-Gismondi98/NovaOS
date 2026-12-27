@@ -10,7 +10,7 @@ use nova_audio_protocol::{Position, Tone};
 use nova_system_sounds::Wave;
 
 use crate::Error;
-use crate::volume::SOUNDS;
+use crate::volume::{self, SOUNDS};
 
 // Gli stessi valori sono in userland/nova-test-program, `sound.rs`: vanno cambiati insieme.
 const PERIOD: u32 = 240;
@@ -192,6 +192,52 @@ pub(crate) fn check_desktop(directory: &Path) -> Result<(), Error> {
         played = &played[range.end..];
     }
     Ok(())
+}
+
+/// Frasi che lo scenario `voce` lascia finire, nell'ordine. Le compone il toolkit: cambiano con le finestre di
+/// `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
+const PHRASES: [&str; 3] = [
+    "Applicazioni, menu. Cerca, campo di testo",
+    "Titolo, campo di testo",
+    "Schermo bloccato, finestra di dialogo. mario. Lo schermo è bloccato. Password. Password, campo protetto",
+];
+/// Differenza ammessa: seni e coseni calcolati su Linux e su NOVA OS possono non essere identici.
+const VOICE_TOLERANCE: u16 = 4;
+
+/// La voce deve dire per intero le frasi indicate, come su Linux.
+pub(crate) fn check_voice(directory: &Path) -> Result<(), Error> {
+    let played = read_played(directory)?;
+    let mut played = &played[..];
+    let data = directory.join("dati-voce");
+    let data = data.to_str().ok_or("percorso temporaneo non valido")?;
+    volume::voice_example("dati", &[data])?;
+    for (number, phrase) in PHRASES.iter().enumerate() {
+        let path = directory.join(format!("frase-{number}.raw"));
+        let output = path.to_str().ok_or("percorso temporaneo non valido")?;
+        volume::voice_example("frase", &[data, output, phrase])?;
+        let samples = fs::read(&path)?;
+        let samples = samples.as_chunks::<2>().0.iter();
+        let expected: Vec<Near> = samples
+            .map(|sample| Near([i16::from_le_bytes(*sample); 2]))
+            .collect();
+        let near: Vec<Near> = played.iter().copied().map(Near).collect();
+        let range = find(&near, &expected)
+            .map_err(|found| format!("«{phrase}» non detta per intero: {found}"))?;
+        played = &played[range.end..];
+    }
+    Ok(())
+}
+
+/// Campione uguale a un altro se la differenza è di pochi valori su 65.536.
+struct Near(Frame);
+
+impl PartialEq for Near {
+    fn eq(&self, other: &Self) -> bool {
+        let pairs = self.0.iter().zip(other.0);
+        pairs
+            .map(|(one, other)| one.abs_diff(other))
+            .all(|difference| difference <= VOICE_TOLERANCE)
+    }
 }
 
 /// Campioni di un suono di sistema.

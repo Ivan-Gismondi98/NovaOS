@@ -5,7 +5,7 @@ use std::process::Command;
 use crate::{Error, progress};
 
 /// Progetti con un proprio elenco di librerie.
-const PROJECTS: [&str; 3] = [".", "graphics", "third_party/hexyl"];
+const PROJECTS: [&str; 4] = [".", "graphics", "third_party/hexyl", "voice/nova-voice"];
 const INSTALL: &str = "cargo install --locked cargo-deny --version 0.22.3";
 
 /// Scarica l'elenco delle vulnerabilità note, quindi serve la rete.

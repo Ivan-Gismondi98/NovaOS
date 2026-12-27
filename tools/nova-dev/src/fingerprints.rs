@@ -11,6 +11,7 @@ pub(crate) fn print() -> Result<(), Error> {
     ];
     files.extend(std_library::programs()?);
     files.push(("servizio-grafico", std_library::graphics_server()));
+    files.push(("voce", std_library::voice()));
     for (name, path) in files {
         println!("{}  {name}", limine::sha256(&path)?);
     }

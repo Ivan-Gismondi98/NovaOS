@@ -1,0 +1,11 @@
+# Dice il componente in uso. Riceve dal servizio grafico solo la frase da dire: non vede finestre, tasti o altri file.
+pagine = 8000
+stack = 64
+thread = 1
+# Occupa la memoria solo se qualcuno accende il lettore.
+avvio = richiesta
+# Dire una frase lunga senza accelerazione richiede qualche secondo.
+risposta = 10000
+# Senza una scheda audio resta muto.
+dipendenze = audio?
+cartella = lettura voce

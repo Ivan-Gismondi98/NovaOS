@@ -93,6 +93,10 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 `nova-tls` usa `rustls`, `rustls-webpki`, `webpki-roots` e le librerie di RustCrypto e dalek: l'elenco completo è in [tls.md](tls.md). Lo usano anche `nova-net-simulator` e `nova-fuzz`, solo su Linux.
 
+### Voce del lettore dello schermo
+
+`voice/nova-voice` usa eSpeak NG, con licenza **GPL-3.0-or-later**, in un programma separato: l'elenco completo e ciò che comporta sono in [voce.md](voce.md).
+
 ### Programmi di terze parti
 
 [hexyl](hexyl.md) 0.17.0, MIT OR Apache-2.0, sul disco di prova dello scenario `std`.

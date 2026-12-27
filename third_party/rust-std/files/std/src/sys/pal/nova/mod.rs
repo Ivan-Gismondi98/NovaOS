@@ -19,16 +19,17 @@ unsafe extern "C" fn _start() -> ! {
     crate::arch::naked_asm!("call {start}", "ud2", start = sym start)
 }
 
-/// I primi due argomenti sono liberi; il terzo è il canale con i dati di avvio.
+/// Il primo argomento distingue i servizi, il secondo è libero; il terzo è il canale con i dati di avvio oppure, per un
+/// servizio, quello del suo gestore.
 #[cfg(not(test))]
-extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
+extern "C" fn start(kind: u64, _: u64, channel: u64) -> ! {
     unsafe extern "C" {
         fn main(argc: isize, argv: *const *const u8) -> i32;
     }
 
     // SAFETY: il thread non ha ancora usato dati propri.
     unsafe { crate::sys::thread_local::key::init_thread() };
-    environment::init(channel);
+    environment::init(kind, channel);
     // SAFETY: `main` è generata dal compilatore, e non legge gli argomenti su questo sistema.
     let code = unsafe { main(0, crate::ptr::null()) };
     crate::sys::exit::exit(code)

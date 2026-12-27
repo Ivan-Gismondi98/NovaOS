@@ -120,7 +120,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 |---|---|---|
 | Q-01 | Chi può revocare la chiave persa o rubata di chi pubblica un'applicazione | [0118](0118-cambio-di-chiave.md) |
 | Q-02 | Server degli aggiornamenti, frequenza della ricerca e consenso dell'utente | [0119](0119-ricerca-delle-versioni.md) |
-| Q-03 | Libreria vocale del lettore dello schermo | REV20, cap. 3 |
+| Q-03 | Libreria vocale del lettore dello schermo. Scelta: `espeak-ng` in un programma separato, [0172](0172-voce-italiana.md) | REV20, cap. 3 |
 | Q-04 | Diritti sui formati exFAT e NTFS, prima di distribuire il sistema | [0116](0116-exfat.md), [0122](0122-ntfs.md) |
 | Q-05 | Prove su un computer reale e dispositivi da usare | REV20, cap. 3 |
 
@@ -296,7 +296,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0132](0132-desktop-virtuali.md) | Desktop virtuali | Piano approvato, dettagli da rivedere |
 | [0133](0133-panoramica.md) | Panoramica delle finestre | Piano approvato, dettagli da rivedere |
 | [0134](0134-accesso-e-blocco.md) | Accesso e blocco dello schermo | Piano approvato, dettagli da rivedere |
-| [0135](0135-lettore-dello-schermo.md) | Lettore dello schermo | Piano approvato, dettagli da rivedere; voce da scegliere |
+| [0135](0135-lettore-dello-schermo.md) | Lettore dello schermo | Piano approvato, dettagli da rivedere |
 | [0136](0136-finestre-affiancate.md) | Finestre affiancate | Piano approvato, dettagli da rivedere |
 | [0137](0137-animazioni.md) | Animazioni della scrivania | Piano approvato, dettagli da rivedere |
 | [0138](0138-scrittura-sui-dischi-esterni.md) | RustyFiles scrive sui dischi esterni | Piano approvato, dettagli da rivedere |
@@ -315,6 +315,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0159](0159-rustyterminal.md) | RustyTerminal, finestra dei programmi da riga di comando | Presa durante la delega della notte, da rivedere |
 | [0170](0170-ingrandimento.md) | Ingrandimento di tutto lo schermo scelto dall'utente | Presa durante la delega della notte, da rivedere |
 | [0171](0171-spegnimento-dello-schermo.md) | Spegnimento dello schermo quando nessuno usa il computer | Presa durante la delega della notte, da rivedere |
+| [0172](0172-voce-italiana.md) | Voce italiana del lettore dello schermo | Libreria approvata, dettagli da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

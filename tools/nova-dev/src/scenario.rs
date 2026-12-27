@@ -2650,6 +2650,23 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "voce",
+        description: "voce italiana del lettore dello schermo, ascoltata da una scheda audio",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Voice),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Lettore dello schermo pronto",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "inattivita",
         description: "blocco dello schermo dopo un minuto senza usare il computer",
         program: Program::Kernel,

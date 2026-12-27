@@ -8,6 +8,7 @@ use core::convert::Infallible;
 
 use nova_rt::heap::Heap;
 use nova_screen_reader::{ScreenReader, Voice};
+use nova_service::{Manager, Resources};
 
 /// Parola che provoca il guasto.
 const FAULT: &str = "guasto";
@@ -31,11 +32,11 @@ struct Written;
 impl Voice for Written {
     type Error = Infallible;
 
-    fn new() -> Result<Self, Infallible> {
+    fn new(_: Resources) -> Result<Self, Infallible> {
         Ok(Self)
     }
 
-    fn say(&mut self, text: &str) -> bool {
+    fn say(&mut self, _: &mut Manager, text: &str) -> bool {
         let is_written = nova_rt::log_format(format_args!("Voce: «{text}»")).is_ok();
         if text.contains(FAULT) {
             nova_rt::exit(1);

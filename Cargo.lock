@@ -1666,6 +1666,7 @@ name = "nova-screen-reader"
 version = "0.0.0"
 dependencies = [
  "nova-display-protocol",
+ "nova-rt",
  "nova-service",
 ]
 

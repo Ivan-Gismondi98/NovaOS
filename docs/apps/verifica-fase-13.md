@@ -1,6 +1,6 @@
 # Fase 13: verifica dei criteri
 
-Stato al 27 dicembre 2026. **La fase non è conclusa:** mancano la voce del lettore dello schermo e l'esame di una persona. La chiusura spetta al responsabile del progetto.
+Stato al 27 dicembre 2026. **La fase non è conclusa:** manca l'esame di una persona. La chiusura spetta al responsabile del progetto.
 
 I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26 dicembre 2026 e delle cinque precisazioni con cui è stato approvato. Tutto è provato in QEMU, niente su un computer fisico.
 
@@ -19,7 +19,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 | Permessi chiesti all'utente | Raggiunto | Scenario `primo-avvio` |
 | Gestore dei file | Sì | Scenario `rustyfiles` |
 | Uso di processore e memoria | Raggiunto | Scenari `monitor` e `servizi` |
-| Lettore dello schermo | In parte: frasi complete, manca la voce | Scenario `lettore` |
+| Lettore dello schermo | Frasi complete, con una voce italiana | Scenari `lettore` e `voce` |
 | Uso con la sola tastiera | Raggiunto | Parti degli scenari `scrivania`, `launcher`, `disposizione`, `gesti` e `accesso`; `scorciatoie` per cambiarle |
 | Contrasto e testo ingrandito | Raggiunto | Controllo automatico dei colori di ogni tema; testo al 200% su Linux in scrivania, Impostazioni e RustyFiles |
 | Animazioni, anche ridotte o spente | Raggiunto | Prove su Linux per i passaggi intermedi, scenari in QEMU per l'immagine finale; decisioni [0137](../decisions/0137-animazioni.md) e [0155](../decisions/0155-animazioni-di-chiusura.md) |
@@ -39,7 +39,7 @@ I requisiti sono quelli della Fase 13 della specifica, del piano approvato il 26
 - Quanto siano comodi gesti, tocco prolungato e trascinamento con dita vere.
 - La fluidità su un monitor vero, con e senza trasparenza.
 - Luminosità, batteria, Bluetooth e sospensione.
-- Il lettore dello schermo usato da chi ne ha davvero bisogno, quando avrà una voce.
+- Il lettore dello schermo usato da chi ne ha davvero bisogno.
 
 ## Tempi
 
@@ -47,6 +47,5 @@ I [tempi delle finestre](../display/verifica-fase-12.md#tempi) su un computer re
 
 ## Che cosa resta prima della chiusura
 
-1. La scelta della libreria per la voce, che riguarda la licenza di ciò che si distribuisce.
-2. L'esame visivo e dell'uso, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os).
-3. La misura dei tempi con KVM, ora che finestre e menu compaiono e si chiudono con un'animazione.
+1. L'esame visivo e dell'uso, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os).
+2. La misura dei tempi con KVM, ora che finestre e menu compaiono e si chiudono con un'animazione.

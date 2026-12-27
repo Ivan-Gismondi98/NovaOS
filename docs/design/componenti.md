@@ -60,7 +60,9 @@ Quando il lettore è acceso, `View::take_description` trasforma il componente in
 
 La frase passa dal servizio grafico, che accetta solo quelle della finestra in uso, e arriva a `services/nova-screen-reader`. Un'applicazione non deve fare nulla oltre a dare un nome ai componenti. Le scelte sono nella [decisione 0135](../decisions/0135-lettore-dello-schermo.md).
 
-Manca la voce, quindi il lettore non si può ancora accendere dalle Impostazioni. Lo scenario `lettore` lo prova con una voce che scrive nel registro ciò che direbbe.
+La voce è in italiano, `voice/nova-voice`, un programma a parte per la sua licenza: vedere la [decisione 0172](../decisions/0172-voce-italiana.md). Un carattere da solo si dice con il suo nome, come «punto» o «B maiuscola».
+
+Il lettore si accende nelle Impostazioni, pagina Aspetto, oppure con Ctrl+Sistema+Invio, anche prima dell'accesso. Lo scenario `voce` ascolta le frasi da una scheda audio; `lettore` usa invece una voce che scrive nel registro ciò che direbbe.
 
 ## Testo nei campi
 

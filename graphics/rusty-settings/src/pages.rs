@@ -6,7 +6,7 @@ use nova_interaction::Operation;
 use nova_permissions::Resource;
 use nova_preferences::{Appearance, Preferences, Transparency};
 use nova_ui::TransparencyCost;
-use nova_ui::core::{Align, Availability, ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{Color, DockPlacement, DockSize, MinuteOfDay, Motion, ResolvedTheme, base};
 
 use crate::{Entry, Grant, QUARTERS, Settings, show_time};
@@ -16,7 +16,7 @@ pub(crate) const OTHER_COLOR: WidgetId = WidgetId::new("altro-colore");
 pub(crate) const LIGHT_FROM: WidgetId = WidgetId::new("chiaro-dalle");
 pub(crate) const DARK_FROM: WidgetId = WidgetId::new("scuro-dalle");
 pub(crate) const CONTRAST: WidgetId = WidgetId::new("contrasto");
-const READER: WidgetId = WidgetId::new("lettore");
+pub(crate) const READER: WidgetId = WidgetId::new("lettore");
 pub(crate) const TEXT_SIZE: WidgetId = WidgetId::new("testo");
 pub(crate) const DOCK_SIZE: WidgetId = WidgetId::new("dimensione-dock");
 pub(crate) const RESET: WidgetId = WidgetId::new("ripristina");
@@ -95,7 +95,7 @@ impl Page {
         match self {
             Self::Look => {
                 "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
-                 scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nmovimento = completo\n\
+                 scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nlettore-schermo = spento\nmovimento = completo\n\
                  trasparenza = auto\ningrandimento = 100%\n"
             }
             Self::Desktop => {
@@ -534,8 +534,8 @@ impl Settings {
                 "Contrasto aumentato",
                 preferences.increased_contrast,
             ),
-            Node::switch(READER, "Lettore dello schermo", preferences.reads_aloud)
-                .availability(Availability::Unavailable("Manca ancora una voce.".into())),
+            Node::switch(READER, "Lettore dello schermo", preferences.reads_aloud),
+            caption("Dice a voce ciò che stai usando. Ctrl+Sistema+Invio lo accende e lo spegne anche prima dell'accesso."),
             adjust(
                 "Dimensione del testo",
                 Node::slider(TEXT_SIZE, "Dimensione del testo", scale.factor() - 1.0)
