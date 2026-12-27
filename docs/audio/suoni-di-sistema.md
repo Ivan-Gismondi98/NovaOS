@@ -88,7 +88,7 @@ Il programma iniziale non attende mai i suoni: un evento che non si riesce a seg
 | `interfaccia.volume` | Il volume scelto nei Controlli rapidi è in uso. Trascinando il cursore conta l'ultimo valore | Scrivania |
 | `notifiche.ordinaria` | Compare l'avviso di una notifica. Tace con Non disturbare, con l'elenco aperto o se l'applicazione è silenziata | Scrivania |
 | `notifiche.avviso` | Compare l'avviso di un'applicazione interrotta | Scrivania |
-| `notifiche.conferma` | Si chiede se eliminare per sempre, chiudere durante una copia, o uscire con applicazioni ancora aperte | RustyFiles e scrivania |
+| `notifiche.conferma` | Si chiede se eliminare per sempre, preparare un disco, chiudere durante una copia, o uscire con applicazioni ancora aperte | RustyFiles e scrivania |
 | `notifiche.completata` | Una copia o uno spostamento è finito. Se l'utente lo interrompe tace | RustyFiles |
 | `notifiche.fallita` | Un'operazione sui file non è riuscita, anche in parte | RustyFiles |
 | `file.nel-cestino`, `file.cestino-svuotato` | Uno o più elementi vanno nel Cestino, o il Cestino resta vuoto dopo un'eliminazione definitiva | RustyFiles |

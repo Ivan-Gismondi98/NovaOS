@@ -773,7 +773,7 @@ impl Files {
         let paths = self.paths();
         if paths.iter().any(|path| self.disk_of(path).is_some()) {
             // Il Cestino è su un altro disco.
-            self.dialog = Some(Dialog::Erase(paths));
+            self.ask(Dialog::Erase(paths));
             return;
         }
         let mut trashed = Vec::new();
@@ -1186,7 +1186,9 @@ impl Files {
                     }
                 }
                 PREPARE => {
-                    self.dialog = self.unknown_disk().cloned().map(Dialog::Prepare);
+                    if let Some(disk) = self.unknown_disk().cloned() {
+                        self.ask(Dialog::Prepare(disk));
+                    }
                 }
                 STOP => self.cancel(),
                 CONFIRM => self.confirm(),
