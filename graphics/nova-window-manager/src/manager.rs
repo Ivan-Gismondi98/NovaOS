@@ -9,7 +9,7 @@ use nova_display_protocol::{
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
-use crate::input::{Pointer, Touch};
+use crate::input::{Pointer, TitleClicks, Touch};
 use crate::outbox::{MAX_WAITING, Outbox};
 use crate::sharing::Sharing;
 use crate::window::{Fill, Misuse, Released};
@@ -72,6 +72,7 @@ pub struct WindowManager {
     pub(crate) pointer: Pointer,
     /// Tempo massimo tra due clic sulla barra del titolo.
     pub(crate) pointing: Pointing,
+    pub(crate) title_clicks: TitleClicks,
     pub(crate) touch: Touch,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
@@ -115,6 +116,7 @@ impl WindowManager {
             keys: Vec::new(),
             pointer: Pointer::default(),
             pointing: Pointing::default(),
+            title_clicks: TitleClicks::default(),
             touch: Touch::default(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -481,6 +483,11 @@ impl WindowManager {
                 client.outbox.set_pointing(pointing);
             }
         }
+    }
+
+    /// Che cosa fanno i clic sulla barra del titolo.
+    pub fn set_title_clicks(&mut self, clicks: TitleClicks) {
+        self.title_clicks = clicks;
     }
 
     /// Misure della barra del titolo e dei suoi pulsanti.

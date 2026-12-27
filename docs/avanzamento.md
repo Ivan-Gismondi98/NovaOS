@@ -237,7 +237,8 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - da fare: data e ora regolabili, anche dalla rete
-- da fare: operazioni assegnabili a clic e pressioni, esportazione dei profili
+- QEMU, `gesti`: clic sul titolo delle finestre a scelta dell'utente
+- da fare: operazione della pressione prolungata a scelta, profili con un nome proprio, esportazione e importazione
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
 - QEMU, `disposizione`: Edit Mode per nascondere parti di barra, launcher e Controlli rapidi

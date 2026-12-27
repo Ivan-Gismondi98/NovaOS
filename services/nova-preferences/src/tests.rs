@@ -2,6 +2,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 
 use nova_display_protocol::ThemeName;
+use nova_interaction::{Button, Interaction, Operation};
 use nova_permissions::Owner;
 use nova_theme::{
     Color, DockPlacement, DockSize, MinuteOfDay, Mode, Motion, TextScale, ThemeError, themes,
@@ -380,6 +381,37 @@ fn notification_choices_fit_in_a_message() {
         parse("non-disturbare = attivo\nnon-disturbare = spento"),
         Err(Error::Line)
     );
+}
+
+#[test]
+fn clicks_on_a_title_are_kept_until_another_profile_is_chosen() {
+    let double = Interaction::click(Button::Left, 2);
+    let middle = Interaction::click(Button::Middle, 1);
+    let gestures = Gestures::default();
+    assert_eq!(gestures.title_operation(double), Operation::MaximizeWindow);
+    assert_eq!(gestures.title_operation(middle), Operation::Nothing);
+    let changed = gestures
+        .changed(&alloc::format!(
+            "titolo = {double} nessuna\ntitolo = {middle} riduci-finestra"
+        ))
+        .unwrap();
+    assert_eq!(changed.title_operation(double), Operation::Nothing);
+    let text = changed.to_string();
+    assert!(
+        text.contains("titolo = doppio-clic:sinistro nessuna\n"),
+        "{text}"
+    );
+    assert_eq!(Gestures::parse(&text), Ok(changed.clone()));
+    assert_eq!(changed.changed("profilo = standard"), Ok(gestures));
+    // Il clic sinistro e la chiusura non si assegnano.
+    for wrong in [
+        "clic:sinistro riduci-finestra",
+        "clic:centrale chiudi-finestra",
+        "clic:centrale",
+    ] {
+        let text = alloc::format!("titolo = {wrong}");
+        assert_eq!(changed.changed(&text), Err(Error::Value), "{wrong}");
+    }
 }
 
 #[test]

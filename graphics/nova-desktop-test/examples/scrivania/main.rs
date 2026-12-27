@@ -682,6 +682,9 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, GESTURES)?;
     session.look("gesti")?;
+    session.point_in(Role::Slider, "Tempo del doppio clic")?;
+    session.wheel(12)?;
+    session.look("gesti-del-touchpad")?;
     session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
     session.look("scelta")?;
     session.click_in(Role::Radio, "Applicazioni")?;
@@ -692,6 +695,11 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("launcher-chiuso")?;
     session.click_in(Role::Button, "Fatto")?;
     session.look("modificato")?;
+    // Una pagina aperta di nuovo comincia dall'alto.
+    session.click_in(Role::NavigationItem, KEYBOARD)?;
+    session.look("tastiera")?;
+    session.click_in(Role::NavigationItem, GESTURES)?;
+    session.look("di-nuovo-in-alto")?;
     session.click_in(Role::Switch, "Scorrimento naturale")?;
     session.look("scorrimento")?;
     session.slide_in("Tempo del doppio clic", 0.8)?;
@@ -700,6 +708,15 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("parola")?;
     session.slide_in("Movimento tollerato", 0.4)?;
     session.look("movimento")?;
+    session.click_in(
+        Role::Button,
+        "Doppio clic sul titolo: Ingrandisci la finestra",
+    )?;
+    session.look("scelta-del-titolo")?;
+    session.click_in(Role::Radio, "Riduci a icona")?;
+    session.look("titolo-scelto")?;
+    session.double_click_title()?;
+    session.look("ridotta-dal-titolo")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")

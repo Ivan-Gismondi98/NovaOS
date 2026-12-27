@@ -76,7 +76,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 - Una finestra ingrandita lascia libero lo spazio di barra e dock. Le loro superfici stanno sopra a tutte le finestre, e solo la [scrivania](../apps/scrivania.md#superfici-della-scrivania) può averne.
 - La barra del titolo, con i pulsanti per ingrandire e chiudere, appartiene al servizio. Una parte resta sempre raggiungibile, anche dopo aver scollegato uno schermo.
 - Un clic porta la finestra davanti e le assegna la tastiera.
-- Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era.
+- Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era. [L'utente può scegliere altro](../design/NOVA_INTERACTION_SETTINGS.md), anche per il clic centrale e il destro.
 - Una finestra ingrandita si stacca trascinando la barra di almeno 8 punti.
 - Ogni schermo ha il proprio ingrandimento, che l'utente può [aumentare](../decisions/0170-ingrandimento.md): quando una finestra cambia schermo, il programma riceve una nuova configurazione e la ridisegna nitida.
 - Passare a un'altra finestra, spostarla, ridimensionarla, ingrandirla e chiuderla è possibile anche senza puntatore, vedere [Tastiera](#tastiera).
