@@ -100,7 +100,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "disco" | "disco-nvme" => check_disks(info),
         "disco-sata" => check_sata(info),
         "rete" => check_network(info),
-        "audio" => check_sound(info),
+        "audio" | "audio-hda" => check_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
@@ -1695,11 +1695,11 @@ fn check_network(info: &BootInfo<'_>) {
     expect_no_objects();
 }
 
-/// Due schede audio virtuali usate tramite il gestore dei dispositivi. Al termine tools/nova-dev
+/// Due schede audio usate tramite il gestore dei dispositivi. Al termine tools/nova-dev
 /// controlla il suono riprodotto.
 fn check_sound(info: &BootInfo<'_>) {
-    let is_card =
-        |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1059);
+    const MULTIMEDIA: u8 = 4;
+    let is_card = |device: &Arc<Device>| device.function.class == MULTIMEDIA;
     let mut cards = device::all().into_iter().filter(is_card);
     let (Some(speaker), Some(microphone)) = (cards.next(), cards.next()) else {
         panic!("schede audio assenti");

@@ -157,7 +157,8 @@ Peso 2, conclusa.
 - QEMU, `audio`: riproduzione, registrazione, volumi ed effetti di più programmi
 - QEMU, `permessi`: microfono solo con il permesso, suoni di sistema riprodotti su richiesta
 - QEMU, `identita`: preferenze dei suoni di ogni utente
-- da fare: schede audio fisiche, con ritardo misurato
+- QEMU, `audio-hda`: driver per le schede Intel HDA, presenti in quasi tutti i computer
+- da fare: schede audio provate su hardware, con ritardo misurato
 - da fare: scelta del dispositivo e collegamento a computer acceso
 - da fare: audio Bluetooth
 - QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori

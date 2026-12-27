@@ -45,6 +45,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Memoria del kernel | Mappe di bit, tabelle di pagina proprie, nessuna pagina scrivibile ed eseguibile, heap con `linked_list_allocator`. Approvata per delega, da rivedere | [0005](0005-memoria.md) |
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
+| Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Thread e scheduler iniziale | Precedenza limitata per Critical e Realtime, tempo proporzionale per le altre classi, elenco unico. Approvata per delega, da rivedere | [0008](0008-thread-e-scheduler.md) |
 | Processi | Memoria separata, programmi ELF rilocabili, chiamate provvisorie. Approvata per delega, da rivedere | [0009](0009-processi-e-chiamate.md) |
 | Handle e messaggi | Diritti revocabili, canali con code limitate, mittente garantito dal kernel. Approvata per delega, da rivedere | [0010](0010-handle-e-messaggi.md) |
@@ -316,3 +317,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0166](0166-piu-unita-e-aree-riservate.md) | Più unità di isolamento e aree riservate dal firmware | Approvata per delega, da rivedere |
 | [0167](0167-controllo-delle-librerie.md) | Controllo delle librerie esterne | Approvata per delega, da rivedere |
 | [0168](0168-versioni-riproducibili.md) | Versioni riproducibili | Approvata per delega, da rivedere |
+| [0183](0183-schede-audio-hda.md) | Schede audio Intel HDA | Approvata per delega, da rivedere |

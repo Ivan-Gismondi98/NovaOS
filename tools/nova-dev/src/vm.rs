@@ -172,7 +172,7 @@ pub(crate) fn boot(
             )?;
             network::start(&work_dir.0, true)?;
         }
-        Devices::Sound => sound::create(&work_dir.0)?,
+        Devices::Sound | Devices::HdaSound => sound::create(&work_dir.0)?,
         _ => {}
     }
     let started = Instant::now();
@@ -292,6 +292,7 @@ pub(crate) fn boot(
         Devices::Portable { .. } => portable::check(&work_dir.0)?,
         Devices::Blank(_) => installation::check(&work_dir.0, false)?,
         Devices::Sound => sound::check(&work_dir.0)?,
+        Devices::HdaSound => sound::check_continuous(&work_dir.0)?,
         _ => {}
     }
     let accelerator = match Accelerator::choose(options.kvm, Some(scenario)) {
@@ -618,6 +619,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Disks(_)
             | Devices::Network
             | Devices::Sound
+            | Devices::HdaSound
             | Devices::Screens
             | Devices::Inputs
             | Devices::Usb
@@ -674,7 +676,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     // Solo dietro una porta PCI Express un dispositivo offre il ripristino.
     let port = |index| format!("pcie-root-port,id=port{index},chassis={}", index + 1);
     match devices {
-        Devices::None | Devices::Network | Devices::Sound => {}
+        Devices::None | Devices::Network | Devices::Sound | Devices::HdaSound => {}
         Devices::FirmwareScreen => add("-device", "VGA".into()),
         Devices::Screens => {
             add("-device", port(0));
@@ -1025,7 +1027,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         let format = |side| format!("{side}.frequency=48000,{side}.channels=2,{side}.format=s16");
         add(
             "-audiodev",
-            format!("wav,id=audio0,path={path},{}", format("out")),
+            format!(
+                "wav,id=audio0,path={path},timer-period=2000,{}",
+                format("out")
+            ),
         );
         // Senza try-poll=off QEMU legge il file senza pause, e non resta tempo per altro.
         add(
@@ -1044,6 +1049,19 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         for (index, streams) in [1, 2].into_iter().enumerate() {
             let bus = first + index as u32;
             add("-device", port(bus));
+            if devices == Devices::HdaSound {
+                // Con un proprio orologio QEMU perde l'inizio di un suono dopo una pausa.
+                let codec = ["hda-output", "hda-duplex"][index];
+                add(
+                    "-device",
+                    format!("ich9-intel-hda,id=hda{index},bus=port{bus}"),
+                );
+                add(
+                    "-device",
+                    format!("{codec},bus=hda{index}.0,audiodev=audio{index},use-timer=off"),
+                );
+                continue;
+            }
             add(
                 "-device",
                 format!(
@@ -1060,6 +1078,7 @@ fn has_sound(devices: Devices) -> bool {
     matches!(
         devices,
         Devices::Sound
+            | Devices::HdaSound
             | Devices::Permissions
             | Devices::SoundFault
             | Devices::Desktop(Script::Controls | Script::Sounds | Script::Heard)

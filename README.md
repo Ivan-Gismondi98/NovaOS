@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 27% fatto, 73% da fare.**
 
-Su 201 voci, 7 sono complete, 120 funzionano solo in QEMU e 74 sono da fare.
+Su 202 voci, 7 sono complete, 121 funzionano solo in QEMU e 74 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -47,7 +47,7 @@ Su 201 voci, 7 sono complete, 120 funzionano solo in QEMU e 74 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 22% | 0 | 5 | 6 | 4 | conclusa |
-| 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
+| 11 | Audio | `███░░░░░░░` 37% | 0 | 12 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `███░░░░░░░` 38% | 0 | 34 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
@@ -103,7 +103,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 |---|---|
 | Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati, anche con settori da 4096 byte (NVMe e USB). Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera |
 | Rete | Scheda VirtIO |
-| Audio | Scheda VirtIO |
+| Audio | Scheda VirtIO e Intel HDA, il tipo presente in quasi tutti i computer, simulata |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
 | Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso, provati con dispositivi simulati |
 | Numeri casuali | Dispositivo VirtIO |
@@ -152,6 +152,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Unisce i suoni di più programmi, con volume generale e per programma, bassi, acuti e posizione tra sinistra e destra.
 - Registra dal microfono solo con il permesso dell'utente, che si può ritirare durante l'uso.
+- Usa le schede Intel HDA, quelle di quasi tutti i computer. Trova da solo altoparlanti, cuffie e microfono; con le cuffie collegate gli altoparlanti tacciono. Finora è provato solo con schede simulate.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.

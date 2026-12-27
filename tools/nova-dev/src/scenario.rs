@@ -55,6 +55,8 @@ pub(crate) enum Devices {
     Network,
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
+    /// Come [`Self::Sound`], con schede Intel HDA.
+    HdaSound,
     /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
     Screens,
     /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
@@ -1054,6 +1056,33 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Sound,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Suono riprodotto",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Driver sostituito durante il suono",
+            "Suoni uniti",
+            "Volumi provati",
+            "Permessi e limiti dell'audio provati",
+            "Servizio audio sostituito",
+            "Registrazione provata",
+            "Registrazione ripresa",
+            "Microfono provato",
+            "Cambio di scheda provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "audio-hda",
+        description: "le stesse prove di audio con due schede Intel HDA, come quelle dei computer",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::HdaSound,
         processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
