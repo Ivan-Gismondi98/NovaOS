@@ -23,6 +23,7 @@ mod paint;
 mod scene;
 mod scroll;
 mod semantics;
+mod spoken;
 mod text;
 
 #[cfg(test)]
@@ -38,4 +39,5 @@ pub use node::{
 };
 pub use scene::{Command, Paint, Scene};
 pub use semantics::{Position, Role, SemanticNode, Toggled};
+pub use spoken::Narrator;
 pub use text::{TextMeasurer, fit};

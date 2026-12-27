@@ -88,6 +88,10 @@ impl Picture {
         app: &dyn Application,
     ) -> Outcome {
         self.view.invalidate();
+        if let Some(text) = self.view.take_description(app) {
+            let request = Request::Describe(self.window, Title::new(&text));
+            desk.request(client, &request)?;
+        }
         self.view.draw(app)?;
         let pixels = self.view.image().ok_or("immagine assente")?.frame();
         match (configuration, self.memory) {
@@ -471,6 +475,9 @@ impl Session {
             self.run_shell()?;
             self.run_guard()?;
             self.desk.advance();
+        }
+        if let Some(text) = self.desk.windows.take_description() {
+            self.line(&format!("attendi Voce: «{}»", text.as_str()));
         }
         Ok(())
     }

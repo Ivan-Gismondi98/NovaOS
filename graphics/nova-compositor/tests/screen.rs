@@ -206,6 +206,7 @@ impl Computer {
             motion: Motion::Full,
             text_percent: preferences.text_scale.percent(),
             is_transparent: preferences.transparency,
+            is_read_aloud: false,
             has_side_dock: self.theme.dock == nova_theme::DockPlacement::Side,
             dock_percent: self.theme.dock_size.percent(),
         };

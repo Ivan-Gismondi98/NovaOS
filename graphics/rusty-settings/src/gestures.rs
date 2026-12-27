@@ -5,11 +5,11 @@
 
 use nova_interaction::{Interaction, Operation, Preset, Warning};
 use nova_preferences::Gestures;
-use nova_ui::core::{Action, ButtonStyle, Length, Node, TextRole, WidgetId};
-use nova_ui::theme::{ResolvedTheme, base};
+use nova_ui::core::{Action, ButtonStyle, Length, Node, WidgetId};
+use nova_ui::theme::ResolvedTheme;
 
 use crate::Settings;
-use crate::pages::{RESET, arrange, caption, group, heading, reset, unavailable};
+use crate::pages::{RESET, adjust, arrange, caption, group, heading, reset, unavailable};
 
 const PROFILE: WidgetId = WidgetId::new("profilo");
 const NATURAL_SCROLL: WidgetId = WidgetId::new("scorrimento-naturale");
@@ -113,16 +113,17 @@ impl Settings {
                     gestures.natural_scroll(),
                 ),
                 caption("Il contenuto segue il verso della rotellina, come su un telefono."),
-                Node::row([
-                    Node::text("Tempo del doppio clic", TextRole::Body).width(Length::Fill),
+                adjust(
+                    "Tempo del doppio clic",
                     Node::slider(
                         DOUBLE_CLICK,
                         "Tempo del doppio clic",
                         click_position(gestures.double_click()),
                     )
                     .value_text(format!("{} ms", gestures.double_click())),
-                ])
-                .gap(base::SPACE_3),
+                    theme,
+                    width,
+                ),
                 caption("Vale per la barra del titolo delle finestre."),
             ]),
         ];

@@ -57,6 +57,8 @@ pub(crate) enum Script {
     VirtualDesktops,
     /// Vera schermata di accesso, blocco dello schermo e guasti a schermo bloccato.
     Login,
+    /// Tastiera e lettore dello schermo, con testo doppio e contrasto aumentato. La voce scrive nel registro.
+    Reader,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -76,6 +78,7 @@ impl Script {
             Self::Heard => "suoni-scrivania",
             Self::VirtualDesktops => "desktop",
             Self::Login => "accesso",
+            Self::Reader => "lettore",
             Self::Real => "desktop-vero",
         }
     }
@@ -142,6 +145,10 @@ pub(crate) fn check_virtual_desktops(
 
 pub(crate) fn check_login(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Login, directory, log, end)
+}
+
+pub(crate) fn check_reader(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Reader, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

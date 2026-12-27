@@ -19,6 +19,7 @@ const APPEARANCES: [(&str, Appearance); 3] = [
     ("automatico", Appearance::Automatic),
 ];
 const CONTRASTS: [(&str, bool); 2] = [("normale", false), ("aumentato", true)];
+const SWITCHES: [(&str, bool); 2] = [("spento", false), ("acceso", true)];
 const MOTIONS: [(&str, Motion); 3] = [
     ("completo", Motion::Full),
     ("ridotto", Motion::Reduced),
@@ -198,6 +199,10 @@ impl Preferences {
                         .ok_or(Error::Value)?;
                     11
                 }
+                "lettore-schermo" => {
+                    self.reads_aloud = find(&SWITCHES, value)?;
+                    12
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -253,6 +258,8 @@ impl fmt::Display for Preferences {
         )?;
         line("dock", format_args!("{}", name(&DOCKS, &self.dock)))?;
         let size = self.dock_size.percent();
-        line("dimensione-dock", format_args!("{size}%"))
+        line("dimensione-dock", format_args!("{size}%"))?;
+        let reader = name(&SWITCHES, &self.reads_aloud);
+        line("lettore-schermo", format_args!("{reader}"))
     }
 }

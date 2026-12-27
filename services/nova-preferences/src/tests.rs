@@ -31,6 +31,7 @@ fn unusual() -> Preferences {
         transparency: Transparency::Off,
         dock: Some(DockPlacement::Side),
         dock_size: DockSize::from_percent(120).unwrap(),
+        reads_aloud: true,
     }
 }
 
@@ -59,7 +60,8 @@ fn the_file_is_readable() {
          movimento = ridotto\n\
          trasparenza = spenta\n\
          dock = lato\n\
-         dimensione-dock = 120%\n"
+         dimensione-dock = 120%\n\
+         lettore-schermo = acceso\n"
     );
 }
 

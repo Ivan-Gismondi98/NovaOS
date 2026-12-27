@@ -1,0 +1,4 @@
+# Dice il componente in uso. Riceve dal servizio grafico solo la frase da dire: non vede finestre, tasti o file.
+pagine = 160
+thread = 1
+risposta = 2000

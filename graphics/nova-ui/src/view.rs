@@ -10,8 +10,8 @@ use nova_preferences::appearance::resolve;
 use nova_renderer::{Area, Background, Retained, VelloEngine};
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, TextStyle, Theme, ThemeError, themes};
 use nova_ui_core::{
-    Action, Command, Frame, Interaction, Key, Layer, Point, Rect, SemanticNode, TextMeasurer,
-    UiEvent, WidgetId,
+    Action, Command, Frame, Interaction, Key, Layer, Narrator, Point, Rect, SemanticNode,
+    TextMeasurer, UiEvent, WidgetId,
 };
 
 use crate::input;
@@ -118,6 +118,10 @@ pub struct View {
     focus_request: u32,
     /// Dove non c'è un componente si vede ciò che sta dietro.
     is_clear: bool,
+    /// Un lettore dello schermo attende la descrizione del componente in uso.
+    is_read_aloud: bool,
+    /// Ciò che il lettore sa già. Assente se la finestra non riceve la tastiera.
+    narrator: Option<Narrator>,
 }
 
 impl View {
@@ -138,6 +142,8 @@ impl View {
             focus: None,
             focus_request: 0,
             is_clear: false,
+            is_read_aloud: false,
+            narrator: None,
         })
     }
 
@@ -195,6 +201,7 @@ impl View {
                 self.frame = None;
             }
             EventKind::Styled(appearance) => {
+                self.is_read_aloud = appearance.is_read_aloud;
                 // Un aspetto che non si può applicare lascia quello di prima.
                 if let Some(theme) = resolve(&appearance) {
                     self.theme = theme;
@@ -206,6 +213,7 @@ impl View {
                 }
             }
             EventKind::Focused(is_focused) => {
+                self.narrator = is_focused.then(Narrator::default);
                 self.send(app, UiEvent::WindowFocused(is_focused));
             }
             EventKind::PointerMoved { position, .. } => {
@@ -455,6 +463,16 @@ impl View {
         self.state(app)
             .map(|(frame, interaction)| frame.semantics(interaction))
             .unwrap_or_default()
+    }
+
+    /// Ciò che il lettore dello schermo deve dire dopo gli ultimi eventi. `None` se è spento, se la finestra non riceve
+    /// la tastiera o se non è cambiato nulla.
+    pub fn take_description(&mut self, app: &dyn Application) -> Option<String> {
+        if !self.is_read_aloud || self.narrator.is_none() {
+            return None;
+        }
+        let nodes = self.semantics(app);
+        self.narrator.as_mut()?.update(&nodes)
     }
 
     /// Componente indicato dal puntatore, o dalla tastiera, e dove si trova.

@@ -31,6 +31,7 @@ impl Preferences {
             is_transparent: self.transparency.is_on(automatic),
             has_side_dock: resolved.dock == DockPlacement::Side,
             dock_percent: resolved.dock_size.percent(),
+            is_read_aloud: self.reads_aloud,
         };
         Ok((resolved, appearance))
     }

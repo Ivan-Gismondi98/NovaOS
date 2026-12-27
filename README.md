@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 177 voci, 5 sono complete, 91 funzionano solo in QEMU e 81 sono da fare.
+Su 179 voci, 5 sono complete, 92 funzionano solo in QEMU e 82 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 177 voci, 5 sono complete, 91 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `██░░░░░░░░` 28% | 0 | 15 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `██░░░░░░░░` 28% | 0 | 16 | 12 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -249,7 +249,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Le applicazioni dispongono di pulsanti, menu, campi, elenchi, interruttori, cursori e domande di conferma.
 - Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
-- Ogni elemento dichiara ruolo, nome e stato, pronti per un lettore schermo.
+- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. In QEMU una voce di prova scrive ciò che direbbe: la voce vera non è ancora scelta.
 
 ![La stessa scrivania di NOVA OS prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](docs/design/prototipo/nova-os-preferenze.jpg)
 

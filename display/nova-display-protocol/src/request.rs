@@ -142,6 +142,9 @@ pub enum Request {
     ShowPreviews(WindowId, Previews),
     /// Blocca lo schermo, se l'utente può poi sbloccarlo.
     Lock,
+    /// Ciò che un lettore dello schermo può dire del componente in uso, di qualsiasi programma. Vale solo per la
+    /// finestra che riceve la tastiera: di ogni altra non si legge nulla.
+    Describe(WindowId, Title),
 }
 
 impl Request {
@@ -240,6 +243,11 @@ impl Request {
             }
             Self::ReturnKeyboard => 16,
             Self::Lock => 23,
+            Self::Describe(window, text) => {
+                put(&window.0.to_le_bytes());
+                put(text.as_bytes());
+                24
+            }
             Self::AskToClose(number) => {
                 put(&number.to_le_bytes());
                 17
@@ -331,6 +339,7 @@ impl Request {
             }
             (15, []) => Some(Self::TakeKeyboard(window)),
             (22, _) => Some(Self::ShowPreviews(window, Previews::decode(rest)?)),
+            (24, _) => Some(Self::Describe(window, Title::decode(rest)?)),
             _ => None,
         }
     }
@@ -435,6 +444,8 @@ mod tests {
             Request::MeasureTransparency,
             Request::Notify(Message::new(longest, longest)),
             Request::Notify(Message::new("Fatto", "")),
+            Request::Describe(WINDOW, Title::new("Elimina, pulsante")),
+            Request::Describe(WINDOW, Title::new(longest)),
             Request::ShowPreviews(WINDOW, Previews::default()),
             Request::ShowPreviews(
                 WINDOW,
@@ -473,6 +484,7 @@ mod tests {
                             | Request::Present(..)
                             | Request::Notify(..)
                             | Request::ShowPreviews(..)
+                            | Request::Describe(..)
                     ));
                 }
             }

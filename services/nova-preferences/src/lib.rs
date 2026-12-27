@@ -76,6 +76,8 @@ pub struct Preferences {
     /// `None` segue il suggerimento del tema.
     pub dock: Option<DockPlacement>,
     pub dock_size: DockSize,
+    /// Un lettore dice il componente in uso.
+    pub reads_aloud: bool,
 }
 
 const fn hour(hour: u8) -> MinuteOfDay {
@@ -104,6 +106,7 @@ impl Default for Preferences {
             transparency: Transparency::Auto,
             dock: None,
             dock_size: DockSize::NORMAL,
+            reads_aloud: false,
         }
     }
 }

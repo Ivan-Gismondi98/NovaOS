@@ -1207,6 +1207,7 @@ fn appearance(name: &str) -> Appearance {
         has_side_dock: false,
         dock_percent: 100,
         is_transparent: false,
+        is_read_aloud: false,
     }
 }
 
@@ -1963,4 +1964,29 @@ fn only_the_guard_opens_the_login_screen() {
     assert_eq!(manager.windows().count(), 0);
     manager.lock();
     assert_eq!(manager.focused(), Some(guard.key(1)));
+}
+
+#[test]
+fn only_the_window_in_use_is_read_aloud() {
+    let mut manager = manager();
+    let mut first = Program::new(&mut manager);
+    let mut second = Program::new(&mut manager);
+    first.show(&mut manager, 1);
+    second.show(&mut manager, 1);
+    let describe = |text| Request::Describe(WindowId(1), Title::new(text));
+    first.ask(&mut manager, &describe("dietro"));
+    assert_eq!(manager.take_description(), None);
+    second.ask(&mut manager, &describe("prima"));
+    second.ask(&mut manager, &describe("dopo"));
+    assert_eq!(manager.take_description(), Some(Title::new("dopo")));
+    assert_eq!(manager.take_description(), None);
+
+    // Ciò che non è stato detto non resta quando si passa a un'altra finestra, o allo schermo bloccato.
+    second.ask(&mut manager, &describe("dopo"));
+    manager.focus(first.key(1));
+    assert_eq!(manager.take_description(), None);
+    first.ask(&mut manager, &describe("segreto"));
+    manager.lock();
+    first.ask(&mut manager, &describe("segreto"));
+    assert_eq!(manager.take_description(), None);
 }

@@ -24,6 +24,8 @@ mod inputs;
 #[cfg(target_os = "nova")]
 mod programs;
 #[cfg(target_os = "nova")]
+mod reader;
+#[cfg(target_os = "nova")]
 mod screens;
 #[cfg(target_os = "nova")]
 mod server;

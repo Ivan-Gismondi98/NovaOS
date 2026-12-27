@@ -204,10 +204,12 @@ Peso 8, in corso.
 - da fare: RustyMonitor e RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
+- QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
+- da fare: voce italiana del lettore dello schermo
 - da fare: clic, pressioni e scorciatoie personalizzabili, esportazione dei profili
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - da fare: Edit Mode, con trascinamento, barra, launcher e Controlli rapidi
-- da fare: lettore schermo e verifica dell'accessibilità
+- da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
 - da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
 
 ## Fase 14: Pacchetti, applicazioni e aggiornamenti

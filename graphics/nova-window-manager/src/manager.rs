@@ -88,6 +88,8 @@ pub struct WindowManager {
     pub(crate) can_lock: bool,
     /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
     pub(crate) has_asked_lock: bool,
+    /// Da dire, se un lettore dello schermo è acceso. Conta solo l'ultima.
+    description: Option<Title>,
     pub(crate) desktops: Desktops,
     /// Desktop come li conosce la scrivania.
     pub(crate) known_desktops: Desktops,
@@ -117,6 +119,7 @@ impl WindowManager {
             is_locked: false,
             can_lock: false,
             has_asked_lock: false,
+            description: None,
             desktops: Desktops::default(),
             known_desktops: Desktops::default(),
             notifications: VecDeque::new(),
@@ -250,6 +253,12 @@ impl WindowManager {
                 self.configure(key);
             }
             Request::Notify(message) => self.notify(client, message),
+            // Solo la finestra che riceve la tastiera, quindi a schermo bloccato solo quella di accesso.
+            Request::Describe(window, text) => {
+                if self.focus == Some(key(window)) {
+                    self.description = Some(text);
+                }
+            }
             Request::Reserve(_)
             | Request::Activate(_)
             | Request::TakeKeyboard(_)
@@ -544,6 +553,11 @@ impl WindowManager {
         self.set_focus(Some(window));
     }
 
+    /// Descrizione del componente in uso arrivata per ultima, da consegnare al lettore dello schermo.
+    pub fn take_description(&mut self) -> Option<Title> {
+        self.description.take()
+    }
+
     /// Passa alla finestra usata meno di recente, per chi usa solo la tastiera.
     pub fn focus_next(&mut self) {
         let next = self.windows().find(|window| !window.is_panel());
@@ -559,6 +573,7 @@ impl WindowManager {
             return;
         }
         self.keys.clear();
+        self.description = None;
         if let Some(previous) = self.focus {
             self.send_input(previous, EventKind::Focused(false));
         }

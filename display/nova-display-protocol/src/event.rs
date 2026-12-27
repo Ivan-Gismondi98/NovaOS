@@ -192,6 +192,8 @@ pub struct Appearance {
     pub dock_percent: u16,
     /// Lo sfondo del contenuto lascia vedere ciò che ha dietro, che il servizio aggiunge già sfocato.
     pub is_transparent: bool,
+    /// Un lettore dello schermo attende [`crate::Request::Describe`].
+    pub is_read_aloud: bool,
 }
 
 impl Appearance {
@@ -206,7 +208,8 @@ impl Appearance {
                 | u8::from(self.increased_contrast) << 1
                 | (self.motion as u8) << 2
                 | u8::from(self.has_side_dock) << 4
-                | u8::from(self.is_transparent) << 5,
+                | u8::from(self.is_transparent) << 5
+                | u8::from(self.is_read_aloud) << 6,
             small: self.text_percent & 0xff | self.dock_percent << 8,
             first: accent,
             second: u32::from_le_bytes([a, b, c, d]),
@@ -239,6 +242,7 @@ impl Appearance {
             has_side_dock: record.flag & 16 != 0,
             dock_percent: (80..=140).contains(&dock_percent).then_some(dock_percent)?,
             is_transparent: record.flag & 32 != 0,
+            is_read_aloud: record.flag & 64 != 0,
         })
     }
 }
@@ -664,6 +668,7 @@ mod tests {
                 has_side_dock: true,
                 dock_percent: 140,
                 is_transparent: !true,
+                is_read_aloud: !false,
             }),
             EventKind::Styled(Appearance {
                 theme: ThemeName::new("a").unwrap(),
@@ -675,6 +680,7 @@ mod tests {
                 has_side_dock: false,
                 dock_percent: 80,
                 is_transparent: !false,
+                is_read_aloud: !true,
             }),
             EventKind::Called(Shortcut::Dock),
         ];

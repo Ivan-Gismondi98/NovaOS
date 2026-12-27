@@ -18,6 +18,7 @@ use nova_window_manager::WindowManager;
 
 use crate::inputs::Inputs;
 use crate::programs::Programs;
+use crate::reader::Reader;
 use crate::screens::Screens;
 
 /// Canali di chi avvia i programmi: il sistema e la sessione di ogni utente.
@@ -82,6 +83,7 @@ struct Server {
     next_style: Option<Duration>,
     screens: Screens,
     inputs: Inputs,
+    reader: Reader,
     /// Da segnalare quando l'utente blocca lo schermo. Assente se non può farlo.
     lock_news: Option<Event>,
     painter: VelloEngine,
@@ -115,6 +117,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         next_style: None,
         screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
         inputs: Inputs::new()?,
+        reader: Reader::default(),
         lock_news: None,
         painter: VelloEngine::new(true),
         is_stale: true,
@@ -157,6 +160,7 @@ impl Server {
             .chain(self.controls.iter().map(|control| &control.channel.0))
             .chain(self.programs.handles())
             .chain(self.inputs.gesture_handle())
+            .chain(self.reader.handle())
             .collect();
         let first_input = 1 + self.screens.handles().count();
         let ready = match wait(&handles, self.timeout()) {
@@ -182,6 +186,8 @@ impl Server {
             self.connect(driver, inputs)?;
         }
         self.inputs.connect_gestures(&mut self.manager)?;
+        self.reader.connect(&mut self.manager)?;
+        self.reader.read();
         // Prima di tutto il resto: il puntatore deve seguire la mano.
         let input = ready.and_then(|ready| ready.checked_sub(first_input));
         if self.inputs.read(input, &mut self.windows) {
@@ -203,6 +209,9 @@ impl Server {
             self.style(self.preferences);
         }
         self.is_stale |= self.programs.read(&mut self.windows);
+        if let Some(text) = self.windows.take_description() {
+            self.reader.say(text);
+        }
         self.report_lock();
         let screens = &mut self.screens;
         self.programs
@@ -234,6 +243,7 @@ impl Server {
             (preferences.appearance == Appearance::Automatic).then(|| nova_rt::now() + next_minute);
         self.screens.set_theme(theme);
         self.windows.set_style(style(&theme), appearance);
+        self.reader.turn(appearance.is_read_aloud);
         self.is_stale = true;
         true
     }
@@ -266,6 +276,7 @@ impl Server {
         if !self.windows.take_lock_request() {
             return;
         }
+        self.reader.stop();
         self.is_stale = true;
         if let Some(news) = &self.lock_news
             && news.signal().is_err()
@@ -276,6 +287,8 @@ impl Server {
 
     /// Mostra le finestre o le nasconde, per chi avvia il sistema.
     fn set_locked(&mut self, is_locked: bool, news: Option<Handle>) {
+        // Ciò che si stava leggendo non si vede più.
+        self.reader.stop();
         if is_locked {
             self.windows.lock();
         } else {
@@ -298,6 +311,7 @@ impl Server {
             self.next_style,
             self.notice_end,
             self.inputs.next_turn(),
+            self.reader.next_attempt(),
         ]
         .into_iter()
         .flatten()

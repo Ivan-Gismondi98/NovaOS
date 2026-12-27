@@ -1,0 +1,20 @@
+[package]
+name = "nova-screen-reader"
+description = "Lettore dello schermo: dice il componente in uso, con la voce che gli viene data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-service = { path = "../nova-service" }
+
+[lints]
+workspace = true
