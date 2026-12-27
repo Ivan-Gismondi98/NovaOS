@@ -53,7 +53,9 @@ Misura del 27 dicembre 2026 su `main` 6be5003, stesso computer, tre esecuzioni r
 
 Su quel computer la trasparenza a tutto schermo costa 4,8-5,0 ms per immagine invece di 1,3, sotto il limite di 8,3, quindi è accesa. In emulazione, accenderla allunga le medie di circa un terzo: è la spiegazione più probabile dei valori più alti.
 
-In 4K, mentre si trascina la finestra, in ogni esecuzione almeno un'immagine supera i 16,7 ms. In emulazione non succede e la causa non è ancora accertata: la misura indica ora quanti pixel conteneva l'immagine più lenta e quanto tempo è trascorso in attesa della scheda, per distinguere il lavoro di NOVA OS da quello di QEMU. Va ripetuta su un computer con KVM.
+In 4K, mentre si trascina la finestra, in ogni esecuzione almeno un'immagine supera i 16,7 ms. In emulazione non succede e la causa non è ancora accertata: una nuova misura del 27 dicembre su `main` 2c29ac0, sei esecuzioni, esclude la consegna alla scheda, che prende al massimo 1,2 ms, e la quantità di pixel, circa un decimo dello schermo.
+
+Per la prossima misura il servizio grafico dice anche quale immagine è la più lenta e quanto ha richiesto prepararla, cioè stabilire il posto delle finestre e ridisegnare le cornici. Ciò che resta è servito a comporre i pixel.
 
 ### Senza KVM
 

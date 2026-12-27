@@ -82,6 +82,8 @@ struct Pointer {
 pub(crate) struct Drawn {
     /// Una superficie sta ancora comparendo.
     pub(crate) is_animating: bool,
+    /// Tempo trascorso prima di comporre i pixel.
+    pub(crate) preparation: Duration,
     /// Tempo trascorso in attesa della scheda.
     pub(crate) delivery: Duration,
     pub(crate) pixels: u64,
@@ -522,9 +524,12 @@ impl Screens {
                 ..
             } = &mut self.surfaces[index];
             canvas.set_clock(now);
+            let started = nova_rt::now();
             let damage = canvas
-                .update(windows, changed, painter, contents, mapping)
+                .prepare(windows, changed, painter, mapping)
                 .map_err(Problem::Drawing)?;
+            drawn.preparation += nova_rt::now().saturating_sub(started);
+            canvas.compose(&damage, contents, mapping);
             drawn.is_animating |= canvas.is_animating();
             let Some(driver) = self.driver.as_ref().filter(|_| !self.is_asleep) else {
                 continue;

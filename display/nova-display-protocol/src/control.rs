@@ -63,23 +63,37 @@ pub struct Timing {
     pub images: u32,
     pub total: Duration,
     pub longest: Duration,
+    /// Parte di [`Self::longest`] che precede i pixel: posto delle finestre e cornici.
+    pub longest_preparation: Duration,
     /// Parte di [`Self::longest`] trascorsa in attesa della scheda.
     pub longest_delivery: Duration,
     /// Pixel ridisegnati nell'immagine più lenta: dicono se era lo schermo intero o solo una sua parte.
     pub longest_pixels: u64,
+    /// Posto dell'immagine più lenta, da uno: dice se il ritardo arriva all'inizio di un movimento.
+    pub longest_number: u32,
+}
+
+/// Un'immagine mostrata, per [`Timing::add`]. Il tempo che non è di preparazione o di consegna è servito ai pixel.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Shown {
+    pub duration: Duration,
+    pub preparation: Duration,
+    pub delivery: Duration,
+    pub pixels: u64,
 }
 
 impl Timing {
-    pub const LENGTH: usize = 36;
+    pub const LENGTH: usize = 48;
 
-    /// Aggiunge un'immagine di `pixels`. `delivery` è la parte di `duration` trascorsa in attesa della scheda.
-    pub fn add(&mut self, duration: Duration, delivery: Duration, pixels: u64) {
+    pub fn add(&mut self, image: Shown) {
         self.images = self.images.saturating_add(1);
-        self.total = self.total.saturating_add(duration);
-        if duration > self.longest {
-            self.longest = duration;
-            self.longest_delivery = delivery;
-            self.longest_pixels = pixels;
+        self.total = self.total.saturating_add(image.duration);
+        if image.duration > self.longest {
+            self.longest = image.duration;
+            self.longest_preparation = image.preparation;
+            self.longest_delivery = image.delivery;
+            self.longest_pixels = image.pixels;
+            self.longest_number = self.images;
         }
     }
 
@@ -99,16 +113,18 @@ impl Timing {
         data[..4].copy_from_slice(&self.images.to_le_bytes());
         data[4..12].copy_from_slice(&nanoseconds(self.total));
         data[12..20].copy_from_slice(&nanoseconds(self.longest));
-        data[20..28].copy_from_slice(&nanoseconds(self.longest_delivery));
-        data[28..].copy_from_slice(&self.longest_pixels.to_le_bytes());
+        data[20..28].copy_from_slice(&nanoseconds(self.longest_preparation));
+        data[28..36].copy_from_slice(&nanoseconds(self.longest_delivery));
+        data[36..44].copy_from_slice(&self.longest_pixels.to_le_bytes());
+        data[44..].copy_from_slice(&self.longest_number.to_le_bytes());
         data
     }
 
     #[must_use]
     pub fn decode(data: &[u8]) -> Option<Self> {
-        let (images, times) = data.split_first_chunk()?;
-        let ([total, longest, longest_delivery, longest_pixels], []) = times.as_chunks::<8>()
-        else {
+        let (images, rest) = data.split_first_chunk()?;
+        let (times, number) = rest.split_last_chunk()?;
+        let ([total, longest, preparation, delivery, pixels], []) = times.as_chunks::<8>() else {
             return None;
         };
         let duration = |bytes: &[u8; 8]| Duration::from_nanos(u64::from_le_bytes(*bytes));
@@ -116,8 +132,10 @@ impl Timing {
             images: u32::from_le_bytes(*images),
             total: duration(total),
             longest: duration(longest),
-            longest_delivery: duration(longest_delivery),
-            longest_pixels: u64::from_le_bytes(*longest_pixels),
+            longest_preparation: duration(preparation),
+            longest_delivery: duration(delivery),
+            longest_pixels: u64::from_le_bytes(*pixels),
+            longest_number: u32::from_le_bytes(*number),
         })
     }
 }
@@ -276,14 +294,20 @@ mod tests {
     fn times_are_summed() {
         let mut timing = Timing::default();
         assert_eq!(timing.average(), Duration::ZERO);
-        for (duration, delivery, pixels) in [(4, 3, 10), (9, 2, 20), (2, 1, 30)] {
-            let [duration, delivery] = [duration, delivery].map(Duration::from_millis);
-            timing.add(duration, delivery, pixels);
+        for (times, pixels) in [([4, 1, 3], 10), ([9, 5, 2], 20), ([2, 0, 1], 30)] {
+            let [duration, preparation, delivery] = times.map(Duration::from_millis);
+            timing.add(Shown {
+                duration,
+                preparation,
+                delivery,
+                pixels,
+            });
         }
         assert_eq!(timing.average(), Duration::from_millis(5));
         assert_eq!(timing.longest, Duration::from_millis(9));
-        let longest = (timing.longest_delivery, timing.longest_pixels);
-        assert_eq!(longest, (Duration::from_millis(2), 20));
+        let parts = [timing.longest_preparation, timing.longest_delivery];
+        assert_eq!(parts, [5, 2].map(Duration::from_millis));
+        assert_eq!((timing.longest_pixels, timing.longest_number), (20, 2));
         let data = timing.encode();
         assert_eq!(Timing::decode(&data), Some(timing));
         assert_eq!(Timing::decode(&data[1..]), None);
