@@ -18,6 +18,7 @@ impl Role {
             Self::Menu => "menu",
             Self::MenuItem => "voce di menu",
             Self::Heading => "titolo",
+            Self::Image => "immagine",
             Self::Button => "pulsante",
             Self::Switch => "interruttore",
             Self::Radio => "scelta",

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 nova-ui = { path = "../nova-ui" }
+png = "=0.18.1"
+zune-jpeg = { version = "=0.5.19", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }

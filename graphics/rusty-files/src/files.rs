@@ -11,7 +11,8 @@ use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut};
 
 use crate::disks::{Disk, Disks};
-use crate::folder::{self, Finder, Item};
+use crate::folder::{self, Finder, Item, Preview};
+use crate::picture::Step;
 use crate::text;
 use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, save_folder};
 use crate::trash::{Trash, Trashed};
@@ -37,7 +38,6 @@ pub enum Place {
     Trash,
 }
 
-#[derive(Debug)]
 pub(crate) struct Tab {
     pub(crate) place: Place,
     pub(crate) back: Vec<Place>,
@@ -49,7 +49,7 @@ pub(crate) struct Tab {
     /// Ricerca in corso o finita: gli elementi sono quelli trovati.
     pub(crate) finder: Option<Finder>,
     /// Anteprima del solo file scelto.
-    pub(crate) preview: Option<Result<String, &'static str>>,
+    pub(crate) preview: Option<Preview>,
     pub(crate) scroll: f32,
     pub(crate) preview_scroll: f32,
 }
@@ -1007,7 +1007,8 @@ impl Application for Files {
             .finder
             .as_ref()
             .is_some_and(|finder| !finder.is_done());
-        let is_busy = self.job.is_some() || is_searching;
+        let is_loading = matches!(self.tab().preview, Some(Preview::Loading(_)));
+        let is_busy = self.job.is_some() || is_searching || is_loading;
         Some(if is_busy {
             Duration::ZERO
         } else {
@@ -1026,7 +1027,25 @@ impl Application for Files {
             }
             has_changed = true;
         }
+        // Un'anteprima non toglie tempo a una copia, e non può interromperla.
+        let is_free = self.job.is_none();
         let tab = self.tab_mut();
+        if is_free
+            && let Some(Preview::Loading(_)) = tab.preview
+            && let Some(Preview::Loading(loading)) = tab.preview.take()
+        {
+            tab.preview = Some(match loading.step() {
+                Ok(Step::More(loading)) => Preview::Loading(loading),
+                Ok(Step::Done(picture)) => {
+                    has_changed = true;
+                    Preview::Picture(picture)
+                }
+                Err(reason) => {
+                    has_changed = true;
+                    Preview::Nothing(reason)
+                }
+            });
+        }
         if let Some(finder) = &mut tab.finder
             && !finder.is_done()
         {

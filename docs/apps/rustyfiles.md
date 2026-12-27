@@ -1,6 +1,6 @@
 # RustyFiles
 
-Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte e i motivi sono nelle decisioni [0106](../decisions/0106-rustyfiles.md) e [0138](../decisions/0138-scrittura-sui-dischi-esterni.md). Il nome è provvisorio: ne esiste già uno uguale (questione R-03 della specifica).
+Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte e i motivi sono nelle decisioni [0106](../decisions/0106-rustyfiles.md), [0138](../decisions/0138-scrittura-sui-dischi-esterni.md) e [0139](../decisions/0139-anteprime-delle-immagini.md). Il nome è provvisorio: ne esiste già uno uguale (questione R-03 della specifica).
 
 ![RustyFiles in NOVA OS: una lettera con la sua anteprima in NOVA Pure, e una cartella nuova in NOVA Deep Blue con il testo grande](../design/prototipo/nova-os-rustyfiles.jpg)
 
@@ -14,7 +14,7 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 | Schede | Fino a sei cartelle aperte insieme |
 | Elenco | Il primo clic sceglie, il secondo apre. «Scegli più elementi» serve anche con il tocco |
 | Cerca qui | Trova per nome nella cartella e in quelle che contiene, senza badare a maiuscole e accenti |
-| Dettagli | Dimensione, data e inizio dei file di testo |
+| Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG |
 
 | Tasti | Azione |
 |---|---|
@@ -64,11 +64,12 @@ Su Linux:
 
 - copie e spostamenti tra dischi interrotti a ogni passo: l'originale o la sua copia completa ci sono sempre, e nessuna copia incompleta ha un nome definitivo;
 - nomi occupati, cartelle dentro a sé stesse, originali cambiati nel frattempo, collegamenti, Cestino interrotto o alterato;
+- anteprime di immagini girate, trasparenti, troncate e alterate;
 - la finestra usata con mouse e tastiera su cartelle vere: schede, ricerca, annullamento, conferme, disco tolto, chiusura durante una copia, testo al 200% nella finestra più piccola.
 
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
 
-- `mario`, con il mouse: anteprima, due schede, copia dalla chiavetta, ricerca, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
+- `mario`, con il mouse: anteprima di un testo e di una fotografia, due schede, copia dalla chiavetta, ricerca, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
 - `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, crea e rinomina una cartella;
 - dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` se è installato.
 
@@ -78,8 +79,9 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 ## Limiti attuali
 
-- Nessuna applicazione apre ancora i file: RustyFiles ne mostra i dettagli e, se sono di testo, l'inizio.
-- Mancano le anteprime delle immagini, gli archivi compressi e il trascinamento.
+- Nessuna applicazione apre ancora i file: RustyFiles ne mostra soltanto i dettagli e l'anteprima.
+- Mancano gli archivi compressi, il trascinamento e le anteprime dentro all'elenco.
+- Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
 - Non si può ancora preparare da qui un disco vuoto o danneggiato.
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.

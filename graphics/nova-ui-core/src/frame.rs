@@ -10,8 +10,8 @@ use crate::paint::{FieldText, field_text};
 use crate::scroll::SCROLL_BAR;
 use crate::text::{fit, wrap};
 use crate::{
-    Action, Align, Availability, EditCommand, Layer, LayerStyle, Length, Modality, Node, Placement,
-    Point, Rect, Surface, TextMeasurer, TextRole, WidgetId,
+    Action, Align, Availability, Bitmap, EditCommand, Layer, LayerStyle, Length, Modality, Node,
+    Placement, Point, Rect, Surface, TextMeasurer, TextRole, WidgetId,
 };
 
 pub(crate) const ICON: f32 = 16.0;
@@ -355,6 +355,13 @@ pub(crate) fn grid_text_top(theme: &ResolvedTheme, size: f32) -> f32 {
     base::SPACE_1 + size * icon_factor(theme) + base::SPACE_1
 }
 
+/// Larghezza e altezza di un'immagine dentro ai limiti.
+fn fitted(bitmap: &Bitmap, limit: (f32, f32)) -> (f32, f32) {
+    let (width, height) = (f32::from(bitmap.width()), f32::from(bitmap.height()));
+    let factor = (limit.0 / width).min(limit.1 / height).min(1.0);
+    (width * factor, height * factor)
+}
+
 /// Icona e spazio attorno a una riga di un elenco di applicazioni.
 pub(crate) const LIST_ICON: f32 = 32.0;
 const LIST_PADDING: f32 = 6.0;
@@ -485,6 +492,7 @@ impl Metrics<'_> {
                 widest + 2.0 * node.padding
             }
             Kind::Text { text, role, .. } => self.text_width(text, *role),
+            Kind::Image { bitmap, limit, .. } => fitted(bitmap, *limit).0,
             Kind::Icon { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
@@ -555,6 +563,7 @@ impl Metrics<'_> {
                 wrap(self.measurer, text, style, width).len() as f32 * style.line_height
             }
             Kind::Text { role, .. } => self.style(*role).line_height,
+            Kind::Image { bitmap, limit, .. } => fitted(bitmap, *limit).1,
             Kind::Icon { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
@@ -778,6 +787,7 @@ impl Metrics<'_> {
             }
             | Kind::Container(_)
             | Kind::Icon { .. }
+            | Kind::Image { .. }
             | Kind::DockItem { .. }
             | Kind::Grip { .. }
             | Kind::Scroll { .. }

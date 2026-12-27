@@ -13,6 +13,7 @@ pub enum Role {
     Menu,
     Heading,
     Text,
+    Image,
     Button,
     Switch,
     /// Una scelta tra più possibili.
@@ -72,7 +73,8 @@ impl Element {
         match &self.kind {
             Kind::Container(_) | Kind::Icon { .. } | Kind::Separator => "",
             Kind::Text { text, .. } => text,
-            Kind::Scroll { label, .. }
+            Kind::Image { label, .. }
+            | Kind::Scroll { label, .. }
             | Kind::Button { label, .. }
             | Kind::Switch { label, .. }
             | Kind::Radio { label, .. }
@@ -97,6 +99,7 @@ impl Element {
                 ..
             } => Role::Heading,
             Kind::Text { .. } => Role::Text,
+            Kind::Image { .. } => Role::Image,
             Kind::Button { .. } => Role::Button,
             Kind::Switch { .. } | Kind::Tile { .. } => Role::Switch,
             Kind::Radio { .. } => Role::Radio,

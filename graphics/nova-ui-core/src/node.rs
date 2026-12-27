@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use nova_theme::{Color, Theme};
 
-use crate::{Rect, TextEdit};
+use crate::{Bitmap, Rect, TextEdit};
 
 /// Passo di un cursore senza valori fissi.
 const SLIDER_STEP: f32 = 0.05;
@@ -114,6 +114,12 @@ pub(crate) enum Kind {
         icon: &'static str,
         size: f32,
         colored: bool,
+    },
+    Image {
+        bitmap: Bitmap,
+        label: String,
+        /// Dimensioni massime. L'immagine conserva le proporzioni e non viene ingrandita.
+        limit: (f32, f32),
     },
     Button {
         label: String,
@@ -314,6 +320,19 @@ impl Node {
                 icon,
                 size,
                 colored: true,
+            },
+        )
+    }
+
+    /// Immagine dell'applicazione, ridotta quanto serve per stare in `limit`. `label` dice che cosa mostra a chi non
+    /// la vede.
+    pub fn image(bitmap: Bitmap, label: impl Into<String>, limit: (f32, f32)) -> Self {
+        Self::with_kind(
+            None,
+            Kind::Image {
+                bitmap,
+                label: label.into(),
+                limit,
             },
         )
     }

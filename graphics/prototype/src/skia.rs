@@ -531,6 +531,29 @@ impl Renderer for SkiaEngine {
                             .fill_path(&path, &paint, FillRule::Winding, place, clip);
                     }
                 }
+                Command::Image { bitmap, rect } => {
+                    let (width, height) = (bitmap.width().into(), bitmap.height().into());
+                    let image = PixmapRef::from_bytes(bitmap.pixels(), width, height);
+                    let fit = Transform::from_row(
+                        rect.width * scale / width as f32,
+                        0.0,
+                        0.0,
+                        rect.height * scale / height as f32,
+                        rect.x * scale,
+                        rect.y * scale,
+                    );
+                    target.frame.draw_pixmap(
+                        0,
+                        0,
+                        image.ok_or("immagine non valida")?,
+                        &PixmapPaint {
+                            quality: FilterQuality::Bilinear,
+                            ..PixmapPaint::default()
+                        },
+                        place.pre_concat(fit),
+                        clip,
+                    );
+                }
                 Command::Icon { name, rect, color } => {
                     let (x, y, size) = icon_place(*rect, scale);
                     let icon = icons.get(name, size, *color)?;

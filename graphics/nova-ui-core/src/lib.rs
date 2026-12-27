@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+mod bitmap;
 mod edit;
 mod frame;
 mod geometry;
@@ -29,6 +30,7 @@ mod text;
 #[cfg(test)]
 mod tests;
 
+pub use bitmap::Bitmap;
 pub use edit::{EditCommand, TextEdit};
 pub use frame::{Frame, Hit, Problem, preview_area};
 pub use geometry::{Point, Rect};

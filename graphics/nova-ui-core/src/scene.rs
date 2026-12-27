@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use nova_theme::{Color, Shadow, TextStyle};
 
-use crate::{Point, Rect};
+use crate::{Bitmap, Point, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Paint {
@@ -44,6 +44,11 @@ pub enum Command {
         name: &'static str,
         rect: Rect,
         color: Option<Color>,
+    },
+    /// Immagine che riempie il rettangolo.
+    Image {
+        bitmap: Bitmap,
+        rect: Rect,
     },
     /// Riga di testo già adattata: il testo è centrato in verticale nell'interlinea.
     Text {
