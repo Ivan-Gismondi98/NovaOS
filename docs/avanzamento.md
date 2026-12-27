@@ -142,7 +142,8 @@ Peso 4, conclusa.
 - QEMU, `rete`: scheda Ethernet virtuale, TCP e indirizzo automatico
 - QEMU, `permessi`: UDP, IPv6 e nomi DNS
 - QEMU, `permessi`: rete, rete locale e connessioni in ingresso solo con il permesso
-- da fare: schede di rete fisiche
+- QEMU, `rete-intel`: driver per le schede Intel 82574L e 82576
+- da fare: schede di rete dei computer attuali, provate su hardware
 - da fare: Wi-Fi con WPA2 e WPA3
 - da fare: Bluetooth
 - da fare: VPN

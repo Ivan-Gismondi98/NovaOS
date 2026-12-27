@@ -53,6 +53,8 @@ pub(crate) enum Devices {
     Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
     Network,
+    /// Come sopra, con una scheda Intel: il nome è quello di QEMU.
+    IntelNetwork(&'static str),
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
     /// Una scheda grafica con due schermi, il secondo scollegato, controllati da questo programma.
@@ -1032,6 +1034,50 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: true,
         devices: Devices::Network,
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "rete-intel",
+        description: "come rete, con una scheda Intel 82574L simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelNetwork("e1000e"),
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "rete-intel-server",
+        description: "come rete, con una scheda Intel 82576 simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::IntelNetwork("igb"),
         // Per i numeri casuali.
         processor: Processor::Modern,
         processors: 2,

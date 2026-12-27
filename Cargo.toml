@@ -50,6 +50,7 @@ members = [
     "drivers/nova-input-client",
     "drivers/nova-input-driver",
     "drivers/nova-input-server",
+    "drivers/nova-intel-ethernet",
     "drivers/nova-nvme",
     "drivers/nova-random-driver",
     "drivers/nova-registers",

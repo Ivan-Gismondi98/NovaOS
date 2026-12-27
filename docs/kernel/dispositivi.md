@@ -87,6 +87,7 @@ Regole per chi modifica il kernel:
 | Generatore di numeri casuali VirtIO 1.x (`1af4:1044`) | QEMU 8.2, macchina Q35 | Registri, interrupt, memoria condivisa e ripristino provati |
 | Disco VirtIO 1.x (`1af4:1042`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento, errori e sola lettura provati |
 | Controller SATA della scheda madre (`8086:2922`) | QEMU 8.2, macchina Q35 | Interrupt MSI, lettura, scrittura, errori e nuovo driver senza ripristino provati |
+| Schede di rete Intel 82574L (`8086:10d3`) e 82576 (`8086:10c9`) | QEMU 8.2, macchina Q35 | Interrupt MSI-X, invio, ricezione, cavo scollegato e nuovo driver provati |
 | Disco NVMe (`1b36:0010`) | QEMU 8.2, macchina Q35 | Lettura, scrittura, svuotamento ed errori provati |
 
 Nessun altro dispositivo è stato provato.

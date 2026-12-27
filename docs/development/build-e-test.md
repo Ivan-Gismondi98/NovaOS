@@ -16,7 +16,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-rt`: libreria di base dei programmi;
 - `drivers/nova-block-client`: accesso ai dischi per i programmi;
 - `drivers/nova-disk-server`: parte comune dei [driver dei dischi](../drivers/dischi.md);
-- `drivers/nova-ethernet`, `drivers/nova-ethernet-port` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
+- `drivers/nova-ethernet`, `drivers/nova-ethernet-port`, `drivers/nova-intel-ethernet` e `drivers/nova-ethernet-driver`: [schede di rete](../drivers/schede-di-rete.md);
 - `drivers/nova-sound`, `drivers/nova-sound-port` e `drivers/nova-sound-driver`: [schede audio](../drivers/schede-audio.md);
 - `drivers/nova-input`, `drivers/nova-evdev`, `drivers/nova-input-client`, `drivers/nova-input-server` e `drivers/nova-input-driver`: [tastiere, mouse e schermi tattili](../drivers/input.md);
 - `drivers/nova-xhci`, `drivers/nova-usb`, `drivers/nova-hid`, `drivers/nova-usb-storage` e `drivers/nova-usb-driver`: [USB](../drivers/usb.md);
@@ -190,6 +190,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `disco-nvme` | Le stesse prove con un [disco NVMe](../drivers/dischi.md#dischi-nvme) simulato |
 | `disco-sata` | Le stesse prove con due [dischi SATA](../drivers/dischi.md#dischi-sata) dello stesso controller, simulati |
 | `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi; indirizzo automatico e connessioni TCP, dirette e tramite il servizio di rete, che viene interrotto e sostituito. Senza contatti con la rete del computer |
+| `rete-intel`, `rete-intel-server` | Come sopra, con le schede Intel 82574L e 82576 simulate da QEMU |
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |

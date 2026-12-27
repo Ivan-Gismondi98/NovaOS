@@ -1,6 +1,6 @@
 [package]
 name = "nova-ethernet-driver"
-description = "Driver della scheda di rete virtuale VirtIO per NOVA OS"
+description = "Driver delle schede di rete per NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,6 +22,8 @@ nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-ethernet = { path = "../nova-ethernet" }
 nova-ethernet-port = { path = "../nova-ethernet-port" }
+nova-intel-ethernet = { path = "../nova-intel-ethernet" }
+nova-registers = { path = "../nova-registers" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-virtio = { path = "../nova-virtio" }
 
