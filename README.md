@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 242 voci, 8 sono complete, 164 funzionano solo in QEMU e 70 sono da fare.
+Su 243 voci, 8 sono complete, 165 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -47,7 +47,7 @@ Su 242 voci, 8 sono complete, 164 funzionano solo in QEMU e 70 sono da fare.
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 36% | 0 | 8 | 3 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
-| 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
+| 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 59 | 8 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
@@ -164,6 +164,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Il suono passa a cuffie e casse USB appena si collegano, senza interrompere chi sta suonando, e torna al computer quando si tolgono.
 - Il dispositivo da cui ascoltare o con cui registrare si può anche scegliere, riconoscendolo dal nome. Si sceglie nella pagina Suoni delle Impostazioni.
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche. Se esclude un suono del sistema, il registro ne dice il motivo.
+- I suoni hanno volumi simili tra loro: avvisi ed errori si sentono un poco di più, quelli dell'interfaccia un poco di meno. I file originali non cambiano.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, lo schermo bloccato o sbloccato, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
 - Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu, volume, copie e conferme sono spenti finché l'utente non li accende.

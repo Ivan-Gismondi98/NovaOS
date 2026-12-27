@@ -34,7 +34,9 @@ use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
 use nova_system_sounds::protocol::{
     MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply as Answer, Request as Question,
 };
-use nova_system_sounds::{Catalog, Decision, MAX_FILE, Preferences, Sound, Voices, Wave, error};
+use nova_system_sounds::{
+    Attenuation, Catalog, Decision, MAX_FILE, Preferences, Sound, Voices, Wave, error,
+};
 use player::Player;
 use sessions::Sessions;
 
@@ -351,14 +353,15 @@ impl SoundManager {
     fn start_sound(&mut self, manager: &mut Manager, slot: usize, sound: &Sound<'_>) -> Outcome {
         let mut result = Err(player::Problem::NoFile);
         if let Some(file) = self.sessions.replacement(sound) {
-            result = self.player.start(manager, slot, file);
+            // Il volume di un file dell'utente lo decide lui.
+            result = self.player.start(manager, slot, (file, Attenuation::NONE));
         }
         if matches!(
             result,
             Err(player::Problem::NoFile | player::Problem::Wave(_))
         ) {
             result = match files::read_sound(&mut self.folder, sound.file) {
-                Ok(Some(file)) => self.player.start(manager, slot, file),
+                Ok(Some(file)) => self.player.start(manager, slot, (file, sound.attenuation)),
                 Ok(None) => Err(player::Problem::NoFile),
                 Err(error) => Err(player::Problem::File(error)),
             };

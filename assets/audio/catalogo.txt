@@ -1,54 +1,56 @@
-# Suoni di sistema di NOVA OS: identificatore = file profilo
+# Suoni di sistema di NOVA OS: identificatore = file profilo correzione
 #
 # L'identificatore non cambia mai, anche se cambia il suono. Il profilo è il più ridotto che attiva il
 # suono: "minimal" lo attiva anche in Standard e Completo, "standard" anche in Completo.
+# La correzione, facoltativa, abbassa il suono di quei decibel mentre si sente; il file non cambia. Livelli e
+# misura: docs/decisions/0142-volumi-dei-suoni.md
 # Nomi degli eventi e scelte iniziali: docs/audio/suoni/NOVA_SOUND_CATALOG.csv
 
-alimentazione.avvio = boot/NOVA_Awakening.wav standard
-alimentazione.spegnimento = shutdown/NOVA_Farewell.wav standard
+alimentazione.avvio = boot/NOVA_Awakening.wav standard -11
+alimentazione.spegnimento = shutdown/NOVA_Farewell.wav standard -12
 
-sessione.accesso = system/session/NOVA_Login.wav completo
-sessione.uscita = system/session/NOVA_Logout.wav completo
-sessione.blocco = system/session/NOVA_Lock.wav standard
-sessione.sblocco = system/session/NOVA_Unlock.wav standard
-sessione.sospensione = system/session/NOVA_Sleep.wav completo
-sessione.risveglio = system/session/NOVA_Wake.wav completo
+sessione.accesso = system/session/NOVA_Login.wav completo -3
+sessione.uscita = system/session/NOVA_Logout.wav completo -4
+sessione.blocco = system/session/NOVA_Lock.wav standard -6
+sessione.sblocco = system/session/NOVA_Unlock.wav standard -2
+sessione.sospensione = system/session/NOVA_Sleep.wav completo -14
+sessione.risveglio = system/session/NOVA_Wake.wav completo -5
 
-notifiche.ordinaria = system/notifications/NOVA_Chime.wav standard
-notifiche.avviso = system/notifications/NOVA_Warning.wav minimal
-notifiche.errore = system/notifications/NOVA_Alert.wav minimal
-notifiche.completata = system/notifications/NOVA_Complete.wav completo
+notifiche.ordinaria = system/notifications/NOVA_Chime.wav standard -14
+notifiche.avviso = system/notifications/NOVA_Warning.wav minimal -1
+notifiche.errore = system/notifications/NOVA_Alert.wav minimal -14
+notifiche.completata = system/notifications/NOVA_Complete.wav completo -1
 notifiche.fallita = system/notifications/NOVA_Failure.wav completo
-notifiche.conferma = system/notifications/NOVA_Confirm.wav completo
+notifiche.conferma = system/notifications/NOVA_Confirm.wav completo -2
 
-rete.persa = system/network/NOVA_Network_Lost.wav standard
-rete.ripristinata = system/network/NOVA_Network_Restored.wav completo
+rete.persa = system/network/NOVA_Network_Lost.wav standard -4
+rete.ripristinata = system/network/NOVA_Network_Restored.wav completo -3
 
-dispositivi.usb-collegato = system/devices/NOVA_Connect.wav standard
-dispositivi.usb-rimosso = system/devices/NOVA_Disconnect.wav standard
-dispositivi.non-riconosciuto = system/devices/NOVA_Device_Error.wav standard
-dispositivi.bluetooth-collegato = system/devices/NOVA_Bluetooth_Connect.wav completo
-dispositivi.bluetooth-scollegato = system/devices/NOVA_Bluetooth_Disconnect.wav completo
-dispositivi.alimentatore-collegato = system/devices/NOVA_Power_Connect.wav completo
-dispositivi.alimentatore-scollegato = system/devices/NOVA_Power_Disconnect.wav completo
+dispositivi.usb-collegato = system/devices/NOVA_Connect.wav standard -12
+dispositivi.usb-rimosso = system/devices/NOVA_Disconnect.wav standard -14
+dispositivi.non-riconosciuto = system/devices/NOVA_Device_Error.wav standard -3
+dispositivi.bluetooth-collegato = system/devices/NOVA_Bluetooth_Connect.wav completo -2
+dispositivi.bluetooth-scollegato = system/devices/NOVA_Bluetooth_Disconnect.wav completo -2
+dispositivi.alimentatore-collegato = system/devices/NOVA_Power_Connect.wav completo -2
+dispositivi.alimentatore-scollegato = system/devices/NOVA_Power_Disconnect.wav completo -2
 
-batteria.scarica = system/battery/NOVA_Battery_Low.wav minimal
+batteria.scarica = system/battery/NOVA_Battery_Low.wav minimal -2
 batteria.critica = system/battery/NOVA_Battery_Critical.wav minimal
-batteria.carica = system/battery/NOVA_Battery_Full.wav completo
+batteria.carica = system/battery/NOVA_Battery_Full.wav completo -4
 
-file.nel-cestino = system/files/NOVA_Recycle.wav standard
-file.cestino-svuotato = system/files/NOVA_Empty_Recycle.wav completo
-file.backup-completato = system/files/NOVA_Backup_Complete.wav completo
-file.backup-fallito = system/files/NOVA_Backup_Failed.wav minimal
+file.nel-cestino = system/files/NOVA_Recycle.wav standard -7
+file.cestino-svuotato = system/files/NOVA_Empty_Recycle.wav completo -3
+file.backup-completato = system/files/NOVA_Backup_Complete.wav completo -3
+file.backup-fallito = system/files/NOVA_Backup_Failed.wav minimal -2
 
-aggiornamenti.disponibile = system/updates/NOVA_Update_Available.wav completo
-aggiornamenti.completato = system/updates/NOVA_Evolution.wav standard
+aggiornamenti.disponibile = system/updates/NOVA_Update_Available.wav completo -3
+aggiornamenti.completato = system/updates/NOVA_Evolution.wav standard -6
 aggiornamenti.fallito = system/updates/NOVA_Update_Failed.wav minimal
 
-interfaccia.finestra-aperta = interface/NOVA_Window_Open.wav completo
-interfaccia.finestra-chiusa = interface/NOVA_Window_Close.wav completo
-interfaccia.finestra-massimizzata = interface/NOVA_Window_Maximize.wav completo
-interfaccia.finestra-minimizzata = interface/NOVA_Window_Minimize.wav completo
-interfaccia.menu-aperto = interface/NOVA_Menu_Open.wav completo
-interfaccia.volume = interface/NOVA_Volume_Change.wav completo
-interfaccia.schermata = interface/NOVA_Screenshot.wav completo
+interfaccia.finestra-aperta = interface/NOVA_Window_Open.wav completo -9
+interfaccia.finestra-chiusa = interface/NOVA_Window_Close.wav completo -9
+interfaccia.finestra-massimizzata = interface/NOVA_Window_Maximize.wav completo -7
+interfaccia.finestra-minimizzata = interface/NOVA_Window_Minimize.wav completo -13
+interfaccia.menu-aperto = interface/NOVA_Menu_Open.wav completo -6
+interfaccia.volume = interface/NOVA_Volume_Change.wav completo -4
+interfaccia.schermata = interface/NOVA_Screenshot.wav completo -7

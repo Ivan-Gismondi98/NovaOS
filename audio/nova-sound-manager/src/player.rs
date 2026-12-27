@@ -7,7 +7,7 @@ use nova_audio_client::{Access, Audio, Error as AudioError, Playback, Refusal, W
 use nova_program::files;
 use nova_rt::ipc::Handle;
 use nova_service::Manager;
-use nova_system_sounds::{VOICES, Voices, Volume, Wave, error};
+use nova_system_sounds::{Attenuation, VOICES, Voices, Volume, Wave, error};
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
@@ -32,6 +32,7 @@ impl Problem {
 
 struct Voice {
     file: Vec<u8>,
+    attenuation: Attenuation,
     /// Prossimo periodo da inviare.
     next: usize,
     playback: Playback,
@@ -42,7 +43,8 @@ impl Voice {
     fn advance(&mut self) -> Result<bool, AudioError> {
         // Controllato all'inizio, e da allora non è cambiato.
         let wave = Wave::parse(&self.file).map_err(|_| AudioError::Closed)?;
-        while let Some(period) = wave.period(self.next) {
+        while let Some(mut period) = wave.period(self.next) {
+            self.attenuation.apply(&mut period);
             match self.playback.write(&period, NOW) {
                 Ok(()) => self.next += 1,
                 Err(AudioError::TimedOut) => return Ok(false),
@@ -114,12 +116,13 @@ impl Player {
         &mut self,
         manager: &mut Manager,
         slot: usize,
-        file: Vec<u8>,
+        (file, attenuation): (Vec<u8>, Attenuation),
     ) -> Result<(), Problem> {
         self.voices[slot] = None;
         Wave::parse(&file).map_err(Problem::Wave)?;
         let mut voice = Voice {
             file,
+            attenuation,
             next: 0,
             playback: self.open(manager)?,
         };

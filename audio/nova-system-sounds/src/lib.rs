@@ -6,12 +6,14 @@
 
 extern crate alloc;
 
+mod attenuation;
 mod catalog;
 mod preferences;
 pub mod protocol;
 mod voices;
 mod wave;
 
+pub use attenuation::Attenuation;
 pub use catalog::{Catalog, MAX_ID, MAX_PATH, MAX_SOUNDS, Sound, Tier};
 pub use nova_audio_protocol::Volume;
 pub use preferences::{MAX_LENGTH, Preferences, Preset, Profile};

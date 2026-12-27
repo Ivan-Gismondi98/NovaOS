@@ -1,6 +1,6 @@
 # Suoni di sistema
 
-I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md) e [0141](../decisions/0141-suoni-della-scrivania.md).
+I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md), [0141](../decisions/0141-suoni-della-scrivania.md) e [0142](../decisions/0142-volumi-dei-suoni.md).
 
 **Hanno un suono i 30 eventi che il sistema conosce già; gli altri 10 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
 
@@ -11,7 +11,7 @@ I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requis
 | Percorso | Contenuto |
 |---|---|
 | `assets/audio/` | I suoni: WAV a 48 kHz, stereo, 16 bit, lo stesso formato del [servizio audio](servizio-audio.md) |
-| `assets/audio/catalogo.txt` | Identificatore, file e profilo di ogni evento |
+| `assets/audio/catalogo.txt` | Identificatore, file, profilo e correzione del volume di ogni evento |
 | `assets/audio/SHA256SUMS` | Impronte dei file |
 | `docs/audio/suoni/` | Documenti ricevuti con i suoni, invariati |
 | `audio/nova-system-sounds` | Catalogo, preferenze, lettura dei WAV, limiti alla riproduzione e messaggi |
@@ -21,10 +21,10 @@ I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requis
 ## Catalogo
 
 ```text
-rete.persa = system/network/NOVA_Network_Lost.wav standard
+rete.persa = system/network/NOVA_Network_Lost.wav standard -4
 ```
 
-L'ultima parola è il profilo più ridotto che attiva il suono.
+Dopo il file c'è il profilo più ridotto che attiva il suono, poi la correzione del volume in decibel. Pareggia i file, che hanno volumi molto diversi: i livelli sono nella [decisione 0142](../decisions/0142-volumi-dei-suoni.md).
 
 | Profilo | Suoni attivi |
 |---|---|
@@ -125,13 +125,13 @@ Il servizio le conserva in `preferenze-suoni/<utente>.txt`, che nessun altro pro
 
 Per gli eventi del sistema valgono le preferenze di chi è entrato. Quando nessuno è entrato, quindi anche all'avvio, valgono quelle dell'ultimo utente: chi sceglie Silenzioso non sente nemmeno il suono di avvio. Un ospite può cambiarle, ma si perdono all'uscita.
 
-Il volume riguarda solo i suoni di sistema e cambia anche quelli in corso. Si aggiunge al volume generale.
+Il volume riguarda solo i suoni di sistema e cambia anche quelli in corso. Si aggiunge al volume generale e alla correzione del catalogo.
 
 L'anteprima, `preview`, fa sentire un suono anche se è spento, ma non con il silenzio generale.
 
 ### Suoni dell'utente
 
-Con `replace` l'utente usa un proprio file al posto di quello originale, che resta al suo posto. Il file deve avere lo stesso formato; il servizio lo controlla prima di copiarlo in `preferenze-suoni/<utente>/<evento>.wav`. `Restore` torna all'originale per un evento, `Reset` per tutti insieme alle altre preferenze: in entrambi i casi la copia viene eliminata. Se la copia manca o è danneggiata si sente l'originale. Un ospite non può sostituire suoni.
+Con `replace` l'utente usa un proprio file al posto di quello originale, che resta al suo posto. Il suo volume non viene corretto. Il file deve avere lo stesso formato; il servizio lo controlla prima di copiarlo in `preferenze-suoni/<utente>/<evento>.wav`. `Restore` torna all'originale per un evento, `Reset` per tutti insieme alle altre preferenze: in entrambi i casi la copia viene eliminata. Se la copia manca o è danneggiata si sente l'originale. Un ospite non può sostituire suoni.
 
 Nelle Impostazioni il file si sceglie con la [finestra di sistema](../decisions/0205-finestra-per-scegliere-un-file.md): la pagina ne riceve una copia e non vede i documenti.
 
@@ -147,7 +147,7 @@ Quando un limite esclude un suono del sistema, il registro dice quale: `Repeated
 ## Aggiungere o sostituire un suono
 
 1. Copiare il file in `assets/audio/`, nel formato indicato e lungo al massimo 10 secondi.
-2. Aggiornare `catalogo.txt`. L'identificatore di un evento esistente non cambia.
+2. Aggiornare `catalogo.txt`. L'identificatore di un evento esistente non cambia. Se il volume è diverso dal livello previsto, la prova `sounds_are_as_loud_as_decided` indica di quanti decibel.
 3. Rigenerare le impronte dalla cartella `assets/audio`:
 
    ```bash
@@ -158,11 +158,11 @@ Quando un limite esclude un suono del sistema, il registro dice quale: `Repeated
 
 ## Prove
 
-Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato, stato iniziale uguale al catalogo originale e suoni dell'interfaccia attivi solo in Completo. Per le regole: profili e modifiche, preferenze salvate e rilette, testi errati, WAV danneggiati, incompleti o in altri formati, 200.000 file alterati a caso, ripetizioni e raffiche.
+Su Linux: catalogo valido ed errato, file mancanti o in più, impronte, formato, volume percepito dopo la correzione, stato iniziale uguale al catalogo originale e suoni dell'interfaccia attivi solo in Completo. Per le regole: profili e modifiche, preferenze salvate e rilette, testi errati, WAV danneggiati, incompleti o in altri formati, 200.000 file alterati a caso, ripetizioni e raffiche.
 
 In QEMU, nel sistema completo:
 
-- scenario `permessi`: un suono esce identico al suo file, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il canale delle Impostazioni cambia le preferenze ma non segnala eventi; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
+- scenario `permessi`: un suono esce per intero, uguale al suo file con la sola correzione del volume, campione per campione; lo stesso evento non si ripete finché non è finito, poi sì; un suono spento non parte, ma si può provare; eventi inesistenti e nomi errati vengono rifiutati; un suono dell'utente esce per intero al volume scelto, mentre un file in un altro formato viene rifiutato; le preferenze si ritrovano nelle sessioni successive; un'applicazione ottiene solo i suoni generici; il canale delle Impostazioni cambia le preferenze ma non segnala eventi; il suono di avvio esce per intero e quello di spegnimento arriva fino in fondo; scollegare e ricollegare il cavo di rete, entrare e uscire hanno il proprio suono;
 - scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni;
 - scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero;
 - scenario `scelta-file`: un file scelto dai documenti sostituisce un suono ed esce per intero; uno che di un suono ha solo il nome viene rifiutato;
