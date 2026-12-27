@@ -15,8 +15,10 @@ use crate::behavior::Behavior;
 use crate::ipc::{NOW, PROTOCOL as TEST, REPLY, REQUEST, channel, fail, ok, one_handle};
 
 /// Pagine del gestore e di tutti i servizi.
-const MANAGER_PAGES: u64 = 4000;
-const PAGES: u64 = 320;
+const MANAGER_PAGES: u64 = 6000;
+/// Il programma di prova occupa da solo circa 300 pagine, a cui si aggiungono le tabelle: con un margine stretto la
+/// posizione casuale in memoria decide se parte.
+const PAGES: u64 = 512;
 const LIMIT: Option<Duration> = Some(Duration::from_secs(30));
 /// Richieste dopo le quali il servizio `eco` si interrompe.
 const SERVED: u64 = 30;
