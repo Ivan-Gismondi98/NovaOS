@@ -20,8 +20,8 @@ use nova_boot_protocol::Framebuffer;
 use nova_hal::{Cache, DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_pci::{
-    Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Kind, Region,
-    SavedConfiguration, command,
+    Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Interrupts, Kind,
+    Region, SavedConfiguration, command,
 };
 use nova_speculation::{barrier, confine};
 
@@ -472,16 +472,18 @@ impl Control {
             .and_then(|index| function.regions[confine(index, function.regions.len())])
             .filter(|region| region.length <= MAX_LENGTH)
             .ok_or(CallError::Argument)?;
-        let reserved = function.interrupts.map(|table| {
-            pages(Region {
+        let reserved = match function.interrupts {
+            Some(Interrupts::Table(table)) => pages(Region {
                 start: table.start,
                 length: table.end() - table.start,
-            })
-        });
+            }),
+            // Le impostazioni sono nella configurazione, che nessun programma può scrivere.
+            Some(Interrupts::Single(_)) | None => 0..0,
+        };
         self.state.lock().changed = true;
         let address = space
             .lock()
-            .add_registers(self, pages(region), reserved.unwrap_or(0..0), Cache::Device)
+            .add_registers(self, pages(region), reserved, Cache::Device)
             .map_err(|_| CallError::Memory)?;
         Ok((address, region.length))
     }
@@ -625,10 +627,11 @@ impl Control {
 
     /// Collega un interrupt del dispositivo a un evento.
     pub(crate) fn connect(&self, index: u64, event: &Arc<Event>) -> Result<(), CallError> {
-        let table = self.device.function.interrupts.ok_or(CallError::Argument)?;
+        let function = &self.device.function;
+        let interrupts = function.interrupts.ok_or(CallError::Argument)?;
         let entry = u16::try_from(index)
             .ok()
-            .filter(|index| *index < table.count)
+            .filter(|index| *index < interrupts.count())
             .ok_or(CallError::Argument)?;
         // Il numero sceglie dove scrivere tra i registri del dispositivo.
         barrier();
@@ -640,13 +643,15 @@ impl Control {
         drop(state);
         // Anche un interrupt è una scrittura in memoria.
         self.activate()?;
-        if first {
+        if let Interrupts::Table(table) = interrupts
+            && first
+        {
             for index in 0..table.count {
                 self.device
                     .write_entry(&table, index, [0, 0, 0, ENTRY_MASKED])?;
             }
             with_configuration(|configuration| {
-                table.set_enabled(configuration, self.device.function.address, true);
+                table.set_enabled(configuration, function.address, true);
             });
         }
 
@@ -659,16 +664,20 @@ impl Control {
         };
         self.state.lock().interrupts.push((entry, number));
         let message = isolation::connect_interrupt(number, self.device.source())?;
-        self.device.write_entry(
-            &table,
-            entry,
-            [
-                message.address as u32,
-                (message.address >> 32) as u32,
-                message.value,
-                0,
-            ],
-        )
+        match interrupts {
+            Interrupts::Table(table) => {
+                let [low, high] = [message.address, message.address >> 32].map(|part| part as u32);
+                self.device
+                    .write_entry(&table, entry, [low, high, message.value, 0])
+            }
+            Interrupts::Single(single) => {
+                let value = u16::try_from(message.value).map_err(|_| CallError::Argument)?;
+                let is_connected = with_configuration(|configuration| {
+                    single.connect(configuration, function.address, message.address, value)
+                });
+                is_connected.then_some(()).ok_or(CallError::Argument)
+            }
+        }
     }
 
     /// Consente al dispositivo di accedere alla memoria.
@@ -702,9 +711,9 @@ impl Drop for Control {
             return;
         }
         device.change_command(command::BUS_MASTER, 0);
-        if let Some(table) = device.function.interrupts {
+        if let Some(available) = device.function.interrupts {
             with_configuration(|configuration| {
-                table.set_enabled(configuration, device.function.address, false);
+                available.disable(configuration, device.function.address);
             });
         }
         for (_, number) in interrupts {
@@ -720,18 +729,23 @@ impl Drop for Control {
         // Senza memoria condivisa, l'isolamento non ha mai concesso nulla.
         let contained = isolation::is_active() && boundary.is_none_or(Boundary::remove);
         if active && !reset {
-            // Un trasferimento in ritardo potrebbe finire nella memoria del programma successivo.
-            device.lost.store(true, Ordering::Release);
-            println!(
-                "Dispositivo {} non ripristinabile: resta spento, {} aree di memoria perse",
-                device.function.address,
-                if contained { 0 } else { buffers.len() }
-            );
             if !contained {
+                // Un trasferimento in ritardo potrebbe finire nella memoria del programma successivo.
+                device.lost.store(true, Ordering::Release);
+                println!(
+                    "Dispositivo {} non ripristinabile: resta spento, {} aree di memoria perse",
+                    device.function.address,
+                    buffers.len()
+                );
                 mem::forget(buffers);
+                return;
             }
-            isolation::report_rejected();
-            return;
+            // Non raggiunge più nulla, e in seguito raggiungerà solo la memoria del prossimo driver, che
+            // deve fermarlo prima di chiederne.
+            println!(
+                "Dispositivo {} non ripristinabile: isolato, affidato al prossimo driver",
+                device.function.address
+            );
         }
         drop(buffers);
         isolation::report_rejected();

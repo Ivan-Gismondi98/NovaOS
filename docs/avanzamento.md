@@ -100,7 +100,7 @@ Peso 4, conclusa.
 - QEMU, `chiavetta`: chiavette USB lette, scritte, tolte e sostituite a computer acceso
 - da fare: concentratori e altri dispositivi USB
 - da fare: chiavette aperte dal sistema, con i loro file a disposizione dell'utente
-- da fare: dischi SATA
+- QEMU, `disco-sata`: dischi SATA
 - da fare: altri dispositivi collegati e tolti a computer acceso
 - da fare: matrice di compatibilità con computer fisici
 

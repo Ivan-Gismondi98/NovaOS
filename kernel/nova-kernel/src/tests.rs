@@ -97,6 +97,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "dispositivi" => check_devices(info),
         "driver" => check_drivers(info),
         "disco" | "disco-nvme" => check_disks(info),
+        "disco-sata" => check_sata(info),
         "rete" => check_network(info),
         "audio" => check_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
@@ -119,8 +120,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "due-schermi" | "schermo-riserva" | "tempi-finestre" | "componenti" | "preferenze"
         | "finestre-firmware" | "permessi" | "suoni-guasto" | "pacchetti" | "applicazioni"
         | "archivio" | "supporto" | "recupero" | "riparazione" | "installazione"
-        | "installazione-nvme" | "versione-nuova" | "versione-errata" | "aggiornamento"
-        | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => check_sessions(info),
+        | "installazione-nvme" | "installazione-sata" | "versione-nuova" | "versione-errata"
+        | "aggiornamento" | "linux-pacchetti" | "linux-comandi" | "linux-strumenti" => {
+            check_sessions(info)
+        }
         "spegnimento" => {
             check_sessions(info);
             power::off()
@@ -1619,6 +1622,28 @@ fn check_disks(info: &BootInfo<'_>) {
     expect_no_objects();
 }
 
+/// Due dischi del controller SATA della scheda madre, che non prevede il ripristino.
+fn check_sata(info: &BootInfo<'_>) {
+    let is_controller =
+        |device: &Arc<Device>| (device.function.class, device.function.subclass) == (0x01, 0x06);
+    let Some(controller) = device::all().into_iter().find(is_controller) else {
+        panic!("controller SATA assente");
+    };
+    assert!(!controller.can_reset(), "controller ripristinabile");
+    let [manager, driver] = ["dispositivi", "driver-sata"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(controller)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UseSataDisks, 0)
+    }
+    .start();
+    expect_success(&test, "dischi SATA");
+    drop((near, test));
+    expect_no_objects();
+}
+
 fn network_card() -> Object {
     let is_card =
         |device: &Arc<Device>| (device.function.vendor, device.function.device) == (0x1af4, 0x1041);
@@ -1888,7 +1913,12 @@ fn check_devices(info: &BootInfo<'_>) {
     println!("Dispositivo abbandonato e ripreso");
 
     expect_success(&start(&fixed, Behavior::AbandonDevice, 0), "abbandono");
-    expect_success(&start(&fixed, Behavior::FindLostDevice, 0), "rifiuto");
+    if isolation::is_active() {
+        // Non raggiunge più la memoria di prima: il driver successivo lo ripristina da sé.
+        expect_success(&start(&fixed, Behavior::UseDevice, 1), "uso successivo");
+    } else {
+        expect_success(&start(&fixed, Behavior::FindLostDevice, 0), "rifiuto");
+    }
     assert!(!device::can_access_memory(&fixed), "dispositivo attivo");
     expect_no_objects();
     println!("Dispositivo senza ripristino provato");

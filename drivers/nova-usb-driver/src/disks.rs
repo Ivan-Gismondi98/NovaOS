@@ -4,13 +4,11 @@
 
 use core::time::Duration;
 
-use nova_block::{Description, SECTOR, removable, reply};
-use nova_disk_server::{Data, Memory, Operation, Server, Step};
+use nova_block::{Description, SECTOR, reply};
+use nova_disk_server::{Data, Group, Memory, Operation, Server, Step};
 use nova_driver::{Action, Error, MAX_CLIENTS, MAX_MESSAGE, Reply, Request};
 use nova_registers::Registers;
-use nova_rt::Rights;
 use nova_rt::device::Control;
-use nova_rt::ipc::Event;
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_usb::{Configuration, Endpoint, Request as ControlRequest, Transfer};
 use nova_usb_storage::{
@@ -433,7 +431,7 @@ impl Disk {
             "USB, porta {}: disco pronto, {size} MiB{suffix}",
             self.port
         ));
-        host.disks.announce();
+        host.disks.group.announce();
     }
 
     fn answer(&mut self, client: usize, is_done: bool, host: &mut Host) {
@@ -476,16 +474,11 @@ pub(crate) struct Disks {
     first_buffer: usize,
     pub(crate) list: [Option<Disk>; MAX_DISKS],
     pub(crate) server: Server<Copied>,
-    /// Disco usato da ogni client.
-    clients: [Option<usize>; MAX_CLIENTS],
+    group: Group,
     requests: [Option<Operation>; MAX_CLIENTS],
     /// Ultimo client servito: il turno passa al successivo.
     last: usize,
     replies: [Option<u32>; MAX_CLIENTS],
-    /// Client il cui disco non c'è più.
-    closing: [bool; MAX_CLIENTS],
-    /// Client da avvisare dei dischi nuovi.
-    watcher: Option<(usize, Event)>,
 }
 
 impl Disks {
@@ -499,12 +492,10 @@ impl Disks {
             first_buffer: (address.next_multiple_of(BUFFER as u64) - address) as usize,
             list: [const { None }; MAX_DISKS],
             server: Server::new(Copied),
-            clients: [None; MAX_CLIENTS],
+            group: Group::default(),
             requests: [None; MAX_CLIENTS],
             last: 0,
             replies: [None; MAX_CLIENTS],
-            closing: [false; MAX_CLIENTS],
-            watcher: None,
         })
     }
 
@@ -598,11 +589,8 @@ impl Disks {
             if place.take_if(|disk| disk.slot == slot).is_none() {
                 continue;
             }
-            for (client, disk) in self.clients.iter().enumerate() {
-                if *disk == Some(index) {
-                    self.closing[client] = true;
-                    (self.requests[client], self.replies[client]) = (None, None);
-                }
+            for client in self.group.remove(index) {
+                (self.requests[client], self.replies[client]) = (None, None);
             }
         }
     }
@@ -636,7 +624,7 @@ impl Disks {
 
     pub(crate) fn deadline(&self) -> Option<Duration> {
         let disks = self.list.iter().flatten();
-        let has_action = self.replies.iter().any(Option::is_some) || self.closing.contains(&true);
+        let has_action = self.replies.iter().any(Option::is_some) || self.group.has_closing();
         let now = has_action.then_some(Duration::ZERO);
         now.into_iter()
             .chain(disks.filter_map(Disk::deadline))
@@ -646,15 +634,14 @@ impl Disks {
     /// Toglie la prossima richiesta per un disco, a turno tra i client.
     fn next_request(&mut self, disk: usize) -> Option<(usize, Operation)> {
         let turns = (1..=MAX_CLIENTS).map(|step| (self.last + step) % MAX_CLIENTS);
-        let mut turns = turns.filter(|client| self.clients[*client] == Some(disk));
+        let mut turns = turns.filter(|client| self.group.disk(*client) == Some(disk));
         let client = turns.find(|client| self.requests[*client].is_some())?;
         self.last = client;
         Some((client, self.requests[client].take()?))
     }
 
     pub(crate) fn next_action(&mut self) -> Option<Action> {
-        if let Some(client) = self.closing.iter().position(|is_closing| *is_closing) {
-            self.closing[client] = false;
+        if let Some(client) = self.group.next_closing() {
             return Some(Action::Close(client));
         }
         let client = self.replies.iter().position(Option::is_some)?;
@@ -663,13 +650,11 @@ impl Disks {
     }
 
     pub(crate) fn is_client(&self, client: usize) -> bool {
-        self.clients[client].is_some()
+        self.group.disk(client).is_some()
     }
 
     pub(crate) fn disconnect(&mut self, client: usize) -> Result<(), Error> {
-        self.clients[client] = None;
-        self.closing[client] = false;
-        self.watcher.take_if(|(watcher, _)| *watcher == client);
+        self.group.disconnect(client);
         self.server.disconnect(client)
     }
 
@@ -680,8 +665,8 @@ impl Disks {
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply, Error> {
         let (client, free) = (request.client, request.free);
-        let index = self.clients[client];
-        let disk = index.and_then(|index| self.list[index].as_ref());
+        let disk = self.group.disk(client);
+        let disk = disk.and_then(|index| self.list[index].as_ref());
         let Some(description) = disk.and_then(|disk| disk.description) else {
             // Il disco non c'è più e il canale sta per chiudersi.
             return Ok(Reply::new(reply::FAILED));
@@ -693,69 +678,17 @@ impl Disks {
             }
             Step::Reply(reply) => {
                 if let (true, Some(free)) = (reply.share, free) {
-                    self.clients[free] = index;
+                    self.group.share(client, free);
                 }
                 reply
             }
         })
     }
 
-    /// Richiesta di chi cerca dischi, vedere [`removable`].
+    /// Richiesta di chi cerca dischi, vedere [`nova_block::removable`].
     pub(crate) fn offer(&mut self, request: &Request) -> Reply {
-        if request.length != 0 {
-            return Reply::new(removable::REFUSED);
-        }
-        match request.kind {
-            removable::WATCH => self.watch(request.client),
-            removable::TAKE => {
-                let is_free = |index: &usize| {
-                    let disk = self.list[*index].as_ref();
-                    disk.is_some_and(|disk| disk.description.is_some())
-                        && !self.clients.contains(&Some(*index))
-                };
-                let disk = (0..MAX_DISKS).find(is_free);
-                let (Some(disk), Some(free)) = (disk, request.free) else {
-                    return Reply::new(removable::NONE);
-                };
-                self.clients[free] = Some(disk);
-                Reply {
-                    share: true,
-                    ..Reply::new(removable::DISK)
-                }
-            }
-            _ => Reply::new(removable::REFUSED),
-        }
-    }
-
-    fn watch(&mut self, client: usize) -> Reply {
-        if let Some((watcher, _)) = &self.watcher
-            && *watcher != client
-        {
-            return Reply::new(removable::BUSY);
-        }
-        let event = Event::new().and_then(|event| {
-            let copy = event.0.duplicate(Rights::WAIT | Rights::TRANSFER)?;
-            Ok((event, copy))
-        });
-        let Ok((event, copy)) = event else {
-            return Reply::new(removable::REFUSED);
-        };
-        self.watcher = Some((client, event));
-        let mut disks = self.list.iter().flatten();
-        if disks.any(|disk| disk.description.is_some()) {
-            self.announce();
-        }
-        Reply {
-            handles: [Some(copy), None, None, None],
-            ..Reply::new(removable::WATCHING)
-        }
-    }
-
-    /// Avvisa che c'è un disco nuovo.
-    fn announce(&self) {
-        if let Some((_, event)) = &self.watcher {
-            // Se non è possibile, il client lo trova alla prossima richiesta.
-            let _ = event.signal();
-        }
+        let disks = self.list.iter().enumerate();
+        let ready = disks.filter_map(|(index, disk)| disk.as_ref()?.description.map(|_| index));
+        self.group.offer(request, ready)
     }
 }

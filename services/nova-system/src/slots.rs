@@ -1,6 +1,7 @@
 //! Il disco del sistema e le due versioni che contiene: quale è in esecuzione e se ha superato la prova.
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 
 use nova_block_client::{DiskError, RemoteDisk};
 use nova_boot_slots::{STATE_PARTITION, Slot, State, System};
@@ -90,11 +91,23 @@ impl Disk {
     /// Lo riconosce da una sua partizione: nel computer possono esserci altri dischi, anche con un'altra
     /// installazione.
     pub(crate) fn find(devices: &Devices, partition: Guid) -> Result<Self, Problem> {
-        let channels = devices.connect_disks()?;
-        if channels.is_empty() {
-            return Err(Problem::NoDisk);
+        let disks = devices.connect_disks()?;
+        let mut is_empty = disks.is_empty();
+        if let Some(disk) = Self::search(disks, partition)? {
+            return Ok(disk);
         }
-        for channel in channels {
+        // Preparare questi può richiedere secondi: si attendono solo se servono.
+        let disks = devices.connect_controllers()?;
+        is_empty &= disks.is_empty();
+        Self::search(disks, partition)?.ok_or(if is_empty {
+            Problem::NoDisk
+        } else {
+            Problem::Missing("disco con il volume del sistema")
+        })
+    }
+
+    fn search(disks: Vec<Channel>, partition: Guid) -> Result<Option<Self>, Problem> {
+        for channel in disks {
             let mut disk = RemoteDisk::new(channel)?;
             let sectors = disk.description().sectors;
             let read = |sector, data: &mut [u8; SECTOR]| disk.read(sector, data);
@@ -103,10 +116,10 @@ impl Disk {
             };
             let mut partitions = table.partitions.iter().flatten();
             if partitions.any(|found| found.id == partition) {
-                return Ok(Self { disk, table });
+                return Ok(Some(Self { disk, table }));
             }
         }
-        Err(Problem::Missing("disco con il volume del sistema"))
+        Ok(None)
     }
 
     /// Canale verso tutto il disco.

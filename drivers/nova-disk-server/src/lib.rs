@@ -4,8 +4,13 @@
 
 #![no_std]
 
+mod group;
+
+pub use group::Group;
+
 use nova_block::{Description, Part, Request, Transfer, reply};
 use nova_driver::{Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
+use nova_rt::device::Control;
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CONTIGUOUS_MEMORY, CallError};
 
@@ -23,6 +28,27 @@ pub trait Memory {
 
     /// Nessuno userà più la memoria.
     fn detach(&mut self, place: Self::Place) -> Result<(), Error>;
+}
+
+/// Memoria dei client, che il disco raggiunge da sé.
+pub struct Direct(pub Control);
+
+impl Memory for Direct {
+    /// Indirizzo valido per il disco.
+    type Place = u64;
+
+    fn attach(&mut self, memory: &SharedMemory, _: Mapping) -> Result<Option<u64>, Error> {
+        match self.0.attach(memory) {
+            Ok(address) => Ok(Some(address)),
+            Err(CallError::Closed) => Err(CallError::Closed.into()),
+            // Già collegata per un altro client, oppure memoria del driver esaurita.
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn detach(&mut self, address: u64) -> Result<(), Error> {
+        Ok(self.0.detach(address)?)
+    }
 }
 
 /// Byte consecutivi nella memoria di un client.

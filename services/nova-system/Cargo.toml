@@ -22,6 +22,7 @@ nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
 nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-sata-driver = { path = "../../drivers/nova-sata-driver" }
 nova-screen-driver = { path = "../../drivers/nova-screen-driver" }
 nova-sound-driver = { path = "../../drivers/nova-sound-driver" }
 nova-ethernet-driver = { path = "../../drivers/nova-ethernet-driver" }

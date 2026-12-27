@@ -18,6 +18,7 @@ nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
 nova-install-medium = { path = "../../boot/nova-install-medium" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-sata-driver = { path = "../../drivers/nova-sata-driver" }
 nova-startup = { path = "../nova-startup" }
 nova-supervision = { path = "../nova-supervision" }
 

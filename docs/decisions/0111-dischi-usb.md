@@ -31,7 +31,7 @@ I dischi collegati non vengono aperti da soli. Come mostrarli, chi può usarli e
 
 ## Conseguenze
 
-- Un disco USB non viene mai scambiato per quello del sistema, che si cerca solo tra NVMe e VirtIO.
+- Un disco USB non viene mai scambiato per quello del sistema, che non si cerca tra i dischi USB.
 - L'avvio e l'installazione da una chiavetta richiedono altro lavoro.
 - **Nessun disco vero è stato provato.** Farlo richiede un'autorizzazione esplicita e un disco senza dati da conservare.
 

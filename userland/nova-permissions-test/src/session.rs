@@ -188,6 +188,8 @@ pub(crate) fn run() {
         crate::sounds::check_second(&session.sounds);
         second(&session, &editor);
         crate::secrets::check_session(&session.secrets, false);
+        // Con quello dell'uscita, il suono dell'applicazione toglierebbe il posto a quello del prossimo accesso.
+        crate::sounds::wait_for_silence(&session.audio);
         println!("Seconda sessione provata");
     } else {
         change(SECOND, THIRD).unwrap();

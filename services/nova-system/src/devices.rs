@@ -13,11 +13,12 @@ use nova_input_client::Input;
 use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::MAX_HANDLES;
 use nova_rt::ipc::{Channel, Message};
+use nova_sata_driver::MANIFEST as SATA;
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
-    Child, MAX_NEWS, Resources, abandoned_name, connect_all, connect_driver, identity,
+    Child, MAX_NEWS, Resources, abandoned_name, connect_all, connect_driver, identity, take_disks,
 };
 
 use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
@@ -53,6 +54,8 @@ pub(crate) struct Devices {
     has_network: bool,
     has_audio: bool,
     disks: u8,
+    /// Controller SATA, ciascuno con un numero qualsiasi di dischi.
+    disk_controllers: u8,
     /// Tutti i dispositivi, con il driver che li usa.
     pub(crate) report: Vec<nova_diagnostics::Device>,
     /// Dispositivi di ogni driver di [`INPUTS`], tranne quelli il cui driver è stato abbandonato.
@@ -65,6 +68,7 @@ impl Devices {
         let mut devices = Self {
             manager: nova_startup::start_devices(resources)?,
             disks: 0,
+            disk_controllers: 0,
             report: Vec::new(),
             has_network: false,
             has_audio: false,
@@ -73,7 +77,7 @@ impl Devices {
         };
         for device in &resources.devices {
             let identity = identity(device)?;
-            let drivers = [DISK, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
+            let drivers = [DISK, SATA, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
             let driver = drivers
                 .iter()
                 .find(|driver| driver.suitability(identity).is_some());
@@ -84,6 +88,7 @@ impl Devices {
                 driver: driver.map(|driver| driver.name),
             });
             devices.disks += u8::from(DISK.suitability(identity).is_some());
+            devices.disk_controllers += u8::from(SATA.suitability(identity).is_some());
             devices.has_network |= NETWORK.suitability(identity).is_some();
             devices.has_audio |= AUDIO.suitability(identity).is_some();
             for ((driver, _), count) in INPUTS.iter().zip(&devices.inputs) {
@@ -106,6 +111,9 @@ impl Devices {
             }
         }
         devices.add_driver(resources, "driver-disco", &DISK)?;
+        if devices.disk_controllers > 0 {
+            devices.add_driver(resources, "driver-sata", &SATA)?;
+        }
         if devices.has_network {
             devices.add_driver(resources, "driver-rete", &NETWORK)?;
         }
@@ -138,6 +146,15 @@ impl Devices {
         connect_all(&self.manager, &DISK, self.disks, DISK_TIMEOUT, |name| {
             self.abandoned(name)
         })
+    }
+
+    /// Come [`Self::connect_disks`], per i dischi collegati a un controller che ne può avere più di uno.
+    pub(crate) fn connect_controllers(&self) -> Result<Vec<Channel>, Problem> {
+        let count = self.disk_controllers;
+        let drivers = connect_all(&self.manager, &SATA, count, DISK_TIMEOUT, |name| {
+            self.abandoned(name)
+        })?;
+        Ok(take_disks(&drivers))
     }
 
     /// Vero se c'è un dispositivo di questo tipo che il sistema sa usare.

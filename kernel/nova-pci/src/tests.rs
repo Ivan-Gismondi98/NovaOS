@@ -157,10 +157,10 @@ fn interrupt_table_must_fit_its_region() {
     machine.set(FIRST, 0x14, 0xfe00_0000, 0xffff_f000);
     machine.set(FIRST, 0x40, 0x0003_0011, 0xc000_0000);
     machine.set(FIRST, 0x44, 0x0000_0801, 0);
-    let table = Function::read(&mut machine, FIRST)
-        .unwrap()
-        .interrupts
-        .unwrap();
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    let Some(Interrupts::Table(table)) = function.interrupts else {
+        panic!("{:?}", function.interrupts);
+    };
     assert_eq!((table.count, table.region), (4, 1));
     assert_eq!((table.start, table.end()), (0xfe00_0800, 0xfe00_0840));
     table.set_enabled(&mut machine, FIRST, true);
@@ -173,6 +173,70 @@ fn interrupt_table_must_fit_its_region() {
         let function = Function::read(&mut machine, FIRST).unwrap();
         assert_eq!(function.interrupts, None, "{position:#x}");
     }
+}
+
+#[test]
+fn a_single_interrupt_is_set_in_the_configuration() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    machine.set(FIRST, 0x34, 0x40, 0);
+    // Il firmware lo ha lasciato attivo, con quattro interrupt.
+    machine.set(FIRST, 0x40, 0x01a5_0005, 0x0071_0000);
+    for offset in (0x44..0x58).step_by(4) {
+        machine.set(FIRST, offset, 0xffff_ffff, u32::MAX);
+    }
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    let interrupts = function.interrupts.unwrap();
+    let Interrupts::Single(single) = interrupts else {
+        panic!("{interrupts:?}");
+    };
+    assert_eq!(interrupts.count(), 1);
+    assert_eq!(machine.read(FIRST, 0x40), 0x01a4_0005);
+    assert!(single.connect(&mut machine, FIRST, 0x1_fee0_0000, 0x31));
+    let registers = [0x40, 0x44, 0x48, 0x4c, 0x50, 0x54].map(|offset| machine.read(FIRST, offset));
+    assert_eq!(
+        registers,
+        [0x0185_0005, 0xfee0_0000, 1, 0xffff_0031, 0, 0xffff_ffff]
+    );
+    interrupts.disable(&mut machine, FIRST);
+    assert_eq!(machine.read(FIRST, 0x40), 0x0184_0005);
+
+    // Indirizzi di 32 bit, senza sospensione.
+    machine.set(FIRST, 0x40, 0x0000_0005, 0x0071_0000);
+    machine.set(FIRST, 0x4c, 0xffff_ffff, u32::MAX);
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    let Some(Interrupts::Single(single)) = function.interrupts else {
+        panic!("{:?}", function.interrupts);
+    };
+    assert!(!single.connect(&mut machine, FIRST, 0x1_fee0_0000, 0x31));
+    assert!(single.connect(&mut machine, FIRST, 0xfee0_1000, 0x32));
+    let registers = [0x40, 0x44, 0x48, 0x4c].map(|offset| machine.read(FIRST, offset));
+    assert_eq!(registers, [0x0001_0005, 0xfee0_1000, 0x0032, 0xffff_ffff]);
+}
+
+#[test]
+fn a_single_interrupt_must_fit_the_capabilities() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    machine.set(FIRST, 0x34, 0xf4, 0);
+    machine.set(FIRST, 0xf4, 0x0080_0005, 0);
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    assert_eq!(function.interrupts, None);
+}
+
+#[test]
+fn the_table_is_preferred_to_a_single_interrupt() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    machine.set(FIRST, 0x34, 0x40, 0);
+    machine.set(FIRST, 0x14, 0xfe00_0000, 0xffff_f000);
+    machine.set(FIRST, 0x40, 0x0001_6005, 0x0001_0000);
+    machine.set(FIRST, 0x60, 0x8003_0011, 0xc000_0000);
+    machine.set(FIRST, 0x64, 0x0000_0801, 0);
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    assert!(matches!(function.interrupts, Some(Interrupts::Table(_))));
+    assert_eq!(machine.read(FIRST, 0x40), 0x6005);
+    assert_eq!(machine.read(FIRST, 0x60), 0x0003_0011);
 }
 
 #[test]

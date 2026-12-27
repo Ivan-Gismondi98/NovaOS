@@ -821,7 +821,8 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     for line in [
         "- 1af4:1042, disco: disco",
         "- 8086:2918, collegamento interno: nessun driver necessario",
-        "- 8086:2922, disco: NESSUN DRIVER",
+        "- 8086:2922, disco: sata",
+        "- 8086:2930, bus: NESSUN DRIVER",
         "- registro: avviato",
         "- rete: escluso, manca un dispositivo utilizzabile",
         "- errato: ESCLUSO, dichiarazione errata o dipendenza mancante",

@@ -32,7 +32,8 @@ pub mod reply {
     pub const SHARED: u32 = 5;
 }
 
-/// Protocollo con cui un driver consegna i dischi che si possono collegare e togliere.
+/// Protocollo con cui un driver consegna i propri dischi, quando possono essere più di uno o si possono collegare e
+/// togliere.
 ///
 /// Un canale verso un disco si chiude quando il disco viene tolto. Se lo si ricollega è un altro disco.
 pub mod removable {

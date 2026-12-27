@@ -1,6 +1,6 @@
 # Dischi
 
-Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. `drivers/nova-disk-driver` serve i dischi NVMe e il disco virtuale VirtIO di QEMU, ognuno con il proprio processo; `drivers/nova-usb-driver` serve quelli [USB](usb.md#dischi). Client, memoria e parti sono in comune, in `drivers/nova-disk-server`. I programmi possono usare `drivers/nova-block-client`, che divide le richieste e scambia i dati. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md), [0017](../decisions/0017-trasferimenti-dei-dischi.md), [0023](../decisions/0023-parti-dei-dischi.md) e [0088](../decisions/0088-dischi-nvme.md).
+Un disco è una sequenza di settori da 512 byte. Chi lo usa parla sempre lo stesso protocollo, `drivers/nova-block`, qualunque sia il driver. `drivers/nova-disk-driver` serve i dischi NVMe e il disco virtuale VirtIO di QEMU, ognuno con il proprio processo; `drivers/nova-sata-driver` serve quelli [SATA](#dischi-sata) e `drivers/nova-usb-driver` quelli [USB](usb.md#dischi), un processo per ogni controller. Client, memoria e parti sono in comune, in `drivers/nova-disk-server`. I programmi possono usare `drivers/nova-block-client`, che divide le richieste e scambia i dati. Le scelte e i motivi sono nelle decisioni [0015](../decisions/0015-dispositivi-a-blocchi.md), [0017](../decisions/0017-trasferimenti-dei-dischi.md), [0023](../decisions/0023-parti-dei-dischi.md), [0088](../decisions/0088-dischi-nvme.md) e [0112](../decisions/0112-dischi-sata.md).
 
 I dati passano direttamente tra il disco e una [memoria condivisa](../kernel/memoria-condivisa.md) del client: né il driver né il kernel li copiano. Partizioni e filesystem spettano al [servizio dei file](../storage/servizio-dei-file.md).
 
@@ -45,11 +45,25 @@ Il protocollo è in `drivers/nova-nvme`, che non dipende dal sistema. Il driver 
 
 Quando il sistema si chiude, il driver avvisa il disco e ne attende la conferma per mezzo secondo.
 
+## Dischi SATA
+
+Il protocollo è in `drivers/nova-ahci`, che non dipende dal sistema. Un controller può avere più dischi, al massimo sei insieme: chi li cerca chiede al driver, con il protocollo `nova_block::removable`, un canale verso ognuno.
+
+Il driver ripristina il controller, attende i dischi collegati per 2 secondi al massimo e il loro avvio per 15. Lettori ottici, dischi senza posizioni di 48 bit e settori diversi da 512 byte vengono ignorati, con il motivo nel registro.
+
+Se una richiesta non riesce:
+
+- dopo un errore del disco, come un settore illeggibile, la porta viene fermata e riavviata;
+- se il disco non risponde o il collegamento si è interrotto, il collegamento viene ripristinato e il driver controlla che il disco abbia ancora lo stesso modello, numero di serie e dimensione;
+- altrimenti il disco si considera perso e i suoi canali si chiudono.
+
+Un controller di solito non prevede un ripristino da parte del kernel: senza isolamento della memoria, un errore del driver lo rende inutilizzabile fino al riavvio. Vedere [Dispositivi](../kernel/dispositivi.md#fine-delluso).
+
 ## Prove
 
-Su Linux: formato di richieste e risposte, anche errate. Per NVMe anche code, elenchi delle pagine, controller e formati non compatibili.
+Su Linux: formato di richieste e risposte, anche errate. Per NVMe anche code, elenchi delle pagine, controller e formati non compatibili; per SATA registri delle porte, comandi, esiti e descrizioni non compatibili.
 
-In QEMU, scenari `disco` e `disco-nvme`, con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) attivo:
+In QEMU, scenari `disco`, `disco-nvme` e `disco-sata`, con l'[isolamento della memoria](../kernel/dispositivi.md#isolamento-della-memoria) attivo:
 
 - letture da uno a 2048 settori, 64 settori scritti in una richiesta e riletti, svuotamento;
 - nessuna modifica alla memoria fuori dalla parte richiesta;
@@ -58,10 +72,12 @@ In QEMU, scenari `disco` e `disco-nvme`, con l'[isolamento della memoria](../ker
 - più collegamenti di quanti il driver ne accolga insieme: ogni chiusura libera posto e memoria;
 - parti del disco: limiti, parti interne, posti che passano da un client a un altro;
 - contenuto conservato con un nuovo driver;
-- disco in sola lettura;
+- disco in sola lettura, tranne che per SATA;
 - a macchina spenta, `nova-dev` confronta ogni settore dei due dischi con quello atteso.
 
-Lo scenario `installazione-nvme` avvia il sistema installato da un disco NVMe.
+Gli scenari `installazione-nvme` e `installazione-sata` avviano il sistema installato da un disco NVMe e da uno SATA.
+
+Il recupero di un disco SATA che non risponde è stato provato accorciando temporaneamente l'attesa: il driver ripristina il collegamento e riconosce il disco. La prova non fa parte degli scenari, perché QEMU 8.2 si interrompe quando poi conclude la richiesta abbandonata.
 
 Lo scenario `disco` riesce anche con il kernel ottimizzato e con 1 e 8 processori. Fallisce se il driver ignora la posizione dei dati o i diritti sulla memoria, o se non la scollega alla chiusura.
 
@@ -71,6 +87,7 @@ Tempi misurati in QEMU senza virtualizzazione hardware, con il kernel ottimizzat
 
 - Una richiesta alla volta, al massimo di 1 MiB, o di 64 KiB per i dischi USB.
 - Mancata alimentazione non simulata: la durata dopo lo svuotamento dipende dalla conferma del disco.
-- NVMe provato solo con il disco simulato da QEMU, mai con uno vero.
-- Mancano TRIM, settori da 4096 byte, cambio di dimensione, più spazi di dati NVMe e dischi SATA.
+- NVMe e SATA provati solo con i dischi simulati da QEMU, mai con dischi veri.
+- I dischi SATA collegati a sistema acceso non vengono riconosciuti, e alla chiusura non ricevono l'ordine di fermarsi. I dischi dello stesso controller si alternano, una richiesta alla volta.
+- Mancano TRIM, settori da 4096 byte, cambio di dimensione, più spazi di dati NVMe.
 - Lo svuotamento chiesto da un client riguarda tutto il disco.

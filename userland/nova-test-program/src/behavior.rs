@@ -94,7 +94,8 @@ behaviors! {
     ManageServices,
     /// Servizio avviato dal gestore, con il ruolo indicato.
     ManagedService,
-    /// Usa un dispositivo, anche con richieste errate.
+    /// Usa un dispositivo, anche con richieste errate. Un argomento diverso da zero indica che il kernel non ha potuto
+    /// ripristinarlo.
     UseDevice,
     /// Lascia un dispositivo con richieste in corso. Con un argomento diverso da zero attende di
     /// essere fermato.
@@ -110,6 +111,8 @@ behaviors! {
     ManageDrivers,
     /// Usa due dischi, il secondo in sola lettura, tramite il gestore dei dispositivi.
     UseDisks,
+    /// Usa i due dischi di un controller SATA tramite il gestore dei dispositivi.
+    UseSataDisks,
     /// Usa una scheda di rete tramite il gestore dei dispositivi.
     UseNetwork,
     /// Usa due schede audio tramite il gestore dei dispositivi.

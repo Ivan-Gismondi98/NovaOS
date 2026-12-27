@@ -32,6 +32,11 @@ fn device(handle: u64) -> Device {
 
 impl Generator {
     fn start(control: &Control) -> Self {
+        Self::start_after(control, true)
+    }
+
+    /// Senza `is_reset` il kernel non ha potuto ripristinare il dispositivo: lo fa `Transport::start`.
+    fn start_after(control: &Control, is_reset: bool) -> Self {
         let layout = ok(Layout::find(|offset| control.read_configuration(offset)));
         let Some(layout) = layout else {
             panic!("dispositivo non VirtIO");
@@ -45,7 +50,10 @@ impl Generator {
             panic!("registri non accessibili");
         };
         // Il programma precedente può averlo lasciato a metà di una richiesta.
-        assert!(transport.is_initial(), "dispositivo non ripristinato");
+        assert!(
+            transport.is_initial() == is_reset,
+            "ripristino diverso dal previsto"
+        );
         assert!(transport.start(0) == Ok(0), "dispositivo non pronto");
         let memory = ok(control.map_memory(QUEUE_BYTES));
         // SAFETY: come sopra; nessun altro usa la memoria.
@@ -90,7 +98,7 @@ impl Generator {
 }
 
 /// Usa il dispositivo e controlla ciò che il kernel deve rifiutare.
-pub(crate) fn use_device(handle: u64) {
+pub(crate) fn use_device(handle: u64, is_reset: bool) {
     let device = device(handle);
     let identity = ok(device.read_configuration(0));
     assert!(identity as u16 == nova_virtio::VENDOR, "altro dispositivo");
@@ -114,7 +122,7 @@ pub(crate) fn use_device(handle: u64) {
     expect(control.0.duplicate(Rights::NONE), CallError::Rights);
     refuse_bad_requests(&control);
 
-    let mut generator = Generator::start(&control);
+    let mut generator = Generator::start_after(&control, is_reset);
     expect(control.connect_interrupt(0), CallError::Busy);
     let start = generator.buffer.start.as_ptr().addr();
     let mut previous = [0; 32];

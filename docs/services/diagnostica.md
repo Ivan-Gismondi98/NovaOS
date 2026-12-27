@@ -14,7 +14,8 @@ Memoria per i programmi: 143 MiB
 
 Dispositivi
 - 1af4:1042, disco: disco
-- 8086:2922, disco: NESSUN DRIVER
+- 8086:2922, disco: sata
+- 8086:2930, bus: NESSUN DRIVER
 
 Servizi
 - registro: avviato

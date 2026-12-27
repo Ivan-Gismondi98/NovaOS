@@ -10,7 +10,7 @@
 mod interrupts;
 mod reset;
 
-pub use interrupts::{ENTRY_MASKED, ENTRY_SIZE, InterruptTable};
+pub use interrupts::{ENTRY_MASKED, ENTRY_SIZE, InterruptTable, Interrupts, SingleInterrupt};
 pub use reset::SavedConfiguration;
 
 use core::fmt;
@@ -103,7 +103,7 @@ pub struct Function {
     /// Solo regioni in memoria a cui il firmware ha dato un indirizzo. Quelle a 64 bit occupano due
     /// posti, di cui il secondo resta vuoto.
     pub regions: [Option<Region>; 6],
-    pub interrupts: Option<InterruptTable>,
+    pub interrupts: Option<Interrupts>,
 }
 
 impl Function {
@@ -133,7 +133,7 @@ impl Function {
             subclass: class as u8,
             kind,
             regions,
-            interrupts: InterruptTable::read(configuration, address, &regions),
+            interrupts: Interrupts::read(configuration, address, &regions),
         })
     }
 }

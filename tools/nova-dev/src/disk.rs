@@ -33,8 +33,9 @@ pub(crate) fn path(directory: &Path, index: u32) -> PathBuf {
     directory.join(format!("disco{index}.img"))
 }
 
-/// Opzioni di QEMU per aprire il disco. `path` ha già le virgole raddoppiate.
-pub(crate) fn source(index: u32, path: &str) -> String {
+/// Opzioni di QEMU per aprire il disco. `path` ha già le virgole raddoppiate. Il
+/// secondo è in sola lettura, se il controller lo permette.
+pub(crate) fn source(index: u32, path: &str, can_protect: bool) -> String {
     let name = format!("driver=raw,node-name=disco{index}");
     if index == 0 {
         format!(
@@ -43,7 +44,8 @@ pub(crate) fn source(index: u32, path: &str) -> String {
              file.inject-error.0.sector={UNREADABLE}"
         )
     } else {
-        format!("{name},read-only=on,file.driver=file,file.filename={path}")
+        let protection = if can_protect { ",read-only=on" } else { "" };
+        format!("{name}{protection},file.driver=file,file.filename={path}")
     }
 }
 
@@ -69,6 +71,11 @@ pub(crate) fn slow_down(directory: &Path, log: &Path, end: Instant) -> Result<()
 
 /// Come [`slow_down`], per un disco NVMe.
 pub(crate) fn slow_down_nvme(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    limit_speed("/machine/peripheral/unita0", directory, log, end)
+}
+
+/// Come [`slow_down`], per un disco SATA.
+pub(crate) fn slow_down_sata(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     limit_speed("/machine/peripheral/unita0", directory, log, end)
 }
 
