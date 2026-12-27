@@ -20,6 +20,7 @@ nova-backup = { path = "../nova-backup" }
 nova-external-disks = { path = "../nova-external-disks" }
 nova-partition = { path = "../nova-partition" }
 nova-permissions = { path = "../../services/nova-permissions" }
+nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }
 zeroize = { version = "1.9.2", default-features = false }

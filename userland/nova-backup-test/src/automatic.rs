@@ -22,14 +22,15 @@ mod program {
     use std::process::{ChildStdout, Stdio};
     use std::time::Duration;
 
-    use nova_backup::KEEP_FOR;
-    use nova_backup_agent::back_up;
+    use nova_backup::{HEADER, KEEP_FOR};
     use nova_backup_agent::disks::{
         Result, choose, command, now, random, read_key, secrets, volumes, with_volume,
     };
-    use nova_external_disks::{ExternalDisks, Volume};
+    use nova_backup_agent::{archive_folder, back_up};
+    use nova_external_disks::{ExternalDisks, Id, Volume};
     use nova_rt::ipc::{Channel, Event, Handle, wait};
     use nova_secrets_client::Secrets;
+    use nova_system_sounds_client::SystemSounds;
 
     const LETTER: &str = "/dati/documenti/lettera.txt";
     const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -60,9 +61,38 @@ mod program {
         Ok(())
     }
 
+    /// Con un archivio danneggiato la copia non riesce, e un suono lo segnala. Alla fine l'archivio è come prima.
+    fn check_failure(
+        disks: &ExternalDisks,
+        disk: &Id,
+        session: &Secrets,
+        sounds: &SystemSounds,
+    ) -> Result {
+        let header = with_volume(disks, disk, true, |disk| {
+            let path = archive_folder(disk).join(HEADER);
+            let header = fs::read(&path)?;
+            fs::write(&path, "danneggiato")?;
+            Ok(header)
+        })?;
+        let mut agent = command(disks, session, Some(sounds))?
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut lines = BufReader::new(agent.stdout.take().ok_or("uscita assente")?);
+        expect(&mut lines, "Suono file.backup-fallito: Unavailable")?;
+        let mut line = String::new();
+        lines.read_line(&mut line)?;
+        assert!(line.starts_with("Copia di sicurezza rinviata: "), "{line}");
+        agent.kill()?;
+        agent.wait()?;
+        with_volume(disks, disk, true, |disk| {
+            Ok(fs::write(archive_folder(disk).join(HEADER), header)?)
+        })
+    }
+
     pub(crate) fn run() -> Result {
         let disks = ExternalDisks(service(nova_external_disks::SERVICE));
         let session = Secrets(service(nova_secrets_client::SERVICE));
+        let sounds = SystemSounds(service(nova_system_sounds_client::SERVICE));
         let event = disks.watch().map_err(|error| format!("{error:?}"))?;
         let found = wait_for(&disks, &event, 2)?;
         let chosen = found.iter().find(|volume| volume.sectors > LARGEST);
@@ -82,12 +112,16 @@ mod program {
         })?;
 
         fs::write(LETTER, "nuova\n")?;
-        let mut agent = command(&disks, &session)?.stdout(Stdio::piped()).spawn()?;
+        let mut agent = command(&disks, &session, Some(&sounds))?
+            .stdout(Stdio::piped())
+            .spawn()?;
         let mut lines = BufReader::new(agent.stdout.take().ok_or("uscita assente")?);
         expect(
             &mut lines,
             "Copia di sicurezza eseguita: 1 file, 0 non letti, 1 copie scadute eliminate",
         )?;
+        // Con le preferenze iniziali si sentono solo le copie non riuscite.
+        expect(&mut lines, "Suono file.backup-completato: Disabled")?;
         println!("Disco delle copie da ricollegare");
         wait_for(&disks, &event, 1)?;
         println!("Disco delle copie tolto");
@@ -95,6 +129,7 @@ mod program {
         expect(&mut lines, "Copia di sicurezza già presente")?;
         agent.kill()?;
         agent.wait()?;
+        check_failure(&disks, &chosen, &session, &sounds)?;
         println!("Copie automatiche provate");
         Ok(())
     }

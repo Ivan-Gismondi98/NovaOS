@@ -214,6 +214,7 @@ impl SoundManager {
         };
         Ok(match question {
             Question::ShareApplication => Ok((Answer::Shared, Some(Client::Application))),
+            Question::ShareService => Ok((Answer::Shared, Some(Client::Service))),
             Question::Status => {
                 let status = Answer::Status {
                     profile: preferences.profile(),

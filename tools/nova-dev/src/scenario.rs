@@ -1824,6 +1824,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Copia di sicurezza eseguita",
             "Disco delle copie da ricollegare",
             "Copia di sicurezza già presente",
+            "Suono file.backup-fallito: Unavailable",
             "Copie automatiche provate",
             "Sistema chiuso",
             KERNEL_FINISHED,

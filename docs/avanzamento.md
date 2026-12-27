@@ -157,7 +157,8 @@ Peso 2, conclusa.
 - QEMU, `versione-nuova`: suono di un aggiornamento completato
 - QEMU, `versione-errata`: suono di un aggiornamento fallito
 - QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti
-- da fare: suoni degli altri 28 eventi
+- QEMU, `copie`: suoni delle copie di sicurezza, riuscite e fallite
+- da fare: suoni degli altri 26 eventi
 
 ## Fase 12: Schermo, finestre e input
 

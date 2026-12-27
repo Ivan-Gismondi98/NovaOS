@@ -5,6 +5,7 @@
 #[cfg(target_os = "nova")]
 pub mod disks;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,6 +17,26 @@ pub const FOLDER: &str = "Copie NOVA OS";
 pub const INTERVAL: Duration = Duration::from_hours(24);
 /// Nome della cartella personale nelle copie.
 pub const HOME: &str = "dati";
+
+/// Suoni dell'esito di una copia, dal catalogo di sistema.
+pub const COMPLETED: &str = "file.backup-completato";
+pub const FAILED: &str = "file.backup-fallito";
+
+/// Dischi su cui l'ultima copia non è riuscita. Dopo un errore si riprova spesso, ma si avvisa una volta sola.
+#[derive(Debug, Default)]
+pub struct Failures<Id>(BTreeSet<Id>);
+
+impl<Id: Ord> Failures<Id> {
+    /// Vero se è il primo errore dopo una copia riuscita.
+    pub fn record(&mut self, disk: Id) -> bool {
+        self.0.insert(disk)
+    }
+
+    /// Una copia è riuscita: il prossimo errore si segnala di nuovo.
+    pub fn clear(&mut self, disk: &Id) {
+        self.0.remove(disk);
+    }
+}
 
 /// Copia appena eseguita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +52,12 @@ pub struct Done {
 #[must_use]
 pub fn archive_folder(disk: &Path) -> PathBuf {
     disk.join(FOLDER)
+}
+
+/// Vero se il disco contiene un archivio, anche danneggiato o di qualcun altro.
+#[must_use]
+pub fn has_archive(disk: &Path) -> bool {
+    archive_folder(disk).join(HEADER).exists()
 }
 
 /// Crea l'archivio su un disco scelto dall'utente. La chiave restituita va conservata tra i suoi segreti, quella di

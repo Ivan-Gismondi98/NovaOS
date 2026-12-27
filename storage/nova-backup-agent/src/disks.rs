@@ -14,6 +14,7 @@ use nova_partition::LINUX_DATA;
 use nova_permissions::{Application, Profile};
 use nova_rt::ipc::Channel;
 use nova_secrets_client::{Refusal, Request, Secrets};
+use nova_system_sounds_client::SystemSounds;
 use zeroize::Zeroizing;
 
 pub type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -44,8 +45,12 @@ pub fn secrets(secrets: &Secrets) -> Result<Secrets> {
 }
 
 /// Comando con cui una sessione avvia le copie automatiche. Il programma legge la cartella personale, senza poterla
-/// modificare. Si ferma con la sessione.
-pub fn command(disks: &ExternalDisks, session: &Secrets) -> Result<Command> {
+/// modificare, e può solo segnalare suoni. Si ferma con la sessione.
+pub fn command(
+    disks: &ExternalDisks,
+    session: &Secrets,
+    sounds: Option<&SystemSounds>,
+) -> Result<Command> {
     let disks = disks.share().map_err(unavailable)?;
     let secrets = secrets(session)?;
     let mut command = Command::new(PROGRAM);
@@ -60,6 +65,13 @@ pub fn command(disks: &ExternalDisks, session: &Secrets) -> Result<Command> {
     ] {
         // Il canale passa al comando.
         command.service(name, ManuallyDrop::new(channel).0.raw());
+    }
+    // Senza suoni le copie funzionano lo stesso.
+    if let Some(Ok(sounds)) = sounds.map(|sounds| sounds.share_service(TIMEOUT)) {
+        command.service(
+            nova_system_sounds_client::SERVICE,
+            ManuallyDrop::new(sounds.0).0.raw(),
+        );
     }
     Ok(command)
 }
