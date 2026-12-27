@@ -6,7 +6,7 @@ use nova_display_protocol::Shortcut;
 use nova_interaction::{Engine, Interaction, Key, Modifiers, Operation, Preset, Target};
 use nova_window_manager::{Bounds, Fill, WindowKey, WindowManager};
 
-use crate::layout::{Layout, State, code};
+use crate::layout::{Layout, State, code, compose, is_accent};
 
 /// Attesa prima di ripetere un tasto tenuto premuto, e tra una ripetizione e l'altra.
 const REPEAT_DELAY: Duration = Duration::from_millis(500);
@@ -38,6 +38,8 @@ pub(crate) struct Keyboard {
     caps_lock: bool,
     num_lock: bool,
     repeat: Option<Repeat>,
+    /// Accento di un tasto morto, e finestra in cui aspetta la sua lettera.
+    accent: Option<(char, Option<WindowKey>)>,
     mode: Option<Mode>,
     is_restored: bool,
     is_reader_asked: bool,
@@ -51,6 +53,7 @@ impl Keyboard {
             caps_lock: false,
             num_lock: true,
             repeat: None,
+            accent: None,
             mode: None,
             is_restored: false,
             is_reader_asked: false,
@@ -104,9 +107,7 @@ impl Keyboard {
             code::NUM_LOCK => self.num_lock = !self.num_lock,
             _ => {}
         }
-        let is_modifier =
-            code >= code::CONTROL[0] || code == code::CAPS_LOCK || code == code::NUM_LOCK;
-        if !is_modifier {
+        if !is_modifier(code) {
             self.repeat = Some(Repeat {
                 code,
                 next: time + REPEAT_DELAY,
@@ -270,9 +271,14 @@ impl Keyboard {
         }
     }
 
-    fn write(&self, windows: &mut WindowManager, code: u16, is_repeated: bool, time: Duration) {
+    fn write(&mut self, windows: &mut WindowManager, code: u16, is_repeated: bool, time: Duration) {
         let modifiers = self.modifiers();
         windows.key(code, true, is_repeated, convert(modifiers), time);
+        if is_modifier(code) {
+            return;
+        }
+        // Un tasto che non scrive nulla lo annulla.
+        let accent = self.accent.take();
         if modifiers.control || modifiers.alt || modifiers.system {
             return;
         }
@@ -282,8 +288,23 @@ impl Keyboard {
             caps_lock: self.caps_lock,
             num_lock: self.num_lock,
         };
-        if let Some(character) = self.layout.character(code, state) {
-            windows.text(character);
+        let Some(character) = self.layout.character(code, state) else {
+            return;
+        };
+        let focus = windows.focused();
+        let accent = accent.filter(|(_, window)| *window == focus);
+        match accent {
+            Some((accent, _)) => {
+                for character in compose(accent, character).into_iter().flatten() {
+                    windows.text(character);
+                }
+            }
+            None if is_accent(character) => {
+                if !is_repeated {
+                    self.accent = Some((character, focus));
+                }
+            }
+            None => windows.text(character),
         }
     }
 
@@ -330,6 +351,10 @@ impl Keyboard {
         }
         true
     }
+}
+
+fn is_modifier(code: u16) -> bool {
+    code >= code::CONTROL[0] || code == code::CAPS_LOCK || code == code::NUM_LOCK
 }
 
 fn convert(modifiers: Modifiers) -> nova_display_protocol::Modifiers {

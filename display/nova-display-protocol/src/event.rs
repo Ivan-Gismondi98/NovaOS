@@ -116,10 +116,21 @@ pub enum KeyboardLayout {
     #[default]
     Italian,
     American,
+    British,
+    French,
+    Spanish,
+    German,
 }
 
 impl KeyboardLayout {
-    pub const ALL: [Self; 2] = [Self::Italian, Self::American];
+    pub const ALL: [Self; 6] = [
+        Self::Italian,
+        Self::American,
+        Self::British,
+        Self::French,
+        Self::Spanish,
+        Self::German,
+    ];
 
     /// Nome per l'utente.
     #[must_use]
@@ -127,6 +138,10 @@ impl KeyboardLayout {
         match self {
             Self::Italian => "Italiana",
             Self::American => "Americana",
+            Self::British => "Britannica",
+            Self::French => "Francese",
+            Self::Spanish => "Spagnola",
+            Self::German => "Tedesca",
         }
     }
 

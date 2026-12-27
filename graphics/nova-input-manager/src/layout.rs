@@ -31,8 +31,49 @@ const EXTRA: u16 = 0x64;
 const KEYPAD: u16 = 0x54;
 const KEYPAD_ONE: u16 = 0x59;
 
-/// Carattere semplice, con Maiusc, con AltGr e con entrambi. Lo spazio indica che non c'è.
+/// Carattere semplice, con Maiusc, con AltGr e con entrambi. Lo spazio indica che non c'è, un accento combinante che
+/// il tasto è morto: l'accento va sul carattere seguente.
 type Levels = [char; 4];
+
+const GRAVE: char = '\u{300}';
+const ACUTE: char = '\u{301}';
+const CIRCUMFLEX: char = '\u{302}';
+const DIAERESIS: char = '\u{308}';
+
+/// Accento di un tasto morto, lo stesso scritto da solo, e le lettere che lo possono avere.
+const ACCENTS: [(char, char, &str, &str); 4] = [
+    (GRAVE, '`', "aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
+    (ACUTE, '´', "aeiouyAEIOUY", "áéíóúýÁÉÍÓÚÝ"),
+    (CIRCUMFLEX, '^', "aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+    (DIAERESIS, '¨', "aeiouyAEIOUY", "äëïöüÿÄËÏÖÜŸ"),
+];
+
+pub(crate) fn is_accent(character: char) -> bool {
+    ACCENTS.iter().any(|(accent, ..)| *accent == character)
+}
+
+/// Ciò che si scrive dopo un tasto morto. Se la lettera non ha quell'accento si scrivono entrambi; con lo spazio, il
+/// solo accento.
+pub(crate) fn compose(accent: char, character: char) -> [Option<char>; 2] {
+    let alone = |accent| {
+        let mut accents = ACCENTS.iter();
+        accents.find_map(|(dead, alone, ..)| (*dead == accent).then_some(*alone))
+    };
+    if character == ' ' {
+        return [alone(accent), None];
+    }
+    let mut accents = ACCENTS.iter();
+    let composed = accents
+        .find(|(dead, ..)| *dead == accent)
+        .and_then(|(.., plain, accented)| {
+            let mut pairs = plain.chars().zip(accented.chars());
+            pairs.find_map(|(plain, accented)| (plain == character).then_some(accented))
+        });
+    match composed {
+        Some(composed) => [Some(composed), None],
+        None => [alone(accent), alone(character).or(Some(character))],
+    }
+}
 
 /// Disposizione di tastiera.
 #[derive(Debug)]
@@ -42,8 +83,10 @@ pub struct Layout {
     /// Dal codice 0x2d al codice 0x38.
     symbols: [Levels; 12],
     extra: Levels,
-    /// Lettere con un carattere su AltGr.
-    third: &'static [(char, char)],
+    /// Lettere con un carattere su AltGr, e con Maiusc e AltGr.
+    third: &'static [(char, char, char)],
+    /// Tasti delle lettere che ne scrivono altre. Le prime sono quelle della tastiera americana.
+    moved: &'static [(char, Levels)],
 }
 
 const fn two(plain: char, shifted: char) -> Levels {
@@ -57,6 +100,10 @@ impl From<KeyboardLayout> for &'static Layout {
         match layout {
             KeyboardLayout::Italian => &Layout::ITALIAN,
             KeyboardLayout::American => &Layout::AMERICAN,
+            KeyboardLayout::British => &Layout::BRITISH,
+            KeyboardLayout::French => &Layout::FRENCH,
+            KeyboardLayout::Spanish => &Layout::SPANISH,
+            KeyboardLayout::German => &Layout::GERMAN,
         }
     }
 }
@@ -91,7 +138,8 @@ impl Layout {
             two('-', '_'),
         ],
         extra: two('<', '>'),
-        third: &[('e', '€')],
+        third: &[('e', '€', ' ')],
+        moved: &[],
     };
 
     pub const AMERICAN: Self = Self {
@@ -123,6 +171,147 @@ impl Layout {
         ],
         extra: NONE,
         third: &[],
+        moved: &[],
+    };
+
+    pub const BRITISH: Self = Self {
+        digits: [
+            two('1', '!'),
+            two('2', '"'),
+            two('3', '£'),
+            ['4', '$', '€', ' '],
+            two('5', '%'),
+            two('6', '^'),
+            two('7', '&'),
+            two('8', '*'),
+            two('9', '('),
+            two('0', ')'),
+        ],
+        symbols: [
+            two('-', '_'),
+            two('=', '+'),
+            two('[', '{'),
+            two(']', '}'),
+            two('#', '~'),
+            two('#', '~'),
+            two(';', ':'),
+            two('\'', '@'),
+            ['`', '¬', '¦', ' '],
+            two(',', '<'),
+            two('.', '>'),
+            two('/', '?'),
+        ],
+        extra: two('\\', '|'),
+        third: &[
+            ('a', 'á', 'Á'),
+            ('e', 'é', 'É'),
+            ('i', 'í', 'Í'),
+            ('o', 'ó', 'Ó'),
+            ('u', 'ú', 'Ú'),
+        ],
+        moved: &[],
+    };
+
+    pub const FRENCH: Self = Self {
+        digits: [
+            two('&', '1'),
+            ['é', '2', '~', ' '],
+            ['"', '3', '#', ' '],
+            ['\'', '4', '{', ' '],
+            ['(', '5', '[', ' '],
+            ['-', '6', '|', ' '],
+            ['è', '7', '`', ' '],
+            ['_', '8', '\\', ' '],
+            ['ç', '9', '^', ' '],
+            ['à', '0', '@', ' '],
+        ],
+        symbols: [
+            [')', '°', ']', ' '],
+            ['=', '+', '}', ' '],
+            two(CIRCUMFLEX, DIAERESIS),
+            ['$', '£', '¤', ' '],
+            two('*', 'µ'),
+            two('*', 'µ'),
+            two('m', 'M'),
+            two('ù', '%'),
+            ['²', ' ', ' ', ' '],
+            two(';', '.'),
+            two(':', '/'),
+            two('!', '§'),
+        ],
+        extra: two('<', '>'),
+        third: &[('e', '€', ' ')],
+        moved: &[
+            ('q', two('a', 'A')),
+            ('w', two('z', 'Z')),
+            ('a', two('q', 'Q')),
+            ('z', two('w', 'W')),
+            ('m', two(',', '?')),
+        ],
+    };
+
+    pub const SPANISH: Self = Self {
+        digits: [
+            ['1', '!', '|', ' '],
+            ['2', '"', '@', ' '],
+            ['3', '·', '#', ' '],
+            ['4', '$', '~', ' '],
+            ['5', '%', '€', ' '],
+            ['6', '&', '¬', ' '],
+            two('7', '/'),
+            two('8', '('),
+            two('9', ')'),
+            two('0', '='),
+        ],
+        symbols: [
+            two('\'', '?'),
+            two('¡', '¿'),
+            [GRAVE, CIRCUMFLEX, '[', ' '],
+            ['+', '*', ']', ' '],
+            ['ç', 'Ç', '}', ' '],
+            ['ç', 'Ç', '}', ' '],
+            two('ñ', 'Ñ'),
+            [ACUTE, DIAERESIS, '{', ' '],
+            ['º', 'ª', '\\', ' '],
+            two(',', ';'),
+            two('.', ':'),
+            two('-', '_'),
+        ],
+        extra: two('<', '>'),
+        third: &[('e', '€', ' ')],
+        moved: &[],
+    };
+
+    pub const GERMAN: Self = Self {
+        digits: [
+            two('1', '!'),
+            ['2', '"', '²', ' '],
+            ['3', '§', '³', ' '],
+            two('4', '$'),
+            two('5', '%'),
+            two('6', '&'),
+            ['7', '/', '{', ' '],
+            ['8', '(', '[', ' '],
+            ['9', ')', ']', ' '],
+            ['0', '=', '}', ' '],
+        ],
+        symbols: [
+            ['ß', '?', '\\', ' '],
+            two(ACUTE, GRAVE),
+            two('ü', 'Ü'),
+            ['+', '*', '~', ' '],
+            two('#', '\''),
+            two('#', '\''),
+            two('ö', 'Ö'),
+            two('ä', 'Ä'),
+            two(CIRCUMFLEX, '°'),
+            two(',', ';'),
+            two('.', ':'),
+            two('-', '_'),
+        ],
+        extra: ['<', '>', '|', ' '],
+        third: &[('q', '@', ' '), ('e', '€', ' '), ('m', 'µ', ' ')],
+        moved: &[('y', two('z', 'Z')), ('z', two('y', 'Y'))],
     };
 
     fn levels(&self, code: u16) -> Levels {
@@ -131,9 +320,12 @@ impl Layout {
             list.get(index).copied()
         };
         if let Some(letter) = letter(code) {
-            let third = self.third.iter().find(|(plain, _)| *plain == letter);
-            let third = third.map_or(' ', |(_, third)| *third);
-            return [letter, letter.to_ascii_uppercase(), third, ' '];
+            if let Some((_, levels)) = self.moved.iter().find(|(place, _)| *place == letter) {
+                return *levels;
+            }
+            let third = self.third.iter().find(|(plain, ..)| *plain == letter);
+            let (_, third, fourth) = third.copied().unwrap_or((letter, ' ', ' '));
+            return [letter, letter.to_ascii_uppercase(), third, fourth];
         }
         if code == EXTRA {
             return self.extra;
@@ -143,7 +335,7 @@ impl Layout {
             .unwrap_or(NONE)
     }
 
-    /// Carattere prodotto da un tasto, se ne produce uno.
+    /// Carattere prodotto da un tasto, se ne produce uno, o accento combinante di un tasto morto.
     pub(crate) fn character(&self, code: u16, state: State) -> Option<char> {
         if code == SPACE {
             return Some(' ');
@@ -156,7 +348,7 @@ impl Layout {
         if character == ' ' {
             return None;
         }
-        if !state.caps_lock {
+        if !state.caps_lock || state.alt_gr {
             return Some(character);
         }
         // Con le lettere Maiusc e Bloc Maiusc si annullano; con le accentate, che sotto a Maiusc hanno un
@@ -188,6 +380,9 @@ impl Layout {
             code::UP => Key::Up,
             0x3a..=0x45 => function(0x3a, 1),
             0x68..=0x73 => function(0x68, 13),
+            // Anche dove le cifre si scrivono con Maiusc.
+            0x1e..=0x26 => Key::Character(char::from(b'1' + (code - DIGITS) as u8)),
+            0x27 => Key::Character('0'),
             _ => {
                 let [plain, ..] = self.levels(code);
                 return plain.is_alphanumeric().then_some(Key::Character(plain));

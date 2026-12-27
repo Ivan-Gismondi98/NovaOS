@@ -25,7 +25,7 @@ NOVA OS usava sempre la disposizione italiana. Chi ha una tastiera americana tro
 
 - Le scorciatoie con una lettera seguono la posizione del tasto. Nelle due disposizioni lettere e cifre sono allo stesso posto.
 - Chi usa la tastiera americana preme il pulsante a ogni accesso, se la password contiene simboli. Ricordare l'ultima scelta sul computer è possibile, ma richiede un file che esista prima dell'accesso.
-- Tasti morti e composizione dei caratteri mancano ancora.
+- Altre disposizioni e tasti morti sono arrivati con la decisione [0204](0204-altre-tastiere-e-tasti-morti.md).
 
 ## Verifica
 
