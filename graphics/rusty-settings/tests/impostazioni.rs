@@ -11,6 +11,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
+use nova_backup_control::{
+    Activity, Content, Disk, Failure, Outcome as BackupOutcome, Request as BackupRequest, Saved,
+    State,
+};
 use nova_display_protocol::{
     Button, Configuration, EventKind, KeyboardLayout, Modifiers, Point, Scale, ScreenInfo, Size,
     TransparencyCost,
@@ -29,9 +33,9 @@ use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use rusty_settings::{
-    Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission, Question, Refusal,
-    Services, Settings, Sounds, User, WRONG_SOUND, heard, list_profiles, read_profile,
-    save_profile,
+    BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission,
+    Question, Refusal, Services, Settings, Sounds, User, WRONG_SOUND, heard, list_profiles,
+    read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -70,6 +74,13 @@ struct World {
     correction: Option<i64>,
     /// Perché il firewall e l'orologio rifiutano le modifiche.
     refusal: Option<Refusal>,
+    /// Assente se il servizio delle copie non risponde.
+    backups: Option<State>,
+    backup_contents: BackupContents,
+    /// Richieste sulle copie, come le stampa Rust.
+    backup_requests: Vec<String>,
+    /// Volte in cui i file ripristinati sono arrivati nei documenti.
+    kept: u32,
     /// Motivo con cui rifiutano ogni richiesta.
     fault: Option<&'static str>,
 }
@@ -337,6 +348,25 @@ impl Services for Fake {
         world.correction = Some(new);
         world.date = (first + new).cast_unsigned();
         Ok(())
+    }
+
+    fn backups(&mut self) -> Option<State> {
+        self.0.borrow().backups
+    }
+
+    fn backup_contents(&mut self) -> BackupContents {
+        self.0.borrow().backup_contents.clone()
+    }
+
+    fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool {
+        let mut world = self.0.borrow_mut();
+        world.backup_requests.push(format!("{request:?}"));
+        world.fault.is_none()
+    }
+
+    fn keep_restored(&mut self) -> bool {
+        self.0.borrow_mut().kept += 1;
+        true
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {
@@ -1714,4 +1744,149 @@ fn others_only_choose_their_time_zone() {
     window.click(Role::NavigationItem, "Data e ora");
     assert!(window.has("Il servizio dell'orologio non risponde."));
     assert!(window.has("Fuso orario"));
+}
+
+/// Pagina delle copie con questi dischi e queste copie.
+fn backups(state: State, disks: &[Content], copies: u16) -> Window {
+    let disk = |(id, content): (u8, &Content)| Disk {
+        id: [id; 16],
+        name: format!("Disco {id}"),
+        bytes: 64_000_000_000,
+        content: *content,
+    };
+    let copy = |number: u16| Saved {
+        id: [number.to_le_bytes()[0]; 12],
+        // Il 27 dicembre 2026 alle 16:40 a Roma, poi un giorno prima per volta.
+        time: 1_798_386_000 - u64::from(number) * 86400,
+        files: 12,
+        bytes: 3_400_000,
+        skipped: 0,
+    };
+    let mut window = Window::new(World {
+        backups: Some(state),
+        backup_contents: BackupContents {
+            disks: (1..).zip(disks).map(disk).collect(),
+            copies: (0..copies).map(copy).collect(),
+            recovery_key: None,
+        },
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Copie di sicurezza");
+    window
+}
+
+impl Window {
+    /// Il servizio passa a un altro stato, e la pagina lo legge.
+    fn backups_become(&mut self, state: State) {
+        {
+            let mut world = self.world.borrow_mut();
+            let revision = world.backups.unwrap().revision + 1;
+            world.backups = Some(State { revision, ..state });
+        }
+        std::thread::sleep(self.settings.pause().unwrap());
+        assert!(self.settings.work());
+        self.view.invalidate();
+    }
+
+    fn backup_requests(&self) -> Vec<String> {
+        std::mem::take(&mut self.world.borrow_mut().backup_requests)
+    }
+}
+
+#[test]
+fn the_first_disk_for_copies_shows_its_recovery_key() {
+    let state = State {
+        unsuitable: 1,
+        ..State::default()
+    };
+    let mut window = backups(state, &[Content::Nothing, Content::Unknown], 0);
+    assert!(window.has("Disco non scelto"));
+    assert!(window.has("1 altro volume collegato non può"));
+    assert!(!window.has("Copia adesso"));
+    window.click(Role::Button, "Usa questo disco");
+    let created = format!("{:?}", BackupRequest::Create([1; 16]));
+    assert_eq!(window.backup_requests(), [created]);
+    let key = "ABCD-EFGH";
+    window.world.borrow_mut().backup_contents.recovery_key = Some(key.into());
+    let ready = State {
+        has_archive: true,
+        has_recovery_key: true,
+        outcome: Some(BackupOutcome::Ready),
+        ..State::default()
+    };
+    window.backups_become(ready);
+    assert!(window.has(key));
+    window.click(Role::Button, "L'ho scritta");
+    assert_eq!(window.backup_requests(), ["ForgetRecoveryKey"]);
+}
+
+#[test]
+fn copies_are_made_and_restored_on_request() {
+    let state = State {
+        has_archive: true,
+        ..State::default()
+    };
+    let mut window = backups(state, &[Content::Own], 9);
+    assert!(window.has("dom 27 dic 2026, 16:40"));
+    window.click(Role::Button, "Copia adesso");
+    assert_eq!(window.backup_requests(), ["BackUp"]);
+    assert!(!window.has("sab 19 dic 2026, 16:40"));
+    window.click(Role::Button, "Mostra tutte le 9 copie");
+    assert!(window.has("sab 19 dic 2026, 16:40"));
+    window.click(Role::Button, "Ripristina");
+    let restored = BackupRequest::Restore([0; 12], "Copia del 2026-12-27 16.40");
+    assert_eq!(window.backup_requests(), [format!("{restored:?}")]);
+    // Finché lavora non accetta altro.
+    window.backups_become(State {
+        activity: Activity::Restoring,
+        ..state
+    });
+    assert!(window.has("Non scollegare il disco"));
+    window.click(Role::Button, "Copia adesso");
+    assert!(window.backup_requests().is_empty());
+    assert_eq!(window.world.borrow().kept, 0);
+    window.backups_become(State {
+        outcome: Some(BackupOutcome::Restored {
+            files: 12,
+            damaged: 1,
+        }),
+        ..state
+    });
+    assert!(window.has("12 file ripristinati in Documenti"));
+    assert!(window.has("1 file non più leggibili"));
+    assert_eq!(window.world.borrow().kept, 1);
+}
+
+#[test]
+fn another_disk_needs_a_confirmation_or_its_key() {
+    let state = State {
+        has_archive: true,
+        ..State::default()
+    };
+    let mut window = backups(state, &[Content::Nothing, Content::Other], 0);
+    assert!(window.has("Disco non collegato"));
+    window.click(Role::Button, "Usa questo disco");
+    assert!(window.backup_requests().is_empty());
+    window.click(Role::Button, "Cambia disco");
+    let created = format!("{:?}", BackupRequest::Create([1; 16]));
+    assert_eq!(window.backup_requests(), [created]);
+    window.click(Role::Button, "Riapri le copie");
+    window.click(Role::TextField, "Chiave di recupero di queste copie");
+    window.write("abcd efgh");
+    window.enter();
+    let adopted = format!("{:?}", BackupRequest::Adopt([2; 16], "abcd efgh"));
+    assert_eq!(window.backup_requests(), [adopted]);
+    window.backups_become(State {
+        outcome: Some(BackupOutcome::Failed(Failure::WrongKey)),
+        ..state
+    });
+    assert!(window.has("La chiave di recupero non è quella"));
+}
+
+#[test]
+fn without_the_backup_service_the_page_says_so() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Copie di sicurezza");
+    assert!(window.has("Il servizio delle copie non risponde"));
+    assert!(!window.has("Copia adesso"));
 }

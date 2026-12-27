@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         service(nova_identity_client::SERVICE),
         service(nova_permissions_client::SERVICE),
         service(nova_clock_client::SERVICE),
+        service(nova_backup_control::SERVICE),
         door.clone(),
     );
     let mut settings = Settings::new(Box::new(system));

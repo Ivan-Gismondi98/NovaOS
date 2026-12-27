@@ -123,6 +123,9 @@ pub(crate) fn boot(
             if script == Script::Files {
                 external::create(&work_dir.0)?;
             }
+            if script == Script::Copies {
+                backups::create(&work_dir.0)?;
+            }
             if script == Script::Network {
                 network::start(&work_dir.0, false)?;
             }
@@ -203,6 +206,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
+        Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
@@ -292,6 +296,10 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Files) => {
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
+        }
+        Devices::Desktop(Script::Copies) => {
+            backups::check_chosen(&work_dir.0)?;
+            volume::check_restored(&work_dir.0)?;
         }
         Devices::Desktop(Script::FileChoice) => {
             volume::check_file_choice(&work_dir.0)?;
@@ -1051,6 +1059,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_external_disks(&mut add, directory, 2)?;
             let devices = [external::DEVICES[0], external::UNREADABLE];
             add_usb(&mut add, port(13), 13, &devices);
+        }
+        if devices == Devices::Desktop(Script::Copies) {
+            add_external_disks(&mut add, directory, 1)?;
+            add_usb(&mut add, port(13), 13, &backups::DEVICES[..1]);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));

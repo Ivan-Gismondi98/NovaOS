@@ -27,8 +27,8 @@ impl Folder {
     }
 
     fn left(&self, key: &Key, now: u64) -> Option<u64> {
-        let left = time_left(&self.disk(), key, now).unwrap();
-        left.map(|left| left.as_secs())
+        let (content, copies) = look(&self.disk(), Some(key)).unwrap();
+        (content == Content::Own).then(|| time_left(&copies, now).as_secs())
     }
 
     fn back_up(&self, key: &Key, now: u64) -> Done {

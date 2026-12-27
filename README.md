@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 241 voci, 8 sono complete, 163 funzionano solo in QEMU e 70 sono da fare.
+Su 242 voci, 8 sono complete, 164 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 241 voci, 8 sono complete, 163 funzionano solo in QEMU e 70 sono da fare.
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 59 | 8 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 36% | 0 | 8 | 3 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
@@ -133,7 +133,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.
 
-**Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano. Manca l'interfaccia per scegliere il disco delle copie e ripristinare i file.
+**Limiti:** il disco non è cifrato. I dischi NTFS si leggono ma non si modificano. Dalle copie si ripristinano tutti i documenti insieme, non un singolo file.
 
 **Approfondimenti:** [filesystem](docs/storage/filesystem.md) · [servizio dei file](docs/storage/servizio-dei-file.md) · [volumi](docs/storage/volumi.md) · [controllo di ext4](docs/storage/controllo-ext4.md) · [dischi esterni](docs/storage/dischi-esterni.md) · [copie di sicurezza](docs/storage/copie-di-sicurezza.md)
 <!-- fine area: file -->
@@ -393,6 +393,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Pagina Rete delle Impostazioni di NOVA OS: un amministratore ha bloccato un'applicazione, un altro utente lo vede ma non può cambiarlo](docs/design/prototipo/nova-os-rete.jpg)
 
 *Schermate reali in QEMU, affiancate: a sinistra un amministratore, a destra un utente standard.*
+
+![Pagina Copie di sicurezza delle Impostazioni di NOVA OS: la chiave di recupero da scrivere dopo la scelta del disco, e i documenti di una copia ripristinati](docs/design/prototipo/nova-os-copie.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- Per le copie di sicurezza si sceglie un disco esterno e si scrive su carta la chiave di recupero. Da allora si fanno da sole, e i documenti di una copia si ripristinano in una cartella nuova, senza toccare quelli di adesso.
 
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 

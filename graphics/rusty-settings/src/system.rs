@@ -8,6 +8,9 @@ use std::time::Duration;
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_audio_protocol::Device;
+use nova_backup_control::{
+    Backups, Error as BackupError, Request as BackupRequest, State as BackupState,
+};
 use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
 };
@@ -36,7 +39,7 @@ use nova_system_sounds_client::{
 use nova_ui::Options;
 
 use crate::{
-    Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
+    BackupContents, Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
     Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, WRONG_SOUND, facts, heard,
     list_profiles, read_profile, save_profile,
 };
@@ -79,6 +82,8 @@ pub struct System {
     clock: Option<Clock>,
     /// La regola, finché il servizio non lo fa scadere.
     adjustment: Option<Clock>,
+    /// Assente dopo un'interruzione del servizio.
+    backups: Option<Backups>,
     /// Apre la finestra per scegliere un file.
     display: Rc<DisplayDoor>,
     /// File che l'utente sta scegliendo.
@@ -94,6 +99,7 @@ impl System {
         identity: Option<ipc::Channel>,
         firewall: Option<ipc::Channel>,
         clock: Option<ipc::Channel>,
+        backups: Option<ipc::Channel>,
         display: Rc<DisplayDoor>,
     ) -> Self {
         Self {
@@ -108,6 +114,7 @@ impl System {
             protection: None,
             clock: clock.map(Clock),
             adjustment: None,
+            backups: backups.map(Backups),
             display,
             file: None,
         }
@@ -619,6 +626,48 @@ impl Services for System {
         };
         self.adjustment = None;
         Err(refusal)
+    }
+
+    fn backups(&mut self) -> Option<BackupState> {
+        let state = self.backups.as_ref()?.state();
+        if state.is_err() {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.backups = None;
+        }
+        state.ok()
+    }
+
+    fn backup_contents(&mut self) -> BackupContents {
+        let read = |backups: &Backups| {
+            Ok::<_, BackupError>(BackupContents {
+                disks: backups.disks()?,
+                copies: backups.copies()?,
+                recovery_key: backups.recovery_key()?,
+            })
+        };
+        let contents = self.backups.as_ref().map(read);
+        let Some(Ok(contents)) = contents else {
+            self.backups = None;
+            return BackupContents::default();
+        };
+        contents
+    }
+
+    fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool {
+        let result = self
+            .backups
+            .as_ref()
+            .map(|backups| backups.perform(request));
+        if matches!(result, Some(Err(BackupError::Unavailable))) {
+            self.backups = None;
+        }
+        matches!(result, Some(Ok(())))
+    }
+
+    fn keep_restored(&mut self) -> bool {
+        let applications = self.applications.as_mut();
+        let answer = applications.map(|service| service.ask(&Request::KeepRestored, TIMEOUT));
+        matches!(answer, Some(Ok(Reply::Done)))
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {

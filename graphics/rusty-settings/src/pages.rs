@@ -43,11 +43,12 @@ pub enum Page {
     Network,
     Account,
     Time,
+    Backups,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Look,
         Self::Desktop,
         Self::Screens,
@@ -58,6 +59,7 @@ impl Page {
         Self::Network,
         Self::Account,
         Self::Time,
+        Self::Backups,
         Self::About,
     ];
 
@@ -74,6 +76,7 @@ impl Page {
             Self::Network => "Rete",
             Self::Account => "Account",
             Self::Time => "Data e ora",
+            Self::Backups => "Copie di sicurezza",
             Self::About => "Informazioni",
         }
     }
@@ -90,6 +93,7 @@ impl Page {
             Self::Network => "network",
             Self::Account => "user",
             Self::Time => "clock",
+            Self::Backups => "drive",
             Self::About => "info",
         }
     }
@@ -111,6 +115,7 @@ impl Page {
             | Self::Applications
             | Self::Network
             | Self::Account
+            | Self::Backups
             | Self::About => "",
         }
     }
@@ -497,6 +502,7 @@ impl Settings {
                 }
                 nodes
             }
+            (Page::Backups, _) => self.show_backups(theme),
             (Page::Network, _) => self.show_network(theme, width),
             (Page::Account, _) => self.show_account(theme, width),
             (Page::About, _) => {

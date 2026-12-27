@@ -242,6 +242,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `launcher` | [Launcher](../apps/scrivania.md#launcher), applicazioni preferite, riavvio e spegnimento veri della macchina virtuale |
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
+| `impostazioni-copie` | [Pagina Copie di sicurezza](../apps/impostazioni.md#copie-di-sicurezza): disco scelto, chiave di recupero, documenti ripristinati |
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |
 | `scelta-file` | [Un file scelto dall'utente](../decisions/0205-finestra-per-scegliere-un-file.md) sostituisce un suono, senza che le Impostazioni leggano i documenti |
 | `suoni-scrivania` | [Suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania-e-dei-file) di finestre, menu, volume, notifiche, copie e Cestino, confrontati con i file |

@@ -74,7 +74,7 @@ mod program {
             fs::write(&path, "danneggiato")?;
             Ok(header)
         })?;
-        let mut agent = command(disks, session, Some(sounds))?
+        let mut agent = command(disks, session, Some(sounds), None)?
             .stdout(Stdio::piped())
             .spawn()?;
         let mut lines = BufReader::new(agent.stdout.take().ok_or("uscita assente")?);
@@ -112,7 +112,7 @@ mod program {
         })?;
 
         fs::write(LETTER, "nuova\n")?;
-        let mut agent = command(&disks, &session, Some(&sounds))?
+        let mut agent = command(&disks, &session, Some(&sounds), None)?
             .stdout(Stdio::piped())
             .spawn()?;
         let mut lines = BufReader::new(agent.stdout.take().ok_or("uscita assente")?);

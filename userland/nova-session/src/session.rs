@@ -33,16 +33,18 @@ fn service(name: &str) -> Option<Channel> {
     take_service(name).and_then(Handle::from_raw).map(Channel)
 }
 
-/// Copie automatiche, in secondo piano. Senza di loro la sessione continua.
+/// Copie automatiche, in secondo piano, e il canale con cui le Impostazioni le comandano. Senza di loro la sessione
+/// continua.
 fn start_backups(
     disks: &ExternalDisks,
     secrets: &Secrets,
     sounds: Option<&SystemSounds>,
-) -> Option<Child> {
-    let command = nova_backup_agent::disks::command(disks, secrets, sounds);
+) -> Option<(Child, Option<Channel>)> {
+    let (near, far) = Channel::pair().map(|[near, far]| (near, far)).ok().unzip();
+    let command = nova_backup_agent::disks::command(disks, secrets, sounds, far);
     let started = command.and_then(|mut command| Ok(command.spawn()?));
     match started {
-        Ok(child) => Some(child),
+        Ok(child) => Some((child, near)),
         Err(error) => {
             println!("Copie automatiche non avviate: {error}");
             None
@@ -60,6 +62,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     let backups = disks
         .as_ref()
         .and_then(|disks| start_backups(disks, &secrets, sounds.as_ref()));
+    let (backups, control) = backups.unzip();
     let channels = Channels {
         permissions: Permissions(permissions.ok_or("servizio dei permessi assente")?),
         secrets,
@@ -79,6 +82,11 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         services.extend(service(name).map(|channel| (name, channel)));
     }
     services.extend(disks.map(|disks| (nova_external_disks::SERVICE, disks.0)));
+    services.extend(
+        control
+            .flatten()
+            .map(|channel| (nova_backup_control::SERVICE, channel)),
+    );
     let status = nova_app_manager::run(Path::new(DESKTOP), channels, services);
     if let Some(mut backups) = backups {
         // Una copia interrotta non compare tra le altre, e la prossima ne riusa le parti.

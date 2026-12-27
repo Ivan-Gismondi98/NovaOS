@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod account;
+mod backups;
 mod clock;
 mod gestures;
 mod network;
@@ -36,6 +37,7 @@ use nova_ui::{ScreenInfo, TransparencyCost};
 
 use account::Account;
 pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
+pub use backups::{BackupContents, CONFIRM_DISK, NOW, RECOVERY_KEY, WRITTEN, copy_id, disk_id};
 pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
 use network::Network;
@@ -65,6 +67,7 @@ pub const SEARCH: WidgetId = WidgetId::new("cerca");
 pub const PAGE: WidgetId = WidgetId::new("pagina");
 const RESULT: WidgetId = WidgetId::new("risultato");
 const CONTENT: WidgetId = WidgetId::new("contenuto");
+const LIST: WidgetId = WidgetId::new("elenco");
 /// Ore e minuti si scelgono a passi di un quarto d'ora.
 const QUARTERS: f32 = 95.0;
 
@@ -103,9 +106,12 @@ pub struct Settings {
     /// Che cosa non è riuscito.
     problem: Option<String>,
     scroll: f32,
+    /// Lo stesso, per l'elenco delle pagine.
+    list_scroll: f32,
     account: Account,
     network: Network,
     clock: clock::Clock,
+    backups: backups::Backups,
 }
 
 impl Settings {
@@ -134,9 +140,11 @@ impl Settings {
             place: TextEdit::default(),
             problem: None,
             scroll: 0.0,
+            list_scroll: 0.0,
             account: Account::new(),
             network: Network::default(),
             clock: clock::Clock::default(),
+            backups: backups::Backups::default(),
         };
         settings.read_gestures();
         settings.read_preferences();
@@ -249,13 +257,14 @@ impl Settings {
             Page::Account => self.open_account(),
             Page::Network => self.open_network(),
             Page::Time => self.open_clock(),
+            Page::Backups => self.open_backups(),
             _ => {}
         }
     }
 
     fn sidebar(&self, scale: f32) -> Node {
         let field = Node::field(SEARCH, "Cerca", "Cerca", &self.search).leading_icon("search");
-        let mut nodes = vec![field];
+        let mut nodes = Vec::new();
         if self.search.text().trim().is_empty() {
             nodes.extend((0..).zip(Page::ALL).map(|(index, page)| {
                 Node::nav_item(
@@ -277,8 +286,10 @@ impl Settings {
                 Node::nav_item(RESULT.item(index), page.icon(), name, false)
             }));
         }
-        nodes.push(Node::spacer());
-        Node::column(nodes)
+        let list = Node::column(nodes).gap(base::SPACE_2).width(Length::Fill);
+        // Con il testo grande le voci non entrano tutte.
+        let list = Node::scroll(LIST, "Pagine", self.list_scroll, list);
+        Node::column([field, list])
             .padding(base::SPACE_3)
             .gap(base::SPACE_2)
             .width(Length::Fixed(SIDEBAR * (0.4 + 0.6 * scale)))
@@ -351,6 +362,7 @@ impl Application for Settings {
             || self.act_on_unlock(&action)
             || self.act_on_network(&action)
             || self.act_on_clock(&action)
+            || self.act_on_backups(&action)
             || self.act_on_account(&action)
             || self.act_on_zone(&action)
         {
@@ -391,6 +403,7 @@ impl Application for Settings {
             }
             Action::Submit(OTHER_COLOR) => self.change_color(),
             Action::Scroll(CONTENT, offset) => self.scroll = offset,
+            Action::Scroll(LIST, offset) => self.list_scroll = offset,
             _ => {}
         }
     }
@@ -403,6 +416,7 @@ impl Application for Settings {
         let pauses = [
             self.account_pause(),
             self.network_pause(),
+            self.backups_pause(),
             self.volume_pause(),
         ];
         pauses.into_iter().flatten().min()
@@ -410,8 +424,10 @@ impl Application for Settings {
 
     fn work(&mut self) -> bool {
         // Vanno eseguite tutte.
-        let is_new =
-            self.work_on_network() | self.work_on_computer_audio() | self.work_on_replaced_sound();
+        let is_new = self.work_on_network()
+            | self.work_on_backups()
+            | self.work_on_computer_audio()
+            | self.work_on_replaced_sound();
         self.work_on_account() || is_new
     }
 

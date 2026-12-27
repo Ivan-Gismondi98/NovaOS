@@ -17,6 +17,7 @@ bench = false
 nova-app-manager = { path = "../../applications/nova-app-manager" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-backup-agent = { path = "../../storage/nova-backup-agent" }
+nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-identity-client = { path = "../../services/nova-identity-client" }

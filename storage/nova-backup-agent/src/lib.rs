@@ -2,14 +2,19 @@
 
 #![forbid(unsafe_code)]
 
+pub mod control;
 #[cfg(target_os = "nova")]
 pub mod disks;
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use nova_backup::{Archive, Error, HEADER, Key, Random, RecoveryKey, Source, Totals};
+use nova_backup::{
+    Archive, CopyId, Error, Existing, HEADER, Key, Random, RecoveryKey, Restored, Source, Totals,
+};
+use nova_backup_control::{Content, PARTIAL, Saved, free_name};
 
 /// Cartella dell'archivio, nella radice del disco esterno.
 pub const FOLDER: &str = "Copie NOVA OS";
@@ -17,6 +22,8 @@ pub const FOLDER: &str = "Copie NOVA OS";
 pub const INTERVAL: Duration = Duration::from_hours(24);
 /// Nome della cartella personale nelle copie.
 pub const HOME: &str = "dati";
+/// La parte della cartella personale che l'utente vede: il resto sono i dati delle applicazioni.
+const DOCUMENTS: &str = "documenti";
 
 /// Suoni dell'esito di una copia, dal catalogo di sistema.
 pub const COMPLETED: &str = "file.backup-completato";
@@ -68,28 +75,45 @@ pub fn create(disk: &Path, random: Random<'_>) -> Result<(Key, RecoveryKey), Err
     Ok((archive.key().clone(), recovery))
 }
 
-/// Tempo che manca alla prossima copia su questo disco, zero se va fatta ora. `None` se il disco non contiene
-/// l'archivio di questa chiave. Non modifica nulla.
-///
-/// Conta anche una copia a cui manca qualche file: ripeterla subito non lo renderebbe leggibile. Un orologio tornato indietro non rinvia le copie.
-pub fn time_left(disk: &Path, key: &Key, now: u64) -> Result<Option<Duration>, Error> {
+/// Che cosa contiene un disco, e le copie se si aprono con la chiave dell'utente. Non modifica nulla.
+pub fn look(disk: &Path, key: Option<&Key>) -> Result<(Content, Vec<Saved>), Error> {
     let root = archive_folder(disk);
     if !root.join(HEADER).try_exists()? {
-        return Ok(None);
+        return Ok((Content::Nothing, Vec::new()));
     }
+    let Some(key) = key else {
+        return Ok((Content::Other, Vec::new()));
+    };
     let archive = match Archive::open_with(&root, key) {
         Ok(archive) => archive,
         // È l'archivio di un altro utente o di un altro computer.
-        Err(Error::Key) => return Ok(None),
+        Err(Error::Key) => return Ok((Content::Other, Vec::new())),
         Err(error) => return Err(error),
     };
-    let copies = archive.copies()?;
-    let contents = copies.iter().filter_map(|copy| copy.content);
-    let ages = contents.filter_map(|content| now.checked_sub(content.time));
-    let left = ages.min().map_or(Duration::ZERO, |age| {
-        INTERVAL.saturating_sub(Duration::from_secs(age))
+    // Una copia illeggibile non si può ripristinare.
+    let copies = archive.copies()?.into_iter().filter_map(|copy| {
+        let content = copy.content?;
+        Some(Saved {
+            id: copy.id.bytes(),
+            time: content.time,
+            files: content.files,
+            bytes: content.bytes,
+            skipped: content.skipped,
+        })
     });
-    Ok(Some(left))
+    Ok((Content::Own, copies.collect()))
+}
+
+/// Tempo che manca alla prossima copia su un disco che ne contiene già, zero se va fatta ora.
+///
+/// Conta anche una copia a cui manca qualche file: ripeterla subito non lo renderebbe leggibile. Un orologio tornato
+/// indietro non rinvia le copie.
+#[must_use]
+pub fn time_left(copies: &[Saved], now: u64) -> Duration {
+    let ages = copies.iter().filter_map(|copy| now.checked_sub(copy.time));
+    ages.min().map_or(Duration::ZERO, |age| {
+        INTERVAL.saturating_sub(Duration::from_secs(age))
+    })
 }
 
 /// Copia la cartella personale ed elimina le copie scadute. Prima si copia, poi si elimina: se manca lo spazio, le
@@ -119,6 +143,34 @@ pub fn back_up(
         added: report.added,
         expired: expired.len(),
     })
+}
+
+/// Ripristina i documenti di una copia in `target`, in una cartella nuova che compare solo quando è completa.
+pub fn restore(
+    disk: &Path,
+    key: &Key,
+    copy: CopyId,
+    target: &Path,
+    folder: &str,
+) -> Result<Restored, Error> {
+    let archive = Archive::open_with(&archive_folder(disk), key)?;
+    let partial = target.join(PARTIAL);
+    // Di un ripristino interrotto.
+    if fs::exists(&partial)? {
+        fs::remove_dir_all(&partial)?;
+    }
+    fs::create_dir(&partial)?;
+    let documents = format!("{HOME}/{DOCUMENTS}");
+    let result = archive.restore(copy, Some(&documents), &partial, Existing::Keep);
+    let restored = result.and_then(|restored| {
+        fs::rename(partial.join(documents), free_name(target, folder)?)?;
+        Ok(restored)
+    });
+    // Se non è riuscito, lo spazio serve ad altro.
+    let removed = fs::remove_dir_all(&partial);
+    let restored = restored?;
+    removed?;
+    Ok(restored)
 }
 
 #[cfg(test)]

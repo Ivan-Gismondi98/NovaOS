@@ -28,6 +28,7 @@ use rusty_settings::{Services as _, Settings};
 use rusty_terminal::Terminal;
 
 use crate::comune::{self, Desk, Outcome};
+use crate::copies;
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
@@ -1583,6 +1584,12 @@ impl Session {
                     hidden.extend(monitor::measured(&node).map(|bounds| (place, bounds)));
                     continue;
                 }
+                if running.name == SETTINGS
+                    && let Some(bounds) = copies::measured(&node)
+                {
+                    hidden.push((place, bounds));
+                    continue;
+                }
                 let detail = node.value.as_deref().unwrap_or_default();
                 let mut bounds = node.bounds;
                 if detail.contains(&today) {
@@ -1683,6 +1690,11 @@ impl Session {
         let end = self.state.banner_end().ok_or("nessun avviso")?;
         self.state.set_now(end);
         self.settle()
+    }
+
+    /// Collega il disco delle copie, che può contenere quelle di un altro utente.
+    pub(crate) fn plug_copies(&self, is_used: bool) {
+        self.services.plug_copies(is_used);
     }
 
     /// La rete è già protetta come nella sessione precedente.
