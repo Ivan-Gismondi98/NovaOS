@@ -165,6 +165,8 @@ pub(crate) enum Second {
     Works,
     /// Come [`Self::Works`], ma le manca un servizio indispensabile.
     Broken,
+    /// Ha un kernel danneggiato, che il caricatore rifiuta.
+    Damaged,
     /// Già sul disco, fallita e segnalata in un avvio precedente.
     Failed,
     /// Da installare: la prima ne ha solo l'immagine firmata.
@@ -229,6 +231,11 @@ impl Devices {
             )
     }
 
+    /// Vero se la prova riguarda il caricatore di NOVA OS, qualunque sia quello scelto per le altre.
+    pub(crate) fn needs_nova_loader(self) -> bool {
+        self == Self::Slots(Second::Damaged)
+    }
+
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
     pub(crate) fn has_medium(self) -> bool {
         matches!(self, Self::Blank(_) | Self::Damaged)
@@ -276,7 +283,7 @@ impl Processor {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
-    /// Il kernel, avviato da Limine.
+    /// Il kernel, avviato dal caricatore.
     Kernel,
     /// Il programma UEFI di prova, avviato direttamente dal firmware.
     Uefi,
@@ -1664,6 +1671,25 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "versione-danneggiata",
+        description: "con il caricatore di NOVA OS un kernel danneggiato fa partire subito l'altra versione",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Damaged),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "NOVA OS: avvio della versione 1.1.0",
+            "NOVA OS: avvio impossibile, /nova/kernel.elf: kernel non valido",
+            "NOVA OS: avvio della versione 1.0.0",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "versione-fallita",
         description: "un aggiornamento fallito e già segnalato non si segnala di nuovo",
         program: Program::Kernel,
@@ -2642,8 +2668,8 @@ pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
 ///
 /// I processori virtuali in uso non superano quelli reali: altrimenti chi attende un altro
 /// processore virtuale resta fermo a lungo e le prove possono superare il tempo massimo.
-pub(crate) fn run_all(options: &VmOptions) -> Result<(), Error> {
-    let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi])?;
+pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), Error> {
+    let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi], loader)?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     linux::programs()?;

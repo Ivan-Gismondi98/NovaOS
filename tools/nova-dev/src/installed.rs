@@ -76,7 +76,7 @@ pub(crate) fn create(
     }
     format(SYSTEMS[0][1], &system)?;
     match second {
-        Second::Works | Second::Failed => {}
+        Second::Works | Second::Damaged | Second::Failed => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
@@ -161,6 +161,12 @@ pub(crate) fn create(
         }
     } else {
         copy(SYSTEMS[1][0], boot_image)?;
+        if second == Second::Damaged {
+            let volume = file(directory, SYSTEMS[1][0]);
+            fs::copy(boot_image, &volume)?;
+            image::damage_kernel(&volume)?;
+            copy(SYSTEMS[1][0], &volume)?;
+        }
         copy(SYSTEMS[1][1], &file(directory, SYSTEMS[1][1]))?;
     }
 
@@ -190,6 +196,7 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     let (expected, status) = match second {
         Second::Works | Second::Downloaded | Second::Published => (Slot::B, Status::Confirmed),
         Second::Broken | Second::Failed => (Slot::A, Status::Failed),
+        Second::Damaged => (Slot::A, Status::Trial(1)),
     };
     let disk = File::open(disk::path(directory, 0))?;
     let state = State::read(|sector, data: &mut Sector| {

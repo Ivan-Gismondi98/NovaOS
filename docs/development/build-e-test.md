@@ -59,6 +59,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-system-image` e `services/nova-update-protocol`: immagini firmate del sistema e loro installazione;
 - `services/nova-update-downloader`: ricerca e scaricamento delle nuove versioni;
+- `boot/nova-loader` e `boot/nova-boot-loader`: [caricatore](../boot/protocollo-di-avvio.md#caricatore-in-prova) in Rust, ancora in prova, con le sue regole;
 - `boot/nova-boot-slots` e `boot/nova-boot-selector`: scelta della [versione del sistema](../boot/versioni-del-sistema.md);
 - `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);
 - `boot/nova-installer`: installazione su un disco secondo il piano, anche interrotta;
@@ -115,7 +116,7 @@ I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'in
 `cargo nova run` ripete tutta la catena senza interventi manuali:
 
 1. compila per x86-64 il kernel, il programma di prova e il gestore dei servizi;
-2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256;
+2. scarica Limine, se non è già in `target/nova/`, e ne controlla l'impronta SHA-256. Con `--nova-loader` usa invece il [caricatore in prova](../boot/protocollo-di-avvio.md#caricatore-in-prova), come `cargo nova scenarios`;
 3. crea un volume FAT32 da 64 MiB con loader, configurazione e kernel;
 4. avvia QEMU con OVMF e con l'immagine in sola lettura, senza finestra né rete;
 5. attende che il kernel chiuda QEMU, poi controlla codice di uscita e messaggi sulla seriale.
@@ -217,7 +218,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
-| `versione-nuova`, `versione-errata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
+| `versione-nuova`, `versione-errata`, `versione-danneggiata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
 | `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `aggiornamento-rete` | Ricerca, scaricamento e installazione di una nuova versione, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |
@@ -286,6 +287,7 @@ Gli scenari delle difese, da `difese` a `difese-amd-messaggi`, restano in emulaz
 |---|---|
 | `failed to load Boot0001 ... Not Found`, poi `Shell>` | Manca `EFI/BOOT/BOOTX64.EFI`, oppure il file non è valido |
 | `limine: Loading executable`, poi nulla | Il kernel non è partito, oppure si è bloccato prima di usare la seriale |
+| `NOVA OS: avvio impossibile` | Il caricatore in prova non ha letto un file o la configurazione: il messaggio indica quale |
 | `[PANIC]` | Errore nel kernel o nel programma UEFI: il messaggio indica il punto. Per le eccezioni vedere la [guida della HAL](../kernel/hal.md) |
 | `dati di avvio non validi` | Il kernel ha rifiutato ciò che ha ricevuto: vedere il [protocollo di avvio](../boot/protocollo-di-avvio.md) |
 | Nessun testo | Il firmware non è partito: provare `cargo nova vm` |

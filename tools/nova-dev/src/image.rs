@@ -19,11 +19,13 @@ const SELECTOR_BYTES: u64 = 16 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
 /// Percorso che il firmware x86-64 cerca su un supporto senza voci di avvio registrate.
 const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
-/// Loader di una delle due versioni installate. Lo stesso percorso è in boot/nova-boot-selector.
+/// Caricatore di una delle due versioni installate. Lo stesso percorso è in boot/nova-boot-selector.
 const SLOT_BOOT_FILE: &str = "::/nova/avvio.efi";
-const SLOT_CONFIG_FILE: &str = "::/nova/limine.conf";
+/// Configurazione del caricatore. Lo stesso percorso è in boot/nova-boot-loader.
+const CONFIG_FILE: &str = "::/nova/avvio.conf";
+const SLOT_LIMINE_FILE: &str = "::/nova/limine.conf";
 /// Limine cerca la configurazione prima di tutto accanto a sé.
-const CONFIG_FILE: &str = "::/EFI/BOOT/limine.conf";
+const LIMINE_FILE: &str = "::/EFI/BOOT/limine.conf";
 const KERNEL_FILE: &str = "::/nova/kernel.elf";
 
 const MODULE_FILE: &str = "::/nova/prova.txt";
@@ -54,7 +56,7 @@ const MEDIUM_PROGRAMS: [(&str, &str, &str); 6] = [
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
-const MANAGER_MODULE: &str = "module_path: boot():/nova/servizi.elf\nmodule_string: servizi\n";
+const MANAGER_MODULE: &str = "modulo = servizi /nova/servizi.elf\n";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
 const DEVICE_PROGRAMS: [(&str, &str, &str); 14] = [
     (
@@ -114,33 +116,49 @@ const FAULTY_PROGRAMS: [(&str, &str); 2] = [
 /// Programma iniziale, aggiunto solo dove serve il sistema completo.
 const SYSTEM_FILE: &str = "::/nova/sistema.elf";
 
+/// Programma che porta in memoria il kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Loader {
+    /// Quello del sistema (decisione 0003).
+    Limine,
+    /// `boot/nova-boot-loader`, ancora in prova (decisione 0182).
+    Nova,
+}
+
 /// Crea l'immagine di un solo scenario.
 pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
-    Builder::prepare(&[scenario.program])?.create(scenario)
+    create_with(scenario, Loader::Limine)
+}
+
+/// Come [`create`], con il caricatore indicato.
+pub(crate) fn create_with(scenario: &Scenario, loader: Loader) -> Result<PathBuf, Error> {
+    Builder::prepare(&[scenario.program], loader)?.create(scenario)
 }
 
 /// Programmi già compilati, da cui si possono creare più immagini in parallelo.
 pub(crate) struct Builder {
     target_dir: PathBuf,
     output_dir: PathBuf,
+    loader: Loader,
 }
 
 impl Builder {
-    /// Compila i programmi e, se serve il kernel, scarica il loader.
-    pub(crate) fn prepare(programs: &[Program]) -> Result<Self, Error> {
+    /// Compila i programmi e, se serve, scarica Limine.
+    pub(crate) fn prepare(programs: &[Program], loader: Loader) -> Result<Self, Error> {
         let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         let output_dir = target_dir.join("nova");
         fs::create_dir_all(&output_dir)?;
         let builder = Self {
             target_dir: target_dir.canonicalize()?,
             output_dir: output_dir.canonicalize()?,
+            loader,
         };
         for program in programs {
             match program {
                 Program::Kernel => {
                     builder.build(cargo::BUILD_KERNEL)?;
                     builder.build(cargo::BUILD_UEFI)?;
-                    limine::program(&builder.output_dir)?;
+                    builder.loader_program(loader)?;
                 }
                 Program::Uefi => builder.build(cargo::BUILD_UEFI)?,
             }
@@ -159,6 +177,42 @@ impl Builder {
         )
     }
 
+    /// Alcuni scenari provano proprio il caricatore di NOVA OS.
+    fn loader(&self, scenario: &Scenario) -> Loader {
+        if scenario.devices.needs_nova_loader() {
+            Loader::Nova
+        } else {
+            self.loader
+        }
+    }
+
+    fn loader_program(&self, loader: Loader) -> Result<PathBuf, Error> {
+        match loader {
+            Loader::Nova => Ok(self
+                .target_dir
+                .join("x86_64-unknown-uefi/debug/nova-boot-loader.efi")),
+            Loader::Limine => limine::program(&self.output_dir),
+        }
+    }
+
+    /// Scrive in `file` la configurazione, nel formato del caricatore, e ne restituisce il percorso nel volume.
+    fn write_config(
+        &self,
+        scenario: &Scenario,
+        file: &Path,
+        content: &str,
+        limine_file: &'static str,
+    ) -> Result<&'static str, Error> {
+        match self.loader(scenario) {
+            Loader::Nova => fs::write(file, content)?,
+            Loader::Limine => {
+                fs::write(file, limine::config(content))?;
+                return Ok(limine_file);
+            }
+        }
+        Ok(CONFIG_FILE)
+    }
+
     /// Crea l'immagine in `target/nova/`.
     pub(crate) fn create(&self, scenario: &Scenario) -> Result<PathBuf, Error> {
         let image = self.output_dir.join(format!("nova-{}.img", scenario.name));
@@ -175,21 +229,22 @@ impl Builder {
                 let program = programs.join("nova-test-program");
                 let manager = programs.join("nova-service-manager");
                 let system = programs.join("nova-system");
-                let loader = limine::program(&self.output_dir)?;
+                let loader = self.loader_program(self.loader(scenario))?;
                 let config = image.with_extension("conf");
-                fs::write(&config, loader_config(scenario))?;
                 let module = image.with_extension("txt");
                 let is_installed = scenario.devices.has_slots();
-                let (boot_file, config_file) = if is_installed {
+                let (boot_file, limine_file) = if is_installed {
                     let selector = self
                         .target_dir
                         .join("x86_64-unknown-uefi/debug/nova-boot-selector.efi");
                     let files = [(selector.as_path(), BOOT_FILE)];
                     write_image(&selector_path(&image), SELECTOR_BYTES, &files)?;
-                    (SLOT_BOOT_FILE, SLOT_CONFIG_FILE)
+                    (SLOT_BOOT_FILE, SLOT_LIMINE_FILE)
                 } else {
-                    (BOOT_FILE, CONFIG_FILE)
+                    (BOOT_FILE, LIMINE_FILE)
                 };
+                let config_file =
+                    self.write_config(scenario, &config, &loader_config(scenario), limine_file)?;
                 let mut files = vec![
                     (loader.as_path(), boot_file),
                     (config.as_path(), config_file),
@@ -225,12 +280,13 @@ impl Builder {
                     let mut content = loader_start(scenario.name);
                     content.push('\n');
                     add_modules(&mut content, &MEDIUM_PROGRAMS);
-                    fs::write(&config, content)?;
+                    let config_file =
+                        self.write_config(scenario, &config, &content, LIMINE_FILE)?;
                     let programs =
                         MEDIUM_PROGRAMS.map(|(name, path, _)| (programs.join(name), path));
                     let mut files = vec![
                         (loader.as_path(), BOOT_FILE),
-                        (config.as_path(), CONFIG_FILE),
+                        (config.as_path(), config_file),
                         (kernel.as_path(), KERNEL_FILE),
                     ];
                     let programs = programs.iter();
@@ -271,25 +327,14 @@ fn loader_config(scenario: &Scenario) -> String {
         if !scenario.devices.has_slots() {
             config.push_str(&format!(" volume={}", volume::SYSTEM));
         }
-        config.push_str(
-            "\n\
-             module_path: boot():/nova/sistema.elf\n\
-             module_string: sistema",
-        );
+        config.push_str("\nmodulo = sistema /nova/sistema.elf");
     }
     config.push('\n');
     if scenario.optional_data {
-        config.push_str(
-            "resolution: 1280x800\n\
-             module_path: boot():/nova/prova.txt\n\
-             module_string: prova\n",
-        );
+        config.push_str("schermo = 1280x800\nmodulo = prova /nova/prova.txt\n");
     }
     if scenario.programs {
-        config.push_str(
-            "module_path: boot():/nova/programma.elf\n\
-             module_string: programma\n",
-        );
+        config.push_str("modulo = programma /nova/programma.elf\n");
     }
     if uses_manager(scenario) {
         config.push_str(MANAGER_MODULE);
@@ -309,25 +354,13 @@ fn loader_start(scenario: &str) -> String {
     } else {
         format!(" prova={scenario}")
     };
-    // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
-    format!(
-        "timeout: 0\n\
-         editor_enabled: no\n\
-         \n\
-         /NOVA OS\n\
-         protocol: limine\n\
-         path: boot():/nova/kernel.elf\n\
-         kaslr: yes\n\
-         cmdline:{test}"
-    )
+    format!("kernel = /nova/kernel.elf\nparametri ={test}")
 }
 
 fn add_modules(config: &mut String, programs: &[(&str, &str, &str)]) {
     for (_, path, name) in programs {
         let path = path.trim_start_matches("::");
-        config.push_str(&format!(
-            "module_path: boot():{path}\nmodule_string: {name}\n"
-        ));
+        config.push_str(&format!("modulo = {name} {path}\n"));
     }
 }
 
@@ -351,6 +384,27 @@ fn write_smaller(image: &Path, size: u64, files: &[(&Path, &str)]) -> Result<(),
         .map(|(source, destination)| (source.as_path(), *destination))
         .collect();
     write_image(image, size, &files)
+}
+
+/// Tronca il kernel in un volume di avvio.
+pub(crate) fn damage_kernel(image: &Path) -> Result<(), Error> {
+    let kernel = image.with_extension("elf");
+    mtools(
+        "mcopy",
+        image,
+        [OsStr::new(KERNEL_FILE), kernel.as_os_str()],
+    )?;
+    let file = File::options().write(true).open(&kernel)?;
+    file.set_len(file.metadata()?.len() / 2)?;
+    mtools(
+        "mcopy",
+        image,
+        [
+            OsStr::new("-o"),
+            kernel.as_os_str(),
+            OsStr::new(KERNEL_FILE),
+        ],
+    )
 }
 
 /// Crea il volume e vi copia i file, indicati con percorso di origine e di destinazione.

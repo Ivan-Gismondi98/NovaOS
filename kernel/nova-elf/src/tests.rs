@@ -179,3 +179,37 @@ fn unexpected_relocations_are_rejected() {
         );
     }
 }
+
+/// Un programma collocato più in alto dal linker dà gli stessi risultati.
+#[test]
+fn the_linked_base_is_removed() {
+    const BASE: u64 = 0xffff_ffff_8000_0000;
+    let mut headers = headers();
+    for header in &mut headers {
+        header.address += BASE;
+    }
+    let mut moved = file(&headers);
+    for offset in [24, DATA + 8, DATA + 0x80, DATA + 0x90] {
+        let value = read_u64(&moved, offset).unwrap();
+        put_u64(&mut moved, offset, value + BASE);
+    }
+    let program = Program::parse_linked_at(&moved, BASE).unwrap();
+    let original = file(&self::headers());
+    let original = Program::parse(&original).unwrap();
+    assert_eq!(
+        (program.entry, program.size),
+        (original.entry, original.size)
+    );
+    assert!(program.relocations().eq(original.relocations()));
+    // Il contenuto cambia, perché comprende gli indirizzi.
+    let place = |segment: &Segment<'_>| (segment.address, segment.size, segment.data.len());
+    assert!(
+        program
+            .segments()
+            .map(place)
+            .eq(original.segments().map(place))
+    );
+    assert_eq!(Program::parse(&moved).unwrap_err(), ElfError::Segments);
+    let above = Program::parse_linked_at(&moved, BASE + 0x1000);
+    assert_eq!(above.unwrap_err(), ElfError::Segments);
+}

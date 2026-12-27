@@ -50,6 +50,33 @@ pub(crate) fn program(output_dir: &Path) -> Result<PathBuf, Error> {
     Ok(program)
 }
 
+/// Traduce la configurazione di `boot/nova-boot-loader` in quella di Limine.
+pub(crate) fn config(content: &str) -> String {
+    let position = if content.contains("posizione = fissa") {
+        "no"
+    } else {
+        "yes"
+    };
+    // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
+    let mut text = format!(
+        "timeout: 0\neditor_enabled: no\n\n/NOVA OS\nprotocol: limine\nkaslr: {position}\n"
+    );
+    for (key, value) in content.lines().filter_map(|line| line.split_once('=')) {
+        let value = value.trim();
+        let line = match (key.trim(), value.split_once(' ')) {
+            ("kernel", _) => format!("path: boot():{value}\n"),
+            ("parametri", _) => format!("cmdline: {value}\n"),
+            ("schermo", _) => format!("resolution: {value}\n"),
+            ("modulo", Some((name, path))) => {
+                format!("module_path: boot():{path}\nmodule_string: {name}\n")
+            }
+            _ => continue,
+        };
+        text.push_str(&line);
+    }
+    text
+}
+
 fn verify(file: &Path, expected: &str) -> Result<(), Error> {
     let actual = sha256(file)?;
     if actual != expected {
@@ -78,6 +105,15 @@ pub(crate) fn sha256(file: &Path) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configurations_are_translated() {
+        let text = config(
+            "kernel = /k.elf\nparametri = prova=a volume=b\nmodulo = nome /m.elf\nposizione = fissa\n",
+        );
+        assert!(text.contains("\nkaslr: no\npath: boot():/k.elf\ncmdline: prova=a volume=b\n"));
+        assert!(text.ends_with("module_path: boot():/m.elf\nmodule_string: nome\n"));
+    }
 
     #[test]
     fn altered_files_are_rejected() {

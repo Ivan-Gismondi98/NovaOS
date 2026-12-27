@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::image::Loader;
 use crate::portable;
 use crate::scenario::{self, Scenario};
 
@@ -51,6 +52,9 @@ Uso di usb:
 Opzione di image e run:
   --scenario <nome>    Scenario da usare, predefinito avvio
 
+Opzione di image, run e scenarios:
+  --nova-loader        Prova il caricatore di NOVA OS al posto di Limine
+
 Opzioni di run, scenarios e vm:
   --ovmf-code <file>   Codice del firmware (oppure NOVA_OVMF_CODE)
   --ovmf-vars <file>   Variabili del firmware (oppure NOVA_OVMF_VARS)
@@ -83,11 +87,11 @@ pub(crate) enum Command {
     Check,
     Build,
     Test,
-    Image(&'static Scenario),
+    Image(&'static Scenario, Loader),
     Run(RunOptions),
     Desktop(DesktopOptions),
     Usb(UsbOptions),
-    Scenarios(VmOptions),
+    Scenarios(VmOptions, Loader),
     Vm(VmOptions),
     Fuzz(FuzzOptions),
     /// File in cui scrivere una nuova chiave.
@@ -157,6 +161,7 @@ pub(crate) struct RunOptions {
     pub(crate) scenario: &'static Scenario,
     /// Immagine già pronta; se manca, viene creata.
     pub(crate) image: Option<PathBuf>,
+    pub(crate) loader: Loader,
     pub(crate) vm: VmOptions,
 }
 
@@ -224,6 +229,7 @@ enum Kind {
 fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
     let mut scenario = &scenario::DEFAULT;
     let mut image = None;
+    let mut loader = Loader::Limine;
     let mut is_new = false;
     let mut is_usb = false;
     let mut display = String::from("gtk");
@@ -235,6 +241,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
     };
     let takes_scenario = matches!(kind, Kind::Image | Kind::Run);
     let starts_vm = kind != Kind::Image;
+    let takes_loader = matches!(kind, Kind::Image | Kind::Run | Kind::Scenarios);
 
     while let Some(option) = args.next() {
         let mut value = || {
@@ -244,6 +251,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         match option.to_str() {
             Some("--scenario") if takes_scenario => scenario = parse_scenario(&value()?)?,
             Some("--image") if kind == Kind::Run => image = Some(value()?.into()),
+            Some("--nova-loader") if takes_loader => loader = Loader::Nova,
             Some("--ovmf-code") if starts_vm => vm.ovmf_code = Some(value()?.into()),
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
             Some("--new") if kind == Kind::Desktop => is_new = true,
@@ -262,10 +270,11 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         }
     }
     Ok(match kind {
-        Kind::Image => Command::Image(scenario),
+        Kind::Image => Command::Image(scenario, loader),
         Kind::Run => Command::Run(RunOptions {
             scenario,
             image,
+            loader,
             vm,
         }),
         Kind::Desktop => Command::Desktop(DesktopOptions {
@@ -274,7 +283,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             display,
             vm,
         }),
-        Kind::Scenarios => Command::Scenarios(vm),
+        Kind::Scenarios => Command::Scenarios(vm, loader),
         Kind::Vm => Command::Vm(vm),
     })
 }
@@ -441,7 +450,7 @@ mod tests {
         assert_eq!(parse_text(&["progress"]), Ok(Command::Progress));
         assert_eq!(
             parse_text(&["image"]),
-            Ok(Command::Image(&scenario::DEFAULT))
+            Ok(Command::Image(&scenario::DEFAULT, Loader::Limine))
         );
         assert_eq!(parse_text(&["--help"]), Ok(Command::Help));
     }
@@ -477,6 +486,7 @@ mod tests {
             Ok(Command::Run(RunOptions {
                 scenario: &scenario::DEFAULT,
                 image: Some("nova.img".into()),
+                loader: Loader::Limine,
                 vm: VmOptions {
                     ovmf_code: None,
                     ovmf_vars: None,
@@ -493,7 +503,7 @@ mod tests {
         for scenario in scenario::ALL {
             assert_eq!(
                 parse_text(&["image", "--scenario", scenario.name]),
-                Ok(Command::Image(scenario))
+                Ok(Command::Image(scenario, Loader::Limine))
             );
         }
     }
