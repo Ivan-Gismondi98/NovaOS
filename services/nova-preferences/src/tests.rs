@@ -444,14 +444,31 @@ fn gesture_choices_fit_in_a_message() {
 #[test]
 fn a_long_press_can_be_changed_or_turned_off() {
     let initial = Gestures::default();
-    assert_eq!(initial.press(), Some((Operation::EditMode, 3000)));
+    assert!(initial.presses().eq([(Operation::EditMode, 3000)]));
     assert!(!initial.to_string().contains("pressione ="));
     let text = "pressione = launcher\ntempo-pressione = 1500\ndurate = 200%";
     let changed = initial.changed(text).unwrap();
-    assert_eq!(changed.press(), Some((Operation::Launcher, 3000)));
+    assert!(changed.presses().eq([(Operation::Launcher, 3000)]));
     assert_eq!(Gestures::parse(&changed.to_string()), Ok(changed.clone()));
     let off = changed.changed("pressione = nessuna").unwrap();
-    assert_eq!(off.press(), None);
+    assert_eq!(off.presses().next(), None);
+    // Il secondo grado segue sempre il primo, e può restare solo.
+    let text = "pressione-lunga = notifiche\ntempo-pressione-lunga = 1000";
+    let longer = changed.changed(text).unwrap();
+    let both = [
+        (Operation::Launcher, 3000),
+        (Operation::Notifications, 5000),
+    ];
+    assert!(longer.presses().eq(both));
+    assert_eq!(Gestures::parse(&longer.to_string()), Ok(longer.clone()));
+    let alone = longer.changed("pressione = nessuna").unwrap();
+    assert!(alone.presses().eq([(Operation::Notifications, 5000)]));
+    for text in [
+        "pressione-lunga = chiudi-finestra",
+        "tempo-pressione-lunga = 100",
+    ] {
+        assert_eq!(initial.changed(text), Err(Error::Value), "{text}");
+    }
     let again = changed.changed("profilo = standard").unwrap();
     assert_eq!(again.press_operation(), Operation::EditMode);
 }

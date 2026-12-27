@@ -20,9 +20,11 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 | Tre o quattro dita, in quattro direzioni | `gesto` | Una delle dodici operazioni | Dal profilo |
 | Pressione prolungata su dock e barra | `pressione` | Una delle sette operazioni | Modifica disposizione |
 | Tempo della pressione | `tempo-pressione` | Da 500 a 10000 millisecondi | `3000` |
+| Continuando a premere | `pressione-lunga` | Una delle sette operazioni | Nessuna azione |
+| Tempo in più | `tempo-pressione-lunga` | Da 500 a 10000 millisecondi | `3000` |
 | Doppio clic, clic centrale e clic destro sul titolo | `titolo` | Una delle cinque operazioni | Il doppio clic ingrandisce |
 
-Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `velocita-puntatore`, `gesto`, `titolo`, `pressione` e `tempo-pressione` che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia velocità del puntatore, durata, movimento e gesti semplici: dipendono dalla persona o dal suo mouse, non dal modo di lavorare.
+Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `velocita-puntatore`, `gesto`, `titolo`, `pressione`, `tempo-pressione` e le due del secondo grado che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia velocità del puntatore, durata, movimento e gesti semplici: dipendono dalla persona o dal suo mouse, non dal modo di lavorare.
 
 ## Profili salvati
 
@@ -91,7 +93,7 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 - `mario` dimezza la velocità del puntatore, e da lì il mouse simulato percorre il doppio per arrivare agli stessi punti;
 - `mario` allunga il tempo del doppio clic a 1,45 secondi: due clic a un secondo di distanza scelgono una parola nella riga di prova, mentre con il tempo iniziale non lo farebbero;
 - `mario` sceglie che il doppio clic sul titolo riduca la finestra a icona, e lo prova su quella delle Impostazioni;
-- `mario` assegna le Applicazioni alla pressione prolungata e apre il launcher tenendo premuto il dock;
+- `mario` assegna le Applicazioni e le Notifiche ai due gradi della pressione. Tenendo premuto il dock e rilasciando al primo apre il launcher, arrivando al secondo le notifiche. Esc annulla la pressione;
 - `anna` non trova le scelte di `mario`: per lei lo stesso gesto non fa nulla, finché non gli assegna le notifiche;
 - con Ctrl+Alt+Esc il gesto di `anna` torna senza effetto;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
@@ -100,6 +102,6 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 
 ## Limiti attuali
 
-- Dei clic si riassegnano quelli sul titolo delle finestre ([decisione 0175](../decisions/0175-clic-sul-titolo.md)): quelli dentro un'applicazione appartengono a lei. La pressione prolungata si assegna solo per dock e barra ([decisione 0179](../decisions/0179-pressione-prolungata.md)).
+- Dei clic si riassegnano quelli sul titolo delle finestre ([decisione 0175](../decisions/0175-clic-sul-titolo.md)): quelli dentro un'applicazione appartengono a lei. La pressione prolungata si assegna solo per dock e barra ([decisioni 0179](../decisions/0179-pressione-prolungata.md) e [0202](../decisions/0202-gradi-della-pressione.md)).
 - Una scorciatoia si sceglie da un campo, non premendola: quelle del sistema non arrivano alle applicazioni.
 - L'area di prova riguarda solo il doppio clic. Il nome di un profilo salvato si cambia solo con RustyFiles.

@@ -106,6 +106,7 @@ pub enum Command {
     MoveToDesktop(u64, u8),
     /// La tastiera torna alla finestra in uso.
     ReturnKeyboard,
+    TakeKeyboard(Part),
     /// Chiede alla finestra con questo numero di chiudersi.
     AskToClose(u64),
     /// Conserva applicazioni preferite e recenti.
@@ -120,7 +121,7 @@ pub enum Command {
     ShowDock(Option<DockLook>),
     /// Conserva la modifica delle preferenze contenuta nel testo. Fino al nuovo aspetto resta l'ultimo dock mostrato.
     SaveDock(String),
-    /// Chiede che cosa fa una pressione prolungata, e quanto deve durare. Risponde [`State::hold_read`].
+    /// Chiede che cosa fanno i gradi di una pressione prolungata, e quanto devono durare. Risponde [`State::hold_read`].
     ReadHold,
     /// Blocca lo schermo fino alla password dell'utente.
     Lock,
@@ -465,7 +466,7 @@ impl State {
     pub fn focused(&mut self, part: Part, is_focused: bool) -> bool {
         if is_focused {
             self.keyboard = Some(part);
-            return part != Part::Menu || self.is_menu_called;
+            return self.hold.is_none() && (part != Part::Menu || self.is_menu_called);
         }
         if self.keyboard == Some(part) {
             self.keyboard = None;
@@ -861,7 +862,7 @@ impl Application for Face<'_> {
 
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {
         let leaves = shortcut.code == ESCAPE && self.part != Part::Menu;
-        if leaves {
+        if leaves && self.state.end_hold().is_none() {
             self.state.commands.push(Command::ReturnKeyboard);
         }
         leaves

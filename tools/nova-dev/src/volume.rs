@@ -1168,7 +1168,8 @@ pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
 pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     let speed = "velocita-puntatore = 50%\n";
-    let others = "titolo = doppio-clic:sinistro riduci-finestra\npressione = launcher\n";
+    let others = "titolo = doppio-clic:sinistro riduci-finestra\npressione = launcher\n\
+                  pressione-lunga = notifiche\n";
     for (user, scroll, double_click, movement, speed, operation, others) in [
         (1000, "attivo", 1450, 275, speed, "launcher", others),
         (1001, "spento", 500, 100, "", "notifiche", ""),

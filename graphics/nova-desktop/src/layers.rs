@@ -61,7 +61,7 @@ pub enum Part {
     Bar,
     Dock,
     Menu,
-    /// Nome di ciò che si indica nel dock.
+    /// Nome di ciò che si indica nel dock, o ciò che fa una pressione prolungata.
     Note,
     /// Nuova notifica, nell'angolo.
     Banner,
@@ -145,17 +145,21 @@ impl State {
                 (Place::Corner, BORDER, base::SPACE_3, size)
             }
             Part::Note => {
-                let (name, item) = self.pointed.as_ref().filter(|_| self.menu.is_none())?;
+                let (name, part, (x, y)) = self.noted().filter(|_| self.menu.is_none())?;
                 let style = theme.text(base::TYPE_CAPTION);
-                let text = bar.text_width(name, style).ceil();
+                let widths = name.lines().map(|line| bar.text_width(line, style).ceil());
+                let text = widths.fold(0.0, f32::max);
                 let width = text.min(MAX_NOTE) + 2.0 * NOTE_PADDING + 2.0;
-                let height = style.line_height + 2.0 * NOTE_PADDING;
-                let center = item.center();
+                let height = name.lines().count() as f32 * style.line_height + 2.0 * NOTE_PADDING;
                 let place = match theme.dock {
+                    _ if part == Part::Bar => Place::Note {
+                        x: (x - width / 2.0).max(0.0).round() as u16,
+                        y: (bar_height(&theme) + MENU_GAP).round() as u16,
+                    },
                     DockPlacement::Bottom => {
                         let dock = bar.measure(dock(self, &theme)).0;
                         Place::NoteAbove {
-                            x: ((self.width - dock) / 2.0 - BORDER + center.x).round() as u16,
+                            x: ((self.width - dock) / 2.0 - BORDER + x).round() as u16,
                             y: (base::SPACE_3
                                 + sized(base::SIZE_DOCK, theme.dock_size)
                                 + base::SPACE_2) as u16,
@@ -167,7 +171,7 @@ impl State {
                             x: (base::SPACE_4
                                 + sized(base::SIZE_DOCK_SIDE, theme.dock_size)
                                 + base::SPACE_2) as u16,
-                            y: (top + center.y - height / 2.0).round() as u16,
+                            y: (top + y - height / 2.0).round() as u16,
                         }
                     }
                 };
@@ -183,6 +187,17 @@ impl State {
             radius: radius as u16,
         };
         Some((panel, size))
+    }
+}
+
+impl State {
+    /// Il testo da mostrare accanto a un punto di una parte.
+    fn noted(&self) -> Option<(String, Part, (f32, f32))> {
+        self.hold_note().or_else(|| {
+            let (name, item) = self.pointed.as_ref()?;
+            let center = item.center();
+            Some((name.clone(), Part::Dock, (center.x, center.y)))
+        })
     }
 }
 
@@ -534,15 +549,17 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     Some(Layer::new(MENU, name, area, root).modality(Modality::Popup))
 }
 
-/// Nome di ciò che si indica nel dock.
+/// Nome di ciò che si indica nel dock, o ciò che fa una pressione prolungata.
 pub(crate) fn note(state: &State, width: f32) -> Option<Layer> {
-    let (name, _) = state.pointed.as_ref()?;
-    let text = Node::row([
-        Node::spacer(),
-        Node::text(name.as_str(), TextRole::Caption),
-        Node::spacer(),
-    ]);
-    let root = Node::column([text])
+    let (name, ..) = state.noted()?;
+    let lines = name.lines().map(|line| {
+        Node::row([
+            Node::spacer(),
+            Node::text(line, TextRole::Caption),
+            Node::spacer(),
+        ])
+    });
+    let root = Node::column(lines.collect::<Vec<_>>())
         .padding(NOTE_PADDING)
         .surface(Surface::Panel);
     // La superficie è grande quanto serve al testo: vedere `State::place`.

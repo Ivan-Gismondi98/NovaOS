@@ -151,15 +151,33 @@ struct Dragged {
 }
 
 /// Pressione sul dock o sulla barra.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Hold {
     section: Section,
     start: Duration,
     /// `None` per il mouse.
     finger: Option<u16>,
     origin: Option<Point>,
-    /// Che cosa farà, e quanto deve durare. `None` finché non si conosce.
-    press: Option<(Operation, Duration)>,
+    /// Che cosa farà e dopo quanto, dal grado più breve. Vuoto finché non si conosce.
+    presses: Vec<(Operation, Duration)>,
+    /// Quanti gradi sono passati. Rilasciando vale l'ultimo.
+    reached: usize,
+    has_keyboard: bool,
+}
+
+impl Hold {
+    fn part(&self) -> Part {
+        match self.section {
+            Section::Bar => Part::Bar,
+            _ => Part::Dock,
+        }
+    }
+
+    /// L'operazione del grado raggiunto.
+    fn operation(&self) -> Option<Operation> {
+        let (operation, _) = self.presses.get(self.reached.checked_sub(1)?)?;
+        Some(*operation)
+    }
 }
 
 impl State {
@@ -462,7 +480,7 @@ impl State {
                 is_pressed: true,
                 ..
             } => {
-                self.hold = None;
+                self.end_hold();
                 self.open_editing(section);
             }
             EventKind::PointerButton {
@@ -476,12 +494,12 @@ impl State {
                 position,
             } => {
                 // Con più dita non è una pressione.
-                if self.hold.take().is_none() {
+                if self.end_hold().is_none() {
                     self.hold(section, Some(finger), Some(position));
                 }
             }
             EventKind::PointerMoved { position, .. } => {
-                if self.hold.is_some_and(|hold| hold.finger.is_none()) {
+                if (self.hold.as_ref()).is_some_and(|hold| hold.finger.is_none()) {
                     self.held_moved(position);
                 }
             }
@@ -490,12 +508,19 @@ impl State {
                 phase: Phase::Moved,
                 position,
             } => {
-                if self.hold.is_some_and(|hold| hold.finger == Some(finger)) {
+                if (self.hold.as_ref()).is_some_and(|hold| hold.finger == Some(finger)) {
                     self.held_moved(position);
                 }
             }
+            EventKind::PointerButton {
+                button: Button::Primary,
+                ..
+            }
+            | EventKind::Touch {
+                phase: Phase::Up, ..
+            } => self.released(),
             EventKind::PointerButton { .. } | EventKind::Touch { .. } | EventKind::PointerLeft => {
-                self.hold = None
+                self.end_hold();
             }
             _ => {}
         }
@@ -534,7 +559,9 @@ impl State {
             start: self.now,
             finger,
             origin,
-            press: None,
+            presses: Vec::new(),
+            reached: 0,
+            has_keyboard: false,
         });
         self.commands.push(Command::ReadHold);
     }
@@ -547,7 +574,7 @@ impl State {
         let origin = *hold.origin.get_or_insert(position);
         let distance = |a: i32, b: i32| (a - b) as f32 / Point::UNIT as f32;
         if distance(position.x, origin.x).hypot(distance(position.y, origin.y)) > allowed {
-            self.hold = None;
+            self.end_hold();
         }
     }
 
@@ -555,34 +582,36 @@ impl State {
         self.pointing = pointing;
     }
 
-    /// Risposta a [`Command::ReadHold`]: operazione e millisecondi, se l'utente usa le pressioni.
-    pub fn hold_read(&mut self, press: Option<(Operation, u32)>) {
-        match (&mut self.hold, press) {
-            (Some(hold), Some((operation, time))) => {
-                hold.press = Some((operation, Duration::from_millis(time.into())));
-            }
-            _ => self.hold = None,
+    /// Risposta a [`Command::ReadHold`]: gradi e millisecondi, dal più breve. Nessuno se l'utente non li usa.
+    pub fn hold_read(&mut self, presses: impl Iterator<Item = (Operation, u32)>) {
+        let Some(hold) = &mut self.hold else {
+            return;
+        };
+        let time = |time: u32| Duration::from_millis(time.into());
+        hold.presses = presses
+            .map(|(operation, after)| (operation, time(after)))
+            .collect();
+        if hold.presses.is_empty() {
+            self.hold = None;
         }
     }
 
+    /// Quando la pressione arriva al grado seguente.
     pub(crate) fn hold_end(&self) -> Option<Duration> {
-        let hold = self.hold?;
-        Some(hold.start + hold.press?.1)
+        let hold = self.hold.as_ref()?;
+        Some(hold.start + hold.presses.get(hold.reached)?.1)
     }
 
-    /// Se la pressione è durata abbastanza esegue la sua operazione. Restituisce l'evento che la annulla nella sua
-    /// parte: al rilascio non si deve avviare un'applicazione.
+    /// Se la pressione ha raggiunto un altro grado lo mostra, e se è l'ultimo ne esegue l'operazione. La prima volta
+    /// restituisce l'evento che la annulla nella sua parte: al rilascio non si deve avviare un'applicazione.
     pub fn check_hold(&mut self) -> Option<(Part, EventKind)> {
-        let hold = self.hold?;
         if self.hold_end()? > self.now {
             return None;
         }
-        self.hold = None;
-        self.pressed_long(hold.press?.0, hold.section);
-        let part = match hold.section {
-            Section::Bar => Part::Bar,
-            _ => Part::Dock,
-        };
+        let hold = self.hold.as_mut()?;
+        hold.reached += 1;
+        let is_first = hold.reached == 1;
+        let part = hold.part();
         let event = match hold.finger {
             Some(finger) => EventKind::Touch {
                 finger,
@@ -591,7 +620,43 @@ impl State {
             },
             None => EventKind::PointerLeft,
         };
-        Some((part, event))
+        if hold.reached == hold.presses.len() {
+            self.released();
+        } else if is_first {
+            hold.has_keyboard = true;
+            // Per poter annullare con Esc.
+            self.commands.push(Command::TakeKeyboard(part));
+        }
+        is_first.then_some((part, event))
+    }
+
+    pub(crate) fn end_hold(&mut self) -> Option<Hold> {
+        let hold = self.hold.take();
+        if hold.as_ref().is_some_and(|hold| hold.has_keyboard) {
+            self.commands.push(Command::ReturnKeyboard);
+        }
+        hold
+    }
+
+    /// Chi rilascia dopo aver raggiunto un grado esegue la sua operazione.
+    fn released(&mut self) {
+        let Some(hold) = self.end_hold() else {
+            return;
+        };
+        if let Some(operation) = hold.operation() {
+            self.pressed_long(operation, hold.section);
+        }
+    }
+
+    /// Che cosa succede rilasciando e continuando, una riga ciascuno, e dove si preme: parte, punti dal suo angolo.
+    pub(crate) fn hold_note(&self) -> Option<(String, Part, (f32, f32))> {
+        let hold = self.hold.as_ref()?;
+        let now = hold.operation()?.label();
+        let next = hold.presses.get(hold.reached)?.0.label();
+        let text = format!("Rilascia: {now}\nContinua: {next}");
+        let place = hold.origin.unwrap_or(self.pointer);
+        let points = |value: i32| value as f32 / Point::UNIT as f32;
+        Some((text, hold.part(), (points(place.x), points(place.y))))
     }
 
     fn pressed_long(&mut self, operation: Operation, section: Section) {

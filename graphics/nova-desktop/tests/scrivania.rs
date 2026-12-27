@@ -767,7 +767,7 @@ fn a_press_outside_keeps_the_changes_and_the_dock_does_not_launch() {
 
 #[test]
 fn only_a_still_press_long_enough_opens_the_changes() {
-    const WAIT: Option<(Operation, u32)> = Some((Operation::EditMode, 3000));
+    const WAIT: &[(Operation, u32)] = &[(Operation::EditMode, 3000)];
     let touch = |phase, x: i32| EventKind::Touch {
         finger: 4,
         phase,
@@ -780,7 +780,7 @@ fn only_a_still_press_long_enough_opens_the_changes() {
     let state = &mut desk.state;
     state.pressed(Part::Dock, touch(Phase::Down, 10));
     assert_eq!(state.take_commands(), [Command::ReadHold]);
-    state.hold_read(WAIT);
+    state.hold_read(WAIT.iter().copied());
     state.set_now(Duration::from_millis(2_900));
     assert_eq!(state.check_hold(), None);
     state.pressed(Part::Dock, touch(Phase::Moved, 14));
@@ -793,14 +793,34 @@ fn only_a_still_press_long_enough_opens_the_changes() {
     state.called(Shortcut::Edit);
     assert_eq!(state.menu(), None);
 
-    // Un'altra operazione, e un tempo più breve.
-    state.set_now(Duration::ZERO);
-    state.pressed(Part::Bar, touch(Phase::Down, 10));
-    state.hold_read(Some((Operation::QuickControls, 500)));
-    state.set_now(Duration::from_millis(500));
-    assert!(state.check_hold().is_some());
-    assert_eq!(state.menu(), Some(&Menu::Controls));
-    state.called(Shortcut::Controls);
+    // Due gradi: il primo vale rilasciando, il secondo da sé. Spostarsi annulla anche dopo il primo.
+    let two = [(Operation::QuickControls, 500), (Operation::Launcher, 1500)];
+    for (time, moved, menu) in [
+        (500, false, Some(Menu::Controls)),
+        (1500, false, Some(Menu::Launcher)),
+        (500, true, None),
+    ] {
+        state.set_now(Duration::ZERO);
+        state.pressed(Part::Bar, touch(Phase::Down, 10));
+        state.hold_read(two.into_iter());
+        state.set_now(Duration::from_millis(500));
+        assert!(state.check_hold().is_some());
+        state.set_now(Duration::from_millis(time));
+        assert_eq!(state.check_hold(), None);
+        if moved {
+            state.pressed(Part::Bar, touch(Phase::Moved, 40));
+        }
+        state.pressed(Part::Bar, touch(Phase::Up, 10));
+        assert_eq!(state.menu(), menu.as_ref(), "{time}");
+        let commands = state.take_commands();
+        assert!(commands.contains(&Command::TakeKeyboard(Part::Bar)));
+        assert!(commands.contains(&Command::ReturnKeyboard));
+        if menu.is_some() {
+            state
+                .face(Part::Menu)
+                .act(nova_ui::core::Action::Dismiss(nova_desktop::MENU));
+        }
+    }
     state.set_now(Duration::ZERO);
     state.take_commands();
 
@@ -808,10 +828,10 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         // Il dito si alza, si sposta, o l'utente non usa le pressioni.
         (Some(touch(Phase::Up, 10)), WAIT),
         (Some(touch(Phase::Moved, 40)), WAIT),
-        (None, None),
+        (None, &[]),
     ] {
         state.pressed(Part::Dock, touch(Phase::Down, 10));
-        state.hold_read(wait);
+        state.hold_read(wait.iter().copied());
         if let Some(event) = event {
             state.pressed(Part::Dock, event);
         }
@@ -827,7 +847,7 @@ fn only_a_still_press_long_enough_opens_the_changes() {
         ..Pointing::default()
     });
     state.pressed(Part::Dock, touch(Phase::Down, 10));
-    state.hold_read(WAIT);
+    state.hold_read(WAIT.iter().copied());
     state.pressed(Part::Dock, touch(Phase::Moved, 40));
     state.set_now(Duration::from_secs(3));
     assert_eq!(state.menu(), None);
