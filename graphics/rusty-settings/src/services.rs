@@ -5,6 +5,8 @@ use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
 
+use crate::account::{Refusal, User};
+
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
 pub trait Services {
     fn preferences(&mut self) -> Result<Preferences, String>;
@@ -32,6 +34,16 @@ pub trait Services {
 
     /// Fa sentire il suono di un evento, anche se è spento.
     fn listen(&mut self, id: &str) -> Result<(), String>;
+
+    /// Chi usa il computer.
+    fn user(&mut self) -> Result<User, String>;
+
+    /// Chiede di cambiare la password. Il controllo dura apposta a lungo: la risposta arriva con
+    /// [`Self::password_changed`].
+    fn change_password(&mut self, old: &str, new: &str);
+
+    /// La risposta, se è arrivata.
+    fn password_changed(&mut self) -> Option<Result<(), Refusal>>;
 
     /// Nome e valore di ciò che si sa sul computer.
     fn facts(&mut self) -> Vec<(String, String)>;

@@ -286,3 +286,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0139](0139-anteprime-delle-immagini.md) | Anteprime delle immagini | Piano approvato, dettagli da rivedere |
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0141](0141-suoni-della-scrivania.md) | Suoni della scrivania e del Cestino | Piano approvato, dettagli da rivedere |
+| [0150](0150-pagina-dell-account.md) | Pagina dell'account nelle Impostazioni | Piano approvato, dettagli da rivedere |

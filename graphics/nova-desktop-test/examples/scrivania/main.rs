@@ -213,6 +213,9 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Password nuova di anna.
+const NEW_PASSWORD: &str = "notte di luna";
+
 /// Con la sola tastiera, dal tema scuro con il dock di lato. Chiamate due volte, le impostazioni restano una finestra.
 fn anna_settings(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -227,6 +230,23 @@ fn anna_settings(session: &mut Session) -> Outcome {
     session.look("scrivania")?;
     session.click_in(Role::Radio, "In basso")?;
     session.look("dock-in-basso")?;
+
+    // Un tentativo sbagliato, poi la password nuova.
+    session.click_in(Role::NavigationItem, "Account")?;
+    session.look("account")?;
+    session.click_in(Role::TextField, "Password attuale")?;
+    session.look("password-attuale")?;
+    session.write("sole in cantina")?;
+    session.key(TAB)?;
+    session.write(NEW_PASSWORD)?;
+    session.key(TAB)?;
+    session.write(NEW_PASSWORD)?;
+    session.look("password-scritte")?;
+    session.key(ENTER)?;
+    session.look("password-errata")?;
+    session.write(services::PASSWORD)?;
+    session.key(ENTER)?;
+    session.look("password-cambiata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")

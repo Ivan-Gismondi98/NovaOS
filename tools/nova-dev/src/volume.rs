@@ -1063,6 +1063,20 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     ] {
         expect_file(&volume, path, expected.as_bytes())?;
     }
+    // Anna ha cambiato la password al secondo tentativo.
+    let operations = read_operations(&volume)?;
+    let mut attempts = operations
+        .iter()
+        .rev()
+        .filter(|operation| operation.starts_with("identita password-modificata anna "));
+    let last = [attempts.next(), attempts.next()].map(|operation| operation.map(String::as_str));
+    let expected = [
+        Some("identita password-modificata anna riuscita"),
+        Some("identita password-modificata anna fallita"),
+    ];
+    if last != expected {
+        return Err(format!("cambio della password inatteso: {operations:#?}").into());
+    }
     Ok(())
 }
 

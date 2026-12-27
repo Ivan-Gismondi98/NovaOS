@@ -199,7 +199,8 @@ Peso 8, in corso.
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto
 - QEMU, `inattivita`: blocco automatico dopo un periodo di inattività
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
-- da fare: RustySettings, con volume e dispositivi audio, schermi, energia e account
+- QEMU, `impostazioni`: pagina Account, per cambiare la propria password
+- da fare: RustySettings, con volume e dispositivi audio, schermi, energia e gestione degli altri utenti
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
 - QEMU, `rustyfiles`: RustyFiles, anteprime delle immagini

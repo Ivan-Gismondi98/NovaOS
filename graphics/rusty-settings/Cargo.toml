@@ -1,6 +1,6 @@
 [package]
 name = "rusty-settings"
-description = "Impostazioni di NOVA OS: aspetto, scrivania, suoni, permessi delle applicazioni e informazioni sul computer"
+description = "Impostazioni di NOVA OS: aspetto, scrivania, suoni, permessi delle applicazioni, account e informazioni sul computer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,6 +18,7 @@ nova-ui = { path = "../nova-ui" }
 nova-app-client = { path = "../../applications/nova-app-client" }
 nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-display-client = { path = "../../display/nova-display-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }

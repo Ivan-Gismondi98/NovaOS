@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod account;
 mod gestures;
 mod pages;
 mod search;
@@ -12,6 +13,8 @@ mod services;
 mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
+
+use std::time::Duration;
 
 use nova_interaction::Interaction;
 use nova_preferences::{Gestures, Preferences};
@@ -22,6 +25,8 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{DockSize, MinuteOfDay, ResolvedTheme, base};
 
+use account::Account;
+pub use account::{AGAIN, CHANGE, NEW, OLD, Refusal, Role, User};
 pub use gestures::{gesture_id, profile_id};
 use pages::{
     CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR, RESET,
@@ -70,6 +75,7 @@ pub struct Settings {
     /// Che cosa non è riuscito.
     problem: Option<String>,
     scroll: f32,
+    account: Account,
 }
 
 impl Settings {
@@ -90,6 +96,7 @@ impl Settings {
             search: TextEdit::default(),
             problem: None,
             scroll: 0.0,
+            account: Account::new(),
         };
         settings.read_gestures();
         settings.read_preferences();
@@ -192,6 +199,7 @@ impl Settings {
         match page {
             Page::Applications => self.applications = self.services.applications(),
             Page::Sounds => self.read_sounds(),
+            Page::Account => self.open_account(),
             _ => {}
         }
     }
@@ -283,7 +291,7 @@ impl Application for Settings {
     }
 
     fn act(&mut self, action: Action) {
-        if self.act_on_gestures(&action) {
+        if self.act_on_gestures(&action) || self.act_on_account(&action) {
             return;
         }
         match action {
@@ -322,6 +330,18 @@ impl Application for Settings {
             Action::Scroll(CONTENT, offset) => self.scroll = offset,
             _ => {}
         }
+    }
+
+    fn wanted_focus(&self) -> Option<(u32, WidgetId)> {
+        self.account_focus()
+    }
+
+    fn pause(&self) -> Option<Duration> {
+        self.account_pause()
+    }
+
+    fn work(&mut self) -> bool {
+        self.work_on_account()
     }
 }
 

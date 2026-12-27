@@ -8,9 +8,12 @@ use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences};
-use rusty_settings::{Entry, Grant, Permission, Sounds, facts, heard};
+use rusty_settings::{Entry, Grant, Permission, Refusal, Role, Sounds, User, facts, heard};
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
+
+/// Password di anna, scelta dalle prove del servizio delle identità.
+pub(crate) const PASSWORD: &str = "sole in terrazza";
 
 struct World {
     preferences: Preferences,
@@ -19,6 +22,9 @@ struct World {
     is_restored: bool,
     applications: Vec<Entry>,
     sounds: SoundPreferences,
+    user: User,
+    password: String,
+    answer: Option<Result<(), Refusal>>,
 }
 
 #[derive(Clone)]
@@ -26,7 +32,7 @@ pub(crate) struct Services(Rc<RefCell<World>>);
 
 impl Services {
     /// Le applicazioni chiedono ciò che `tools/nova-dev`, `create_desktop`, scrive nei loro manifesti.
-    pub(crate) fn new(preferences: Preferences) -> Self {
+    pub(crate) fn new(preferences: Preferences, name: &str) -> Self {
         let permission = |resource, reason: &str| Permission {
             resource,
             reason: reason.into(),
@@ -51,6 +57,16 @@ impl Services {
                 entry("ricette", "Ricette", recipes),
             ],
             sounds: SoundPreferences::default(),
+            user: User {
+                name: name.into(),
+                role: match name {
+                    crate::session::GUEST => Role::Guest,
+                    "mario" => Role::Administrator,
+                    _ => Role::Standard,
+                },
+            },
+            password: PASSWORD.into(),
+            answer: None,
         })))
     }
 
@@ -158,6 +174,27 @@ impl rusty_settings::Services for Services {
         } else {
             Outcome::Played
         })
+    }
+
+    fn user(&mut self) -> Result<User, String> {
+        Ok(self.0.borrow().user.clone())
+    }
+
+    fn change_password(&mut self, old: &str, new: &str) {
+        let mut world = self.0.borrow_mut();
+        let is_right = world.password == old;
+        if is_right {
+            world.password = new.into();
+        }
+        world.answer = Some(if is_right {
+            Ok(())
+        } else {
+            Err(Refusal::Wrong)
+        });
+    }
+
+    fn password_changed(&mut self) -> Option<Result<(), Refusal>> {
+        self.0.borrow_mut().answer.take()
     }
 
     fn facts(&mut self) -> Vec<(String, String)> {
