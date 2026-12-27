@@ -1,0 +1,61 @@
+[package]
+name = "nova-fuzz"
+description = "Prove con dati alterati su formati, messaggi e filesystem di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-accounts = { path = "../../services/nova-accounts" }
+nova-acpi = { path = "../../kernel/nova-acpi" }
+nova-ahci = { path = "../../drivers/nova-ahci" }
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-app-protocol = { path = "../../applications/nova-app-protocol" }
+nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
+nova-audit-log = { path = "../../services/nova-audit-log" }
+nova-backup = { path = "../../storage/nova-backup" }
+nova-block = { path = "../../drivers/nova-block" }
+nova-boot-protocol = { path = "../../boot/nova-boot-protocol" }
+nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
+nova-elf = { path = "../../kernel/nova-elf" }
+nova-ethernet = { path = "../../drivers/nova-ethernet" }
+nova-exfat-image = { path = "../../tools/nova-exfat-image" }
+nova-fat = { path = "../../storage/nova-fat" }
+nova-file-protocol = { path = "../../storage/nova-file-protocol" }
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-hid = { path = "../../drivers/nova-hid" }
+nova-identity-protocol = { path = "../../services/nova-identity-protocol" }
+nova-input = { path = "../../drivers/nova-input" }
+nova-install-plan = { path = "../../boot/nova-install-plan" }
+nova-linux-abi = { path = "../../compat/nova-linux-abi" }
+nova-net-protocol = { path = "../../network/nova-net-protocol" }
+nova-net-simulator = { path = "../../network/nova-net-simulator" }
+nova-net-stack = { path = "../../network/nova-net-stack" }
+nova-package = { path = "../../applications/nova-package" }
+nova-package-protocol = { path = "../../applications/nova-package-protocol" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-passwords = { path = "../../applications/nova-passwords" }
+nova-pci = { path = "../../kernel/nova-pci" }
+nova-permissions = { path = "../../services/nova-permissions" }
+nova-preferences = { path = "../../services/nova-preferences" }
+nova-repository = { path = "../../applications/nova-repository" }
+nova-repository-client = { path = "../../applications/nova-repository-client" }
+nova-screen = { path = "../../drivers/nova-screen" }
+nova-secrets = { path = "../../services/nova-secrets" }
+nova-secrets-protocol = { path = "../../services/nova-secrets-protocol" }
+nova-sound = { path = "../../drivers/nova-sound" }
+nova-supervision = { path = "../../services/nova-supervision" }
+nova-system-image = { path = "../../boot/nova-system-image" }
+nova-system-sounds = { path = "../../audio/nova-system-sounds" }
+nova-update-protocol = { path = "../../services/nova-update-protocol" }
+nova-usb = { path = "../../drivers/nova-usb" }
+nova-usb-storage = { path = "../../drivers/nova-usb-storage" }
+nova-vfs = { path = "../../storage/nova-vfs" }
+nova-volumes = { path = "../../storage/nova-volumes" }
+
+[lints]
+workspace = true

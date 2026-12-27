@@ -45,6 +45,7 @@ nova-preferences-service = { path = "../../services/nova-preferences-service" }
 nova-service = { path = "../../services/nova-service" }
 nova-program = { path = "../nova-program" }
 nova-rt = { path = "../nova-rt" }
+nova-abi = { path = "../../kernel/nova-abi" }
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-audio-service = { path = "../../audio/nova-audio-service" }

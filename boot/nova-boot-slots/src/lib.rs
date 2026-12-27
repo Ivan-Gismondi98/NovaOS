@@ -285,7 +285,11 @@ impl State {
         if reader.take()? != *MAGIC {
             return None;
         }
+        // Nessun computer arriva a tanto, e dopo l'ultimo numero non ce ne sarebbe uno più recente.
         let sequence = u64::from_le_bytes(reader.take()?);
+        if sequence > u64::MAX / 2 {
+            return None;
+        }
         let slot = |number| match number {
             0 => Some(Slot::A),
             1 => Some(Slot::B),

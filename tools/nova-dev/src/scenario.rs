@@ -823,6 +823,18 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "chiamate",
+        description: "programmi che chiamano il kernel con numeri e argomenti scelti a caso",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Isolated,
+        processor: Processor::Basic,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &["Chiamate a caso provate", KERNEL_FINISHED],
+    },
+    Scenario {
         name: "driver",
         description: "driver scelti, controllati e riavviati dal gestore dei dispositivi",
         program: Program::Kernel,

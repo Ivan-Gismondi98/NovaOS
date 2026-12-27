@@ -276,7 +276,8 @@ Peso 6, non iniziata.
 
 - da fare: sistema completo avviato su un primo computer fisico
 - da fare: prove su più computer fisici ed elenco pubblico dei modelli
-- da fare: prove sistematiche con dati casuali su formati, messaggi e driver
+- completa, `docs/development/prove-con-dati-alterati.md`: prove con dati alterati su formati, rete, messaggi e risposte dei dispositivi
+- QEMU, `chiamate`: programmi che chiamano il kernel a caso, da più processori insieme
 - da fare: controllo automatico delle dipendenze e revisione di sicurezza esterna
 - da fare: prestazioni, energia e accessibilità misurate
 - da fare: versioni firmate e riproducibili

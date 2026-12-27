@@ -2045,6 +2045,9 @@ pub fn read_inode_data_into<B: BlockIo>(
     let end = offset + to_read as u64;
     let start_lbn = offset / block_bytes;
     let end_lbn = (end - 1) / block_bytes;
+    if end_lbn > u64::from(u32::MAX) {
+        return Err(Ext4Error::corrupted());
+    }
 
     let mut copied = 0usize;
     if inode.uses_extents() {
@@ -2054,6 +2057,10 @@ pub fn read_inode_data_into<B: BlockIo>(
         let max_run_blocks = (MAX_RUN_IO_BYTES / block_size).max(1) as u32;
         for run in runs {
             let run_lbn = u64::from(run.logical_start);
+            // Overlapping or unordered extents would write outside the destination.
+            if run_lbn < lbn || run_lbn + u64::from(run.len) > end_lbn + 1 {
+                return Err(Ext4Error::corrupted());
+            }
             while lbn < run_lbn {
                 let zero_len = copy_len_for_lbn(offset, end, lbn, block_bytes)?;
                 dst[copied..copied + zero_len].fill(0);

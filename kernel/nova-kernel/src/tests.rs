@@ -95,6 +95,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "servizi" => check_services(info),
         "quote" => check_quotas(info),
         "dispositivi" => check_devices(info),
+        "chiamate" => check_random_calls(info),
         "driver" => check_drivers(info),
         "disco" | "disco-nvme" => check_disks(info),
         "disco-sata" => check_sata(info),
@@ -732,6 +733,7 @@ struct Setup<'a> {
     class: Class,
     is_supervisor: bool,
     limits: Option<Limits>,
+    can_place: bool,
 }
 
 impl<'a> Setup<'a> {
@@ -745,12 +747,13 @@ impl<'a> Setup<'a> {
             class: Class::Interactive,
             is_supervisor: false,
             limits: None,
+            can_place: false,
         }
     }
 
     fn try_start(self) -> Option<Arc<Process>> {
         let program = nova_elf::Program::parse(self.file).ok()?;
-        let image = process::load(&program, 0, false, Budget::new(self.pages)).ok()?;
+        let image = process::load(&program, 0, self.can_place, Budget::new(self.pages)).ok()?;
         let launch = Launch {
             arguments: [self.behavior as u64, self.argument],
             capability: self.capability,
@@ -1947,6 +1950,89 @@ fn check_devices(info: &BootInfo<'_>) {
     assert!(!device::can_access_memory(&fixed), "dispositivo attivo");
     expect_no_objects();
     println!("Dispositivo senza ripristino provato");
+}
+
+/// Processi che chiamano il kernel a caso, quattro insieme, qualche volta fermati mentre lo fanno.
+fn check_random_calls(info: &BootInfo<'_>) {
+    const ROUNDS: u64 = 30;
+    const TOGETHER: u64 = 4;
+    let file = module(info, "programma");
+    let program = Program::from_boot(file);
+    let [device, _] = generators();
+    // Il primo uso mappa per sempre la tabella degli interrupt.
+    let first_use = Setup {
+        capability: Some(capability(Object::Device(Arc::clone(&device)))),
+        ..Setup::new(file, Behavior::UseDevice, 0)
+    };
+    expect_success(&first_use.start(), "primo uso");
+    // Molti thread insieme usano più indirizzi del kernel che nelle altre prove. Le tabelle che li descrivono restano.
+    drop(new_pages(8192));
+    let mut random = Random(0x2f6e_51c3);
+    let (mut ended, mut failed, mut stopped) = (0, 0, 0);
+    let mut settled = None;
+    for round in 0..ROUNDS {
+        let processes: Vec<_> = (0..TOGETHER)
+            .map(|index| {
+                let [near, far] = endpoints();
+                let process = Setup {
+                    capability: Some(capability(Object::Endpoint(far))),
+                    pages: 6 * PROCESS_PAGES,
+                    can_place: index % 2 == 0,
+                    ..Setup::new(file, Behavior::RandomCalls, round * TOGETHER + index)
+                }
+                .start();
+                if index == 0 {
+                    let device = Object::Device(Arc::clone(&device));
+                    send(
+                        &near,
+                        0,
+                        &[],
+                        [Object::Program(Arc::clone(&program)), device],
+                    );
+                } else {
+                    send_program(&near, &program, 0, &[]);
+                }
+                (process, near)
+            })
+            .collect();
+        if round % 3 == 2 {
+            sleep(random.below(200) as u64);
+            processes.iter().for_each(|(process, _)| process.kill());
+        }
+        for (process, _) in &processes {
+            match process.wait() {
+                ProgramOutcome::Exited(0) => ended += 1,
+                ProgramOutcome::Failed(_) => failed += 1,
+                ProgramOutcome::Stopped if round % 3 == 2 => stopped += 1,
+                outcome => panic!("chiamate a caso, giro {round}: {outcome:?}"),
+            }
+        }
+        drop(processes);
+        // I programmi avviati da questi possono ancora lavorare.
+        let start = time::now();
+        while object::live_objects() > 0 && time::now() - start < Duration::from_secs(20) {
+            sleep(5);
+        }
+        expect_no_objects();
+        assert!(!device::can_access_memory(&device), "dispositivo attivo");
+        if round % 10 == 9 {
+            println!("Giro {round}: {ended} finiti, {failed} terminati, {stopped} fermati");
+            sleep(200);
+            let (used, mapped) = heap::usage();
+            let now = (used, mapped, memory::free_frames());
+            // Lo heap può crescere nei momenti di maggiore uso, ma a riposo non deve contenere di più.
+            let (first_used, last_mapped, last_free) = *settled.get_or_insert(now);
+            assert!(
+                used == first_used && (mapped != last_mapped || now.2 == last_free),
+                "memoria non restituita: {settled:?}, poi {now:?}"
+            );
+            settled = Some(now);
+        }
+    }
+    assert!(ended > failed, "i programmi terminano troppo presto");
+    // Il kernel deve ancora servire un programma corretto.
+    expect_success(&start(file, Behavior::Normal, 0), "uso normale");
+    println!("Chiamate a caso provate");
 }
 
 fn check_drivers(info: &BootInfo<'_>) {

@@ -62,6 +62,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-diagnostics`: [diagnostica locale](../services/diagnostica.md);
 - `boot/nova-install-medium`: contenuto del [supporto di installazione](../boot/supporto.md);
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
+- `tools/nova-fuzz`: [prove con dati alterati](prove-con-dati-alterati.md);
 - `tools/nova-dev`: strumento che esegue controlli, build, test, creazione dell'immagine e avvio della VM.
 
 ## Requisiti
@@ -88,6 +89,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova run` | Crea l'immagine del kernel, la avvia in QEMU e controlla il risultato |
 | `cargo nova scenarios` | Esegue tutti gli scenari di prova, in parallelo, senza usare più processori virtuali di quelli reali |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
+| `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova progress` | Ricalcola la statistica del README dalle voci di [Avanzamento](../avanzamento.md) |
 | `cargo nova help` | Mostra comandi e opzioni |
 
@@ -148,6 +150,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `difese`, `difese-thread`, `difese-messaggi`; gli stessi con `difese-amd` | [Difese dall'esecuzione speculativa](../kernel/esecuzione-speculativa.md) con processori Intel e AMD esposti: contenuto delle tabelle dei programmi, poi isolamento, thread e messaggi. QEMU avvisa che non simula alcuni comandi: è previsto |
 | `costo` | Tempo di una chiamata e di una richiesta tra programmi, significativo solo su un processore reale |
 | `thread-programmi` | Più thread nello stesso programma, coordinati e terminati insieme in ogni modo possibile |
+| `chiamate` | [Chiamate a caso](prove-con-dati-alterati.md#chiamate-al-kernel) da molti programmi insieme, anche con un dispositivo: il kernel le regge e riprende tutta la memoria |
 | `quote` | [Limiti](../kernel/processi.md#limiti) di thread e di tempo di programmi che ne avviano altri |
 | `messaggi` | Handle, eventi, canali e flussi tra programmi, anche errati, lenti o interrotti |
 | `condivisa` | Memoria condivisa tra programmi, diritti, richieste errate e usi vietati |

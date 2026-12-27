@@ -1,0 +1,31 @@
+diff --git a/src/socket/tcp.rs b/src/socket/tcp.rs
+--- a/src/socket/tcp.rs
++++ b/src/socket/tcp.rs
+@@ -779,7 +779,14 @@
+         let next_ack = self.remote_seq_no + self.rx_buffer.len();
+ 
+         let last_win = (self.remote_last_win as usize) << self.remote_win_shift;
+-        let last_win_adjusted = last_ack + last_win - next_ack;
++        let last_win_end = last_ack + last_win;
++        // The remote endpoint may send more than we have advertised: we accept whatever fits in the buffer,
++        // which can be larger than the advertised window because of the scaling.
++        let last_win_adjusted = if last_win_end >= next_ack {
++            last_win_end - next_ack
++        } else {
++            0
++        };
+ 
+         Some(u16::try_from(last_win_adjusted >> self.remote_win_shift).unwrap_or(u16::MAX))
+     }
+@@ -1705,7 +1712,10 @@
+ 
+         let window_start = self.remote_seq_no + self.rx_buffer.len();
+         let window_end = if let Some(last_ack) = self.remote_last_ack {
+-            last_ack + ((self.remote_last_win as usize) << self.remote_win_shift)
++            // The remote endpoint may have already sent more than we advertised: the window is then empty,
++            // and its end must not come before its start.
++            window_start
++                .max(last_ack + ((self.remote_last_win as usize) << self.remote_win_shift))
+         } else {
+             window_start
+         };
