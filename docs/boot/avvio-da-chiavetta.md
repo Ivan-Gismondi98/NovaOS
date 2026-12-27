@@ -40,7 +40,7 @@ Il sistema si interrompe: le applicazioni si chiudono e le modifiche non ancora 
 
 In QEMU, `sistema-usb`: il computer ha un disco interno vuoto e due chiavette, e parte da quella con il sistema. La chiavetta viene tolta durante l'avvio e ricollegata: il sistema riparte e arriva alla fine della sessione. Poi Linux controlla i filesystem.
 
-`portatile` crea la chiavetta con lo stesso codice di `cargo nova usb` e la usa in un computer con schermo del firmware, tastiera e tavoletta USB e un disco interno vuoto. La chiavetta è più grande del file, come accade con quelle vere. La prova crea il primo utente, entra nella scrivania e spegne dal menu; poi controlla che tutto sia stato salvato.
+`portatile` crea la chiavetta con lo stesso codice di `cargo nova usb` e la usa in un computer con schermo del firmware, tastiera e tavoletta USB e un disco interno vuoto. La chiavetta è più grande del file, come accade con quelle vere. La prova crea il primo utente, entra nella scrivania, accende il lettore dello schermo e spegne dal menu; poi controlla che tutto sia stato salvato.
 
 ## Limiti attuali
 

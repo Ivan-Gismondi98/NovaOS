@@ -31,7 +31,7 @@ Creare un programma non dà alcun privilegio: il processo avviato riceve soltant
 ## Conseguenze
 
 - Il kernel esamina file scelti dai programmi. Il lettore ELF non usa `unsafe`, controlla ogni valore ed era già provato con file alterati.
-- Contenuti di flussi e programmi occupano memoria del kernel: contano tra le pagine di chi li crea e hanno un limite comune di 16 MiB.
+- Contenuti di flussi e programmi occupano memoria del kernel: contano tra le pagine di chi li crea e hanno un limite comune di 16 MiB, 24 dal 27 dicembre 2026: i programmi del sistema completo, con la voce, ne occupano già 12.
 - Il protocollo di avvio passa alla versione 2.
 
 ## Verifica
