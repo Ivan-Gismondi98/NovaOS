@@ -51,7 +51,7 @@ Quando un programma termina o invia una richiesta errata il canale si chiude e l
 | Operazione | Permesso | Condizioni |
 |---|---|---|
 | Copiare un testo | Nessuno | L'utente sta usando il programma. Al massimo 1 MiB |
-| Incollare | `appunti`, tranne per ciò che il programma stesso ha copiato | L'utente sta usando il programma |
+| Incollare | `appunti`. Non serve per ciò che il programma stesso ha copiato, né per una lettura subito dopo Ctrl+V | L'utente sta usando il programma |
 | Leggere uno schermo | `schermo` | Una immagine per volta |
 
 Chi chiede fornisce la memoria. La risposta è un evento: `Pasted`, `Captured` oppure `Denied` con il motivo.
@@ -59,6 +59,8 @@ Chi chiede fornisce la memoria. La risposta è un evento: `Pasted`, `Captured` o
 L'immagine è quella dell'intero schermo, senza puntatore. Per almeno 3 secondi compare in alto l'avviso che il programma sta leggendo lo schermo, che nell'immagine non c'è. Nessuna finestra lo può coprire.
 
 ![Avviso mentre un'applicazione di prova legge lo schermo](../design/prototipo/nova-os-avviso.jpg)
+
+Il servizio vede Ctrl+V prima del programma: è l'utente a volere che legga gli appunti, e solo quella volta. Le scelte sono nella [decisione 0151](../decisions/0151-selezione-e-appunti-nei-campi.md).
 
 Gli appunti restano nella memoria del servizio e si perdono alla fine della sessione.
 

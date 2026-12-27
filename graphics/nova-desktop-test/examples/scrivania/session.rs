@@ -17,7 +17,7 @@ use nova_login::Purpose;
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
-use nova_ui::{Application, View};
+use nova_ui::{Application, ClipboardRequest, View};
 use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_files::Files;
 use rusty_settings::{Services as _, Settings};
@@ -247,6 +247,29 @@ fn restyle(desk: &mut Desk, preferences: &Preferences) -> Outcome {
         .at(time, false)
         .map_err(|error| format!("{error:?}"))?;
     desk.restyle(theme, appearance)
+}
+
+/// Porta agli appunti la richiesta di una finestra, e restituisce il testo da incollare.
+fn exchange(
+    desk: &mut Desk,
+    client: ClientId,
+    request: Option<ClipboardRequest>,
+) -> Outcome<Option<String>> {
+    let failed = |_| "richiesta degli appunti rifiutata";
+    let mut found = None;
+    match request {
+        Some(ClipboardRequest::Copy(text)) => {
+            desk.windows
+                .copy(client, || text.into_bytes())
+                .map_err(failed)?;
+        }
+        Some(ClipboardRequest::Paste) => {
+            let write = |text: &[u8]| found = Some(String::from_utf8_lossy(text).into_owned());
+            desk.windows.paste(client, write).map_err(failed)?;
+        }
+        None => {}
+    }
+    Ok(found)
 }
 
 impl Session {
@@ -504,6 +527,10 @@ impl Session {
                     running.app.measured(COST);
                 }
                 running.picture.view.handle(&mut *running.app, event);
+                let request = running.picture.view.take_clipboard_request();
+                if let Some(text) = exchange(&mut self.desk, running.client, request)? {
+                    running.picture.view.paste(&mut *running.app, &text);
+                }
             }
             while let Some(pause) = running.app.pause()
                 && pause < Duration::from_secs(1)
@@ -565,6 +592,10 @@ impl Session {
                     self.state.pressed(event.kind);
                 }
                 picture.view.handle(&mut self.state.face(part), event.kind);
+                let request = picture.view.take_clipboard_request();
+                if let Some(text) = exchange(&mut self.desk, client, request)? {
+                    picture.view.paste(&mut self.state.face(part), &text);
+                }
                 match event.kind {
                     EventKind::Configured(new) => {
                         configurations[part as usize] = Some(new);
@@ -976,12 +1007,25 @@ impl Session {
     }
 
     /// Come [`Self::key`], tenendo premuto Ctrl.
-    pub(crate) fn control(&mut self, (code, name): (u16, &str)) -> Outcome {
-        self.line(&format!("tasti ctrl {name}"));
+    pub(crate) fn control(&mut self, key: (u16, &str)) -> Outcome {
         let modifiers = Modifiers {
             control: true,
             ..Modifiers::default()
         };
+        self.key_with("ctrl", modifiers, key)
+    }
+
+    /// Come [`Self::key`], tenendo premuto Maiusc.
+    pub(crate) fn shift(&mut self, key: (u16, &str)) -> Outcome {
+        let modifiers = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        self.key_with("shift", modifiers, key)
+    }
+
+    fn key_with(&mut self, held: &str, modifiers: Modifiers, (code, name): (u16, &str)) -> Outcome {
+        self.line(&format!("tasti {held} {name}"));
         for is_pressed in [true, false] {
             self.desk
                 .windows

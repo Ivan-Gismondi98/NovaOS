@@ -1,7 +1,7 @@
 use crate::frame::Element;
 use crate::node::Kind;
 use crate::paint::slider_track;
-use crate::{EditCommand, Frame, Modality, Point, Rect, WidgetId};
+use crate::{EditCommand, Frame, Modality, Motion, Point, Rect, WidgetId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -20,6 +20,8 @@ pub enum Key {
     Delete,
     PageUp,
     PageDown,
+    /// Vale in un campo di testo. Altrove è un tasto qualsiasi, oppure una scorciatoia dell'applicazione.
+    Edit(EditCommand),
     /// Carattere già tradotto dalla disposizione di tastiera; lo spazio è un carattere.
     Character(char),
 }
@@ -90,6 +92,11 @@ impl Interaction {
             self.focus = Some(id);
             self.focus_visible = true;
         }
+    }
+
+    /// Componente tenuto premuto, anche se il puntatore ne è uscito.
+    pub fn pressed(&self) -> Option<WidgetId> {
+        self.pressed
     }
 
     pub fn focus_visible(&self) -> bool {
@@ -246,6 +253,11 @@ impl Interaction {
         }
         let element = frame.find(self.focus?)?;
         let id = element.id?;
+        let is_field = matches!(element.kind, Kind::Field { .. });
+        let key = match key {
+            Key::Edit(command) if !is_field => without_selection(command)?,
+            key => key,
+        };
         self.focus_visible = true;
         if self.move_between_siblings(frame, element, key) || !element.accepts_input() {
             return None;
@@ -270,10 +282,11 @@ impl Interaction {
                     }
                     Key::Backspace => EditCommand::Backspace,
                     Key::Delete => EditCommand::Delete,
-                    Key::Left => EditCommand::Left,
-                    Key::Right => EditCommand::Right,
-                    Key::Home => EditCommand::Start,
-                    Key::End => EditCommand::End,
+                    Key::Left => EditCommand::Move(Motion::Left),
+                    Key::Right => EditCommand::Move(Motion::Right),
+                    Key::Home => EditCommand::Move(Motion::Start),
+                    Key::End => EditCommand::Move(Motion::End),
+                    Key::Edit(command) => command,
                     _ => return None,
                 };
                 Some(Action::Edit(id, command))
@@ -346,5 +359,16 @@ impl Interaction {
             (None, false) => 0,
         };
         self.focus = order().nth(next).and_then(|element| element.id);
+    }
+}
+
+/// Con Maiusc, le frecce si muovono tra i componenti come senza.
+fn without_selection(command: EditCommand) -> Option<Key> {
+    match command {
+        EditCommand::Select(Motion::Left) => Some(Key::Left),
+        EditCommand::Select(Motion::Right) => Some(Key::Right),
+        EditCommand::Select(Motion::Start) => Some(Key::Home),
+        EditCommand::Select(Motion::End) => Some(Key::End),
+        _ => None,
     }
 }

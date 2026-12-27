@@ -3,17 +3,20 @@
 use std::time::{Duration, Instant};
 
 use nova_display_client::{
-    Area, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, Panel, Place, Size, Window,
-    WindowId,
+    Area, Clipboard, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, MAX_CLIPBOARD, Panel,
+    Place, Size, Window, WindowId,
 };
-use nova_display_protocol::{Request, Title};
+use nova_display_protocol::{Operation, Request, Title};
 use nova_renderer::Retained;
 use nova_rt::ipc::Channel;
 use nova_theme::base;
 
+use crate::view::ClipboardRequest;
 use crate::{Application, View};
 
 const WINDOW: WindowId = WindowId(1);
+/// Byte letti dagli appunti.
+const MAX_READ: usize = 4096;
 /// Tempo dedicato al lavoro in corso prima di tornare agli eventi.
 const WORK: Duration = Duration::from_millis(50);
 
@@ -57,6 +60,8 @@ pub struct Surface {
     pending: Pending,
     cursor: Cursor,
     title: Option<String>,
+    /// Appunti chiesti al servizio.
+    clipboard: Option<Clipboard>,
 }
 
 impl Surface {
@@ -68,6 +73,7 @@ impl Surface {
             pending: Pending::default(),
             cursor: Cursor::default(),
             title: None,
+            clipboard: None,
         }
     }
 
@@ -87,6 +93,7 @@ impl Surface {
     /// Il servizio grafico si è interrotto e un altro lo sostituisce.
     pub fn reopen(&mut self, display: &Display) -> Result<(), Error> {
         self.pending = Pending::default();
+        self.clipboard = None;
         self.cursor = Cursor::default();
         self.window.reopen(display)
     }
@@ -107,7 +114,40 @@ impl Surface {
             self.pending = Pending::default();
         }
         self.view.handle(app, event);
+        match self.view.take_clipboard_request() {
+            // L'utente sta usando questa finestra: il servizio accetta. Un testo oltre il limite non si copia.
+            Some(ClipboardRequest::Copy(text)) => {
+                Clipboard::copy(display, &text)?;
+            }
+            Some(ClipboardRequest::Paste) => self.clipboard = Some(Clipboard::request(display)?),
+            None => {}
+        }
         Ok(())
+    }
+
+    /// Risposta a una richiesta degli appunti, che non riguarda una finestra. Falso se non è di questa.
+    pub fn take_clipboard(&mut self, app: &mut dyn Application, event: EventKind) -> bool {
+        let length = match event {
+            EventKind::Pasted(length) => length as usize,
+            EventKind::Denied(Operation::Paste, _) => 0,
+            _ => return false,
+        };
+        let Some(clipboard) = self.clipboard.take() else {
+            return false;
+        };
+        // Un campo usa solo l'inizio. Un carattere può essere tagliato dal limite.
+        let mut text = vec![
+            0;
+            if length > MAX_CLIPBOARD {
+                0
+            } else {
+                length.min(MAX_READ)
+            }
+        ];
+        clipboard.read(&mut text);
+        let text = text.utf8_chunks().next();
+        self.view.paste(app, text.map_or("", |chunk| chunk.valid()));
+        true
     }
 
     /// Mostra ciò che è cambiato. Se il servizio sta ancora usando le due immagini lo farà la prossima chiamata.
@@ -295,6 +335,9 @@ fn show(
             Err(error) => return Err(error.into()),
         };
         for event in events {
+            if surface.take_clipboard(app, event.kind) {
+                continue;
+            }
             surface.handle(display, app, event.kind)?;
             match event.kind {
                 EventKind::Refused(_) => {

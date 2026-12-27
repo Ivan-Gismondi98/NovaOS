@@ -365,6 +365,9 @@ impl WindowManager {
             }
             self.keys.retain(|key| *key != code);
         }
+        if is_pressed {
+            self.invite(window.client, code, modifiers);
+        }
         self.send_input(
             window,
             EventKind::Key {

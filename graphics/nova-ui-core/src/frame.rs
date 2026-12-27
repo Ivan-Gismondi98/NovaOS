@@ -10,8 +10,8 @@ use crate::paint::{FieldText, field_text};
 use crate::scroll::SCROLL_BAR;
 use crate::text::{fit, wrap};
 use crate::{
-    Action, Align, Availability, Bitmap, EditCommand, Layer, LayerStyle, Length, Modality, Node,
-    Placement, Point, Rect, Surface, TextMeasurer, TextRole, WidgetId,
+    Align, Availability, Bitmap, Layer, LayerStyle, Length, Modality, Node, Placement, Point, Rect,
+    Surface, TextEdit, TextMeasurer, TextRole, WidgetId,
 };
 
 pub(crate) const ICON: f32 = 16.0;
@@ -37,6 +37,8 @@ pub(crate) struct Element {
     pub(crate) status: Vec<String>,
     /// Distanza del cursore dall'inizio del testo, per i campi.
     pub(crate) caret: f32,
+    /// Altro estremo della selezione di un campo.
+    pub(crate) anchor: f32,
     pub(crate) disabled: bool,
     pub(crate) availability: Availability,
     pub(crate) parent: Option<usize>,
@@ -242,9 +244,20 @@ impl Frame {
         })
     }
 
-    /// Sposta il cursore di testo dove si preme in un campo.
-    pub fn place_caret(&self, point: Point, measurer: &dyn TextMeasurer) -> Option<Action> {
-        let element = self.hit(point).filter(|element| element.accepts_input())?;
+    /// Campo in cui si preme e posizione nel suo testo.
+    pub fn text_at(&self, point: Point, measurer: &dyn TextMeasurer) -> Option<(WidgetId, usize)> {
+        let id = self.hit(point)?.id?;
+        Some((id, self.position_in(id, point, measurer)?))
+    }
+
+    /// Posizione nel testo di un campo, anche se il puntatore ne è uscito.
+    pub fn position_in(
+        &self,
+        id: WidgetId,
+        point: Point,
+        measurer: &dyn TextMeasurer,
+    ) -> Option<usize> {
+        let element = self.find(id).filter(|element| element.accepts_input())?;
         let Kind::Field { edit, .. } = &element.kind else {
             return None;
         };
@@ -268,10 +281,16 @@ impl Frame {
                 start
             }
         });
-        Some(Action::Edit(
-            element.id?,
-            EditCommand::MoveTo(edit.actual_position(position)),
-        ))
+        Some(edit.actual_position(position))
+    }
+
+    /// Testo del campo indicato. `None` se il componente è di un altro tipo o non si può usare.
+    pub fn edit(&self, id: WidgetId) -> Option<&TextEdit> {
+        let element = self.find(id).filter(|element| element.accepts_input())?;
+        match &element.kind {
+            Kind::Field { edit, .. } => Some(edit),
+            _ => None,
+        }
     }
 
     /// Un livello modale trattiene l'input.
@@ -657,7 +676,7 @@ impl Metrics<'_> {
             // Il contenuto può essersi accorciato, o la zona allungata.
             *offset = offset.clamp(0.0, (extent - rect.height).max(0.0));
         }
-        let (lines, status, caret) = self.texts(node, rect.width);
+        let (lines, status, [caret, anchor]) = self.texts(node, rect.width);
         elements.push(Element {
             id: node.id,
             kind,
@@ -666,6 +685,7 @@ impl Metrics<'_> {
             lines,
             status,
             caret,
+            anchor,
             disabled: node.disabled,
             availability: node.availability.clone(),
             parent: place.parent,
@@ -767,12 +787,12 @@ impl Metrics<'_> {
     }
 
     /// Righe principali, righe di stato e posizione del cursore.
-    fn texts(&self, node: &Node, width: f32) -> (Vec<String>, Vec<String>, f32) {
+    fn texts(&self, node: &Node, width: f32) -> (Vec<String>, Vec<String>, [f32; 2]) {
         let one = |text: &str, role: TextRole, maximum: f32| {
             vec![fit(self.measurer, text, self.style(role), maximum.max(0.0))]
         };
         let icon = self.icon();
-        let mut caret = 0.0;
+        let mut caret = [0.0; 2];
         let mut status_width = width;
         let lines = match &node.kind {
             Kind::Text {
@@ -847,9 +867,10 @@ impl Metrics<'_> {
             Kind::Field {
                 edit, placeholder, ..
             } => {
-                caret = self
-                    .measurer
-                    .width(&edit.shown_before_caret(), self.style(TextRole::Body));
+                let style = self.style(TextRole::Body);
+                caret = edit
+                    .shown_before()
+                    .map(|text| self.measurer.width(&text, style));
                 if edit.text().is_empty() {
                     one(placeholder, TextRole::Body, width - 2.0 * base::SPACE_3)
                 } else {
