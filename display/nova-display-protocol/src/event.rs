@@ -100,6 +100,36 @@ pub enum EventKind {
     /// Risponde a [`crate::Request::MeasureTransparency`], con una precisione di un microsecondo. Non riguarda
     /// una finestra.
     TransparencyMeasured(TransparencyCost),
+    /// Come riconoscere clic e trascinamenti. Arriva a ogni cambiamento, e a ogni nuovo canale se non è il valore
+    /// predefinito. Non riguarda una finestra.
+    PointingSet(Pointing),
+}
+
+/// Scelte dell'utente su clic, pressioni e trascinamenti.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pointing {
+    /// Tempo massimo tra due clic dello stesso doppio clic, con la precisione di un millisecondo.
+    pub double_click: Duration,
+    /// Quanto si può muovere il puntatore, o il dito, senza che un clic diventi un trascinamento. Il 100% è il
+    /// valore di ogni componente.
+    pub movement_percent: u16,
+}
+
+impl Pointing {
+    /// Una distanza, adattata a chi non tiene ferma la mano.
+    #[must_use]
+    pub fn allowed(self, distance: f32) -> f32 {
+        distance * f32::from(self.movement_percent) / 100.0
+    }
+}
+
+impl Default for Pointing {
+    fn default() -> Self {
+        Self {
+            double_click: Duration::from_millis(500),
+            movement_percent: 100,
+        }
+    }
 }
 
 /// Richiesta che il servizio può negare.
@@ -497,6 +527,11 @@ impl EventKind {
                 long: microseconds(cost.limit).into(),
                 ..plain(21, 0)
             },
+            Self::PointingSet(pointing) => Record {
+                first: u32::try_from(pointing.double_click.as_millis()).unwrap_or(u32::MAX),
+                small: pointing.movement_percent,
+                ..plain(22, 0)
+            },
         }
     }
 
@@ -561,6 +596,10 @@ impl EventKind {
                 with: Duration::from_micros(record.second.into()),
                 limit: Duration::from_micros(record.long),
             }),
+            22 => Self::PointingSet(Pointing {
+                double_click: Duration::from_millis(record.first.into()),
+                movement_percent: record.small,
+            }),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -603,7 +642,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 27] {
+    fn events() -> [Event; 28] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -692,6 +731,10 @@ mod tests {
                 utc_quarters: Appearance::FIRST_ZONE,
             }),
             EventKind::Called(Shortcut::Dock),
+            EventKind::PointingSet(Pointing {
+                double_click: Duration::from_millis(1500),
+                movement_percent: 300,
+            }),
         ];
         let mut number = 0;
         kinds.map(|kind| {
@@ -730,7 +773,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 22), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 23), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

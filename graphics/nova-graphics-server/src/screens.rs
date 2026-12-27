@@ -83,6 +83,9 @@ pub(crate) struct Screens {
     pointer: Pointer,
     wallpapers: Folder,
     theme: ResolvedTheme,
+    /// Percentuale con cui l'utente ingrandisce tutto.
+    zoom: u16,
+    is_asleep: bool,
     /// Assente finché nessuno la chiede, e dopo ogni cambiamento degli schermi.
     cost: Option<TransparencyCost>,
 }
@@ -102,8 +105,15 @@ impl Screens {
             },
             wallpapers: Folder::new(wallpapers, TRANSFER).map_err(|_| Problem::Files)?,
             theme,
+            zoom: 100,
+            is_asleep: false,
             cost: None,
         })
+    }
+
+    /// Vero se dopo serve [`Self::refresh`].
+    pub(crate) fn set_zoom(&mut self, zoom: u16) -> bool {
+        core::mem::replace(&mut self.zoom, zoom) != zoom
     }
 
     /// Cambia tema, e con esso lo sfondo.
@@ -210,7 +220,7 @@ impl Screens {
                     width_mm,
                     ..
                 } = *description;
-                let scale = arrange(None, width, height, width_mm).scale;
+                let scale = arrange(None, width, height, width_mm, self.zoom).scale;
                 *number == surface.number
                     && (width, height) == (surface.description.width, surface.description.height)
                     && scale == surface.canvas.screen().scale
@@ -231,7 +241,7 @@ impl Screens {
                 width_mm,
                 ..
             } = description;
-            let screen = arrange(screens.last().copied(), width, height, width_mm);
+            let screen = arrange(screens.last().copied(), width, height, width_mm, self.zoom);
             let known = previous.iter().position(|surface| surface.number == number);
             let mut surface = match known {
                 // Non serve ripetere la lettura dello sfondo.
@@ -270,25 +280,56 @@ impl Screens {
         if self.surfaces.is_empty() && is_connected {
             return Err(Problem::Screen);
         }
-        let size = |surface: &Surface| Size {
-            width: surface.description.width,
-            height: surface.description.height,
-        };
-        // Attaccare la memoria mostra subito l'ultima immagine che contiene.
-        let is_attached = self.surfaces.iter().all(|surface| {
-            let result = driver
-                .card
-                .attach(surface.number, size(surface), &surface.memory);
-            result.is_ok()
-        });
-        if !is_attached {
-            self.lose();
-        }
+        self.is_asleep = false;
+        self.attach();
         if screens != windows.screens() {
             log!("Schermi in uso: {}", screens.len());
             windows.set_screens(screens);
         }
         Ok(())
+    }
+
+    /// Consegna alla scheda la memoria di ogni schermo, che mostra subito l'ultima immagine che contiene.
+    fn attach(&mut self) {
+        let Some(driver) = &self.driver else {
+            return;
+        };
+        let is_attached = self.surfaces.iter().all(|surface| {
+            let Description { width, height, .. } = surface.description;
+            let result =
+                driver
+                    .card
+                    .attach(surface.number, Size { width, height }, &surface.memory);
+            result.is_ok()
+        });
+        if !is_attached {
+            self.lose();
+        }
+    }
+
+    /// Spegne o riaccende gli schermi. Da spenti le immagini si preparano lo stesso, così al ritorno sono già giuste.
+    /// Vero se è cambiato qualcosa.
+    pub(crate) fn set_asleep(&mut self, is_asleep: bool) -> bool {
+        if self.is_asleep == is_asleep {
+            return false;
+        }
+        let Some(driver) = &self.driver else {
+            return false;
+        };
+        self.is_asleep = is_asleep;
+        log!("Schermi {}", if is_asleep { "spenti" } else { "riaccesi" });
+        if is_asleep {
+            // La scheda toglie anche il puntatore.
+            self.pointer.is_given = false;
+            self.pointer.place = None;
+            let mut surfaces = self.surfaces.iter();
+            if !surfaces.all(|surface| driver.card.detach(surface.number).is_ok()) {
+                self.lose();
+            }
+        } else {
+            self.attach();
+        }
+        true
     }
 
     /// Mostra il puntatore in una posizione, o lo nasconde. Restituisce vero se per vederlo va ridisegnato lo
@@ -455,7 +496,7 @@ impl Screens {
                 .update(windows, changed, painter, contents, mapping)
                 .map_err(Problem::Drawing)?;
             is_animating |= canvas.is_animating();
-            let Some(driver) = &self.driver else {
+            let Some(driver) = self.driver.as_ref().filter(|_| !self.is_asleep) else {
                 continue;
             };
             let is_shown = damage.zones().iter().all(|zone| {

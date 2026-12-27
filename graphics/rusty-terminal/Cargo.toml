@@ -1,0 +1,26 @@
+[package]
+name = "rusty-terminal"
+description = "Finestra dei programmi da riga di comando in NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-terminal-screen = { path = "../../terminal/nova-terminal-screen" }
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-terminal = { path = "../../terminal/nova-terminal" }
+nova-terminal-client = { path = "../../terminal/nova-terminal-client" }
+nova-terminal-host = { path = "../../terminal/nova-terminal-host" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-preferences = { path = "../../services/nova-preferences" }
+
+[lints]
+workspace = true

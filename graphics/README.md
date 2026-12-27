@@ -15,6 +15,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-desktop-test` | Applicazione, scrivania con guasti e immagini attese per gli scenari `scrivania`, `launcher` e `impostazioni` | `nova-desktop` |
 | `rusty-files` | [RustyFiles](../docs/apps/rustyfiles.md), file, copie e Cestino | `nova-ui` |
 | `rusty-monitor` | [RustyMonitor](../docs/apps/rustymonitor.md), processore e memoria di ogni applicazione | `nova-ui` |
+| `rusty-terminal` | [RustyTerminal](../docs/apps/rustyterminal.md), finestra dei programmi da riga di comando | `nova-ui`, `nova-terminal-screen` |
 | `rusty-settings` | [Impostazioni](../docs/apps/impostazioni.md), prima applicazione del sistema | `nova-ui` |
 | `nova-renderer` | Disegno di testo, forme e icone, con il carattere dell'interfaccia | `vello_cpu`, `parley`; `no_std` con `alloc` |
 | `nova-input-manager` | Tastiera, puntatore, scorciatoie e gesti: dagli eventi dei dispositivi alle finestre | `nova-input`, `nova-interaction` e `nova-window-manager`, `no_std` con `alloc` |

@@ -5,10 +5,11 @@ use crate::frame::{
     grid_text_top, icon_factor, list_text_left, preview_area, radio_text_left, style, tile_face,
     tile_text_top,
 };
+use crate::grid::whole;
 use crate::node::Kind;
 use crate::{
-    Availability, ButtonStyle, Command, Frame, Interaction, LayerColor, Paint, Rect, Scene,
-    Surface, TextRole,
+    Availability, ButtonStyle, Cell, Command, Frame, Grid, GridCursorShape, Interaction,
+    LayerColor, Paint, Rect, Scene, Surface, TextRole,
 };
 
 const HOVER: f32 = 0.08;
@@ -193,6 +194,8 @@ impl Painter<'_> {
             && let Some(focused) = elements
                 .iter()
                 .find(|e| e.id.is_some() && e.id == self.interaction.focus())
+            // Una griglia ha il proprio cursore.
+            && !matches!(focused.kind, Kind::Grid { .. })
         {
             // In una zona scorrevole il contorno ne esce al massimo quanto dal componente.
             let clip = focused.clip.map(|clip| clip.inset(-FOCUS_DISTANCE));
@@ -370,6 +373,7 @@ impl Painter<'_> {
                 bitmap: bitmap.clone(),
                 rect,
             }),
+            Kind::Grid { grid, cell, .. } => self.grid(rect, grid, *cell),
             Kind::Icon { icon, colored, .. } => {
                 self.icon(icon, rect, (!colored).then_some(colors.text));
             }
@@ -582,6 +586,77 @@ impl Painter<'_> {
             }
             Kind::Grip { selected, .. } => self.grip(rect, *selected),
         }
+    }
+
+    fn grid(&mut self, area: Rect, grid: &Grid, cell: Cell) {
+        let place = |row: usize, column: u16, cells: u16| {
+            Rect::new(
+                area.x + f32::from(column) * cell.width,
+                area.y + row as f32 * cell.height,
+                f32::from(cells) * cell.width,
+                cell.height,
+            )
+        };
+        self.push(Command::PushClip {
+            rect: area,
+            radius: 0.0,
+        });
+        for (row, runs) in grid.rows.iter().enumerate() {
+            for run in runs {
+                if let Some(color) = run.background {
+                    self.fill(place(row, run.column, run.cells), 0.0, color);
+                }
+            }
+        }
+        if let Some(cursor) = grid.cursor {
+            let rect = place(usize::from(cursor.row), cursor.column, cursor.cells);
+            match cursor.shape {
+                GridCursorShape::Block => self.fill(rect, 0.0, cursor.color),
+                GridCursorShape::Outline => self.push(Command::Stroke {
+                    rect,
+                    radius: 0.0,
+                    width: 1.0,
+                    color: cursor.color,
+                }),
+                GridCursorShape::Underline => {
+                    let line = Rect::new(rect.x, rect.bottom() - 2.0, rect.width, 2.0);
+                    self.fill(line, 0.0, cursor.color);
+                }
+                GridCursorShape::Bar => {
+                    self.fill(
+                        Rect::new(rect.x, rect.y, 2.0, rect.height),
+                        0.0,
+                        cursor.color,
+                    );
+                }
+            }
+        }
+        for (row, runs) in grid.rows.iter().enumerate() {
+            for run in runs {
+                let rect = place(row, run.column, run.cells);
+                let line = |share: f32| Rect {
+                    y: rect.y + whole(cell.height * share + 0.5),
+                    height: 1.0,
+                    ..rect
+                };
+                if run.is_underlined {
+                    self.fill(line(0.88), 0.0, run.color);
+                }
+                if run.is_struck {
+                    self.fill(line(0.55), 0.0, run.color);
+                }
+                if run.text.chars().any(|character| character != ' ') {
+                    self.push(Command::Cells {
+                        text: run.text.clone(),
+                        rect,
+                        cell,
+                        is_bold: run.is_bold,
+                        color: run.color,
+                    });
+                }
+            }
+        }
+        self.push(Command::PopClip);
     }
 
     /// Lettera sopra a un'icona generica. Cresce con l'icona, non con il testo.

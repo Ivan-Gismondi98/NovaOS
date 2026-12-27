@@ -4,7 +4,9 @@ use std::mem;
 use std::time::Duration;
 
 use nova_app_protocol::Volume;
-use nova_display_protocol::{Desktops, Margins, News, OpenWindow, Point, Shortcut as Call};
+use nova_display_protocol::{
+    Desktops, Margins, News, OpenWindow, Point, Pointing, Shortcut as Call,
+};
 use nova_interaction::Operation;
 use nova_permissions::Resource;
 use nova_preferences::{Applications, Gestures, MAX_FAVORITES, Notifications};
@@ -173,6 +175,7 @@ pub struct State {
     /// Presente finché è aperto [`Menu::Editing`].
     pub(crate) editing: Option<Editing>,
     pub(crate) hold: Option<Hold>,
+    pub(crate) pointing: Pointing,
     /// Ultima posizione del puntatore nel dock.
     pub(crate) pointer: Point,
     /// Nome da mostrare accanto a un elemento del dock, e dove sta l'elemento nella sua superficie.
@@ -336,6 +339,11 @@ impl State {
                     .windows
                     .iter()
                     .position(|known| known.number == window.number);
+                if window.is_maximized
+                    && known.is_some_and(|index| !self.windows[index].is_maximized)
+                {
+                    self.play("interfaccia.finestra-massimizzata");
+                }
                 match known {
                     Some(index) if window.is_focused => {
                         self.windows.remove(index);
@@ -422,6 +430,7 @@ impl State {
     pub fn waited(&mut self) {
         if let Some(leaving) = &mut self.leaving {
             leaving.is_late = true;
+            self.play("notifiche.conferma");
         }
     }
 

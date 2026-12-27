@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_display_protocol::Cursor;
+use nova_display_protocol::{Cursor, Pointing};
 use nova_gestures::Request;
 use nova_input_client::{Input, InputError};
 use nova_input_manager::{DeviceId, InputManager, Layout};
@@ -109,8 +109,10 @@ impl Inputs {
         let Ok(engine) = choices.engine() else {
             return false;
         };
-        let double_click = engine.thresholds().double_click;
-        windows.set_double_click(Duration::from_millis(double_click.into()));
+        windows.set_pointing(Pointing {
+            double_click: Duration::from_millis(engine.thresholds().double_click.into()),
+            movement_percent: choices.assistance().movement_percent,
+        });
         self.manager.set_engine(engine);
         self.gestures.send(&[Request::Configure(choices.clone())]);
         self.choices = choices;
@@ -175,8 +177,15 @@ impl Inputs {
                 return;
             };
             device.has_more = events.is_full();
+            // Uno schermo spento si riaccende e basta: chi tocca o preme non vede ancora che cosa.
+            let is_waking = windows.is_asleep();
             for event in events {
-                windows.used(nova_rt::now());
+                let now = nova_rt::now();
+                windows.used(now);
+                if is_waking {
+                    self.manager.forget(device.id, windows, now);
+                    continue;
+                }
                 report(self.manager.event(device.id, event, windows));
             }
             if !device.has_more {

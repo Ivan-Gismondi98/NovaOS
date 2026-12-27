@@ -70,8 +70,8 @@ pub const EVENTS: &[Group] = &[
         events: &[
             used("sessione.accesso", "Accesso utente completato"),
             used("sessione.uscita", "Disconnessione utente"),
-            future("sessione.blocco", "Schermo bloccato"),
-            future("sessione.sblocco", "Schermo sbloccato"),
+            used("sessione.blocco", "Schermo bloccato"),
+            used("sessione.sblocco", "Schermo sbloccato"),
             future("sessione.sospensione", "Sistema in sospensione"),
             future("sessione.risveglio", "Sistema risvegliato"),
         ],
@@ -154,7 +154,7 @@ pub const EVENTS: &[Group] = &[
         events: &[
             used("interfaccia.finestra-aperta", "Apertura finestra"),
             used("interfaccia.finestra-chiusa", "Chiusura finestra"),
-            future(
+            used(
                 "interfaccia.finestra-massimizzata",
                 "Massimizzazione finestra",
             ),
