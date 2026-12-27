@@ -80,6 +80,7 @@ impl Element {
             | Kind::NavItem { label, .. }
             | Kind::MenuItem { label, .. }
             | Kind::GridItem { label, .. }
+            | Kind::Preview { label, .. }
             | Kind::ListItem { label, .. }
             | Kind::DockItem { label, .. }
             | Kind::Grip { label, .. } => label,
@@ -102,7 +103,7 @@ impl Element {
             Kind::NavItem { .. } => Role::NavigationItem,
             Kind::MenuItem { .. } => Role::MenuItem,
             Kind::Scroll { .. } => Role::List,
-            Kind::GridItem { .. } | Kind::ListItem { .. } => Role::ListItem,
+            Kind::GridItem { .. } | Kind::Preview { .. } | Kind::ListItem { .. } => Role::ListItem,
             Kind::DockItem { .. } => Role::DockItem,
             Kind::Grip { .. } => Role::Component,
         })
@@ -155,6 +156,7 @@ impl Element {
                 Kind::NavItem { selected, .. }
                 | Kind::Radio { selected, .. }
                 | Kind::GridItem { selected, .. }
+                | Kind::Preview { selected, .. }
                 | Kind::Grip { selected, .. } => Some(selected),
                 Kind::ListItem { selected, .. } => selected,
                 _ => None,
@@ -231,6 +233,7 @@ impl Frame {
             Kind::NavItem { .. }
                 | Kind::MenuItem { .. }
                 | Kind::GridItem { .. }
+                | Kind::Preview { .. }
                 | Kind::ListItem { .. }
                 | Kind::Radio { .. }
                 | Kind::DockItem { .. }

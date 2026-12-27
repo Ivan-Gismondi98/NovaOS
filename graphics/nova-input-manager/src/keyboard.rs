@@ -194,6 +194,7 @@ impl Keyboard {
             (Operation::Notifications, _) if windows.call_desktop(Shortcut::Notifications) => {}
             (Operation::QuickControls, _) if windows.call_desktop(Shortcut::Controls) => {}
             (Operation::EditMode, _) if windows.call_desktop(Shortcut::Edit) => {}
+            (Operation::WindowOverview, _) if windows.call_desktop(Shortcut::Overview) => {}
             _ => return Some(operation),
         }
         None

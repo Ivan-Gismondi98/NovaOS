@@ -30,7 +30,7 @@ Ogni processo ha le proprie tabelle di pagina. La metà inferiore appartiene sol
 |---|---|---|
 | Programma | Scelta a ogni avvio | Secondo il segmento: codice, costanti o dati |
 | Memoria aggiunta | Scelta a ogni avvio, fino a 16 GiB | Lettura e scrittura |
-| Stack, 64 KiB o quanto chiesto da chi avvia, fino a 8 MiB | Scelta a ogni avvio | Lettura e scrittura; sotto non c'è nulla |
+| Stack, 64 KiB o quanto chiesto da chi avvia, fino a 8 MiB; 256 KiB per i programmi con la libreria standard | Scelta a ogni avvio | Lettura e scrittura; sotto non c'è nulla |
 
 Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata prima della consegna.
 

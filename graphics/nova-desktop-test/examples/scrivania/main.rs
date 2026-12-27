@@ -628,6 +628,14 @@ fn mario_desktops(session: &mut Session) -> Outcome {
     session.look("altrove")?;
     session.click(Part::Menu, "Nuovo desktop")?;
     session.look("nuovo")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("elenco")?;
+    session.click(Part::Menu, "Panoramica")?;
+    session.look("panoramica-vuota")?;
+    session.click(Part::Menu, "Desktop 2")?;
+    session.look("panoramica")?;
+    session.click(Part::Menu, "Appunti")?;
+    session.look("scelta")?;
     // Dal dock si torna alla finestra già aperta, ovunque sia.
     session.click(Part::Dock, "Ricette")?;
     session.look("ritrovata")?;
@@ -646,6 +654,21 @@ fn anna_desktops(session: &mut Session) -> Outcome {
     session.look("secondo")?;
     session.next_desktop(false)?;
     session.look("ritorno")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("insieme")?;
+    session.call(Shortcut::Overview, "tab")?;
+    session.look("panoramica")?;
+    session.key(ESCAPE)?;
+    session.look("panoramica-chiusa")?;
+    session.call(Shortcut::Overview, "tab")?;
+    session.look("panoramica-di-nuovo")?;
+    for _ in 0..3 {
+        session.key(TAB)?;
+    }
+    session.key(RIGHT)?;
+    session.look("panoramica-destra")?;
+    session.key(ENTER)?;
+    session.look("scelta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")

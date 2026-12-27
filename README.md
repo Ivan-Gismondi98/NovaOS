@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
+**Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 175 voci, 5 sono complete, 89 funzionano solo in QEMU e 81 sono da fare.
+Su 176 voci, 5 sono complete, 90 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 175 voci, 5 sono complete, 89 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `██░░░░░░░░` 27% | 0 | 13 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `██░░░░░░░░` 28% | 0 | 14 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -204,6 +204,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer. Ciò che manca risulta non disponibile.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
+- La panoramica mostra insieme tutte le finestre. Le anteprime le disegna il servizio grafico: la scrivania non può leggere il contenuto delle applicazioni.
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 - Con Edit Mode il dock si sposta, si ridimensiona e si riordina vedendo subito il risultato, con mouse, tocco o tastiera. Senza conferma torna com'era.
@@ -215,6 +216,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Desktop virtuali in NOVA OS: in NOVA Pure il primo di due, con una finestra, e in NOVA Deep Blue il secondo, ancora vuoto; la barra indica quello in uso](docs/design/prototipo/nova-os-desktop.jpg)
 
 *Schermate reali in QEMU, affiancate: i desktop virtuali di due utenti.*
+
+![Panoramica delle finestre in NOVA Deep Blue, con due anteprime, e menu Finestre in NOVA Pure con l'elenco di finestre e desktop](docs/design/prototipo/nova-os-panoramica.jpg)
+
+*Schermate reali in QEMU, affiancate: la panoramica e il menu che la apre.*
 
 ![Il launcher di NOVA OS in NOVA Pure, con applicazioni preferite e recenti, e in NOVA Deep Blue, con il testo grande](docs/design/prototipo/nova-os-launcher.jpg)
 

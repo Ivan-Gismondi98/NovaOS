@@ -214,6 +214,7 @@ impl Command {
 
         let mut launch = Launch {
             pages: self.pages,
+            stack_pages: startup::STACK_PAGES,
             limits: self.limits,
             can_place: self.can_place,
             ..Launch::ORDINARY

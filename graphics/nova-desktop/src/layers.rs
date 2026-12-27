@@ -10,6 +10,7 @@ use nova_ui::theme::{DockPlacement, ResolvedTheme, base};
 use crate::controls::{self, CONTROLS};
 use crate::edit::{self, EDIT};
 use crate::notifications::NOTIFICATIONS;
+use crate::overview::OPEN_OVERVIEW;
 use crate::{End, Installed, Menu, State, launcher, notifications};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
@@ -95,6 +96,10 @@ impl State {
                     DockPlacement::Side => (Place::Left, BORDER, base::SPACE_4, size),
                 }
             }
+            Part::Menu if self.menu == Some(Menu::Overview) => {
+                // Lo spazio libero lo conosce il servizio.
+                (Place::Free, BORDER, base::SPACE_3, (1.0, 1.0))
+            }
             Part::Menu => {
                 let layer = match self.menu()? {
                     Menu::Launcher => launcher::layer(self, &theme),
@@ -110,7 +115,7 @@ impl State {
                     Menu::User => Some(USER),
                     Menu::Notifications => Some(NOTIFICATIONS),
                     Menu::Controls => Some(CONTROLS),
-                    Menu::Editing | Menu::Leaving | Menu::Notice(_) => None,
+                    Menu::Editing | Menu::Overview | Menu::Leaving | Menu::Notice(_) => None,
                 };
                 let bar_width = self.width;
                 let face = self.face(Part::Bar);
@@ -306,7 +311,7 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
     Layer::new(DOCK, "Dock", area, root)
 }
 
-fn desktop_name(index: u8) -> String {
+pub(crate) fn desktop_name(index: u8) -> String {
     format!("Desktop {}", index + 1)
 }
 
@@ -370,7 +375,9 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     };
     let (name, items) = match state.menu()? {
         // Hanno una forma propria.
-        Menu::Launcher | Menu::Notifications | Menu::Controls | Menu::Editing => return None,
+        Menu::Launcher | Menu::Notifications | Menu::Controls | Menu::Editing | Menu::Overview => {
+            return None;
+        }
         Menu::Windows => {
             let mut items: Vec<Node> = (0..)
                 .zip(state.windows.iter().take(MAX_WINDOWS))
@@ -392,9 +399,13 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
             match state.windows.len().saturating_sub(MAX_WINDOWS) {
                 _ if items.is_empty() => items.push(note("Nessuna finestra aperta".into())),
                 0 => {}
-                others => items.push(note(format!("Altre {others} con Alt+Tab"))),
+                others => items.push(note(format!("Altre {others} nella panoramica"))),
             }
             items.extend(desktops(state));
+            if !state.windows.is_empty() {
+                let shortcut = Some("Sistema+Tab");
+                items.push(Node::menu_item(OPEN_OVERVIEW, "Panoramica", shortcut));
+            }
             ("Finestre", items)
         }
         Menu::User => {

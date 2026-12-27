@@ -236,6 +236,7 @@ impl WindowManager {
             | Request::AskToClose(_)
             | Request::ShowDesktop(_)
             | Request::MoveToDesktop(..)
+            | Request::ShowPreviews(..)
                 if !self.is_desktop(client) =>
             {
                 return Err(Violation);
@@ -247,6 +248,11 @@ impl WindowManager {
             Request::AskToClose(number) => self.ask_to_close(number),
             Request::ShowDesktop(index) => self.show_desktop(index),
             Request::MoveToDesktop(number, index) => self.move_to_desktop(number, index),
+            Request::ShowPreviews(window, previews) => {
+                if let Some(window) = self.window_mut(key(window)) {
+                    window.previews = previews;
+                }
+            }
             Request::Close(window) => self.remove(key(window)),
             Request::SetTitle(window, title) => {
                 if let Some(window) = self.window_mut(key(window)) {
@@ -780,7 +786,7 @@ impl WindowManager {
     /// se nessuno lo ha o se è la prima finestra del programma: nessuno può così sottrarlo più tardi.
     fn appear(&mut self, key: WindowKey) {
         if let Some((panel, _)) = self.window(key).and_then(|window| window.panel) {
-            if matches!(panel.place, Place::Menu { .. }) {
+            if matches!(panel.place, Place::Menu { .. } | Place::Free) {
                 self.focus(key);
             }
             return;

@@ -102,7 +102,13 @@ impl WindowManager {
             }
         }
         self.remove_empty();
-        self.return_keyboard();
+        // La panoramica resta aperta mentre si passa da un desktop all'altro.
+        if self
+            .overview()
+            .is_none_or(|window| self.focus != Some(window.key))
+        {
+            self.return_keyboard();
+        }
         self.hover_if_idle();
     }
 

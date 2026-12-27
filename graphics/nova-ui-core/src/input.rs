@@ -300,9 +300,13 @@ impl Interaction {
                 | Kind::DockItem { .. },
                 Key::Up,
             )
-            | (Kind::DockItem { .. } | Kind::GridItem { .. } | Kind::Radio { .. }, Key::Left) => {
-                true
-            }
+            | (
+                Kind::DockItem { .. }
+                | Kind::GridItem { .. }
+                | Kind::Preview { .. }
+                | Kind::Radio { .. },
+                Key::Left,
+            ) => true,
             (
                 Kind::NavItem { .. }
                 | Kind::MenuItem { .. }
@@ -311,9 +315,13 @@ impl Interaction {
                 | Kind::DockItem { .. },
                 Key::Down,
             )
-            | (Kind::DockItem { .. } | Kind::GridItem { .. } | Kind::Radio { .. }, Key::Right) => {
-                false
-            }
+            | (
+                Kind::DockItem { .. }
+                | Kind::GridItem { .. }
+                | Kind::Preview { .. }
+                | Kind::Radio { .. },
+                Key::Right,
+            ) => false,
             _ => return false,
         };
         self.move_focus(frame, backward, |other| element.is_sibling(other));

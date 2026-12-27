@@ -24,6 +24,9 @@ pub enum Place {
     /// Nell'angolo in basso a destra della parte libera per le finestre. Riceve i clic, ma non la tastiera quando
     /// compare: non interrompe chi scrive.
     Corner,
+    /// Tutta la parte libera per le finestre, qualunque siano le dimensioni chieste. Riceve la tastiera come
+    /// [`Self::Menu`]. Le finestre sotto non si vedono, e può mostrarne le anteprime: vedere [`Previews`].
+    Free,
 }
 
 impl Place {
@@ -58,6 +61,7 @@ impl Panel {
             Place::Note { x, y } => (4, x, y),
             Place::NoteAbove { x, y } => (5, x, y),
             Place::Corner => (6, 0, 0),
+            Place::Free => (7, 0, 0),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -81,6 +85,7 @@ impl Panel {
             (4, ..) => Place::Note { x, y },
             (5, ..) => Place::NoteAbove { x, y },
             (6, 0, 0) => Place::Corner,
+            (7, 0, 0) => Place::Free,
             _ => return None,
         };
         Some(Self {
@@ -132,10 +137,12 @@ pub enum Shortcut {
     Controls,
     /// Modifica di dock e applicazioni preferite.
     Edit,
+    /// Panoramica delle finestre.
+    Overview,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Bar,
         Self::Dock,
         Self::Launcher,
@@ -143,6 +150,7 @@ impl Shortcut {
         Self::Notifications,
         Self::Controls,
         Self::Edit,
+        Self::Overview,
     ];
 }
 
@@ -178,6 +186,83 @@ pub struct OpenWindow {
     /// Desktop in cui si trova, da zero.
     pub desktop: u8,
     pub title: Title,
+}
+
+/// Anteprime, al massimo.
+pub const MAX_PREVIEWS: usize = 24;
+
+/// Riquadro in cui il servizio disegna una finestra rimpicciolita, in punti dall'angolo della superficie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    /// Vedere [`OpenWindow::number`].
+    pub number: u64,
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+impl Slot {
+    const LENGTH: usize = 16;
+
+    fn encode(self) -> [u8; Self::LENGTH] {
+        let mut data = [0; Self::LENGTH];
+        data[..8].copy_from_slice(&self.number.to_le_bytes());
+        let sides = [self.x, self.y, self.width, self.height];
+        for (target, side) in data[8..].as_chunks_mut().0.iter_mut().zip(sides) {
+            *target = side.to_le_bytes();
+        }
+        data
+    }
+
+    fn decode(data: &[u8; Self::LENGTH]) -> Self {
+        let &[a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = data;
+        let [x, y, width, height] = [[i, j], [k, l], [m, n], [o, p]].map(u16::from_le_bytes);
+        Self {
+            number: u64::from_le_bytes([a, b, c, d, e, f, g, h]),
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+/// Anteprime di una superficie. Le disegna il servizio: la scrivania non riceve mai il contenuto delle finestre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Previews {
+    /// `None` dopo l'ultima.
+    slots: [Option<Slot>; MAX_PREVIEWS],
+}
+
+impl Previews {
+    pub(crate) const MAX_LENGTH: usize = MAX_PREVIEWS * Slot::LENGTH;
+
+    /// Le prime [`MAX_PREVIEWS`].
+    #[must_use]
+    pub fn new(slots: impl IntoIterator<Item = Slot>) -> Self {
+        let mut previews = Self::default();
+        for (target, slot) in previews.slots.iter_mut().zip(slots) {
+            *target = Some(slot);
+        }
+        previews
+    }
+
+    pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.slots.iter().flatten().copied()
+    }
+
+    pub(crate) fn encode(&self, mut put: impl FnMut(&[u8])) {
+        for slot in self.slots() {
+            put(&slot.encode());
+        }
+    }
+
+    pub(crate) fn decode(data: &[u8]) -> Option<Self> {
+        let (chunks, rest) = data.as_chunks();
+        let is_valid = rest.is_empty() && chunks.len() <= MAX_PREVIEWS;
+        is_valid.then(|| Self::new(chunks.iter().map(Slot::decode)))
+    }
 }
 
 /// Notifica di un programma.
