@@ -1,6 +1,6 @@
 # Filesystem
 
-NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Dai [dischi esterni](dischi-esterni.md) legge anche [FAT](#fat). Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
+NOVA OS usa ext4 per la prima versione, tramite la libreria Rust `rsext4`. Dai [dischi esterni](dischi-esterni.md) legge anche [FAT, exFAT](#fat-ed-exfat) e [NTFS](#ntfs). Il confronto con le alternative è nella [decisione 0018](../decisions/0018-filesystem.md).
 
 I programmi non usano queste librerie direttamente, ma il [servizio dei file](servizio-dei-file.md).
 
@@ -11,6 +11,7 @@ I programmi non usano queste librerie direttamente, ma il [servizio dei file](se
 | `storage/nova-vfs` | Interfaccia comune dei filesystem e regole dei nomi |
 | `storage/nova-filesystem` | ext4 dietro quell'interfaccia |
 | `storage/nova-fat` | FAT12, FAT16, FAT32 ed exFAT, in sola lettura |
+| `storage/nova-ntfs` | NTFS, in sola lettura |
 | `third_party/rsext4` | Copia corretta della libreria |
 
 Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesystem senza modificare i programmi.
@@ -32,6 +33,19 @@ Chi usa i file dipende solo da `nova-vfs`: si può aggiungere o cambiare filesys
 - Con exFAT ogni elemento ha una somma di controllo: se è sbagliata, non compare nella cartella. I nomi oltre i 255 byte in UTF-8 si vedono accorciati, perché non ne esiste uno breve.
 - La parte di un file exFAT mai scritta si legge come zero, anche se il disco contiene altro.
 
+## NTFS
+
+È il formato dei dischi preparati con Windows. I motivi delle scelte sono nella [decisione 0122](../decisions/0122-ntfs.md).
+
+- Solo lettura: ogni modifica dà un errore.
+- Legge anche i file compressi da Windows, quelli divisi in molte parti e quelli con parti mai scritte.
+- Maiuscole e minuscole non contano, secondo la tabella conservata nel volume stesso. Se due nomi sono diversi solo per questo, vale quello identico.
+- Gli elementi interni del formato, come `$MFT`, non si vedono.
+- I file cifrati con EFS si vedono ma non si aprono. Lo stesso vale per collegamenti, file di OneDrive e file compressi con CompactOS o deduplicati.
+- I nomi oltre i 255 byte in UTF-8 si vedono accorciati.
+- Un volume che Windows non ha chiuso, per esempio con l'avvio rapido, si legge senza le modifiche rimaste nel registro.
+- All'apertura si contano i blocchi liberi: con dischi molto grandi può richiedere un secondo o più.
+
 ## Prove
 
 Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, controlla ogni risultato: una libreria che verifica solo sé stessa non dimostra la compatibilità.
@@ -45,6 +59,8 @@ Su Linux, con dischi in memoria. `e2fsck`, lo strumento ufficiale di ext4, contr
 - Interruzioni in ogni momento della chiusura.
 
 Per exFAT, `tools/nova-exfat-image` crea i volumi di prova, e `fsck.exfat` li controlla se il pacchetto `exfatprogs` è installato (provato con la versione 1.2.2). Si cambia poi un byte alla volta nelle strutture principali, e si provano valori impossibili con somme corrette.
+
+Per NTFS il volume di prova è stato creato su Linux con `ntfs-3g` e si conserva già pronto in `tools/nova-ntfs-image`: ricrearlo richiede di montarlo, da amministratore. Con lo stesso strumento sono stati provati, una volta sola, volumi con 6.000 file in una cartella, blocchi da 512 byte a 64 KiB e settori fino a 4096 byte. Manca una prova con un volume scritto da Windows.
 
 Le prove falliscono se si ignora l'ordine degli svuotamenti o se si toglie una delle correzioni a `rsext4`.
 

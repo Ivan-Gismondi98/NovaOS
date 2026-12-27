@@ -1787,7 +1787,7 @@ fn check_external_disks(info: &BootInfo<'_>) {
     send(&near, 0, &[], [storage, volumes]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 30 * PROCESS_PAGES,
+        pages: 36 * PROCESS_PAGES,
         ..Setup::new(module(info, "programma"), Behavior::UseExternalDisks, 0)
     }
     .start();

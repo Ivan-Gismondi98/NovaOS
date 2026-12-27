@@ -22,11 +22,9 @@ use crate::ipc::{channel, ok};
 const READ_ONLY: Error = Error::File(nova_vfs::Error::ReadOnly);
 const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
 /// Pagine del gestore e dei servizi che avvia.
-const LAUNCH: Launch = Launch {
-    pages: 3600,
-    stack_pages: 64,
-    ..Launch::ORDINARY
-};
+const STACK_PAGES: u32 = 64;
+/// Pagine del gestore, comprese quelle dei servizi dei file.
+const PAGES: u64 = 3600;
 
 /// Gestore dei volumi in esecuzione.
 pub(crate) struct Manager {
@@ -49,10 +47,24 @@ impl Answer {
 
 impl Manager {
     pub(crate) fn start(program: &Program, storage: &Program, arguments: [u64; 2]) -> Self {
+        Self::start_with(program, storage, arguments, PAGES)
+    }
+
+    pub(crate) fn start_with(
+        program: &Program,
+        storage: &Program,
+        arguments: [u64; 2],
+        pages: u64,
+    ) -> Self {
+        let launch = Launch {
+            pages,
+            stack_pages: STACK_PAGES,
+            ..Launch::ORDINARY
+        };
         let [near, far] = ok(Channel::pair());
         let manager = Self {
             owner: near,
-            process: ok(program.start_with(&LAUNCH, Some(far.0))),
+            process: ok(program.start_with(&launch, Some(far.0))),
         };
         let mut data = [0; 16];
         data[..8].copy_from_slice(&arguments[0].to_le_bytes());

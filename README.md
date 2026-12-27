@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
 
-Su 167 voci, 5 sono complete, 81 funzionano solo in QEMU e 81 sono da fare.
+Su 168 voci, 5 sono complete, 82 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 167 voci, 5 sono complete, 81 funzionano solo in QEMU e 81 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
@@ -117,7 +117,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ### File e copie di sicurezza
 
 - Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
-- Legge le chiavette formattate con FAT12, FAT16, FAT32 o exFAT, appena vengono collegate, e non le modifica mai. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
+- Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate, e non le modifica mai. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.

@@ -545,6 +545,7 @@ dependencies = [
  "nova-install-plan",
  "nova-installer",
  "nova-net-simulator",
+ "nova-ntfs-image",
  "nova-package",
  "nova-partition",
  "nova-recovery",
@@ -732,6 +733,8 @@ dependencies = [
  "nova-net-protocol",
  "nova-net-simulator",
  "nova-net-stack",
+ "nova-ntfs",
+ "nova-ntfs-image",
  "nova-package",
  "nova-package-protocol",
  "nova-partition",
@@ -1004,6 +1007,18 @@ dependencies = [
  "nova-rt",
  "nova-service",
 ]
+
+[[package]]
+name = "nova-ntfs"
+version = "0.0.0"
+dependencies = [
+ "nova-ntfs-image",
+ "nova-vfs",
+]
+
+[[package]]
+name = "nova-ntfs-image"
+version = "0.0.0"
 
 [[package]]
 name = "nova-nvme"
@@ -1473,6 +1488,7 @@ dependencies = [
  "nova-file-protocol",
  "nova-file-server",
  "nova-filesystem",
+ "nova-ntfs",
  "nova-rt",
  "nova-vfs",
 ]

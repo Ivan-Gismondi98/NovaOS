@@ -8,6 +8,7 @@ use std::convert::Infallible;
 use nova_exfat_image::{Blocks, Item, Options};
 use nova_fat::FatFileSystem;
 use nova_filesystem::Ext4FileSystem;
+use nova_ntfs::NtfsFileSystem;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, crc32};
 use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name, Node, Position};
 
@@ -30,6 +31,15 @@ pub(super) const TARGETS: &[Target] = &[
         name: "exfat",
         seeds: || exfat().into_iter().collect(),
         run: read_exfat,
+        is_fixed: true,
+    },
+    Target {
+        name: "ntfs",
+        seeds: || {
+            let volume = nova_ntfs_image::build_empty();
+            volume.map(|disk| Memory::pack(&disk)).into_iter().collect()
+        },
+        run: read_ntfs,
         is_fixed: true,
     },
     Target {
@@ -376,6 +386,13 @@ fn read_exfat(data: &[u8]) {
     let mut disk = Memory::new(data, true);
     repair_exfat(&mut disk);
     if let Ok(mut volume) = FatFileSystem::mount(&mut disk) {
+        visit(&mut volume);
+    }
+}
+
+fn read_ntfs(data: &[u8]) {
+    let mut disk = Memory::new(data, true);
+    if let Ok(mut volume) = NtfsFileSystem::mount(&mut disk) {
         visit(&mut volume);
     }
 }

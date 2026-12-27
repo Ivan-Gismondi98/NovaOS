@@ -124,6 +124,7 @@ members = [
     "storage/nova-file-protocol",
     "storage/nova-file-server",
     "storage/nova-filesystem",
+    "storage/nova-ntfs",
     "storage/nova-partition",
     "storage/nova-storage",
     "storage/nova-vfs",
@@ -132,6 +133,7 @@ members = [
     "tools/nova-dev",
     "tools/nova-exfat-image",
     "tools/nova-fuzz",
+    "tools/nova-ntfs-image",
     "userland/nova-backup-test",
     "userland/nova-identity-test",
     "userland/nova-launcher",
@@ -216,6 +218,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.nova-fat]
+opt-level = 3
+
+[profile.dev.package.nova-ntfs]
 opt-level = 3
 
 [profile.dev.package.nova-file-server]

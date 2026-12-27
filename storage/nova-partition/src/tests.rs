@@ -489,6 +489,12 @@ fn an_external_disk_can_have_no_partitions() {
     assert_eq!(whole[0].sectors, 1000);
     disk[0][100] = 1;
     assert_ne!(read_external(&disk).unwrap()[0].id, whole[0].id);
+    disk[0][3..14].copy_from_slice(b"NTFS    \0\x02\xf8");
+    let whole = read_external(&disk).unwrap();
+    for serial in [72, 79] {
+        disk[0][serial] ^= 1;
+        assert_ne!(read_external(&disk).unwrap()[0].id, whole[0].id);
+    }
 
     assert_eq!(read_external(&vec![[0; SECTOR]; 1000]), Err(Error::Missing));
     assert_eq!(read_external(&record(1000, &[])), Err(Error::Missing));

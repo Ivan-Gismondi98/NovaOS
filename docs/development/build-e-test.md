@@ -46,8 +46,9 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-permissions`, `services/nova-permission-engine` e `services/nova-permissions-client`: [permessi delle applicazioni](../services/permessi.md);
 - `services/nova-secrets`, `services/nova-secrets-protocol`, `services/nova-secrets-service` e `services/nova-secrets-client`: [segreti degli utenti](../services/segreti.md);
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
-- `storage/nova-vfs`, `storage/nova-filesystem` e `storage/nova-fat`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT ed exFAT;
+- `storage/nova-vfs`, `storage/nova-filesystem`, `storage/nova-fat` e `storage/nova-ntfs`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT, exFAT e NTFS;
 - `tools/nova-exfat-image`: volumi exFAT per le prove;
+- `tools/nova-ntfs-image`: volume NTFS per le prove;
 - `storage/nova-file-protocol`, `storage/nova-file-server` e `storage/nova-storage`: protocollo, regole e programma del servizio dei file;
 - `storage/nova-partition`: tabelle delle partizioni;
 - `storage/nova-backup`, `storage/nova-backup-agent` e `userland/nova-backup-test`: [copie di sicurezza](../storage/copie-di-sicurezza.md), copie automatiche e programmi di prova;
