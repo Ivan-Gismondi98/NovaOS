@@ -38,6 +38,8 @@ pub(crate) struct NvmeDisk {
     interrupt: Event,
     namespace: u32,
     has_cache: bool,
+    /// Settori da [`SECTOR`] byte in ognuno di quelli del disco.
+    block: u32,
     scratch: Registers,
     /// Indirizzo di `scratch` per il disco.
     scratch_address: u64,
@@ -91,7 +93,12 @@ impl NvmeDisk {
         ask(Command::list_namespaces(scratch_address))?;
         let namespace = first_namespace(&scratch).map_err(unusable)?;
         ask(Command::identify_namespace(namespace, scratch_address))?;
-        let Namespace { sectors, read_only } = Namespace::read(&scratch).map_err(unusable)?;
+        let Namespace {
+            sectors,
+            sector_bytes,
+            read_only,
+        } = Namespace::read(&scratch).map_err(unusable)?;
+        let block = sector_bytes / SECTOR as u32;
         ask(Command::request_queues())?;
         ask(Command::create_completions(
             DATA_QUEUE,
@@ -114,13 +121,15 @@ impl NvmeDisk {
             interrupt,
             namespace,
             has_cache: data.has_cache,
+            block,
             scratch,
             scratch_address,
         };
         let description = Description {
-            sectors,
+            sectors: sectors.saturating_mul(block.into()),
             largest: data.largest / SECTOR as u32,
             read_only,
+            block,
         };
         Ok((disk, description))
     }
@@ -144,9 +153,9 @@ impl NvmeDisk {
         Command::transfer(
             self.namespace,
             is_write,
-            sector,
-            data.length / SECTOR as u32,
-            data.address,
+            sector / u64::from(self.block),
+            data.length / SECTOR as u32 / self.block,
+            (data.address, data.length),
             self.scratch_address,
         )
     }

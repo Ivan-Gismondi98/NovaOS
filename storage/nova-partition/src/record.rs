@@ -3,7 +3,7 @@
 //! I dischi del sistema usano solo GPT. Qui si leggono quelli preparati da altri, senza modificarli.
 
 use crate::{
-    Error, Guid, LINUX_DATA, MAX_PARTITIONS, Partition, Sector, Table, WHOLE_DISK, overlap,
+    Error, Guid, LINUX_DATA, MAX_PARTITIONS, Partition, Sector, Size, Table, WHOLE_DISK, overlap,
     read_bytes, read_u32,
 };
 
@@ -21,10 +21,10 @@ const ENTRY: usize = 16;
 /// Con il formato precedente gli identificatori non esistono: si ricavano dal contenuto, e restano uguali finché il
 /// disco non viene formattato di nuovo. Mancano le partizioni logiche, contenute in una estesa.
 pub fn read_external<E>(
-    sectors: u64,
+    size: impl Into<Size>,
     mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
 ) -> Result<Table, Error<E>> {
-    let mut table = read_table(sectors, &mut read)?;
+    let mut table = read_table(size.into(), &mut read)?;
     // Windows usa lo stesso tipo per tutti i suoi filesystem.
     let partitions = table.partitions.iter_mut().flatten();
     for partition in partitions.filter(|partition| partition.kind == WINDOWS_DATA) {
@@ -38,16 +38,18 @@ pub fn read_external<E>(
 }
 
 fn read_table<E>(
-    sectors: u64,
+    size: Size,
     mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
 ) -> Result<Table, Error<E>> {
-    if sectors == 0 {
+    let (units, block) = size.units()?;
+    if units == 0 {
         return Err(Error::Unsupported);
     }
+    let sectors = size.sectors;
     let mut record = [0; _];
     read(0, &mut record).map_err(Error::Disk)?;
     if record[510..] != [0x55, 0xaa] {
-        return crate::read(sectors, read);
+        return crate::read(size, read);
     }
     let mut partitions = [None; MAX_PARTITIONS];
     if is_filesystem(&record) {
@@ -64,7 +66,7 @@ fn read_table<E>(
     }
     let entries = record[ENTRIES..510].as_chunks::<ENTRY>().0;
     if entries.iter().all(|entry| entry[4] == 0) || entries.iter().any(|e| e[4] == WHOLE_DISK) {
-        return crate::read(sectors, read);
+        return crate::read(size, read);
     }
     for (slot, entry) in partitions.iter_mut().zip(entries) {
         let (first, length) = (read_u32(entry, 8), read_u32(entry, 12));
@@ -78,23 +80,24 @@ fn read_table<E>(
             // Un tipo senza equivalente, che nessuno userà.
             other => Guid::new(other.into()),
         };
-        let end = u64::from(first) + u64::from(length);
+        let start_sector = u64::from(first) * block;
+        let end = start_sector + u64::from(length) * block;
         // Il primo byte dice solo se è la partizione di avvio.
         if first == 0 || end > sectors || entry[0] & 0x7f != 0 {
             return Err(Error::Damaged);
         }
         let mut start = [0; _];
-        read(first.into(), &mut start).map_err(Error::Disk)?;
+        read(start_sector, &mut start).map_err(Error::Disk)?;
         let mut id = identify(read_u32(&record, 440), first, &start);
-        if kind == LINUX_DATA && length > EXT4_DESCRIPTION {
-            read((first + EXT4_DESCRIPTION).into(), &mut start).map_err(Error::Disk)?;
+        if kind == LINUX_DATA && end - start_sector > EXT4_DESCRIPTION {
+            read(start_sector + EXT4_DESCRIPTION, &mut start).map_err(Error::Disk)?;
             id = identify_ext4(&start).unwrap_or(id);
         }
         *slot = Some(Partition {
             kind,
             id,
-            first: first.into(),
-            sectors: length.into(),
+            first: start_sector,
+            sectors: end - start_sector,
         });
     }
     if overlap(&partitions) {
@@ -122,7 +125,7 @@ fn is_ntfs(data: &Sector) -> bool {
 }
 
 /// Settore di un volume ext4 che ne contiene la descrizione.
-const EXT4_DESCRIPTION: u32 = 2;
+const EXT4_DESCRIPTION: u64 = 2;
 
 /// Identificatore scritto in un volume ext4. Il suo primo settore è vuoto, quindi non basterebbe a distinguere due
 /// dischi preparati allo stesso modo.

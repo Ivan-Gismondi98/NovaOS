@@ -34,7 +34,7 @@ I limiti sono quattro concentratori insieme, cinque in fila e quindici porte cia
 
 ## Dischi
 
-Sono supportate chiavette e dischi esterni che usano il trasporto più diffuso (Bulk-Only) con settori da 512 byte. Si ottengono con il protocollo `nova_block::removable`:
+Sono supportate chiavette e dischi esterni che usano il trasporto più diffuso (Bulk-Only) con settori da 512 o [4096 byte](dischi.md#settori-da-4096-byte). Si ottengono con il protocollo `nova_block::removable`:
 
 | Richiesta | Effetto |
 |---|---|

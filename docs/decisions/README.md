@@ -273,6 +273,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0123](0123-scrittura-fat-exfat.md) | Scrittura su FAT ed exFAT | Approvata per delega, da rivedere |
 | [0124](0124-preparazione-dei-dischi.md) | Preparazione dei dischi esterni | Approvata per delega, da rivedere |
 | [0125](0125-nome-dei-volumi-e-modifiche-perse.md) | Nome dei dischi esterni e modifiche perse | Approvata per delega, da rivedere |
+| [0126](0126-dischi-con-settori-grandi.md) | Dischi con settori da 4096 byte | Approvata per delega, da rivedere |
 | [0130](0130-gesti-scelti-dall-utente.md) | Gesti scelti dall'utente | Piano approvato, dettagli da rivedere |
 | [0131](0131-edit-mode.md) | Edit Mode della scrivania | Piano approvato, dettagli da rivedere |
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |

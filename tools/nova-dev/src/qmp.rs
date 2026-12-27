@@ -25,8 +25,8 @@ impl Qmp {
         Ok(qmp)
     }
 
-    /// Esegue un comando e ne attende la fine.
-    pub(crate) fn ask(&mut self, command: &str) -> io::Result<()> {
+    /// Esegue un comando, ne attende la fine e restituisce la riga della risposta.
+    pub(crate) fn ask(&mut self, command: &str) -> io::Result<String> {
         writeln!(self.stream, "{command}")?;
         let mut line = String::new();
         // Possono esserci avvisi prima della risposta.
@@ -36,6 +36,6 @@ impl Qmp {
                 return Err(io::Error::other(format!("QMP: {command}: {line}")));
             }
         }
-        Ok(())
+        Ok(line)
     }
 }

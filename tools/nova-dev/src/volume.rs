@@ -9,7 +9,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use nova_backup::{Archive, Existing, RecoveryKey};
 use nova_package::{SecretKey, hand_over};
-use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
+use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size};
 
 use crate::desktop::Script;
 use crate::std_library::{self, copy_directory};
@@ -61,6 +61,24 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
 
     let disk = File::create(disk::path(directory, 0))?;
     disk.set_len(DISK)?;
+    write_table(&disk, 1)?;
+    disk.write_all_at(&fs::read(&volume)?, VOLUME.start)?;
+    let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
+    disk.write_all_at(&neighbor, NEIGHBOR.start)?;
+    Ok(())
+}
+
+/// Sostituisce la tabella di [`create`] con una per un disco con settori da 4096 byte.
+pub(crate) fn use_large_sectors(directory: &Path) -> Result<(), Error> {
+    let disk = File::options().write(true).open(disk::path(directory, 0))?;
+    let start = vec![0; VOLUME.start as usize];
+    disk.write_all_at(&start, 0)?;
+    disk.write_all_at(&start[..64 << 10], DISK - (64 << 10))?;
+    write_table(&disk, 8)
+}
+
+/// `block` indica quanti [`SECTOR`] contiene ogni settore del disco.
+fn write_table(disk: &File, block: u32) -> Result<(), Error> {
     let partitions = [(VOLUME, 1), (NEIGHBOR, 2)].map(|(range, id)| Partition {
         kind: LINUX_DATA,
         id: Guid::new(id),
@@ -68,13 +86,11 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
         sectors: (range.end - range.start) / SECTOR as u64,
     });
     let sectors = DISK / SECTOR as u64;
-    nova_partition::create(sectors, Guid::new(3), &partitions, |sector, data| {
+    let size = Size { sectors, block };
+    nova_partition::create(size, Guid::new(3), &partitions, |sector, data| {
         disk.write_all_at(data, sector * SECTOR as u64)
     })
     .map_err(|error| format!("tabella delle partizioni non creata: {error:?}"))?;
-    disk.write_all_at(&fs::read(&volume)?, VOLUME.start)?;
-    let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
-    disk.write_all_at(&neighbor, NEIGHBOR.start)?;
     Ok(())
 }
 

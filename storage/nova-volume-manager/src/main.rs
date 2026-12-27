@@ -26,7 +26,7 @@ use core::time::Duration;
 use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Seed};
 use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
-use nova_partition::{SECTOR, Table};
+use nova_partition::{SECTOR, Size, Table};
 use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
@@ -566,14 +566,22 @@ fn number(data: &[u8]) -> Result<u32, Refusal> {
     Ok(u32::from_le_bytes(data))
 }
 
+fn table_size(disk: &RemoteDisk) -> Size {
+    let description = disk.description();
+    Size {
+        sectors: description.sectors,
+        block: description.block,
+    }
+}
+
 /// Nello heap, perché occupa diversi KiB.
 fn read_table(disk: &mut RemoteDisk, is_external: bool) -> Result<Box<Table>, Refusal> {
-    let sectors = disk.description().sectors;
+    let size = table_size(disk);
     let read = |sector, data: &mut [u8; SECTOR]| disk.read(sector, data);
     let table = if is_external {
-        nova_partition::read_external(sectors, read)
+        nova_partition::read_external(size, read)
     } else {
-        nova_partition::read(sectors, read)
+        nova_partition::read(size, read)
     };
     match table {
         Ok(table) => Ok(Box::new(table)),

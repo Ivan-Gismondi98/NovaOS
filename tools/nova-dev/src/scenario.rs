@@ -65,8 +65,8 @@ pub(crate) enum Devices {
     FirmwareScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
-    /// Come [`Self::Volume`], usato tramite il gestore dei volumi.
-    Volumes,
+    /// Come [`Self::Volume`], usato tramite il gestore dei volumi. Con NVMe il disco ha settori da 4096 byte.
+    Volumes(Interface),
     /// Come [`Self::Volume`], usato dal sistema completo, avviato dal suo programma iniziale.
     System,
     /// Come [`Self::System`], con un programma di accesso e una sessione che provano le identità.
@@ -1148,7 +1148,27 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: true,
-        devices: Devices::Volumes,
+        devices: Devices::Volumes(Interface::Virtio),
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Volumi trovati",
+            "Volumi aperti con permessi",
+            "Chiusura di un volume provata",
+            "Disco perso e ritrovato",
+            "Volume protetto provato",
+            "Servizi interrotti provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "settori-grandi",
+        description: "le stesse operazioni su un disco NVMe con settori da 4096 byte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Volumes(Interface::Nvme),
         processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,

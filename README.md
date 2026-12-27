@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
 
-Su 173 voci, 5 sono complete, 87 funzionano solo in QEMU e 81 sono da fare.
+Su 174 voci, 5 sono complete, 88 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 173 voci, 5 sono complete, 87 funzionano solo in QEMU e 81 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `███░░░░░░░` 33% | 0 | 4 | 2 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 36% | 0 | 14 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `███░░░░░░░` 37% | 0 | 15 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 30% | 0 | 3 | 2 | 3 | conclusa |
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
@@ -99,7 +99,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 | Dispositivo | Supporto attuale |
 |---|---|
-| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati. Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera |
+| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati, anche con settori da 4096 byte (NVMe e USB). Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera |
 | Rete | Scheda VirtIO |
 | Audio | Scheda VirtIO |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |

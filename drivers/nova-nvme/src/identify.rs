@@ -43,15 +43,16 @@ pub fn first_namespace(page: &Registers) -> Result<u32, Error> {
 /// Spazio di dati, che per gli altri programmi è un disco.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Namespace {
+    /// Quanti sono i settori, e i byte di ognuno: 512 oppure 4096.
     pub sectors: u64,
+    pub sector_bytes: u32,
     pub read_only: bool,
 }
 
 impl Namespace {
-    /// Rifiuta i formati con settori diversi da 512 byte o con informazioni aggiuntive.
+    /// Rifiuta i formati con settori diversi da 512 e 4096 byte o con informazioni aggiuntive.
     pub fn read(page: &Registers) -> Result<Self, Error> {
         const FORMATS: usize = 128;
-        const SECTOR_EXPONENT: u32 = 9;
         let sectors = page.read_u64(0);
         if sectors == 0 {
             return Err(Error::NoNamespace);
@@ -62,11 +63,13 @@ impl Namespace {
         let layout: u32 = page.read(FORMATS + 4 * index);
         let metadata = layout & 0xffff;
         let is_protected = page.read::<u8>(29) & 7 != 0;
-        if layout >> 16 & 0xff != SECTOR_EXPONENT || metadata != 0 || is_protected {
+        let exponent = layout >> 16 & 0xff;
+        if !matches!(exponent, 9 | 12) || metadata != 0 || is_protected {
             return Err(Error::Format);
         }
         Ok(Self {
             sectors,
+            sector_bytes: 1 << exponent,
             read_only: page.read::<u8>(99) & 1 != 0,
         })
     }
@@ -110,13 +113,19 @@ mod tests {
         };
         let expected = Namespace {
             sectors: 1 << 33,
+            sector_bytes: 512,
             read_only: false,
         };
         assert_eq!(read(1 << 33, 0, 0, 0), Ok(expected));
         assert_eq!(read(1 << 33, 0x21, 0, 9 << 16), Ok(expected));
+        let large = Namespace {
+            sector_bytes: 4096,
+            ..expected
+        };
+        assert_eq!(read(1 << 33, 0x21, 0, 12 << 16), Ok(large));
         assert_eq!(read(0, 0, 0, 0), Err(Error::NoNamespace));
         assert_eq!(read(1, 0, 1, 0), Err(Error::Format));
-        for layout in [0, 12 << 16, 9 << 16 | 8] {
+        for layout in [0, 11 << 16, 13 << 16, 9 << 16 | 8] {
             assert_eq!(read(1, 0x21, 0, layout), Err(Error::Format));
         }
         assert_eq!(first_namespace(&memory(PAGE)), Err(Error::NoNamespace));

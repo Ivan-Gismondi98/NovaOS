@@ -3,6 +3,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use core::ops::Range;
 use core::time::Duration;
 
 pub use nova_block::SECTOR;
@@ -37,7 +38,11 @@ impl RemoteDisk {
         expect_done(ask(&channel, Request::Attach, Some(copy), &mut answer)?.0)?;
         let (kind, length, _) = ask(&channel, Request::Describe, None, &mut answer)?;
         let description = Description::decode(&answer[..length])
-            .filter(|description| kind == reply::DESCRIPTION && description.largest > 0)
+            .filter(|description| {
+                kind == reply::DESCRIPTION
+                    && description.largest >= description.block
+                    && description.is_aligned(description.largest.into())
+            })
             .ok_or(DiskError)?;
         Ok(Self {
             channel,
@@ -81,45 +86,57 @@ impl RemoteDisk {
     }
 
     /// Divide `length` byte, a partire da `sector`, in richieste che il driver accetta. L'azione
-    /// riceve posizione e lunghezza di ogni parte.
+    /// riceve ogni richiesta, il primo byte utile nella memoria, e posizione e lunghezza dei dati.
+    ///
+    /// Se il disco ha settori più grandi le richieste li comprendono interi.
     fn split(
         &self,
         sector: u64,
         length: usize,
-        mut action: impl FnMut(Transfer, usize, usize) -> Result<(), DiskError>,
+        mut action: impl FnMut(Transfer, usize, Range<usize>) -> Result<(), DiskError>,
     ) -> Result<(), DiskError> {
-        let largest = (self.description.largest as usize).min(MEMORY / SECTOR) * SECTOR;
-        for start in (0..length).step_by(largest) {
-            let part = largest.min(length - start);
-            let sector = sector + (start / SECTOR) as u64;
-            let count = (part / SECTOR) as u32;
-            let end = sector.checked_add(count.into()).ok_or(DiskError)?;
-            if !part.is_multiple_of(SECTOR) || end > self.description.sectors {
-                return Err(DiskError);
-            }
+        let largest = u64::from(self.description.largest).min((MEMORY / SECTOR) as u64);
+        let block = u64::from(self.description.block);
+        let count = (length / SECTOR) as u64;
+        let end = sector.checked_add(count).ok_or(DiskError)?;
+        if !length.is_multiple_of(SECTOR) || end > self.description.sectors {
+            return Err(DiskError);
+        }
+        let mut position = sector;
+        while position < end {
+            let first = position - position % block;
+            let next = end.min(first + largest);
             let transfer = Transfer {
-                sector,
-                count,
+                sector: first,
+                count: (next.next_multiple_of(block) - first) as u32,
                 offset: 0,
             };
-            action(transfer, start, part)?;
+            let [start, stop] = [position, next].map(|place| (place - sector) as usize * SECTOR);
+            action(transfer, (position - first) as usize * SECTOR, start..stop)?;
+            position = next;
         }
         Ok(())
     }
 
     /// Legge settori interi.
     pub fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
-        self.split(sector, target.len(), |transfer, start, length| {
+        self.split(sector, target.len(), |transfer, offset, part| {
             self.request(Request::Read(transfer))?;
-            self.memory.read(0, &mut target[start..start + length]);
+            self.memory.read(offset, &mut target[part]);
             Ok(())
         })
     }
 
     /// Scrive settori interi, che diventano permanenti con [`Self::flush`].
+    ///
+    /// Se il disco ha settori più grandi e i dati non li riempiono, il resto si legge e si riscrive com'era. Nessun altro
+    /// deve scrivervi nello stesso momento.
     pub fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
-        self.split(sector, source.len(), |transfer, start, length| {
-            self.memory.write(0, &source[start..start + length]);
+        self.split(sector, source.len(), |transfer, offset, part| {
+            if transfer.length() != part.len() as u64 {
+                self.request(Request::Read(transfer))?;
+            }
+            self.memory.write(offset, &source[part]);
             self.request(Request::Write(transfer))
         })
     }

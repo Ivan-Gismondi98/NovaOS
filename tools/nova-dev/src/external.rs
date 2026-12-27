@@ -150,8 +150,7 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
     unplug(&mut qmp, DEVICES[0])?;
     wait_for(log, "Disco esterno tolto", end)?;
-    let second = ("secondo", "usb-storage,drive=esterno1");
-    plug(&mut qmp, second)?;
+    plug_large(&mut qmp)?;
     wait_for(log, "Disco esterno 0 non leggibile", end)?;
     plug(&mut qmp, ("terzo", "usb-storage,drive=esterno2"))?;
     wait_for(log, "Disco 1: 1 partizioni", end)?;
@@ -161,15 +160,35 @@ pub(crate) fn exchange(directory: &Path, log: &Path, end: Instant) -> Result<(),
     wait_for(log, "Disco da togliere durante una scrittura", end)?;
     // Il programma continua a scrivere finché ci riesce.
     std::thread::sleep(Duration::from_millis(300));
-    unplug(&mut qmp, second)?;
+    unplug(&mut qmp, (LARGE_DISK, ""))?;
     wait_for(log, "Disco tolto durante una scrittura", end)?;
     // QEMU libera il disco poco dopo averlo tolto.
-    while let Err(error) = plug(&mut qmp, second) {
+    while let Err(error) = plug_large(&mut qmp) {
         if Instant::now() > end {
             return Err(error);
         }
         std::thread::sleep(Duration::from_millis(200));
     }
+    Ok(())
+}
+
+const LARGE_DISK: &str = "secondo";
+
+/// Collega il disco illeggibile, che ha settori da 4096 byte. `usb-storage` non li prevede: serve un dispositivo USB a
+/// cui si aggiunge il disco, prima di mostrarlo al sistema.
+fn plug_large(qmp: &mut Qmp) -> Result<(), Error> {
+    plug(qmp, (LARGE_DISK, "usb-bot"))?;
+    let disk = qmp.ask(&format!(
+        r#"{{"execute":"device_add","arguments":{{"driver":"scsi-hd","id":"unita","bus":"{LARGE_DISK}.0","drive":"esterno1","logical_block_size":4096,"physical_block_size":4096}}}}"#
+    ));
+    if let Err(error) = disk {
+        // Il disco può essere ancora di quello tolto: chi chiama riprova.
+        unplug(qmp, (LARGE_DISK, ""))?;
+        return Err(error.into());
+    }
+    qmp.ask(&format!(
+        r#"{{"execute":"qom-set","arguments":{{"path":"/machine/peripheral/{LARGE_DISK}","property":"attached","value":true}}}}"#
+    ))?;
     Ok(())
 }
 
@@ -205,6 +224,10 @@ pub(crate) fn check_changed(directory: &Path) -> Result<(), Error> {
         let volume = fs::read(path(directory, index))?.split_off(first as usize * SECTOR);
         let file = directory.join("volume");
         fs::write(&file, &volume)?;
+        // Il volume conta nei settori del disco, che in quello preparato dalla prova sono da 4096 byte.
+        if old.is_none() && volume[108] != 12 {
+            return Err(format!("disco esterno {index}: settori da 2^{} byte", volume[108]).into());
+        }
         let mut files = FatFileSystem::mount(Image(volume)).map_err(debug)?;
         let new = [
             "Creata da NOVA OS/prova.txt",

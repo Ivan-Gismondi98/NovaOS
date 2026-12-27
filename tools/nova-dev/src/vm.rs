@@ -67,7 +67,11 @@ pub(crate) fn boot(
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks => disk::create(&work_dir.0)?,
         Devices::ExternalDisks => external::create(&work_dir.0)?,
-        Devices::Volume | Devices::Volumes => volume::create(&work_dir.0, &[])?,
+        Devices::Volumes(Interface::Nvme) => {
+            volume::create(&work_dir.0, &[])?;
+            volume::use_large_sectors(&work_dir.0)?;
+        }
+        Devices::Volume | Devices::Volumes(_) => volume::create(&work_dir.0, &[])?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
         Devices::LinuxNetwork => {
@@ -220,7 +224,7 @@ pub(crate) fn boot(
         Devices::UsbInteraction => external::check(&work_dir.0)?,
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Volume => volume::check(&work_dir.0)?,
-        Devices::Volumes => volume::check_managed(&work_dir.0)?,
+        Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
         Devices::Linux | Devices::LinuxNetwork => volume::check_linux(&work_dir.0)?,
         Devices::Graphics => volume::check_graphics(&work_dir.0, &log.with_extension(""))?,
@@ -574,7 +578,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::UsbDisks
             | Devices::ExternalDisks
             | Devices::Volume
-            | Devices::Volumes
+            | Devices::Volumes(_)
             | Devices::Programs
             | Devices::Linux
             | Devices::LinuxNetwork
@@ -685,7 +689,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         }
         Devices::Disks(_)
         | Devices::Volume
-        | Devices::Volumes
+        | Devices::Volumes(_)
         | Devices::Programs
         | Devices::Linux
         | Devices::LinuxNetwork
@@ -752,6 +756,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     // Con 2^8 pagine accetta le stesse richieste del disco VirtIO.
                     Devices::Disks(Interface::Nvme) if index == 0 => "nvme,serial=prova,mdts=8",
                     Devices::Installed(Interface::Nvme) => "nvme,serial=prova",
+                    Devices::Volumes(Interface::Nvme) => {
+                        "nvme,serial=prova,logical_block_size=4096,physical_block_size=4096"
+                    }
                     _ if is_sata => "ide-hd",
                     _ => &format!("virtio-blk-pci,{isolated}"),
                 };

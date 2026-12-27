@@ -6,6 +6,7 @@ use std::io::{ErrorKind, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::process::Command;
 use std::string::String;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, format, fs, process};
 
 use nova_fat::FatFileSystem;
@@ -23,6 +24,8 @@ struct Memory {
     sectors: u64,
     data: BTreeMap<u64, [u8; SECTOR]>,
     is_read_only: bool,
+    /// Settori scritti insieme, se più di uno.
+    block: u32,
     /// Scritture ancora riuscite, se limitate.
     left: Option<u32>,
 }
@@ -32,6 +35,7 @@ impl Memory {
     fn new(sectors: u64) -> Self {
         Self {
             sectors,
+            block: 1,
             ..Self::default()
         }
     }
@@ -46,6 +50,10 @@ impl Disk for &mut Memory {
         self.is_read_only
     }
 
+    fn block(&self) -> u32 {
+        self.block
+    }
+
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
         for (sector, target) in (sector..).zip(target.as_chunks_mut().0) {
             *target = self.data.get(&sector).copied().unwrap_or([0xe5; SECTOR]);
@@ -54,6 +62,7 @@ impl Disk for &mut Memory {
     }
 
     fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
+        assert!(source.len().is_multiple_of(SECTOR));
         if let Some(left) = &mut self.left {
             *left = left.checked_sub(1).ok_or(DiskError)?;
         }
@@ -70,9 +79,12 @@ impl Disk for &mut Memory {
 }
 
 fn table(disk: &mut Memory) -> Option<Partition> {
-    let sectors = disk.sectors;
+    let size = Size {
+        sectors: disk.sectors,
+        block: disk.block,
+    };
     let mut disk = &mut *disk;
-    let table = nova_partition::read_external(sectors, |sector, data| disk.read(sector, data));
+    let table = nova_partition::read_external(size, |sector, data| disk.read(sector, data));
     let table = table.ok()?;
     let mut partitions = table.partitions.into_iter().flatten();
     let partition = partitions.next();
@@ -82,7 +94,10 @@ fn table(disk: &mut Memory) -> Option<Partition> {
 
 /// Lo strumento di Linux, se è installato, non deve trovare nulla da correggere.
 fn check(disk: &Memory, partition: Partition, program: &str, options: &[&str]) {
-    let path = env::temp_dir().join(format!("nova-formato-{}-{program}", process::id()));
+    // Le prove si svolgono insieme.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    let path = env::temp_dir().join(format!("nova-formato-{}-{number}", process::id()));
     let path = Temporary(path);
     let mut file = File::create(&path.0).unwrap();
     file.set_len(partition.sectors * SECTOR as u64).unwrap();
@@ -169,6 +184,41 @@ fn linux_volumes_can_be_used_at_once() {
         write_file(&mut files);
         files.unmount().unwrap();
         check(disk, partition, "e2fsck", &["-f", "-n"]);
+    }
+}
+
+/// Un disco con settori da 4096 byte li conta così anche nella tabella e nel volume.
+#[test]
+fn disks_with_large_sectors_can_be_prepared() {
+    for sectors in [64 * MIB, 64 * MIB + 7, 2048 * MIB] {
+        for format in [Format::ExFat, Format::Ext4] {
+            let disk = &mut Memory {
+                block: 8,
+                ..Memory::new(sectors)
+            };
+            prepare(&mut &mut *disk, format, &SEED, || 1).unwrap();
+            assert_eq!(disk.data[&8][..8], *b"EFI PART");
+            assert_eq!(disk.data[&8][40..48], 6_u64.to_le_bytes());
+            let partition = table(disk).unwrap();
+            assert_eq!(partition.first, MIB);
+            let mut whole = &mut *disk;
+            let area = &mut Area::new(&mut whole, partition);
+            match format {
+                Format::ExFat => {
+                    let mut files = FatFileSystem::mount_to_change(area, || 1).unwrap();
+                    write_file(&mut files);
+                    files.unmount().unwrap();
+                    assert_eq!(disk.data[&MIB][108], 12);
+                    check(disk, partition, "fsck.exfat", &["-n"]);
+                }
+                Format::Ext4 => {
+                    let mut files = Ext4FileSystem::mount(area, || 1).unwrap();
+                    write_file(&mut files);
+                    files.unmount().unwrap();
+                    check(disk, partition, "e2fsck", &["-f", "-n"]);
+                }
+            }
+        }
     }
 }
 

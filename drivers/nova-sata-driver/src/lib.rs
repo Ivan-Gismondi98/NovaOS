@@ -73,6 +73,7 @@ impl Driver for SataDriver {
             sectors,
             largest: MAX_TRANSFER / SECTOR as u32,
             read_only: false,
+            block: 1,
         };
         let operation = match self.server.handle(request, buffer, description)? {
             Step::Reply(reply) => {

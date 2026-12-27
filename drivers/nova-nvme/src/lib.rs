@@ -32,7 +32,7 @@ pub enum Error {
     Capabilities,
     /// Non c'è nessuno spazio di dati attivo.
     NoNamespace,
-    /// I settori non sono da 512 byte, oppure contengono altre informazioni.
+    /// I settori non sono da 512 o 4096 byte, oppure contengono altre informazioni.
     Format,
     /// Il disco ha restituito dati incoerenti: va ripristinato.
     Response,

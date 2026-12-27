@@ -22,6 +22,33 @@ const ENTRY_SECTORS: u64 = (MAX_PARTITIONS / ENTRIES_PER_SECTOR) as u64;
 
 type Sector = [u8; SECTOR];
 
+/// Dimensione di un disco. Posizioni e lunghezze sono sempre in settori da [`SECTOR`] byte, anche quando il disco ne usa
+/// di più grandi e la tabella li conta così.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Size {
+    pub sectors: u64,
+    /// Settori in ognuno di quelli del disco: 1 oppure 8.
+    pub block: u32,
+}
+
+impl From<u64> for Size {
+    /// Disco con settori da [`SECTOR`] byte.
+    fn from(sectors: u64) -> Self {
+        Self { sectors, block: 1 }
+    }
+}
+
+impl Size {
+    /// Quante unità della tabella occupa il disco, e quanti settori ha ognuna.
+    fn units<E>(self) -> Result<(u64, u64), Error<E>> {
+        // Le descrizioni delle partizioni devono occupare un numero intero di unità.
+        let is_known = matches!(self.block, 1 | 2 | 4 | 8);
+        let block = is_known.then_some(self.block.into());
+        let block = block.ok_or(Error::Unsupported)?;
+        Ok((self.sectors / block, block))
+    }
+}
+
 /// Identificatore nella forma usata sul disco.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Guid(pub [u8; 16]);
@@ -105,17 +132,19 @@ pub enum Error<E> {
     Changed,
 }
 
-/// Legge le partizioni di un disco di `sectors` settori.
+/// Legge le partizioni di un disco.
 pub fn read<E>(
-    sectors: u64,
+    size: impl Into<Size>,
     mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
 ) -> Result<Table, Error<E>> {
-    let last = sectors.checked_sub(1).ok_or(Error::Unsupported)?;
-    let first = match read_copy(sectors, 1, last, &mut read) {
+    let size = size.into();
+    let (units, _) = size.units()?;
+    let last = units.checked_sub(1).ok_or(Error::Unsupported)?;
+    let first = match read_copy(size, 1, last, &mut read) {
         Err(error) if !matches!(error, Error::Unsupported) => error,
         result => return result,
     };
-    match read_copy(sectors, last, 1, &mut read) {
+    match read_copy(size, last, 1, &mut read) {
         Ok(table) => Ok(Table {
             from_backup: true,
             ..table
@@ -125,18 +154,19 @@ pub fn read<E>(
     }
 }
 
-/// Legge la copia descritta dal settore `position`. L'altra è descritta da `other`.
+/// Legge la copia descritta dall'unità `position`. L'altra è descritta da `other`.
 fn read_copy<E>(
-    sectors: u64,
+    size: Size,
     position: u64,
     other: u64,
     read: &mut impl FnMut(u64, &mut Sector) -> Result<(), E>,
 ) -> Result<Table, Error<E>> {
+    let (units, block) = size.units()?;
     let mut header = [0; SECTOR];
-    if position == 0 || position >= sectors {
+    if position == 0 || position >= units {
         return Err(Error::Unsupported);
     }
-    read(position, &mut header).map_err(Error::Disk)?;
+    read(position * block, &mut header).map_err(Error::Disk)?;
     if &header[..8] != SIGNATURE {
         return Err(Error::Missing);
     }
@@ -156,13 +186,13 @@ fn read_copy<E>(
     let entries = read_u64(&header, 72);
     // Il disco può essere stato ingrandito dopo la creazione: allora la copia non è più alla fine.
     let is_consistent = current == position
-        && (backup == other || position == 1 && backup < sectors)
+        && (backup == other || position == 1 && backup < units)
         && first <= last
-        && last < sectors
+        && last < units
         && entries > 1
         && entries
-            .checked_add(ENTRY_SECTORS)
-            .is_some_and(|end| end <= first || entries > last && end <= sectors);
+            .checked_add(ENTRY_SECTORS / block)
+            .is_some_and(|end| end <= first || entries > last && end <= units);
     if !is_consistent {
         return Err(Error::Damaged);
     }
@@ -171,7 +201,7 @@ fn read_copy<E>(
     let mut checksum = 0;
     for (index, slots) in partitions.chunks_mut(ENTRIES_PER_SECTOR).enumerate() {
         let mut sector = [0; SECTOR];
-        read(entries + index as u64, &mut sector).map_err(Error::Disk)?;
+        read(entries * block + index as u64, &mut sector).map_err(Error::Disk)?;
         checksum = crc32(checksum, &sector);
         for (slot, entry) in slots.iter_mut().zip(sector.as_chunks::<ENTRY>().0) {
             let kind = read_guid(entry, 0);
@@ -185,8 +215,8 @@ fn read_copy<E>(
             *slot = Some(Partition {
                 kind,
                 id: read_guid(entry, 16),
-                first: start,
-                sectors: end - start + 1,
+                first: start * block,
+                sectors: (end - start + 1) * block,
             });
         }
     }
@@ -201,27 +231,40 @@ fn read_copy<E>(
 
 /// Scrive una nuova tabella con le partizioni indicate. **Sostituisce quella esistente.**
 ///
-/// `id` identifica il disco e deve essere diverso per ogni disco.
+/// `id` identifica il disco e deve essere diverso per ogni disco. Con settori grandi si scrive solo l'inizio di quelli che
+/// descrivono la tabella: il resto deve essere già zero.
 pub fn create<E>(
-    sectors: u64,
+    size: impl Into<Size>,
     id: Guid,
     partitions: &[Partition],
     mut write: impl FnMut(u64, &Sector) -> Result<(), E>,
 ) -> Result<(), Error<E>> {
-    let first = 2 + ENTRY_SECTORS;
-    let last = sectors
+    let (units, block) = size.into().units()?;
+    let entry_units = ENTRY_SECTORS / block;
+    let first = 2 + entry_units;
+    let last = units
         .checked_sub(first)
         .filter(|last| *last >= first)
         .ok_or(Error::Unsupported)?;
     let mut slots = [None; MAX_PARTITIONS];
     for (index, partition) in partitions.iter().enumerate() {
-        let is_inside = partition.sectors > 0
+        // Nella tabella valgono le unità del disco.
+        let is_whole = [partition.first, partition.sectors]
+            .iter()
+            .all(|sectors| sectors.is_multiple_of(block));
+        let partition = Partition {
+            first: partition.first / block,
+            sectors: partition.sectors / block,
+            ..*partition
+        };
+        let is_inside = is_whole
+            && partition.sectors > 0
             && partition.first >= first
             && last
                 .checked_sub(partition.first)
                 .is_some_and(|room| partition.sectors - 1 <= room);
         let slot = slots.get_mut(index).filter(|_| is_inside);
-        *slot.ok_or(Error::Layout)? = Some(*partition);
+        *slot.ok_or(Error::Layout)? = Some(partition);
     }
     if overlap(&slots) {
         return Err(Error::Layout);
@@ -236,10 +279,10 @@ pub fn create<E>(
             }
         }
         checksum = crc32(checksum, &sector);
-        write(2 + index, &sector).map_err(Error::Disk)?;
-        write(last + 1 + index, &sector).map_err(Error::Disk)?;
+        write(2 * block + index, &sector).map_err(Error::Disk)?;
+        write((last + 1) * block + index, &sector).map_err(Error::Disk)?;
     }
-    for (position, other, entries) in [(sectors - 1, 1, last + 1), (1, sectors - 1, 2)] {
+    for (position, other, entries) in [(units - 1, 1, last + 1), (1, units - 1, 2)] {
         let mut header = [0; SECTOR];
         header[..8].copy_from_slice(SIGNATURE);
         for (offset, value) in [
@@ -263,16 +306,16 @@ pub fn create<E>(
         header[56..72].copy_from_slice(&id.0);
         let checksum = crc32(0, &header[..HEADER]);
         header[16..20].copy_from_slice(&checksum.to_le_bytes());
-        write(position, &header).map_err(Error::Disk)?;
+        write(position * block, &header).map_err(Error::Disk)?;
     }
-    write(0, &protective_record(sectors)).map_err(Error::Disk)
+    write(0, &protective_record(units)).map_err(Error::Disk)
 }
 
 /// Aggiunge partizioni a una tabella esistente. Le altre restano identiche, con nomi e attributi, e ogni
 /// interruzione lascia valida almeno una delle due copie: quella precedente o quella nuova.
 ///
 /// `expected` è la tabella letta in precedenza: se intanto è cambiata, o la prima copia è danneggiata, non
-/// si scrive nulla.
+/// si scrive nulla. Vale solo per i dischi con settori da [`SECTOR`] byte.
 pub fn add<E>(
     sectors: u64,
     expected: &Table,
@@ -339,7 +382,7 @@ pub fn add<E>(
 
 /// Ricostruisce la prima copia della tabella dalla seconda, se il disco usa ancora questo formato. `expected` è la tabella letta in precedenza, dalla
 /// seconda copia: se intanto è cambiata non si scrive nulla. La seconda copia non si tocca, quindi dopo
-/// un'interruzione si può riprovare.
+/// un'interruzione si può riprovare. Vale solo per i dischi con settori da [`SECTOR`] byte.
 pub fn restore<E>(
     sectors: u64,
     expected: &Table,

@@ -14,6 +14,10 @@ impl Disk for Partition {
         self.0.description().read_only
     }
 
+    fn block(&self) -> u32 {
+        self.0.description().block
+    }
+
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
         self.0.read(sector, target).map_err(|_| DiskError)
     }

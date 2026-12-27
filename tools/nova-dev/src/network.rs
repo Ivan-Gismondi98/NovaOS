@@ -96,7 +96,7 @@ fn unplug(control: &Path) -> io::Result<()> {
 pub(crate) fn set_cable(control: &mut Qmp, is_connected: bool) -> io::Result<()> {
     let arguments = format!(r#"{{"name":"{CARD}","up":{is_connected}}}"#);
     let command = format!(r#"{{"execute":"set_link","arguments":{arguments}}}"#);
-    control.ask(&command)
+    control.ask(&command).map(drop)
 }
 
 /// QEMU è terminato.
