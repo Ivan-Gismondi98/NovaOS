@@ -6,12 +6,12 @@ use std::mem::{self, ManuallyDrop};
 use std::os::nova::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nova_app_manifest::Platform;
 use nova_app_protocol::{Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE};
 use nova_audio_client::Audio;
-use nova_display_client::{Door, Program};
+use nova_display_client::{Door, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
 use nova_net_client::Network;
 use nova_permissions_client::{
@@ -23,19 +23,27 @@ use nova_secrets_client::Secrets;
 use nova_system_sounds_client::SystemSounds;
 
 use crate::display::{Display, Entrance};
+use crate::relay::Relay;
 
 /// Cartella personale dell'utente.
 const HOME: &str = "/dati";
 /// Nome della scrivania per l'utente.
 const DESKTOP_NAME: &str = "Scrivania";
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 30;
-// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi due canali.
-const _: () = assert!(2 * MAX_RUNNING + 3 <= nova_rt::MAX_WAIT);
+const MAX_RUNNING: usize = 28;
+/// Servizi della scrivania, al massimo.
+const MAX_SERVICES: usize = 5;
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali.
+const _: () = assert!(2 * MAX_RUNNING + 3 + MAX_SERVICES <= nova_rt::MAX_WAIT);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Attesa prima di riprovare a scrivere alla scrivania, se non legge i messaggi.
 const RETRY: Option<Duration> = Some(Duration::from_millis(100));
+/// Attesa prima di riavviare la scrivania, che raddoppia a ogni interruzione ravvicinata.
+const FIRST_DELAY: Duration = Duration::from_millis(250);
+const MAX_FAILURES: u32 = 6;
+/// Una scrivania rimasta attiva così a lungo non conta le interruzioni precedenti.
+const STABLE: Duration = Duration::from_secs(60);
 
 /// Canali dell'utente che la scrivania non riceve.
 pub struct Channels {
@@ -57,9 +65,17 @@ struct Running {
     display: Option<Entrance>,
 }
 
+/// Scrivania avviata.
+struct Desktop {
+    child: Child,
+    started: Instant,
+}
+
 struct Manager {
     channels: Channels,
-    /// Assente se la scrivania ha chiuso il canale.
+    /// Servizi della scrivania.
+    relays: Vec<Relay>,
+    /// Assente se la scrivania ha chiuso il canale, o non è in esecuzione.
     desktop: Option<Channel>,
     display: Option<Display>,
     /// Ingresso della scrivania.
@@ -71,51 +87,67 @@ struct Manager {
     ended: VecDeque<Ended>,
 }
 
-/// Avvia la scrivania, a cui consegna i canali `services`, e ne esegue le richieste finché non finisce.
-/// Allora ferma le applicazioni e ne restituisce l'esito.
+/// Avvia la scrivania, che usa anche i servizi in `services`, e ne esegue le richieste finché l'utente non esce. Allora ferma le applicazioni e ne restituisce l'esito.
+///
+/// Se la scrivania si interrompe le applicazioni restano aperte e un'altra la sostituisce, che risponde alle sole
+/// richieste nuove. Dopo troppe interruzioni ravvicinate la sessione finisce.
 pub fn run(
     desktop: &Path,
     mut channels: Channels,
-    mut services: Vec<(&str, Channel)>,
+    services: Vec<(&'static str, Channel)>,
 ) -> io::Result<ExitStatus> {
-    let [near, far] = Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory)?;
     let display = channels.display.take().map(Display::new);
-    let (entrance, channel) = open_entrance(display.as_ref(), Program::new(DESKTOP_NAME));
-    let has_display = channel.is_some();
-    services.extend(channel.map(|channel| (nova_display_client::SERVICE, channel)));
-    let mut command = Command::new(desktop);
-    command
-        .folder(HOME, HOME, true)
-        .folder("/programmi", "/programmi", false);
-    if has_display {
-        command.max_memory(nova_launcher::DISPLAY_MEMORY);
+    if services.len() > MAX_SERVICES {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
-    for (name, channel) in services.into_iter().chain([(SERVICE, far)]) {
-        command.service(name, channel.0.raw());
-        // Ora appartiene al comando.
-        mem::forget(channel);
-    }
-    let mut desktop = command.spawn()?;
-    drop(command);
+    let services = services.into_iter();
     let mut manager = Manager {
         channels,
-        desktop: Some(near),
+        relays: services
+            .map(|(name, channel)| Relay::new(name, channel))
+            .collect(),
+        desktop: None,
         display,
-        entrance,
+        entrance: None,
         running: Vec::new(),
         last_id: 0,
         ended: VecDeque::new(),
     };
+    let mut failures = 0;
     loop {
-        manager.wait(&desktop)?;
-        manager.collect()?;
-        manager.notify();
-        if let Some(status) = desktop.try_wait()? {
+        let mut current = manager.start(desktop)?;
+        let status = loop {
+            manager.wait(Some(&current.child), None)?;
+            manager.collect()?;
+            manager.notify();
+            if let Some(status) = current.child.try_wait()? {
+                break status;
+            }
+            manager.answer();
+            manager.answer_entrances();
+            for relay in &mut manager.relays {
+                relay.forward();
+            }
+        };
+        manager.desktop = None;
+        for relay in &mut manager.relays {
+            relay.close();
+        }
+        manager.entrance = None;
+        if current.started.elapsed() >= STABLE {
+            failures = 0;
+        }
+        failures += 1;
+        if status.success() || failures > MAX_FAILURES {
             manager.stop_all();
             return Ok(status);
         }
-        manager.answer();
-        manager.answer_entrances();
+        let delay = FIRST_DELAY * (1 << (failures - 1));
+        eprintln!(
+            "Scrivania interrotta ({status}): riparte tra {} ms",
+            delay.as_millis()
+        );
+        manager.serve_applications(Instant::now() + delay)?;
     }
 }
 
@@ -136,9 +168,69 @@ fn handle(child: &Child) -> io::Result<ManuallyDrop<Handle>> {
 }
 
 impl Manager {
-    /// Attende una richiesta, o la fine di un programma.
-    fn wait(&self, desktop: &Child) -> io::Result<()> {
-        let mut children = vec![handle(desktop)?];
+    fn start(&mut self, desktop: &Path) -> io::Result<Desktop> {
+        let [near, far] = Channel::pair().map_err(|_| io::ErrorKind::OutOfMemory)?;
+        let program = Program {
+            rights: ProgramRights {
+                is_desktop: true,
+                ..ProgramRights::default()
+            },
+            ..Program::new(DESKTOP_NAME)
+        };
+        let (entrance, channel) = open_entrance(self.display.as_ref(), program);
+        let mut command = Command::new(desktop);
+        command
+            .folder(HOME, HOME, true)
+            .folder("/programmi", "/programmi", false);
+        if channel.is_some() {
+            command.max_memory(nova_launcher::DISPLAY_MEMORY);
+        }
+        let mut given = Vec::new();
+        for relay in &mut self.relays {
+            let channel = relay.open().map_err(|_| io::ErrorKind::OutOfMemory)?;
+            given.extend(channel);
+        }
+        given.push((SERVICE, far));
+        given.extend(channel.map(|channel| (nova_display_client::SERVICE, channel)));
+        for (name, channel) in given {
+            command.service(name, channel.0.raw());
+            // Ora appartiene al comando.
+            mem::forget(channel);
+        }
+        let child = command.spawn()?;
+        self.desktop = Some(near);
+        self.entrance = entrance;
+        // Le applicazioni che ne restano le legge da sé.
+        self.ended.clear();
+        Ok(Desktop {
+            child,
+            started: Instant::now(),
+        })
+    }
+
+    /// Mentre la scrivania non c'è, le applicazioni aperte possono ancora chiedere il servizio grafico.
+    fn serve_applications(&mut self, end: Instant) -> io::Result<()> {
+        loop {
+            let rest = end.saturating_duration_since(Instant::now());
+            if rest.is_zero() {
+                return Ok(());
+            }
+            self.wait(None, Some(rest))?;
+            self.collect()?;
+            self.ended.clear();
+            self.answer_entrances();
+            for relay in &mut self.relays {
+                relay.forward();
+            }
+        }
+    }
+
+    /// Attende una richiesta, o la fine di un programma, al massimo per `limit`.
+    fn wait(&self, desktop: Option<&Child>, limit: Option<Duration>) -> io::Result<()> {
+        let mut children = Vec::new();
+        if let Some(child) = desktop {
+            children.push(handle(child)?);
+        }
         for running in &self.running {
             children.push(handle(&running.child)?);
         }
@@ -147,7 +239,12 @@ impl Manager {
         let displays = self.running.iter().map(|running| &running.display);
         let displays = displays.chain([&self.entrance]).flatten();
         handles.extend(displays.map(Entrance::handle));
-        let timeout = if self.ended.is_empty() { None } else { RETRY };
+        handles.extend(self.relays.iter().filter_map(Relay::handle));
+        let timeout = if self.ended.is_empty() { limit } else { RETRY };
+        if handles.is_empty() {
+            std::thread::sleep(timeout.unwrap_or_default());
+            return Ok(());
+        }
         match wait(&handles, timeout) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(io::Error::other(format!("attesa fallita: {error:?}"))),
@@ -303,7 +400,11 @@ impl Manager {
         let secrets = secrets.share(&request, TIMEOUT).ok();
         let access = nova_launcher::audio_access(allowed);
         let audio = audio.as_ref().and_then(|audio| audio.share(access).ok());
-        let program = nova_launcher::display_access(&application, allowed);
+        let id = self.last_id + 1;
+        let program = Program {
+            number: id,
+            ..nova_launcher::display_access(&application, allowed)
+        };
         let (display, channel) = open_entrance(self.display.as_ref(), program);
         let command = nova_launcher::command(
             &application,
@@ -320,14 +421,14 @@ impl Manager {
             eprintln!("{name} non avviata: {error}");
             Refusal::Unavailable
         })?;
-        self.last_id += 1;
+        self.last_id = id;
         self.running.push(Running {
-            id: self.last_id,
+            id,
             name: application.name,
             child,
             display,
         });
-        Ok(self.last_id)
+        Ok(id)
     }
 }
 

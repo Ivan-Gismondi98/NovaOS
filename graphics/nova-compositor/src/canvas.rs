@@ -40,6 +40,8 @@ struct Shown {
     source: Content,
     /// Un pixel del programma è un pixel dello schermo.
     is_exact: bool,
+    /// Superficie della scrivania: niente cornice, e lascia vedere ciò che ha dietro.
+    is_panel: bool,
 }
 
 /// Sfondo di uno schermo, in pixel.
@@ -243,10 +245,11 @@ impl Canvas {
             let Some((shown, look)) = self.place(manager, window) else {
                 continue;
             };
-            let is_same_frame = self
-                .frames
-                .get(&shown.key)
-                .is_some_and(|frame| frame.look == look);
+            let is_same_frame = shown.is_panel
+                || self
+                    .frames
+                    .get(&shown.key)
+                    .is_some_and(|frame| frame.look == look);
             if !is_same_frame {
                 let metrics = self.metrics();
                 for zone in metrics.zones(&look) {
@@ -334,7 +337,12 @@ impl Canvas {
         let size = source.layout.size();
         let left = self.pixels(bounds.x - self.screen.area.x);
         let top = self.pixels(bounds.y - self.screen.area.y);
-        let title = style(&self.theme).title_height;
+        let is_panel = window.is_panel();
+        let title = if is_panel {
+            0
+        } else {
+            style(&self.theme).title_height
+        };
         let is_exact = source.scale == self.screen.scale;
         let (width, height) = if is_exact {
             (size.width().cast_signed(), size.height().cast_signed())
@@ -357,7 +365,11 @@ impl Canvas {
             is_focused: manager.focused() == Some(window.key()),
             is_maximized: window.is_maximized(),
         };
-        let reach = outer.grown(self.metrics().margin(&look));
+        let reach = if is_panel {
+            outer
+        } else {
+            outer.grown(self.metrics().margin(&look))
+        };
         reach.intersection(self.area())?;
         let shown = Shown {
             key: window.key(),
@@ -366,6 +378,7 @@ impl Canvas {
             reach,
             source,
             is_exact,
+            is_panel,
         };
         Some((shown, look))
     }
@@ -411,6 +424,18 @@ impl Canvas {
         for window in shown.iter().rev() {
             if spans.is_done() {
                 return;
+            }
+            if window.is_panel {
+                let Zone { left, top, .. } = window.content;
+                if y < top || y >= window.content.bottom {
+                    continue;
+                }
+                spans.cover(left, window.content.right, false, |span| {
+                    let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+                    window.read(contents, y - top, span.start - left, source, wide);
+                    under(&mut row[bytes(span)], source);
+                });
+                continue;
             }
             let Some(frame) = frames.get(&window.key) else {
                 continue;

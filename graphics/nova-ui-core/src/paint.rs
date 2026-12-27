@@ -466,9 +466,25 @@ impl Painter<'_> {
                     y += self.line_height(TextRole::Caption);
                 }
             }
-            Kind::DockItem { icon, running, .. } => {
+            Kind::DockItem {
+                icon,
+                initial,
+                running,
+                ..
+            } => {
                 self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
                 self.icon(icon, rect, None);
+                if let Some(initial) = initial {
+                    // Come l'icona, non cresce con il testo.
+                    let style = base::TYPE_TITLE;
+                    let y = rect.y + (rect.height - style.line_height) / 2.0;
+                    self.push(Command::CenteredText {
+                        text: initial.clone(),
+                        rect: Rect::new(rect.x, y, rect.width, style.line_height),
+                        style,
+                        color: Color::WHITE,
+                    });
+                }
                 if *running {
                     self.running_indicator(rect);
                 }

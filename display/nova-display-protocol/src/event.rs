@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{Image, Point, Scale, Size, WindowId, word};
+use crate::{Image, Point, Scale, Shortcut, Size, WindowId, word};
 
 /// Byte di un evento.
 const LENGTH: usize = 24;
@@ -95,6 +95,8 @@ pub enum EventKind {
     /// Aspetto scelto dall'utente. Arriva per primo a ogni nuovo canale e poi a ogni cambiamento. Non riguarda
     /// una finestra.
     Styled(Appearance),
+    /// L'utente vuole usare con la tastiera una parte della scrivania, che è la sola a ricevere questo evento.
+    Called(Shortcut),
 }
 
 /// Richiesta che il servizio può negare.
@@ -179,6 +181,8 @@ pub struct Appearance {
     pub motion: Motion,
     /// Ingrandimento del testo, da 100 a 200.
     pub text_percent: u16,
+    /// Il dock sta di lato invece che in basso. Riguarda solo la scrivania.
+    pub has_side_dock: bool,
 }
 
 impl Appearance {
@@ -191,7 +195,8 @@ impl Appearance {
             kind: 19,
             flag: u8::from(self.is_dark)
                 | u8::from(self.increased_contrast) << 1
-                | (self.motion as u8) << 2,
+                | (self.motion as u8) << 2
+                | u8::from(self.has_side_dock) << 4,
             small: self.text_percent,
             first: accent,
             second: u32::from_le_bytes([a, b, c, d]),
@@ -211,7 +216,7 @@ impl Appearance {
                 _ => None,
             },
             increased_contrast: record.flag & 2 != 0,
-            motion: match record.flag >> 2 {
+            motion: match record.flag >> 2 & 3 {
                 0 => Motion::Full,
                 1 => Motion::Reduced,
                 2 => Motion::Off,
@@ -220,6 +225,7 @@ impl Appearance {
             text_percent: (100..=200)
                 .contains(&record.small)
                 .then_some(record.small)?,
+            has_side_dock: record.flag & 16 != 0,
         })
     }
 }
@@ -228,6 +234,8 @@ impl Appearance {
 pub enum Refusal {
     /// Troppe finestre.
     Full = 1,
+    /// È una superficie della scrivania, e il programma non lo è.
+    Forbidden,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -436,6 +444,7 @@ impl EventKind {
                 ..plain(18, operation as u8)
             },
             Self::Styled(appearance) => appearance.record(),
+            Self::Called(shortcut) => plain(20, shortcut as u8),
         }
     }
 
@@ -447,6 +456,7 @@ impl EventKind {
                 scale: Scale::new(record.small)?,
             }),
             2 if record.flag == Refusal::Full as u8 => Self::Refused(Refusal::Full),
+            2 if record.flag == Refusal::Forbidden as u8 => Self::Refused(Refusal::Forbidden),
             3 => Self::Released {
                 image: Image::decode(record.flag)?,
                 configuration: record.first,
@@ -493,6 +503,7 @@ impl EventKind {
                 *Denial::ALL.get(usize::from(record.small))?,
             ),
             19 => Self::Styled(Appearance::from_record(record)?),
+            20 => Self::Called(*Shortcut::ALL.get(usize::from(record.flag))?),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -535,7 +546,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 24] {
+    fn events() -> [Event; 26] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -554,6 +565,7 @@ mod tests {
                 scale: Scale::new(125).unwrap(),
             }),
             EventKind::Refused(Refusal::Full),
+            EventKind::Refused(Refusal::Forbidden),
             EventKind::Released {
                 image: Image::Second,
                 configuration: 7,
@@ -598,6 +610,7 @@ mod tests {
                 increased_contrast: true,
                 motion: Motion::Off,
                 text_percent: 200,
+                has_side_dock: true,
             }),
             EventKind::Styled(Appearance {
                 theme: ThemeName::new("a").unwrap(),
@@ -606,7 +619,9 @@ mod tests {
                 increased_contrast: false,
                 motion: Motion::Reduced,
                 text_percent: 100,
+                has_side_dock: false,
             }),
+            EventKind::Called(Shortcut::Dock),
         ];
         let mut number = 0;
         kinds.map(|kind| {
@@ -645,7 +660,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 20), (1, 13)] {
+            for (offset, value) in [(0, 0), (0, 21), (1, 45)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();
@@ -654,7 +669,7 @@ mod tests {
         }
         // Caratteri inesistenti o di controllo.
         for code in [0xd800_u32, 0x11_0000, 0x0a] {
-            encode_events(&events[17..18], &mut data);
+            encode_events(&events[18..19], &mut data);
             data[8..12].copy_from_slice(&code.to_le_bytes());
             assert_eq!(decode_events(&data[..LENGTH]).unwrap().next(), Some(None));
         }

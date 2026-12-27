@@ -368,9 +368,9 @@ impl Server {
             };
             let Some(access) = access else {
                 // Chiuso, oppure non segue il protocollo. I canali che ha creato restano validi, ma gli
-                // appunti possono essere di un utente che è uscito.
+                // appunti e lo spazio della scrivania possono essere di un utente che è uscito.
                 self.controls.swap_remove(index);
-                self.windows.clear_clipboard();
+                self.windows.end_session();
                 continue;
             };
             let shared = match access {

@@ -10,8 +10,8 @@ use core::time::Duration;
 use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, EventKind, Image, Images, Layout,
-    MAX_EVENTS, Modifiers, Motion, Operation, Phase, Point, Refusal, Request, Scale, Size,
-    ThemeName, Title, WindowId,
+    MAX_EVENTS, Margins, Modifiers, Motion, News, Operation, Panel, Phase, Place, Point, Refusal,
+    Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -67,6 +67,7 @@ impl Program {
         let rights = Rights {
             can_capture,
             can_paste,
+            ..Rights::default()
         };
         let access = Access {
             rights,
@@ -1167,6 +1168,7 @@ fn appearance(name: &str) -> Appearance {
         increased_contrast: false,
         motion: Motion::Full,
         text_percent: 100,
+        has_side_dock: false,
     }
 }
 
@@ -1214,4 +1216,333 @@ fn a_taller_title_leaves_the_content_in_place() {
     // Quella ingrandita riempie ancora lo schermo, meno la barra.
     assert_eq!(configuration.size, size(1920, 1020));
     assert_eq!(bounds(&manager, 2), Bounds::new(0, 60, 1920, 1020));
+}
+
+const BAR: u32 = 1;
+const DOCK: u32 = 2;
+const MENU: u32 = 3;
+const MARGINS: Margins = Margins {
+    top: 40,
+    bottom: 80,
+    left: 0,
+};
+
+impl Program {
+    fn desktop(manager: &mut WindowManager) -> Self {
+        let access = Access {
+            rights: Rights {
+                is_desktop: true,
+                ..Rights::default()
+            },
+            ..Access::new("Scrivania")
+        };
+        Self {
+            client: manager.connect(access).unwrap(),
+            received: Vec::new(),
+        }
+    }
+
+    fn ask(&self, manager: &mut WindowManager, request: &Request) {
+        assert_eq!(manager.request(self.client, request), Ok(()));
+    }
+
+    fn panel(&mut self, manager: &mut WindowManager, window: u32, panel: Panel, size: Size) {
+        let window_id = WindowId(window);
+        let request = Request::OpenPanel {
+            window: window_id,
+            panel,
+            size,
+        };
+        self.ask(manager, &request);
+        self.draw(manager, window);
+        manager.compose(NOW);
+    }
+
+    /// Barra in alto e dock in basso, con lo spazio riservato.
+    fn show_desktop(&mut self, manager: &mut WindowManager) {
+        self.ask(manager, &Request::Reserve(MARGINS));
+        let bar = Panel {
+            place: Place::Top,
+            border: 0,
+            gap: 0,
+        };
+        self.panel(manager, BAR, bar, size(1, 40));
+        let dock = Panel {
+            place: Place::Bottom,
+            border: 20,
+            gap: 12,
+        };
+        self.panel(manager, DOCK, dock, size(340, 102));
+    }
+
+    /// Finestra già visibile.
+    fn show_key(&mut self, manager: &mut WindowManager, window: u32) -> WindowKey {
+        self.open(manager, window);
+        self.draw(manager, window);
+        manager.compose(NOW);
+        self.key(window)
+    }
+}
+
+fn news(manager: &mut WindowManager, client: ClientId) -> Vec<News> {
+    let mut all = Vec::new();
+    while let Some(news) = manager.news(client) {
+        manager.news_sent(client, &news);
+        all.push(news);
+    }
+    all
+}
+
+#[test]
+fn windows_leave_room_for_the_desktop() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let bounds = |manager: &WindowManager, key| manager.window(key).unwrap().content_bounds();
+    assert_eq!(
+        bounds(&manager, desktop.key(BAR)),
+        Bounds::new(0, 0, 1920, 40)
+    );
+    // La parte utile finisce a 12 punti dal lato dello schermo.
+    assert_eq!(
+        bounds(&manager, desktop.key(DOCK)),
+        Bounds::new(790, 1080 - 12 - 62 - 20, 340, 102)
+    );
+
+    let mut program = Program::new(&mut manager);
+    let key = program.show_key(&mut manager, 1);
+    manager.toggle_maximized(key);
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    let maximized = Bounds::new(0, 80, 1920, 1080 - 40 - 80 - 40);
+    assert_eq!(bounds(&manager, key), maximized);
+
+    // La scrivania si interrompe: lo spazio resta, e la finestra non si muove.
+    manager.disconnect(desktop.client);
+    assert_eq!(bounds(&manager, key), maximized);
+    assert_eq!(manager.windows().count(), 1);
+    assert_eq!(manager.focused(), Some(key));
+    // Chi usava il computer esce: lo spazio torna libero.
+    manager.end_session();
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    assert_eq!(bounds(&manager, key), Bounds::new(0, 40, 1920, 1080 - 40));
+
+    // Un margine enorme non toglie tutto lo spazio, e gli altri schermi non cambiano.
+    let desktop = Program::desktop(&mut manager);
+    let huge = Margins {
+        top: u16::MAX,
+        bottom: u16::MAX,
+        left: u16::MAX,
+    };
+    desktop.ask(&mut manager, &Request::Reserve(huge));
+    let screens = manager.screens().to_vec();
+    assert_eq!(
+        manager.work_area(screens[0]),
+        Bounds::new(480, 270, 1440, 540)
+    );
+    assert_eq!(manager.work_area(screens[1]), RIGHT);
+}
+
+#[test]
+fn a_side_dock_starts_under_the_bar() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    let margins = Margins {
+        top: 40,
+        bottom: 0,
+        left: 120,
+    };
+    desktop.ask(&mut manager, &Request::Reserve(margins));
+    let dock = Panel {
+        place: Place::Left,
+        border: 10,
+        gap: 16,
+    };
+    desktop.panel(&mut manager, DOCK, dock, size(116, 300));
+    let shown = manager.window(desktop.key(DOCK)).unwrap();
+    assert_eq!(shown.content_bounds(), Bounds::new(6, 46, 116, 300));
+
+    // Dimensioni nuove, stesso posto. In basso resta al centro anche prima della nuova immagine.
+    let resize = |desktop: &Program, manager: &mut WindowManager, window, size| {
+        desktop.ask(manager, &Request::Resize(WindowId(window), size));
+    };
+    resize(&desktop, &mut manager, DOCK, size(116, 400));
+    desktop.draw(&mut manager, DOCK);
+    manager.compose(NOW);
+    let shown = manager.window(desktop.key(DOCK)).unwrap();
+    assert_eq!(shown.content_bounds(), Bounds::new(6, 46, 116, 400));
+    let bottom = Panel {
+        place: Place::Bottom,
+        ..dock
+    };
+    desktop.panel(&mut manager, MENU, bottom, size(200, 80));
+    resize(&desktop, &mut manager, MENU, size(300, 100));
+    let shown = manager.window(desktop.key(MENU)).unwrap();
+    assert_eq!(
+        shown.content_bounds(),
+        Bounds::new(860, 1080 - 16 + 10 - 80, 200, 80)
+    );
+}
+
+#[test]
+fn panels_stay_above_windows_and_leave_them_the_keyboard() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    assert_eq!(manager.focused(), None);
+    let mut program = Program::new(&mut manager);
+    let first = program.show_key(&mut manager, 1);
+    let second = program.show_key(&mut manager, 2);
+    let order = |manager: &WindowManager| {
+        let keys: Vec<_> = manager.windows().map(Window::key).collect();
+        keys
+    };
+    let (bar, dock) = (desktop.key(BAR), desktop.key(DOCK));
+    assert_eq!(order(&manager), [first, second, bar, dock]);
+    // Il passaggio da una finestra all'altra non si ferma sulla barra.
+    manager.focus_next();
+    assert_eq!(order(&manager), [second, first, bar, dock]);
+    assert_eq!(manager.focused(), Some(first));
+
+    // Un clic sul dock arriva alla scrivania, ma la tastiera resta alla finestra. Il bordo non riceve nulla.
+    let middle = at(960, 1080 - 12 - 30);
+    manager.pointer_moved(middle, NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+    assert_eq!(manager.focused(), Some(first));
+    let clicks = desktop.take(&mut manager, DOCK);
+    let is_click = |kind: &&EventKind| matches!(kind, EventKind::PointerButton { .. });
+    assert_eq!(clicks.iter().filter(is_click).count(), 2);
+    assert_eq!(manager.hit(at(960, 1080 - 5)), None);
+
+    // Con la tastiera: la scrivania la prende e la restituisce.
+    assert!(manager.call_desktop(Shortcut::Dock));
+    assert_eq!(
+        desktop.take(&mut manager, 0),
+        [EventKind::Called(Shortcut::Dock)]
+    );
+    desktop.ask(&mut manager, &Request::TakeKeyboard(WindowId(DOCK)));
+    assert_eq!(manager.focused(), Some(dock));
+    assert_eq!(manager.active(), None);
+    assert_eq!(order(&manager), [second, first, bar, dock]);
+    desktop.ask(&mut manager, &Request::ReturnKeyboard);
+    assert_eq!(manager.focused(), Some(first));
+}
+
+#[test]
+fn a_desktop_menu_closes_when_the_user_presses_elsewhere() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let window = program.show_key(&mut manager, 1);
+    let menu = Panel {
+        place: Place::Menu { x: 1900, y: 44 },
+        border: 24,
+        gap: 0,
+    };
+    desktop.panel(&mut manager, MENU, menu, size(248, 200));
+    // Non esce dallo schermo.
+    let bounds = manager.window(desktop.key(MENU)).unwrap().content_bounds();
+    assert_eq!(bounds, Bounds::new(1920 + 24 - 248, 44 - 24, 248, 200));
+    assert_eq!(manager.focused(), Some(desktop.key(MENU)));
+    let press = |manager: &mut WindowManager, position| {
+        manager.pointer_moved(position, NOW);
+        manager.pointer_button(Button::Primary, true, NOW);
+        manager.pointer_button(Button::Primary, false, NOW);
+    };
+    // Sulla barra decide la scrivania, sullo sfondo il menu perde la tastiera.
+    press(&mut manager, at(100, 10));
+    assert_eq!(manager.focused(), Some(desktop.key(MENU)));
+    press(&mut manager, at(10, 600));
+    assert_eq!(manager.focused(), Some(window));
+    let events = desktop.take(&mut manager, MENU);
+    assert_eq!(events.last(), Some(&EventKind::Focused(false)));
+
+    // Chiudere il menu restituisce la tastiera.
+    desktop.ask(&mut manager, &Request::TakeKeyboard(WindowId(MENU)));
+    desktop.ask(&mut manager, &Request::Close(WindowId(MENU)));
+    assert_eq!(manager.focused(), Some(window));
+}
+
+#[test]
+fn only_the_desktop_knows_the_windows() {
+    let mut manager = manager();
+    let desktop = Program::desktop(&mut manager);
+    let access = Access {
+        number: 5,
+        ..Access::new("Editor")
+    };
+    let mut program = Program {
+        client: manager.connect(access).unwrap(),
+        received: Vec::new(),
+    };
+    program.open(&mut manager, 1);
+    assert_eq!(news(&mut manager, desktop.client), []);
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    let all = news(&mut manager, desktop.client);
+    let [News::Open(first)] = all[..] else {
+        panic!("{all:?}");
+    };
+    assert_eq!((first.application, first.is_focused), (5, true));
+    assert_eq!(first.title, Title::new("Prova"));
+    program.show_key(&mut manager, 2);
+    let all = news(&mut manager, desktop.client);
+    let [News::Open(old), News::Open(second)] = all[..] else {
+        panic!("{all:?}");
+    };
+    assert_eq!((old.number, old.is_focused), (first.number, false));
+    assert_ne!(second.number, first.number);
+
+    // La scrivania porta davanti la prima. Un numero sconosciuto non ha effetto.
+    desktop.ask(&mut manager, &Request::Activate(first.number));
+    assert_eq!(manager.focused(), Some(program.key(1)));
+    desktop.ask(&mut manager, &Request::Activate(u64::MAX));
+    let title = Request::SetTitle(WindowId(1), Title::new("Lettera"));
+    program.ask(&mut manager, &title);
+    news(&mut manager, desktop.client);
+    program.ask(&mut manager, &Request::Close(WindowId(1)));
+    let all = news(&mut manager, desktop.client);
+    assert_eq!(all[0], News::Closed(first.number));
+    assert_eq!(all.len(), 2);
+
+    // Una scrivania ripartita le riceve tutte, un programma mai.
+    let again = Program::desktop(&mut manager);
+    assert_eq!(news(&mut manager, again.client).len(), 1);
+    assert_eq!(news(&mut manager, program.client), []);
+}
+
+#[test]
+fn programs_cannot_act_as_the_desktop() {
+    for request in [
+        Request::Reserve(MARGINS),
+        Request::Activate(1),
+        Request::TakeKeyboard(WindowId(1)),
+        Request::ReturnKeyboard,
+    ] {
+        let mut manager = manager();
+        let program = Program::with(&mut manager, "Intruso", true, true);
+        assert_eq!(manager.request(program.client, &request), Err(Violation));
+        assert_eq!(manager.margins, Margins::default());
+    }
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let panel = Request::OpenPanel {
+        window: WindowId(1),
+        panel: Panel {
+            place: Place::Top,
+            border: 0,
+            gap: 0,
+        },
+        size: size(1920, 40),
+    };
+    program.ask(&mut manager, &panel);
+    let refused = EventKind::Refused(Refusal::Forbidden);
+    assert_eq!(program.take(&mut manager, 1), [refused]);
+    assert!(!manager.call_desktop(Shortcut::Bar));
+    // Può continuare a usare finestre normali.
+    program.show_key(&mut manager, 1);
+    assert_eq!(manager.windows().count(), 1);
 }

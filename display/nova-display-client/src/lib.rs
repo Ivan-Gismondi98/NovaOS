@@ -22,8 +22,9 @@ use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_display_protocol::control::{Access, Program, Rights as ProgramRights, Timing};
 pub use nova_display_protocol::{
-    Area, Button, Configuration, Cursor, Denial, EventKind, Image, MAX_CLIPBOARD, Modifiers,
-    Operation, Phase, Point, SERVICE, Scale, Size, Title, WindowId,
+    Area, Button, Configuration, Cursor, Denial, EventKind, Image, MAX_CLIPBOARD, Margins,
+    Modifiers, News, OpenWindow, Operation, Panel, Phase, Place, Point, SERVICE, Scale, Shortcut,
+    Size, Title, WindowId,
 };
 pub use sharing::{Capture, Clipboard};
 pub use window::Window;
@@ -76,20 +77,56 @@ impl Display {
         Ok(self.0.send(&mut message, TIMEOUT)?)
     }
 
-    /// Attende i prossimi eventi, che riguardano tutte le finestre del programma.
+    /// Attende i prossimi eventi, che riguardano tutte le finestre del programma. La scrivania che vuole anche le
+    /// novità sulle finestre altrui usa [`Self::receive_all`]: qui si tralasciano.
     pub fn receive<'a>(
         &self,
         buffer: &'a mut [u8; EVENTS_LENGTH],
         timeout: Option<Duration>,
     ) -> Result<impl Iterator<Item = Event> + use<'a>, Error> {
-        let received = self.0.receive(buffer, timeout)?;
-        if (received.protocol, received.kind) != (PROTOCOL, EVENTS) {
-            return Err(Error::Closed);
-        }
-        let events = decode_events(&buffer[..received.length]).ok_or(Error::Closed)?;
+        let length = loop {
+            let received = self.0.receive(buffer, timeout)?;
+            let data = &buffer[..received.length];
+            match (received.protocol, received.kind) {
+                (PROTOCOL, EVENTS) => break received.length,
+                (PROTOCOL, kind) if News::decode(kind, data).is_some() => {}
+                _ => return Err(Error::Closed),
+            }
+        };
+        let events = decode_events(&buffer[..length]).ok_or(Error::Closed)?;
         // Quelli di una versione più recente si tralasciano.
         Ok(events.flatten())
     }
+
+    /// Come [`Self::receive`], per la scrivania: arrivano anche le novità sulle finestre degli altri programmi.
+    pub fn receive_all<'a>(
+        &self,
+        buffer: &'a mut [u8; EVENTS_LENGTH],
+        timeout: Option<Duration>,
+    ) -> Result<Incoming<impl Iterator<Item = Event> + use<'a>>, Error> {
+        let received = self.0.receive(buffer, timeout)?;
+        let data = &buffer[..received.length];
+        match (received.protocol, received.kind) {
+            (PROTOCOL, EVENTS) => {
+                let events = decode_events(data).ok_or(Error::Closed)?;
+                Ok(Incoming::Events(events.flatten()))
+            }
+            (PROTOCOL, kind) => News::decode(kind, data)
+                .map(Incoming::News)
+                .ok_or(Error::Closed),
+            _ => Err(Error::Closed),
+        }
+    }
+}
+
+/// Ciò che riceve la scrivania.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "si usa un valore alla volta, in una libreria senza memoria dinamica"
+)]
+pub enum Incoming<T> {
+    Events(T),
+    News(News),
 }
 
 /// Canale di chi avvia i programmi.

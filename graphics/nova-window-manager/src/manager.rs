@@ -4,7 +4,8 @@ use core::time::Duration;
 
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Appearance, Area, Event, EventKind, Point, Refusal, Request, Size, WindowId,
+    Appearance, Area, Event, EventKind, Margins, OpenWindow, Place, Point, Refusal, Request, Size,
+    Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -52,6 +53,8 @@ struct Client {
     outbox: Outbox,
     /// Istante dell'ultimo controllo senza risposta.
     pinged: Option<Duration>,
+    /// Finestre come le conosce la scrivania. Vuoto per gli altri programmi.
+    known: BTreeMap<u64, OpenWindow>,
 }
 
 #[derive(Debug)]
@@ -75,6 +78,8 @@ pub struct WindowManager {
     /// Ultimo istante comunicato.
     pub(crate) now: Duration,
     opened: i32,
+    /// Spazio riservato alla scrivania, anche mentre riparte.
+    pub(crate) margins: Margins,
 }
 
 impl WindowManager {
@@ -94,6 +99,7 @@ impl WindowManager {
             last_number: 0,
             now: Duration::ZERO,
             opened: 0,
+            margins: Margins::default(),
         }
     }
 
@@ -116,6 +122,7 @@ impl WindowManager {
             program,
             outbox,
             pinged: None,
+            known: BTreeMap::new(),
         };
         self.clients.insert(client, new);
         Some(client)
@@ -123,6 +130,20 @@ impl WindowManager {
 
     pub(crate) fn program(&self, client: ClientId) -> Option<&Program> {
         self.clients.get(&client).map(|client| &client.program)
+    }
+
+    pub(crate) fn clients(&self) -> impl Iterator<Item = ClientId> {
+        self.clients.keys().copied()
+    }
+
+    pub(crate) fn known(&self, client: ClientId) -> Option<&BTreeMap<u64, OpenWindow>> {
+        self.clients.get(&client).map(|client| &client.known)
+    }
+
+    pub(crate) fn known_mut(&mut self, client: ClientId) -> Option<&mut BTreeMap<u64, OpenWindow>> {
+        self.clients
+            .get_mut(&client)
+            .map(|client| &mut client.known)
     }
 
     /// Il programma è terminato oppure ha violato il protocollo.
@@ -159,13 +180,7 @@ impl WindowManager {
                 title,
             } => {
                 let key = key(window);
-                if self.window(key).is_some() {
-                    return Err(Violation);
-                }
-                if self.windows.len() >= MAX_WINDOWS
-                    || self.windows_of(client).len() >= MAX_CLIENT_WINDOWS
-                {
-                    self.send(key, EventKind::Refused(Refusal::Full));
+                if !self.has_place(key)? {
                     return Ok(());
                 }
                 // Barra e pulsanti devono restare utilizzabili.
@@ -173,11 +188,42 @@ impl WindowManager {
                 let (width, height) = sides(minimum);
                 let minimum = crate::geometry::size(width.max(least), height);
                 let target = self.first_place(size, minimum);
-                let mut window = Window::new(key, title, minimum, target);
+                let mut window = Window::new(key, self.number(), title, minimum, target);
                 window.needs_place = self.screens.is_empty();
+                self.windows.insert(self.highest(), window);
+                self.configure(key);
+            }
+            Request::OpenPanel {
+                window,
+                panel,
+                size,
+            } => {
+                let key = key(window);
+                if !self.is_desktop(client) {
+                    self.send(key, EventKind::Refused(Refusal::Forbidden));
+                    return self.check_backlog(client);
+                }
+                if !self.has_place(key)? {
+                    return Ok(());
+                }
+                let target = self.panel_place(panel, size);
+                let mut window = Window::new(key, self.number(), Title::new(""), size, target);
+                window.panel = Some((panel, size));
                 self.windows.push(window);
                 self.configure(key);
             }
+            Request::Reserve(_)
+            | Request::Activate(_)
+            | Request::TakeKeyboard(_)
+            | Request::ReturnKeyboard
+                if !self.is_desktop(client) =>
+            {
+                return Err(Violation);
+            }
+            Request::Reserve(margins) => self.reserve(margins),
+            Request::Activate(number) => self.activate(number),
+            Request::TakeKeyboard(window) => self.focus(key(window)),
+            Request::ReturnKeyboard => self.return_keyboard(),
             Request::Close(window) => self.remove(key(window)),
             Request::SetTitle(window, title) => {
                 if let Some(window) = self.window_mut(key(window)) {
@@ -186,7 +232,9 @@ impl WindowManager {
             }
             Request::Resize(window, size) => {
                 let key = key(window);
-                if let Some(window) = self.window_mut(key)
+                if self.window(key).is_some_and(Window::is_panel) {
+                    self.place_panel(key, Some(size));
+                } else if let Some(window) = self.window_mut(key)
                     && !window.is_maximized()
                 {
                     let (width, height) = sides(size);
@@ -221,6 +269,27 @@ impl WindowManager {
             }
         }
         self.check_backlog(client)
+    }
+
+    /// Falso se le finestre sono troppe: il programma viene avvisato.
+    fn has_place(&mut self, key: WindowKey) -> Result<bool, Violation> {
+        if self.window(key).is_some() {
+            return Err(Violation);
+        }
+        let is_full = self.windows.len() >= MAX_WINDOWS
+            || self.windows_of(key.client).len() >= MAX_CLIENT_WINDOWS;
+        if is_full {
+            self.send(key, EventKind::Refused(Refusal::Full));
+        }
+        Ok(!is_full)
+    }
+
+    /// Posto della finestra più vicina, sotto alle superfici della scrivania.
+    fn highest(&self) -> usize {
+        self.windows
+            .iter()
+            .position(Window::is_panel)
+            .unwrap_or(self.windows.len())
     }
 
     /// Un programma che continua a chiedere senza leggere le risposte non deve occupare altra memoria.
@@ -313,7 +382,7 @@ impl WindowManager {
         self.windows.iter().find(|window| window.key == key)
     }
 
-    fn window_mut(&mut self, key: WindowKey) -> Option<&mut Window> {
+    pub(crate) fn window_mut(&mut self, key: WindowKey) -> Option<&mut Window> {
         self.windows.iter_mut().find(|window| window.key == key)
     }
 
@@ -335,9 +404,7 @@ impl WindowManager {
         }
         if self.style != style {
             self.style = style;
-            for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
-                self.settle(key);
-            }
+            self.settle_all();
             self.hover_if_idle();
         }
     }
@@ -346,9 +413,7 @@ impl WindowManager {
     pub fn set_screens(&mut self, screens: Vec<Screen>) {
         self.screens = screens;
         self.place_waiting();
-        for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
-            self.settle(key);
-        }
+        self.settle_all();
     }
 
     /// Eventi da inviare in un solo messaggio. Dopo l'invio serve [`Self::sent`]; se il canale è pieno
@@ -412,21 +477,24 @@ impl WindowManager {
         else {
             return;
         };
-        let raised = self.windows.remove(index);
-        self.windows.push(raised);
+        if !self.windows[index].is_panel() {
+            let raised = self.windows.remove(index);
+            self.windows.insert(self.highest(), raised);
+        }
         self.set_focus(Some(window));
     }
 
     /// Passa alla finestra usata meno di recente, per chi usa solo la tastiera.
     pub fn focus_next(&mut self) {
-        let next = self.windows().next().map(Window::key);
+        let next = self.windows().find(|window| !window.is_panel());
+        let next = next.map(Window::key);
         if let Some(next) = next {
             self.focus(next);
             self.hover_if_idle();
         }
     }
 
-    fn set_focus(&mut self, focus: Option<WindowKey>) {
+    pub(crate) fn set_focus(&mut self, focus: Option<WindowKey>) {
         if self.focus == focus {
             return;
         }
@@ -449,8 +517,8 @@ impl WindowManager {
             return;
         };
         let title = self.style.title_height;
+        let area = self.work_area(screen);
         if let Some(window) = self.window_mut(key) {
-            let area = screen.area;
             window.restored = bounds;
             window.holds_right = false;
             window.holds_bottom = false;
@@ -512,15 +580,15 @@ impl WindowManager {
 
     /// Mette il contenuto in una posizione, sullo schermo più vicino a `near`.
     pub(crate) fn place(&mut self, key: WindowKey, x: i32, y: i32, near: Point) {
-        let screen = screen_near(&self.screens, near);
+        let area = screen_near(&self.screens, near).map(|screen| self.work_area(screen));
         let style = self.style;
         let Some(window) = self.window_mut(key) else {
             return;
         };
         // Se il programma non si è ancora adeguato, resta fermo il punto che l'utente sta vedendo.
         let shown = window.content_bounds();
-        let moved = screen.map_or((x, y), |screen| {
-            reachable(screen.area, Bounds { x, y, ..shown }, style)
+        let moved = area.map_or((x, y), |area| {
+            reachable(area, Bounds { x, y, ..shown }, style)
         });
         window.target.x += moved.0 - shown.x;
         window.target.y += moved.1 - shown.y;
@@ -535,7 +603,7 @@ impl WindowManager {
         edges: Edges,
         (dx, dy): (i32, i32),
     ) {
-        let screen = screen_of(&self.screens, start);
+        let area = screen_of(&self.screens, start).map(|screen| self.work_area(screen));
         let title = self.style.title_height;
         let Some(window) = self.window_mut(key) else {
             return;
@@ -556,7 +624,7 @@ impl WindowManager {
         }
         if edges.top {
             // La barra del titolo non deve finire sopra lo schermo.
-            let highest = screen.map_or(i32::MIN, |screen| screen.area.y + title);
+            let highest = area.map_or(i32::MIN, |area| area.y + title);
             let most = start.bottom().saturating_sub(highest).max(least_height);
             target.height = target.height.min(most);
             target.y = start.bottom() - target.height;
@@ -567,8 +635,18 @@ impl WindowManager {
         self.configure(key);
     }
 
-    /// Adatta una finestra agli schermi attuali.
+    pub(crate) fn settle_all(&mut self) {
+        for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
+            self.settle(key);
+        }
+    }
+
+    /// Adatta una finestra agli schermi attuali e allo spazio libero.
     fn settle(&mut self, key: WindowKey) {
+        if self.window(key).is_some_and(Window::is_panel) {
+            self.place_panel(key, None);
+            return;
+        }
         let style = self.style;
         let title = style.title_height;
         let Some(window) = self.window(key) else {
@@ -578,7 +656,7 @@ impl WindowManager {
         let Some(screen) = screen_of(&self.screens, bounds) else {
             return;
         };
-        let area = screen.area;
+        let area = self.work_area(screen);
         // Se il suo schermo non c'è più deve tornare in vista per intero, non solo per un lembo.
         let (x, y) = if area.common_area(bounds) > 0 {
             reachable(area, bounds, style)
@@ -637,10 +715,10 @@ impl WindowManager {
         let Some(screen) = screen_near(&self.screens, self.pointer_position()) else {
             return Bounds::new(0, title, width.max(least_width), height.max(least_height));
         };
-        let area = screen.area;
+        let area = self.work_area(screen);
         let width = width.min(area.width).max(least_width);
         let height = height.min(area.height - title).max(least_height);
-        if self.windows.is_empty() {
+        if self.windows.iter().all(Window::is_panel) {
             self.opened = 0;
         }
         let step = self.opened % 5 * CASCADE;
@@ -655,7 +733,7 @@ impl WindowManager {
         Bounds { x, y, ..bounds }
     }
 
-    fn configure(&mut self, key: WindowKey) {
+    pub(crate) fn configure(&mut self, key: WindowKey) {
         let Some(window) = self.window(key) else {
             return;
         };
@@ -671,11 +749,18 @@ impl WindowManager {
     /// La prima immagine di una finestra. Il focus passa solo se l'utente sta usando lo stesso programma,
     /// se nessuno lo ha o se è la prima finestra del programma: nessuno può così sottrarlo più tardi.
     fn appear(&mut self, key: WindowKey) {
+        if let Some((panel, _)) = self.window(key).and_then(|window| window.panel) {
+            if matches!(panel.place, Place::Menu { .. }) {
+                self.focus(key);
+            }
+            return;
+        }
         let is_first = self
             .windows()
             .all(|window| window.key == key || window.key.client != key.client);
+        // Chi usa una superficie della scrivania, come un menu, si aspetta la finestra che ha appena aperto.
         let may_focus = self
-            .focus
+            .active()
             .is_none_or(|focus| focus.client == key.client || is_first);
         if may_focus {
             self.focus(key);
@@ -686,7 +771,7 @@ impl WindowManager {
                 .windows
                 .iter()
                 .position(|window| Some(window.key) == self.focus)
-                .unwrap_or(self.windows.len());
+                .unwrap_or_else(|| self.highest());
             self.windows.insert(place, window);
         }
     }
@@ -697,13 +782,12 @@ impl WindowManager {
         if self.focus == Some(key) {
             self.focus = None;
             self.keys.clear();
-            let next = self.windows().last().map(Window::key);
-            self.set_focus(next);
+            self.return_keyboard();
         }
         self.hover_if_idle();
     }
 
-    fn hover_if_idle(&mut self) {
+    pub(crate) fn hover_if_idle(&mut self) {
         if !self.is_pointer_grabbed() {
             self.hover();
         }
@@ -729,7 +813,7 @@ impl WindowManager {
     }
 
     /// Per ciò che l'utente può ripetere: se un evento uguale attende già, non serve un altro.
-    fn send_once(&mut self, window: WindowKey, kind: EventKind) {
+    pub(crate) fn send_once(&mut self, window: WindowKey, kind: EventKind) {
         let event = Event {
             window: window.window,
             kind,

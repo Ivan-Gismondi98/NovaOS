@@ -126,6 +126,8 @@ fn clicks_and_keys() -> Vec<Binding> {
     .map(|direction| (Interaction::swipe(2, direction), Operation::Scroll));
     let keys = [
         (system, Key::Space, Operation::Launcher),
+        (system, Key::Character('b'), Operation::TopBar),
+        (system, Key::Character('t'), Operation::Dock),
         (system, Key::Character('f'), Operation::Search),
         (system, Key::Character('n'), Operation::Notifications),
         (system, Key::Character('a'), Operation::QuickControls),

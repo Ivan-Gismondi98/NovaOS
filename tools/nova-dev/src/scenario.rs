@@ -90,6 +90,8 @@ pub(crate) enum Devices {
     Components,
     /// Come [`Self::Windows`], con un programma di accesso, due finestre fatte di componenti e un riavvio.
     Preferences,
+    /// Come [`Self::Interaction`], con la vera sessione, la scrivania e due applicazioni installate.
+    Desktop,
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
     /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
     /// tre ce n'è anche un'altra, che si guasta appena la si usa.
@@ -157,6 +159,7 @@ impl Devices {
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
+                | Self::Desktop
                 | Self::Sharing { .. }
                 | Self::Identity
                 | Self::Permissions
@@ -1818,6 +1821,34 @@ pub(crate) const ALL: &[Scenario] = &[
             "L'ospite ha i valori iniziali",
             "Ospite provato",
             "Preferenze provate",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "scrivania",
+        description: "barra, dock e menu usati da tre utenti, e una scrivania che si interrompe e riparte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scrivania di mario",
+            "Superficie fissa rifiutata a un'applicazione",
+            "guasto numero 1 chiesto dalla prova",
+            "riparte tra 250 ms",
+            "guasto numero 5 chiesto dalla prova",
+            "riparte tra 4000 ms",
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di luca",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania provata",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

@@ -16,7 +16,7 @@ use nova_display_protocol::{
 };
 use nova_renderer::VelloEngine;
 use nova_theme::{MinuteOfDay, Preferences, ResolvedTheme, themes};
-use nova_window_manager::{ClientId, MemoryId, WindowKey, WindowManager};
+use nova_window_manager::{Changed, ClientId, MemoryId, WindowKey, WindowManager};
 
 pub(crate) type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 pub(crate) type Pixel = fn(u32, u32) -> [u8; 4];
@@ -66,6 +66,8 @@ pub(crate) struct Desk {
     canvases: Vec<(Canvas, Memory)>,
     theme: ResolvedTheme,
     wallpaper: Wallpaper,
+    /// Cambiamenti che gli schermi non hanno ancora disegnato.
+    changed: Vec<Changed>,
 }
 
 impl Desk {
@@ -82,6 +84,7 @@ impl Desk {
             canvases: Vec::new(),
             theme,
             wallpaper,
+            changed: Vec::new(),
         };
         desk.set_screens(&[]);
         Ok(desk)
@@ -237,6 +240,17 @@ impl Desk {
         configuration: Configuration,
         pixels: &[u8],
     ) -> Outcome<MemoryId> {
+        self.show_in(client, WINDOW, configuration, pixels)
+    }
+
+    /// Come [`Self::show`], per un programma con più finestre.
+    pub(crate) fn show_in(
+        &mut self,
+        client: ClientId,
+        window: WindowId,
+        configuration: Configuration,
+        pixels: &[u8],
+    ) -> Outcome<MemoryId> {
         let size = configuration.size.scaled(configuration.scale);
         let size = size.ok_or("dimensioni")?;
         let layout = Layout::new(size);
@@ -244,11 +258,12 @@ impl Desk {
         data[..pixels.len()].copy_from_slice(pixels);
         let memory = self
             .windows
-            .attach(client, WINDOW, configuration.number, data.len())
+            .attach(client, window, configuration.number, data.len())
             .map_err(|_| "memoria rifiutata")?
             .ok_or("finestra")?;
         self.memories.0.insert(memory, data);
-        self.present(client, Image::First, size)?;
+        let damage = Damage::new(&[Area::whole(size)], size);
+        self.request(client, &Request::Present(window, Image::First, damage))?;
         Ok(memory)
     }
 
@@ -257,6 +272,23 @@ impl Desk {
         if let Some(data) = self.memories.0.get_mut(&memory) {
             data[..pixels.len()].copy_from_slice(pixels);
         }
+    }
+
+    /// Consegna un'altra immagine, nel posto indicato della stessa memoria.
+    pub(crate) fn show_again(
+        &mut self,
+        client: ClientId,
+        window: WindowId,
+        memory: MemoryId,
+        image: Image,
+        pixels: &[u8],
+        size: Size,
+    ) -> Outcome {
+        let data = self.memories.0.get_mut(&memory).ok_or("memoria")?;
+        let start = Layout::new(size).offset(image);
+        data[start..start + pixels.len()].copy_from_slice(pixels);
+        let damage = Damage::new(&[Area::whole(size)], size);
+        self.request(client, &Request::Present(window, image, damage))
     }
 
     pub(crate) fn present(&mut self, client: ClientId, image: Image, size: Size) -> Outcome {
@@ -277,8 +309,16 @@ impl Desk {
         }
     }
 
-    pub(crate) fn save(&mut self, path: &Path) -> Outcome {
+    /// Un giro del servizio grafico, senza disegnare gli schermi.
+    pub(crate) fn advance(&mut self) {
         let changed = self.windows.compose(Duration::ZERO);
+        self.changed.extend(changed);
+        self.windows.shown(Duration::ZERO);
+    }
+
+    pub(crate) fn save(&mut self, path: &Path) -> Outcome {
+        self.changed.extend(self.windows.compose(Duration::ZERO));
+        let changed = std::mem::take(&mut self.changed);
         for (canvas, memory) in &mut self.canvases {
             canvas.update(
                 &self.windows,

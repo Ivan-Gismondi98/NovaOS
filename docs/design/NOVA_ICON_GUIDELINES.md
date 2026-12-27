@@ -41,4 +41,4 @@ Estremità e angoli sono arrotondati. La base quadrata delle applicazioni ha rag
 
 ## Primo insieme
 
-Settantacinque icone: 13 applicazioni, 12 luoghi e file, 50 di sistema. La famiglia Navigazione usa per ora i disegni di Sistema. Altri 26 disegni semplificati coprono le dimensioni ridotte: 22 di sistema fino a 18 px, 4 applicazioni fino a 28 px. Prototipo e mockup scelgono la variante in base alla dimensione effettiva in pixel. Bluetooth e Wi-Fi sono marchi di terzi: prima della distribuzione si verificano le rispettive condizioni.
+Settantasei icone: 14 applicazioni, 12 luoghi e file, 50 di sistema. Quella generica, `application`, è per le applicazioni che non ne hanno una: il dock vi scrive la prima lettera del nome. La famiglia Navigazione usa per ora i disegni di Sistema. Altri 26 disegni semplificati coprono le dimensioni ridotte: 22 di sistema fino a 18 px, 4 applicazioni fino a 28 px. Prototipo e mockup scelgono la variante in base alla dimensione effettiva in pixel. Bluetooth e Wi-Fi sono marchi di terzi: prima della distribuzione si verificano le rispettive condizioni.

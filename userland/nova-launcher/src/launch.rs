@@ -184,6 +184,7 @@ pub fn display_access(application: &Application, allowed: Resources) -> Program 
         rights: ProgramRights {
             can_capture: allowed.contains(Resource::Screen),
             can_paste: allowed.contains(Resource::Clipboard),
+            is_desktop: false,
         },
         ..Program::new(&application.manifest.title)
     }

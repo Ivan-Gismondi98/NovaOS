@@ -11,9 +11,9 @@ use core::time::Duration;
 use crate::Title;
 
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4443_0002;
+pub const PROTOCOL: u32 = 0x4443_0003;
 /// Byte di una richiesta, al massimo.
-pub const MAX_LENGTH: usize = 1 + Title::MAX_LENGTH;
+pub const MAX_LENGTH: usize = 5 + Title::MAX_LENGTH;
 
 /// Richiesta a un ingresso, senza dati: un canale con i diritti stabiliti da chi risponde.
 pub const RENEW: u32 = 3;
@@ -102,6 +102,22 @@ pub struct Rights {
     pub can_capture: bool,
     /// Leggere ciò che è stato copiato da altri programmi.
     pub can_paste: bool,
+    /// È la scrivania: può aprire superfici fisse e conosce titolo e programma delle finestre di tutti.
+    pub is_desktop: bool,
+}
+
+impl Rights {
+    fn encode(self) -> u8 {
+        u8::from(self.can_capture) | u8::from(self.can_paste) << 1 | u8::from(self.is_desktop) << 2
+    }
+
+    fn decode(flags: u8) -> Option<Self> {
+        (flags < 8).then_some(Self {
+            can_capture: flags & 1 != 0,
+            can_paste: flags & 2 != 0,
+            is_desktop: flags & 4 != 0,
+        })
+    }
 }
 
 /// Programma a cui è destinato un canale.
@@ -110,6 +126,8 @@ pub struct Program {
     /// Nome per l'utente. Lo stabilisce chi avvia il programma, non il programma.
     pub name: Title,
     pub rights: Rights,
+    /// Permette alla scrivania di sapere di chi è una finestra. Zero se non è un'applicazione.
+    pub number: u32,
 }
 
 impl Program {
@@ -119,6 +137,7 @@ impl Program {
         Self {
             name: Title::new(name),
             rights: Rights::default(),
+            number: 0,
         }
     }
 }
@@ -140,11 +159,16 @@ impl Access {
     /// Restituisce il tipo della richiesta e la lunghezza dei dati, scritti all'inizio di `data`.
     pub fn encode(&self, data: &mut [u8; MAX_LENGTH]) -> (u32, usize) {
         match self {
-            Self::Windows(Program { name, rights }) => {
+            Self::Windows(Program {
+                name,
+                rights,
+                number,
+            }) => {
                 let name = name.as_bytes();
-                data[0] = u8::from(rights.can_capture) | u8::from(rights.can_paste) << 1;
-                data[1..=name.len()].copy_from_slice(name);
-                (1, 1 + name.len())
+                data[0] = rights.encode();
+                data[1..5].copy_from_slice(&number.to_le_bytes());
+                data[5..5 + name.len()].copy_from_slice(name);
+                (1, 5 + name.len())
             }
             Self::Control => (2, 0),
         }
@@ -153,12 +177,10 @@ impl Access {
     #[must_use]
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
         match (kind, data) {
-            (1, [flags @ 0..4, name @ ..]) => Some(Self::Windows(Program {
+            (1, [flags, a, b, c, d, name @ ..]) => Some(Self::Windows(Program {
                 name: Title::decode(name)?,
-                rights: Rights {
-                    can_capture: flags & 1 != 0,
-                    can_paste: flags & 2 != 0,
-                },
+                rights: Rights::decode(*flags)?,
+                number: u32::from_le_bytes([*a, *b, *c, *d]),
             })),
             (2, []) => Some(Self::Control),
             _ => None,
@@ -174,13 +196,15 @@ mod tests {
     fn only_exact_requests_are_accepted() {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         for name in ["", "Editor di testo", longest] {
-            for flags in 0..4 {
+            for flags in 0..8 {
                 let access = Access::Windows(Program {
                     name: Title::new(name),
                     rights: Rights {
                         can_capture: flags & 1 != 0,
                         can_paste: flags & 2 != 0,
+                        is_desktop: flags & 4 != 0,
                     },
+                    number: u32::MAX - 1,
                 });
                 let mut data = [0; MAX_LENGTH];
                 let (kind, length) = access.encode(&mut data);
@@ -192,9 +216,9 @@ mod tests {
         assert_eq!(length, 0);
         // Diritti sconosciuti o assenti, nome ingannevole, dati di troppo.
         for (kind, data) in [
-            (1, &[4][..]),
-            (1, &[]),
-            (1, "\0a\u{202e}b".as_bytes()),
+            (1, &[8, 0, 0, 0, 0][..]),
+            (1, &[0; 4]),
+            (1, "\0\0\0\0\0a\u{202e}b".as_bytes()),
             (2, &[0]),
             (0, &[]),
             (RENEW, &[]),

@@ -35,7 +35,7 @@ Le tappe hanno la sigla G per non confonderle con le Fasi della specifica. Il 26
 - **G5:** prototipo completato su Linux; librerie approvate (G-07).
 - **G6:** completata in QEMU a 1280×800. Il kernel mostra il simbolo su sfondo scuro appena controlla la memoria e la prova `dati` rilegge i pixel. L'immagine resta fissa: non indica un avanzamento, perché il kernel non ne misura uno. La memoria video si scrive ora in modalità *write-combining*; quanto basti su schermi 4K reali non è misurato.
 - **G7:** completata in QEMU con le tappe 12.5-12.9. Il tema segue le preferenze dalla tappa 13.2; resta la trasparenza. Aspetto e uso delle finestre approvati dal responsabile del progetto.
-- **G8:** iniziata con la tappa 13.1, i componenti nelle finestre, e proseguita con la 13.2, le preferenze.
+- **G8:** iniziata con la tappa 13.1, i componenti nelle finestre, e proseguita con la 13.2, le preferenze, e la 13.3, [barra e dock](../apps/scrivania.md).
 
 | Tappa | Risultato | Verifica | Prerequisito |
 |---|---|---|---|

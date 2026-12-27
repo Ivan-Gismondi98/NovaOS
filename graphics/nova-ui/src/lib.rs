@@ -17,4 +17,4 @@ pub use nova_ui_core as core;
 
 pub use view::{Application, Shortcut, View};
 #[cfg(target_os = "nova")]
-pub use window::{Options, run};
+pub use window::{Options, Problem, Surface, run};

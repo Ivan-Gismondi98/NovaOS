@@ -1,0 +1,40 @@
+//! Scrivania di chi usa il computer: `/programmi/scrivania`, avviata dal gestore delle applicazioni.
+
+#![forbid(unsafe_code)]
+
+#[cfg(target_os = "nova")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::nova::take_service;
+    use std::time::Duration;
+
+    use nova_app_client::Applications;
+    use nova_display_client::Door;
+    use nova_identity_client::{Identity, Reply, Request};
+    use nova_rt::ipc::{Channel, Handle};
+
+    let service = |name: &str| {
+        let channel = take_service(name).and_then(Handle::from_raw).map(Channel);
+        channel.ok_or_else(|| format!("servizio {name} assente"))
+    };
+    let identity = Identity(service("identita")?);
+    let user = match identity.ask(&Request::WhoAmI, Some(Duration::from_secs(30))) {
+        Ok((Reply::User(user), _)) => user,
+        other => return Err(format!("utente sconosciuto: {other:?}").into()),
+    };
+    let options = nova_desktop::Options {
+        user: &user.name,
+        portable: false,
+        changed: &mut |_| {},
+    };
+    let applications = Applications::new(service(nova_app_client::SERVICE)?);
+    nova_desktop::run(
+        Door(service(nova_display_client::SERVICE)?),
+        applications,
+        options,
+    )
+}
+
+#[cfg(not(target_os = "nova"))]
+fn main() {
+    eprintln!("Questo programma funziona solo su NOVA OS.");
+}

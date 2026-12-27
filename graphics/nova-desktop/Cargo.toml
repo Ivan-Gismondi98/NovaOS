@@ -1,0 +1,26 @@
+[package]
+name = "nova-desktop"
+description = "Desktop Shell di NOVA OS: barra superiore, dock e menu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-app-client = { path = "../../applications/nova-app-client" }
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-preferences = { path = "../../services/nova-preferences" }
+nova-window-manager = { path = "../nova-window-manager" }
+
+[lints]
+workspace = true

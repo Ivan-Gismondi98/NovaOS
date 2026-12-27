@@ -701,6 +701,42 @@ pub(crate) fn create_preferences(
     )
 }
 
+/// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
+pub(crate) fn create_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let content = content_path(directory);
+    for name in ["appunti", "ricette"] {
+        let folder = content.join("programmi/applicazioni").join(name);
+        fs::create_dir_all(&folder)?;
+        let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+        let manifest =
+            format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        fs::copy(
+            find(programs, "prova-scrivania")?,
+            folder.join(nova_app_manifest::PROGRAM),
+        )?;
+        package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    }
+    fs::create_dir_all(content.join("preferenze"))?;
+    for (user, text) in [
+        (1001, "aspetto = scuro\ntema-scuro = cosmic\n"),
+        (
+            1002,
+            "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n",
+        ),
+    ] {
+        let path = content.join(format!("preferenze/{user}.txt"));
+        fs::write(path, format!("versione = 1\n{text}"))?;
+    }
+    create_with_desktop(directory, programs, "prova-scrivania")
+}
+
+/// Le immagini attese dallo scenario `scrivania`.
+pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
+    let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
+    graphics_command(arguments, &options)
+}
+
 /// Un salvataggio incompleto fatto con altri strumenti.
 const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
 

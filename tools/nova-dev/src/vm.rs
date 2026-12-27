@@ -12,8 +12,9 @@ use crate::check::{Check, Function};
 use crate::cli::VmOptions;
 use crate::scenario::{Devices, Interface, Scenario};
 use crate::{
-    Error, backups, components, disk, external, input, installation, installed, interaction, linux,
-    network, preferences, qmp, screen, sharing, sound, std_library, timing, usb, volume, windows,
+    Error, backups, components, desktop, disk, external, input, installation, installed,
+    interaction, linux, network, preferences, qmp, screen, sharing, sound, std_library, timing,
+    usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -107,6 +108,10 @@ pub(crate) fn boot(
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-componenti")?;
             components::prepare(&work_dir.0)?;
         }
+        Devices::Desktop => {
+            volume::create_desktop(&work_dir.0, &std_library::programs()?)?;
+            desktop::prepare(&work_dir.0)?;
+        }
         Devices::Preferences => {
             volume::create_preferences(&work_dir.0, &std_library::programs()?)?;
             preferences::prepare(&work_dir.0)?;
@@ -163,6 +168,7 @@ pub(crate) fn boot(
         Devices::UsbInteraction => Some(interaction::check_usb),
         Devices::Timing => Some(timing::check),
         Devices::Components => Some(components::check),
+        Devices::Desktop => Some(desktop::check),
         Devices::Preferences => Some(preferences::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
         Devices::Sharing { screens: 1 } => Some(sharing::check),
@@ -439,6 +445,7 @@ fn qemu_args(
             | Devices::Interaction
             | Devices::Timing
             | Devices::Components
+            | Devices::Desktop
             | Devices::UsbInteraction
             | Devices::Preferences
             | Devices::Sharing { .. },
@@ -453,6 +460,10 @@ fn qemu_args(
             args.extend(["-device", "VGA"].map(OsString::from));
             // Data verificata dallo scenario.
             args.extend(["-rtc", "base=2030-01-02T03:04:00"].map(OsString::from));
+        }
+        if scenario.devices == Devices::Desktop {
+            // La barra mostra l'ora.
+            args.extend(["-rtc", desktop::CLOCK].map(OsString::from));
         }
         args.extend(device_args(
             scenario.devices,
@@ -544,6 +555,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::UsbInteraction
             | Devices::Timing
             | Devices::Components
+            | Devices::Desktop
             | Devices::Preferences
             | Devices::Sharing { .. }
             | Devices::Applications
@@ -655,6 +667,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Backups
         | Devices::Timing
         | Devices::Components
+        | Devices::Desktop
         | Devices::Preferences
         | Devices::Sharing { .. }
         | Devices::Applications
@@ -733,6 +746,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::UsbInteraction
             | Devices::Timing
             | Devices::Components
+            | Devices::Desktop
             | Devices::Sharing { .. }
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {
@@ -767,7 +781,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if is_used {
         let kinds: &[&str] = match devices {
             Devices::UsbInteraction => &[],
-            Devices::Interaction | Devices::Components => &["keyboard", "mouse", "multitouch"],
+            Devices::Interaction | Devices::Components | Devices::Desktop => {
+                &["keyboard", "mouse", "multitouch"]
+            }
             _ => &["keyboard", "mouse"],
         };
         if devices == Devices::UsbInteraction {

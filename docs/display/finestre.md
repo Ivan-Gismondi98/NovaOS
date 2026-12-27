@@ -43,6 +43,7 @@ Quando un programma termina o invia una richiesta errata il canale si chiude e l
 |---|---|
 | Driver dello schermo | Le finestre restano dove sono e si rivedono con il driver nuovo. I programmi non se ne accorgono |
 | Driver di un mouse o di una tastiera | I tasti premuti si considerano rilasciati. Il dispositivo riprende con il driver nuovo |
+| Scrivania | Le finestre restano aperte e utilizzabili, e [la scrivania riparte](../apps/scrivania.md#se-si-interrompe) |
 | Servizio grafico | I canali si chiudono. Ogni programma ne chiede un altro al proprio ingresso, con `Door::open`, e riapre la finestra con `Window::reopen`: ritrova titolo, dimensioni e diritti |
 
 ## Appunti e immagini dello schermo
@@ -64,11 +65,12 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 ## Composizione
 
 - A ogni aggiornamento dello schermo si ridisegnano solo le zone cambiate, partendo dalla finestra davanti. Ciò che è coperto non si calcola.
-- Dove il contenuto di una finestra è trasparente si vede il colore del tema, mai ciò che sta sotto.
+- Dove il contenuto di una finestra è trasparente si vede il colore del tema, mai ciò che sta sotto. Fanno eccezione le superfici della scrivania.
 - Lo sfondo è quello del tema, letto dalla cartella `sfondi` del volume di sistema. Se manca o non si legge resta un colore uniforme.
 
 ## Finestre
 
+- Una finestra ingrandita lascia libero lo spazio di barra e dock. Le loro superfici stanno sopra a tutte le finestre, e solo la [scrivania](../apps/scrivania.md#superfici-della-scrivania) può averne.
 - La barra del titolo, con i pulsanti per ingrandire e chiudere, appartiene al servizio. Una parte resta sempre raggiungibile, anche dopo aver scollegato uno schermo.
 - Un clic porta la finestra davanti e le assegna la tastiera.
 - Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era.
@@ -96,6 +98,7 @@ La disposizione è quella italiana: AltGr scrive `[ ] { } @ # €`, più `` ` ``
 | Alt+F7 | Sposta la finestra con le frecce |
 | Alt+F8 | Ridimensiona la finestra con le frecce |
 | Alt+F4 | Chiede di chiudere la finestra |
+| Sistema+B, Sistema+T | Passa alla barra o al dock |
 | Ctrl+Alt+Esc | Torna al profilo predefinito dei gesti |
 
 Con Alt+F7 e Alt+F8 ogni freccia vale 16 punti, 1 con Maiusc. Invio conferma, Esc annulla. Le scorciatoie del sistema non arrivano ai programmi. L'elenco completo, i profili e i gesti sono in [NOVA Interaction Engine](../design/NOVA_INTERACTION_ENGINE.md).

@@ -571,6 +571,28 @@ name = "nova-abi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-app-client"
+version = "0.0.0"
+dependencies = [
+ "nova-app-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-app-manifest"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+]
+
+[[package]]
+name = "nova-app-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-permissions",
+]
+
+[[package]]
 name = "nova-audit-log"
 version = "0.0.0"
 dependencies = [
@@ -588,6 +610,40 @@ dependencies = [
  "nova-ui-core",
  "nova-window-manager",
  "zune-jpeg",
+]
+
+[[package]]
+name = "nova-desktop"
+version = "0.0.0"
+dependencies = [
+ "nova-app-client",
+ "nova-app-manifest",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-identity-client",
+ "nova-preferences",
+ "nova-rt",
+ "nova-ui",
+ "nova-window-manager",
+]
+
+[[package]]
+name = "nova-desktop-test"
+version = "0.0.0"
+dependencies = [
+ "nova-app-client",
+ "nova-compositor",
+ "nova-desktop",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-identity-client",
+ "nova-preferences",
+ "nova-renderer",
+ "nova-rt",
+ "nova-supervision",
+ "nova-theme",
+ "nova-ui",
+ "nova-window-manager",
 ]
 
 [[package]]

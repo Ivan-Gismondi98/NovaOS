@@ -1,0 +1,284 @@
+//! Ciò che la scrivania mostra e chiede, senza servizio grafico.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "nelle prove un errore deve interrompere"
+)]
+
+use nova_desktop::{BAR, Command, DOCK, Installed, MENU, Menu, Part, State};
+use nova_display_protocol::{
+    Configuration, EventKind, Modifiers, News, OpenWindow, Place, Point, Scale, Shortcut, Size,
+    Title,
+};
+use nova_preferences::Preferences;
+use nova_ui::View;
+use nova_ui::core::Role;
+use nova_ui::theme::MinuteOfDay;
+
+/// Barra di uno schermo largo 1280 punti, con il tema indicato.
+struct Desk {
+    state: State,
+    bar: View,
+    style: EventKind,
+}
+
+fn installed(names: &[&str]) -> Vec<Installed> {
+    let entry = |name: &&str| Installed {
+        name: name.to_lowercase(),
+        title: (*name).into(),
+    };
+    names.iter().map(entry).collect()
+}
+
+fn configured(size: Size) -> EventKind {
+    EventKind::Configured(Configuration {
+        number: 1,
+        size,
+        scale: Scale::new(100).unwrap(),
+    })
+}
+
+fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
+    News::Open(OpenWindow {
+        number,
+        application,
+        is_focused,
+        title: Title::new(title),
+    })
+}
+
+impl Desk {
+    fn new(preferences: &str, names: &[&str]) -> Self {
+        let preferences = Preferences::default().changed(preferences).unwrap();
+        let noon = MinuteOfDay::new(12, 0).unwrap();
+        let style = EventKind::Styled(preferences.at(noon).unwrap().1);
+        let mut state = State::new("mario");
+        state.set_time(10 * 60 + 5);
+        state.set_installed(installed(names));
+        let mut bar = View::clear(true).unwrap();
+        bar.handle(&mut state.face(Part::Bar), style);
+        let (_, size) = state.place(Part::Bar, &mut bar).unwrap();
+        let size = Size::new(1280, size.height()).unwrap();
+        bar.handle(&mut state.face(Part::Bar), configured(size));
+        state.set_width(1280.0);
+        Self { state, bar, style }
+    }
+
+    /// Schermata di una parte che si mostra.
+    fn view(&mut self, part: Part) -> View {
+        let (_, size) = self.state.place(part, &mut self.bar).unwrap();
+        let mut view = View::clear(true).unwrap();
+        view.handle(&mut self.state.face(part), self.style);
+        view.handle(&mut self.state.face(part), configured(size));
+        view
+    }
+
+    fn click(&mut self, part: Part, view: Option<&mut View>, label: &str) -> Vec<Command> {
+        let view = view.unwrap_or(&mut self.bar);
+        view.invalidate();
+        let nodes = view.semantics(&self.state.face(part));
+        let node = nodes.iter().find(|node| node.name == label);
+        let Some(node) = node else {
+            panic!("{label} assente da {nodes:?}");
+        };
+        let center = node.bounds.center();
+        let unit = Point::UNIT as f32;
+        let position = Point {
+            x: (center.x * unit) as i32,
+            y: (center.y * unit) as i32,
+        };
+        view.handle(
+            &mut self.state.face(part),
+            EventKind::PointerMoved {
+                time: std::time::Duration::ZERO,
+                position,
+            },
+        );
+        for is_pressed in [true, false] {
+            let event = EventKind::PointerButton {
+                time: std::time::Duration::ZERO,
+                button: nova_display_protocol::Button::Primary,
+                is_pressed,
+            };
+            view.handle(&mut self.state.face(part), event);
+        }
+        self.state.take_commands()
+    }
+}
+
+#[test]
+fn applications_start_once_and_then_come_forward() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    let mut dock = desk.view(Part::Dock);
+    assert_eq!(
+        desk.click(Part::Dock, Some(&mut dock), "Lettere"),
+        [Command::Launch("lettere".into())]
+    );
+    desk.state.started(4, "lettere");
+    // Finché non mostra una finestra non riparte.
+    assert_eq!(desk.click(Part::Dock, Some(&mut dock), "Lettere"), []);
+    for (number, is_focused) in [(10, false), (11, false), (12, true)] {
+        desk.state.apply(open(number, 4, "Lettera", is_focused));
+    }
+    desk.state.apply(open(20, 5, "Altro", false));
+    // È in uso: tocca alla finestra usata meno di recente.
+    assert_eq!(
+        desk.click(Part::Dock, Some(&mut dock), "Lettere"),
+        [Command::Activate(10)]
+    );
+    desk.state.apply(open(12, 4, "Lettera", false));
+    desk.state.apply(open(20, 5, "Altro", true));
+    assert_eq!(
+        desk.click(Part::Dock, Some(&mut dock), "Lettere"),
+        [Command::Activate(12)]
+    );
+    desk.state.ended(4);
+    assert_eq!(
+        desk.click(Part::Dock, Some(&mut dock), "Lettere"),
+        [Command::Launch("lettere".into())]
+    );
+}
+
+#[test]
+fn menus_open_below_their_button() {
+    let mut desk = Desk::new("", &[]);
+    assert_eq!(desk.click(Part::Bar, None, "Finestre"), []);
+    assert_eq!(desk.state.menu(), Some(&Menu::Windows));
+    let (panel, empty) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+    let Place::Menu { x, y } = panel.place else {
+        panic!("{panel:?}");
+    };
+    assert!(x > 100 && x < 300 && y >= 42, "{x} {y}");
+    desk.state.apply(open(1, 1, "Lettera", true));
+    desk.state.apply(open(2, 1, "", false));
+    let (same, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+    assert_eq!(panel, same);
+    assert!(size.height() > empty.height());
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(
+        desk.click(Part::Menu, Some(&mut menu), "Lettera"),
+        [Command::Activate(1)]
+    );
+    assert_eq!(desk.state.menu(), None);
+
+    // Quello dell'utente non esce dallo schermo, e premere di nuovo lo chiude.
+    desk.click(Part::Bar, None, "mario");
+    let (panel, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+    let Place::Menu { x, .. } = panel.place else {
+        panic!("{panel:?}");
+    };
+    assert!(u32::from(x) + size.width() - 2 * u32::from(panel.border) <= 1280);
+    assert_eq!(
+        desk.click(Part::Bar, None, "mario"),
+        [Command::ReturnKeyboard]
+    );
+    desk.click(Part::Bar, None, "mario");
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(
+        desk.click(Part::Menu, Some(&mut menu), "Esci"),
+        [Command::LogOut]
+    );
+}
+
+#[test]
+fn a_menu_closes_when_it_loses_the_keyboard() {
+    let mut desk = Desk::new("", &[]);
+    desk.click(Part::Bar, None, "Finestre");
+    desk.state.apply(open(1, 1, "Lettera", true));
+    // Aperto con il mouse: nessun contorno finché non si usa un tasto.
+    assert!(!desk.state.focused(Part::Menu, true));
+    // La finestra resta quella in uso, anche se la tastiera è del menu.
+    desk.state.apply(open(1, 1, "Lettera", false));
+    let mut menu = desk.view(Part::Menu);
+    let nodes = menu.semantics(&desk.state.face(Part::Menu));
+    let item = nodes.iter().find(|node| node.name == "Lettera").unwrap();
+    assert_eq!(item.value.as_deref(), Some("In uso"));
+    desk.state.focused(Part::Menu, false);
+    assert_eq!(desk.state.menu(), None);
+    assert_eq!(desk.state.take_commands(), []);
+
+    assert!(desk.state.focused(Part::Bar, true));
+    desk.click(Part::Bar, None, "Finestre");
+    desk.state.focused(Part::Bar, false);
+    assert!(desk.state.focused(Part::Menu, true));
+}
+
+#[test]
+fn the_keyboard_reaches_every_part() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    assert_eq!(desk.state.called(Shortcut::Dock), Part::Dock);
+    let key = |code| EventKind::Key {
+        time: std::time::Duration::ZERO,
+        code,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    };
+    let mut dock = desk.view(Part::Dock);
+    assert!(desk.state.focused(Part::Dock, true));
+    dock.show_focus(&mut desk.state.face(Part::Dock));
+    // Freccia giù, poi Invio.
+    for code in [0x51, 0x28] {
+        dock.handle(&mut desk.state.face(Part::Dock), key(code));
+    }
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::Launch("lettere".into())]
+    );
+    // Esc.
+    dock.handle(&mut desk.state.face(Part::Dock), key(0x29));
+    assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+    // Senza applicazioni il dock non c'è.
+    desk.state.set_installed(Vec::new());
+    assert_eq!(desk.state.place(Part::Dock, &mut desk.bar), None);
+    assert_eq!(desk.state.called(Shortcut::Dock), Part::Bar);
+}
+
+#[test]
+fn there_is_one_dock_where_the_user_wants_it() {
+    for (preferences, is_side) in [("dock = basso", false), ("dock = lato", true)] {
+        let mut desk = Desk::new(preferences, &["Agenda"]);
+        let (panel, _) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        assert_eq!(panel.place == Place::Left, is_side);
+        let margins = desk.state.margins(&desk.bar.theme().clone());
+        assert_eq!((margins.left > 0, margins.bottom > 0), (is_side, !is_side));
+        assert!(margins.top > 30);
+    }
+}
+
+#[test]
+fn a_dock_with_too_many_applications_keeps_the_open_ones() {
+    let names: Vec<String> = (0..40).map(|index| format!("App{index:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut desk = Desk::new("", &names);
+    desk.state.started(1, "app39");
+    let (_, size) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+    assert!(size.width() <= 1280 + 48, "{size:?}");
+    let mut dock = desk.view(Part::Dock);
+    let nodes = dock.semantics(&desk.state.face(Part::Dock));
+    assert!(nodes.iter().any(|node| node.name == "App39"));
+}
+
+#[test]
+fn a_screen_reader_finds_every_part() {
+    let mut desk = Desk::new("testo = 200%", &["Agenda"]);
+    desk.click(Part::Bar, None, "Finestre");
+    for (part, id, controls) in [
+        (Part::Bar, BAR, vec!["Finestre", "mario"]),
+        (Part::Dock, DOCK, vec!["Agenda"]),
+        (Part::Menu, MENU, vec![]),
+    ] {
+        let mut view = desk.view(part);
+        let face = desk.state.face(part);
+        let (frame, _) = view.state(&face).unwrap();
+        assert_eq!(frame.problems(), [], "{part:?}");
+        assert!(frame.rect(id).is_some());
+        let nodes = view.semantics(&face);
+        let found: Vec<_> = nodes
+            .iter()
+            .filter(|node| matches!(node.role, Role::Button | Role::DockItem))
+            .map(|node| node.name.as_str())
+            .collect();
+        assert_eq!(found, controls);
+    }
+}

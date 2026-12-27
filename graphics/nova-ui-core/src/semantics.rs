@@ -116,6 +116,8 @@ impl Element {
                 value, value_text, ..
             } => Some(slider_value(*value, value_text.as_deref())),
             Kind::Field { edit, .. } => Some(edit.text().into()),
+            // La scritta a destra: una scorciatoia, o lo stato.
+            Kind::MenuItem { shortcut, .. } => shortcut.clone(),
             Kind::DockItem { running: true, .. } => Some("In esecuzione".into()),
             _ => None,
         };

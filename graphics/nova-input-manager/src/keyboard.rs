@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use nova_display_protocol::Shortcut;
 use nova_interaction::{Engine, Interaction, Key, Modifiers, Operation, Preset, Target};
 use nova_window_manager::{Bounds, WindowKey, WindowManager};
 
@@ -155,7 +156,7 @@ impl Keyboard {
         windows: &mut WindowManager,
         time: Duration,
     ) -> Option<Operation> {
-        let focused = windows.focused();
+        let focused = windows.active();
         match (operation, focused) {
             (Operation::NextWindow, _) => windows.focus_next(),
             (Operation::MaximizeWindow, Some(window)) => windows.toggle_maximized(window),
@@ -176,6 +177,8 @@ impl Keyboard {
                 | Operation::ResizeWindow,
                 _,
             ) => {}
+            (Operation::TopBar, _) if windows.call_desktop(Shortcut::Bar) => {}
+            (Operation::Dock, _) if windows.call_desktop(Shortcut::Dock) => {}
             _ => return Some(operation),
         }
         None
