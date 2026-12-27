@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md) e [0141](../decisions/0141-suoni-della-scrivania.md).
 
-**Hanno un suono i 25 eventi che il sistema conosce già; gli altri 15 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
+**Hanno un suono i 28 eventi che il sistema conosce già; gli altri 12 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
@@ -68,6 +68,7 @@ Li segnala il programma iniziale, `services/nova-system`. Quelli delle copie arr
 | `aggiornamenti.fallito` | Una nuova versione non è riuscita ad avviarsi ed è tornata in uso la precedente: anche questo prende il posto del suono di avvio, una volta sola |
 | `alimentazione.spegnimento` | Il sistema sta per chiudersi, dopo aver salvato il registro delle operazioni |
 | `sessione.accesso`, `sessione.uscita` | Un utente entra o esce |
+| `sessione.blocco`, `sessione.sblocco` | L'utente [blocca lo schermo](../decisions/0134-accesso-e-blocco.md), o lo sblocca con la password |
 | `rete.persa`, `rete.ripristinata` | Il cavo di rete viene scollegato o ricollegato |
 | `dispositivi.usb-collegato`, `dispositivi.usb-rimosso` | Un disco USB viene collegato o tolto. Quelli già presenti all'avvio non suonano |
 | `dispositivi.non-riconosciuto` | Un disco USB appena collegato non contiene partizioni che il sistema sa riconoscere |
@@ -82,6 +83,7 @@ Il programma iniziale non attende mai i suoni: un evento che non si riesce a seg
 | Evento | Quando | Origine |
 |---|---|---|
 | `interfaccia.finestra-aperta`, `interfaccia.finestra-chiusa` | Si apre o si chiude una finestra. Quelle ritrovate dopo un guasto del servizio grafico tacciono | Scrivania |
+| `interfaccia.finestra-massimizzata` | Una finestra viene ingrandita, non quando torna com'era | Scrivania |
 | `interfaccia.menu-aperto` | Si apre un menu o un pannello della scrivania | Scrivania |
 | `interfaccia.volume` | Il volume scelto nei Controlli rapidi è in uso. Trascinando il cursore conta l'ultimo valore | Scrivania |
 | `notifiche.ordinaria` | Compare l'avviso di una notifica. Tace con Non disturbare, con l'elenco aperto o se l'applicazione è silenziata | Scrivania |
@@ -149,7 +151,8 @@ In QEMU, nel sistema completo:
 - scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni;
 - scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero;
 - scenario `impostazioni-suoni`: tre utenti scelgono i suoni dalla pagina delle Impostazioni; ciò che ascoltano esce per intero al volume scelto, e in silenzio non esce nulla, nemmeno allo spegnimento;
-- scenario `suoni-scrivania`: finestre, menu, volume, copie, conferme, Cestino, notifiche e un'applicazione interrotta producono dieci suoni, interi e nell'ordine giusto.
+- scenario `suoni-scrivania`: finestre, menu, volume, copie, conferme, Cestino, notifiche e un'applicazione interrotta producono undici suoni, interi e nell'ordine giusto;
+- scenario `accesso`, senza scheda audio: bloccare e sbloccare lo schermo chiedono il proprio suono.
 
 Non ancora provato: l'ascolto su un computer vero.
 

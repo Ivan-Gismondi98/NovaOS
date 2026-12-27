@@ -988,6 +988,9 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("menu")?;
     session.line("pausa");
     session.key(ESCAPE)?;
+    session.maximize()?;
+    session.look("ingrandita")?;
+    session.line("pausa");
     session.close_window()?;
     session.look("chiusa")?;
     session.line("pausa");

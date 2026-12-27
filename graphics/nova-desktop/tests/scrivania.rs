@@ -53,6 +53,7 @@ fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
         number,
         application,
         is_focused,
+        is_maximized: false,
         desktop: 0,
         title: Title::new(title),
     })
@@ -902,6 +903,19 @@ fn windows_menus_and_warnings_have_their_sounds() {
     // Cambia solo il titolo.
     desk.state.apply(open(10, 4, "Lettera a Luca", true));
     assert_eq!(desk.state.take_sounds(), ["interfaccia.finestra-aperta"]);
+    let News::Open(window) = open(10, 4, "Lettera a Luca", true) else {
+        unreachable!();
+    };
+    for is_maximized in [true, true, false] {
+        desk.state.apply(News::Open(OpenWindow {
+            is_maximized,
+            ..window
+        }));
+    }
+    assert_eq!(
+        desk.state.take_sounds(),
+        ["interfaccia.finestra-massimizzata"]
+    );
     desk.state.called(Shortcut::Launcher);
     assert_eq!(desk.state.take_sounds(), ["interfaccia.menu-aperto"]);
     desk.state.called(Shortcut::Launcher);

@@ -168,7 +168,8 @@ Peso 2, conclusa.
 - QEMU, `copie`: suoni delle copie di sicurezza, riuscite e fallite
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
 - QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
-- da fare: suoni degli altri 15 eventi
+- QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
+- da fare: suoni degli altri 12 eventi
 
 ## Fase 12: Schermo, finestre e input
 

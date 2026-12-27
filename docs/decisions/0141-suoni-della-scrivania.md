@@ -25,6 +25,8 @@ Dettagli da rivedere:
 | Finestre ritrovate dopo un guasto | Nessun suono | L'utente non le ha aperte |
 | Copie | Suonano la fine e l'errore, non l'interruzione voluta | Chi interrompe lo sa già |
 | Conferme | Solo prima di qualcosa che non si può annullare, o se l'uscita è bloccata | Un suono a ogni domanda stancherebbe |
+| Blocco e sblocco | Li segnala il programma iniziale | È lui a decidere quando lo schermo si sblocca |
+| Finestra ingrandita | Solo quando si ingrandisce | Manca un suono per il ritorno |
 | Cestino svuotato | Anche eliminando l'ultimo elemento | Il risultato è lo stesso |
 
 ## Alternative scartate
@@ -34,4 +36,4 @@ Dettagli da rivedere:
 
 ## Verifica
 
-Prove di `nova-desktop` e `rusty-files` su Linux; scenari `suoni-scrivania` e `permessi`. Il dettaglio è in [Suoni di sistema](../audio/suoni-di-sistema.md#prove).
+Prove di `nova-desktop` e `rusty-files` su Linux; scenari `suoni-scrivania`, `accesso` e `permessi`. Il dettaglio è in [Suoni di sistema](../audio/suoni-di-sistema.md#prove).

@@ -14,7 +14,7 @@ use nova_supervision::Failures;
 
 use crate::login::{Answer, Guard};
 use crate::services::Services;
-use crate::{Base, Problem, System, is_display_problem};
+use crate::{Base, Problem, System, is_display_problem, signals};
 
 /// Attesa prima di riprovare, quando la schermata si interrompe di continuo.
 const LONGEST_DELAY: Duration = Duration::from_secs(10);
@@ -81,6 +81,7 @@ impl Lock {
             self.next = Duration::ZERO;
             let audit = &mut system.services.audit;
             audit.record("schermo-bloccato", &self.name, Outcome::Success);
+            system.services.signals.send(signals::LOCKED);
         }
         let [link, _] = system.services.look_links();
         if link.is_none() || link != self.link {
@@ -123,6 +124,7 @@ impl Lock {
             self.failures = Failures::default();
             let audit = &mut system.services.audit;
             audit.record("schermo-sbloccato", &self.name, Outcome::Success);
+            system.services.signals.send(signals::UNLOCKED);
             return self.show(&mut system.services, &system.base);
         }
         log!("Lo schermo resta bloccato: {outcome:?}");

@@ -339,6 +339,11 @@ impl State {
                     .windows
                     .iter()
                     .position(|known| known.number == window.number);
+                if window.is_maximized
+                    && known.is_some_and(|index| !self.windows[index].is_maximized)
+                {
+                    self.play("interfaccia.finestra-massimizzata");
+                }
                 match known {
                     Some(index) if window.is_focused => {
                         self.windows.remove(index);
