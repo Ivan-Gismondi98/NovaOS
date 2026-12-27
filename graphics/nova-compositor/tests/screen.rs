@@ -671,6 +671,17 @@ fn the_wallpaper_is_decoded_and_shown() {
     }
 }
 
+/// Ciò che riceve un programma che legge lo schermo, nell'ordine dei colori dello schermo.
+fn captured(computer: &mut Computer) -> Vec<u8> {
+    let mut captured = Vec::new();
+    computer.canvas.capture(&computer.memories, |row| {
+        for [red, green, blue, alpha] in row.as_chunks().0 {
+            captured.extend([*blue, *green, *red, *alpha]);
+        }
+    });
+    captured
+}
+
 #[test]
 fn a_captured_screen_has_no_cursor_and_no_notice() {
     let mut computer = Computer::new((640, 400), 150);
@@ -697,13 +708,7 @@ fn a_captured_screen_has_no_cursor_and_no_notice() {
         [surface.r, surface.g, surface.b]
     );
 
-    let mut captured = Vec::new();
-    computer.canvas.capture(&computer.memories, |row| {
-        for [red, green, blue, alpha] in row.as_chunks().0 {
-            captured.extend([*blue, *green, *red, *alpha]);
-        }
-    });
-    assert!(captured == clean);
+    assert!(captured(&mut computer) == clean);
 
     // Tolti entrambi, lo schermo torna com'era.
     computer.cursor = None;
@@ -712,4 +717,32 @@ fn a_captured_screen_has_no_cursor_and_no_notice() {
     assert_eq!(computer.canvas.set_notice(None, painter), Ok(true));
     computer.update();
     assert!(computer.memory.0 == clean);
+}
+
+#[test]
+fn a_new_window_appears_gradually_and_ends_in_its_place() {
+    let mut computer = Computer::new((800, 600), 100);
+    computer.update();
+    let before = computer.memory.0.clone();
+    let start = Duration::from_secs(5);
+    computer.open(1, size(300, 200), "Prova");
+    let mut images = Vec::new();
+    let mut captures = Vec::new();
+    for time in [0, 40, 80, 400] {
+        computer
+            .canvas
+            .set_clock(start + Duration::from_millis(time));
+        computer.update();
+        images.push(computer.memory.0.clone());
+        captures.push(captured(&mut computer));
+        assert_eq!(computer.canvas.is_animating(), time < 400);
+    }
+    // All'inizio non si vede ancora, alla fine è come se fosse comparsa subito.
+    assert_eq!(images[0], before);
+    assert_ne!(images[1], images[2]);
+    assert_eq!(images[3], computer.redrawn());
+    // Chi legge lo schermo trova la finestra già al suo posto.
+    assert!(captures.iter().all(|capture| *capture == images[3]));
+    computer.canvas.set_clock(start + Duration::from_secs(1));
+    assert!(computer.update().is_empty());
 }

@@ -2,6 +2,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use nova_display_protocol::{Area, PIXEL_LENGTH};
 use nova_renderer::VelloEngine;
@@ -11,6 +12,7 @@ use nova_window_manager::{
 };
 
 use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
+use crate::entrance::Entrance;
 use crate::frame::{Frame, Look, Metrics, style};
 use crate::glass::{Glass, Shape};
 use crate::notice::Notice;
@@ -47,6 +49,20 @@ struct Shown {
     panel: Option<Shape>,
     /// Finestra rimpicciolita nella panoramica: solo il contenuto, con gli angoli arrotondati.
     preview: Option<Shape>,
+    /// Sta comparendo.
+    entrance: Option<Entrance>,
+}
+
+/// Parti di [`Canvas`] che servono a disegnare la riga `y` delle superfici, a partire dalla colonna `start`.
+struct Row<'a> {
+    contents: &'a dyn Contents,
+    frames: &'a BTreeMap<WindowKey, Frame>,
+    glass: Option<&'a Glass>,
+    theme: &'a ResolvedTheme,
+    line: &'a mut [u8],
+    wide: &'a mut Vec<u8>,
+    sums: &'a mut Vec<u16>,
+    start: i32,
 }
 
 /// Raggio degli angoli di un'anteprima, in punti.
@@ -100,6 +116,10 @@ pub struct Canvas {
     notice: Option<Notice>,
     /// Posto che prenderà la finestra trascinata, se viene lasciata adesso, e il suo interno.
     landing: Option<[Shape; 2]>,
+    /// Ora dell'immagine. Senza, ogni cosa compare subito.
+    clock: Option<Duration>,
+    /// Superfici che stanno comparendo, e da quando.
+    entrances: Vec<((WindowKey, bool), Duration)>,
     /// Zone in cui puntatore, avviso o posto sono cambiati dall'ultima immagine.
     overlay_damage: Vec<Zone>,
     /// Tutto lo schermo è da ridisegnare.
@@ -110,6 +130,9 @@ pub struct Canvas {
     wide: Vec<u8>,
     /// Somme dei colori per le anteprime.
     sums: Vec<u16>,
+    /// Superficie che sta comparendo, prima di unirla alla riga.
+    layer: Vec<u8>,
+    layer_spans: Spans,
 }
 
 impl Canvas {
@@ -134,6 +157,8 @@ impl Canvas {
             cursor: None,
             notice: None,
             landing: None,
+            clock: None,
+            entrances: Vec::new(),
             overlay_damage: Vec::new(),
             is_stale: true,
             spans: Spans::default(),
@@ -141,7 +166,20 @@ impl Canvas {
             line: vec![0; columns * PIXEL],
             wide: Vec::new(),
             sums: Vec::new(),
+            layer: Vec::new(),
+            layer_spans: Spans::default(),
         }
+    }
+
+    /// Ora della prossima immagine: da qui in poi finestre, menu e notifiche compaiono gradualmente, secondo il
+    /// movimento scelto dall'utente.
+    pub fn set_clock(&mut self, now: Duration) {
+        self.clock = Some(now);
+    }
+
+    /// Vero se la prossima immagine sarà diversa anche senza altri cambiamenti.
+    pub fn is_animating(&self) -> bool {
+        !self.entrances.is_empty()
     }
 
     pub fn screen(&self) -> Screen {
@@ -228,13 +266,22 @@ impl Canvas {
     /// subito dopo [`Self::update`], finché le memorie dei programmi sono quelle.
     ///
     /// Puntatore, avviso e posto di una finestra trascinata non ne fanno parte: chi cattura vuole il contenuto dello schermo.
+    /// Ciò che sta comparendo è già al suo posto.
     pub fn capture(&mut self, contents: &dyn Contents, mut write: impl FnMut(&[u8])) {
         let hidden = (self.cursor.take(), self.notice.take(), self.landing.take());
+        let entrances: Vec<_> = self
+            .shown
+            .iter_mut()
+            .map(|shown| shown.entrance.take())
+            .collect();
         for y in 0..self.height {
             self.compose_row(contents, y, 0, self.width);
             write(&self.row);
         }
         (self.cursor, self.notice, self.landing) = hidden;
+        for (shown, entrance) in self.shown.iter_mut().zip(entrances) {
+            shown.entrance = entrance;
+        }
     }
 
     /// Ripete, senza mostrarlo, il lavoro per comporre una riga ogni `interval` di uno schermo coperto da una finestra:
@@ -371,6 +418,8 @@ impl Canvas {
             next.extend(previews.filter_map(|(window, bounds)| self.preview(window, bounds)));
         }
 
+        self.enter(&mut next, damage);
+
         // La stessa finestra può comparire intera e come anteprima, su schermi diversi o in momenti diversi.
         let find = |list: &[Shown], (key, is_preview)| {
             let mut list = list.iter();
@@ -381,6 +430,9 @@ impl Canvas {
             if find(&next, previous.identity()).is_none_or(|shown| shown.reach != previous.reach) {
                 damage.add(previous.reach, area);
             }
+        }
+        for shown in next.iter().filter(|shown| shown.entrance.is_some()) {
+            damage.add(shown.whole(), area);
         }
         for shown in &next {
             match find(&self.shown, shown.identity()) {
@@ -421,6 +473,40 @@ impl Canvas {
         Ok(())
     }
 
+    /// Fa comparire gradualmente le superfici che nell'ultima immagine non c'erano.
+    fn enter(&mut self, next: &mut [Shown], damage: &mut Damage) {
+        let Some(now) = self.clock else {
+            return;
+        };
+        let scale = self.metrics().scale;
+        let previous = core::mem::take(&mut self.entrances);
+        for shown in next {
+            let identity = shown.identity();
+            let started = previous.iter().find(|(entering, _)| *entering == identity);
+            let is_new = !self.shown.iter().any(|old| old.identity() == identity);
+            let started = match started {
+                Some((_, started)) => *started,
+                None if is_new => now,
+                None => continue,
+            };
+            let elapsed = now.saturating_sub(started);
+            let duration = if shown.panel.is_some() {
+                base::MOTION_BASE
+            } else {
+                base::MOTION_SLOW
+            };
+            shown.entrance = Entrance::after(elapsed, duration, self.theme.motion, scale);
+            if shown.entrance.is_some() {
+                self.entrances.push((identity, started));
+            }
+        }
+        // Ciò che si muoveva va ridisegnato, dov'era e dove arriva.
+        let was_moving = self.shown.iter().filter(|shown| shown.entrance.is_some());
+        for zone in was_moving.map(Shown::whole) {
+            damage.add(zone, self.area());
+        }
+    }
+
     fn metrics(&self) -> Metrics<'_> {
         Metrics {
             theme: &self.theme,
@@ -456,6 +542,7 @@ impl Canvas {
                 zone,
                 radius: self.pixels(PREVIEW_RADIUS).min(shortest / 2),
             }),
+            entrance: None,
         })
     }
 
@@ -519,6 +606,7 @@ impl Canvas {
             is_exact,
             panel,
             preview: None,
+            entrance: None,
         };
         Some((shown, look))
     }
@@ -540,6 +628,8 @@ impl Canvas {
             cursor,
             notice,
             landing,
+            layer,
+            layer_spans,
             ..
         } = self;
         let bytes =
@@ -584,118 +674,42 @@ impl Canvas {
                 under(&mut row[bytes(span)], source);
             });
         }
+        let mut lines = Row {
+            contents,
+            frames,
+            glass: glass.as_ref(),
+            theme,
+            line,
+            wide,
+            sums,
+            start,
+        };
         for window in shown.iter().rev() {
             if spans.is_done() {
                 return;
             }
-            if let Some(shape) = &window.panel {
-                let Zone { left, top, .. } = window.content;
-                if y < top || y >= window.content.bottom {
-                    continue;
-                }
-                spans.cover(left, window.content.right, false, |span| {
-                    let source = &mut line[..(span.end - span.start) as usize * PIXEL];
-                    window.read(contents, y - top, span.start - left, source, wide);
-                    if let Some(glass) = glass {
-                        glass.fill_shape(source, y, span.start, shape);
-                    }
-                    under(&mut row[bytes(span)], source);
-                });
-                continue;
-            }
-            if let Some(shape) = &window.preview {
-                let Zone { left, top, .. } = window.content;
-                if y < top || y >= window.content.bottom {
-                    continue;
-                }
-                let Color { r, g, b, .. } = theme.theme.colors.surface;
-                spans.cover(left, window.content.right, false, |span| {
-                    let source = &mut line[..(span.end - span.start) as usize * PIXEL];
-                    window.read_small(contents, y - top, span.start - left, source, wide, sums);
-                    make_opaque(source, [r, g, b]);
-                    mask(source, (span.start..span.end).map(|x| shape.coverage(x, y)));
-                    under(&mut row[bytes(span)], source);
-                });
-                continue;
-            }
-            let Some(frame) = frames.get(&window.key) else {
+            let Some(Entrance { opacity, shift }) = window.entrance else {
+                lines.draw(window, y, spans, row);
                 continue;
             };
-            let Zone { left, top, .. } = window.outer;
-            let shape = Shape {
-                zone: window.outer,
-                radius: frame.radius,
-            };
-            // Il contenuto pensa a sé.
-            let title_glass = glass.as_ref().filter(|_| y < window.content.top);
-            for strip in &frame.strips {
-                let zone = strip.zone.moved(left, top);
-                if y < zone.top || y >= zone.bottom {
-                    continue;
-                }
-                let mut draw = |span: Span| {
-                    let target = &mut row[bytes(span)];
-                    let read = |target: &mut [u8]| {
-                        strip.read(y - top, span.start - left, target);
-                        if let Some(glass) = title_glass {
-                            glass.fill_shape(target, y, span.start, &shape);
-                        }
-                    };
-                    if span.is_empty {
-                        read(target);
-                    } else {
-                        let source = &mut line[..target.len()];
-                        read(source);
-                        under(target, source);
-                    }
-                };
-                let opaque = frame.opaque.moved(left, top);
-                if y >= opaque.top && y < opaque.bottom && opaque.left < opaque.right {
-                    spans.cover(zone.left, opaque.left, false, &mut draw);
-                    spans.cover(opaque.left, opaque.right, true, &mut draw);
-                    spans.cover(opaque.right, zone.right, false, &mut draw);
-                } else {
-                    spans.cover(zone.left, zone.right, false, &mut draw);
-                }
-            }
-            let content = window.content;
-            if y < content.top || y >= content.bottom {
+            let zone = window.whole();
+            let (left, right) = (zone.left.max(start), zone.right.min(end));
+            if !(zone.top..zone.bottom).contains(&y) || y < shift || left >= right {
                 continue;
             }
-            let Color { r, g, b, .. } = theme.theme.colors.surface;
-            let mut draw = |span: Span, coverage: Option<&dyn Fn(i32) -> u8>| {
-                let source = &mut line[..(span.end - span.start) as usize * PIXEL];
-                window.read(
-                    contents,
-                    y - content.top,
-                    span.start - content.left,
-                    source,
-                    wide,
-                );
-                match glass {
-                    Some(glass) => glass.fill(source, y, span.start),
-                    None => make_opaque(source, [r, g, b]),
-                }
-                if let Some(coverage) = coverage {
-                    mask(source, (span.start..span.end).map(coverage));
-                }
-                let target = &mut row[bytes(span)];
-                if span.is_empty {
-                    target.copy_from_slice(source);
-                } else {
-                    under(target, source);
-                }
+            // Da sola in una riga a parte, che poi si unisce tutta con la stessa opacità.
+            layer.resize(row.len(), 0);
+            layer_spans.reset(left, right);
+            let whole = Span {
+                start: left,
+                end: right,
+                is_empty: true,
             };
-            let radius = frame.radius;
-            let corner = y - (content.bottom - radius);
-            let round = if corner >= 0 { radius } else { 0 };
-            let (first, last) = (content.left + round, content.right - round);
-            spans.cover(content.left, first, false, |span| {
-                draw(span, Some(&|x| frame.corner(x - content.left, corner)));
-            });
-            spans.cover(first, last, true, |span| draw(span, None));
-            spans.cover(last, content.right, false, |span| {
-                draw(span, Some(&|x| frame.corner(content.right - 1 - x, corner)));
+            layer[bytes(whole)].fill(0);
+            lines.draw(window, y - shift, layer_spans, layer);
+            mask(&mut layer[bytes(whole)], core::iter::repeat(opacity));
+            spans.cover(left, right, false, |span| {
+                under(&mut row[bytes(span)], &layer[bytes(span)]);
             });
         }
         spans.cover(start, end, true, |span| {
@@ -711,7 +725,144 @@ impl Canvas {
     }
 }
 
+impl Row<'_> {
+    /// Disegna la riga `y` di una superficie in `row`, dove `spans` non è ancora completo.
+    fn draw(&mut self, window: &Shown, y: i32, spans: &mut Spans, row: &mut [u8]) {
+        let Self {
+            contents,
+            frames,
+            glass,
+            theme,
+            line,
+            wide,
+            sums,
+            start,
+        } = self;
+        let (contents, start) = (*contents, *start);
+        let bytes =
+            |span: Span| (span.start - start) as usize * PIXEL..(span.end - start) as usize * PIXEL;
+        if let Some(shape) = &window.panel {
+            let Zone { left, top, .. } = window.content;
+            if y < top || y >= window.content.bottom {
+                return;
+            }
+            spans.cover(left, window.content.right, false, |span| {
+                let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+                window.read(contents, y - top, span.start - left, source, wide);
+                if let Some(glass) = glass {
+                    glass.fill_shape(source, y, span.start, shape);
+                }
+                under(&mut row[bytes(span)], source);
+            });
+            return;
+        }
+        if let Some(shape) = &window.preview {
+            let Zone { left, top, .. } = window.content;
+            if y < top || y >= window.content.bottom {
+                return;
+            }
+            let Color { r, g, b, .. } = theme.theme.colors.surface;
+            spans.cover(left, window.content.right, false, |span| {
+                let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+                window.read_small(contents, y - top, span.start - left, source, wide, sums);
+                make_opaque(source, [r, g, b]);
+                mask(source, (span.start..span.end).map(|x| shape.coverage(x, y)));
+                under(&mut row[bytes(span)], source);
+            });
+            return;
+        }
+        let Some(frame) = frames.get(&window.key) else {
+            return;
+        };
+        let Zone { left, top, .. } = window.outer;
+        let shape = Shape {
+            zone: window.outer,
+            radius: frame.radius,
+        };
+        // Il contenuto pensa a sé.
+        let title_glass = glass.as_ref().filter(|_| y < window.content.top);
+        for strip in &frame.strips {
+            let zone = strip.zone.moved(left, top);
+            if y < zone.top || y >= zone.bottom {
+                continue;
+            }
+            let mut draw = |span: Span| {
+                let target = &mut row[bytes(span)];
+                let read = |target: &mut [u8]| {
+                    strip.read(y - top, span.start - left, target);
+                    if let Some(glass) = title_glass {
+                        glass.fill_shape(target, y, span.start, &shape);
+                    }
+                };
+                if span.is_empty {
+                    read(target);
+                } else {
+                    let source = &mut line[..target.len()];
+                    read(source);
+                    under(target, source);
+                }
+            };
+            let opaque = frame.opaque.moved(left, top);
+            if y >= opaque.top && y < opaque.bottom && opaque.left < opaque.right {
+                spans.cover(zone.left, opaque.left, false, &mut draw);
+                spans.cover(opaque.left, opaque.right, true, &mut draw);
+                spans.cover(opaque.right, zone.right, false, &mut draw);
+            } else {
+                spans.cover(zone.left, zone.right, false, &mut draw);
+            }
+        }
+        let content = window.content;
+        if y < content.top || y >= content.bottom {
+            return;
+        }
+        let Color { r, g, b, .. } = theme.theme.colors.surface;
+        let mut draw = |span: Span, coverage: Option<&dyn Fn(i32) -> u8>| {
+            let source = &mut line[..(span.end - span.start) as usize * PIXEL];
+            window.read(
+                contents,
+                y - content.top,
+                span.start - content.left,
+                source,
+                wide,
+            );
+            match glass {
+                Some(glass) => glass.fill(source, y, span.start),
+                None => make_opaque(source, [r, g, b]),
+            }
+            if let Some(coverage) = coverage {
+                mask(source, (span.start..span.end).map(coverage));
+            }
+            let target = &mut row[bytes(span)];
+            if span.is_empty {
+                target.copy_from_slice(source);
+            } else {
+                under(target, source);
+            }
+        };
+        let radius = frame.radius;
+        let corner = y - (content.bottom - radius);
+        let round = if corner >= 0 { radius } else { 0 };
+        let (first, last) = (content.left + round, content.right - round);
+        spans.cover(content.left, first, false, |span| {
+            draw(span, Some(&|x| frame.corner(x - content.left, corner)));
+        });
+        spans.cover(first, last, true, |span| draw(span, None));
+        spans.cover(last, content.right, false, |span| {
+            draw(span, Some(&|x| frame.corner(content.right - 1 - x, corner)));
+        });
+    }
+}
+
 impl Shown {
+    /// Zona che occupa adesso, se si sta muovendo.
+    fn whole(&self) -> Zone {
+        let shift = self.entrance.map_or(0, |entrance| entrance.shift);
+        Zone {
+            bottom: self.reach.bottom + shift,
+            ..self.reach
+        }
+    }
+
     /// Distingue una finestra dalla sua anteprima.
     fn identity(&self) -> (WindowKey, bool) {
         (self.key, self.preview.is_some())

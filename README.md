@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 23% fatto, 77% da fare.**
 
-Su 180 voci, 5 sono complete, 94 funzionano solo in QEMU e 81 sono da fare.
+Su 181 voci, 5 sono complete, 95 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 180 voci, 5 sono complete, 94 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `███░░░░░░░` 31% | 0 | 18 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `███░░░░░░░` 31% | 0 | 19 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -216,6 +216,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
 - La panoramica mostra insieme tutte le finestre. Le anteprime le disegna il servizio grafico: la scrivania non può leggere il contenuto delle applicazioni.
+- Finestre, menu e notifiche compaiono con una breve animazione, che nelle Impostazioni si può ridurre o spegnere.
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 - Con Edit Mode il dock si sposta, si ridimensiona e si riordina vedendo subito il risultato, con mouse, tocco o tastiera. Senza conferma torna com'era.

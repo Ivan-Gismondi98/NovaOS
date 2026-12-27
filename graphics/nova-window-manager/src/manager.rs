@@ -818,7 +818,10 @@ impl WindowManager {
         let area = self.work_area(screen);
         let width = width.min(area.width).max(least_width);
         let height = height.min(area.height - title).max(least_height);
-        if self.windows().all(Window::is_panel) {
+        // Contano anche quelle che non hanno ancora disegnato: altrimenti due finestre aperte insieme si coprono.
+        let current = self.desktops.current;
+        let mut windows = self.windows.iter();
+        if windows.all(|window| window.is_panel() || window.desktop != current) {
             self.opened = 0;
         }
         let step = self.opened % 5 * CASCADE;

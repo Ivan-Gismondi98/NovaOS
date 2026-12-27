@@ -23,7 +23,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `colore` | `tema`, oppure un colore come `#1f6feb` | `tema` |
 | `contrasto` | `normale`, `aumentato` | `normale` |
 | `testo` | Da `100%` a `200%` | `100%` |
-| `movimento` | `completo`, `ridotto`, `spento` | `completo` |
+| `movimento` | `completo`, `ridotto`, `spento`: le [animazioni](../decisions/0137-animazioni.md) di finestre e menu | `completo` |
 | `trasparenza` | `auto`, `accesa`, `spenta` | `auto`, che accende la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md) se il computer è abbastanza veloce |
 | `dock` | `tema`, `basso`, `lato` | `tema` |
 | `dimensione-dock` | Da `80%` a `140%` | `100%` |
