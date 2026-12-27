@@ -870,6 +870,26 @@ fn profiles_are_files_that_are_never_replaced() {
 }
 
 #[test]
+fn a_long_press_gets_another_operation_and_time() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    window.click(Role::Button, "Pressione prolungata: Modifica disposizione");
+    window.click(Role::Radio, "Controlli rapidi");
+    window.click(Role::Button, "Fatto");
+    let slider = window.node(Role::Slider, "Tempo della pressione");
+    assert_eq!(slider.value.as_deref(), Some("3,00 s"));
+    window.click(Role::Slider, "Tempo della pressione");
+    let (operation, time) = window.world.borrow().gestures.press().unwrap();
+    assert_eq!(operation, Operation::QuickControls);
+    assert!(time > 3000 && time.is_multiple_of(500), "{time}");
+    window.click(Role::Button, "Pressione prolungata: Controlli rapidi");
+    window.click(Role::Radio, "Nessuna azione");
+    window.click(Role::Button, "Fatto");
+    assert!(window.node(Role::Slider, "Tempo della pressione").disabled);
+    assert_eq!(window.world.borrow().gestures.press(), None);
+}
+
+#[test]
 fn times_and_movements_can_be_eased_and_tried() {
     let mut window = Window::new(World::default());
     window.click(Role::NavigationItem, "Interazione e gesti");

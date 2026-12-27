@@ -75,6 +75,7 @@ fn mario(session: &mut Session) -> Outcome {
 
     // Un clic nel campo, poi il titolo che interrompe la scrivania.
     session.click_at(300, 130)?;
+    session.look("campo")?;
     session.write(FAULT)?;
     session.stop_shell()?;
     let delay = 250 << (FAULTS - 1);
@@ -775,6 +776,19 @@ fn mario_gestures(session: &mut Session) -> Outcome {
     session.look("scelta-del-titolo")?;
     session.click_in(Role::Radio, "Riduci a icona")?;
     session.look("titolo-scelto")?;
+    session.click_in(Role::Button, "Fatto")?;
+    session.look("titolo-fatto")?;
+    session.click_in(Role::NavigationItem, KEYBOARD)?;
+    session.look("di-nuovo-la-tastiera")?;
+    session.click_in(Role::NavigationItem, GESTURES)?;
+    session.look("ancora-in-alto")?;
+    session.click_in(Role::Button, "Pressione prolungata: Modifica disposizione")?;
+    session.look("scelta-della-pressione")?;
+    session.click_in(Role::Radio, "Applicazioni")?;
+    session.look("pressione-scelta")?;
+    session.hold(Part::Dock, "Ricette", "pressione")?;
+    session.key(ESCAPE)?;
+    session.look("dopo-la-pressione")?;
     session.double_click_title()?;
     session.look("ridotta-dal-titolo")?;
     session.click(Part::Bar, session.name)?;
@@ -796,7 +810,7 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.click_in(Role::Button, "Fatto")?;
     session.look("tornata-ai-gesti")?;
     session.point_in(Role::Slider, "Tempo del doppio clic")?;
-    session.wheel(12)?;
+    session.wheel(18)?;
     session.look("piu-in-basso")?;
     session.click_in(Role::Button, "3 dita verso l'alto: Nessuna azione")?;
     session.click_in(Role::Radio, "Notifiche")?;

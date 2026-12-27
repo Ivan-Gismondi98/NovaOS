@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use nova_display_protocol::{Appearance, Button, EventKind, Phase, Point, Pointing};
+use nova_interaction::Operation;
 use nova_preferences::{Component, Hidden};
 use nova_ui::core::{
     ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
@@ -157,8 +158,8 @@ pub(crate) struct Hold {
     /// `None` per il mouse.
     finger: Option<u16>,
     origin: Option<Point>,
-    /// Quanto deve durare. `None` finché non si conosce, o se l'utente non la usa.
-    wait: Option<Duration>,
+    /// Che cosa farà, e quanto deve durare. `None` finché non si conosce.
+    press: Option<(Operation, Duration)>,
 }
 
 impl State {
@@ -533,7 +534,7 @@ impl State {
             start: self.now,
             finger,
             origin,
-            wait: None,
+            press: None,
         });
         self.commands.push(Command::ReadHold);
     }
@@ -554,20 +555,22 @@ impl State {
         self.pointing = pointing;
     }
 
-    /// Risposta a [`Command::ReadHold`]: quanto dura la pressione che apre Edit Mode, se l'utente la usa.
-    pub fn hold_read(&mut self, wait: Option<Duration>) {
-        match (&mut self.hold, wait) {
-            (Some(hold), Some(_)) => hold.wait = wait,
+    /// Risposta a [`Command::ReadHold`]: operazione e millisecondi, se l'utente usa le pressioni.
+    pub fn hold_read(&mut self, press: Option<(Operation, u32)>) {
+        match (&mut self.hold, press) {
+            (Some(hold), Some((operation, time))) => {
+                hold.press = Some((operation, Duration::from_millis(time.into())));
+            }
             _ => self.hold = None,
         }
     }
 
     pub(crate) fn hold_end(&self) -> Option<Duration> {
         let hold = self.hold?;
-        Some(hold.start + hold.wait?)
+        Some(hold.start + hold.press?.1)
     }
 
-    /// Se la pressione è durata abbastanza apre Edit Mode. Restituisce l'evento che la annulla nella sua
+    /// Se la pressione è durata abbastanza esegue la sua operazione. Restituisce l'evento che la annulla nella sua
     /// parte: al rilascio non si deve avviare un'applicazione.
     pub fn check_hold(&mut self) -> Option<(Part, EventKind)> {
         let hold = self.hold?;
@@ -575,7 +578,7 @@ impl State {
             return None;
         }
         self.hold = None;
-        self.open_editing(hold.section);
+        self.pressed_long(hold.press?.0, hold.section);
         let part = match hold.section {
             Section::Bar => Part::Bar,
             _ => Part::Dock,
@@ -589,6 +592,19 @@ impl State {
             None => EventKind::PointerLeft,
         };
         Some((part, event))
+    }
+
+    fn pressed_long(&mut self, operation: Operation, section: Section) {
+        let menu = match operation {
+            Operation::EditMode => return self.open_editing(section),
+            Operation::Settings => return self.open_settings(),
+            Operation::Launcher => Menu::Launcher,
+            Operation::WindowOverview => Menu::Overview,
+            Operation::Notifications => Menu::Notifications,
+            Operation::QuickControls => Menu::Controls,
+            _ => return,
+        };
+        self.toggle(menu);
     }
 
     pub(crate) fn open_editing(&mut self, section: Section) {

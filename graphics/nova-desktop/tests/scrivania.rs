@@ -13,6 +13,7 @@ use nova_display_protocol::{
     Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
     Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
 };
+use nova_interaction::Operation;
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Applications, Component, Preferences};
 use nova_ui::core::{Action, Role, WidgetId};
@@ -766,7 +767,7 @@ fn a_press_outside_keeps_the_changes_and_the_dock_does_not_launch() {
 
 #[test]
 fn only_a_still_press_long_enough_opens_the_changes() {
-    const WAIT: Option<Duration> = Some(Duration::from_secs(3));
+    const WAIT: Option<(Operation, u32)> = Some((Operation::EditMode, 3000));
     let touch = |phase, x: i32| EventKind::Touch {
         finger: 4,
         phase,
@@ -791,6 +792,17 @@ fn only_a_still_press_long_enough_opens_the_changes() {
     assert_eq!(state.menu(), Some(&Menu::Editing));
     state.called(Shortcut::Edit);
     assert_eq!(state.menu(), None);
+
+    // Un'altra operazione, e un tempo più breve.
+    state.set_now(Duration::ZERO);
+    state.pressed(Part::Bar, touch(Phase::Down, 10));
+    state.hold_read(Some((Operation::QuickControls, 500)));
+    state.set_now(Duration::from_millis(500));
+    assert!(state.check_hold().is_some());
+    assert_eq!(state.menu(), Some(&Menu::Controls));
+    state.called(Shortcut::Controls);
+    state.set_now(Duration::ZERO);
+    state.take_commands();
 
     for (event, wait) in [
         // Il dito si alza, si sposta, o l'utente non usa le pressioni.

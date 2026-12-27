@@ -3,6 +3,7 @@
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::cell::Cell;
+use core::ops::RangeInclusive;
 use core::{fmt, iter};
 
 use nova_interaction::{
@@ -22,6 +23,8 @@ const SIMPLE: &str = "solo-gesti-semplici";
 const GESTURE: &str = "gesto";
 const TITLE: &str = "titolo";
 const SHORTCUT: &str = "tasti";
+const PRESS: &str = "pressione";
+const PRESS_TIME: &str = "tempo-pressione";
 /// Dipendono dalla persona, non dal modo di lavorare: un profilo salvato non le contiene.
 const PERSONAL: [&str; 3] = [TIME, MOVEMENT, SIMPLE];
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
@@ -62,6 +65,20 @@ const TITLE_OPERATIONS: [Operation; 5] = [
     Operation::TileLeft,
     Operation::TileRight,
 ];
+
+/// Operazioni di una pressione prolungata sul dock o sulla barra. Nessuna elimina o chiude qualcosa: ci si può arrivare
+/// per errore.
+const PRESS_OPERATIONS: [Operation; 7] = [
+    Operation::Nothing,
+    Operation::EditMode,
+    Operation::Launcher,
+    Operation::WindowOverview,
+    Operation::Notifications,
+    Operation::QuickControls,
+    Operation::Settings,
+];
+/// Millisecondi di una pressione prolungata. Una più breve si confonderebbe con un clic.
+pub const PRESS_TIMES: RangeInclusive<u32> = 500..=10_000;
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
 const SHORTCUTS: [Operation; 20] = [
@@ -109,6 +126,8 @@ pub struct Gestures {
     swipes: Vec<(Interaction, Operation)>,
     /// Solo quelli diversi dall'inizio.
     titles: Vec<(Interaction, Operation)>,
+    /// Pressione prolungata sul dock e sulla barra, e millisecondi che deve durare.
+    press: (Operation, u32),
     /// Solo quelle diverse dal profilo. `None` se l'utente l'ha tolta.
     shortcuts: Vec<(Operation, Option<Interaction>)>,
 }
@@ -131,6 +150,7 @@ impl Gestures {
             assistance: Assistance::default(),
             swipes: Vec::new(),
             titles: Vec::new(),
+            press: initial_press(&profile),
             shortcuts: Vec::new(),
         }
     }
@@ -219,19 +239,31 @@ impl Gestures {
             && !Interaction::RESERVED.contains(&shortcut)
     }
 
-    /// Millisecondi di pressione dopo i quali un componente della scrivania esegue questa operazione. `None` se il
-    /// profilo non lo prevede.
+    /// Operazioni che una pressione prolungata può avere.
+    pub fn press_operations() -> impl Iterator<Item = Operation> {
+        PRESS_OPERATIONS.into_iter()
+    }
+
+    /// Che cosa fa una pressione prolungata sul dock o sulla barra.
     #[must_use]
-    pub fn hold(&self, operation: Operation) -> Option<u32> {
-        let profile = self.preset.profile();
-        let scope = Scope::context(Context::Shell);
-        let times = (1..).zip(profile.thresholds.hold);
-        let mut found = times.filter(|(stage, _)| {
-            profile.find(&scope, Interaction::Hold(*stage)) == Some(operation)
-        });
-        found
-            .next()
-            .map(|(_, time)| time * u32::from(self.assistance.time_percent) / 100)
+    pub fn press_operation(&self) -> Operation {
+        self.press.0
+    }
+
+    /// Millisecondi che deve durare, prima di [`Self::assistance`].
+    #[must_use]
+    pub fn press_time(&self) -> u32 {
+        self.press.1
+    }
+
+    /// Operazione della pressione prolungata e millisecondi dopo i quali si esegue. `None` se l'utente non la usa.
+    #[must_use]
+    pub fn press(&self) -> Option<(Operation, u32)> {
+        let (operation, time) = self.press;
+        (operation != Operation::Nothing).then(|| {
+            let percent = u32::from(self.assistance.time_percent);
+            (operation, time * percent / 100)
+        })
     }
 
     /// Vero se l'utente ha cambiato qualcosa del profilo.
@@ -377,6 +409,18 @@ impl Gestures {
                     let operation = Operation::from_name(operation).ok_or(Error::Value)?;
                     self.assign_title(click, operation)?;
                 }
+                PRESS => {
+                    let operation = Operation::from_name(value).ok_or(Error::Value)?;
+                    if !PRESS_OPERATIONS.contains(&operation) {
+                        return Err(Error::Value);
+                    }
+                    self.press.0 = operation;
+                }
+                PRESS_TIME => {
+                    let time = number(value).map(u32::from);
+                    let time = time.filter(|time| PRESS_TIMES.contains(time));
+                    self.press.1 = time.ok_or(Error::Value)?;
+                }
                 SHORTCUT => {
                     let (operation, shortcut) = value.split_once(' ').ok_or(Error::Value)?;
                     let operation = Operation::from_name(operation).ok_or(Error::Value)?;
@@ -448,6 +492,19 @@ fn initial_title(click: Interaction) -> Operation {
     }
 }
 
+/// Che cosa fa la pressione prolungata in un profilo.
+fn initial_press(profile: &Profile) -> (Operation, u32) {
+    let scope = Scope::context(Context::Shell);
+    let mut times = (1..).zip(profile.thresholds.hold);
+    let found = times.find(|(stage, _)| {
+        profile.find(&scope, Interaction::Hold(*stage)) == Some(Operation::EditMode)
+    });
+    let time = profile.thresholds.hold[2];
+    found.map_or((Operation::Nothing, time), |(_, time)| {
+        (Operation::EditMode, time)
+    })
+}
+
 /// Scorciatoia che un'operazione ha in un profilo.
 fn initial_shortcut(preset: Preset, operation: Operation) -> Option<Interaction> {
     let bindings = preset.profile().bindings.into_iter();
@@ -493,6 +550,13 @@ impl fmt::Display for Gestures {
         }
         for (click, operation) in &self.titles {
             writeln!(formatter, "{TITLE} = {click} {}", operation.name())?;
+        }
+        let initial = initial_press(&self.preset.profile());
+        if self.press.0 != initial.0 {
+            writeln!(formatter, "{PRESS} = {}", self.press.0.name())?;
+        }
+        if self.press.1 != initial.1 {
+            writeln!(formatter, "{PRESS_TIME} = {}", self.press.1)?;
         }
         for (operation, shortcut) in &self.shortcuts {
             write!(formatter, "{SHORTCUT} = {} ", operation.name())?;

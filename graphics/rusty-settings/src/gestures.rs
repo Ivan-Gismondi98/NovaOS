@@ -4,7 +4,7 @@
 //! mouse e gesti non si possono più usare.
 
 use nova_interaction::{Button, Interaction, Operation, Preset, Warning};
-use nova_preferences::{Error, Gestures};
+use nova_preferences::{Error, Gestures, PRESS_TIMES};
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 
@@ -21,6 +21,8 @@ const TIMES: WidgetId = WidgetId::new("durate");
 const MOVEMENT: WidgetId = WidgetId::new("movimento");
 const GESTURE: WidgetId = WidgetId::new("gesto");
 const TITLE_CLICK: WidgetId = WidgetId::new("clic-sul-titolo");
+const PRESS: WidgetId = WidgetId::new("pressione");
+const PRESS_TIME: WidgetId = WidgetId::new("tempo-pressione");
 const OPERATION: WidgetId = WidgetId::new("operazione");
 const BACK: WidgetId = WidgetId::new("gesti-indietro");
 
@@ -33,7 +35,7 @@ const PROFILES: [(Preset, &str, &str); 4] = [
 ];
 
 /// Operazioni che si possono assegnare a un gesto.
-const OPERATIONS: [Operation; 15] = [
+const OPERATIONS: [Operation; 16] = [
     Operation::Nothing,
     Operation::Launcher,
     Operation::NextWindow,
@@ -49,12 +51,17 @@ const OPERATIONS: [Operation; 15] = [
     Operation::WindowOverview,
     Operation::TileLeft,
     Operation::TileRight,
+    Operation::EditMode,
 ];
 
 /// Millisecondi tra i due clic: valori del cursore e passo.
 const FASTEST: u32 = 200;
 const SLOWEST: u32 = 1500;
 const CLICK_STEP: u32 = 50;
+/// Millisecondi di una pressione prolungata: passo del cursore.
+const PRESS_STEP: u32 = 500;
+/// Indica la pressione prolungata sul dock e sulla barra, qualunque sia la sua durata.
+const LONG_PRESS: Interaction = Interaction::Hold(3);
 /// Percentuali con cui adattare tempi e movimenti: valori dei cursori e passo.
 const LEAST: u16 = 100;
 const MOST: u16 = 500;
@@ -67,6 +74,12 @@ pub(crate) const TRIAL_TEXT: &str = "Fai doppio clic su una parola";
 #[must_use]
 pub fn gesture_id(index: u32) -> WidgetId {
     GESTURE.item(index)
+}
+
+/// Identifica il pulsante della pressione prolungata sul dock e sulla barra.
+#[must_use]
+pub fn press_id() -> WidgetId {
+    PRESS
 }
 
 /// Identifica un profilo: Standard, macOS-like, Touch e Minimal.
@@ -91,6 +104,7 @@ pub(crate) fn preset_name(preset: Preset) -> &'static str {
 pub(crate) fn name(interaction: Interaction) -> String {
     let click = match interaction {
         Interaction::Click { button, .. } => button,
+        LONG_PRESS => return "Pressione prolungata".into(),
         gesture => return capitalized(&gesture.label()),
     };
     match click {
@@ -195,6 +209,34 @@ impl Settings {
                     .collect::<Vec<_>>(),
             ),
             group([
+                heading("Dock e barra"),
+                Node::row([Node::button(
+                    PRESS,
+                    format!(
+                        "{}: {}",
+                        name(LONG_PRESS),
+                        gestures.press_operation().label()
+                    ),
+                    ButtonStyle::Secondary,
+                )
+                .width(Length::Fill)]),
+                adjust(
+                    "Tempo della pressione",
+                    Node::slider(
+                        PRESS_TIME,
+                        "Tempo della pressione",
+                        press_position(gestures.press_time()),
+                    )
+                    .value_text(seconds(gestures.press_time()))
+                    .disabled(gestures.press().is_none()),
+                    theme,
+                    width,
+                ),
+                caption(
+                    "Vale tenendo premuti il mouse o un dito su un punto del dock o della barra.",
+                ),
+            ]),
+            group([
                 heading("Tempi e movimenti"),
                 percentage(
                     TIMES,
@@ -204,7 +246,7 @@ impl Settings {
                     width,
                 ),
                 caption(
-                    "Per chi ha bisogno di più tempo. Allunga la pressione che modifica il dock e, in proporzione, il doppio clic.",
+                    "Per chi ha bisogno di più tempo. Allunga la pressione prolungata e, in proporzione, il doppio clic.",
                 ),
                 percentage(
                     MOVEMENT,
@@ -301,6 +343,10 @@ impl Settings {
                 self.change_gestures(&format!("doppio-clic = {}", click_time(*value)));
                 return true;
             }
+            Action::SetValue(PRESS_TIME, value) => {
+                self.change_gestures(&format!("tempo-pressione = {}", press_time(*value)));
+                return true;
+            }
             Action::SetValue(id @ (TIMES | MOVEMENT), value) => {
                 let name = if *id == TIMES { "durate" } else { "movimento" };
                 self.change_gestures(&format!("{name} = {}%", percent(*value)));
@@ -329,6 +375,9 @@ impl Settings {
             ));
         } else if id == BACK {
             self.assigning = None;
+        } else if id == PRESS {
+            self.assigning = Some(LONG_PRESS);
+            self.scroll = 0.0;
         } else if id == NATURAL_SCROLL || id == SIMPLE {
             let Some(gestures) = &self.gestures else {
                 return true;
@@ -365,11 +414,12 @@ impl Settings {
             .find(|(index, _)| id == OPERATION.item(*index))
         {
             if let Some(gesture) = self.assigning {
-                let kind = match gesture {
-                    Interaction::Click { .. } => "titolo",
-                    _ => "gesto",
-                };
-                self.change_gestures(&format!("{kind} = {gesture} {}", operation.name()));
+                let operation = operation.name();
+                self.change_gestures(&match gesture {
+                    LONG_PRESS => format!("pressione = {operation}"),
+                    Interaction::Click { .. } => format!("titolo = {gesture} {operation}"),
+                    _ => format!("gesto = {gesture} {operation}"),
+                });
             }
         } else {
             return false;
@@ -380,15 +430,24 @@ impl Settings {
 
 /// Le operazioni che un gesto può chiedere.
 fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
-    let is_click = matches!(gesture, Interaction::Click { .. });
-    let current = if is_click {
-        gestures.title_operation(gesture)
-    } else {
-        gestures.operation(gesture)
+    let (current, place) = match gesture {
+        LONG_PRESS => (gestures.press_operation(), "sul dock o sulla barra"),
+        Interaction::Click { .. } => (
+            gestures.title_operation(gesture),
+            "sul titolo di questa finestra",
+        ),
+        _ => (gestures.operation(gesture), "sullo schermo tattile"),
     };
-    let operations = (0..).zip(OPERATIONS).filter(|(_, operation)| {
-        !is_click || Gestures::title_operations().any(|allowed| allowed == *operation)
-    });
+    let operations = (0..)
+        .zip(OPERATIONS)
+        .filter(|(_, operation)| match gesture {
+            LONG_PRESS => Gestures::press_operations().any(|allowed| allowed == *operation),
+            Interaction::Click { .. } => {
+                Gestures::title_operations().any(|allowed| allowed == *operation)
+            }
+            // Edit Mode modifica ciò che si tiene premuto.
+            _ => *operation != Operation::EditMode,
+        });
     let nodes = operations.map(|(index, operation)| {
         Node::radio(
             OPERATION.item(index),
@@ -401,11 +460,7 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
             heading(&name(gesture)),
             Node::column(nodes.collect::<Vec<_>>()),
         ]),
-        caption(if is_click {
-            "La scelta vale subito: puoi provarla sul titolo di questa finestra."
-        } else {
-            "La scelta vale subito: puoi provarla ora sullo schermo tattile."
-        }),
+        caption(format!("La scelta vale subito: puoi provarla {place}.")),
         Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)]),
     ]
 }
@@ -424,6 +479,17 @@ fn percentage(id: WidgetId, label: &str, percent: u16, theme: &ResolvedTheme, wi
 fn percent(position: f32) -> u16 {
     let steps = (MOST - LEAST) / PERCENT_STEP;
     LEAST + PERCENT_STEP * (position.clamp(0.0, 1.0) * f32::from(steps)).round() as u16
+}
+
+fn press_position(time: u32) -> f32 {
+    let (least, most) = (*PRESS_TIMES.start(), *PRESS_TIMES.end());
+    (time.clamp(least, most) - least) as f32 / (most - least) as f32
+}
+
+fn press_time(position: f32) -> u32 {
+    let (least, most) = (*PRESS_TIMES.start(), *PRESS_TIMES.end());
+    let steps = (most - least) / PRESS_STEP;
+    least + PRESS_STEP * (position.clamp(0.0, 1.0) * steps as f32).round() as u32
 }
 
 fn click_position(time: u32) -> f32 {

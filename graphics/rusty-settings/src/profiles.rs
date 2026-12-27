@@ -150,6 +150,16 @@ fn differences(now: &Gestures, new: &Gestures) -> Vec<String> {
         let operation = |choices: &Gestures| choices.title_operation(click).label().to_owned();
         compare(gestures::name(click), operation(now), operation(new));
     }
+    compare(
+        "Pressione prolungata sul dock e sulla barra".into(),
+        now.press_operation().label().into(),
+        new.press_operation().label().into(),
+    );
+    compare(
+        "Tempo della pressione prolungata".into(),
+        gestures::seconds(now.press_time()),
+        gestures::seconds(new.press_time()),
+    );
     for gesture in Gestures::swipes() {
         let operation = |choices: &Gestures| choices.operation(gesture).label().to_owned();
         compare(gestures::name(gesture), operation(now), operation(new));
@@ -224,7 +234,7 @@ impl Settings {
                 done("Il profilo è salvato.")
             } else {
                 caption(
-                    "Contiene gesti, scorrimento, doppio clic, titolo delle finestre e scorciatoie. Durata delle \
+                    "Contiene gesti, clic, pressione prolungata, scorrimento e scorciatoie. Durata delle \
                      pressioni, movimento tollerato e gesti semplici restano tuoi con qualsiasi profilo.",
                 )
             },

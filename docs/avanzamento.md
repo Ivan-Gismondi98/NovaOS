@@ -243,7 +243,9 @@ Peso 8, in corso.
 - da fare: data e ora dalla rete
 - QEMU, `gesti`: clic sul titolo delle finestre a scelta dell'utente
 - QEMU, `gesti`: profili di interazione salvati in un file, da copiare su un altro computer
-- da fare: operazione della pressione prolungata a scelta
+- QEMU, `gesti`: operazione e durata della pressione prolungata su dock e barra, a scelta dell'utente
+- da fare: più gradi di pressione, con un anello che mostra quello raggiunto
+- da fare: regole di interazione per una singola applicazione
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock
 - QEMU, `disposizione`: applicazioni del dock riordinate con il trascinamento
 - QEMU, `disposizione`: Edit Mode per nascondere parti di barra, launcher e Controlli rapidi
