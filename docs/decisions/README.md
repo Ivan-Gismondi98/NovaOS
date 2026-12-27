@@ -296,3 +296,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |
+| [0163](0163-schermo-del-terminale.md) | Schermo del terminale | Approvata per delega, da rivedere |

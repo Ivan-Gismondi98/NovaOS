@@ -30,7 +30,7 @@ Come descritto in [Terminale](../compat/terminale.md).
 ## Conseguenze
 
 - Chi avvia un programma in un terminale può fermarlo e fermare quelli che avvia: è ciò che si aspetta chi chiude la finestra.
-- La finestra deve ancora interpretare le sequenze per colori e posizione del testo.
+- Le sequenze per colori e posizione del testo sono interpretate a parte: vedere la decisione [0163](0163-schermo-del-terminale.md).
 
 ## Verifica
 

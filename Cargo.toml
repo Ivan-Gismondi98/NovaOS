@@ -138,6 +138,7 @@ members = [
     "terminal/nova-terminal",
     "terminal/nova-terminal-client",
     "terminal/nova-terminal-host",
+    "terminal/nova-terminal-screen",
     "tools/nova-dev",
     "tools/nova-exfat-image",
     "tools/nova-fuzz",

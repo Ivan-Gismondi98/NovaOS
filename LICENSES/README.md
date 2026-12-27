@@ -57,6 +57,7 @@ Non ancora scelta: vedere A-01 nel [registro delle decisioni](../docs/decisions/
 | `thiserror-impl` | 2.0.24 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn | Solo compilazione | Nessuna | 26 dicembre 2026 |
+| `unicode-width` | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width | Larghezza dei caratteri nel terminale | Nessuna | 27 dicembre 2026 |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident | Solo compilazione | Nessuna | 26 dicembre 2026 |
 | `ed25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek | Firma dei pacchetti | Nessuna | 26 dicembre 2026 |
 | `curve25519-dalek` | 5.1.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek | Collegato tramite `ed25519-dalek` | Nessuna | 26 dicembre 2026 |
