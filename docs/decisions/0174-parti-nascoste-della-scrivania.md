@@ -31,7 +31,7 @@ Edit Mode modificava solo il dock. La REV17 lo prevede anche per launcher, Contr
 - Il nome dell'utente nascosto resta per chi usa un lettore dello schermo.
 - Nascondere le applicazioni recenti non smette di ricordarle: per dimenticarle c'è «Cancella recenti».
 - Un aggiornamento pronto compare nei Controlli rapidi anche con la versione nascosta.
-- La posizione della barra non si può ancora cambiare. Per l'ordine delle voci vale la decisione [0203](0203-ordine-delle-parti.md).
+- Per la posizione della barra vale la decisione [0208](0208-posizione-della-barra.md), per l'ordine delle voci la [0203](0203-ordine-delle-parti.md).
 
 ## Verifica
 

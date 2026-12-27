@@ -529,7 +529,7 @@ impl State {
     /// Spazio che le finestre lasciano libero.
     #[must_use]
     pub fn margins(&self, theme: &ResolvedTheme) -> Margins {
-        layers::margins(theme)
+        layers::margins(self, theme)
     }
 
     /// Componenti e comandi di una parte.

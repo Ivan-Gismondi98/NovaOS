@@ -27,6 +27,8 @@ const BOTTOM: WidgetId = WidgetId::new("dock-in-basso");
 const SIDE: WidgetId = WidgetId::new("dock-di-lato");
 pub(crate) const SIZE: WidgetId = WidgetId::new("dimensione-del-dock");
 pub(crate) const ORDER: WidgetId = WidgetId::new("ordine");
+const BAR_TOP: WidgetId = WidgetId::new("barra-in-alto");
+const BAR_BOTTOM: WidgetId = WidgetId::new("barra-in-basso");
 const BEFORE: WidgetId = WidgetId::new("prima");
 const AFTER: WidgetId = WidgetId::new("dopo");
 /// Le stesse frecce, per le parti di barra, launcher e Controlli rapidi.
@@ -142,6 +144,7 @@ struct Arrangement {
     favorites: Vec<String>,
     hidden: Hidden,
     order: Order,
+    is_bar_low: bool,
 }
 
 #[derive(Debug)]
@@ -252,6 +255,13 @@ impl State {
         }
     }
 
+    pub(crate) fn is_bar_low(&self) -> bool {
+        match &self.editing {
+            Some(editing) => editing.current.is_bar_low,
+            None => self.applications.is_bar_low,
+        }
+    }
+
     pub(crate) fn start_editing(&mut self) {
         let Some(shown) = self.shown else {
             return;
@@ -262,6 +272,7 @@ impl State {
             favorites: self.applications.favorites().to_vec(),
             hidden: self.applications.hidden,
             order: self.applications.order,
+            is_bar_low: self.applications.is_bar_low,
         };
         self.editing = Some(Editing {
             section: Section::Dock,
@@ -308,6 +319,8 @@ impl State {
             } else {
                 DockPlacement::Bottom
             };
+        } else if id == BAR_TOP || id == BAR_BOTTOM {
+            next.is_bar_low = id == BAR_BOTTOM;
         } else if let Some(section) =
             (Section::ALL.into_iter()).find(|section| id == SECTION.item(*section as u32))
         {
@@ -327,6 +340,7 @@ impl State {
                 next.hidden.set(*component, false);
             }
             next.order.reset(group);
+            next.is_bar_low &= editing.section != Section::Bar;
         } else if id == RESET {
             next.follows_theme = true;
             next.look = DockLook {
@@ -479,6 +493,7 @@ impl State {
             favorites,
             hidden,
             order,
+            is_bar_low,
         } = editing.current;
         let mut changes = String::new();
         if follows_theme {
@@ -493,10 +508,15 @@ impl State {
             changes.push_str(&format!("dimensione-dock = {}%\n", look.size.percent()));
         }
         let initial = &editing.initial;
-        if favorites != initial.favorites || hidden != initial.hidden || order != initial.order {
+        if favorites != initial.favorites
+            || hidden != initial.hidden
+            || order != initial.order
+            || is_bar_low != initial.is_bar_low
+        {
             self.applications.arrange(&favorites);
             self.applications.hidden = hidden;
             self.applications.order = order;
+            self.applications.is_bar_low = is_bar_low;
             self.commands.push(Command::SaveApplications);
         }
         if !changes.is_empty() {
@@ -855,6 +875,12 @@ fn components(state: &State, section: Section) -> Vec<Node> {
     let mut rows = Vec::new();
     // Le altre parti hanno l'interruttore accanto alle frecce.
     if section == Section::Bar {
+        let is_low = state.is_bar_low();
+        rows.push(Node::text("Posizione", TextRole::Label));
+        rows.push(Node::row([
+            Node::radio(BAR_TOP, "In alto", !is_low).width(Length::Fill),
+            Node::radio(BAR_BOTTOM, "In basso", is_low).width(Length::Fill),
+        ]));
         let switches = section.components().iter();
         rows.extend(switches.map(|(component, name)| switch(*component, name)));
         rows.push(Node::text("Ordine", TextRole::Label));

@@ -136,7 +136,7 @@ impl Operation {
             Self::ApplicationWindows => "Finestre dell'applicazione",
             Self::ShowDesktop => "Mostra il desktop",
             Self::Launcher => "Applicazioni",
-            Self::TopBar => "Barra superiore",
+            Self::TopBar => "Barra",
             Self::Dock => "Dock",
             Self::Search => "Cerca",
             Self::Settings => "Impostazioni",

@@ -185,6 +185,8 @@ impl Window {
             // Mentre cambia dimensioni resta attaccata al suo lato.
             if panel.place == Place::Bottom {
                 bounds.x += (self.target.width - width) / 2;
+            }
+            if matches!(panel.place, Place::Bottom | Place::MenuAbove { .. }) {
                 bounds.y = self.target.bottom() - height;
             }
             return bounds;

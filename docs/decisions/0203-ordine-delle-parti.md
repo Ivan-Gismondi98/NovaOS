@@ -22,7 +22,7 @@ In Edit Mode si nascondevano parti di barra, launcher e Controlli rapidi, senza 
 ## Alternative
 
 - **Trascinare le voci nella barra.** Un trascinamento breve si confonde con un clic sui menu. Si può aggiungere come nel dock.
-- **Barra in basso.** Resta da progettare: tocca finestre ingrandite, menu, notifiche e dock.
+- **Barra in basso.** Era da progettare: si è aggiunta con la decisione [0208](0208-posizione-della-barra.md).
 
 ## Conseguenze
 

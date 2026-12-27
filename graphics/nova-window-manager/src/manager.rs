@@ -968,7 +968,7 @@ impl WindowManager {
         if let Some((panel, _)) = self.window(key).and_then(|window| window.panel) {
             if matches!(
                 panel.place,
-                Place::Menu { .. } | Place::Free | Place::Center
+                Place::Menu { .. } | Place::MenuAbove { .. } | Place::Free | Place::Center
             ) {
                 self.focus(key);
             }

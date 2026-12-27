@@ -17,6 +17,8 @@ const FAVORITE: &str = "preferita";
 const RECENT: &str = "recente";
 const HIDDEN: &str = "nascosto";
 const ORDER: &str = "ordine";
+const BAR: &str = "barra";
+const LOW: &str = "basso";
 
 /// Parte della scrivania che l'utente può nascondere. Nessuna è l'unica strada verso una funzione.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +183,8 @@ pub struct Applications {
     recent: Vec<String>,
     pub hidden: Hidden,
     pub order: Order,
+    /// La barra sta sul lato inferiore dello schermo.
+    pub is_bar_low: bool,
 }
 
 impl Applications {
@@ -192,6 +196,7 @@ impl Applications {
             recent: Vec::new(),
             hidden: Hidden::default(),
             order: Order::default(),
+            is_bar_low: false,
         }
     }
 
@@ -265,6 +270,10 @@ impl Applications {
                 }
                 continue;
             }
+            if kind == BAR {
+                applications.is_bar_low = name == LOW;
+                continue;
+            }
             if kind == ORDER {
                 let known = |letter| {
                     let mut letters = Movable::LETTERS.iter();
@@ -317,6 +326,9 @@ impl fmt::Display for Applications {
                 }
             }
             writeln!(formatter)?;
+        }
+        if self.is_bar_low {
+            writeln!(formatter, "{BAR} = {LOW}")?;
         }
         Ok(())
     }
