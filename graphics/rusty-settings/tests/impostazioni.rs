@@ -20,7 +20,7 @@ use nova_permissions::Resource;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
 use nova_system_sounds::protocol::{Outcome, Request};
-use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Preset, Profile};
+use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Preset, Profile, Volume};
 use nova_ui::Application as _;
 use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
@@ -41,6 +41,7 @@ struct World {
     profiles: Vec<(String, String)>,
     applications: Vec<Entry>,
     changes: usize,
+    volume: Option<Volume>,
     sounds: SoundPreferences,
     /// Eventi ascoltati.
     heard: Vec<String>,
@@ -172,6 +173,20 @@ impl Services for Fake {
             Grant::Denied
         };
         Ok(())
+    }
+
+    fn volume(&mut self) -> Option<Volume> {
+        self.0.borrow().volume
+    }
+
+    fn set_volume(&mut self, volume: Volume) -> Option<Volume> {
+        let mut world = self.0.borrow_mut();
+        if world.fault.is_some() {
+            return None;
+        }
+        world.changes += 1;
+        world.volume = Some(volume);
+        world.volume
     }
 
     fn sounds(&mut self) -> Result<Sounds, String> {
@@ -570,18 +585,39 @@ fn sounds_are_chosen_together_and_one_by_one() {
     );
     assert_eq!(radio(&mut window, "Personalizzato"), Some(true));
     window.slide("Suoni di sistema", 0.42);
-    window.click(Role::Switch, "Silenzio");
+    window.click(Role::Switch, "Silenzia i suoni di sistema");
     let mut expected = SoundPreferences::default();
     expected.select(Profile::Preset(Preset::Complete));
     let catalog = Catalog::parse(CATALOG).unwrap();
     let sound = catalog.find("rete.persa").unwrap();
     expected.set_enabled(sound, false).unwrap();
-    expected.volume = nova_system_sounds::Volume::new(50, true).unwrap();
+    expected.volume = Volume::new(50, true).unwrap();
     assert_eq!(window.world.borrow().sounds, expected);
     // Il servizio non riceve ciò che vale già.
     let changes = window.world.borrow().changes;
     window.slide("Suoni di sistema", 0.42);
     assert_eq!(window.world.borrow().changes, changes);
+}
+
+#[test]
+fn the_computer_volume_is_separate_from_system_sounds() {
+    let mut window = open_sounds(World::default());
+    assert!(window.has("manca un'uscita audio"));
+    window.world.borrow_mut().volume = Volume::new(80, false);
+    window.click(Role::NavigationItem, "Scrivania");
+    window.click(Role::NavigationItem, "Suoni");
+    let sounds = window.world.borrow().sounds.clone();
+    window.click(Role::Switch, "Silenzia tutto");
+    assert_eq!(window.world.borrow().volume, Volume::new(80, true));
+    window.slide("Tutto il computer", 0.42);
+    let changed = window.world.borrow().volume.unwrap();
+    assert!(changed.is_muted && changed.level() == 50);
+    assert_eq!(window.world.borrow().sounds, sounds);
+    // Se il servizio non risponde resta quello di prima, e si dice.
+    window.world.borrow_mut().fault = Some("fermo");
+    window.click(Role::Switch, "Silenzia tutto");
+    assert!(window.has("Il volume non è cambiato"));
+    assert_eq!(window.world.borrow().volume, Some(changed));
 }
 
 #[test]

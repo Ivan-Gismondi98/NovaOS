@@ -26,7 +26,7 @@ use nova_preferences_client::{
 use nova_rt::{CallError, ipc};
 use nova_system_sounds_client::{
     Error as SoundError, MAX_LENGTH as MAX_SOUND, Refusal as SoundRefusal, Reply as SoundReply,
-    Request as SoundRequest, SystemSounds,
+    Request as SoundRequest, SystemSounds, Volume,
 };
 use nova_ui::Options;
 
@@ -123,6 +123,17 @@ impl System {
         let applications = self.applications.as_mut()?;
         match applications.ask(&Request::Evaluate(name), TIMEOUT) {
             Ok(Reply::Evaluation(evaluation)) => Some(evaluation),
+            _ => None,
+        }
+    }
+
+    /// Una richiesta a cui il gestore risponde con lo stato del computer. Ne serve solo il volume.
+    fn ask_controls(&mut self, request: &Request<'_>) -> Option<Volume> {
+        match self.applications.as_mut()?.ask(request, TIMEOUT) {
+            Ok(Reply::Controls(controls)) => {
+                let volume = controls.volume?;
+                Volume::new(volume.level(), volume.is_muted)
+            }
             _ => None,
         }
     }
@@ -453,6 +464,15 @@ impl Services for System {
                 Err(UserRefusal::Unavailable)
             }
         })
+    }
+
+    fn volume(&mut self) -> Option<Volume> {
+        self.ask_controls(&Request::GetControls)
+    }
+
+    fn set_volume(&mut self, volume: Volume) -> Option<Volume> {
+        let volume = nova_app_client::Volume::new(volume.level(), volume.is_muted)?;
+        self.ask_controls(&Request::SetVolume(volume))
     }
 
     fn network(&mut self) -> Connection {

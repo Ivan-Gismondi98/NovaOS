@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 237 voci, 8 sono complete, 156 funzionano solo in QEMU e 73 sono da fare.
+Su 238 voci, 8 sono complete, 157 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 237 voci, 8 sono complete, 156 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 16 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 52 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 53 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -234,7 +234,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
 - Se nessuno usa il computer lo schermo si spegne, dopo il tempo che si sceglie nelle Impostazioni. Il primo tasto o movimento lo riaccende e non fa altro, così non si preme nulla alla cieca.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
-- I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer. Ciò che manca risulta non disponibile.
+- I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer, che si trova anche nelle Impostazioni. Ciò che manca risulta non disponibile.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
 - La panoramica mostra insieme tutte le finestre. Le anteprime le disegna il servizio grafico: la scrivania non può leggere il contenuto delle applicazioni.

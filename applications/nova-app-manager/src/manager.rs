@@ -108,12 +108,16 @@ enum Asker {
 }
 
 impl Asker {
-    /// Le impostazioni non avviano né fermano le applicazioni. RustyMonitor può fermarle, ma non sa altro di loro.
+    /// Le impostazioni cambiano anche il volume, ma non avviano né fermano le applicazioni. RustyMonitor può fermarle, ma non sa altro di loro.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
                 request,
-                Request::Evaluate(_) | Request::Choose { .. } | Request::GetNetwork
+                Request::Evaluate(_)
+                    | Request::Choose { .. }
+                    | Request::GetNetwork
+                    | Request::GetControls
+                    | Request::SetVolume(_)
             ),
             Self::Monitor => matches!(
                 request,

@@ -1128,6 +1128,8 @@ fn anna_sounds(session: &mut Session) -> Outcome {
     session.write("volume")?;
     session.key(ENTER)?;
     session.look("suoni")?;
+    session.slide_in("Tutto il computer", 0.42)?;
+    session.look("volume-del-computer")?;
     session.click_in(Role::Radio, "Silenzioso")?;
     session.wheel(20)?;
     session.look("dispositivi")?;
@@ -1143,9 +1145,9 @@ fn luca_sounds(session: &mut Session) -> Outcome {
     session.look("aspetto")?;
     session.touch_in(Role::NavigationItem, "Suoni")?;
     session.look("suoni")?;
-    session.touch_in(Role::Switch, "Silenzio")?;
+    session.touch_in(Role::Switch, "Silenzia i suoni di sistema")?;
     session.look("silenzio")?;
-    session.point_in(Role::Switch, "Silenzio")?;
+    session.point_in(Role::Switch, "Silenzia i suoni di sistema")?;
     session.wheel(12)?;
     session.look("eventi")?;
     session.touch_in(Role::Button, "Ascolta: Notifica ordinaria")?;

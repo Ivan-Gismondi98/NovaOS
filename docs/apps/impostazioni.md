@@ -17,7 +17,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione italiana o americana dei tasti e scorciatoie delle operazioni del sistema |
-| Suoni | Volume e silenzio dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
+| Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, profilo, ogni evento con un interruttore e l'ascolto |
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
@@ -40,7 +40,7 @@ Se una modifica non riesce, la pagina torna com'era e dice perché.
 
 ![Pagina Suoni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
-Cambia le preferenze dei [suoni di sistema](../audio/suoni-di-sistema.md#preferenze), non musica e video.
+In alto c'è il volume di tutto il computer, lo stesso dei [Controlli rapidi](scrivania.md#controlli-rapidi), riletto ogni due secondi. Vale per tutti gli utenti e torna al massimo a ogni accensione. Il resto cambia le preferenze dei [suoni di sistema](../audio/suoni-di-sistema.md#preferenze), non musica e video.
 
 - Accendere o spegnere un evento passa al profilo Personalizzato.
 - Gli eventi che nessuna parte del sistema segnala ancora sono sotto «Non ancora in uso». Si possono già scegliere e ascoltare.
@@ -125,8 +125,8 @@ Nello scenario `impostazioni-rete`, con una scheda di rete virtuale:
 
 Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
-- `mario`, con il mouse e la rotellina, porta il volume a 50, sceglie Completo, spegne un evento e ne ascolta un altro;
-- `anna` trova la pagina cercandola con la tastiera, sceglie Silenzioso e ascolta un suono, che si sente comunque;
+- `mario`, con il mouse e la rotellina, porta i suoni di sistema a volume 50, sceglie Completo, spegne un evento e ne ascolta un altro;
+- `anna` trova la pagina cercandola con la tastiera, porta tutto il computer a volume 50, sceglie Silenzioso e ascolta un suono, che si sente comunque;
 - `luca`, con il tocco e il testo al 150%, mette tutto in silenzio, prova ad ascoltare e spegne il computer;
 - i due suoni ascoltati escono dalla scheda per intero, al volume scelto, poi non esce più nulla. Sul disco restano le scelte di ciascuno.
 
@@ -149,7 +149,7 @@ I due cambi di ora del 2026 in Italia sono provati su Linux.
 
 ## Limiti attuali
 
-- Mancano volume generale e dispositivi audio, schermi ed energia: arrivano con i rispettivi servizi.
+- Non si può ancora scegliere da quale altoparlante esce il suono, né da quale microfono entra.
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
 - La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.

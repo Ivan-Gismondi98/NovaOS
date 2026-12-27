@@ -10,7 +10,7 @@ use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Gestures, Preferences};
 use nova_system_sounds::protocol::{Outcome, Request};
-use nova_system_sounds::{Catalog, Preferences as SoundPreferences};
+use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume};
 use rusty_settings::{
     Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role, Sounds, User,
     facts, heard,
@@ -30,6 +30,8 @@ struct World {
     profiles: BTreeMap<String, String>,
     is_restored: bool,
     applications: Vec<Entry>,
+    /// Quello dei Controlli rapidi.
+    volume: Option<Volume>,
     sounds: SoundPreferences,
     user: User,
     /// Come li crea `prepare`, in `src/program.rs`.
@@ -72,6 +74,7 @@ impl Services {
                 entry("appunti", "Appunti", Vec::new()),
                 entry("ricette", "Ricette", recipes),
             ],
+            volume: None,
             sounds: SoundPreferences::default(),
             user: User {
                 name: name.into(),
@@ -255,6 +258,15 @@ impl rusty_settings::Services for Services {
     }
 
     /// Come `audio/nova-sound-manager`.
+    fn volume(&mut self) -> Option<Volume> {
+        self.0.borrow().volume
+    }
+
+    fn set_volume(&mut self, volume: Volume) -> Option<Volume> {
+        self.0.borrow_mut().volume = Some(volume);
+        Some(volume)
+    }
+
     fn sounds(&mut self) -> Result<Sounds, String> {
         let world = self.0.borrow();
         let catalog = Catalog::parse(CATALOG).map_err(|error| format!("{error:?}"))?;

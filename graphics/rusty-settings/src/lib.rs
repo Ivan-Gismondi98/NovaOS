@@ -48,7 +48,7 @@ pub use profiles::{PROFILE_NAME, list_profiles, read_profile, save_profile, save
 pub use services::{Entry, Grant, Permission, Services, Sounds, facts, heard};
 use shortcuts::Choosing;
 pub use shortcuts::{KEY, shortcut_id};
-use sounds::VOLUME;
+use sounds::{COMPUTER_VOLUME, VOLUME};
 pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
@@ -87,6 +87,7 @@ pub struct Settings {
     cost: Option<TransparencyCost>,
     /// Assenti se il servizio non risponde, o finché la loro pagina non è stata aperta.
     sounds: Option<Sounds>,
+    computer_volume: sounds::ComputerVolume,
     /// L'utente deve confermare di voler perdere le scelte sui suoni.
     is_resetting_sounds: bool,
     /// Colore scritto dall'utente.
@@ -119,6 +120,7 @@ impl Settings {
             screens: Vec::new(),
             cost: None,
             sounds: None,
+            computer_volume: sounds::ComputerVolume::default(),
             is_resetting_sounds: false,
             color: TextEdit::default(),
             color_error: None,
@@ -234,7 +236,10 @@ impl Settings {
         self.account.is_unlocked = false;
         match page {
             Page::Applications => self.applications = self.services.applications(),
-            Page::Sounds => self.read_sounds(),
+            Page::Sounds => {
+                self.read_computer_volume();
+                self.read_sounds();
+            }
             Page::Account => self.open_account(),
             Page::Network => self.open_network(),
             Page::Time => self.open_clock(),
@@ -365,6 +370,7 @@ impl Application for Settings {
                 }
             }
             Action::SetValue(VOLUME, value) => self.change_volume(value),
+            Action::SetValue(COMPUTER_VOLUME, value) => self.change_computer_volume(value),
             Action::Edit(SEARCH, command) => {
                 self.search.apply(command);
             }
@@ -388,13 +394,17 @@ impl Application for Settings {
     }
 
     fn pause(&self) -> Option<Duration> {
-        let pauses = [self.account_pause(), self.network_pause()];
+        let pauses = [
+            self.account_pause(),
+            self.network_pause(),
+            self.volume_pause(),
+        ];
         pauses.into_iter().flatten().min()
     }
 
     fn work(&mut self) -> bool {
-        // Entrambe vanno sempre eseguite.
-        let is_new = self.work_on_network();
+        // Vanno eseguite tutte.
+        let is_new = self.work_on_network() | self.work_on_volume();
         self.work_on_account() || is_new
     }
 }

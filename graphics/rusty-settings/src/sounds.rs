@@ -1,4 +1,6 @@
-//! Pagina dei suoni di sistema.
+//! Pagina del volume e dei suoni di sistema.
+
+use std::time::{Duration, Instant};
 
 use nova_system_sounds::protocol::Request;
 use nova_system_sounds::{Preset, Profile, Volume};
@@ -6,9 +8,11 @@ use nova_ui::core::{ButtonStyle, Node, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::pages::{RESET, STEP, adjust, arrange, caption, group, heading, reset};
-use crate::{Settings, Sounds};
+use crate::{Page, Settings, Sounds};
 
 pub(crate) const VOLUME: WidgetId = WidgetId::new("volume-suoni");
+pub(crate) const COMPUTER_VOLUME: WidgetId = WidgetId::new("volume-computer");
+const COMPUTER_MUTE: WidgetId = WidgetId::new("silenzio-computer");
 const MUTE: WidgetId = WidgetId::new("silenzio");
 const PROFILE: WidgetId = WidgetId::new("profilo-suoni");
 const SOUND: WidgetId = WidgetId::new("suono");
@@ -23,6 +27,21 @@ const PROFILES: [(Profile, &str); 5] = [
     (Profile::Preset(Preset::Complete), "Completo"),
     (Profile::Custom, "Personalizzato"),
 ];
+
+/// Ogni quanto si rilegge il volume del computer mentre la pagina è aperta: si cambia anche dai Controlli rapidi.
+const REFRESH: Duration = Duration::from_secs(2);
+
+/// Volume di tutto il computer, come lo ha detto l'ultima volta il servizio audio.
+#[derive(Debug, Default)]
+pub(crate) struct ComputerVolume {
+    volume: Option<Volume>,
+    read_at: Option<Instant>,
+}
+
+/// Livello indicato da un cursore, a passi di [`STEP`].
+fn level(value: f32) -> u8 {
+    (STEP * (value.clamp(0.0, 1.0) * 100.0 / f32::from(STEP)).round() as u16) as u8
+}
 
 /// Evento che può avere un suono.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,12 +236,67 @@ impl Settings {
         self.read_sounds();
     }
 
+    /// Restituisce vero se è cambiato.
+    pub(crate) fn read_computer_volume(&mut self) -> bool {
+        let volume = self.services.volume();
+        self.computer_volume.read_at = Some(Instant::now());
+        std::mem::replace(&mut self.computer_volume.volume, volume) != volume
+    }
+
+    pub(crate) fn change_computer_volume(&mut self, value: f32) {
+        if let Some(volume) = self.computer_volume.volume {
+            self.want_volume(Volume::new(level(value), volume.is_muted));
+        }
+    }
+
+    fn want_volume(&mut self, wanted: Option<Volume>) {
+        // Trascinare un cursore produce molti valori uguali.
+        let Some(wanted) = wanted.filter(|wanted| Some(*wanted) != self.computer_volume.volume)
+        else {
+            return;
+        };
+        self.problem = None;
+        if self.services.set_volume(wanted).is_none() {
+            let text = "Il volume non è cambiato: il servizio audio non risponde.";
+            self.problem = Some(text.into());
+        }
+        self.read_computer_volume();
+    }
+
+    /// Quanto manca alla prossima lettura, se la pagina è aperta.
+    pub(crate) fn volume_pause(&self) -> Option<Duration> {
+        let read_at = self.computer_volume.read_at?;
+        (self.page == Page::Sounds).then(|| REFRESH.saturating_sub(read_at.elapsed()))
+    }
+
+    pub(crate) fn work_on_volume(&mut self) -> bool {
+        self.volume_pause().is_some_and(|pause| pause.is_zero()) && self.read_computer_volume()
+    }
+
+    fn show_computer_volume(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
+        let Some(volume) = self.computer_volume.volume else {
+            return vec![caption(
+                "Il volume del computer non è disponibile: manca un'uscita audio, o il suo servizio non risponde.",
+            )];
+        };
+        let level = volume.level();
+        let slider = Node::slider(
+            COMPUTER_VOLUME,
+            "Tutto il computer",
+            f32::from(level) / 100.0,
+        )
+        .value_text(format!("{level}%"));
+        vec![
+            adjust("Tutto il computer", slider, theme, width),
+            Node::switch(COMPUTER_MUTE, "Silenzia tutto", volume.is_muted),
+        ]
+    }
+
     pub(crate) fn change_volume(&mut self, value: f32) {
         let Some(sounds) = &self.sounds else {
             return;
         };
-        let level = STEP * (value.clamp(0.0, 1.0) * 100.0 / f32::from(STEP)).round() as u16;
-        let volume = Volume::new(level as u8, sounds.volume.is_muted);
+        let volume = Volume::new(level(value), sounds.volume.is_muted);
         // Trascinare un cursore produce molti valori uguali.
         if let Some(volume) = volume.filter(|volume| *volume != sounds.volume) {
             self.change_sounds(&Request::SetVolume(volume));
@@ -231,6 +305,12 @@ impl Settings {
 
     /// Falso se il componente non è di questa pagina.
     pub(crate) fn activate_sound(&mut self, id: WidgetId) -> bool {
+        if id == COMPUTER_MUTE {
+            if let Some(volume) = self.computer_volume.volume {
+                self.want_volume(Volume::new(volume.level(), !volume.is_muted));
+            }
+            return true;
+        }
         let Some(sounds) = &self.sounds else {
             if id == RESET {
                 self.problem = None;
@@ -270,8 +350,11 @@ impl Settings {
     }
 
     pub(crate) fn show_sounds(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
+        let mut volumes = vec![heading("Volume")];
+        volumes.extend(self.show_computer_volume(theme, width));
         let Some(sounds) = &self.sounds else {
             return vec![
+                group(volumes),
                 Node::paragraph("I suoni di sistema non sono disponibili.", TextRole::Body),
                 Node::row([Node::button(RESET, "Riprova", ButtonStyle::Primary)]),
             ];
@@ -280,19 +363,19 @@ impl Settings {
         let profiles = (0..).zip(PROFILES).map(|(index, (profile, name))| {
             Node::radio(PROFILE.item(index), name, profile == sounds.profile)
         });
+        volumes.extend([
+            adjust(
+                "Suoni di sistema",
+                Node::slider(VOLUME, "Suoni di sistema", f32::from(level) / 100.0)
+                    .value_text(format!("{level}%")),
+                theme,
+                width,
+            ),
+            Node::switch(MUTE, "Silenzia i suoni di sistema", sounds.volume.is_muted),
+            caption("Il volume dei suoni di sistema non cambia musica e video."),
+        ]);
         let mut nodes = vec![
-            group([
-                heading("Volume"),
-                adjust(
-                    "Suoni di sistema",
-                    Node::slider(VOLUME, "Suoni di sistema", f32::from(level) / 100.0)
-                        .value_text(format!("{level}%")),
-                    theme,
-                    width,
-                ),
-                Node::switch(MUTE, "Silenzio", sounds.volume.is_muted),
-                caption("Musica e video non cambiano."),
-            ]),
+            group(volumes),
             group([
                 heading("Profilo"),
                 arrange(profiles.collect(), theme, width),
