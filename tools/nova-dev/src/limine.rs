@@ -62,7 +62,7 @@ fn verify(file: &Path, expected: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn sha256(file: &Path) -> Result<String, Error> {
+pub(crate) fn sha256(file: &Path) -> Result<String, Error> {
     // Il file passa dallo standard input, così il nome non compare nel risultato.
     let output = Command::new("sha256sum")
         .stdin(fs::File::open(file)?)

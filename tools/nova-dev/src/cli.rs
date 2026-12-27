@@ -25,6 +25,7 @@ Comandi:
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
   dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
+  fingerprints Scrive le impronte dei file del sistema, per confrontarle
   progress   Ricalcola la statistica di avanzamento del README
   help       Mostra questo aiuto
 
@@ -95,6 +96,7 @@ pub(crate) enum Command {
     Package(PackageOptions),
     Repository(RepositoryOptions),
     Dependencies,
+    Fingerprints,
     /// Ricalcola la statistica del README.
     Progress,
     /// Cartella da cui rispondere a una richiesta HTTP. Lo usano solo gli scenari.
@@ -197,6 +199,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
         Some("dependencies") => Command::Dependencies,
+        Some("fingerprints") => Command::Fingerprints,
         Some("progress") => Command::Progress,
         Some("respond") => Command::Respond(args.next().ok_or("manca la cartella")?.into()),
         _ => return Err(format!("comando sconosciuto: {}", name.display())),

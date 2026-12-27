@@ -152,7 +152,7 @@ impl Builder {
         eprintln!("> cargo {}", args.join(" "));
         // La cartella è esplicita perché CARGO_TARGET_DIR potrebbe spostare il risultato.
         execute(
-            cargo::command()
+            cargo::build_command()?
                 .args(args)
                 .arg("--target-dir")
                 .arg(&self.target_dir),
@@ -367,7 +367,8 @@ fn write_image(image: &Path, size: u64, files: &[(&Path, &str)]) -> Result<(), E
     } else {
         &["-F"]
     };
-    let options = ["-T", &sectors, "-v", "NOVA", "::"];
+    // Il numero di serie sarebbe casuale.
+    let options = ["-T", &sectors, "-v", "NOVA", "-N", "4e4f5641", "::"];
     mtools("mformat", &partial, format.iter().chain(&options))?;
     mtools("mmd", &partial, ["::/EFI", "::/EFI/BOOT", "::/nova"])?;
     for (source, destination) in files {
@@ -386,7 +387,14 @@ pub(crate) fn mtools<S: AsRef<OsStr>>(
     image: &Path,
     args: impl IntoIterator<Item = S>,
 ) -> Result<(), Error> {
-    execute(Command::new(tool).arg("-i").arg(image).args(args))
+    execute(
+        Command::new(tool)
+            // Le date nei volumi non dipendono dal momento in cui si creano: 1° gennaio 2026.
+            .env("SOURCE_DATE_EPOCH", "1767225600")
+            .arg("-i")
+            .arg(image)
+            .args(args),
+    )
 }
 
 pub(crate) fn execute(command: &mut Command) -> Result<(), Error> {
