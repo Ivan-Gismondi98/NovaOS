@@ -609,6 +609,48 @@ fn anna_hears(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Due finestre in due desktop, spostate e ritrovate dal menu.
+fn mario_desktops(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("insieme")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("un-desktop")?;
+    session.click(Part::Menu, "Sposta nel desktop seguente")?;
+    session.look("spostata")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("due-desktop")?;
+    session.click(Part::Menu, "Desktop 1")?;
+    session.look("primo")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("altrove")?;
+    session.click(Part::Menu, "Nuovo desktop")?;
+    session.look("nuovo")?;
+    // Dal dock si torna alla finestra già aperta, ovunque sia.
+    session.click(Part::Dock, "Ricette")?;
+    session.look("ritrovata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Desktop aperti e chiusi con la sola tastiera, con il testo al 150%.
+fn anna_desktops(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.next_desktop(true)?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.next_desktop(true)?;
+    session.look("secondo")?;
+    session.next_desktop(false)?;
+    session.look("ritorno")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Una sessione: utente, preferenze che `tools/nova-dev` scrive sul disco, azioni, uscita.
 type Turn = (&'static str, &'static str, fn(&mut Session) -> Outcome, End);
 
@@ -648,6 +690,11 @@ const LAYOUTS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
 ];
 
+const VIRTUAL_DESKTOPS: [Turn; 2] = [
+    ("mario", "", mario_desktops, End::LogOut),
+    ("anna", DEEP_BLUE, anna_desktops, End::ShutDown),
+];
+
 /// Inizio del cursore della dimensione.
 const SMALLER: (i32, i32) = (474, 216);
 
@@ -680,6 +727,7 @@ fn main() -> Outcome {
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
+        Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nova_app_protocol::Volume;
-use nova_display_protocol::{Margins, News, OpenWindow, Shortcut as Call};
+use nova_display_protocol::{Desktops, Margins, News, OpenWindow, Shortcut as Call};
 use nova_preferences::{Applications, MAX_FAVORITES, Notifications};
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
@@ -15,8 +15,8 @@ use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::installed::SETTINGS;
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, FORCE, LAUNCHER, LOG_OUT, Part, RESTART,
-    SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, LAUNCHER, LOG_OUT, Part,
+    RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
@@ -79,6 +79,10 @@ pub enum Command {
     Launch(String),
     /// Porta davanti una finestra.
     Activate(u64),
+    /// Mostra il desktop con questo indice. Quello dopo l'ultimo è nuovo.
+    ShowDesktop(u8),
+    /// Sposta la finestra con questo numero in un desktop.
+    MoveToDesktop(u64, u8),
     /// La tastiera torna alla finestra in uso.
     ReturnKeyboard,
     /// Chiede alla finestra con questo numero di chiudersi.
@@ -117,6 +121,7 @@ pub struct State {
     starting: Vec<String>,
     /// Dall'ultima usata.
     pub(crate) windows: Vec<OpenWindow>,
+    pub(crate) desktops: Desktops,
     /// Finestra in uso. Lo resta mentre la tastiera è della scrivania.
     pub(crate) current: Option<u64>,
     pub(crate) menu: Option<Menu>,
@@ -243,6 +248,7 @@ impl State {
                     self.commands.push(Command::End(leaving.end));
                 }
             }
+            News::Desktops(desktops) => self.desktops = desktops,
             News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
                 if window.is_focused {
@@ -588,6 +594,12 @@ impl State {
         } else if let Some(number) = self.entry(id, MUTE) {
             self.mute_entry(number);
             self.commands.push(Command::SaveNotifications);
+        } else if let Some(index) = position(id, DESKTOP, Desktops::MAX.into()) {
+            self.menu = None;
+            self.commands.push(Command::ShowDesktop(index as u8));
+        } else if let Some((number, index)) = self.moved(id) {
+            self.menu = None;
+            self.commands.push(Command::MoveToDesktop(number, index));
         } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
             self.menu = None;
             let number = self.windows[index].number;

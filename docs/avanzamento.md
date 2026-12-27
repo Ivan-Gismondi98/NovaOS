@@ -191,7 +191,8 @@ Peso 8, in corso.
 - QEMU, `notifiche`: notifiche delle applicazioni e del sistema, silenziose a scelta
 - QEMU, `controlli`: Controlli rapidi, con rete, volume e Non disturbare
 - da fare: luminosità, Bluetooth e batteria nei Controlli rapidi
-- da fare: desktop virtuali e animazioni
+- QEMU, `desktop`: desktop virtuali, con finestre spostate dall'uno all'altro
+- da fare: panoramica delle finestre e animazioni
 - da fare: schermata di accesso e blocco dello schermo
 - QEMU, `impostazioni`: RustySettings, con aspetto, dock e permessi delle applicazioni
 - da fare: RustySettings, con volume e dispositivi audio, schermi, energia e account

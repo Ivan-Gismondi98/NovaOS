@@ -128,7 +128,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             check_sessions(info)
         }
         "spegnimento" | "launcher" | "impostazioni" | "impostazioni-suoni" | "suoni-scrivania"
-        | "rustyfiles" | "notifiche" | "controlli" | "gesti" | "disposizione" => {
+        | "rustyfiles" | "notifiche" | "controlli" | "gesti" | "disposizione" | "desktop" => {
             check_sessions(info);
             power::off()
         }

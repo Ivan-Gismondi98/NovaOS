@@ -128,6 +128,7 @@ impl WindowManager {
         self.windows
             .iter()
             .rev()
+            .filter(|window| self.is_here(window))
             .find_map(|window| Some((window.key, window.part_at(self.style, point)?)))
     }
 
@@ -523,6 +524,17 @@ impl WindowManager {
         if self.pointer.inside == Some(window) {
             self.pointer.inside = None;
         }
+    }
+
+    /// La finestra non si vede più: dita e pulsanti premuti non la riguardano.
+    pub(crate) fn leave_window(&mut self, window: WindowKey) {
+        if self.touch.grab == Some(Grab::Content(window)) {
+            self.cancel_touch(self.now);
+        }
+        if self.pointer.inside == Some(window) {
+            self.send_input(window, EventKind::PointerLeft);
+        }
+        self.forget_input(window);
     }
 
     /// Il programma ha perso degli eventi: non deve credere che un tasto o un dito siano ancora premuti,

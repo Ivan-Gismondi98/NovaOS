@@ -17,6 +17,7 @@
 extern crate alloc;
 
 mod desktop;
+mod desktops;
 mod geometry;
 mod input;
 mod manager;

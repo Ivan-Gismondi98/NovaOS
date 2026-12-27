@@ -9,9 +9,9 @@ use core::time::Duration;
 
 use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
-    Appearance, Button, Configuration, Cursor, Damage, Denial, EventKind, Image, Images, Layout,
-    MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification, Operation, Panel, Phase,
-    Place, Point, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
+    Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
+    Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification, Operation, Panel,
+    Phase, Place, Point, Refusal, Request, Scale, Shortcut, Size, ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -1654,4 +1654,130 @@ fn programs_cannot_act_as_the_desktop() {
     // Può continuare a usare finestre normali.
     program.show_key(&mut manager, 1);
     assert_eq!(manager.windows().count(), 1);
+}
+
+fn desktops(current: u8, count: u8) -> Desktops {
+    Desktops { current, count }
+}
+
+/// Finestre visibili, dalla più lontana.
+fn visible(manager: &WindowManager) -> Vec<WindowKey> {
+    manager.windows().map(Window::key).collect()
+}
+
+#[test]
+fn each_window_stays_in_its_desktop() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    // Da un desktop vuoto non se ne apre un altro.
+    manager.next_desktop();
+    manager.previous_desktop();
+    assert_eq!(manager.desktops(), desktops(0, 1));
+    program.show(&mut manager, 1);
+    program.show(&mut manager, 2);
+    manager.next_desktop();
+    assert_eq!(manager.desktops(), desktops(1, 2));
+    assert_eq!(visible(&manager), []);
+    assert_eq!(manager.focused(), None);
+    assert_eq!(manager.hit(at(960, 540)), None);
+    program.show(&mut manager, 3);
+    assert_eq!(visible(&manager), [program.key(3)]);
+    assert_eq!(manager.focused(), Some(program.key(3)));
+    // Alt+Tab resta nel desktop.
+    manager.focus_next();
+    assert_eq!(manager.focused(), Some(program.key(3)));
+
+    manager.previous_desktop();
+    assert_eq!(visible(&manager), [program.key(1), program.key(2)]);
+    assert_eq!(manager.focused(), Some(program.key(2)));
+    // L'ultima finestra di un desktop che non si vede lo chiude alla prima occasione.
+    program.ask(&mut manager, &Request::Close(WindowId(3)));
+    manager.next_desktop();
+    assert_eq!(manager.desktops(), desktops(1, 2));
+    manager.previous_desktop();
+    assert_eq!(manager.desktops(), desktops(0, 1));
+}
+
+#[test]
+fn a_window_that_was_opening_does_not_change_desktop() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    program.show(&mut manager, 1);
+    program.open(&mut manager, 2);
+    manager.next_desktop();
+    program.draw(&mut manager, 2);
+    manager.compose(NOW);
+    assert_eq!(manager.desktops(), desktops(1, 2));
+    assert_eq!(visible(&manager), []);
+    assert_eq!(manager.focused(), None);
+}
+
+#[test]
+fn leaving_a_desktop_releases_what_the_user_was_holding() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    program.show(&mut manager, 1);
+    manager.pointer_moved(at(960, 560), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    program.take(&mut manager, 1);
+    manager.next_desktop();
+    let events = program.take(&mut manager, 1);
+    assert_eq!(events, [EventKind::PointerLeft, EventKind::Focused(false)]);
+    manager.pointer_moved(at(970, 560), NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+    assert_eq!(program.take(&mut manager, 1), []);
+}
+
+#[test]
+fn only_the_shell_manages_desktops() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let refused = manager.request(program.client, &Request::ShowDesktop(1));
+    assert_eq!(refused, Err(Violation));
+    let shell = Program::desktop(&mut manager);
+    for window in 1..=3 {
+        program.show(&mut manager, window);
+    }
+    let number =
+        |manager: &WindowManager, window| manager.window(program.key(window)).unwrap().number;
+    let [first, second] = [1, 2].map(|window| number(&manager, window));
+
+    shell.ask(&mut manager, &Request::MoveToDesktop(first, 1));
+    assert_eq!(manager.desktops(), desktops(1, 2));
+    assert_eq!(visible(&manager), [program.key(1)]);
+    assert_eq!(manager.focused(), Some(program.key(1)));
+    let news = |manager: &mut WindowManager| {
+        let mut found = None;
+        while let Some(news) = manager.news(shell.client) {
+            manager.news_sent(shell.client, &news);
+            if let News::Desktops(desktops) = news {
+                found = Some(desktops);
+            }
+        }
+        found
+    };
+    assert_eq!(news(&mut manager), Some(desktops(1, 2)));
+    // Da sola non ha bisogno di un altro desktop, e troppo lontano non si va.
+    for index in [1, 2, 3, u8::MAX] {
+        shell.ask(&mut manager, &Request::MoveToDesktop(first, index));
+    }
+    shell.ask(&mut manager, &Request::ShowDesktop(9));
+    assert_eq!(manager.desktops(), desktops(1, 2));
+    // Una finestra scelta dall'elenco si raggiunge ovunque sia.
+    shell.ask(&mut manager, &Request::Activate(second));
+    assert_eq!(manager.desktops(), desktops(0, 2));
+    assert_eq!(manager.focused(), Some(program.key(2)));
+    // Tornando insieme alle altre lascia vuoto il suo desktop, che si chiude.
+    shell.ask(&mut manager, &Request::MoveToDesktop(first, 0));
+    assert_eq!(manager.desktops(), desktops(0, 1));
+
+    assert_eq!(news(&mut manager), Some(desktops(0, 1)));
+    // Una scrivania ripartita parte da un desktop solo: gli altri li scopre.
+    manager.next_desktop();
+    manager.disconnect(shell.client);
+    let shell = Program::desktop(&mut manager);
+    assert_eq!(
+        manager.news(shell.client),
+        Some(News::Desktops(desktops(1, 2)))
+    );
 }

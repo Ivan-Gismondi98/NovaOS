@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 22% fatto, 78% da fare.**
 
-Su 174 voci, 5 sono complete, 88 funzionano solo in QEMU e 81 sono da fare.
+Su 175 voci, 5 sono complete, 89 funzionano solo in QEMU e 81 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 174 voci, 5 sono complete, 88 funzionano solo in QEMU e 81 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 20% | 0 | 4 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 36% | 0 | 11 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `██░░░░░░░░` 26% | 0 | 12 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `██░░░░░░░░` 27% | 0 | 13 | 11 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | in corso |
@@ -203,6 +203,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
 - I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer. Ciò che manca risulta non disponibile.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
+- I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
 - La scrivania è un programma separato: se si interrompe, le finestre restano aperte e la scrivania riparte da sola.
 
 - Con Edit Mode il dock si sposta, si ridimensiona e si riordina vedendo subito il risultato, con mouse, tocco o tastiera. Senza conferma torna com'era.
@@ -210,6 +211,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Edit Mode di NOVA OS: dock spostato a sinistra in NOVA Pure e ingrandito in NOVA Deep Blue, con il pannello delle modifiche](docs/design/prototipo/nova-os-disposizione.jpg)
 
 *Schermate reali in QEMU, affiancate: due utenti modificano il proprio dock.*
+
+![Desktop virtuali in NOVA OS: in NOVA Pure il primo di due, con una finestra, e in NOVA Deep Blue il secondo, ancora vuoto; la barra indica quello in uso](docs/design/prototipo/nova-os-desktop.jpg)
+
+*Schermate reali in QEMU, affiancate: i desktop virtuali di due utenti.*
 
 ![Il launcher di NOVA OS in NOVA Pure, con applicazioni preferite e recenti, e in NOVA Deep Blue, con il testo grande](docs/design/prototipo/nova-os-launcher.jpg)
 

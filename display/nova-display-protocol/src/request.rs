@@ -137,6 +137,10 @@ pub enum Request {
     AskToClose(u64),
     /// Chiede quanto tempo costa la trasparenza. Effetto: [`crate::EventKind::TransparencyMeasured`].
     MeasureTransparency,
+    /// Mostra il desktop virtuale con questo indice. Quello dopo l'ultimo è nuovo.
+    ShowDesktop(u8),
+    /// Sposta la finestra con questo numero in un desktop, e lo mostra.
+    MoveToDesktop(u64, u8),
 }
 
 impl Request {
@@ -243,6 +247,15 @@ impl Request {
                 message.encode(&mut put);
                 19
             }
+            Self::ShowDesktop(index) => {
+                put(&[*index]);
+                20
+            }
+            Self::MoveToDesktop(number, index) => {
+                put(&number.to_le_bytes());
+                put(&[*index]);
+                21
+            }
         };
         (kind, length)
     }
@@ -264,6 +277,15 @@ impl Request {
             }
             (16, []) => return Some(Self::ReturnKeyboard),
             (18, []) => return Some(Self::MeasureTransparency),
+            (20, &[index]) => return Some(Self::ShowDesktop(index)),
+            (21, _) => {
+                let (number, index) = data.split_first_chunk()?;
+                let &[index] = index else {
+                    return None;
+                };
+                let number = u64::from_le_bytes(*number);
+                return Some(Self::MoveToDesktop(number, index));
+            }
             (19, _) => return Message::decode(data).map(Self::Notify),
             _ => {}
         }
@@ -338,7 +360,7 @@ mod tests {
         }
     }
 
-    fn requests() -> [Request; 24] {
+    fn requests() -> impl IntoIterator<Item = Request> {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
@@ -398,6 +420,8 @@ mod tests {
             Request::TakeKeyboard(WINDOW),
             Request::ReturnKeyboard,
             Request::AskToClose(3),
+            Request::ShowDesktop(7),
+            Request::MoveToDesktop(u64::MAX, 2),
             Request::MeasureTransparency,
             Request::Notify(Message::new(longest, longest)),
             Request::Notify(Message::new("Fatto", "")),

@@ -42,6 +42,8 @@ pub struct Window {
     pub(crate) number: u64,
     /// Superficie della scrivania, con le dimensioni che ha chiesto.
     pub(crate) panel: Option<(Panel, Size)>,
+    /// Desktop virtuale. Per una superficie della scrivania non conta.
+    pub(crate) desktop: u8,
     pub(crate) title: Title,
     pub(crate) minimum: Size,
     pub(crate) cursor: Cursor,
@@ -87,6 +89,7 @@ impl Window {
             key,
             number,
             panel: None,
+            desktop: 0,
             title,
             minimum,
             cursor: Cursor::default(),

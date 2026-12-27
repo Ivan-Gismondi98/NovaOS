@@ -42,7 +42,7 @@ mod message;
 mod request;
 mod title;
 
-pub use desktop::{Margins, News, Notification, OpenWindow, Panel, Place, Shortcut};
+pub use desktop::{Desktops, Margins, News, Notification, OpenWindow, Panel, Place, Shortcut};
 pub use event::{
     Appearance, Button, Configuration, Denial, Event, EventKind, MAX_EVENTS, Modifiers, Motion,
     Operation, Phase, Refusal, ThemeName, TransparencyCost, decode_events, encode_events,

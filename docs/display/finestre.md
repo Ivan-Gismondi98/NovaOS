@@ -78,6 +78,18 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 - Ogni schermo ha il proprio ingrandimento: quando una finestra cambia schermo, il programma riceve una nuova configurazione e la ridisegna nitida.
 - Passare a un'altra finestra, spostarla, ridimensionarla, ingrandirla e chiuderla è possibile anche senza puntatore, vedere [Tastiera](#tastiera).
 
+## Desktop virtuali
+
+Ogni finestra sta in un desktop, e se ne vede uno per volta. Le scelte sono nella [decisione 0132](../decisions/0132-desktop-virtuali.md).
+
+- Ctrl+Sistema+Destra passa al desktop seguente, e dopo l'ultimo ne apre uno nuovo, fino a otto. Ctrl+Sistema+Sinistra torna indietro. Lo stesso fanno i gesti del profilo in uso.
+- Un desktop vuoto si chiude quando lo si lascia.
+- Il menu Finestre elenca le finestre di tutti i desktop, mostra quello scelto e sposta la finestra in uso. Con più di un desktop la barra indica il numero.
+- Una finestra nascosta continua a funzionare, ma non riceve né input né focus. Se viene scelta dal dock o dal menu, il suo desktop torna visibile.
+- Se la scrivania si interrompe, i desktop e le loro finestre restano com'erano.
+
+Solo la scrivania conosce i desktop e può spostare le finestre: per le applicazioni è una richiesta vietata.
+
 ## Input
 
 - Un programma riceve solo l'input delle proprie finestre, con posizioni relative al contenuto.
@@ -170,7 +182,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 
 ## Limiti attuali
 
-- Panoramica, desktop virtuali, Edit Mode e blocco schermo vengono riconosciuti ma non hanno ancora effetto (Fase 13).
+- Panoramica e blocco schermo vengono riconosciuti ma non hanno ancora effetto (Fase 13).
 - Disposizione della tastiera, velocità del mouse e profilo dei gesti non si possono ancora scegliere. I tasti morti e la composizione dei caratteri mancano.
 - Il puntatore di attesa è fermo.
 - Le finestre sono opache. Cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente; la pagina per sceglierle arriva con la tappa 13.5.

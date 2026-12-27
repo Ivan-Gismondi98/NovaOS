@@ -818,7 +818,11 @@ pub(crate) fn create_desktop(
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
         }
-        Script::Notifications | Script::Controls | Script::Gestures | Script::Layout => (
+        Script::Notifications
+        | Script::Controls
+        | Script::Gestures
+        | Script::Layout
+        | Script::VirtualDesktops => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),

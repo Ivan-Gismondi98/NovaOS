@@ -67,12 +67,9 @@ fn capitalized(text: &str) -> String {
     })
 }
 
-/// Ha effetto solo dalla tappa dei desktop virtuali.
+/// Ha effetto solo dalla tappa della panoramica.
 fn is_planned(operation: Operation) -> bool {
-    matches!(
-        operation,
-        Operation::PreviousDesktop | Operation::NextDesktop | Operation::WindowOverview
-    )
+    operation == Operation::WindowOverview
 }
 
 fn name(operation: Operation) -> String {

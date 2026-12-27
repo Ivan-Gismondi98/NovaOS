@@ -1,8 +1,8 @@
 //! Superfici della scrivania, spazio che riservano ed elenco delle finestre per chi la mostra.
 
 use nova_display_protocol::{
-    EventKind, Margins, Message, News, Notification, OpenWindow, Panel, Place, Shortcut, Size,
-    WindowId,
+    Desktops, EventKind, Margins, Message, News, Notification, OpenWindow, Panel, Place, Shortcut,
+    Size, WindowId,
 };
 
 use crate::geometry::{Screen, sides};
@@ -49,6 +49,7 @@ impl WindowManager {
     pub fn end_session(&mut self) {
         self.clear_clipboard();
         self.notifications.clear();
+        self.desktops = Desktops::default();
         self.reserve(Margins::default());
     }
 
@@ -145,8 +146,7 @@ impl WindowManager {
     pub(crate) fn activate(&mut self, number: u64) {
         let window = self.windows.iter().find(|window| window.number == number);
         if let Some(key) = window.filter(|window| !window.is_panel()).map(Window::key) {
-            self.focus(key);
-            self.hover_if_idle();
+            self.reveal(key);
         }
     }
 
@@ -180,6 +180,7 @@ impl WindowManager {
                 .program(window.key.client)
                 .map_or(0, |program| program.number),
             is_focused: self.focus == Some(window.key),
+            desktop: window.desktop,
             title: window.title,
         }
     }
@@ -191,12 +192,19 @@ impl WindowManager {
             return None;
         }
         let known = self.known(client)?;
-        let mut current = self.windows().filter(|window| !window.is_panel());
+        // Anche quelle degli altri desktop.
+        let mut current = self
+            .windows
+            .iter()
+            .filter(|window| !window.is_panel() && window.content().is_some());
         let closed = known
             .keys()
             .find(|number| !self.windows.iter().any(|window| window.number == **number));
         if let Some(number) = closed {
             return Some(News::Closed(*number));
+        }
+        if self.known_desktops != self.desktops {
+            return Some(News::Desktops(self.desktops));
         }
         let changed = current.find_map(|window| {
             let window = self.describe(window);
@@ -212,6 +220,7 @@ impl WindowManager {
         match news {
             News::Open(window) => drop(known.insert(window.number, *window)),
             News::Closed(number) => drop(known.remove(number)),
+            News::Desktops(desktops) => self.known_desktops = *desktops,
             News::Notified(_) => drop(self.notifications.pop_front()),
         }
     }

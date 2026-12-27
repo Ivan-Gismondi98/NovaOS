@@ -1,6 +1,6 @@
 //! Aspetto e posto delle parti della scrivania.
 
-use nova_display_protocol::{Margins, Panel, Place, Size};
+use nova_display_protocol::{Desktops, Margins, Panel, Place, Size};
 use nova_ui::View;
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
@@ -24,6 +24,11 @@ pub(crate) const LAUNCHER: WidgetId = WidgetId::new("launcher");
 pub(crate) const WINDOWS: WidgetId = WidgetId::new("finestre");
 pub(crate) const USER: WidgetId = WidgetId::new("utente");
 pub(crate) const WINDOW: WidgetId = WidgetId::new("finestra");
+/// Desktop virtuale, da zero.
+pub(crate) const DESKTOP: WidgetId = WidgetId::new("desktop");
+/// Spostano la finestra in uso in un altro desktop.
+pub(crate) const MOVE_BACK: WidgetId = WidgetId::new("sposta-indietro");
+pub(crate) const MOVE_ON: WidgetId = WidgetId::new("sposta-avanti");
 pub(crate) const APPLICATION: WidgetId = WidgetId::new("applicazione");
 pub(crate) const SETTINGS_ITEM: WidgetId = WidgetId::new("impostazioni");
 pub(crate) const LOG_OUT: WidgetId = WidgetId::new("esci");
@@ -189,12 +194,18 @@ pub(crate) fn margins(theme: &ResolvedTheme) -> Margins {
 }
 
 pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
+    let Desktops { current, count } = state.desktops;
+    let desktop = match count {
+        1 => String::new(),
+        _ => format!("{} di {count}", desktop_name(current)),
+    };
     let content = Node::row([
         Node::row([]).width(Length::Fixed(base::SPACE_1)),
         Node::picture("simbolo-semplificato", 24.0),
         Node::text("NOVA OS", TextRole::Heading),
         Node::button(APPLICATIONS, "Applicazioni", ButtonStyle::Plain),
         Node::button(WINDOWS, "Finestre", ButtonStyle::Plain),
+        Node::text(desktop, TextRole::Body).secondary(),
         Node::spacer(),
         Node::text(state.time.as_str(), TextRole::Label),
         Node::icon_button(CONTROLS, "sliders", "Controlli rapidi"),
@@ -295,6 +306,64 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
     Layer::new(DOCK, "Dock", area, root)
 }
 
+fn desktop_name(index: u8) -> String {
+    format!("Desktop {}", index + 1)
+}
+
+/// Desktop aperti e ciò che ci si può fare. Vuoto finché non c'è una finestra: un desktop solo e vuoto non serve.
+fn desktops(state: &State) -> Vec<Node> {
+    let Desktops { current, count } = state.desktops;
+    if state.windows.is_empty() {
+        return Vec::new();
+    }
+    let mut items = vec![Node::separator()];
+    if count > 1 {
+        items.extend((0..count).map(|index| {
+            let detail = (index == current).then_some("Visibile");
+            Node::menu_item(DESKTOP.item(index.into()), desktop_name(index), detail)
+        }));
+    }
+    let is_used = state.windows.iter().any(|window| window.desktop == current);
+    if is_used && count < Desktops::MAX {
+        items.push(Node::menu_item(
+            DESKTOP.item(count.into()),
+            "Nuovo desktop",
+            None,
+        ));
+    }
+    for (id, text) in [
+        (MOVE_BACK, "Sposta nel desktop precedente"),
+        (MOVE_ON, "Sposta nel desktop seguente"),
+    ] {
+        if state.moved(id).is_some() {
+            items.push(Node::menu_item(id, text, None));
+        }
+    }
+    items
+}
+
+impl State {
+    /// Finestra e desktop di una voce che la sposta, se si può.
+    pub(crate) fn moved(&self, id: WidgetId) -> Option<(u64, u8)> {
+        let Desktops { current, count } = self.desktops;
+        let number = self.current?;
+        let index = if id == MOVE_BACK {
+            current.checked_sub(1)?
+        } else if id == MOVE_ON {
+            current + 1
+        } else {
+            return None;
+        };
+        let here = self
+            .windows
+            .iter()
+            .filter(|window| window.desktop == current);
+        // Da sola in un desktop non ha bisogno di uno nuovo.
+        let can_open = count < Desktops::MAX && here.count() > 1;
+        (index < count || can_open).then_some((number, index))
+    }
+}
+
 pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     let note = |text: String| {
         Node::row([Node::paragraph(text, TextRole::Caption).secondary()]).padding(base::SPACE_2)
@@ -311,7 +380,13 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                         "" => "Senza titolo",
                         title => title,
                     };
-                    Node::menu_item(WINDOW.item(index), title, is_current.then_some("In uso"))
+                    let detail = if is_current {
+                        Some("In uso".into())
+                    } else {
+                        let is_elsewhere = window.desktop != state.desktops.current;
+                        is_elsewhere.then(|| desktop_name(window.desktop))
+                    };
+                    Node::menu_item(WINDOW.item(index), title, detail.as_deref())
                 })
                 .collect();
             match state.windows.len().saturating_sub(MAX_WINDOWS) {
@@ -319,6 +394,7 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                 0 => {}
                 others => items.push(note(format!("Altre {others} con Alt+Tab"))),
             }
+            items.extend(desktops(state));
             ("Finestre", items)
         }
         Menu::User => {

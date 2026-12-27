@@ -48,6 +48,7 @@ fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
         number,
         application,
         is_focused,
+        desktop: 0,
         title: Title::new(title),
     })
 }
