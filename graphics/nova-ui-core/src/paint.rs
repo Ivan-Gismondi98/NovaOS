@@ -366,6 +366,10 @@ impl Painter<'_> {
                 }
             }
             Kind::Separator => self.fill(rect, 0.0, self.quiet_border()),
+            Kind::Image { bitmap, .. } => self.push(Command::Image {
+                bitmap: bitmap.clone(),
+                rect,
+            }),
             Kind::Icon { icon, colored, .. } => {
                 self.icon(icon, rect, (!colored).then_some(colors.text));
             }

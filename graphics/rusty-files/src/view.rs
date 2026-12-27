@@ -6,6 +6,7 @@ use nova_ui::core::{
 use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::files::{Dialog, Files, MAX_TABS, Place, TITLE, Tab};
+use crate::folder::Preview;
 use crate::text;
 use crate::transfer::Kind;
 
@@ -333,7 +334,15 @@ impl Files {
         let mut nodes = Vec::new();
         match (selected.next(), selected.next()) {
             (Some(item), None) => {
-                nodes.push(Node::picture(item.icon(), 64.0));
+                nodes.push(match &self.tab().preview {
+                    Some(Preview::Picture(picture)) => {
+                        // Accanto resta il posto per la barra di scorrimento.
+                        let side = width - 3.0 * base::SPACE_3;
+                        let label = format!("Anteprima di {}", item.name);
+                        Node::image(picture.clone(), label, (side, side))
+                    }
+                    _ => Node::picture(item.icon(), 64.0),
+                });
                 nodes.push(Node::paragraph(item.name.as_str(), TextRole::Label));
                 if !item.detail.is_empty() {
                     nodes.push(Node::paragraph(item.detail.as_str(), TextRole::Caption));
@@ -342,14 +351,17 @@ impl Files {
                     nodes.push(Node::paragraph("Sola lettura", TextRole::Caption));
                 }
                 match &self.tab().preview {
-                    Some(Ok(text)) => {
+                    Some(Preview::Text(text)) => {
                         nodes.push(Node::separator());
                         nodes.push(Node::paragraph(text.as_str(), TextRole::Caption));
                     }
-                    Some(Err(reason)) => {
+                    Some(Preview::Loading(_)) => {
+                        nodes.push(Node::paragraph("Preparo l'anteprima…", TextRole::Caption));
+                    }
+                    Some(Preview::Nothing(reason)) => {
                         nodes.push(Node::paragraph(*reason, TextRole::Caption));
                     }
-                    None => {}
+                    Some(Preview::Picture(_)) | None => {}
                 }
             }
             (Some(_), Some(_)) => {

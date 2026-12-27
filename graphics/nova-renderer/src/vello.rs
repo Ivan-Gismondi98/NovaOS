@@ -12,7 +12,7 @@ use core::f64::consts::TAU;
 use core::time::Duration;
 
 use nova_theme::{Color, TextStyle};
-use nova_ui_core::{Command, Paint, Point, Rect, Scene, TextMeasurer};
+use nova_ui_core::{Bitmap, Command, Paint, Point, Rect, Scene, TextMeasurer};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
     FontContext, FontFamily, FontWeight, FontWidth, Layout, LayoutContext, LineHeight,
@@ -214,6 +214,32 @@ impl VelloEngine {
             }
         }
         Ok(())
+    }
+
+    /// Adatta un'immagine al rettangolo.
+    fn draw_bitmap(&mut self, bitmap: &Bitmap, rect: Rect, scale: f32) {
+        let area = physical(rect, scale);
+        let pixmap = vello_cpu::Pixmap::from_parts(
+            bitmap.pixels().to_vec(),
+            bitmap.width(),
+            bitmap.height(),
+            PixelMetadata {
+                alpha_type: ImageAlphaType::AlphaPremultiplied,
+                may_have_transparency: true,
+            },
+        );
+        self.context.set_paint(Image {
+            image: ImageSource::Pixmap(Arc::new(pixmap)),
+            sampler: ImageSampler::default(),
+        });
+        let fit = Affine::scale_non_uniform(
+            area.width() / f64::from(bitmap.width()),
+            area.height() / f64::from(bitmap.height()),
+        );
+        self.context
+            .set_paint_transform(Affine::translate((area.x0, area.y0)) * fit);
+        self.context.fill_rect(&area);
+        self.context.reset_paint_transform();
     }
 
     fn draw_image(
@@ -420,6 +446,7 @@ impl VelloEngine {
                     );
                     self.draw_image(icon, size as u16, size as u16, x, y, &area.to_path(0.1));
                 }
+                Command::Image { bitmap, rect } => self.draw_bitmap(bitmap, *rect, scale),
                 Command::Ring {
                     rect,
                     share,

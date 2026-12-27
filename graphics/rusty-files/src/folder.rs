@@ -5,8 +5,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use nova_ui::core::Bitmap;
 use nova_ui::fold;
 
+use crate::picture::{self, Loading};
 use crate::text;
 use crate::trash::{Trash, Trashed};
 
@@ -174,8 +176,26 @@ impl Finder {
     }
 }
 
-/// Inizio di un file di testo, o il motivo per cui non si mostra.
-pub(crate) fn preview(path: &Path) -> Result<String, &'static str> {
+/// Ciò che si vede di un file senza aprirlo.
+pub(crate) enum Preview {
+    Text(String),
+    Picture(Bitmap),
+    /// Immagine che si sta leggendo.
+    Loading(Loading),
+    /// Il motivo per cui non c'è.
+    Nothing(&'static str),
+}
+
+pub(crate) fn preview(path: &Path) -> Preview {
+    match picture::open(path) {
+        Some(Ok(loading)) => Preview::Loading(loading),
+        Some(Err(reason)) => Preview::Nothing(reason),
+        None => read_text(path).map_or_else(Preview::Nothing, Preview::Text),
+    }
+}
+
+/// Inizio di un file di testo.
+fn read_text(path: &Path) -> Result<String, &'static str> {
     use std::io::Read;
 
     let mut data = Vec::new();

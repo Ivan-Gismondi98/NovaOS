@@ -8,6 +8,7 @@
 mod disks;
 mod files;
 mod folder;
+mod picture;
 #[cfg(target_os = "nova")]
 mod system;
 #[cfg(test)]

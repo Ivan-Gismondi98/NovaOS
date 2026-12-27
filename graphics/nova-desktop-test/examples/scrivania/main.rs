@@ -243,6 +243,10 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.click_in(Role::ListItem, "Viaggi")?;
     session.click_in(Role::ListItem, "Viaggi")?;
     session.look("cartella")?;
+    session.click_in(Role::ListItem, "Lisbona")?;
+    session.click_in(Role::ListItem, "Lisbona")?;
+    session.click_in(Role::ListItem, "panorama.jpg")?;
+    session.look("fotografia")?;
     session.click_in(Role::Button, "Nuova scheda")?;
     session.click_in(Role::NavigationItem, files::STICK)?;
     session.look("chiavetta")?;

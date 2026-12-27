@@ -19,6 +19,10 @@ const DOCUMENTS: [(&str, &str); 5] = [
         "Gentile Anna,\n\nti scrivo per raccontarti del viaggio a Lisbona.\n\nA presto,\nMario\n",
     ),
 ];
+const PHOTO: (&str, &[u8]) = (
+    "Viaggi/Lisbona/panorama.jpg",
+    include_bytes!("../../../rusty-files/tests/immagini/panorama.jpg"),
+);
 /// Il 20 dicembre 2026.
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 /// Nome della chiavetta creata da `tools/nova-dev`, `external.rs`.
@@ -30,14 +34,16 @@ pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
         fs::remove_dir_all(place)?;
     }
     let documents = place.join(user);
-    for (path, text) in DOCUMENTS {
+    let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));
+    for (path, data) in texts.into_iter().chain([PHOTO]) {
         let path = documents.join(path);
         fs::create_dir_all(path.parent().ok_or("cartella assente")?)?;
-        fs::write(path, text)?;
+        fs::write(path, data)?;
     }
     // Le cartelle dopo i file, che ne cambiano la data.
     let folders = ["Ricette", "Viaggi/Lisbona", "Viaggi"];
-    for path in DOCUMENTS.map(|(path, _)| path).into_iter().chain(folders) {
+    let files = DOCUMENTS.map(|(path, _)| path);
+    for path in files.into_iter().chain([PHOTO.0]).chain(folders) {
         let file = File::open(documents.join(path))?;
         file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
     }

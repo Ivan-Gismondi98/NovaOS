@@ -202,7 +202,8 @@ Peso 8, in corso.
 - da fare: RustySettings, con volume e dispositivi audio, schermi, energia e account
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
-- da fare: RustyFiles, con anteprime delle immagini e archivi compressi
+- QEMU, `rustyfiles`: RustyFiles, anteprime delle immagini
+- da fare: RustyFiles, con archivi compressi
 - da fare: RustyTerminal
 - da fare: RustyMonitor e RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire

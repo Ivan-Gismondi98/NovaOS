@@ -1199,6 +1199,8 @@ dependencies = [
  "nova-rt",
  "nova-system-sounds-client",
  "nova-ui",
+ "png",
+ "zune-jpeg",
 ]
 
 [[package]]
