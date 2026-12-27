@@ -7,6 +7,7 @@
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::arch::asm;
+use core::arch::x86_64::__cpuid;
 use core::time::Duration;
 
 use nova_linux_abi::{Errno, encode, number};
@@ -129,27 +130,99 @@ impl Signals {
     }
 }
 
-/// Il contenuto dei registri vettoriali, nel formato del processore.
-#[repr(C, align(16))]
-struct Vectors([u8; 512]);
+/// Il contenuto dei registri vettoriali, come lo trova un programma su Linux: nel formato del processore, con una
+/// descrizione nella parte che questo non usa.
+#[repr(C, align(64))]
+struct Vectors([u8; Self::SIZE]);
 
 impl Vectors {
-    fn save() -> Self {
-        let mut vectors = Self([0; 512]);
-        // SAFETY: scrive 512 byte allineati. I registri sono quelli del programma: questo non li usa.
-        unsafe {
-            asm!("fxsave64 [{}]", in(reg) &raw mut vectors.0, options(nostack, preserves_flags));
+    /// Registri x87 e SSE.
+    const BASIC: usize = 512;
+    /// Anche quelli AVX.
+    const WIDE: usize = 832;
+    const SIZE: usize = Self::WIDE + 4;
+    /// Parti di cui NOVA OS permette l'uso.
+    const COMPONENTS: u32 = 0b111;
+    const DESCRIPTION: usize = 464;
+    /// Segnano l'inizio della descrizione e la fine dei registri AVX.
+    const START: u32 = 0x4650_5853;
+    const END: u32 = 0x4650_5845;
+
+    /// Il processore ha i registri AVX e il sistema ne permette l'uso.
+    fn is_wide() -> bool {
+        __cpuid(1).ecx & 1 << 27 != 0
+    }
+
+    /// Byte che contano.
+    fn length() -> usize {
+        if Self::is_wide() {
+            Self::SIZE
+        } else {
+            Self::BASIC
         }
+    }
+
+    fn save() -> Self {
+        let mut vectors = Self([0; Self::SIZE]);
+        let area = &raw mut vectors.0;
+        if !Self::is_wide() {
+            // SAFETY: scrive 512 byte allineati. I registri sono quelli del programma: questo non li usa.
+            unsafe { asm!("fxsave64 [{}]", in(reg) area, options(nostack, preserves_flags)) };
+            return vectors;
+        }
+        // SAFETY: come sopra, per 832 byte.
+        unsafe {
+            asm!("xsave64 [{}]", in(reg) area, in("eax") Self::COMPONENTS, in("edx") 0, options(nostack, preserves_flags));
+        }
+        let description = [
+            Self::START,
+            Self::SIZE as u32,
+            Self::COMPONENTS,
+            0,
+            Self::WIDE as u32,
+        ];
+        for (index, word) in description.into_iter().enumerate() {
+            vectors.set_word(Self::DESCRIPTION + 4 * index, word);
+        }
+        vectors.set_word(Self::WIDE, Self::END);
         vectors
     }
 
+    fn word(&self, offset: usize) -> u32 {
+        let bytes = self.0[offset..].first_chunk().copied();
+        u32::from_le_bytes(bytes.unwrap_or_default())
+    }
+
+    fn set_word(&mut self, offset: usize, value: u32) {
+        self.0[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// Un programma può aver scritto qualunque valore.
     fn restore(mut self) {
         /// Prima metà di `MXCSR`: gli altri bit sono riservati, e il processore li rifiuta.
         const CONTROL: core::ops::Range<usize> = 26..28;
         self.0[CONTROL].fill(0);
-        // SAFETY: legge 512 byte allineati e senza bit riservati. I registri sono del programma.
+        if !Self::is_wide() {
+            // SAFETY: legge 512 byte allineati e senza bit riservati. I registri sono del programma.
+            unsafe {
+                asm!("fxrstor64 [{}]", in(reg) &raw const self.0, options(nostack, preserves_flags));
+            }
+            return;
+        }
+        let is_complete = self.word(Self::DESCRIPTION) == Self::START
+            && self.word(Self::DESCRIPTION + 4) == Self::SIZE as u32
+            && self.word(Self::WIDE) == Self::END;
+        // Senza la descrizione valgono solo i primi 512 byte, e i registri AVX tornano a zero.
+        let present = if is_complete {
+            self.word(Self::BASIC) & Self::COMPONENTS
+        } else {
+            0b11
+        };
+        self.0[Self::BASIC..Self::BASIC + 64].fill(0);
+        self.set_word(Self::BASIC, present);
+        // SAFETY: legge 832 byte allineati, con una descrizione delle sole parti attive. Per il resto come sopra.
         unsafe {
-            asm!("fxrstor64 [{}]", in(reg) &raw const self.0, options(nostack, preserves_flags));
+            asm!("xrstor64 [{}]", in(reg) &raw const self.0, in("eax") Self::COMPONENTS, in("edx") 0, options(nostack, preserves_flags));
         }
     }
 }
@@ -574,7 +647,8 @@ impl Linux {
         } else {
             registers.stack.wrapping_sub(RED_ZONE)
         };
-        let vectors = top.wrapping_sub(512) & !63;
+        let length = Vectors::length();
+        let vectors = top.wrapping_sub(length as u64) & !63;
         // Come dopo una `call`: l'indirizzo a cui tornare rompe l'allineamento a 16 byte.
         let start = (vectors.wrapping_sub(8 * FRAME as u64) & !15).wrapping_sub(8);
 
@@ -590,8 +664,8 @@ impl Linux {
         frame[MASK] = self.thread.saved.take().unwrap_or(blocked);
         frame[INFORMATION..].copy_from_slice(&information.to_words(signal));
         self.memory
-            .write(vectors, 512)?
-            .copy_from_slice(&Vectors::save().0);
+            .write(vectors, length as u64)?
+            .copy_from_slice(&Vectors::save().0[..length]);
         self.memory.write_words(start, &frame)?;
 
         let own = if options & NOT_BLOCKED == 0 {
@@ -621,11 +695,10 @@ impl Linux {
         // La funzione ha già tolto l'indirizzo a cui tornare.
         let start = registers.stack.wrapping_sub(8);
         let frame: [u64; FRAME] = self.memory.read_words(start)?;
-        let mut vectors = Vectors([0; 512]);
+        let mut vectors = Vectors([0; Vectors::SIZE]);
         if frame[VECTORS] != 0 {
-            vectors
-                .0
-                .copy_from_slice(self.memory.read(frame[VECTORS], 512)?);
+            let length = Vectors::length();
+            vectors.0[..length].copy_from_slice(self.memory.read(frame[VECTORS], length as u64)?);
             vectors.restore();
         }
         let context = frame[REGISTERS..].first_chunk().ok_or(Errno::Fault)?;

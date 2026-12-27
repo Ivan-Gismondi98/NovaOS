@@ -661,7 +661,7 @@ pub fn enable_protections() -> Protections {
     const FLOATING_POINT_DISABLED: u64 = 1 << 2 | 1 << 3;
     /// Istruzioni SSE.
     const VECTOR_FEATURES: u64 = 1 << 9 | 1 << 10;
-    /// Registri AVX e successivi, che il kernel non salva: un programma vi troverebbe i dati di un altro.
+    /// Registri AVX, che [`super::enable_defenses`] permette quando è sicuro.
     const EXTENDED_STATE: u64 = 1 << 18;
     /// Lettura dei contatori di prestazioni e scrittura delle basi dei segmenti da parte dei
     /// programmi.

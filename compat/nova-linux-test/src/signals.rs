@@ -1,5 +1,6 @@
 //! Segnali: funzioni che li ricevono, attese interrotte e invii tra thread e tra processi.
 
+use std::arch::asm;
 use std::cell::UnsafeCell;
 use std::ffi::{c_int, c_long, c_uint, c_ulong, c_void};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -103,6 +104,10 @@ extern "C" fn receive(signal: c_int, information: *const Information, context: *
     // Usa i registri vettoriali, che chi è stato interrotto deve ritrovare.
     let numbers: [f64; 8] = array::from_fn(|index| hint::black_box(index as f64) * 1.5);
     RESULT.store(numbers.iter().sum::<f64>().to_bits(), Ordering::Relaxed);
+    if is_x86_feature_detected!("avx") {
+        // SAFETY: il processore ha l'istruzione. Una funzione può cambiare tutti questi registri.
+        unsafe { asm!("vzeroall", clobber_abi("C")) };
+    }
     SIGNAL.store(signal, Ordering::Relaxed);
     SENDER.store(information.process, Ordering::Relaxed);
     STATUS.store(information.status, Ordering::Relaxed);
@@ -184,6 +189,12 @@ fn receive_own() -> io::Result<()> {
     assert_eq!(before.iter().sum::<f64>(), 30.0);
     assert_eq!(f64::from_bits(RESULT.load(Ordering::Relaxed)), 42.0);
     assert_eq!((count(), SIGNAL.load(Ordering::Relaxed)), (1, USER_1));
+    if is_x86_feature_detected!("avx") {
+        // SAFETY: il processore ha le istruzioni e il sistema ne permette l'uso.
+        unsafe { keep_wide_registers(own) };
+        COUNT.store(1, Ordering::SeqCst);
+        println!("Registri AVX conservati");
+    }
     assert_eq!(SENDER.load(Ordering::Relaxed), own);
 
     // Uno bloccato attende, e due uguali contano come uno.
@@ -235,6 +246,32 @@ fn receive_own() -> io::Result<()> {
     done(unsafe { raise(USER_1) })?;
     assert_eq!(code(handle(9, receive, 0)), INVALID);
     Ok(())
+}
+
+/// La funzione del segnale azzera i registri AVX, che il programma ritrova comunque.
+#[target_feature(enable = "avx")]
+fn keep_wide_registers(own: c_int) {
+    use std::arch::x86_64::{_mm256_loadu_pd, _mm256_storeu_pd};
+
+    let values = [1.5, 2.5, 3.5, 4.5];
+    let mut found = [0.0; 4];
+    // SAFETY: gli indirizzi sono validi. La chiamata `kill` (62) torna dopo aver eseguito `receive`, e cambia solo
+    // i registri indicati.
+    unsafe {
+        let wide = _mm256_loadu_pd(values.as_ptr());
+        let after;
+        asm!(
+            "syscall",
+            inout("rax") 62_i64 => _,
+            in("rdi") i64::from(own),
+            in("rsi") i64::from(USER_1),
+            out("rcx") _,
+            out("r11") _,
+            inout("ymm7") wide => after,
+        );
+        _mm256_storeu_pd(found.as_mut_ptr(), after);
+    }
+    assert_eq!(found, values);
 }
 
 fn interrupt_waits() -> io::Result<()> {

@@ -219,7 +219,8 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         | Behavior::SingleStep
         | Behavior::LeaveUserMemory
         | Behavior::CalculationError
-        | Behavior::ExtendedRegisters => run_forbidden_instruction(*behavior),
+        | Behavior::ExtendedRegisters
+        | Behavior::WideRegisters => run_forbidden_instruction(*behavior),
     }
     nova_rt::exit(NOT_STOPPED)
 }
@@ -295,7 +296,8 @@ fn run_forbidden_instruction(behavior: Behavior) {
                 let control = 0x0340_u16;
                 asm!("fldcw [{}]", "fld1", "fldz", "fdivp", "fwait", in(reg) &raw const control);
             }
-            Behavior::ExtendedRegisters => asm!("vxorps ymm0, ymm0, ymm0"),
+            Behavior::ExtendedRegisters => asm!("vpxorq zmm0, zmm0, zmm0"),
+            Behavior::WideRegisters => asm!("vxorps ymm0, ymm0, ymm0"),
             _ => {}
         }
     }

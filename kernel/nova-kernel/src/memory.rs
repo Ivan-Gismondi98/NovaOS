@@ -131,6 +131,14 @@ pub(crate) fn init(info: &BootInfo<'_>) {
         yes_no(protections.user_access)
     );
     println!("Esecuzione speculativa: {defenses}");
+    println!(
+        "Istruzioni AVX nei programmi: {}",
+        if nova_hal::has_wide_vectors() {
+            "permesse"
+        } else {
+            "vietate"
+        }
+    );
 }
 
 /// Prepara ciò che i programmi condividono con il kernel, se il processore richiede tabelle separate.

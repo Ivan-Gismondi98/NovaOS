@@ -951,6 +951,12 @@ fn check_isolation(info: &BootInfo<'_>) {
             "{behavior:?} ({argument:#x}): {outcome:?}, atteso {error:#x}"
         );
     }
+    let outcome = start(program, Behavior::WideRegisters, 0).wait();
+    let is_stopped = outcome == ProgramOutcome::Failed(UD);
+    assert!(
+        is_stopped != nova_hal::has_wide_vectors(),
+        "istruzioni AVX: {outcome:?}"
+    );
     let outcome = start(program, Behavior::Panic, 0).wait();
     assert!(outcome == ProgramOutcome::Exited(101), "Panic: {outcome:?}");
 

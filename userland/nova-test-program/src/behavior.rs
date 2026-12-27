@@ -59,8 +59,10 @@ behaviors! {
     LeaveUserMemory,
     /// Provoca un errore di calcolo dopo aver chiesto che venga segnalato.
     CalculationError,
-    /// Usa registri vettoriali che il kernel non salva.
+    /// Usa un registro di AVX-512, che il kernel non salva.
     ExtendedRegisters,
+    /// Usa un registro di AVX.
+    WideRegisters,
     /// Riempie i registri vettoriali di valori che dipendono dall'argomento, e controlla di ritrovarli.
     KeepVectors,
     Panic,

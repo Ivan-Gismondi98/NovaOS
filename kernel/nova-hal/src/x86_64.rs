@@ -41,7 +41,7 @@ pub use user::{
     FAST_CALL, Redirection, SystemCall, copy_shared, leave_user, run_user, set_thread_pointer,
     set_user_handlers, set_user_stack,
 };
-pub use vectors::VectorState;
+pub use vectors::{VectorState, has_wide_vectors};
 
 use crate::{Access, CpuInfo, MAX_PROCESSORS, Outcome};
 
