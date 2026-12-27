@@ -5,6 +5,7 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{ResolvedTheme, base};
 
+use crate::disks::{Content, Disk};
 use crate::files::{Dialog, Files, MAX_TABS, Place, TITLE, Tab};
 use crate::folder::Preview;
 use crate::text;
@@ -27,6 +28,7 @@ pub(crate) const ITEM: WidgetId = WidgetId::new("elemento");
 pub(crate) const PREVIEW: WidgetId = WidgetId::new("dettagli");
 pub(crate) const CHOOSE: WidgetId = WidgetId::new("scegli");
 pub(crate) const COMMAND: WidgetId = WidgetId::new("comando");
+pub(crate) const PREPARE: WidgetId = WidgetId::new("prepara");
 pub(crate) const STOP: WidgetId = WidgetId::new("interrompi");
 pub(crate) const DIALOG: WidgetId = WidgetId::new("domanda");
 pub(crate) const NAME: WidgetId = WidgetId::new("nome");
@@ -183,6 +185,16 @@ impl Files {
             .width(Length::Fill),
         );
         nodes.push(Node::text(self.path_of(&tab.place), TextRole::Heading));
+        if let Some(disk) = self.unknown_disk() {
+            nodes.extend(show_unknown(disk));
+            if let Some(message) = &self.message {
+                nodes.push(Node::paragraph(message.as_str(), TextRole::Body));
+            }
+            return Node::column(nodes)
+                .padding(base::SPACE_4)
+                .gap(base::SPACE_2)
+                .width(Length::Fill);
+        }
         nodes.extend(self.show_commands(width, button));
         nodes.push(self.show_state(button * 1.9));
         // Con il testo grande in una finestra piccola l'elenco non avrebbe più posto: allora scorre tutto insieme.
@@ -383,6 +395,26 @@ impl Files {
     }
 }
 
+/// Un disco senza file da mostrare.
+fn show_unknown(disk: &Disk) -> Vec<Node> {
+    let text = |text: &str| Node::paragraph(text, TextRole::Body).width(Length::Fill);
+    if disk.content == Content::Preparing {
+        return vec![text(
+            "Preparo il disco. Non toglierlo finché non compare «Il disco è pronto».",
+        )];
+    }
+    vec![
+        text(
+            "NOVA OS non riesce a leggere questo disco. Può essere vuoto o danneggiato, oppure contenere dati \
+             cifrati o di un altro sistema.",
+        ),
+        text(
+            "Se è vuoto, o se non ti serve ciò che contiene, puoi prepararlo per conservare i tuoi file.",
+        ),
+        Node::button(PREPARE, "Prepara il disco…", ButtonStyle::Secondary),
+    ]
+}
+
 fn describe(tab: &Tab) -> String {
     let count = text::count(tab.items.len());
     let state = match &tab.finder {
@@ -432,6 +464,13 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
             let text = Node::paragraph(text, TextRole::Body);
             (title, text, "Elimina per sempre", "Annulla")
         }
+        Dialog::Prepare(disk) => {
+            let title = format!("Cancellare tutto su «{}»?", disk.name);
+            let text = "Diventerà un disco vuoto, che si usa anche con altri computer (exFAT). Ciò che contiene \
+                        adesso non si potrà più recuperare.";
+            let text = Node::paragraph(text, TextRole::Body);
+            (title, text, "Cancella e prepara", "Annulla")
+        }
         Dialog::Leave => {
             let text = "Se interrompi, gli originali restano intatti e la copia incompleta viene eliminata. \
                         Poi potrai chiudere la finestra.";
@@ -446,7 +485,9 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
     };
     let confirm_style = match dialog {
         // La scelta che non si può annullare non è quella in evidenza.
-        Dialog::Destroy(_) | Dialog::Erase(_) | Dialog::Leave => ButtonStyle::Secondary,
+        Dialog::Destroy(_) | Dialog::Erase(_) | Dialog::Prepare(_) | Dialog::Leave => {
+            ButtonStyle::Secondary
+        }
         _ => ButtonStyle::Primary,
     };
     let cancel_style = match confirm_style {

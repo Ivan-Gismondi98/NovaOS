@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusty_files::{Disk, Disks};
+use rusty_files::{Content, Disk, Disks};
 
 use crate::comune::Outcome;
 
@@ -27,6 +27,11 @@ const PHOTO: (&str, &[u8]) = (
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 /// Nome della chiavetta creata da `tools/nova-dev`, `external.rs`.
 pub(crate) const STICK: &str = "LE MIE FOTO";
+
+/// Disco illeggibile, da 64 MiB.
+pub(crate) const UNKNOWN: &str = "Disco da 67,1 MB";
+/// Lo stesso, preparato: resta il volume, da 62 MiB.
+const PREPARED: &str = "Disco da 65,0 MB";
 
 /// Cartelle con i documenti di un utente e con il contenuto della chiavetta.
 pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
@@ -56,17 +61,52 @@ pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
     Ok((documents, stick))
 }
 
-/// La cartella della chiavetta, se è collegata.
-pub(crate) struct Stick(pub(crate) Option<PathBuf>);
+/// La chiavetta e un disco illeggibile, se sono collegati.
+pub(crate) struct Sticks {
+    /// Cartella della chiavetta.
+    stick: Option<PathBuf>,
+    unknown: Option<Disk>,
+}
 
-impl Disks for Stick {
+impl Sticks {
+    pub(crate) fn new(stick: Option<PathBuf>) -> Self {
+        let unknown = stick.is_some().then(|| Disk {
+            name: UNKNOWN.into(),
+            path: "/dischi/sconosciuto".into(),
+            is_writable: false,
+            content: Content::Unknown,
+        });
+        Self { stick, unknown }
+    }
+}
+
+impl Disks for Sticks {
     fn look(&mut self) -> Vec<Disk> {
-        let stick = self.0.iter().map(|path| Disk {
+        let stick = self.stick.iter().map(|path| Disk {
             name: STICK.into(),
             path: path.clone(),
             is_writable: true,
+            content: Content::Files,
         });
-        stick.collect()
+        let disks = stick.chain(self.unknown.clone()).collect();
+        if let Some(unknown) = &mut self.unknown
+            && unknown.content == Content::Preparing
+            && let Some(place) = self.stick.as_ref().and_then(|stick| stick.parent())
+        {
+            // Al prossimo sguardo è pronto.
+            let path = place.join("preparato");
+            let content = match fs::create_dir_all(&path) {
+                Ok(()) => Content::Files,
+                Err(_) => Content::Unknown,
+            };
+            *unknown = Disk {
+                name: PREPARED.into(),
+                path,
+                is_writable: true,
+                content,
+            };
+        }
+        disks
     }
 
     fn open(&mut self, _disk: &Disk) -> Result<(), String> {
@@ -83,6 +123,13 @@ impl Disks for Stick {
             entries.try_for_each(|entry| File::open(entry?.path())?.set_modified(SystemTime::now()))
         });
         result.map_err(|error| error.to_string())
+    }
+
+    fn prepare(&mut self, _disk: &Disk) -> Result<(), String> {
+        if let Some(unknown) = &mut self.unknown {
+            unknown.content = Content::Preparing;
+        }
+        Ok(())
     }
 
     fn has_lost_changes(&mut self) -> bool {

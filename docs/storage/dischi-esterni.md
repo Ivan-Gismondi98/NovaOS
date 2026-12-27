@@ -84,7 +84,7 @@ In QEMU:
 
 - `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT;
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte;
-- `rustyfiles`: l'utente sposta, crea ed elimina file su una chiavetta.
+- `rustyfiles`: l'utente sposta, crea ed elimina file su una chiavetta, e prepara un disco illeggibile.
 
 Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con `fsck.fat` e `fsck.exfat` se sono installati, e che tutti gli altri siano identici a prima. La scrittura su ext4 si prova nello scenario `copie`.
 

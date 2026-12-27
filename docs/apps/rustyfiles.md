@@ -48,6 +48,7 @@ Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conse
 - **Non hanno un Cestino:** ciò che si elimina è perso, e RustyFiles lo chiede prima.
 - Si annullano solo i nuovi nomi e gli spostamenti dentro lo stesso disco.
 - Una copia interrotta perché il disco è stato tolto resta nascosta, con un nome che inizia con `.rustyfiles-incompleto-`. La copia successiva nella stessa cartella la elimina.
+- **Un disco vuoto o danneggiato si può preparare.** RustyFiles spiega che cosa può contenere, chiede conferma e lo cancella. Poi lo apre, pronto per i file, in formato exFAT. Il comando non compare per i dischi che il sistema sa leggere.
 
 ## Diritti
 
@@ -70,10 +71,10 @@ Su Linux:
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
 
 - `mario`, con il mouse: anteprima di un testo e di una fotografia, due schede, copia dalla chiavetta, ricerca, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
-- `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, crea e rinomina una cartella;
-- dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` se è installato.
+- `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, crea e rinomina una cartella; prepara un disco illeggibile e vi crea una cartella;
+- dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` e `fsck.exfat` se sono installati.
 
-**Non provato in QEMU:** uno spegnimento durante una copia, l'avviso per un disco tolto troppo presto e quello per un disco in sola lettura, provati solo su Linux.
+**Non provato in QEMU:** uno spegnimento durante una copia, l'avviso per un disco tolto troppo presto, quello per un disco in sola lettura e una preparazione non riuscita, provati solo su Linux.
 
 **Richiede uno schermo tattile fisico:** comodità e precisione del tocco sull'elenco.
 
@@ -83,7 +84,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 - Mancano gli archivi compressi, il trascinamento e le anteprime dentro all'elenco.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
-- Non si può ancora preparare da qui un disco vuoto o danneggiato.
+- Un disco che il sistema sa leggere non si può svuotare con un solo comando, e a un disco non si può dare un nome.
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.
 - La data è quella UTC: il sistema non conosce ancora il fuso orario.
 - I file con un nome che inizia con un punto non si vedono.

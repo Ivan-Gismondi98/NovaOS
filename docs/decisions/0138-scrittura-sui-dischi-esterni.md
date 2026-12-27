@@ -3,7 +3,7 @@
 - **Stato:** Piano approvato; piano operativo e dettagli scelti dall'autore durante la delega della notte, da rivedere
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Responsabile del progetto, con il piano della Fase 13 e la sua precisazione sulla protezione dei file
-- **Riferimenti:** decisioni [0106](0106-rustyfiles.md), [0114](0114-dischi-esterni.md), [0123](0123-scrittura-fat-exfat.md) e [0125](0125-nome-dei-volumi-e-modifiche-perse.md)
+- **Riferimenti:** decisioni [0106](0106-rustyfiles.md), [0114](0114-dischi-esterni.md), [0123](0123-scrittura-fat-exfat.md), [0124](0124-preparazione-dei-dischi.md) e [0125](0125-nome-dei-volumi-e-modifiche-perse.md)
 
 ## Contesto
 
@@ -25,6 +25,15 @@ Dettagli da rivedere:
 | Disco che si può solo leggere | Lo si scopre alla prima azione; da allora i comandi sono spenti | Il formato NTFS si riconosce solo aprendo il disco |
 | Nome | Quello scritto sul disco, altrimenti la dimensione | È il nome che l'utente ha scelto |
 
+Preparare un disco, dettagli da rivedere:
+
+| Tema | Scelta | Motivo |
+|---|---|---|
+| Quali dischi | Solo quelli di cui il sistema non legge nulla | Chi ha un disco con dei file non trova il comando per cancellarlo |
+| Che cosa si dice prima | Che può contenere dati cifrati o di un altro sistema, non solo che è vuoto | Un disco illeggibile per NOVA OS può essere prezioso |
+| Conferma | Una domanda con nome e dimensione del disco; Invio da solo non cancella | Non si può annullare |
+| Formato | Sempre exFAT | È quello che si scambia con altri computer. ext4 serve solo alle copie di sicurezza, che lo chiederanno da sé |
+
 ## Alternative scartate
 
 - **Tenere il disco aperto in scrittura mentre lo si guarda.** Toglierlo sarebbe rischioso anche senza aver cambiato nulla, e le copie di sicurezza non potrebbero usarlo.
@@ -34,7 +43,7 @@ Dettagli da rivedere:
 
 - Ogni azione costa una chiusura e due aperture del volume.
 - Se un altro programma sta usando il disco, RustyFiles lo dice e non lo modifica.
-- L'interfaccia per preparare un disco vuoto resta da fare.
+- Un disco preparato non ha ancora un nome: compare con la sua dimensione.
 
 ## Verifica
 

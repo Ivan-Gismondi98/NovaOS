@@ -23,7 +23,7 @@ use rusty_files::Files;
 use rusty_settings::{Services as _, Settings};
 
 use crate::comune::{self, Desk, Outcome};
-use crate::files::{self, Stick};
+use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::services::Services;
 
@@ -505,7 +505,10 @@ impl Session {
                 }
                 running.picture.view.handle(&mut *running.app, event);
             }
-            while running.app.pause() == Some(Duration::ZERO) {
+            while let Some(pause) = running.app.pause()
+                && pause < Duration::from_secs(1)
+            {
+                std::thread::sleep(pause);
                 running.app.work();
             }
             running
@@ -635,7 +638,7 @@ impl Session {
                             let (documents, stick) = files::create(&place, self.name)?;
                             Box::new(Files::new(
                                 documents,
-                                Box::new(Stick(self.has_stick.then_some(stick))),
+                                Box::new(Sticks::new(self.has_stick.then_some(stick))),
                             ))
                         }
                         _ => Box::new(Notes::default()),

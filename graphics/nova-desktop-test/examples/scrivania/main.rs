@@ -312,6 +312,17 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.write("grafie")?;
     session.key(ENTER)?;
     session.look("rinominata")?;
+    session.click_in(Role::NavigationItem, files::UNKNOWN)?;
+    session.look("disco-sconosciuto")?;
+    session.click_in(Role::Button, "Prepara il disco…")?;
+    session.look("conferma")?;
+    session.click_in(Role::Button, "Cancella e prepara")?;
+    session.look("disco-pronto")?;
+    session.click_in(Role::Button, "Crea cartella")?;
+    session.write("copie")?;
+    session.key(ENTER)?;
+    session.look("cartella-sul-disco")?;
+    session.click_in(Role::NavigationItem, "Documenti")?;
     session.click_in(Role::ListItem, "bilancio.csv")?;
     session.look("bilancio-scelto")?;
     session.key(DELETE)?;

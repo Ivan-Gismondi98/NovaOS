@@ -33,6 +33,9 @@ const TEXT: &str = "scritto da un altro sistema\n";
 /// Dispositivo presente all'avvio.
 pub(crate) const DEVICES: [(&str, &str); 1] = [("primo", "usb-storage,drive=esterno0")];
 
+/// Il disco illeggibile, da 64 MiB.
+pub(crate) const UNREADABLE: (&str, &str) = ("secondo", "usb-storage,drive=esterno1");
+
 pub(crate) fn path(directory: &Path, index: u32) -> PathBuf {
     directory.join(format!("esterno{index}.img"))
 }
@@ -198,7 +201,7 @@ pub(crate) fn plug_others(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(),
     // Prima di questo tempo un disco conta come già presente all'avvio, e non suona: vedere `DISCOVERY` in
     // services/nova-system, `external.rs`.
     std::thread::sleep(Duration::from_secs(5));
-    plug(qmp, ("secondo", "usb-storage,drive=esterno1"))?;
+    plug(qmp, UNREADABLE)?;
     wait_for(log, "Suono dispositivi.non-riconosciuto: ", end)?;
     plug(qmp, ("terzo", "usb-storage,drive=esterno2"))?;
     wait_for(log, "Suono dispositivi.usb-collegato: ", end)
@@ -209,9 +212,11 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     check_same(directory, 0..COUNT)
 }
 
-/// RustyFiles ha modificato il primo disco.
+/// RustyFiles ha modificato il primo disco e preparato il secondo.
 pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
-    check_same(directory, 1..COUNT)?;
+    check_same(directory, 2..COUNT)?;
+    let mut prepared = check_volume(directory, 1, FIRST, "fsck.exfat")?;
+    find(&mut prepared, "copie")?;
     let mut volume = check_volume(directory, 0, FIRST, "fsck.fat")?;
     let large = fs::read(directory.join("grande"))?;
     for (path, expected) in [

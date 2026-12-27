@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_external_disks::{Error, ExternalDisks, Id, Refusal, State, Volume};
+use nova_external_disks::{DiskState, Error, ExternalDisks, Format, Id, Refusal, State, Volume};
 use nova_rt::ipc::Channel;
 use nova_ui::Options;
 
-use crate::{Disk, Disks, MINIMUM, SIZE, TITLE, text};
+use crate::{Content, Disk, Disks, MINIMUM, SIZE, TITLE, text};
 
 const NO_ANSWER: &str = "Il disco non risponde.";
 const READ_ONLY: &str = "Questo disco si può soltanto leggere.";
@@ -77,6 +77,14 @@ impl System {
         let volumes =
             service.flat_map(|service| (0..).map_while(|index| service.volume(index).ok()?));
         volumes.collect()
+    }
+
+    /// Dischi che il sistema non sa leggere, o che sta preparando.
+    fn unknown(&self) -> impl Iterator<Item = nova_external_disks::Disk> {
+        let service = self.service.iter();
+        let disks =
+            service.flat_map(|service| (0..).map_while(|index| service.disk(index).ok()?));
+        disks.filter(|disk| disk.state != DiskState::Readable)
     }
 
     fn state(&self, id: &Id) -> Option<State> {
@@ -152,6 +160,12 @@ impl System {
     }
 }
 
+/// Una cartella che non esiste, diversa per ogni disco e per ogni collegamento.
+fn place(disk: &nova_external_disks::Disk) -> PathBuf {
+    let name = format!("sconosciuto-{}-{}", disk.number, disk.connection);
+    PathBuf::from("/dischi").join(name)
+}
+
 /// Cartella in cui compare un disco.
 fn folder(id: &Id) -> PathBuf {
     let name: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -190,9 +204,20 @@ impl Disks for System {
                     name: known.name.clone(),
                     path,
                     is_writable: known.is_writable,
+                    content: Content::Files,
                 });
             }
         }
+        disks.extend(self.unknown().map(|disk| Disk {
+            name: format!("Disco da {}", text::size(disk.sectors * 512)),
+            path: place(&disk),
+            is_writable: false,
+            content: if disk.state == DiskState::Preparing {
+                Content::Preparing
+            } else {
+                Content::Unknown
+            },
+        }));
         disks
     }
 
@@ -254,6 +279,21 @@ impl Disks for System {
             self.read_again(path);
         }
         saved.map_err(Into::into)
+    }
+
+    fn prepare(&mut self, disk: &Disk) -> Result<(), String> {
+        // Solo un disco che risulta ancora illeggibile, e solo quello mostrato: la richiesta ne indica il collegamento.
+        let mut found = self.unknown().filter(|other| place(other) == disk.path);
+        let found = found.next().ok_or(NO_ANSWER)?;
+        let service = self.service.as_ref().ok_or(NO_ANSWER)?;
+        service
+            .prepare(&found, Format::ExFat)
+            .map_err(|error| match error {
+                Error::Refused(Refusal::Unsupported) => {
+                    "Il disco è protetto dalla scrittura, o troppo piccolo.".into()
+                }
+                _ => NO_ANSWER.into(),
+            })
     }
 
     fn has_lost_changes(&mut self) -> bool {

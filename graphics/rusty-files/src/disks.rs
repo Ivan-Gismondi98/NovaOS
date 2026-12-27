@@ -9,6 +9,17 @@ pub struct Disk {
     pub path: PathBuf,
     /// Falso se si è scoperto che si può soltanto leggere.
     pub is_writable: bool,
+    pub content: Content,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Content {
+    /// File, nella cartella del disco.
+    Files,
+    /// Nulla che il sistema sappia leggere: la cartella non esiste.
+    Unknown,
+    /// Si sta preparando, e la cartella non esiste ancora.
+    Preparing,
 }
 
 /// Dischi esterni del sistema, o le loro veci nelle prove.
@@ -24,6 +35,11 @@ pub trait Disks {
 
     /// Rende permanenti le modifiche e torna alla sola lettura. Dopo, il disco si può togliere.
     fn save(&mut self, disk: &Disk) -> Result<(), String>;
+
+    /// **Cancella** un disco dal contenuto sconosciuto e lo rende usabile, un poco alla volta: quando ha finito
+    /// [`Self::look`] non lo restituisce più, e al suo posto c'è un disco con i suoi file. Va chiamata dopo la
+    /// conferma dell'utente.
+    fn prepare(&mut self, disk: &Disk) -> Result<(), String>;
 
     /// Vero, una volta sola, dopo che un disco è stato tolto prima di aver salvato tutto.
     fn has_lost_changes(&mut self) -> bool;
@@ -51,6 +67,10 @@ impl Disks for NoDisks {
     }
 
     fn save(&mut self, _disk: &Disk) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn prepare(&mut self, _disk: &Disk) -> Result<(), String> {
         Ok(())
     }
 
