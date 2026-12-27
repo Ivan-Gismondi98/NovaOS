@@ -107,7 +107,7 @@ pub fn losses<D: Disk>(disk: &mut D, now: Now) -> Result<Losses, Error> {
 }
 
 /// Completa le modifiche in sospeso. Falso se il registro non lo permette.
-fn complete<D: Disk>(overlay: &mut Overlay<'_, D>, now: Now) -> Result<bool, Error> {
+pub(crate) fn complete<D: Disk>(overlay: &mut Overlay<'_, D>, now: Now) -> Result<bool, Error> {
     let (mut volume, scan) = scan(overlay)?;
     if !scan.report.problems.contains(&Problem::Pending) {
         return Ok(true);
@@ -381,7 +381,7 @@ impl Details {
 }
 
 /// Blocchi dei file in `owners`. Assente se non ce n'è nessuno.
-fn contested<D: Disk>(
+pub(crate) fn contested<D: Disk>(
     volume: &mut Volume<'_, D>,
     system: &Used,
     owners: &BTreeSet<u32>,

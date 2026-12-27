@@ -13,7 +13,7 @@ L'esame legge soltanto. Riporta:
 - se si può tornare alla versione precedente;
 - se il filesystem dei dati si può aprire.
 
-A parte si può chiedere il [controllo completo dei dati](../storage/controllo-ext4.md), che legge ogni file e cartella. Se trova danni irrecuperabili, elenca i [file che si perderebbero](../storage/controllo-ext4.md#ciò-che-si-perderebbe).
+A parte si può chiedere il [controllo completo dei dati](../storage/controllo-ext4.md), che legge ogni file e cartella. Se trova danni irrecuperabili, elenca i [file che si perderebbero](../storage/controllo-ext4.md#ciò-che-si-perderebbe), e può [copiare su un altro disco](../storage/controllo-ext4.md#recupero-su-un-altro-disco) tutto ciò che si legge ancora.
 
 Ogni versione si può anche confrontare con l'immagine firmata da cui proviene: il [volume del sistema](versioni-del-sistema.md#disco) non cambia mai durante l'uso, quindi ogni differenza è un'alterazione.
 
@@ -34,11 +34,11 @@ Ogni riparazione ripete l'esame e si rifiuta se il disco è cambiato. Dopo un'in
 
 Su Linux: tabella, stato, avvio e sistema danneggiati, anche insieme; immagini non firmate; un'interruzione a ogni scrittura.
 
-In QEMU, `recupero`: il disco ha anche i dati danneggiati, che si riparano prima di reinstallare. `riparazione`: un disco appena installato perde tabella, stato, programma di scelta e sistema, poi viene riparato e si avvia. I dati restano identici.
+In QEMU, `recupero`: il disco ha anche i dati danneggiati, che si riparano prima di reinstallare. Un file viene anche copiato su un secondo disco e confrontato con l'originale. `riparazione`: un disco appena installato perde tabella, stato, programma di scelta e sistema, poi viene riparato e si avvia. I dati restano identici.
 
 ## Limiti attuali
 
 - Una versione meno recente può non saper leggere dati scritti da quella successiva.
-- Se nei dati un file è irrecuperabile non si ripara nulla: si copiano altrove gli altri, oppure si usa una [copia di sicurezza](../storage/copie-di-sicurezza.md).
+- Se nei dati un file è irrecuperabile non si ripara nulla: si copiano su un altro disco i file leggibili, oppure si usa una [copia di sicurezza](../storage/copie-di-sicurezza.md).
 - Le applicazioni installate, che stanno tra i dati, non vengono controllate.
 - Il programma di scelta della versione non è firmato.

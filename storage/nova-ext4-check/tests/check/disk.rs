@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::rc::Rc;
@@ -17,6 +18,8 @@ pub(crate) struct Memory {
     pub(crate) writes: Rc<Cell<usize>>,
     /// Dopo questo numero di scritture il disco smette di rispondere.
     pub(crate) limit: usize,
+    /// Settori che non si leggono.
+    pub(crate) faulty: Range<u64>,
 }
 
 impl Memory {
@@ -25,6 +28,7 @@ impl Memory {
             data: Rc::new(RefCell::new(data)),
             writes: Rc::default(),
             limit: usize::MAX,
+            faulty: 0..0,
         }
     }
 
@@ -43,6 +47,10 @@ impl Disk for Memory {
     }
 
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
+        let end = sector + (target.len() / SECTOR) as u64;
+        if sector < self.faulty.end && self.faulty.start < end {
+            return Err(DiskError);
+        }
         let start = sector as usize * SECTOR;
         let data = self.data.borrow();
         let source = data.get(start..start + target.len());
@@ -164,7 +172,10 @@ pub(crate) fn nova(length: usize) -> Vec<u8> {
 
 /// Contenuto di ogni file, con il suo percorso.
 pub(crate) fn contents(data: &[u8]) -> Vec<(String, Vec<u8>)> {
-    let mut volume = Ext4FileSystem::mount(Memory::new(data.to_vec()), now).unwrap();
+    contents_of(&mut Ext4FileSystem::mount(Memory::new(data.to_vec()), now).unwrap())
+}
+
+pub(crate) fn contents_of(volume: &mut dyn FileSystem) -> Vec<(String, Vec<u8>)> {
     let mut found = Vec::new();
     let mut folders = vec![(String::new(), volume.root())];
     while let Some((path, folder)) = folders.pop() {

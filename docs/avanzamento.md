@@ -128,7 +128,8 @@ Peso 3, conclusa.
 - da fare: cifratura del disco
 - QEMU, `recupero`: controllo completo di un filesystem ext4 danneggiato e riparazione che non elimina nulla
 - QEMU, `recupero`: elenco dei file che un disco danneggiato farebbe perdere
-- da fare: recupero dei file su un altro disco ed eliminazione con conferma
+- QEMU, `recupero`: copia su un altro disco dei file ancora leggibili, con un rapporto
+- da fare: eliminazione delle parti irrecuperabili, con una conferma per ogni file
 - QEMU, `dischi-esterni`: volumi creati ed eliminati su un disco esterno
 - da fare: volumi ridimensionati, e programma per dividere un disco
 

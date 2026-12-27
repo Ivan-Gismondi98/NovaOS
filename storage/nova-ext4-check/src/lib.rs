@@ -3,7 +3,8 @@
 //! [`examine`] legge soltanto. [`repair`] corregge ciò che si può ricavare dal resto del filesystem e **non elimina
 //! mai nulla**: se anche un solo file è danneggiato in modo che i suoi blocchi non si conoscono più, non scrive niente,
 //! perché potrebbe considerarli liberi. Si può ripetere dopo un'interruzione. In quel caso [`losses`] dice quali file
-//! sono coinvolti e quanto se ne legge ancora, anche questa volta senza scrivere.
+//! sono coinvolti e quanto se ne legge ancora, anche questa volta senza scrivere. [`rescue`] copia su un altro disco
+//! tutto ciò che si legge.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -16,7 +17,10 @@ mod inode;
 mod layout;
 mod losses;
 mod overlay;
+mod patient;
 mod pieces;
+mod rescue;
+mod rescued;
 mod scan;
 mod sum;
 mod volume;
@@ -29,6 +33,8 @@ use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name};
 
 pub use losses::{Damage, Loss, Losses, Path, losses};
 pub use overlay::Overlay;
+pub use rescue::{CONTENT, NAMELESS, REPORT, rescue};
+pub use rescued::{Fate, Item, Rescued};
 
 use inode::Inode;
 use scan::{Change, FOUND, Fix, Scan, scan};
@@ -152,6 +158,8 @@ pub enum Error {
     Unsupported,
     /// Il disco si può solo leggere.
     ReadOnly,
+    /// Il disco su cui si copia non permette di continuare.
+    Target(nova_vfs::Error),
 }
 
 impl From<DiskError> for Error {

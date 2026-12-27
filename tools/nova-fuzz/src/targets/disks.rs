@@ -76,6 +76,12 @@ pub(super) const TARGETS: &[Target] = &[
         run: repair_ext4,
         is_fixed: true,
     },
+    Target {
+        name: "ext4-recupero",
+        seeds: || ext4_seeds(),
+        run: rescue_ext4,
+        is_fixed: true,
+    },
 ];
 
 /// Posizione e contenuto di un settore, preceduti una volta sola dal numero di settori del disco.
@@ -540,6 +546,34 @@ fn repair_ext4(data: &[u8]) {
         assert!(
             again.is_ok_and(|report| report.is_clean()),
             "riparazione incompleta"
+        );
+    }
+}
+
+/// Il recupero non scrive sul disco danneggiato, e ciò che copia resta leggibile.
+fn rescue_ext4(data: &[u8]) {
+    let mut disk = Memory::new(data, false);
+    let before = disk.content.clone();
+    // Un disco da 16 MiB.
+    let mut target = Memory::new(&(1_u32 << 15).to_le_bytes(), false);
+    let formatted = nova_fat::format_exfat(&mut target, 1);
+    let opened = formatted.and_then(|disk| FatFileSystem::mount_to_change(disk, || 1));
+    let Ok(mut volume) = opened else {
+        panic!("disco di destinazione non preparato");
+    };
+    let folder = volume.root();
+    let result = nova_ext4_check::rescue(&mut &mut disk, (&mut volume, folder), || 1, &mut |_| ());
+    assert!(disk.content == before, "il recupero ha scritto sul disco");
+    if let Ok(result) = result {
+        let is_altered =
+            |item: &nova_ext4_check::Item| item.fate == nova_ext4_check::Fate::Unverified;
+        assert!(!result.items.iter().any(is_altered), "copia diversa");
+        assert!(volume.unmount().is_ok(), "volume non chiuso");
+    } else if let Err(nova_ext4_check::Error::Target(error)) = result {
+        // Il disco funziona: può solo riempirsi.
+        assert!(
+            error == nova_vfs::Error::Full,
+            "copia interrotta: {error:?}"
         );
     }
 }

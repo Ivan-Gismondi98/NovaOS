@@ -982,6 +982,7 @@ version = "0.0.0"
 name = "nova-ext4-check"
 version = "0.0.0"
 dependencies = [
+ "nova-fat",
  "nova-filesystem",
  "nova-vfs",
 ]
@@ -1591,6 +1592,7 @@ dependencies = [
  "nova-package",
  "nova-partition",
  "nova-system-image",
+ "nova-vfs",
 ]
 
 [[package]]
@@ -1636,6 +1638,7 @@ version = "0.0.0"
 dependencies = [
  "nova-block-client",
  "nova-boot-slots",
+ "nova-fat",
  "nova-filesystem",
  "nova-install-medium",
  "nova-install-plan",
@@ -1645,6 +1648,7 @@ dependencies = [
  "nova-rt",
  "nova-supervision",
  "nova-system-image",
+ "nova-vfs",
 ]
 
 [[package]]
