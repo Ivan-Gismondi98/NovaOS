@@ -410,7 +410,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
 - Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, conservando i dati e correggendoli se sono danneggiati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
-- Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
+- Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
 
 **Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
 

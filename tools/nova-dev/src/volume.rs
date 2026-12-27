@@ -128,10 +128,9 @@ pub(crate) fn separate_real(
 ) -> Result<[PathBuf; 2], Error> {
     let programs = prepare_real(directory, programs)?;
     let [system, data] = separate(directory, &programs)?;
-    fs::rename(
-        data.join("programmi/sistema"),
-        system.join("programmi/sistema"),
-    )?;
+    for folder in ["programmi/sistema", "voce"] {
+        fs::rename(data.join(folder), system.join(folder))?;
+    }
     Ok([system, data])
 }
 

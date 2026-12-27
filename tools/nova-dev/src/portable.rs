@@ -164,6 +164,9 @@ pub(crate) fn use_it(directory: &Path, log: &Path, end: Instant) -> Result<(), E
     }
     wait_for(log, "Suono sessione.accesso: ", end)?;
     see_color(&mut user, "scrivania", BAR)?;
+    // La voce è nel volume di sistema: senza i suoi dati il lettore non partirebbe.
+    user.keys(&["ctrl", "meta_l", "ret"])?;
+    wait_for(log, "Servizio lettore pronto", end)?;
     user.tap(1240, 16)?;
     see_color(&mut user, "menu", MENU)?;
     user.tap(1017, 261)
