@@ -20,8 +20,8 @@ use crate::ipc::{channel, ok};
 
 // Gli stessi valori sono in tools/nova-dev, `volume.rs`: vanno cambiati insieme.
 /// Settori delle partizioni.
-pub(crate) const VOLUME: Range<u64> = 2048..198_656;
-const NEIGHBOR: Range<u64> = 198_656..200_704;
+pub(crate) const VOLUME: Range<u64> = 2048..231_424;
+const NEIGHBOR: Range<u64> = 231_424..233_472;
 pub(crate) const FROM_LINUX: &[u8] = b"scritto da Linux\n";
 pub(crate) const FROM_NOVA: &[u8] = b"scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;

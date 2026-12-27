@@ -70,6 +70,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Log` | Scrive nel registro del kernel fino a 256 byte di testo, senza caratteri di controllo |
 | `CreateThread`, `ExitThread`, `WaitAddress`, `WakeAddress`, `SetThreadPointer` | Vedere [Thread](#thread) |
 | `Yield`, `Sleep`, `Now`, `Date` | Cede il processore, attende, legge il tempo dall'avvio e la data |
+| `CorrectDate` | Corregge la [data](../services/orologio.md) per tutti i programmi, a chi ha l'handle dell'intero computer con il diritto di scrittura |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
 | `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |
 | Le altre | Handle, eventi, canali e flussi: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |

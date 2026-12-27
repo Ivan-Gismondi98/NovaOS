@@ -28,6 +28,7 @@ nova-rt = { path = "../nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
+nova-clock-client = { path = "../../services/nova-clock-client" }
 nova-update-client = { path = "../../services/nova-update-client" }
 
 [lints]

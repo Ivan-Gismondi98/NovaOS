@@ -83,6 +83,8 @@ pub enum Refusal {
     LastAdministrator,
     /// Troppi utenti.
     Limit,
+    /// La data scelta non è tra quelle ammesse.
+    Date,
     /// Il servizio non risponde.
     Unavailable,
 }
@@ -92,8 +94,8 @@ pub enum Refusal {
 pub(crate) enum Awaited {
     Password,
     Administration,
-    /// Il permesso di cambiare le protezioni della rete.
-    Firewall,
+    /// Il permesso di cambiare ciò che vale per tutto il computer.
+    Unlock,
     /// Con il testo da mostrare se la modifica riesce.
     Change(String),
 }
@@ -117,6 +119,8 @@ pub(crate) struct Account {
     pub(crate) awaited: Option<Awaited>,
     blocked_until: Option<Instant>,
     is_changed: bool,
+    /// Un amministratore ha riscritto la password. Il servizio la fa scadere dopo qualche minuto.
+    pub(crate) is_unlocked: bool,
 }
 
 impl Account {
@@ -133,6 +137,7 @@ impl Account {
             awaited: None,
             blocked_until: None,
             is_changed: false,
+            is_unlocked: false,
         }
     }
 
@@ -387,7 +392,7 @@ impl Settings {
             };
             match self.account.awaited.take() {
                 Some(Awaited::Administration) => self.administered(answer),
-                Some(Awaited::Firewall) => self.firewall_unlocked(answer),
+                Some(Awaited::Unlock) => self.unlocked(answer),
                 Some(Awaited::Change(done)) => self.users_changed(answer, done),
                 Some(Awaited::Password) | None => self.account.answered(answer),
             }

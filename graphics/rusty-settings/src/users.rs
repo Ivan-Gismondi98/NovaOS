@@ -386,7 +386,7 @@ impl Settings {
                 account.refuse(place, "Deve restare almeno un amministratore");
             }
             Refusal::Limit => account.refuse(place, "Gli utenti sono già al massimo"),
-            Refusal::Wrong | Refusal::Blocked(_) | Refusal::Unavailable => {
+            Refusal::Wrong | Refusal::Blocked(_) | Refusal::Date | Refusal::Unavailable => {
                 account.refuse(place, "La modifica non è riuscita. Riprova");
             }
         }

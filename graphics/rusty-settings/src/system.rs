@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
+use nova_clock_client::{
+    Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
+};
 use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Role as IdentityRole, User as Account,
@@ -64,6 +67,10 @@ pub struct System {
     firewall: Option<Permissions>,
     /// Le cambia, finché il servizio non lo fa scadere.
     protection: Option<Permissions>,
+    /// Dice se la data è stata regolata.
+    clock: Option<Clock>,
+    /// La regola, finché il servizio non lo fa scadere.
+    adjustment: Option<Clock>,
 }
 
 impl System {
@@ -74,6 +81,7 @@ impl System {
         sounds: Option<ipc::Channel>,
         identity: Option<ipc::Channel>,
         firewall: Option<ipc::Channel>,
+        clock: Option<ipc::Channel>,
     ) -> Self {
         Self {
             door: preferences.map(Door),
@@ -85,6 +93,8 @@ impl System {
             is_administering: false,
             firewall: firewall.map(Permissions),
             protection: None,
+            clock: clock.map(Clock),
+            adjustment: None,
         }
     }
 
@@ -150,6 +160,16 @@ impl System {
             Ok((PermissionReply::Administration, protection)) => protection,
             _ => None,
         }
+    }
+
+    /// Come [`Self::open_protection`], per regolare la data.
+    fn open_adjustment(&self) -> Option<Clock> {
+        let administration = self.administration.as_ref()?;
+        let answer = administration.ask(&IdentityRequest::AuthorizeClock, TIMEOUT);
+        let Ok((IdentityReply::Ticket(ticket), _)) = answer else {
+            return None;
+        };
+        self.clock.as_ref()?.administer(ticket.0, TIMEOUT).ok()
     }
 
     /// Le applicazioni che il gestore rifiuta, per esempio perché modificate, si tralasciano come nel launcher.
@@ -396,6 +416,7 @@ impl Services for System {
             Ok((IdentityReply::Shared, Some(administration))) => {
                 self.administration = Some(administration);
                 self.protection = None;
+                self.adjustment = None;
                 Ok(())
             }
             Ok((IdentityReply::Done | IdentityReply::User(_), _)) => Ok(()),
@@ -460,6 +481,35 @@ impl Services for System {
             Err(_) => UserRefusal::Unavailable,
         };
         self.protection = None;
+        Err(refusal)
+    }
+
+    fn date(&mut self) -> u64 {
+        nova_rt::date().map_or(0, |date| date.as_secs())
+    }
+
+    fn is_date_corrected(&mut self) -> Option<bool> {
+        let correction = self.clock.as_ref()?.correction(TIMEOUT);
+        if correction.is_err() {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.clock = None;
+        }
+        Some(correction.ok()? != 0)
+    }
+
+    fn set_date(&mut self, date: Option<u64>) -> Result<(), UserRefusal> {
+        if self.adjustment.is_none() {
+            self.adjustment = self.open_adjustment();
+        }
+        let adjustment = self.adjustment.as_ref().ok_or(UserRefusal::Expired)?;
+        let request = date.map_or(ClockRequest::Restore, ClockRequest::SetDate);
+        let refusal = match adjustment.perform(&request, TIMEOUT) {
+            Ok(()) => return Ok(()),
+            Err(ClockError::Refused(ClockRefusal::Request)) => return Err(UserRefusal::Date),
+            Err(ClockError::Refused(ClockRefusal::Denied)) => UserRefusal::Expired,
+            Err(_) => UserRefusal::Unavailable,
+        };
+        self.adjustment = None;
         Err(refusal)
     }
 

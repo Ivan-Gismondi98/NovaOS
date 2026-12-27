@@ -106,6 +106,8 @@ enum Problem {
     Packages(nova_package_client::Error),
     /// Come [`Self::Secrets`], per il servizio degli aggiornamenti.
     Updates(nova_update_client::Error),
+    /// Come [`Self::Secrets`], per il servizio dell'orologio.
+    Clock(nova_clock_client::Error),
     /// Il servizio di rete ha rifiutato una richiesta o non risponde.
     Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
     /// Come [`Self::Network`], per il servizio audio.
@@ -169,6 +171,12 @@ impl From<nova_package_client::Error> for Problem {
 impl From<nova_update_client::Error> for Problem {
     fn from(error: nova_update_client::Error) -> Self {
         Self::Updates(error)
+    }
+}
+
+impl From<nova_clock_client::Error> for Problem {
+    fn from(error: nova_clock_client::Error) -> Self {
+        Self::Clock(error)
     }
 }
 
@@ -277,11 +285,16 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     }
     let volumes = Volumes::start(resources, disk.share_all()?, system_volume, data_volume)?;
     let limit = pages.saturating_sub(SESSION_PAGES);
+    let clock = resources.machine.as_ref().map(|machine| {
+        let rights = Rights::WRITE | Rights::TRANSFER | Rights::DUPLICATE;
+        machine.duplicate(rights)
+    });
     let base = Base {
         volumes,
         devices,
         disk,
         slots,
+        clock: clock.transpose()?,
     };
     let mut services = Services::start(resources, &base, limit)?;
     services.audit.record(action, "sistema", Outcome::Success);
@@ -363,6 +376,8 @@ struct Base {
     disk: Disk,
     /// Assente se sul disco non ci sono due versioni del sistema.
     slots: Option<Slots>,
+    /// Permette di correggere la data. Assente se il kernel non lo ha consegnato.
+    clock: Option<Handle>,
 }
 
 impl Base {
@@ -370,14 +385,20 @@ impl Base {
     fn has(&self, kind: Kind) -> bool {
         match kind {
             Kind::Versions => self.slots.is_some(),
+            Kind::Clock => self.clock.is_some(),
             kind => self.devices.has(kind),
         }
     }
 
     /// Canali verso una risorsa, vedere [`Devices::connect_service`].
     fn connect_service(&self, kind: Kind, can_wait: bool) -> Result<Vec<Channel>, Problem> {
-        match (kind, &self.slots) {
-            (Kind::Versions, Some(slots)) => Ok(slots.free_partitions(&self.disk)?.into()),
+        match (kind, &self.slots, &self.clock) {
+            (Kind::Versions, Some(slots), _) => Ok(slots.free_partitions(&self.disk)?.into()),
+            // Non è un canale, ma si consegna allo stesso modo: per il kernel sono entrambi handle.
+            (Kind::Clock, _, Some(clock)) => {
+                let clock = clock.duplicate(Rights::WRITE | Rights::TRANSFER)?;
+                Ok([Channel(clock)].into())
+            }
             _ => self.devices.connect_service(kind, can_wait),
         }
     }
@@ -518,6 +539,7 @@ impl System<'_> {
         let (secrets_id, secrets) = self.open_secrets(user)?;
         let packages = self.services.open_packages(&self.base)?;
         let updates = self.services.open_updates(&self.base)?;
+        let clock = self.services.open_clock(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
         let has_display = self.services.has_display;
@@ -553,6 +575,7 @@ impl System<'_> {
                 Some((nova_secrets_client::SERVICE, secrets.0)),
                 packages.map(|packages| (nova_package_client::SERVICE, packages.0)),
                 updates.map(|updates| (nova_update_client::SERVICE, updates.0)),
+                clock.map(|clock| (nova_clock_client::SERVICE, clock.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
                 has_display.then_some((nova_display_client::SERVICE, display)),
@@ -697,16 +720,16 @@ impl System<'_> {
         mut program: Session,
         mut desk: Desk,
     ) -> Result<process::Outcome, Problem> {
-        let [mut has_changed, mut has_news] = [false; 2];
+        let [mut has_changed, mut has_new_date, mut has_news] = [false; 3];
         loop {
             self.check()?;
             // Prima degli ingressi: un programma che ne usa uno perché un servizio è ripartito deve già trovare
             // l'aspetto giusto.
             if let Some(look) = &mut desk.look {
-                look.update(&mut self.services, &self.base, has_changed)?;
+                look.update(&mut self.services, &self.base, has_changed, has_new_date)?;
             }
             desk.lock.update(self, has_news)?;
-            [has_changed, has_news] = [false; 2];
+            [has_changed, has_new_date, has_news] = [false; 3];
             let links = self.services.look_links();
             if let Some(channel) = &desk.display
                 && !self.answer_door(channel)?
@@ -730,18 +753,24 @@ impl System<'_> {
                 }
                 return Ok(outcome);
             }
-            // Chi attende questi due avvisi li consuma: vanno riconosciuti dalla posizione.
+            // Chi attende questi avvisi li consuma: vanno riconosciuti dalla posizione.
             let changes = desk.look.as_ref().and_then(Look::changes);
-            let news = desk.lock.news();
-            let signals = [changes, news];
+            let date = desk.look.as_ref().and_then(Look::date);
+            let signals = [changes, date, desk.lock.news()];
             let doors = [&desk.display, &desk.preferences].into_iter().flatten();
             let handles = signals.into_iter().flatten();
             let handles = handles.chain(doors.map(|door| &door.0));
             let handles = handles.chain(program.handles()).chain(desk.lock.handles());
             let handles = handles.chain(self.services.look_handles());
             let ready = self.wait(handles, desk.lock.deadline())?;
-            has_changed = changes.is_some() && ready == Some(0);
-            has_news = news.is_some() && ready == Some(usize::from(changes.is_some()));
+            let mut signals = signals.into_iter();
+            let mut place = 0;
+            [has_changed, has_new_date, has_news] = [(); 3].map(|()| {
+                let is_present = signals.next().flatten().is_some();
+                let is_ready = is_present && ready == Some(place);
+                place += usize::from(is_present);
+                is_ready
+            });
         }
     }
 }

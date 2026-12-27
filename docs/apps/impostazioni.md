@@ -21,7 +21,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
-| [Data e ora](#data-e-ora) | Fuso orario |
+| [Data e ora](#data-e-ora) | Fuso orario; per un amministratore, data e ora del computer |
 | Informazioni | Versione e architettura |
 
 Aspetto, Scrivania, Schermi ed energia, Interazione e gesti, Tastiera, Suoni e Data e ora hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
@@ -88,6 +88,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - l'ingresso alle [preferenze](../services/preferenze.md) dell'utente che la usa;
 - un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi e di dire gli indirizzi del computer;
 - un canale verso il servizio dei permessi, che legge le sole regole del firewall e le cambia con il biglietto di un amministratore;
+- un canale verso il servizio dell'orologio, che dice se la data è stata regolata e la cambia con il biglietto di un amministratore;
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - in sola lettura, l'elenco delle applicazioni installate.
@@ -130,15 +131,18 @@ Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
 ## Data e ora
 
-![Pagina Data e ora delle Impostazioni: l'orologio segue Tokyo; per un altro utente ad Auckland è sera e il tema è scuro](../design/prototipo/nova-os-fuso-orario.jpg)
+![Pagina Data e ora delle Impostazioni: un amministratore ha regolato giorno e ora; per un altro utente ad Auckland è notte e il tema è scuro](../design/prototipo/nova-os-fuso-orario.jpg)
 
 Ogni utente sceglie un luogo tra 46, cercando la città o il Paese. Data e ora della barra, l'aspetto automatico e le date dei file ne seguono subito l'ora. L'ora legale cambia da sola, secondo le regole contenute nel sistema. All'inizio il luogo è Roma.
 
-Nello scenario `fuso-orario`, con l'orologio del computer alle 9:30 UTC:
+Un amministratore, riscrivendo la propria password, può regolare la data del computer, che vale per tutti: scrive l'ora del proprio luogo e, se è sbagliato, anche il giorno. Un pulsante torna all'orologio del computer, che non viene mai modificato. Serve anche quando Windows, sullo stesso computer, vi scrive l'ora locale. Come funziona: [Data e ora del computer](../services/orologio.md).
 
-- mario passa a Tokyo e la barra mostra le 18:30;
-- anna ritrova Roma; con l'aspetto automatico passa ad Auckland, dove è sera, e il tema diventa scuro;
-- sul disco ognuno ha il proprio luogo.
+Nello scenario `fuso-orario`, con l'orologio del computer alle 9:30 UTC e una correzione di due ore già salvata:
+
+- mario trova le 12:30, torna all'orologio del computer e la barra mostra le 10:30. Poi sceglie il 28 dicembre alle 16:20, e la barra cambia subito;
+- mario passa a Tokyo, dove è già il giorno dopo;
+- anna trova la data scelta da mario, che non può cambiare, e ritrova Roma. Con l'aspetto automatico passa ad Auckland, dove è notte, e il tema diventa scuro;
+- sul disco ognuno ha il proprio luogo, la correzione è quella attesa e il registro indica chi l'ha cambiata.
 
 I due cambi di ora del 2026 in Italia sono provati su Linux.
 
@@ -146,7 +150,7 @@ I due cambi di ora del 2026 in Italia sono provati su Linux.
 
 - Mancano volume generale e dispositivi audio, schermi ed energia: arrivano con i rispettivi servizi.
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
-- L'orologio del computer deve contenere l'ora UTC, e non si può ancora regolare. Con Windows sullo stesso computer di solito contiene l'ora locale: la barra segnerebbe un'ora sbagliata.
+- La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.
 - La disposizione della tastiera non si può ancora cambiare: è quella italiana.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.

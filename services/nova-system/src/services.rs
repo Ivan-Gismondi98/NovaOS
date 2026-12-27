@@ -7,6 +7,7 @@ use core::time::Duration;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
 use nova_audit_log::Result as Outcome;
+use nova_clock_client::{Clock, Error as ClockError, Reply as ClockReply, Request as ClockRequest};
 use nova_diagnostics::{Service, State};
 use nova_display_client::{Access as DisplayAccess, Control, Program as DisplayProgram};
 use nova_identity_client::{Error, Identity};
@@ -76,6 +77,7 @@ enum Target {
     Secrets,
     Packages,
     Updates,
+    Clock,
     Network,
     Audio,
     Sounds,
@@ -94,6 +96,7 @@ impl Target {
             Self::Secrets => nova_secrets_client::SERVICE,
             Self::Packages => nova_package_client::SERVICE,
             Self::Updates => nova_update_client::SERVICE,
+            Self::Clock => nova_clock_client::SERVICE,
             Self::Network => nova_net_client::SERVICE,
             Self::Audio => nova_audio_client::SERVICE,
             Self::Sounds => nova_system_sounds_client::SERVICE,
@@ -243,6 +246,32 @@ impl Remote for Updates {
     fn receive(&self) -> Result<Self, Problem> {
         match Self::receive(self, NOW)? {
             (UpdateReply::Shared, Some(handle)) => Ok(Self(Channel(handle))),
+            _ => Err(Problem::Reply),
+        }
+    }
+}
+
+impl Remote for Clock {
+    const TARGET: Target = Target::Clock;
+    type Request<'a> = ClockRequest;
+    /// Il canale o l'evento richiesto.
+    type Reply = Handle;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, request: &ClockRequest) -> Result<(), Problem> {
+        Ok(Self::send(self, request, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Handle, Problem> {
+        match Self::receive(self, NOW)? {
+            (ClockReply::Shared | ClockReply::Watching, Some(handle)) => Ok(handle),
             _ => Err(Problem::Reply),
         }
     }
@@ -465,6 +494,7 @@ fn call_error(problem: &Problem) -> Option<CallError> {
         | Problem::Packages(PackageError::Call(error))
         | Problem::Sounds(SoundError::Call(error))
         | Problem::Updates(UpdateError::Call(error))
+        | Problem::Clock(ClockError::Call(error))
         | Problem::Preferences(PreferencesError::Call(error))
         | Problem::Call(error) => Some(*error),
         _ => None,
@@ -497,6 +527,7 @@ pub(crate) struct Services {
     secrets: Link,
     packages: Link,
     updates: Link,
+    clock: Link,
     network: Link,
     audio: Link,
     sounds: Link,
@@ -580,6 +611,7 @@ impl Services {
             secrets: Link::Closed,
             packages: Link::Closed,
             updates: Link::Closed,
+            clock: Link::Closed,
             network: Link::Closed,
             audio: Link::Closed,
             sounds: Link::Closed,
@@ -760,6 +792,7 @@ impl Services {
             Target::Secrets => &mut self.secrets,
             Target::Packages => &mut self.packages,
             Target::Updates => &mut self.updates,
+            Target::Clock => &mut self.clock,
             Target::Network => &mut self.network,
             Target::Audio => &mut self.audio,
             Target::Sounds => &mut self.sounds,
@@ -808,6 +841,17 @@ impl Services {
             return Ok(None);
         }
         self.open_optional(base)
+    }
+
+    /// Canale verso il servizio dell'orologio per una sessione.
+    pub(crate) fn open_clock(&mut self, base: &Base) -> Result<Option<Clock>, Problem> {
+        let channel = self.ask_optional::<Clock>(base, &ClockRequest::OpenSession)?;
+        Ok(channel.map(|channel| Clock(Channel(channel))))
+    }
+
+    /// Evento segnalato quando la data cambia.
+    pub(crate) fn watch_date(&mut self, base: &Base) -> Result<Option<Handle>, Problem> {
+        self.ask_optional::<Clock>(base, &ClockRequest::Watch)
     }
 
     /// Canale verso la rete per una sessione.
@@ -919,6 +963,7 @@ impl Services {
                 problem @ (Problem::Missing(_)
                 | Problem::Packages(_)
                 | Problem::Updates(_)
+                | Problem::Clock(_)
                 | Problem::Network(_)
                 | Problem::Audio(_)
                 | Problem::Sounds(_)

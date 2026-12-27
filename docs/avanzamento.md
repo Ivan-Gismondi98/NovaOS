@@ -240,7 +240,8 @@ Peso 8, in corso.
 - QEMU, `voce`: voce italiana del lettore dello schermo, che si accende anche prima dell'accesso
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
-- da fare: data e ora regolabili, anche dalla rete
+- QEMU, `fuso-orario`: data e ora del computer regolate da un amministratore
+- da fare: data e ora dalla rete
 - QEMU, `gesti`: clic sul titolo delle finestre a scelta dell'utente
 - da fare: operazione della pressione prolungata a scelta, profili con un nome proprio, esportazione e importazione
 - QEMU, `disposizione`: Edit Mode per posizione, dimensione e ordine del dock

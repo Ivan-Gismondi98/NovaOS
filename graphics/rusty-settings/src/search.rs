@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 32] = [
+const SETTINGS: [(&str, &str, Page); 33] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -118,6 +118,11 @@ const SETTINGS: [(&str, &str, Page); 32] = [
         "Cambia password",
         "account utente sicurezza accesso blocco",
         Page::Account,
+    ),
+    (
+        "Regola data e ora",
+        "orologio computer giorno minuti sbagliata",
+        Page::Time,
     ),
     (
         "Fuso orario",

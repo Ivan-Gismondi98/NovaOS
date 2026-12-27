@@ -477,7 +477,13 @@ impl Server {
                 {
                     let text = str::from_utf8(&data[..received.length]).unwrap_or_default();
                     let is_applied = if received.kind == control::STYLE {
-                        Preferences::parse(text).is_ok_and(|preferences| self.style(preferences))
+                        Preferences::parse(text).is_ok_and(|preferences| {
+                            if self.is_styled && preferences == self.preferences {
+                                // Chi mostra l'ora deve leggere di nuovo la data.
+                                self.windows.repeat_style();
+                            }
+                            self.style(preferences)
+                        })
                     } else {
                         Gestures::parse(text).is_ok_and(|gestures| {
                             self.inputs.configure(gestures, &mut self.windows)

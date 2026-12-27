@@ -12,12 +12,14 @@ nova-interaction = { path = "../nova-interaction" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
+nova-time-zone = { path = "../../services/nova-time-zone" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-ui = { path = "../nova-ui" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
 nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-clock-client = { path = "../../services/nova-clock-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }

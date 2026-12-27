@@ -322,6 +322,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0174](0174-parti-nascoste-della-scrivania.md) | Parti nascoste della scrivania, in Edit Mode | Presa durante la delega del 27 dicembre, da rivedere |
 | [0175](0175-clic-sul-titolo.md) | Clic sul titolo delle finestre a scelta | Presa durante la delega del 27 dicembre, da rivedere |
 | [0176](0176-rustyshot.md) | RustyShot, immagini dello schermo | Presa durante la delega del 27 dicembre, da rivedere |
+| [0177](0177-data-e-ora.md) | Data e ora regolabili | Presa durante la delega del 27 dicembre, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

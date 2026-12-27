@@ -19,6 +19,27 @@ pub fn calendar(seconds: u64) -> (u64, u16, u16) {
     (year + era * 400 + next, month as u16, day as u16)
 }
 
+/// Primo secondo di un giorno, dal 1970. `None` se il giorno non esiste, o l'anno non ha quattro cifre.
+#[must_use]
+pub fn first_second(year: u64, month: u64, day: u64) -> Option<u64> {
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Come in `calendar`, gli anni iniziano il primo marzo.
+    let (shifted, month_index) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let days = shifted * 365 + shifted / 4 - shifted / 100 + shifted / 400;
+    let days = days + (153 * month_index + 2) / 5 + day - 1 - 719_468;
+    let seconds = days * 86400;
+    let (known_year, known_month, known_day) = calendar(seconds);
+    // Il 30 febbraio diventerebbe marzo.
+    let known = (known_year, u64::from(known_month), u64::from(known_day));
+    (known == (year, month, day)).then_some(seconds)
+}
+
 /// Giorno in breve, per esempio `sab 26 dic`.
 #[must_use]
 pub fn short_date(seconds: u64) -> String {
@@ -35,6 +56,24 @@ pub fn short_date(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_survive_the_round_trip() {
+        for days in 0..60_000 {
+            let (year, month, day) = calendar(days * 86400);
+            let first = first_second(year, month.into(), day.into());
+            assert_eq!(first, Some(days * 86400));
+        }
+        for (year, month, day) in [
+            (2027, 2, 29),
+            (2027, 4, 31),
+            (2027, 0, 1),
+            (2027, 1, 0),
+            (1969, 12, 31),
+        ] {
+            assert_eq!(first_second(year, month, day), None);
+        }
+    }
 
     #[test]
     fn short_dates_are_readable() {

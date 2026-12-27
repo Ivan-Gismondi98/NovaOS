@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 28% fatto, 72% da fare.**
 
-Su 220 voci, 8 sono complete, 139 funzionano solo in QEMU e 73 sono da fare.
+Su 221 voci, 8 sono complete, 140 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 220 voci, 8 sono complete, 139 funzionano solo in QEMU e 73 sono da fare.
 | 10 | Rete | `██░░░░░░░░` 25% | 0 | 6 | 6 | 4 | conclusa |
 | 11 | Audio | `███░░░░░░░` 38% | 0 | 14 | 4 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 44 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 41% | 0 | 45 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `██░░░░░░░░` 27% | 0 | 5 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 35% | 0 | 7 | 3 | 3 | in corso |
@@ -340,11 +340,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Ognuno sceglie le proprie scorciatoie da tastiera, o ne toglie una. Una combinazione già in uso non si perde per errore: le Impostazioni dicono chi la usa.
 
-![Pagina Data e ora delle Impostazioni di NOVA OS: a Tokyo sono le 18:30, ad Auckland è sera e il tema è scuro](docs/design/prototipo/nova-os-fuso-orario.jpg)
+![Pagina Data e ora delle Impostazioni di NOVA OS: un amministratore ha regolato giorno e ora, ad Auckland è notte e il tema è scuro](docs/design/prototipo/nova-os-fuso-orario.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
 - La barra mostra data e ora. Ognuno sceglie il proprio fuso orario tra 46 luoghi: l'orologio, il passaggio tra chiaro e scuro e le date dei file lo seguono subito, e l'ora legale cambia da sola.
+- Un amministratore può regolare data e ora per tutti, senza modificare l'orologio del computer, che resta giusto per un altro sistema installato.
 
 - RustySettings è la prima applicazione del sistema: cambia aspetto e dock, e mostra per ogni applicazione i permessi chiesti e il motivo.
 - Tema, colore, contrasto, dimensione del testo e movimento si scelgono una volta e valgono per ogni finestra. L'aspetto può seguire l'ora.

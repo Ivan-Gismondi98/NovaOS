@@ -200,6 +200,10 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         Call::WritePipe => process.write_pipe(first, second, third),
         Call::CreateProgram => process.create_program(first, second),
         Call::Date => time::date().ok_or(CallError::Unavailable),
+        Call::CorrectDate => match process.object(first, Rights::WRITE)? {
+            Object::Machine => time::correct_date(second.cast_signed()).map(|()| 0),
+            _ => Err(CallError::Handle),
+        },
         Call::SetThreadPointer => {
             if first >= USER_END {
                 return Err(CallError::Address);

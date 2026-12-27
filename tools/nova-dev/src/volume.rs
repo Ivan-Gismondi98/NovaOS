@@ -16,11 +16,11 @@ use crate::std_library::{self, copy_directory};
 use crate::{Error, cargo, disk, image, linux, package, repository};
 
 const MIB: u64 = 1 << 20;
-const DISK: u64 = 104 * MIB;
+const DISK: u64 = 120 * MIB;
 /// Partizione usata dalla prova.
-const VOLUME: std::ops::Range<u64> = MIB..97 * MIB;
+const VOLUME: std::ops::Range<u64> = MIB..113 * MIB;
 /// Partizione vicina, che non deve cambiare.
-const NEIGHBOR: std::ops::Range<u64> = 97 * MIB..98 * MIB;
+const NEIGHBOR: std::ops::Range<u64> = 113 * MIB..114 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 const PATTERN: u8 = 0xa5;
@@ -601,6 +601,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         ("audio", "audio/nova-audio-service"),
         ("suoni", "audio/nova-sound-manager"),
         ("aggiornamenti", "services/nova-update-service"),
+        ("orologio", "services/nova-clock-service"),
     ] {
         let package = Path::new(package);
         let binary = package.file_name().unwrap_or_default();
@@ -610,7 +611,11 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         let declaration = root.join(package).join("servizio.txt");
         fs::copy(declaration, service.join("servizio.txt"))?;
         let program = root.join("target/x86_64-unknown-none/debug").join(binary);
-        copy_program(&program, &service.join("programma"))?;
+        let copy = service.join("programma");
+        copy_program(&program, &copy)?;
+        // Senza `build.rs` il linker non usa la disposizione di NOVA OS, e a volte va bene lo stesso.
+        nova_elf::Program::parse(&fs::read(&copy)?)
+            .map_err(|error| format!("il servizio {name} non si può avviare: {error:?}"))?;
     }
     let service = content.join("servizi/display");
     fs::create_dir_all(&service)?;
@@ -904,6 +909,11 @@ pub(crate) fn create_desktop(
     for user in 1000..=1002 {
         write(format!("{user}-applicazioni.txt"), favorites)?;
     }
+    if script == Script::Zone {
+        let folder = content.join("orologio");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("correzione.txt"), DATE_CORRECTION)?;
+    }
     if !matches!(
         script,
         Script::Login | Script::Reader | Script::Voice | Script::Idle
@@ -1192,7 +1202,10 @@ pub(crate) fn check_zoom(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Ogni utente conserva il proprio fuso orario.
+/// L'orologio è già avanti di due ore: la data deve essere giusta fin dall'avvio.
+const DATE_CORRECTION: &str = "secondi = 7200\n";
+
+/// Ogni utente conserva il proprio fuso orario. La data regolata dal primo resta per tutti.
 pub(crate) fn check_zone(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     for (user, zone) in [(1000, "Asia/Tokyo"), (1001, "Pacific/Auckland")] {
@@ -1201,6 +1214,21 @@ pub(crate) fn check_zone(directory: &Path) -> Result<(), Error> {
         if !text.ends_with(&format!("\nfuso-orario = {zone}\n")) {
             return Err(format!("fuso orario dell'utente {user} inatteso").into());
         }
+    }
+    let text = String::from_utf8(read_file(&volume, "/orologio/correzione.txt")?)?;
+    let seconds = text
+        .trim()
+        .strip_prefix("secondi = ")
+        .map(str::parse::<u64>);
+    // Dal 26 dicembre alle 09:30 al 28 alle 15:20, meno il tempo trascorso dall'accensione.
+    const MOST: u64 = (2 * 24 * 60 + 5 * 60 + 50) * 60;
+    if !matches!(seconds, Some(Ok(seconds)) if (MOST - 6 * 60..=MOST).contains(&seconds)) {
+        return Err(format!("correzione della data inattesa: {text}").into());
+    }
+    let changes = read_operations(&volume)?;
+    let expected = "orologio data-modificata mario riuscita";
+    if changes.iter().filter(|change| *change == expected).count() != 2 {
+        return Err(format!("modifiche della data inattese: {changes:#?}").into());
     }
     Ok(())
 }

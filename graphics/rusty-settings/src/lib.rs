@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod account;
+mod clock;
 mod gestures;
 mod network;
 mod pages;
@@ -16,6 +17,7 @@ mod shortcuts;
 mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
+mod unlock;
 mod users;
 mod zone;
 
@@ -32,6 +34,7 @@ use nova_ui::{ScreenInfo, TransparencyCost};
 
 use account::Account;
 pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
+pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, profile_id, title_click_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
@@ -94,6 +97,7 @@ pub struct Settings {
     scroll: f32,
     account: Account,
     network: Network,
+    clock: clock::Clock,
 }
 
 impl Settings {
@@ -120,6 +124,7 @@ impl Settings {
             scroll: 0.0,
             account: Account::new(),
             network: Network::default(),
+            clock: clock::Clock::default(),
         };
         settings.read_gestures();
         settings.read_preferences();
@@ -221,11 +226,13 @@ impl Settings {
         self.search = TextEdit::default();
         self.place = TextEdit::default();
         self.is_resetting_sounds = false;
+        self.account.is_unlocked = false;
         match page {
             Page::Applications => self.applications = self.services.applications(),
             Page::Sounds => self.read_sounds(),
             Page::Account => self.open_account(),
             Page::Network => self.open_network(),
+            Page::Time => self.open_clock(),
             _ => {}
         }
     }
@@ -324,7 +331,9 @@ impl Application for Settings {
     fn act(&mut self, action: Action) {
         if self.act_on_shortcuts(&action)
             || self.act_on_gestures(&action)
+            || self.act_on_unlock(&action)
             || self.act_on_network(&action)
+            || self.act_on_clock(&action)
             || self.act_on_account(&action)
             || self.act_on_zone(&action)
         {

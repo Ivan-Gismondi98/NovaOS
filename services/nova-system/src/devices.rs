@@ -224,8 +224,8 @@ impl Devices {
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
             Kind::Input => true,
             Kind::Screen => self.cards.borrow().current().is_some(),
-            // Non è un driver: le partizioni le trova `slots`.
-            Kind::Versions => false,
+            // Non sono driver: li consegna `Base`.
+            Kind::Versions | Kind::Clock => false,
         }
     }
 
@@ -251,7 +251,7 @@ impl Devices {
                 Some(driver) => (driver, 1),
                 None => return Ok(Vec::new()),
             },
-            Kind::Versions => return Ok(Vec::new()),
+            Kind::Versions | Kind::Clock => return Ok(Vec::new()),
         };
         for skipped in 0..count {
             let timeout = if can_wait && skipped == 0 {

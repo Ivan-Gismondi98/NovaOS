@@ -78,6 +78,10 @@ pub enum Request<'a> {
     /// Chiede quale amministratore ha autorizzato la modifica del firewall.
     RedeemFirewall(Ticket),
 
+    // Servizio dell'orologio.
+    /// Chiede quale amministratore ha autorizzato la modifica di data e ora.
+    RedeemClock(Ticket),
+
     // Canale di accesso.
     /// Chiede se esiste almeno un utente.
     Status,
@@ -115,6 +119,8 @@ pub enum Request<'a> {
     AuthorizeInstallation,
     /// Come [`Self::AuthorizeInstallation`], per il servizio dei permessi e [`Self::RedeemFirewall`].
     AuthorizeFirewall,
+    /// Come [`Self::AuthorizeInstallation`], per il servizio dell'orologio e [`Self::RedeemClock`].
+    AuthorizeClock,
     /// Utente alla posizione indicata, in ordine di numero.
     GetUser(u32),
     CreateUser {
@@ -321,6 +327,7 @@ impl<'a> Request<'a> {
             Self::OpenGuest => 3,
             Self::RedeemInstallation(_) => 4,
             Self::RedeemFirewall(_) => 5,
+            Self::RedeemClock(_) => 6,
             Self::Status => 10,
             Self::SetUp { .. } => 11,
             Self::LogIn { .. } => 12,
@@ -342,6 +349,7 @@ impl<'a> Request<'a> {
             Self::IsMember { .. } => 45,
             Self::AuthorizeInstallation => 50,
             Self::AuthorizeFirewall => 51,
+            Self::AuthorizeClock => 52,
         }
     }
 
@@ -354,11 +362,13 @@ impl<'a> Request<'a> {
             | Self::Status
             | Self::AuthorizeInstallation
             | Self::AuthorizeFirewall
+            | Self::AuthorizeClock
             | Self::LogInAsGuest
             | Self::WhoAmI => {}
             Self::Redeem(Ticket(ticket))
             | Self::RedeemInstallation(Ticket(ticket))
-            | Self::RedeemFirewall(Ticket(ticket)) => {
+            | Self::RedeemFirewall(Ticket(ticket))
+            | Self::RedeemClock(Ticket(ticket)) => {
                 writer.bytes(ticket)?;
             }
             Self::GetUser(index) | Self::GetGroup(index) => writer.number(*index)?,
@@ -412,6 +422,7 @@ impl<'a> Request<'a> {
             3 => Self::OpenGuest,
             4 => Self::RedeemInstallation(Ticket(reader.bytes()?)),
             5 => Self::RedeemFirewall(Ticket(reader.bytes()?)),
+            6 => Self::RedeemClock(Ticket(reader.bytes()?)),
             10 => Self::Status,
             11 => Self::SetUp {
                 name: reader.name()?,
@@ -477,6 +488,7 @@ impl<'a> Request<'a> {
             },
             50 => Self::AuthorizeInstallation,
             51 => Self::AuthorizeFirewall,
+            52 => Self::AuthorizeClock,
             _ => return None,
         };
         reader.end(request)
@@ -579,6 +591,8 @@ mod tests {
             Request::AuthorizeInstallation,
             Request::RedeemFirewall(Ticket([6; 16])),
             Request::AuthorizeFirewall,
+            Request::RedeemClock(Ticket([5; 16])),
+            Request::AuthorizeClock,
             Request::Status,
             Request::SetUp { name, password },
             Request::LogIn { name, password },

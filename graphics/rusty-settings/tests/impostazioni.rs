@@ -49,7 +49,11 @@ struct World {
     asked: Option<(String, String)>,
     answer: Option<Result<(), Refusal>>,
     connection: Connection,
-    /// Perché il firewall rifiuta le modifiche.
+    /// Secondi dal 1970, con la correzione.
+    date: u64,
+    /// Assente se il servizio dell'orologio non risponde.
+    correction: Option<i64>,
+    /// Perché il firewall e l'orologio rifiutano le modifiche.
     refusal: Option<Refusal>,
     /// Motivo con cui rifiutano ogni richiesta.
     fault: Option<&'static str>,
@@ -200,6 +204,27 @@ impl Services for Fake {
             FirewallChange::Remove(rule) => firewall.remove(&rule),
         }
         .unwrap();
+        Ok(())
+    }
+
+    fn date(&mut self) -> u64 {
+        self.0.borrow().date
+    }
+
+    fn is_date_corrected(&mut self) -> Option<bool> {
+        self.0.borrow().correction.map(|correction| correction != 0)
+    }
+
+    fn set_date(&mut self, date: Option<u64>) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        if let Some(refusal) = world.refusal {
+            return Err(refusal);
+        }
+        let correction = world.correction.unwrap();
+        let first = world.date.cast_signed() - correction;
+        let new = date.map_or(0, |date| date.cast_signed() - first);
+        world.correction = Some(new);
+        world.date = (first + new).cast_unsigned();
         Ok(())
     }
 
@@ -1230,4 +1255,104 @@ fn a_time_zone_is_found_by_city_or_country() {
     assert!(window.has("Nessun luogo trovato"));
     window.click(Role::Button, "Ripristina i valori iniziali");
     assert_eq!(window.preferences(), Preferences::default());
+}
+
+/// 26 dicembre 2026, 09:30 UTC. Il luogo iniziale è Roma: un'ora in più.
+const DATE: u64 = 1_798_277_400;
+
+fn clock(role: rusty_settings::Role) -> Window {
+    let mut window = Window::new(World {
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        date: DATE,
+        correction: Some(0),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Data e ora");
+    window
+}
+
+fn fill(window: &mut Window, label: &str, text: &str) {
+    window.click(Role::TextField, label);
+    window.write(text);
+}
+
+const DAY: &str = "Giorno, come 28/12/2026";
+const TIME: &str = "Ora, come 14:05";
+
+#[test]
+fn an_administrator_sets_the_date_of_the_computer() {
+    let mut window = clock(rusty_settings::Role::Administrator);
+    let date = |window: &Window| window.world.borrow().date;
+    assert!(window.has("Quella dell'orologio del computer"));
+    assert!(!window.has("Regola"));
+    unlock(&mut window, Err(Refusal::Wrong));
+    let field = window.node(Role::TextField, "La tua password");
+    assert_eq!(field.description.as_deref(), Some("Password errata"));
+    unlock(&mut window, Ok(()));
+
+    // Senza un'ora valida non cambia nulla.
+    window.click(Role::Button, "Regola");
+    let field = window.node(Role::TextField, TIME);
+    assert_eq!(
+        field.description.as_deref(),
+        Some("Scrivi ore e minuti, come 14:05")
+    );
+    // Senza giorno resta oggi.
+    fill(&mut window, TIME, "11:45");
+    window.enter();
+    assert_eq!(date(&window), DATE + 75 * 60);
+    assert!(window.has("Regolata da un amministratore"));
+    assert!(window.has("Data e ora sono regolate."));
+    fill(&mut window, DAY, "30/2/2027");
+    fill(&mut window, TIME, "0:05");
+    window.click(Role::Button, "Regola");
+    let field = window.node(Role::TextField, DAY);
+    assert!(field.invalid);
+    assert_eq!(date(&window), DATE + 75 * 60);
+
+    window.click(Role::Button, "Usa l'orologio del computer");
+    assert_eq!(date(&window), DATE);
+    assert!(window.has("Quella dell'orologio del computer"));
+    // In estate la differenza da UTC è di due ore.
+    fill(&mut window, DAY, "1/7/2027");
+    fill(&mut window, TIME, "0:05");
+    window.enter();
+    assert_eq!(date(&window), 1_814_400_000 - 2 * 3600 + 5 * 60);
+
+    fill(&mut window, TIME, "12:00");
+    for (refusal, label, problem) in [
+        (Refusal::Date, DAY, "Scegli un anno dal 2020 al 2099"),
+        (
+            Refusal::Expired,
+            "La tua password",
+            "Il permesso è scaduto: riscrivi la password",
+        ),
+    ] {
+        window.world.borrow_mut().refusal = Some(refusal);
+        window.click(Role::Button, "Regola");
+        let field = window.node(Role::TextField, label);
+        assert_eq!(field.description.as_deref(), Some(problem));
+    }
+    // Cambiando pagina serve di nuovo la password.
+    unlock(&mut window, Ok(()));
+    window.click(Role::NavigationItem, "Rete");
+    window.click(Role::NavigationItem, "Data e ora");
+    assert!(window.has("La tua password"));
+}
+
+#[test]
+fn others_only_choose_their_time_zone() {
+    let mut window = clock(rusty_settings::Role::Standard);
+    assert!(window.has("Solo un amministratore può regolare data e ora."));
+    assert!(!window.has("La tua password"));
+    window.click(Role::Radio, "Tokyo, Giappone");
+    assert_eq!(window.preferences().time_zone.name(), "Asia/Tokyo");
+    // Senza il servizio resta il fuso orario.
+    window.world.borrow_mut().correction = None;
+    window.click(Role::NavigationItem, "Data e ora");
+    assert!(window.has("Il servizio dell'orologio non risponde."));
+    assert!(window.has("Fuso orario"));
 }

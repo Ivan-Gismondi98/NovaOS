@@ -46,6 +46,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-accounts`, `services/nova-identity-protocol`, `services/nova-identity` e `services/nova-identity-client`: [utenti e accesso](../services/identita.md);
 - `services/nova-permissions`, `services/nova-permission-engine` e `services/nova-permissions-client`: [permessi delle applicazioni](../services/permessi.md);
 - `services/nova-secrets`, `services/nova-secrets-protocol`, `services/nova-secrets-service` e `services/nova-secrets-client`: [segreti degli utenti](../services/segreti.md);
+- `services/nova-clock-protocol`, `services/nova-clock-service` e `services/nova-clock-client`: [data e ora del computer](../services/orologio.md);
 - `services/nova-screen-reader`: [lettore dello schermo](../design/componenti.md#lettore-schermo), a cui si dà una voce;
 - `voice/nova-voice`: [voce italiana](../decisions/0172-voce-italiana.md) del lettore, con un workspace proprio e licenza GPL-3.0-or-later;
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);

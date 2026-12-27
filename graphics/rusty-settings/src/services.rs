@@ -54,6 +54,16 @@ pub trait Services {
     /// Cambia le protezioni, dopo una risposta positiva a [`Question::Administer`].
     fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal>;
 
+    /// Secondi dal 1970.
+    fn date(&mut self) -> u64;
+
+    /// Vero se un amministratore ha regolato la data. Assente se il servizio dell'orologio non risponde.
+    fn is_date_corrected(&mut self) -> Option<bool>;
+
+    /// Regola la data, in secondi dal 1970, o torna a quella dell'orologio del computer. Serve una risposta positiva a
+    /// [`Question::Administer`].
+    fn set_date(&mut self, date: Option<u64>) -> Result<(), Refusal>;
+
     /// Nome e valore di ciò che si sa sul computer.
     fn facts(&mut self) -> Vec<(String, String)>;
 }
