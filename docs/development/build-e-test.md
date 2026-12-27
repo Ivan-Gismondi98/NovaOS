@@ -155,7 +155,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `--kvm` | Usa il processore del computer: molto più veloce, vedere [Con il processore reale](#con-il-processore-reale) |
 | `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `gtk` |
 
-La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e i suoni escono dal computer se risponde PulseAudio o PipeWire, come in WSL2.
+La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e i suoni passano da PulseAudio o PipeWire, se rispondono. In WSL2 se ne occupa Windows, con la presa indicata da `PULSE_SERVER`. Se non risponde nessuno, il sistema si apre in silenzio e un messaggio lo dice.
 
 ### Scenari
 

@@ -537,7 +537,7 @@ cargo nova scenarios                   # esegue tutti gli scenari
 cargo nova desktop --kvm               # apre NOVA OS in una finestra, per usarlo
 ```
 
-I primi quattro verificano il sistema da soli e mostrano i risultati nel terminale. Con l'ultimo il sistema si usa davvero: si crea un utente, si aprono applicazioni e si ritrova tutto la volta successiva. L'elenco completo è in [Build e test](docs/development/build-e-test.md).
+I primi quattro verificano il sistema da soli e mostrano i risultati nel terminale. Con l'ultimo il sistema si usa davvero: si crea un utente, si aprono applicazioni e si ritrova tutto la volta successiva. In WSL2 la finestra si apre sul desktop di Windows, a cui passano anche i suoni. L'elenco completo è in [Build e test](docs/development/build-e-test.md).
 
 Le prove si svolgono solo in macchine virtuali: le immagini create non vanno copiate su dischi o chiavette.
 

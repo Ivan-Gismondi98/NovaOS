@@ -1228,11 +1228,13 @@ pub(crate) fn open(
         env::var("PULSE_SERVER").ok().as_deref(),
         env::var("XDG_RUNTIME_DIR").ok().as_deref(),
     )
-    .is_some_and(|path| UnixStream::connect(path).is_ok());
-    if !sound {
+    .filter(|path| UnixStream::connect(path).is_ok())
+    .map(|path| option_value(&path))
+    .transpose()?;
+    if sound.is_none() {
         println!("Non trovo l'audio di questo computer: NOVA OS resta in silenzio.");
     }
-    let changes = |args: Vec<OsString>| for_a_person(args, &options.display, sound);
+    let changes = |args: Vec<OsString>| for_a_person(args, &options.display, sound.as_deref());
     let image = Some((image, scenario));
     let mut qemu = start_in(&options.vm, directory, &log, image, changes)?;
     let status = qemu.0.wait()?;
@@ -1252,8 +1254,9 @@ fn pulse_server(server: Option<&str>, runtime: Option<&str>) -> Option<PathBuf> 
 }
 
 /// Le prove osservano lo schermo da sole: una persona ha bisogno di una finestra, dell'ora vera, di sentire e di poter
-/// riavviare.
-fn for_a_person(args: Vec<OsString>, display: &str, sound: bool) -> Vec<OsString> {
+/// riavviare. `sound` è la presa del servizio audio: senza indicarla QEMU ne cerca uno avviato sullo stesso sistema, che
+/// in WSL non c'è, e si ferma.
+fn for_a_person(args: Vec<OsString>, display: &str, sound: Option<&str>) -> Vec<OsString> {
     let mut kept = Vec::new();
     let mut args = args.into_iter();
     while let Some(option) = args.next() {
@@ -1264,7 +1267,7 @@ fn for_a_person(args: Vec<OsString>, display: &str, sound: bool) -> Vec<OsString
         }
     }
     kept.extend(["-display", display, "-rtc", "base=utc"].map(OsString::from));
-    if sound {
+    if let Some(server) = sound {
         let port = format!(
             "pcie-root-port,id=port{SOUND_PORT},chassis={}",
             SOUND_PORT + 1
@@ -1273,8 +1276,10 @@ fn for_a_person(args: Vec<OsString>, display: &str, sound: bool) -> Vec<OsString
             "virtio-sound-pci,disable-legacy=on,iommu_platform=on,bus=port{SOUND_PORT},audiodev=casse,streams=1,\
              vectors=4"
         );
-        let output = "pa,id=casse,out.frequency=48000,out.channels=2,out.format=s16";
-        let args = ["-audiodev", output, "-device", &port, "-device", &card];
+        let output = format!(
+            "pa,id=casse,server=unix:{server},out.frequency=48000,out.channels=2,out.format=s16"
+        );
+        let args = ["-audiodev", &output, "-device", &port, "-device", &card];
         kept.extend(args.map(OsString::from));
     }
     kept
@@ -1493,8 +1498,11 @@ mod tests {
         assert_eq!(path(Some("tcp:computer"), Some("/run")), None);
         assert_eq!(path(None, None), None);
         let args = |sound| for_a_person(vec!["-no-reboot".into()], "gtk", sound);
-        assert!(!args(false).contains(&"-audiodev".into()));
-        assert!(args(true).contains(&"-audiodev".into()));
+        assert!(!args(None).contains(&"-audiodev".into()));
+        let args = args(Some("/mnt/wslg/PulseServer"));
+        let output = args.iter().position(|arg| arg == "-audiodev").unwrap() + 1;
+        let output = args[output].to_str().unwrap();
+        assert!(output.starts_with("pa,id=casse,server=unix:/mnt/wslg/PulseServer,"));
     }
 
     #[test]
