@@ -167,8 +167,8 @@ Peso 2, conclusa.
 - QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti
 - QEMU, `copie`: suoni delle copie di sicurezza, riuscite e fallite
 - QEMU, `impostazioni-suoni`: pagina delle Impostazioni per scegliere e ascoltare i suoni di sistema
-- QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi e Cestino
-- da fare: suoni degli altri 19 eventi
+- QEMU, `suoni-scrivania`: suoni di finestre, menu, volume, avvisi, copie, conferme e Cestino
+- da fare: suoni degli altri 15 eventi
 
 ## Fase 12: Schermo, finestre e input
 

@@ -2211,7 +2211,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "suoni-scrivania",
-        description: "suoni di finestre, menu, volume, notifiche e Cestino, durante l'uso della scrivania",
+        description: "suoni di finestre, menu, volume, notifiche, copie e Cestino, durante l'uso della scrivania",
         program: Program::Kernel,
         optional_data: false,
         programs: false,

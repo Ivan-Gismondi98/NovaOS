@@ -157,9 +157,11 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
 }
 
 /// Suoni dello scenario `suoni-scrivania`, nell'ordine in cui devono uscire per intero.
-const DESKTOP_SOUNDS: [&str; 8] = [
+const DESKTOP_SOUNDS: [&str; 10] = [
     "interface/NOVA_Window_Open.wav",
+    "system/notifications/NOVA_Complete.wav",
     "system/files/NOVA_Recycle.wav",
+    "system/notifications/NOVA_Confirm.wav",
     "system/files/NOVA_Empty_Recycle.wav",
     "interface/NOVA_Menu_Open.wav",
     "interface/NOVA_Window_Close.wav",

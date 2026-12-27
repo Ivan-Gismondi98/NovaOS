@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md) e [0141](../decisions/0141-suoni-della-scrivania.md).
 
-**Hanno un suono i 21 eventi che il sistema conosce già; gli altri 19 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
+**Hanno un suono i 25 eventi che il sistema conosce già; gli altri 15 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
@@ -50,7 +50,7 @@ Un evento che non è nel catalogo viene rifiutato. Il canale arriva come servizi
 |---|---|
 | Sistema, servizi e componenti della sessione | Segnalare ogni evento |
 | Sessione dell'utente | Segnalare ogni evento, leggere e cambiare le preferenze, provare un suono |
-| RustyFiles | Segnalare i due eventi del Cestino |
+| RustyFiles | Segnalare i due eventi del Cestino e i suoni generici delle applicazioni |
 | Impostazioni | Leggere e cambiare le preferenze dell'utente, provare un suono |
 | Applicazione con il permesso `notifiche` | Chiedere `notifiche.ordinaria`, `completata`, `fallita` e `conferma` |
 | Applicazione senza il permesso | Nulla: non riceve il canale |
@@ -77,7 +77,7 @@ Li segnala il programma iniziale, `services/nova-system`. Quelli delle copie arr
 
 Il programma iniziale non attende mai i suoni: un evento che non si riesce a segnalare entro 5 secondi si perde. L'unica eccezione è lo spegnimento, che attende la fine del saluto, al massimo 11 secondi; se il suono è spento non attende.
 
-### Eventi della scrivania
+### Eventi della scrivania e dei file
 
 | Evento | Quando | Origine |
 |---|---|---|
@@ -86,9 +86,12 @@ Il programma iniziale non attende mai i suoni: un evento che non si riesce a seg
 | `interfaccia.volume` | Il volume scelto nei Controlli rapidi è in uso. Trascinando il cursore conta l'ultimo valore | Scrivania |
 | `notifiche.ordinaria` | Compare l'avviso di una notifica. Tace con Non disturbare, con l'elenco aperto o se l'applicazione è silenziata | Scrivania |
 | `notifiche.avviso` | Compare l'avviso di un'applicazione interrotta | Scrivania |
+| `notifiche.conferma` | Si chiede se eliminare per sempre, chiudere durante una copia, o uscire con applicazioni ancora aperte | RustyFiles e scrivania |
+| `notifiche.completata` | Una copia o uno spostamento è finito. Se l'utente lo interrompe tace | RustyFiles |
+| `notifiche.fallita` | Un'operazione sui file non è riuscita, anche in parte | RustyFiles |
 | `file.nel-cestino`, `file.cestino-svuotato` | Uno o più elementi vanno nel Cestino, o il Cestino resta vuoto dopo un'eliminazione definitiva | RustyFiles |
 
-Quelli dell'interfaccia sono spenti finché l'utente non sceglie Completo o non li accende. La scrivania e RustyFiles non attendono la risposta: se il servizio non risponde a 4 richieste, le successive si perdono.
+Quelli dell'interfaccia, `notifiche.conferma`, `notifiche.completata`, `notifiche.fallita` e `file.cestino-svuotato` sono spenti finché l'utente non sceglie Completo o non li accende. La scrivania e RustyFiles non attendono la risposta: se il servizio non risponde a 4 richieste, le successive si perdono.
 
 Lo stato del cavo arriva dal servizio di rete, a cui si può chiedere un canale che riceve ogni cambiamento.
 
@@ -146,7 +149,7 @@ In QEMU, nel sistema completo:
 - scenario `identita`, senza scheda audio: il servizio parte e risponde; un utente non trova le scelte di un altro; un file di preferenze errato non impedisce l'accesso; un ospite non può sostituire suoni;
 - scenario `suoni-guasto`: il servizio audio si interrompe durante un suono; quel suono si perde, quelli dopo il riavvio escono per intero;
 - scenario `impostazioni-suoni`: tre utenti scelgono i suoni dalla pagina delle Impostazioni; ciò che ascoltano esce per intero al volume scelto, e in silenzio non esce nulla, nemmeno allo spegnimento;
-- scenario `suoni-scrivania`: finestre, menu, volume, Cestino, notifiche e un'applicazione interrotta producono otto suoni, interi e nell'ordine giusto.
+- scenario `suoni-scrivania`: finestre, menu, volume, copie, conferme, Cestino, notifiche e un'applicazione interrotta producono dieci suoni, interi e nell'ordine giusto.
 
 Non ancora provato: l'ascolto su un computer vero.
 
@@ -166,4 +169,4 @@ Non ancora provato: l'ascolto su un computer vero.
 | S4 | Preferenze salvate, anteprima, suoni sostitutivi, applicazioni | Realizzata |
 | S5 | I 7 eventi già presenti nel sistema, poi aggiornamenti, dischi USB e copie di sicurezza | Realizzata |
 | S6 | Pagina nelle Impostazioni | Realizzata; la scelta di un proprio file arriva con la tappa 13.6 |
-| Dopo S6 | Finestre, menu, volume, avvisi e Cestino | Realizzata |
+| Dopo S6 | Finestre, menu, volume, avvisi, copie, conferme e Cestino | Realizzata |

@@ -396,7 +396,9 @@ fn leaving_waits_for_the_applications() {
     let asked = desk.click(Part::Menu, Some(&mut menu), "Spegni");
     assert_eq!(asked, [Command::AskToClose(7)]);
     assert!(desk.state.is_waiting());
+    desk.state.take_sounds();
     desk.state.waited();
+    assert_eq!(desk.state.take_sounds(), ["notifiche.conferma"]);
     assert!(!desk.state.is_waiting());
     let mut menu = desk.view(Part::Menu);
     let texts = names(&mut desk, &mut menu, Role::Text);

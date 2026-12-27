@@ -425,6 +425,7 @@ impl State {
     pub fn waited(&mut self) {
         if let Some(leaving) = &mut self.leaving {
             leaving.is_late = true;
+            self.play("notifiche.conferma");
         }
     }
 

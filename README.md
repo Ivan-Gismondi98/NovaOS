@@ -155,14 +155,14 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Contiene i 40 suoni ufficiali di NOVA OS. NOVA Sound Manager li riproduce ed evita ripetizioni e raffiche.
 - Ogni utente ha profilo, volume e suoni sostitutivi propri, conservati tra una sessione e l'altra.
 - Hanno un suono l'avvio, lo spegnimento, l'accesso, l'uscita, la rete persa o ripristinata, un aggiornamento completato o fallito, i dischi USB, le copie di sicurezza e gli errori del sistema.
-- Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu e volume sono spenti finché l'utente non li accende.
+- Hanno un suono anche il Cestino, le notifiche e un'applicazione interrotta. Quelli di finestre, menu, volume, copie e conferme sono spenti finché l'utente non li accende.
 - Nelle Impostazioni si scelgono volume, silenzio e profilo, e ogni evento si può accendere, spegnere e ascoltare.
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](docs/design/prototipo/nova-os-suoni.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** 19 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
+**Limiti:** 15 suoni su 40 aspettano le funzioni a cui appartengono. Un suono si può sostituire con un proprio file solo da programma, non ancora dalle Impostazioni. L'audio non è mai stato ascoltato su un computer fisico: le prove confrontano i campioni prodotti da schede virtuali.
 
 **Approfondimenti:** [servizio audio](docs/audio/servizio-audio.md) · [suoni di sistema](docs/audio/suoni-di-sistema.md)
 <!-- fine area: audio -->

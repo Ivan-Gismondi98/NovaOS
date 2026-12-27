@@ -11,7 +11,7 @@ Finestre, menu, notifiche e Cestino esistono, ma non avevano un suono. Li conosc
 
 ## Decisione
 
-La scrivania è un componente della sessione e segnala ogni evento. RustyFiles è un'applicazione: riceve un canale con cui segnala solo i due eventi del Cestino, assegnato dalla sessione con `ShareFiles`.
+La scrivania è un componente della sessione e segnala ogni evento. RustyFiles è un'applicazione: riceve un canale con cui segnala i due eventi del Cestino e i suoni generici di ogni applicazione, assegnato dalla sessione con `ShareFiles`.
 
 Nessuno dei due attende la risposta. Con 4 richieste senza risposta, le successive si perdono.
 
@@ -23,6 +23,8 @@ Dettagli da rivedere:
 | Applicazione interrotta | `notifiche.avviso`, non `notifiche.errore` | Il sistema continua a funzionare |
 | Volume | Suona quando il valore è in uso, e trascinando il cursore solo per l'ultimo | Fa sentire il livello scelto |
 | Finestre ritrovate dopo un guasto | Nessun suono | L'utente non le ha aperte |
+| Copie | Suonano la fine e l'errore, non l'interruzione voluta | Chi interrompe lo sa già |
+| Conferme | Solo prima di qualcosa che non si può annullare, o se l'uscita è bloccata | Un suono a ogni domanda stancherebbe |
 | Cestino svuotato | Anche eliminando l'ultimo elemento | Il risultato è lo stesso |
 
 ## Alternative scartate

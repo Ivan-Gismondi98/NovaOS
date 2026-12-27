@@ -969,12 +969,18 @@ fn mario_hears(session: &mut Session) -> Outcome {
     session.look("documenti")?;
     session.line("pausa");
     session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.click_in(Role::Button, "Copia")?;
+    session.click_in(Role::Button, "Incolla")?;
+    session.look("copiato")?;
+    session.line("pausa");
+    session.click_in(Role::ListItem, "bilancio.csv")?;
     session.click_in(Role::Button, "Elimina")?;
     session.look("eliminato")?;
     session.line("pausa");
     session.click_in(Role::NavigationItem, "Cestino")?;
     session.click_in(Role::Button, "Svuota il Cestino")?;
     session.look("domanda")?;
+    session.line("pausa");
     session.click_in(Role::Button, "Elimina per sempre")?;
     session.look("svuotato")?;
     session.line("pausa");

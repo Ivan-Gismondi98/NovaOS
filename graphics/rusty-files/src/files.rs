@@ -666,11 +666,12 @@ impl Files {
             Command::Restore => self.restore(),
             Command::Destroy => {
                 let items = self.selected().filter_map(|item| item.trashed.clone());
-                self.dialog = Some(Dialog::Destroy(items.collect()));
+                let items = items.collect();
+                self.ask(Dialog::Destroy(items));
             }
             Command::Empty => match self.trash.list() {
                 // Tutto, anche ciò che una ricerca nasconde.
-                Ok(items) => self.dialog = Some(Dialog::Destroy(items)),
+                Ok(items) => self.ask(Dialog::Destroy(items)),
                 Err(error) => self.fail(format!("Cestino: {}", text::reason(&error))),
             },
             Command::Undo => self.undo(),
@@ -826,8 +827,15 @@ impl Files {
         self.is_choosing = false;
         self.read();
         if let Some(problem) = problem {
+            self.play("notifiche.fallita");
             self.fail(problem);
         }
+    }
+
+    /// Chiede una conferma, perché ciò che segue non si può annullare.
+    fn ask(&mut self, dialog: Dialog) {
+        self.play("notifiche.conferma");
+        self.dialog = Some(dialog);
     }
 
     fn restore(&mut self) {
@@ -1349,7 +1357,12 @@ impl Application for Files {
         if let Some(mut job) = self.job.take() {
             match job.step() {
                 Ok(true) => self.job = Some(job),
-                Ok(false) => self.end(job, None),
+                Ok(false) => {
+                    self.end(job, None);
+                    if !self.has_failed {
+                        self.play("notifiche.completata");
+                    }
+                }
                 Err(failure) => self.end(job, Some(failure)),
             }
             has_changed = true;
@@ -1390,7 +1403,7 @@ impl Application for Files {
         if self.job.is_none() {
             return true;
         }
-        self.dialog = Some(Dialog::Leave);
+        self.ask(Dialog::Leave);
         false
     }
 }
