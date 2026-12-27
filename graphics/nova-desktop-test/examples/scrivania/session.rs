@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, Volume};
-use nova_desktop::{Command, End, Installed, Part, State};
+use nova_desktop::{Command, DockLook, End, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
@@ -19,7 +19,7 @@ use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, View};
 use nova_window_manager::{ClientId, MemoryId, WindowKey};
 use rusty_files::Files;
-use rusty_settings::Settings;
+use rusty_settings::{Services as _, Settings};
 
 use crate::comune::{self, Desk, Outcome};
 use crate::files::{self, Stick};
@@ -45,6 +45,8 @@ const COST: TransparencyCost = TransparencyCost {
 /// Con queste parole inizia il testo che li contiene.
 const MEASURED: &str = "Su questo computer";
 const NOW: Duration = Duration::ZERO;
+/// Dura almeno quanto la pressione che apre Edit Mode.
+const HOLD: Duration = Duration::from_secs(4);
 
 /// Ciò che un programma disegna in una finestra.
 struct Picture {
@@ -117,7 +119,20 @@ struct Shell {
     /// Nell'ordine di [`Part::ALL`].
     parts: [Option<(Picture, Panel, Size)>; Part::COUNT],
     style: Option<EventKind>,
+    /// Dock che l'utente sta provando.
+    preview: Option<DockLook>,
     last_window: u32,
+}
+
+impl Shell {
+    fn current_style(&self) -> Option<EventKind> {
+        match (self.style, self.preview) {
+            (Some(EventKind::Styled(appearance)), Some(look)) => {
+                Some(EventKind::Styled(look.applied(appearance)))
+            }
+            (style, _) => style,
+        }
+    }
 }
 
 /// Parte della barra che contiene l'orologio.
@@ -270,6 +285,7 @@ impl Session {
             client,
             parts: [const { None }; Part::COUNT],
             style: None,
+            preview: None,
             last_window: 0,
         });
         Ok(())
@@ -348,6 +364,7 @@ impl Session {
             let is_style = matches!(event.kind, EventKind::Styled(_));
             if is_style {
                 shell.style = Some(event.kind);
+                shell.preview = None;
             }
             for part in Part::ALL {
                 let Some((picture, ..)) = &mut shell.parts[part as usize] else {
@@ -355,6 +372,9 @@ impl Session {
                 };
                 if !is_style && picture.window != event.window {
                     continue;
+                }
+                if part == Part::Dock {
+                    self.state.pressed(event.kind);
                 }
                 picture.view.handle(&mut self.state.face(part), event.kind);
                 match event.kind {
@@ -375,6 +395,11 @@ impl Session {
         while let Some(news) = self.desk.windows.news(client) {
             self.desk.windows.news_sent(client, &news);
             self.state.apply(news);
+        }
+        if let Some(event) = self.state.check_hold()
+            && let Some((dock, ..)) = &mut shell.parts[Part::Dock as usize]
+        {
+            dock.view.handle(&mut self.state.face(Part::Dock), event);
         }
         for command in self.state.take_commands() {
             match command {
@@ -436,6 +461,22 @@ impl Session {
                     self.desk.request(client, &Request::AskToClose(number))?;
                 }
                 Command::SaveApplications | Command::SaveNotifications => {}
+                Command::ShowDock(look) => {
+                    shell.preview = look;
+                    if let Some(style) = shell.current_style() {
+                        for part in Part::ALL {
+                            if let Some((picture, ..)) = &mut shell.parts[part as usize] {
+                                picture.view.handle(&mut self.state.face(part), style);
+                            }
+                        }
+                    }
+                }
+                Command::SaveDock(changes) => self.services.change(&changes)?,
+                Command::ReadHold => {
+                    let wait = self.services.gestures().hold(Operation::EditMode);
+                    let wait = wait.map(|time| Duration::from_millis(time.into()));
+                    self.state.hold_read(wait);
+                }
                 Command::ReadControls => self.state.controls_read(Some(self.computer)),
                 Command::SetVolume(volume) => {
                     self.computer.volume = Some(volume);
@@ -464,6 +505,7 @@ impl Session {
             return Ok(());
         };
         let client = shell.client;
+        let style = shell.current_style();
         for part in Part::ALL {
             let wanted = match &mut shell.parts[0] {
                 Some((bar, ..)) => self.state.place(part, &mut bar.view),
@@ -501,7 +543,7 @@ impl Session {
                     },
                 )?;
                 let mut view = View::clear(true)?;
-                if let Some(style) = shell.style {
+                if let Some(style) = style {
                     view.handle(&mut self.state.face(part), style);
                 }
                 *slot = Some((Picture::new(window, view), panel, size));
@@ -591,6 +633,35 @@ impl Session {
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
         self.click_at(x, y)
+    }
+
+    /// Preme un componente con il pulsante secondario.
+    pub(crate) fn click_secondary(&mut self, part: Part, label: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        self.point_at(x, y)?;
+        for (is_pressed, line) in [(true, "premi-destro"), (false, "rilascia-destro")] {
+            self.line(line);
+            self.desk
+                .windows
+                .pointer_button(Button::Secondary, is_pressed, NOW);
+            self.settle()?;
+        }
+        Ok(())
+    }
+
+    /// Tiene premuto un componente finché lo schermo non è quello indicato.
+    pub(crate) fn hold(&mut self, part: Part, label: &str, name: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        self.line(&format!("dito-giu {x} {y}"));
+        self.desk.windows.touch(1, Phase::Down, point(x, y));
+        self.desk.windows.touch_frame(NOW);
+        self.settle()?;
+        self.state.set_now(HOLD);
+        self.look(name)?;
+        self.line("dito-su");
+        self.desk.windows.touch(1, Phase::Up, point(x, y));
+        self.desk.windows.touch_frame(NOW);
+        self.settle()
     }
 
     pub(crate) fn touch(&mut self, part: Part, label: &str) -> Outcome {

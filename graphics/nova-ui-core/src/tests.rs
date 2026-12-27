@@ -781,3 +781,14 @@ fn arrows_go_from_the_search_to_the_results() {
     let position = node.position.unwrap();
     assert_eq!((position.index, position.count), (2, 2));
 }
+
+#[test]
+fn a_key_moves_a_slider_by_a_whole_step() {
+    let root = Node::slider(VOLUME, "Dimensione", 0.5).steps(4);
+    let layer = Layer::new(WINDOW, "Passi", Rect::new(0.0, 0.0, 300.0, 300.0), root);
+    let frame = Frame::new(&light(), vec![layer], &Fixed);
+    let mut interaction = Interaction::default();
+    interaction.handle(&frame, UiEvent::KeyPressed(Key::Tab));
+    let action = interaction.handle(&frame, UiEvent::KeyPressed(Key::Right));
+    assert_eq!(action, Some(Action::SetValue(VOLUME, 0.75)));
+}

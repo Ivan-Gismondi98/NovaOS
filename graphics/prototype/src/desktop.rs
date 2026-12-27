@@ -1275,10 +1275,17 @@ impl Desktop {
     /// Applicazioni nel dock: si aprono solo quelle che il prototipo contiene.
     fn dock_items(&self, first: u32) -> [Node; 2] {
         [
-            Node::dock_item(OPEN.item(first), "files", "RustyFiles", self.files_open),
+            Node::dock_item(
+                OPEN.item(first),
+                "files",
+                base::SIZE_DOCK_ICON,
+                "RustyFiles",
+                self.files_open,
+            ),
             Node::dock_item(
                 OPEN.item(first + 1),
                 "settings",
+                base::SIZE_DOCK_ICON,
                 "RustySettings",
                 self.settings_open,
             ),

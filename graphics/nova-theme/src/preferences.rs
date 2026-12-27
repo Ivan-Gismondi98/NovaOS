@@ -55,6 +55,47 @@ impl TextScale {
     }
 }
 
+/// Dimensione del dock in percentuale, da 80 a 140.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DockSize(u16);
+
+impl DockSize {
+    pub const NORMAL: Self = Self(100);
+    /// Con la dimensione più piccola ogni elemento resta più grande dell'area minima da toccare.
+    pub const MIN: Self = Self(80);
+    pub const MAX: Self = Self(140);
+    const STEP: u16 = 10;
+    /// Passi tra la dimensione minima e la massima.
+    pub const STEPS: u16 = (Self::MAX.0 - Self::MIN.0) / Self::STEP;
+
+    pub const fn from_percent(percent: u16) -> Option<Self> {
+        if percent >= Self::MIN.0 && percent <= Self::MAX.0 {
+            Some(Self(percent))
+        } else {
+            None
+        }
+    }
+
+    pub const fn percent(self) -> u16 {
+        self.0
+    }
+
+    pub fn factor(self) -> f32 {
+        f32::from(self.0) / 100.0
+    }
+
+    /// Posizione su un cursore, da zero a uno.
+    pub fn position(self) -> f32 {
+        f32::from(self.0 - Self::MIN.0) / f32::from(Self::MAX.0 - Self::MIN.0)
+    }
+
+    /// Dimensione indicata da un cursore, a passi del 10%.
+    pub fn at(position: f32) -> Self {
+        let step = (position.clamp(0.0, 1.0) * f32::from(Self::STEPS) + 0.5) as u16;
+        Self(Self::MIN.0 + step * Self::STEP)
+    }
+}
+
 /// Scelte dell'utente. Le impostazioni di accessibilità prevalgono sul tema.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preferences {
@@ -70,6 +111,7 @@ pub struct Preferences {
     pub text_scale: TextScale,
     /// `None` segue il suggerimento del tema.
     pub dock: Option<DockPlacement>,
+    pub dock_size: DockSize,
 }
 
 impl Default for Preferences {
@@ -84,6 +126,7 @@ impl Default for Preferences {
             motion: Motion::Full,
             text_scale: TextScale::NORMAL,
             dock: None,
+            dock_size: DockSize::NORMAL,
         }
     }
 }
@@ -186,12 +229,14 @@ impl Preferences {
             theme.colors.border = strongest;
             theme.glow = 0.0;
         }
+        theme.dock_radius *= self.dock_size.factor();
         if self.increased_contrast || !self.transparency {
             theme.materials = theme.materials.solid();
         }
         let resolved = ResolvedTheme {
             theme,
             dock: self.dock.unwrap_or(theme.suggested_dock),
+            dock_size: self.dock_size,
             motion: self.motion,
             text_scale: self.text_scale,
             increased_contrast: self.increased_contrast,

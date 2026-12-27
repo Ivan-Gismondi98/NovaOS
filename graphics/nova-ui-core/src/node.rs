@@ -5,6 +5,9 @@ use nova_theme::{Color, Theme};
 
 use crate::{Rect, TextEdit};
 
+/// Passo di un cursore senza valori fissi.
+const SLIDER_STEP: f32 = 0.05;
+
 /// Identifica un componente fra un frame e l'altro.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WidgetId {
@@ -136,6 +139,8 @@ pub(crate) enum Kind {
     Slider {
         label: String,
         value: f32,
+        /// Quanto si muove con un tasto.
+        step: f32,
         value_text: Option<String>,
     },
     Field {
@@ -174,6 +179,8 @@ pub(crate) enum Kind {
     DockItem {
         label: String,
         icon: &'static str,
+        /// Lato dell'icona.
+        size: f32,
         /// Scritta sull'icona, se è generica.
         initial: Option<String>,
         running: bool,
@@ -383,6 +390,7 @@ impl Node {
             Kind::Slider {
                 label: label.into(),
                 value: value.clamp(0.0, 1.0),
+                step: SLIDER_STEP,
                 value_text: None,
             },
         )
@@ -480,6 +488,7 @@ impl Node {
     pub fn dock_item(
         id: WidgetId,
         icon: &'static str,
+        size: f32,
         label: impl Into<String>,
         running: bool,
     ) -> Self {
@@ -488,6 +497,7 @@ impl Node {
             Kind::DockItem {
                 label: label.into(),
                 icon,
+                size,
                 initial: None,
                 running,
             },
@@ -567,6 +577,14 @@ impl Node {
     pub fn value_text(mut self, text: impl Into<String>) -> Self {
         if let Kind::Slider { value_text, .. } = &mut self.kind {
             *value_text = Some(text.into());
+        }
+        self
+    }
+
+    /// Numero di passi di un cursore: un tasto ne percorre sempre uno intero.
+    pub fn steps(mut self, count: u16) -> Self {
+        if let Kind::Slider { step, .. } = &mut self.kind {
+            *step = 1.0 / f32::from(count.max(1));
         }
         self
     }

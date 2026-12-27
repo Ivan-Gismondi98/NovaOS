@@ -3,8 +3,6 @@ use crate::node::Kind;
 use crate::paint::slider_track;
 use crate::{EditCommand, Frame, Modality, Point, Rect, WidgetId};
 
-const SLIDER_STEP: f32 = 0.05;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Tab,
@@ -253,10 +251,10 @@ impl Interaction {
             return None;
         }
         match (&element.kind, key) {
-            (Kind::Slider { value, .. }, _) => {
+            (Kind::Slider { value, step, .. }, _) => {
                 let next = match key {
-                    Key::Left | Key::Down => value - SLIDER_STEP,
-                    Key::Right | Key::Up => value + SLIDER_STEP,
+                    Key::Left | Key::Down => value - step,
+                    Key::Right | Key::Up => value + step,
                     Key::Home => 0.0,
                     Key::End => 1.0,
                     _ => return None,

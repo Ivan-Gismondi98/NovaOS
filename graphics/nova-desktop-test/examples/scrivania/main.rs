@@ -88,7 +88,8 @@ fn anna(session: &mut Session) -> Outcome {
     }
     session.key(ENTER)?;
     session.look("utente")?;
-    // Dopo le Impostazioni.
+    // Dopo le Impostazioni e la modifica del dock.
+    session.key(TAB)?;
     session.key(TAB)?;
     session.key(ENTER)
 }
@@ -414,6 +415,53 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Modifica il dock con mouse e tocco: prova, annulla, conferma.
+fn mario_layout(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click_secondary(Part::Dock, "Appunti")?;
+    session.look("modifica")?;
+    session.click(Part::Menu, "A sinistra")?;
+    session.look("di-lato")?;
+    session.click(Part::Menu, "Annulla modifica")?;
+    session.look("annullata")?;
+    session.click(Part::Menu, "A sinistra")?;
+    session.click(Part::Menu, "Esci senza salvare")?;
+    session.look("non-salvata")?;
+    session.hold(Part::Dock, "Ricette", "pressione")?;
+    session.click_at(SMALLER.0, SMALLER.1)?;
+    session.look("piccolo")?;
+    session.click(Part::Menu, "Sposta Ricette prima")?;
+    session.look("riordinate")?;
+    session.click(Part::Menu, "Fine")?;
+    session.look("salvata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Le stesse modifiche con la sola tastiera e il testo al 150%. Parte dalla disposizione iniziale: quella di mario è sua.
+fn anna_layout(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Edit, "e")?;
+    session.look("modifica")?;
+    session.key(TAB)?;
+    session.key(TAB)?;
+    session.key(ENTER)?;
+    session.look("di-lato")?;
+    session.key(TAB)?;
+    session.key(RIGHT)?;
+    session.look("grande")?;
+    for _ in 0..7 {
+        session.key(TAB)?;
+    }
+    session.look("fine")?;
+    session.key(ENTER)?;
+    session.look("salvata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Il sistema avvisa di un'interruzione, e l'applicazione riparte dall'avviso. Con il testo al 150%.
 fn anna_notifications(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -467,6 +515,14 @@ const CONTROLS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_controls, End::ShutDown),
 ];
 
+const LAYOUTS: [Turn; 2] = [
+    ("mario", "", mario_layout, End::LogOut),
+    ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
+];
+
+/// Inizio del cursore della dimensione.
+const SMALLER: (i32, i32) = (474, 216);
+
 const GESTURE_CHOICES: [Turn; 2] = [
     ("mario", "", mario_gestures, End::LogOut),
     ("anna", DEEP_BLUE, anna_gestures, End::ShutDown),
@@ -484,6 +540,7 @@ fn main() -> Outcome {
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
+        Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         _ => return Err("scenario sconosciuto".into()),

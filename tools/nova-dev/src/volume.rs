@@ -800,7 +800,7 @@ pub(crate) fn create_desktop(
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
         }
-        Script::Notifications | Script::Controls | Script::Gestures => (
+        Script::Notifications | Script::Controls | Script::Gestures | Script::Layout => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
@@ -850,6 +850,28 @@ pub(crate) fn check_notifications(directory: &Path) -> Result<(), Error> {
         "/preferenze/1000-notifiche.txt",
         b"versione = 1\nnon-disturbare = attivo\nsilenziata = appunti\n",
     )
+}
+
+/// Sul disco ci sono solo le modifiche del dock confermate.
+pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let read = |path: String| -> Result<String, Error> {
+        Ok(String::from_utf8(read_file(&volume, &path)?)?)
+    };
+    for (user, dock, size, first) in [
+        (1000, "tema", "80%", "ricette"),
+        (1001, "lato", "110%", "appunti"),
+    ] {
+        let look = read(format!("/preferenze/{user}.txt"))?;
+        if !look.ends_with(&format!("\ndock = {dock}\ndimensione-dock = {size}\n")) {
+            return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
+        }
+        let applications = read(format!("/preferenze/{user}-applicazioni.txt"))?;
+        if !applications.starts_with(&format!("versione = 1\npreferita = {first}\n")) {
+            return Err(format!("preferite dell'utente {user} inattese:\n{applications}").into());
+        }
+    }
+    Ok(())
 }
 
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.
@@ -910,7 +932,8 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              testo = 100%\n\
              movimento = completo\n\
              trasparenza = {transparency}\n\
-             dock = {dock}\n"
+             dock = {dock}\n\
+             dimensione-dock = 100%\n"
         )
     };
     let mario = expected("#1a7f37", "deep-blue", "auto", "lato");

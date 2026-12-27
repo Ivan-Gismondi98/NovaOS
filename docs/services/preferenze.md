@@ -26,6 +26,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `movimento` | `completo`, `ridotto`, `spento` | `completo` |
 | `trasparenza` | `auto`, `accesa`, `spenta` | `auto`, che accende la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md) se il computer è abbastanza veloce |
 | `dock` | `tema`, `basso`, `lato` | `tema` |
+| `dimensione-dock` | Da `80%` a `140%` | `100%` |
 
 Con un colore scelto dall'utente il testo dei pulsanti diventa bianco o nero, secondo quale si legge meglio. Tastiera e suoni arrivano con le rispettive tappe.
 

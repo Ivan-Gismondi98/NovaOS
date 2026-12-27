@@ -12,6 +12,8 @@ use nova_display_client::{
     WindowId,
 };
 use nova_display_protocol::{Event, Request};
+use nova_interaction::Operation;
+use nova_preferences::Gestures;
 use nova_preferences_client::{
     Door as PreferencesDoor, Error as SaveError, Request as Preference, Settings,
 };
@@ -19,7 +21,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::wait;
 use nova_ui::{Problem, Surface, View};
 
-use crate::{Command, End, Installed, Part, State, read_installed};
+use crate::{Command, DockLook, End, Installed, Part, State, read_installed};
 
 const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -92,6 +94,8 @@ struct Desktop<'a> {
     last_id: u32,
     /// Ultimo aspetto ricevuto, per le parti che compaiono dopo.
     style: Option<EventKind>,
+    /// Dock diverso da quello delle preferenze, mentre l'utente lo modifica.
+    preview: Option<DockLook>,
     margins: Margins,
     minute: u64,
     started: Instant,
@@ -122,6 +126,7 @@ pub fn run(
         parts: [const { None }; Part::COUNT],
         last_id: 0,
         style: None,
+        preview: None,
         margins: Margins::default(),
         minute: 0,
         started: Instant::now(),
@@ -147,7 +152,7 @@ pub fn run(
             Err(error) => println!("Scelte sulle notifiche non lette: {error:?}"),
         }
     }
-    desktop.tick();
+    desktop.tick()?;
     loop {
         match desktop.show() {
             Ok(end) => return Ok(end),
@@ -172,7 +177,7 @@ impl Desktop<'_> {
             self.wait()?;
             self.receive()?;
             self.collect()?;
-            self.tick();
+            self.tick()?;
             self.check_deadline();
             for command in self.state.take_commands() {
                 if let Command::End(end) = command {
@@ -212,14 +217,18 @@ impl Desktop<'_> {
         }
     }
 
-    fn tick(&mut self) {
+    fn tick(&mut self) -> Result<(), Problem> {
         self.state.set_now(self.started.elapsed());
+        if let Some(event) = self.state.check_hold() {
+            self.pass(Part::Dock, event)?;
+        }
         let minute = seconds() / MINUTE;
         if minute != self.minute {
             self.minute = minute;
             self.state.set_time(minute % (24 * 60));
             self.refresh();
         }
+        Ok(())
     }
 
     /// Le applicazioni installate possono cambiare in ogni momento.
@@ -250,9 +259,8 @@ impl Desktop<'_> {
         match event.kind {
             EventKind::Styled(_) => {
                 self.style = Some(event.kind);
-                for part in Part::ALL {
-                    self.pass(part, event.kind)?;
-                }
+                self.preview = None;
+                self.restyle()?;
             }
             EventKind::Called(shortcut) => {
                 if let Some(part) = self.state.called(shortcut)
@@ -271,6 +279,9 @@ impl Desktop<'_> {
                 if let Some(part) = Part::ALL.iter().copied().find(shown) {
                     if let EventKind::Refused(_) = kind {
                         return Err(Problem::Drawing("il servizio rifiuta la scrivania".into()));
+                    }
+                    if part == Part::Dock {
+                        self.state.pressed(kind);
                     }
                     self.pass(part, kind)?;
                 }
@@ -348,16 +359,46 @@ impl Desktop<'_> {
         );
     }
 
-    /// `failure` è ciò che legge l'utente se il servizio non le salva.
-    fn save(&mut self, request: &Preference<'_>, failure: &str) {
+    fn save_dock(&mut self, changes: &str) -> Result<(), Problem> {
+        let failure = "Il dock non è stato salvato: resta com'era.";
+        if self.save(&Preference::Change(changes), failure) {
+            return Ok(());
+        }
+        self.preview = None;
+        self.restyle()
+    }
+
+    /// Aspetto da mostrare, con il dock che l'utente sta provando.
+    fn current_style(&self) -> Option<EventKind> {
+        match (self.style, self.preview) {
+            (Some(EventKind::Styled(appearance)), Some(look)) => {
+                Some(EventKind::Styled(look.applied(appearance)))
+            }
+            (style, _) => style,
+        }
+    }
+
+    fn restyle(&mut self) -> Result<(), Problem> {
+        if let Some(style) = self.current_style() {
+            for part in Part::ALL {
+                self.pass(part, style)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `failure` è ciò che legge l'utente se il servizio non le salva: in questo caso restituisce falso.
+    fn save(&mut self, request: &Preference<'_>, failure: &str) -> bool {
         let result = match &mut self.memory {
             Some(memory) => memory.perform(|settings| settings.perform(request, TIMEOUT)),
-            None => return,
+            // Valgono fino all'uscita.
+            None => return true,
         };
-        if let Err(error) = result {
+        if let Err(error) = &result {
             println!("Scelte non salvate: {error:?}");
             self.state.notice(failure);
         }
+        result.is_ok()
     }
 
     fn ask(&mut self, request: &Question<'_>, asked: Asked) -> Result<(), Problem> {
@@ -383,6 +424,21 @@ impl Desktop<'_> {
             }
             Command::SaveApplications => self.save_applications(),
             Command::SaveNotifications => self.save_notifications(),
+            Command::ShowDock(look) => {
+                self.preview = look;
+                self.restyle()?;
+            }
+            Command::SaveDock(changes) => self.save_dock(&changes)?,
+            Command::ReadHold => {
+                // Senza preferenze valgono i gesti iniziali.
+                let gestures = match &mut self.memory {
+                    Some(memory) => memory.perform(|settings| settings.read_gestures(TIMEOUT)),
+                    None => Ok(Gestures::default()),
+                };
+                let wait = gestures.unwrap_or_default().hold(Operation::EditMode);
+                let wait = wait.map(|time| Duration::from_millis(time.into()));
+                self.state.hold_read(wait);
+            }
             Command::End(_) => {}
         }
         Ok(())
@@ -390,6 +446,7 @@ impl Desktop<'_> {
 
     /// Apre, chiude e ridimensiona le parti, e riserva il loro spazio.
     fn arrange(&mut self) -> Result<(), Problem> {
+        let style = self.current_style();
         for part in Part::ALL {
             let wanted = match &mut self.parts[0] {
                 Some(bar) => self.state.place(part, bar.surface.view()),
@@ -422,7 +479,7 @@ impl Desktop<'_> {
             self.last_id = self.last_id.wrapping_add(1).max(1);
             let window = Window::open_panel(&self.display, WindowId(self.last_id), panel, size)?;
             let mut view = View::clear(self.portable).map_err(theme)?;
-            if let Some(style) = self.style {
+            if let Some(style) = style {
                 view.handle(&mut self.state.face(part), style);
             }
             let surface = Surface::new(window, view);

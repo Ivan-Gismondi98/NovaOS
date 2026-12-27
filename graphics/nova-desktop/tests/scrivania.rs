@@ -10,13 +10,13 @@ use std::time::Duration;
 use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
 use nova_display_protocol::{
-    Configuration, EventKind, Message, Modifiers, News, Notification, OpenWindow, Place, Point,
-    Scale, Shortcut, Size, Title,
+    Button, Configuration, EventKind, Message, Modifiers, News, Notification, OpenWindow, Phase,
+    Place, Point, Scale, Shortcut, Size, Title,
 };
 use nova_preferences::{Applications, Preferences};
-use nova_ui::View;
 use nova_ui::core::{Action, Role, WidgetId};
-use nova_ui::theme::MinuteOfDay;
+use nova_ui::theme::{DockPlacement, MinuteOfDay};
+use nova_ui::{Application as _, View};
 
 /// Barra di uno schermo largo 1280 punti, con il tema indicato.
 struct Desk {
@@ -662,4 +662,133 @@ fn only_the_system_speaks_for_the_system() {
     let mut banner = desk.view(Part::Banner);
     let commands = desk.click(Part::Banner, Some(&mut banner), "Apri");
     assert_eq!(commands, [Command::Launch("agenda".into())]);
+}
+
+fn button(button: Button, is_pressed: bool) -> EventKind {
+    EventKind::PointerButton {
+        time: Duration::ZERO,
+        button,
+        is_pressed,
+    }
+}
+
+/// Ultimo aspetto del dock da mostrare, se è stato chiesto.
+fn shown_dock(commands: &[Command]) -> Option<&Command> {
+    let mut commands = commands.iter().rev();
+    commands.find(|command| matches!(command, Command::ShowDock(_)))
+}
+
+#[test]
+fn a_change_of_the_dock_is_shown_at_once_and_saved_only_when_confirmed() {
+    let mut desk = Desk::new("", &["Appunti", "Ricette", "Note"]);
+    desk.state.pressed(button(Button::Secondary, true));
+    assert_eq!(desk.state.menu(), Some(&Menu::Editing));
+    let mut panel = desk.view(Part::Menu);
+
+    let commands = desk.click(Part::Menu, Some(&mut panel), "A sinistra");
+    let Some(Command::ShowDock(Some(look))) = shown_dock(&commands) else {
+        panic!("{commands:?}");
+    };
+    assert_eq!(look.placement, DockPlacement::Side);
+    // Annullare torna al dock di prima, e chiudere non salva nulla.
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Annulla modifica");
+    assert!(matches!(
+        shown_dock(&commands),
+        Some(Command::ShowDock(Some(look))) if look.placement == DockPlacement::Bottom
+    ));
+    desk.click(Part::Menu, Some(&mut panel), "Sposta Ricette prima");
+    desk.click(Part::Menu, Some(&mut panel), "A sinistra");
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Esci senza salvare");
+    assert_eq!(shown_dock(&commands), Some(&Command::ShowDock(None)));
+    assert!(!commands.contains(&Command::SaveApplications));
+    assert_eq!(desk.state.applications().favorites()[0], "appunti");
+
+    desk.state.called(Shortcut::Edit);
+    let mut panel = desk.view(Part::Menu);
+    desk.click(Part::Menu, Some(&mut panel), "Sposta Note prima");
+    desk.click(Part::Menu, Some(&mut panel), "Sposta Note prima");
+    desk.click(Part::Menu, Some(&mut panel), "Togli Appunti dal dock");
+    desk.click(Part::Menu, Some(&mut panel), "A sinistra");
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Fine");
+    assert!(commands.contains(&Command::SaveDock("dock = lato\n".into())));
+    assert!(commands.contains(&Command::SaveApplications));
+    assert_eq!(desk.state.applications().favorites(), ["note", "ricette"]);
+    assert_eq!(desk.state.menu(), None);
+}
+
+#[test]
+fn moving_the_slider_is_a_single_change() {
+    let mut desk = Desk::new("dock = lato\ndimensione-dock = 120%", &["Appunti"]);
+    desk.state.called(Shortcut::Edit);
+    let size = WidgetId::new("dimensione-del-dock");
+    for value in [0.5, 0.3, 0.0] {
+        desk.state
+            .face(Part::Menu)
+            .act(Action::SetValue(size, value));
+    }
+    let mut panel = desk.view(Part::Menu);
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Annulla modifica");
+    let Some(Command::ShowDock(Some(look))) = shown_dock(&commands) else {
+        panic!("{commands:?}");
+    };
+    assert_eq!(look.size.percent(), 120);
+    desk.click(Part::Menu, Some(&mut panel), "Ripristina");
+    let commands = desk.click(Part::Menu, Some(&mut panel), "Fine");
+    let saved = "dock = tema\ndimensione-dock = 100%\n";
+    assert!(commands.contains(&Command::SaveDock(saved.into())));
+}
+
+#[test]
+fn a_press_outside_keeps_the_changes_and_the_dock_does_not_launch() {
+    let mut desk = Desk::new("", &["Appunti"]);
+    desk.state.called(Shortcut::Edit);
+    desk.state.focused(Part::Menu, true);
+    desk.state.focused(Part::Menu, false);
+    assert_eq!(desk.state.menu(), Some(&Menu::Editing));
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Appunti");
+    assert_eq!(commands, []);
+}
+
+#[test]
+fn only_a_still_press_long_enough_opens_the_changes() {
+    const WAIT: Option<Duration> = Some(Duration::from_secs(3));
+    let touch = |phase, x: i32| EventKind::Touch {
+        finger: 4,
+        phase,
+        position: Point {
+            x: x * Point::UNIT,
+            y: 0,
+        },
+    };
+    let mut desk = Desk::new("", &["Appunti"]);
+    let state = &mut desk.state;
+    state.pressed(touch(Phase::Down, 10));
+    assert_eq!(state.take_commands(), [Command::ReadHold]);
+    state.hold_read(WAIT);
+    state.set_now(Duration::from_millis(2_900));
+    assert_eq!(state.check_hold(), None);
+    state.pressed(touch(Phase::Moved, 14));
+    state.set_now(Duration::from_secs(3));
+    assert_eq!(state.check_hold(), Some(touch(Phase::Cancelled, 10)));
+    assert_eq!(state.menu(), Some(&Menu::Editing));
+    state.called(Shortcut::Edit);
+    assert_eq!(state.menu(), None);
+
+    for (event, wait) in [
+        // Il dito si alza, si sposta, o l'utente non usa le pressioni.
+        (Some(touch(Phase::Up, 10)), WAIT),
+        (Some(touch(Phase::Moved, 40)), WAIT),
+        (None, None),
+    ] {
+        state.pressed(touch(Phase::Down, 10));
+        state.hold_read(wait);
+        if let Some(event) = event {
+            state.pressed(event);
+        }
+        state.set_now(Duration::from_secs(60));
+        assert_eq!(state.check_hold(), None);
+        assert_eq!(state.menu(), None);
+        state.set_now(Duration::ZERO);
+    }
 }

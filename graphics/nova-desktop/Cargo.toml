@@ -11,6 +11,7 @@ publish.workspace = true
 nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-interaction = { path = "../nova-interaction" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-ui = { path = "../nova-ui" }

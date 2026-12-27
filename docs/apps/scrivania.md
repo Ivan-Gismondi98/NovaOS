@@ -18,7 +18,7 @@ La barra superiore, il dock, il launcher e i menu. Le scelte e i motivi sono nel
 | Parte | Contenuto |
 |---|---|
 | Barra | Applicazioni, menu Finestre, ora, Controlli rapidi, notifiche, menu dell'utente |
-| Dock | Launcher, applicazioni preferite e altre applicazioni aperte, con un segno sotto queste ultime e il nome quando si indicano. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema |
+| Dock | Launcher, applicazioni preferite e altre applicazioni aperte, con un segno sotto queste ultime e il nome quando si indicano. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema. Si modifica con [Edit Mode](../design/NOVA_EDIT_MODE.md) |
 | Launcher | Ricerca, applicazioni preferite, recenti e installate, uscita |
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti |
 | [Controlli rapidi](#controlli-rapidi) | Rete, volume, Non disturbare, versione del sistema |

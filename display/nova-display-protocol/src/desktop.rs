@@ -130,16 +130,19 @@ pub enum Shortcut {
     Notifications,
     /// Controlli rapidi.
     Controls,
+    /// Modifica di dock e applicazioni preferite.
+    Edit,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Bar,
         Self::Dock,
         Self::Launcher,
         Self::Settings,
         Self::Notifications,
         Self::Controls,
+        Self::Edit,
     ];
 }
 

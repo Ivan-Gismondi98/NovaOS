@@ -3,7 +3,9 @@ use alloc::vec;
 
 use nova_display_protocol::ThemeName;
 use nova_permissions::Owner;
-use nova_theme::{Color, DockPlacement, MinuteOfDay, Mode, Motion, TextScale, ThemeError, themes};
+use nova_theme::{
+    Color, DockPlacement, DockSize, MinuteOfDay, Mode, Motion, TextScale, ThemeError, themes,
+};
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
@@ -28,6 +30,7 @@ fn unusual() -> Preferences {
         motion: Motion::Reduced,
         transparency: Transparency::Off,
         dock: Some(DockPlacement::Side),
+        dock_size: DockSize::from_percent(120).unwrap(),
     }
 }
 
@@ -55,7 +58,8 @@ fn the_file_is_readable() {
          testo = 135%\n\
          movimento = ridotto\n\
          trasparenza = spenta\n\
-         dock = lato\n"
+         dock = lato\n\
+         dimensione-dock = 120%\n"
     );
 }
 

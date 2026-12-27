@@ -1169,6 +1169,7 @@ fn appearance(name: &str) -> Appearance {
         motion: Motion::Full,
         text_percent: 100,
         has_side_dock: false,
+        dock_percent: 100,
         is_transparent: false,
     }
 }

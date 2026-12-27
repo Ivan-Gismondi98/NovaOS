@@ -1,0 +1,481 @@
+//! Edit Mode: modifica di dock e applicazioni preferite, con anteprima.
+//!
+//! Nulla si salva prima della conferma: se la scrivania si interrompe, torna la disposizione di prima.
+
+use std::time::Duration;
+
+use nova_display_protocol::{Appearance, Button, EventKind, Phase, Point};
+use nova_ui::core::{
+    ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
+};
+use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
+
+use crate::layers::{BORDER, DOCK, MENU};
+use crate::notifications::free_width;
+use crate::{Command, Menu, State};
+
+pub(crate) const EDIT: WidgetId = WidgetId::new("modifica-dock");
+const HANDLES: WidgetId = WidgetId::new("dock-in-modifica");
+const GRIP: WidgetId = WidgetId::new("maniglie-del-dock");
+const LEAVE: WidgetId = WidgetId::new("esci-senza-salvare");
+const BOTTOM: WidgetId = WidgetId::new("dock-in-basso");
+const SIDE: WidgetId = WidgetId::new("dock-di-lato");
+pub(crate) const SIZE: WidgetId = WidgetId::new("dimensione-del-dock");
+pub(crate) const ORDER: WidgetId = WidgetId::new("ordine");
+const BEFORE: WidgetId = WidgetId::new("prima");
+const AFTER: WidgetId = WidgetId::new("dopo");
+const REMOVE: WidgetId = WidgetId::new("togli");
+const UNDO: WidgetId = WidgetId::new("annulla-modifica");
+const RESET: WidgetId = WidgetId::new("ripristina");
+const DONE: WidgetId = WidgetId::new("fine");
+
+const WIDTH: f32 = 380.0;
+/// Applicazioni visibili insieme nell'elenco.
+const ROWS: usize = 4;
+/// Punti di cui un dito o il mouse si può muovere durante una pressione.
+const SLOP: f32 = 8.0;
+
+/// Aspetto del dock, come lo descrivono le preferenze.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DockLook {
+    pub placement: DockPlacement,
+    pub size: DockSize,
+}
+
+impl DockLook {
+    #[must_use]
+    pub fn applied(self, appearance: Appearance) -> Appearance {
+        Appearance {
+            has_side_dock: self.placement == DockPlacement::Side,
+            dock_percent: self.size.percent(),
+            ..appearance
+        }
+    }
+}
+
+/// Dock sullo schermo e posizione suggerita dal tema.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shown {
+    look: DockLook,
+    suggested: DockPlacement,
+}
+
+impl Shown {
+    pub(crate) fn new(theme: &ResolvedTheme) -> Self {
+        Self {
+            look: DockLook {
+                placement: theme.dock,
+                size: theme.dock_size,
+            },
+            suggested: theme.theme.suggested_dock,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Arrangement {
+    look: DockLook,
+    /// L'utente ha chiesto la posizione del tema, qualunque sia.
+    follows_theme: bool,
+    favorites: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Editing {
+    initial: Arrangement,
+    current: Arrangement,
+    /// Disposizioni precedenti, dalla prima.
+    history: Vec<Arrangement>,
+    /// L'ultima modifica viene dal cursore: le successive ne fanno parte.
+    is_sliding: bool,
+}
+
+/// Pressione sul dock.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Hold {
+    start: Duration,
+    /// `None` per il mouse.
+    finger: Option<u16>,
+    origin: Option<Point>,
+    /// Quanto deve durare. `None` finché non si conosce, o se l'utente non la usa.
+    wait: Option<Duration>,
+}
+
+impl State {
+    #[must_use]
+    pub fn is_editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
+    /// Applicazioni preferite, nell'ordine che l'utente sta provando.
+    pub(crate) fn favorites(&self) -> &[String] {
+        match &self.editing {
+            Some(editing) => &editing.current.favorites,
+            None => self.applications.favorites(),
+        }
+    }
+
+    pub(crate) fn start_editing(&mut self) {
+        let Some(shown) = self.shown else {
+            return;
+        };
+        let initial = Arrangement {
+            look: shown.look,
+            follows_theme: false,
+            favorites: self.applications.favorites().to_vec(),
+        };
+        self.editing = Some(Editing {
+            current: initial.clone(),
+            initial,
+            history: Vec::new(),
+            is_sliding: false,
+        });
+    }
+
+    /// Lascia le modifiche non confermate.
+    pub(crate) fn stop_editing(&mut self) {
+        if let Some(editing) = self.editing.take()
+            && editing.current.look != editing.initial.look
+        {
+            self.commands.push(Command::ShowDock(None));
+        }
+    }
+
+    /// Restituisce falso se il componente non appartiene a Edit Mode.
+    pub(crate) fn edit(&mut self, id: WidgetId) -> bool {
+        let Some(editing) = &mut self.editing else {
+            return false;
+        };
+        let mut next = editing.current.clone();
+        if id == LEAVE {
+            self.close_menu();
+            return true;
+        } else if id == DONE {
+            self.finish_editing();
+            return true;
+        } else if id == UNDO {
+            if let Some(previous) = editing.history.pop() {
+                editing.current = previous;
+                editing.is_sliding = false;
+                self.show_dock();
+            }
+            return true;
+        } else if id == BOTTOM || id == SIDE {
+            next.follows_theme = false;
+            next.look.placement = if id == SIDE {
+                DockPlacement::Side
+            } else {
+                DockPlacement::Bottom
+            };
+        } else if id == RESET {
+            next.follows_theme = true;
+            next.look = DockLook {
+                placement: self
+                    .shown
+                    .map_or(next.look.placement, |shown| shown.suggested),
+                size: DockSize::NORMAL,
+            };
+        } else {
+            let visible: Vec<usize> = (0..next.favorites.len())
+                .filter(|index| {
+                    let name = &next.favorites[*index];
+                    self.installed
+                        .iter()
+                        .any(|installed| installed.name == *name)
+                })
+                .collect();
+            let find = |button: WidgetId| {
+                visible.iter().position(|index| {
+                    let name = &next.favorites[*index];
+                    let mut installed = self.installed.iter();
+                    let index = installed.position(|installed| installed.name == *name);
+                    index.is_some_and(|index| id == button.item(index as u32))
+                })
+            };
+            if let Some(place) = find(BEFORE) {
+                if let Some(before) = place.checked_sub(1) {
+                    next.favorites.swap(visible[before], visible[place]);
+                }
+            } else if let Some(place) = find(AFTER) {
+                if let Some(after) = visible.get(place + 1) {
+                    next.favorites.swap(visible[place], *after);
+                }
+            } else if let Some(place) = find(REMOVE) {
+                next.favorites.remove(visible[place]);
+            } else {
+                // Il resto del dock non si usa mentre lo si modifica.
+                return id == GRIP;
+            }
+        }
+        self.arrange(next, false);
+        true
+    }
+
+    /// `value` va da zero a uno.
+    pub(crate) fn resize_dock(&mut self, value: f32) {
+        let Some(editing) = &self.editing else {
+            return;
+        };
+        let mut next = editing.current.clone();
+        next.look.size = DockSize::at(value);
+        self.arrange(next, true);
+    }
+
+    fn arrange(&mut self, next: Arrangement, is_sliding: bool) {
+        let Some(editing) = &mut self.editing else {
+            return;
+        };
+        if next == editing.current {
+            return;
+        }
+        let previous = std::mem::replace(&mut editing.current, next);
+        if !(is_sliding && editing.is_sliding) {
+            editing.history.push(previous);
+        }
+        editing.is_sliding = is_sliding;
+        self.show_dock();
+    }
+
+    fn show_dock(&mut self) {
+        if let Some(editing) = &self.editing {
+            let look = editing.current.look;
+            self.commands.push(Command::ShowDock(Some(look)));
+        }
+    }
+
+    fn finish_editing(&mut self) {
+        let Some(editing) = self.editing.take() else {
+            return;
+        };
+        let Arrangement {
+            look,
+            follows_theme,
+            favorites,
+        } = editing.current;
+        let mut changes = String::new();
+        if follows_theme {
+            changes.push_str("dock = tema\n");
+        } else if look.placement != editing.initial.look.placement {
+            changes.push_str(match look.placement {
+                DockPlacement::Bottom => "dock = basso\n",
+                DockPlacement::Side => "dock = lato\n",
+            });
+        }
+        if look.size != editing.initial.look.size {
+            changes.push_str(&format!("dimensione-dock = {}%\n", look.size.percent()));
+        }
+        if favorites != editing.initial.favorites {
+            self.applications.arrange(&favorites);
+            self.commands.push(Command::SaveApplications);
+        }
+        if !changes.is_empty() {
+            self.commands.push(Command::SaveDock(changes));
+        }
+        self.close_menu();
+    }
+
+    /// Un evento del dock: il pulsante secondario e una lunga pressione aprono Edit Mode.
+    pub fn pressed(&mut self, event: EventKind) {
+        match event {
+            EventKind::PointerButton {
+                button: Button::Secondary,
+                is_pressed: true,
+                ..
+            } => {
+                self.hold = None;
+                self.open_editing();
+            }
+            EventKind::PointerButton {
+                button: Button::Primary,
+                is_pressed: true,
+                ..
+            } => self.hold(None, None),
+            EventKind::Touch {
+                finger,
+                phase: Phase::Down,
+                position,
+            } => {
+                // Con più dita non è una pressione.
+                if self.hold.take().is_none() {
+                    self.hold(Some(finger), Some(position));
+                }
+            }
+            EventKind::PointerMoved { position, .. } => {
+                if self.hold.is_some_and(|hold| hold.finger.is_none()) {
+                    self.held_moved(position);
+                }
+            }
+            EventKind::Touch {
+                finger,
+                phase: Phase::Moved,
+                position,
+            } => {
+                if self.hold.is_some_and(|hold| hold.finger == Some(finger)) {
+                    self.held_moved(position);
+                }
+            }
+            EventKind::PointerButton { .. } | EventKind::Touch { .. } | EventKind::PointerLeft => {
+                self.hold = None
+            }
+            _ => {}
+        }
+    }
+
+    fn hold(&mut self, finger: Option<u16>, origin: Option<Point>) {
+        if self.is_editing() {
+            return;
+        }
+        self.hold = Some(Hold {
+            start: self.now,
+            finger,
+            origin,
+            wait: None,
+        });
+        self.commands.push(Command::ReadHold);
+    }
+
+    fn held_moved(&mut self, position: Point) {
+        let Some(hold) = &mut self.hold else {
+            return;
+        };
+        let origin = *hold.origin.get_or_insert(position);
+        let distance = |a: i32, b: i32| (a - b) as f32 / Point::UNIT as f32;
+        if distance(position.x, origin.x).hypot(distance(position.y, origin.y)) > SLOP {
+            self.hold = None;
+        }
+    }
+
+    /// Risposta a [`Command::ReadHold`]: quanto dura la pressione che apre Edit Mode, se l'utente la usa.
+    pub fn hold_read(&mut self, wait: Option<Duration>) {
+        match (&mut self.hold, wait) {
+            (Some(hold), Some(_)) => hold.wait = wait,
+            _ => self.hold = None,
+        }
+    }
+
+    pub(crate) fn hold_end(&self) -> Option<Duration> {
+        let hold = self.hold?;
+        Some(hold.start + hold.wait?)
+    }
+
+    /// Se la pressione è durata abbastanza apre Edit Mode. Restituisce gli eventi che la annullano nel dock: al
+    /// rilascio non si deve avviare un'applicazione.
+    pub fn check_hold(&mut self) -> Option<EventKind> {
+        let hold = self.hold?;
+        if self.hold_end()? > self.now {
+            return None;
+        }
+        self.hold = None;
+        self.open_editing();
+        Some(match hold.finger {
+            Some(finger) => EventKind::Touch {
+                finger,
+                phase: Phase::Cancelled,
+                position: hold.origin.unwrap_or_default(),
+            },
+            None => EventKind::PointerLeft,
+        })
+    }
+
+    pub(crate) fn open_editing(&mut self) {
+        if !self.is_editing() {
+            self.open_menu(Menu::Editing);
+        }
+    }
+}
+
+/// Maniglie attorno al dock.
+pub(crate) fn handles(state: &State) -> Option<Layer> {
+    state.editing.as_ref()?;
+    let grip = Node::grip(GRIP, "Dock in modifica", true);
+    Some(Layer::covering(HANDLES, "Dock in modifica", DOCK, grip))
+}
+
+pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
+    let editing = state.editing.as_ref()?;
+    let look = editing.current.look;
+    let title = Node::row([
+        Node::text("Modifica il dock", TextRole::Heading),
+        Node::spacer(),
+        Node::icon_button(LEAVE, "close", "Esci senza salvare"),
+    ]);
+    let is_side = look.placement == DockPlacement::Side;
+    let placement = Node::row([
+        Node::radio(BOTTOM, "In basso", !is_side).width(Length::Fill),
+        Node::radio(SIDE, "A sinistra", is_side).width(Length::Fill),
+    ]);
+    let size = Node::slider(SIZE, "Dimensione", look.size.position())
+        .steps(DockSize::STEPS)
+        .value_text(format!("{}%", look.size.percent()));
+    let mut rows = vec![
+        title,
+        Node::text("Posizione", TextRole::Label),
+        placement,
+        Node::text("Dimensione", TextRole::Label),
+        size,
+        Node::text("Ordine delle applicazioni preferite", TextRole::Label),
+        order(state, theme),
+        Node::separator(),
+    ];
+    rows.push(
+        Node::row([
+            Node::button(UNDO, "Annulla modifica", ButtonStyle::Plain)
+                .disabled(editing.history.is_empty()),
+            Node::button(RESET, "Ripristina", ButtonStyle::Plain),
+            Node::spacer(),
+            Node::button(DONE, "Fine", ButtonStyle::Primary),
+        ])
+        .gap(base::SPACE_1),
+    );
+    let root = Node::column(rows)
+        .gap(base::SPACE_3)
+        .padding(base::SPACE_4)
+        .surface(Surface::Panel);
+    let area = Rect::new(BORDER, BORDER, free_width(state, theme, WIDTH), 0.0);
+    Some(Layer::new(MENU, "Modifica il dock", area, root).modality(Modality::Popup))
+}
+
+/// Applicazioni preferite, con i pulsanti per spostarle.
+fn order(state: &State, theme: &ResolvedTheme) -> Node {
+    let indices: Vec<usize> = state
+        .favorites()
+        .iter()
+        .filter_map(|name| state.find(name))
+        .collect();
+    if indices.is_empty() {
+        let text = "Nessuna: aggiungile dal launcher.";
+        return Node::paragraph(text, TextRole::Caption).secondary();
+    }
+    let last = indices.len() - 1;
+    let rows: Vec<Node> = indices
+        .iter()
+        .enumerate()
+        .map(|(place, index)| {
+            let title = &state.installed[*index].title;
+            let id = *index as u32;
+            Node::row([
+                Node::text(title.as_str(), TextRole::Body),
+                Node::spacer(),
+                Node::icon_button(
+                    BEFORE.item(id),
+                    "arrow-left",
+                    format!("Sposta {title} prima"),
+                )
+                .disabled(place == 0),
+                Node::icon_button(
+                    AFTER.item(id),
+                    "arrow-right",
+                    format!("Sposta {title} dopo"),
+                )
+                .disabled(place == last),
+                Node::icon_button(REMOVE.item(id), "close", format!("Togli {title} dal dock")),
+            ])
+            .gap(base::SPACE_1)
+        })
+        .collect();
+    let count = rows.len().min(ROWS) as f32;
+    let row = base::SIZE_HIT_MIN * theme.text_scale.factor();
+    let list = Node::column(rows).gap(base::SPACE_1);
+    Node::scroll(ORDER, "Applicazioni preferite", state.scroll, list)
+        .height(Length::Fixed(count * (row + base::SPACE_1)))
+}

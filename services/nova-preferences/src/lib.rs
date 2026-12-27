@@ -21,7 +21,7 @@ mod text;
 mod tests;
 
 use nova_theme::{
-    Color, DockPlacement, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
+    Color, DockPlacement, DockSize, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
 };
 
 pub use applications::{Applications, MAX_FAVORITES, MAX_RECENT};
@@ -75,6 +75,7 @@ pub struct Preferences {
     pub transparency: Transparency,
     /// `None` segue il suggerimento del tema.
     pub dock: Option<DockPlacement>,
+    pub dock_size: DockSize,
 }
 
 const fn hour(hour: u8) -> MinuteOfDay {
@@ -102,6 +103,7 @@ impl Default for Preferences {
             motion: Motion::Full,
             transparency: Transparency::Auto,
             dock: None,
+            dock_size: DockSize::NORMAL,
         }
     }
 }
@@ -138,6 +140,7 @@ impl Preferences {
             motion: self.motion,
             text_scale: self.text_scale,
             dock: self.dock,
+            dock_size: self.dock_size,
         }
     }
 }

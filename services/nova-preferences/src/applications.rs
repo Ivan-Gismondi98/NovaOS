@@ -52,6 +52,17 @@ impl Applications {
         true
     }
 
+    /// Ordina le preferite come in `names`. Quelle che mancano non lo sono più; un nome nuovo si tralascia.
+    pub fn arrange(&mut self, names: &[String]) {
+        let mut arranged = Vec::new();
+        for name in names {
+            if self.is_favorite(name) && !arranged.contains(name) {
+                arranged.push(name.clone());
+            }
+        }
+        self.favorites = arranged;
+    }
+
     /// L'utente ha avviato un'applicazione.
     pub fn launched(&mut self, name: &str) {
         self.recent.retain(|recent| recent != name);
