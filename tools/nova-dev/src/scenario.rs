@@ -2211,7 +2211,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "suoni-scrivania",
-        description: "suoni di finestre, menu, volume, notifiche e Cestino, durante l'uso della scrivania",
+        description: "suoni di finestre, menu, volume, notifiche, copie e Cestino, durante l'uso della scrivania",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2487,10 +2487,12 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Schermata di accesso pronta",
             "Scrivania di mario",
+            "Suono sessione.blocco: Unavailable",
             "Servizio grafico interrotto",
             "Servizio grafico pronto",
             "interruzione chiesta dalla prova",
             "Lo schermo resta bloccato",
+            "Suono sessione.sblocco: Unavailable",
             "Scrivania terminata: exit code: 0",
             "Schermata di accesso pronta",
             "Scrivania di anna",

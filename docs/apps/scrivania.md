@@ -160,7 +160,7 @@ Lo scenario `primo-avvio`, con un'applicazione che chiede rete e microfono:
 - `anna`, NOVA Deep Blue con testo al 150%: riceve le proprie domande e rifiuta, una volta con Invio e una con il tocco. L'applicazione si apre comunque;
 - sul disco restano solo le scelte permanenti.
 
-Lo scenario `suoni-scrivania` prova i [suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania) della scrivania e del Cestino.
+Lo scenario `suoni-scrivania` prova i [suoni](../audio/suoni-di-sistema.md#eventi-della-scrivania-e-dei-file) della scrivania e del Cestino.
 
 Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da verificare comodità e precisione.
 

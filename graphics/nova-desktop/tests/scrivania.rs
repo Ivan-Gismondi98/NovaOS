@@ -53,6 +53,7 @@ fn open(number: u64, application: u32, title: &str, is_focused: bool) -> News {
         number,
         application,
         is_focused,
+        is_maximized: false,
         desktop: 0,
         title: Title::new(title),
     })
@@ -396,7 +397,9 @@ fn leaving_waits_for_the_applications() {
     let asked = desk.click(Part::Menu, Some(&mut menu), "Spegni");
     assert_eq!(asked, [Command::AskToClose(7)]);
     assert!(desk.state.is_waiting());
+    desk.state.take_sounds();
     desk.state.waited();
+    assert_eq!(desk.state.take_sounds(), ["notifiche.conferma"]);
     assert!(!desk.state.is_waiting());
     let mut menu = desk.view(Part::Menu);
     let texts = names(&mut desk, &mut menu, Role::Text);
@@ -900,6 +903,19 @@ fn windows_menus_and_warnings_have_their_sounds() {
     // Cambia solo il titolo.
     desk.state.apply(open(10, 4, "Lettera a Luca", true));
     assert_eq!(desk.state.take_sounds(), ["interfaccia.finestra-aperta"]);
+    let News::Open(window) = open(10, 4, "Lettera a Luca", true) else {
+        unreachable!();
+    };
+    for is_maximized in [true, true, false] {
+        desk.state.apply(News::Open(OpenWindow {
+            is_maximized,
+            ..window
+        }));
+    }
+    assert_eq!(
+        desk.state.take_sounds(),
+        ["interfaccia.finestra-massimizzata"]
+    );
     desk.state.called(Shortcut::Launcher);
     assert_eq!(desk.state.take_sounds(), ["interfaccia.menu-aperto"]);
     desk.state.called(Shortcut::Launcher);

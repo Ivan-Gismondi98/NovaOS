@@ -339,6 +339,11 @@ impl State {
                     .windows
                     .iter()
                     .position(|known| known.number == window.number);
+                if window.is_maximized
+                    && known.is_some_and(|index| !self.windows[index].is_maximized)
+                {
+                    self.play("interfaccia.finestra-massimizzata");
+                }
                 match known {
                     Some(index) if window.is_focused => {
                         self.windows.remove(index);
@@ -425,6 +430,7 @@ impl State {
     pub fn waited(&mut self) {
         if let Some(leaving) = &mut self.leaving {
             leaving.is_late = true;
+            self.play("notifiche.conferma");
         }
     }
 
