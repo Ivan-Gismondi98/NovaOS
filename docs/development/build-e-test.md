@@ -67,7 +67,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);
 - `boot/nova-installer`: installazione su un disco secondo il piano, anche interrotta;
 - `boot/nova-recovery`: diagnosi e [riparazione](../boot/riparazione.md) di un disco che non si avvia;
-- `applications/nova-passwords`: [regole delle password](../decisions/0086-regole-delle-password.md) di RustyVault;
+- `applications/nova-passwords` e `applications/nova-password-archive`: [regole delle password](../decisions/0086-regole-delle-password.md) e archivio cifrato di [RustyVault](../apps/rustyvault.md);
 - `services/nova-diagnostics`: [diagnostica locale](../services/diagnostica.md);
 - `boot/nova-install-medium`: contenuto del [supporto di installazione](../boot/supporto.md);
 - `boot/nova-uefi-app`: programma UEFI di prova della Fase 1, utile per verificare il firmware;
@@ -267,6 +267,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, il volume di un altro allungato, e uno nuovo creato, eliminato e creato di nuovo |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |
 | `rustystore` | [RustyStore](../apps/rustystore.md): archivio aggiunto con indirizzo e chiave, applicazione installata con ciò che le serve, un'altra aggiornata |
+| `rustyvault` | [RustyVault](../apps/rustyvault.md): archivio creato, chiuso e riaperto, una password copiata e incollata, il file aperto anche su Linux |
 | `rustyphotos` | [RustyPhotos](../apps/rustyphotos.md): immagini aperte da RustyFiles e dal dock, ingrandite, trascinate e ruotate |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni, tastiera spagnola e greca con il passaggio alle lettere latine, ebraica e araba con il testo da destra a sinistra |

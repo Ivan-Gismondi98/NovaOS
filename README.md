@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 271 voci, 8 sono complete, 200 funzionano solo in QEMU e 63 sono da fare.
+Su 272 voci, 8 sono complete, 201 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 271 voci, 8 sono complete, 200 funzionano solo in QEMU e 63 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
-| 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
+| 16 | Browser e gestore delle password | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -558,19 +558,25 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 <!-- area: browser -->
 ### Browser e password
 
-Non esiste ancora un programma da usare. Sono pronti:
+![RustyVault in NOVA OS: le password conservate, e una voce con la password copiata](docs/design/prototipo/nova-os-rustyvault.jpg)
+
+*Schermate reali in QEMU, affiancate, con password inventate.*
+
+RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva e si riprende da un disco esterno, ed è compreso nelle copie di sicurezza. **È una versione di prova:** la cifratura attende il controllo di un esperto.
+
+Il browser non si può ancora usare. Sono pronti:
 
 - la scelta di NOVA Browser, in Rust, con Servo come motore isolato;
 - una prima prova di Servo: senza modifiche, ha disegnato una pagina con JavaScript dentro NOVA OS, e sei siti veri su Linux;
-- le regole di RustyVault, il gestore delle password: proposta solo allo stesso sito, creazione di password casuali, avvisi e chiusura automatica.
+- la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
 ![Pagina di prova disegnata da Servo dentro NOVA OS](docs/browser/servo-in-nova-os.jpg)
 
 *Immagine prodotta da Servo in NOVA OS, in QEMU, ancora senza una finestra.*
 
-**Limiti:** il motore non fa parte del sistema: [come portarlo](docs/decisions/0229-servo-in-nova-os.md) è una proposta da approvare. Mancano la cifratura del gestore e le due interfacce.
+**Limiti:** il motore non fa parte del sistema: [come portarlo](docs/decisions/0229-servo-in-nova-os.md) è una proposta da approvare. Manca l'interfaccia del browser. Le password di altri programmi non si importano.
 
-**Approfondimenti:** [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
+**Approfondimenti:** [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->
 
 ## Direzione visiva

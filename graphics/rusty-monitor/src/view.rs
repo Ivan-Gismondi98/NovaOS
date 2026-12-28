@@ -27,7 +27,7 @@ const FIXED: f32 = 280.0;
 const SHORTEST_LIST: f32 = 150.0;
 
 /// Icone delle applicazioni del sistema, le sole che ne abbiano una propria.
-const ICONS: [(&str, &str); 8] = [
+const ICONS: [(&str, &str); 9] = [
     ("impostazioni", "settings"),
     ("rustydisks", "disks"),
     ("rustyfiles", "files"),
@@ -36,6 +36,7 @@ const ICONS: [(&str, &str); 8] = [
     ("rustysecurity", "security"),
     ("rustyshot", "screenshot"),
     ("rustystore", "store"),
+    ("rustyvault", "vault"),
 ];
 
 fn icon(row: &Row) -> &'static str {

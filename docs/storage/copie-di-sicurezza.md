@@ -58,6 +58,8 @@ Le Impostazioni parlano con il programma attraverso `storage/nova-backup-control
 
 Il programma ripristina in una cartella della cartella personale che l'utente non vede. Quando è completa, il gestore delle applicazioni la sposta in `Documenti/Ripristinati`. Se le Impostazioni sono già chiuse, la sposta all'accesso successivo.
 
+Con i documenti torna anche l'archivio cifrato di [RustyVault](../apps/rustyvault.md), in `Password dalla copia.vault`. I dati delle altre applicazioni restano nella copia.
+
 `Browse` legge l'elenco dei documenti di una copia. Poi `GetItem` ne restituisce una voce per volta, solo per la copia letta per ultima ([decisione 0214](../decisions/0214-un-file-dalle-copie.md)).
 
 ## Prove

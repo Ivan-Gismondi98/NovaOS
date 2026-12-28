@@ -1,0 +1,17 @@
+[package]
+name = "nova-password-archive"
+description = "Archivio cifrato di RustyVault: password, chiavi e formato del file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+nova-backup = { path = "../../storage/nova-backup" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

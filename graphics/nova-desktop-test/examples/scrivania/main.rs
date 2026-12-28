@@ -17,6 +17,7 @@ mod setup;
 mod shot;
 mod store;
 mod terminal;
+mod vault;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +32,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session, TOOLS,
-    WINDOWS,
+    VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -776,9 +777,87 @@ fn anna_store(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Crea l'archivio delle password, vi conserva una voce, ne copia la password, chiude e riapre.
+fn mario_vault(session: &mut Session) -> Outcome {
+    const PASSWORD: &str = "cavallo batteria graffetta";
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyVault")?;
+    session.look("nuovo")?;
+    session.write(PASSWORD)?;
+    session.reach(Role::TextField, "Ripetila")?;
+    session.look("prima-scritta")?;
+    session.write(PASSWORD)?;
+    session.look("due-scritte")?;
+    session.key(ENTER)?;
+    session.look("chiave")?;
+    session.click_in(Role::Button, "L'ho scritta")?;
+    session.look("senza-voci")?;
+    session.click_in(Role::Button, "Nuova")?;
+    session.look("voce-nuova")?;
+    session.write("posta")?;
+    session.reach(Role::TextField, "Nome utente")?;
+    session.look("nome-utente")?;
+    session.write("mario")?;
+    session.reach(Role::TextField, "Password")?;
+    session.look("password")?;
+    session.write("zattera verde fiume")?;
+    session.look("scritta")?;
+    session.key(ENTER)?;
+    session.look("conservata")?;
+    session.click_in(Role::Button, "Copia la password")?;
+    session.look("copiata")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.look("elenco")?;
+    session.click_in(Role::Button, "Salva una copia…")?;
+    session.look("dove")?;
+    session.click_in(Role::Button, "Salva")?;
+    session.look("salvata")?;
+    session.click_in(Role::TextField, "Cerca")?;
+    session.look("cerca")?;
+    // Incollata nel campo di ricerca si vede: è proprio quella.
+    session.control(V)?;
+    session.look("incollata")?;
+    session.click_in(Role::Button, "Chiudi l'archivio")?;
+    session.look("chiuso")?;
+    session.write("sbagliata")?;
+    session.look("sbagliata")?;
+    session.key(ENTER)?;
+    session.look("rifiutata")?;
+    session.click_in(Role::Button, "L'ho dimenticata")?;
+    session.look("recupero")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.look("di-nuovo-chiuso")?;
+    session.write(PASSWORD)?;
+    session.look("giusta")?;
+    session.key(ENTER)?;
+    session.look("riaperto")?;
+    session.click_in(Role::ListItem, "posta")?;
+    session.look("voce")?;
+    session.click_in(Role::Button, "Mostra")?;
+    session.look("mostrata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Anna non vede le password di mario: per lei l'archivio non c'è ancora.
+fn anna_vault(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyVault")?;
+    session.look("nuovo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 const LINUX: [Turn; 2] = [
     ("mario", "", mario_linux, End::LogOut),
     ("anna", DEEP_BLUE, anna_linux, End::ShutDown),
+];
+
+const VAULTS: [Turn; 2] = [
+    ("mario", "", mario_vault, End::LogOut),
+    ("anna", DEEP_BLUE, anna_vault, End::ShutDown),
 ];
 
 const STORES: [Turn; 2] = [
@@ -2725,6 +2804,7 @@ fn main() -> Outcome {
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
         Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
+        Some("rustyvault") => (VAULTS.to_vec(), &[VAULT]),
         Some("rustystore") => (STORES.to_vec(), &[STORE]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.

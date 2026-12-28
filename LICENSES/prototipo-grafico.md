@@ -16,6 +16,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `base16ct` | 1.0.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/formats |
 | `base64ct` | 1.8.3 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/formats |
 | `bitflags` | 2.13.2 | MIT OR Apache-2.0 | sì | https://github.com/bitflags/bitflags |
+| `blake2` | 0.11.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/hashes |
 | `block-buffer` | 0.12.3 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/utils |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | sì | https://github.com/Lokathor/bytemuck |
 | `bytemuck_derive` | 1.12.1 | Zlib OR Apache-2.0 OR MIT | sì | https://github.com/Lokathor/bytemuck |

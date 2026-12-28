@@ -1,0 +1,25 @@
+[package]
+name = "rusty-vault"
+description = "Password conservate in un archivio cifrato, in NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-password-archive = { path = "../../applications/nova-password-archive" }
+nova-passwords = { path = "../../applications/nova-passwords" }
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-file-choice = { path = "../../applications/nova-file-choice" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-preferences = { path = "../../services/nova-preferences" }
+
+[lints]
+workspace = true

@@ -102,6 +102,8 @@ pub(crate) enum Script {
     Photos,
     /// Applicazioni e aggiornamenti da un archivio.
     Store,
+    /// Password in un archivio cifrato.
+    Vault,
     /// Installazione dal supporto.
     Setup,
     /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
@@ -149,6 +151,7 @@ impl Script {
             Self::Security => "rustysecurity",
             Self::Photos => "rustyphotos",
             Self::Store => "rustystore",
+            Self::Vault => "rustyvault",
             Self::Setup => "installazione-guidata",
             Self::SpokenSetup => "installazione-voce",
             Self::Repair => "riparazione-guidata",
@@ -321,6 +324,10 @@ pub(crate) fn check_security(directory: &Path, log: &Path, end: Instant) -> Resu
 
 pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::LinuxWindows, directory, log, end)
+}
+
+pub(crate) fn check_vault(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Vault, directory, log, end)
 }
 
 pub(crate) fn check_store(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

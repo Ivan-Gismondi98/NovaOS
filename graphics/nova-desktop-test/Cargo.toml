@@ -67,6 +67,7 @@ rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
 rusty-security = { path = "../rusty-security" }
 rusty-store = { path = "../rusty-store" }
+rusty-vault = { path = "../rusty-vault" }
 nova-repository = { path = "../../applications/nova-repository" }
 rusty-shot = { path = "../rusty-shot" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
