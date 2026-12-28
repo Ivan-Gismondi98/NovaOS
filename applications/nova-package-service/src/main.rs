@@ -38,8 +38,11 @@ impl Service for PackageService {
     type Client = Client;
     type Error = Problem;
 
-    fn start(_: &mut Manager, [folder, ..]: Resources) -> Result<Self, Problem> {
-        Self::open(folder.ok_or(Problem::Folder)?)
+    fn start(_: &mut Manager, [folder, updates, ..]: Resources) -> Result<Self, Problem> {
+        Self::open(
+            folder.ok_or(Problem::Folder)?,
+            updates.ok_or(Problem::Folder)?,
+        )
     }
 
     fn connect(&mut self, name: &str) -> Option<Client> {
@@ -50,13 +53,13 @@ impl Service for PackageService {
         &mut self,
         manager: &mut Manager,
         client: &mut Client,
-        request: Request,
+        mut request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply<Client>, Problem> {
         self.release_abandoned()?;
         let question = Question::decode(request.kind, &buffer[..request.length]);
         let answer = match question {
-            Some(question) => self.answer(manager, client, question)?,
+            Some(question) => self.answer(manager, client, question, request.handles[0].take())?,
             None => Err(Refusal::Request),
         };
         let mut reply = Reply::new(0);

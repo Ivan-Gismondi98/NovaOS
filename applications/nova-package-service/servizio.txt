@@ -3,3 +3,5 @@ pagine = 4000
 risposta = 55000
 dipendenze = registro identita
 cartella = scrittura programmi/applicazioni
+# Con la chiave del progetto, che firma i pacchetti di caratteri.
+cartella = lettura aggiornamenti

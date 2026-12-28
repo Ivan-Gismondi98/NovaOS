@@ -11,7 +11,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_app_manifest::{Manifest, Platform, Version};
+use nova_app_manifest::{Kind, Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{
     Activity, Content, CopyId, Disk, Failure, Item, ItemKind, Outcome as BackupOutcome,
@@ -2411,6 +2411,7 @@ fn managing_applications(role: rusty_settings::Role) -> Window {
         packages: Some(vec![Application {
             name: "ricette".into(),
             version: Version::parse("1.0.0").unwrap(),
+            kind: Kind::Application,
             platform: Platform::Nova,
             key: Some(SecretKey::new(&OWNER).public()),
         }]),
@@ -2587,6 +2588,47 @@ fn an_application_is_removed_only_after_a_confirmation() {
     assert_eq!(window.world.borrow().removed, ["ricette"]);
     assert!(window.has("«Ricette» è stata rimossa."));
     assert!(window.has("Non ci sono applicazioni installate."));
+}
+
+#[test]
+fn fonts_are_installed_and_removed_like_an_application() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    let fonts = || package("Coreano", "1.0.0", OWNER, "tipo = caratteri\n");
+    choose_package(&mut window, Ok(Some(fonts())));
+    assert!(window.has("Caratteri"));
+    assert!(!window.has("Non chiede permessi."));
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Installa");
+    let refused = PackageError::Refused(PackageRefusal::Publisher);
+    advance_package(&mut window, Installation::Ended(Err(refused)));
+    assert!(window.has(
+        "Questi caratteri non vengono dal progetto NOVA OS, il solo che li può pubblicare. Non si possono installare."
+    ));
+
+    choose_package(&mut window, Ok(Some(fonts())));
+    window.click(Role::Button, "Installa");
+    {
+        let mut world = window.world.borrow_mut();
+        world.applications.push(entry("Coreano", &[]));
+        world.packages.as_mut().unwrap().push(Application {
+            name: "coreano".into(),
+            version: Version::parse("1.0.0").unwrap(),
+            kind: Kind::Fonts,
+            platform: Platform::Nova,
+            key: None,
+        });
+    }
+    advance_package(&mut window, Installation::Ended(Ok(())));
+    assert!(window.has(
+        "I caratteri «Coreano» 1.0.0 sono installati. Li ricevono le applicazioni aperte da ora."
+    ));
+    assert!(window.has("Caratteri per tutte le applicazioni."));
+
+    window.click(Role::Button, "Rimuovi Coreano…");
+    assert!(window.has("Le applicazioni già aperte li conservano finché non le chiudi."));
+    window.click(Role::Button, "Rimuovi");
+    assert_eq!(window.world.borrow().removed, ["coreano"]);
+    assert!(window.has("I caratteri «Coreano» sono stati rimossi."));
 }
 
 #[test]

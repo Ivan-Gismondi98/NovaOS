@@ -89,6 +89,8 @@ pub(crate) enum Devices {
     SoundFault,
     /// Come [`Self::Applications`], con un'applicazione che usa la rete, e rete e audio che si guastano a comando.
     Restored,
+    /// Pacchetti di caratteri da installare, e applicazioni che li usano.
+    Fonts,
     /// Come [`Self::Identity`], con pacchetti da installare.
     Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
@@ -251,6 +253,7 @@ impl Devices {
                 | Self::Restored
                 | Self::Packages
                 | Self::Applications
+                | Self::Fonts
                 | Self::LinuxApplications
                 | Self::LinuxTools(_)
                 | Self::LinuxSound(_)
@@ -1627,6 +1630,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania terminata: exit code: 0",
             "Nessun altro accesso",
             "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "caratteri",
+        description: "pacchetti di caratteri installati, prestati alle applicazioni e rimossi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Fonts,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Caratteri «guasti» non utilizzabili",
+            "Caratteri guasti sul disco non prestati",
+            "Caratteri alterati, incompleti o di altri rifiutati",
+            "Caratteri conservati",
+            "Caratteri installati e prestati in sola lettura",
+            "Una sola copia per tutte le applicazioni",
+            "Caratteri aggiornati",
+            "Caratteri rimossi, ma non a chi li stava usando",
+            "Scrivania terminata: exit code: 0",
             KERNEL_FINISHED,
         ],
     },

@@ -498,6 +498,78 @@ pub(crate) fn create_kit(directory: &Path, programs: &[(&str, PathBuf)]) -> Resu
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
+/// Come [`create_applications`], con pacchetti di caratteri. Non sono caratteri veri: nessuno qui li interpreta. Li
+/// controlla userland/nova-packages-test, `fonts.rs`, che ha gli stessi valori.
+pub(crate) fn create_fonts(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    const LENGTH: usize = (12 << 20) + 5;
+    let content = content_path(directory);
+    let installed = content.join("programmi/applicazioni");
+    let manifest = |name: &str, version: u8, rest: &str| {
+        format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}.0.0\neditore = Prova\n{rest}"
+        )
+    };
+    let test = find(programs, "prova-pacchetti")?;
+    for (name, task) in [
+        ("lettrice", "caratteri"),
+        ("custode", "conservare"),
+        ("attesa", "attendere"),
+    ] {
+        let folder = installed.join(name);
+        fs::create_dir_all(folder.join("risorse"))?;
+        fs::write(folder.join(nova_app_manifest::FILE), manifest(name, 1, ""))?;
+        fs::write(folder.join("risorse/compito"), task)?;
+        fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
+        package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    }
+    let write = |folder: &Path, name: &str, version: u8| -> Result<(), Error> {
+        let font: Vec<u8> = (0..LENGTH)
+            .map(|position| (position % 251) as u8 ^ version)
+            .collect();
+        fs::create_dir_all(folder)?;
+        let text = manifest(name, version, "tipo = caratteri\n");
+        fs::write(folder.join(nova_app_manifest::FILE), text)?;
+        fs::write(folder.join(nova_package::FONT), font)?;
+        fs::write(folder.join(nova_package::FONT_LICENSE), "Prova\n")?;
+        Ok(())
+    };
+    // Si guasta dopo l'installazione.
+    let damaged = installed.join("guasti");
+    write(&damaged, "guasti", 1)?;
+    package::seal(&damaged, &system_key())?;
+    let file = damaged.join(nova_package::FONT);
+    let mut font = fs::read(&file)?;
+    font[LENGTH / 2] ^= 1;
+    fs::write(file, font)?;
+
+    let packages = content.join("programmi/pacchetti");
+    fs::create_dir_all(&packages)?;
+    let stranger = SecretKey::new(&[1; 32]);
+    for (file, version, key) in [
+        ("caratteri-1", 1, &system_key()),
+        ("caratteri-2", 2, &system_key()),
+        ("caratteri-estranei", 1, &stranger),
+        ("caratteri-alterati", 1, &system_key()),
+        ("caratteri-incompleti", 1, &system_key()),
+    ] {
+        let folder = directory.join("pacchetti").join(file);
+        write(&folder, "coreano", version)?;
+        let output = packages.join(format!("{file}.nova"));
+        package::write(&folder, key, &output)?;
+        let mut data = fs::read(&output)?;
+        match file {
+            "caratteri-alterati" => {
+                let middle = data.len() / 2;
+                data[middle] ^= 1;
+            }
+            "caratteri-incompleti" => data.truncate(data.len() - 1000),
+            _ => continue,
+        }
+        fs::write(output, data)?;
+    }
+    create_with_desktop(directory, programs, "prova-pacchetti")
+}
+
 /// La vera sessione, con la scrivania di prova.
 fn create_with_desktop(
     directory: &Path,

@@ -8,6 +8,8 @@ mod archive;
 #[cfg(target_os = "nova")]
 mod desktop;
 #[cfg(target_os = "nova")]
+mod fonts;
+#[cfg(target_os = "nova")]
 mod session;
 #[cfg(target_os = "nova")]
 mod update;

@@ -147,6 +147,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "servizi-ritrovati"
         | "pacchetti"
         | "applicazioni"
+        | "caratteri"
         | "kit"
         | "archivio"
         | "supporto"

@@ -1,8 +1,9 @@
 //! Creazione e controllo di pacchetti interi.
 
+use nova_app_manifest::Kind;
 use nova_package::{
-    Error, File, Fingerprint, MAGIC, PREFIX, Package, PublicKey, SecretKey, build, hand_over,
-    head_length, is_successor,
+    Error, FONT, FONT_LICENSE, File, Fingerprint, MAGIC, MAX_FONT, PREFIX, Package, PublicKey,
+    SIGNATURE, SecretKey, build, hand_over, head_length, is_successor,
 };
 
 const MANIFEST: &str = "identificativo = editor\nnome = Editor\nversione = 1.0.0\neditore = Anna\n";
@@ -130,5 +131,35 @@ fn a_new_key_needs_the_signature_of_the_previous_one() {
         (&line("editor", 1, 1), 1),
     ] {
         assert_eq!(build(lines, signer), Err(Error::Succession), "{lines}");
+    }
+}
+
+/// Un pacchetto di caratteri con un programma: `build` non lo crea, quindi si firma a mano.
+#[test]
+fn fonts_with_a_program_are_refused() {
+    let key = SecretKey::new(&[1; 32]);
+    let sign = |files: &mut [File]| {
+        let manifest = format!("{MANIFEST}#ipo = caratteri\n");
+        let mut head = build(&manifest, files, &key).unwrap();
+        let at = head.iter().position(|byte| *byte == b'#').unwrap();
+        head[at] = b't';
+        let end = head.len() - SIGNATURE;
+        let signature = key.sign(&head[..end]);
+        head[end..].copy_from_slice(&signature);
+        Package::parse(&head).map(|package| package.manifest.kind)
+    };
+    let font = file(FONT, b"caratteri");
+    let license = file(FONT_LICENSE, b"libera");
+    let program = file("programma", b"codice");
+    let mut fonts = [font.clone(), license.clone()];
+    assert_eq!(sign(&mut fonts), Ok(Kind::Fonts));
+    let mut large = [font.clone(), license.clone()];
+    large[0].length = MAX_FONT + 1;
+    for files in [
+        &mut [font, license, program.clone()][..],
+        &mut [program],
+        &mut large,
+    ] {
+        assert_eq!(sign(files), Err(Error::Files));
     }
 }

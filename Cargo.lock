@@ -778,6 +778,7 @@ dependencies = [
  "nova-file-choice",
  "nova-launcher",
  "nova-net-client",
+ "nova-package",
  "nova-package-client",
  "nova-permissions-client",
  "nova-preferences-client",

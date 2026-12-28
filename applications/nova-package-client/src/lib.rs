@@ -6,9 +6,9 @@
 use core::time::Duration;
 
 use nova_package_protocol::{MAX_LENGTH, MEMORY, PROTOCOL};
-use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};
+use nova_rt::{CallError, Rights};
 
 pub use nova_package_protocol::{
     ADMINISTRATION, Application, Proposal, Refusal, Reply, Request, SERVICE,
@@ -60,6 +60,23 @@ impl Packages {
         }
     }
 
+    /// Riempie `memory`, che chi chiama può anche modificare, con i caratteri di un pacchetto. Dopo un errore il contenuto
+    /// non vale.
+    pub fn read_font(
+        &self,
+        name: &str,
+        memory: &SharedMemory,
+        timeout: Option<Duration>,
+    ) -> Result<(), Error> {
+        let rights = Rights::READ | Rights::WRITE | Rights::TRANSFER;
+        let handle = memory.0.duplicate(rights)?;
+        self.send_with(&Request::ReadFont(name), Some(handle), timeout)?;
+        match self.receive(timeout)? {
+            (Reply::Done, _) => Ok(()),
+            _ => Err(Error::Protocol),
+        }
+    }
+
     /// Prepara l'installazione di un pacchetto con un canale di amministrazione.
     pub fn installer(&self, timeout: Option<Duration>) -> Result<Installer<'_>, Error> {
         let (Reply::Memory, Some(handle)) = self.ask(&Request::Attach, timeout)? else {
@@ -93,13 +110,22 @@ impl Packages {
     }
 
     pub fn send(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<(), Error> {
+        self.send_with(request, None, timeout)
+    }
+
+    fn send_with(
+        &self,
+        request: &Request<'_>,
+        handle: Option<Handle>,
+        timeout: Option<Duration>,
+    ) -> Result<(), Error> {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data).ok_or(Error::Protocol)?;
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
             data: &data[..length],
-            ..Message::default()
+            handles: [handle, None, None, None],
         };
         Ok(self.0.send(&mut message, timeout)?)
     }
