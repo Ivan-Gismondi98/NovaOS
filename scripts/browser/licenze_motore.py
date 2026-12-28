@@ -19,7 +19,9 @@ def main():
     command = ["cargo", "metadata", "--format-version", "1", "--locked"]
     folder = ROOT / "browser/nova-engine"
     result = subprocess.run(command, cwd=folder, check=True, capture_output=True)
-    packages = [p for p in json.loads(result.stdout)["packages"] if p["source"]]
+    everything = json.loads(result.stdout)["packages"]
+    # Senza `source` ci sono i nostri componenti e quelli modificati, in third_party.
+    packages = [p for p in everything if p["source"] or "/third_party/" in p["manifest_path"]]
     # Chi non dichiara una licenza la indica in un file.
     rows = [
         f"| `{p['name']}` | {p['version']} | {(p['license'] or 'vedere ' + (p['license_file'] or 'NESSUNA')).replace('/', ' OR ')} | {p['repository'] or 'crates.io'} |\n"

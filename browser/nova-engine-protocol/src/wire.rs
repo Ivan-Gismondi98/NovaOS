@@ -4,8 +4,8 @@ use std::io::{self, Read, Write};
 
 use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
-    MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_LENGTH, MAX_PART, MAX_TEXT, Modifiers,
-    Point, Question, SCALES, Size,
+    MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART, MAX_TEXT,
+    Modifiers, Point, Question, Reply, Request, SCALES, Size, WINDOW,
 };
 
 const HEAD: usize = 5;
@@ -180,6 +180,53 @@ impl Writer {
         Some(())
     }
 
+    fn reply(&mut self, reply: &Reply) -> Option<()> {
+        match reply {
+            Reply::Connected { is_multiplexed } => {
+                self.0.push(0);
+                self.flags(&[*is_multiplexed]);
+            }
+            Reply::Data(data) => {
+                self.0.push(1);
+                self.bytes(data, MAX_PART)?;
+            }
+            Reply::Sent(count) => {
+                self.0.push(2);
+                self.long(*count);
+            }
+            Reply::Ended => self.0.push(3),
+            Reply::Broken => self.0.push(4),
+        }
+        Some(())
+    }
+
+    fn request(&mut self, request: &Request) -> Option<()> {
+        match request {
+            Request::Connect {
+                host,
+                port,
+                is_encrypted,
+                can_multiplex,
+            } => {
+                self.0.push(0);
+                self.bytes(host.as_bytes(), MAX_HOST)?;
+                self.number(*port);
+                self.flags(&[*is_encrypted, *can_multiplex]);
+            }
+            Request::Data(data) => {
+                self.0.push(1);
+                self.bytes(data, MAX_PART)?;
+            }
+            Request::Read(count) => {
+                self.0.push(2);
+                self.long(*count);
+            }
+            Request::Finish => self.0.push(3),
+            Request::Close => self.0.push(4),
+        }
+        Some(())
+    }
+
     fn key(&mut self, key: Key) {
         let (kind, letter) = match key {
             Key::Character(letter) => (0, u32::from(letter)),
@@ -319,6 +366,40 @@ impl Reader<'_> {
                 let count = self.count()?;
                 Answer::Choices((0..count).map(|_| self.number()).collect::<Option<_>>()?)
             }
+            _ => return None,
+        })
+    }
+
+    /// Byte che si possono mandare in più.
+    fn credit(&mut self) -> Option<u32> {
+        self.long().filter(|count| (1..=WINDOW).contains(count))
+    }
+
+    fn reply(&mut self) -> Option<Reply> {
+        Some(match self.byte()? {
+            0 => Reply::Connected {
+                is_multiplexed: self.flag()?,
+            },
+            1 => Reply::Data(self.bytes(MAX_PART)?),
+            2 => Reply::Sent(self.credit()?),
+            3 => Reply::Ended,
+            4 => Reply::Broken,
+            _ => return None,
+        })
+    }
+
+    fn request(&mut self) -> Option<Request> {
+        Some(match self.byte()? {
+            0 => Request::Connect {
+                host: self.text(MAX_HOST)?,
+                port: self.number()?,
+                is_encrypted: self.flag()?,
+                can_multiplex: self.flag()?,
+            },
+            1 => Request::Data(self.bytes(MAX_PART)?),
+            2 => Request::Read(self.credit()?),
+            3 => Request::Finish,
+            4 => Request::Close,
             _ => return None,
         })
     }
@@ -467,6 +548,11 @@ impl Message for Command {
                 writer.answer(answer)?;
                 23
             }
+            Self::Link(connection, reply) => {
+                writer.long(*connection);
+                writer.reply(reply)?;
+                24
+            }
         })
     }
 
@@ -499,6 +585,7 @@ impl Message for Command {
             21 => Self::Cut,
             22 => Self::Paste(reader.text(MAX_CLIPBOARD)?),
             23 => Self::Answer(reader.long()?, reader.answer()?),
+            24 => Self::Link(reader.long()?, reader.reply()?),
             _ => return None,
         })
     }
@@ -572,6 +659,19 @@ impl Message for Event {
                 writer.long(*number);
                 14
             }
+            Self::Visit(address) => {
+                writer.bytes(address.as_bytes(), MAX_ADDRESS)?;
+                15
+            }
+            Self::Link(connection, request) => {
+                writer.long(*connection);
+                writer.request(request)?;
+                16
+            }
+            Self::Failed(address) => {
+                writer.bytes(address.as_bytes(), MAX_ADDRESS)?;
+                17
+            }
         })
     }
 
@@ -601,6 +701,9 @@ impl Message for Event {
             12 => Self::Copied(reader.text(MAX_CLIPBOARD)?),
             13 => Self::Ask(reader.long()?, reader.question()?),
             14 => Self::Withdraw(reader.long()?),
+            15 => Self::Visit(reader.text(MAX_ADDRESS)?),
+            16 => Self::Link(reader.long()?, reader.request()?),
+            17 => Self::Failed(reader.text(MAX_ADDRESS)?),
             _ => return None,
         })
     }

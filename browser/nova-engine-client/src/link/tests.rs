@@ -9,7 +9,14 @@ const LONG: Duration = Duration::from_secs(10);
 fn connect() -> (Link, PipeReader, PipeWriter) {
     let (source, engine_output) = pipe().unwrap();
     let (engine_input, target) = pipe().unwrap();
-    let link = Link::new(source, target, LIMIT, || {}).unwrap();
+    let link = Link::new(
+        source,
+        target,
+        LIMIT,
+        || {},
+        |replies| Ok(no_network(replies)),
+    )
+    .unwrap();
     (link, engine_input, engine_output)
 }
 
@@ -118,4 +125,26 @@ fn only_wanted_answers_leave() {
     // Finita la risposta, lo stesso numero è di nuovo libero.
     send(&request(5), &mut output).unwrap();
     assert_eq!(link.next(LONG).unwrap(), Some(request(5)));
+}
+
+/// Le richieste di rete non arrivano alla finestra, e quelle a caso non interrompono nulla.
+#[test]
+fn connections_go_to_the_network() {
+    let (mut link, mut input, mut output) = connect();
+    for request in [
+        Request::Data(vec![1]),
+        Request::Finish,
+        Request::Connect {
+            host: "a.prova".into(),
+            port: 443,
+            is_encrypted: true,
+            can_multiplex: true,
+        },
+    ] {
+        send(&Event::Link(4, request), &mut output).unwrap();
+    }
+    send(&Event::Ready, &mut output).unwrap();
+    assert_eq!(link.next(LONG).unwrap(), Some(Event::Ready));
+    let refused = Command::Link(4, Reply::Broken);
+    assert_eq!(receive::<Command>(&mut input).unwrap(), refused);
 }

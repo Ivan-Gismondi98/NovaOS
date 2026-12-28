@@ -1,4 +1,4 @@
-//! Server TLS 1.3 che rimanda indietro ciò che riceve. Il nome chiesto dal client decide quale errore commette.
+//! Server TLS che rimanda indietro ciò che riceve. Il nome chiesto dal client decide quale errore commette.
 //!
 //! Certificati e chiave sono in `certificates`, creati da `generate.sh`: servono solo alle prove.
 
@@ -10,8 +10,8 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
 use rustls::server::{ClientHello, ResolvesServerCert, ServerConnection};
 use rustls::sign::{CertifiedKey, Signer, SigningKey};
-use rustls::version::TLS13;
-use rustls::{Error, ServerConfig, SignatureAlgorithm, SignatureScheme};
+use rustls::version::{TLS12, TLS13};
+use rustls::{Error, ServerConfig, SignatureAlgorithm, SignatureScheme, SupportedProtocolVersion};
 
 /// L'autorità di cui si fida chi prova.
 pub const AUTHORITY: &[u8] = include_bytes!("../certificates/radice.der");
@@ -50,8 +50,18 @@ impl Server {
     /// `provider` indica gli algoritmi che il server accetta.
     #[must_use]
     pub fn new(provider: CryptoProvider) -> Self {
+        Self::with_version(provider, &TLS13)
+    }
+
+    /// Come [`Self::new`], ma conosce solo TLS 1.2.
+    #[must_use]
+    pub fn older(provider: CryptoProvider) -> Self {
+        Self::with_version(provider, &TLS12)
+    }
+
+    fn with_version(provider: CryptoProvider, version: &'static SupportedProtocolVersion) -> Self {
         let mut config = ServerConfig::builder_with_provider(Arc::new(provider))
-            .with_protocol_versions(&[&TLS13])
+            .with_protocol_versions(&[version])
             .unwrap()
             .with_no_client_auth()
             .with_cert_resolver(Arc::new(Certificates));
@@ -125,7 +135,7 @@ impl Session {
 }
 
 #[derive(Debug)]
-struct Certificates;
+pub(crate) struct Certificates;
 
 impl ResolvesServerCert for Certificates {
     fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
@@ -148,6 +158,9 @@ impl ResolvesServerCert for Certificates {
             }
             Some("manomesso.prova") => *own.last_mut()? ^= 1,
             Some("falso.prova") => key[31] ^= 1,
+            Some(name) if crate::sites::NAMES.contains(&name) => {
+                own = include_bytes!("../certificates/siti.der").into();
+            }
             _ => {}
         }
         let chain = std::iter::once(own)

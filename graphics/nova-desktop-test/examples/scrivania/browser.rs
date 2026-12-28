@@ -1,20 +1,72 @@
 //! NOVA Browser sopra a un motore eseguito qui: quello vero, preparato da `cargo nova engine`, o quello finto.
 
-use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
+use std::{env, fs};
 
-use nova_browser::Browser;
-use nova_engine_client::Local;
+use nova_browser::{Browser, start_local};
+use nova_browser_network::{Local, Reason};
+use nova_net_simulator::sites::{ANCIENT, HOME, NAMES, Sites};
+use nova_net_simulator::tls::{AUTHORITY, REFUSED};
+
+use crate::Outcome;
+
+/// La rete di questa prova, e ciò che ora impedisce di usarla.
+#[derive(Default)]
+struct Internet {
+    local: Local,
+    sites: Option<Sites>,
+}
+
+static INTERNET: OnceLock<Internet> = OnceLock::new();
 
 /// Il motore da usare. Senza, l'applicazione non si apre: è il computer con poca memoria.
 pub(crate) fn engine() -> Option<PathBuf> {
     env::var_os("NOVA_MOTORE").map(PathBuf::from)
 }
 
-pub(crate) fn open(engine: PathBuf) -> Browser {
+/// Solo gli scenari del browser hanno il suo pacchetto.
+pub(crate) fn is_installed() -> bool {
+    let scenario = env::args().nth(2);
+    scenario.is_some_and(|name| name.starts_with("browser"))
+}
+
+/// Da qui in poi si trovano i siti simulati, gli stessi della rete di `tools/nova-dev`.
+pub(crate) fn start_sites() -> Outcome {
+    let sites = Sites::start()?;
+    let mut local = Local::default();
+    for name in NAMES.into_iter().chain(REFUSED).chain([ANCIENT, HOME]) {
+        for (port, address) in [(80, sites.plain), (443, sites.encrypted)] {
+            local.servers.insert((name.into(), port), address);
+        }
+    }
+    let sites = Some(sites);
+    let result = INTERNET.set(Internet { local, sites });
+    result.map_err(|_| "rete già usata".into())
+}
+
+/// Scrive le visite ricevute dai siti, da confrontare con quelle della macchina virtuale.
+pub(crate) fn write_visits(output: &Path) -> Outcome {
+    if let Some(sites) = INTERNET.get().and_then(|internet| internet.sites.as_ref()) {
+        fs::write(output.join("visite.txt"), sites.seen.all().join("\n"))?;
+    }
+    Ok(())
+}
+
+/// Che cosa impedisce di usare la rete, da adesso.
+pub(crate) fn set_obstacle(reason: Option<Reason>) {
+    let obstacle = &INTERNET.get_or_init(Internet::default).local.obstacle;
+    *obstacle.lock().unwrap_or_else(PoisonError::into_inner) = reason;
+}
+
+pub(crate) fn open(engine: PathBuf, is_allowed: bool) -> Browser {
+    let mut network = INTERNET.get_or_init(Internet::default).local.clone();
+    if !is_allowed {
+        network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
+    }
     let mut browser = Browser::new(Box::new(move |size, _| {
-        Ok(Box::new(Local::start(&engine, size)?))
+        start_local(&engine, size, network.clone(), &[AUTHORITY])
     }));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));

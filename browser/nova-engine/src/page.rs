@@ -1,20 +1,21 @@
 //! Ciò che la pagina comunica al browser.
 
 use std::cell::{Cell, RefCell, RefMut};
-use std::fs::File;
 use std::time::Duration;
 
 use nova_engine_protocol::{
-    Answer, Cursor, Event, MAX_ADDRESS, MAX_CLIPBOARD, MAX_TEXT, Point, send,
+    Answer, Cursor, Event, MAX_ADDRESS, MAX_CLIPBOARD, MAX_TEXT, Point,
 };
 use servo::{
     ClipboardDelegate, Cursor as PageCursor, EmbedderControl, EmbedderControlId, InputEventId,
     InputEventResult, LoadStatus, NavigationRequest, ServoDelegate, StringRequest, WebResourceLoad,
     WebView, WebViewDelegate,
 };
+use net::nova;
+use servo_url::ServoUrl;
 use url::Url;
 
-use crate::leave;
+use crate::output::Output;
 use crate::questions::Questions;
 use crate::resources::Resources;
 
@@ -23,8 +24,11 @@ pub(crate) const PAUSE: Duration = Duration::from_millis(100);
 /// Dopo, la pagina si perde: Servo ha un difetto o è occupato da troppo.
 const ATTEMPTS: u32 = 600;
 
+/// Sito inventato delle pagine contenute nel browser.
+const OWN: &str = "https://prova.nova.invalid/";
+
 pub(crate) struct Page {
-    output: RefCell<File>,
+    output: Output,
     /// C'è un'immagine nuova da disegnare.
     has_changed: Cell<bool>,
     resources: RefCell<Resources>,
@@ -77,9 +81,9 @@ pub(crate) fn shorten(mut text: String, most: usize) -> String {
 }
 
 impl Page {
-    pub(crate) fn new(output: File) -> Self {
+    pub(crate) fn new(output: Output) -> Self {
         Self {
-            output: RefCell::new(output),
+            output,
             has_changed: Cell::new(false),
             resources: RefCell::default(),
             wanted: RefCell::default(),
@@ -131,10 +135,7 @@ impl Page {
     }
 
     pub(crate) fn send(&self, event: &Event) {
-        if let Err(fault) = send(event, &mut *self.output.borrow_mut()) {
-            eprintln!("messaggio non inviato: {fault:?}");
-            leave(1);
-        }
+        self.output.send(event);
     }
 
     pub(crate) fn resources(&self) -> RefMut<'_, Resources> {
@@ -169,8 +170,14 @@ impl Page {
         if load.request.is_for_main_frame && self.is_wanted(load.request.url.as_url()) {
             self.wanted.take();
         }
-        // Contengono già tutto: li legge Servo, senza rete.
-        if matches!(load.request.url.scheme(), "data" | "blob" | "about") {
+        // Le pagine del browser le dà lui. Per i siti Servo chiede da sé, con le connessioni del browser, e il resto lo
+        // contiene già.
+        if !load.request.url.as_str().starts_with(OWN) {
+            let is_site = matches!(load.request.url.scheme(), "http" | "https");
+            if load.request.is_for_main_frame && is_site {
+                let address = shorten(load.request.url.to_string(), MAX_ADDRESS);
+                self.send(&Event::Visit(address));
+            }
             return;
         }
         let request = self.resources().add(load);
@@ -238,6 +245,7 @@ impl WebViewDelegate for Page {
 
     fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
         if let Some(address) = entries.get(current) {
+            nova::set_shown(ServoUrl::from_url(address.clone()));
             self.send(&Event::Address {
                 address: shorten(address.to_string(), MAX_ADDRESS),
                 has_back: current > 0,

@@ -1190,7 +1190,10 @@ impl InterfaceInner {
         }
 
         // Packets to this same host never need a neighbor: the device sends them back.
-        if core::net::IpAddr::from(*dst_addr).is_loopback() || self.has_ip_addr(*dst_addr) {
+        // With AnyIP every address would look like one of this host.
+        if core::net::IpAddr::from(*dst_addr).is_loopback()
+            || !self.any_ip && self.has_ip_addr(*dst_addr)
+        {
             return Ok((self.hardware_addr, tx_token));
         }
 

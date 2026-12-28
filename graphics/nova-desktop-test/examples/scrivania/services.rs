@@ -36,10 +36,11 @@ use rusty_settings::{
 };
 use rusty_shot::Places;
 
+use crate::browser;
 use crate::cards::{Cards, Model};
 use crate::copies::Copies;
 use crate::files;
-use crate::session::STORE;
+use crate::session::{BROWSER, STORE};
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
@@ -164,16 +165,21 @@ impl Services {
             permission(Resource::Network, "Cerca ricette nuove."),
             permission(Resource::Microphone, "Scrive le ricette sotto dettatura."),
         ];
+        let mut applications = vec![
+            entry("appunti", "Appunti", Vec::new()),
+            entry("ricette", "Ricette", recipes),
+        ];
+        if browser::is_installed() {
+            let internet = permission(Resource::Network, "Aprire i siti e cercare con DuckDuckGo.");
+            applications.push(entry(BROWSER, nova_browser::TITLE, vec![internet]));
+        }
         Self(Rc::new(RefCell::new(World {
             preferences,
             is_changed: false,
             gestures: Gestures::default(),
             profiles: BTreeMap::new(),
             is_restored: false,
-            applications: vec![
-                entry("appunti", "Appunti", Vec::new()),
-                entry("ricette", "Ricette", recipes),
-            ],
+            applications,
             volume: None,
             speakers: AUTOMATIC,
             sounds: SoundPreferences::default(),

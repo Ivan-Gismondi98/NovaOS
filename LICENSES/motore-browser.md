@@ -61,7 +61,7 @@ I caratteri vengono da `fonts-inter` 4.0+ds-1 (OFL-1.1) e `fonts-dejavu-core` 2.
 ## Che cosa comportano
 
 - **LGPL** (`glibc`, `libelf`, `libsensors`): chi riceve il pacchetto deve poter avere il sorgente di queste librerie e sostituirle. Sono file separati, quindi si possono sostituire. **Prima di pubblicare il pacchetto va deciso come offrire i sorgenti.**
-- **MPL-2.0** (Servo, SpiderMonkey e altre): i sorgenti dei file con questa licenza devono restare disponibili, comprese le nostre modifiche. Oggi non ce ne sono.
+- **MPL-2.0** (Servo, SpiderMonkey e altre): i sorgenti dei file con questa licenza devono restare disponibili, comprese le nostre modifiche. L'unica modificata è `servo-net`: sorgente e modifiche sono in [`third_party`](../third_party/README.md).
 - `libgcc` e `libstdc++` hanno un'eccezione: non estendono la GPL ai programmi che le usano.
 
 ## Come ricompilare
@@ -74,7 +74,7 @@ Le versioni e le impronte delle librerie Rust sono in `browser/nova-engine/Cargo
 
 ## Librerie in Rust
 
-Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata a mano. Arrivano da crates.io, senza modifiche. La licenza è quella che dichiarano.
+Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata a mano. Arrivano da crates.io, senza modifiche tranne `servo-net`. La licenza è quella che dichiarano.
 
 | Componente | Versione | Licenza (SPDX) | Fonte |
 |---|---|---|---|

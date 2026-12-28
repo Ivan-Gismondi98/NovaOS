@@ -1,4 +1,5 @@
-//! Connessioni cifrate per i programmi: TLS 1.3 sopra qualsiasi canale di byte, di solito un `TcpStream`.
+//! Connessioni cifrate per i programmi: TLS 1.3 sopra qualsiasi canale di byte, di solito un `TcpStream`. TLS 1.2 è
+//! ammesso solo con [`Client::for_sites`].
 //!
 //! Il protocollo è di `rustls` e i calcoli delle librerie RustCrypto e dalek, tutte in Rust: qui ci sono solo il
 //! collegamento tra le due, in [`provider`], e le scelte di NOVA OS. **Non esiste un modo per accettare un
@@ -9,7 +10,11 @@
 mod cipher;
 mod digest;
 mod exchange;
+mod older;
+mod session;
 mod signature;
+
+pub use session::{Refusal, Session};
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -18,12 +23,22 @@ use rustls::client::Resumption;
 use rustls::crypto::{CryptoProvider, GetRandomFailed, KeyProvider, SecureRandom};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::sign::SigningKey;
-use rustls::version::TLS13;
-use rustls::{ClientConfig, ClientConnection, Error, RootCertStore, StreamOwned};
+use rustls::version::{TLS12, TLS13};
+use rustls::{
+    ClientConfig, ClientConnection, Error, RootCertStore, StreamOwned, SupportedProtocolVersion,
+};
 
 /// Autorità di cui un programma si fida, e scelte comuni alle sue connessioni. Copiarlo costa poco.
 #[derive(Clone)]
 pub struct Client(Arc<ClientConfig>);
+
+fn add(roots: &mut RootCertStore, authorities: &[&[u8]]) -> io::Result<()> {
+    for authority in authorities {
+        let authority = CertificateDer::from(authority.to_vec());
+        roots.add(authority).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
 
 impl Client {
     /// Si fida delle autorità riconosciute da Mozilla. L'elenco fa parte del programma e si aggiorna con esso.
@@ -33,7 +48,19 @@ impl Client {
     /// Non accade con l'elenco e gli algoritmi inclusi.
     pub fn public() -> io::Result<Self> {
         let roots = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
-        Self::with_store(roots)
+        Self::with_store(roots, provider(), &[&TLS13])
+    }
+
+    /// Come [`Self::public`], per i siti che si visitano: accetta anche TLS 1.2, con i soli algoritmi ancora sicuri. Si
+    /// fida anche delle autorità di `others`, in formato DER.
+    ///
+    /// # Errors
+    ///
+    /// Un'autorità non è un certificato valido.
+    pub fn for_sites(others: &[&[u8]]) -> io::Result<Self> {
+        let mut roots: RootCertStore = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
+        add(&mut roots, others)?;
+        Self::with_store(roots, provider_for_sites(), &[&TLS13, &TLS12])
     }
 
     /// Si fida solo delle autorità indicate, ciascuna un certificato in formato DER.
@@ -43,16 +70,17 @@ impl Client {
     /// Un'autorità non è un certificato valido.
     pub fn trusting(authorities: &[&[u8]]) -> io::Result<Self> {
         let mut roots = RootCertStore::empty();
-        for authority in authorities {
-            let authority = CertificateDer::from(authority.to_vec());
-            roots.add(authority).map_err(io::Error::other)?;
-        }
-        Self::with_store(roots)
+        add(&mut roots, authorities)?;
+        Self::with_store(roots, provider(), &[&TLS13])
     }
 
-    fn with_store(roots: RootCertStore) -> io::Result<Self> {
-        let mut config = ClientConfig::builder_with_provider(Arc::new(provider()))
-            .with_protocol_versions(&[&TLS13])
+    fn with_store(
+        roots: RootCertStore,
+        provider: CryptoProvider,
+        versions: &[&'static SupportedProtocolVersion],
+    ) -> io::Result<Self> {
+        let mut config = ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(versions)
             .map_err(io::Error::other)?
             .with_root_certificates(roots)
             .with_no_client_auth();
@@ -150,6 +178,14 @@ pub fn provider() -> CryptoProvider {
         secure_random: &Processor,
         key_provider: &NoKeys,
     }
+}
+
+/// Come [`provider`], con in più quelli di TLS 1.2.
+#[must_use]
+pub fn provider_for_sites() -> CryptoProvider {
+    let mut provider = provider();
+    provider.cipher_suites.extend(older::suites());
+    provider
 }
 
 /// Numeri casuali del sistema.

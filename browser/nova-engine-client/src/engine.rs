@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
 use std::time::Duration;
 
-use nova_engine_protocol::{Command, Event, Size};
+use nova_engine_protocol::{Command, Event, Request, Size};
 use nova_linux_abi::SHARED_SERVICE;
 use nova_rt::Rights;
 use nova_rt::ipc::{Event as Signal, Handle};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-use crate::link::{Broken, Link};
+use crate::link::{Broken, Link, Replies};
 
 /// Ciò che serve ai programmi per Linux, e chi li esegue.
 const COMPATIBILITY: &str = "/programmi/compatibilita";
@@ -24,8 +24,9 @@ const TRANSLATOR: &str = "/programmi/compatibilita/linux";
 const PROGRAM: &str = "/usr/bin/nova-engine";
 /// Thread del motore. Servo ne usa circa 40, e altri mentre passa da una pagina all'altra.
 const THREADS: NonZero<u32> = NonZero::new(96).unwrap();
-/// Memoria del motore, al massimo. Superarla chiude solo lui.
-const MEMORY: u64 = 640 << 20;
+/// Memoria del motore, al massimo. Superarla chiude solo lui. Una pagina semplice ne usa circa 440 MiB, diversi siti
+/// veri uno dopo l'altro 300 di più.
+pub const MEMORY: u64 = 1 << 30;
 /// Attesa più lunga di una risposta. La prima immagine richiede molti secondi, durante i quali il motore non risponde.
 pub const LIMIT: Duration = Duration::from_secs(120);
 
@@ -36,6 +37,8 @@ pub struct Place {
     pub root: PathBuf,
     /// Cartella in cui il motore può scrivere, riservata a lui: ciò che contiene si elimina a ogni avvio.
     pub temporary: PathBuf,
+    /// Memoria che il motore può usare, al massimo [`MEMORY`].
+    pub memory: u64,
     /// Attesa più lunga di una risposta, di solito [`LIMIT`].
     pub limit: Duration,
 }
@@ -65,7 +68,13 @@ fn shared(length: usize) -> io::Result<(Mapping, SharedMemory)> {
 
 impl Engine {
     /// Avvia il motore con una pagina vuota di dimensione `size`. Nessuna immagine può essere più grande di `largest`.
-    pub fn start(place: &Place, size: Size, largest: Size) -> io::Result<Self> {
+    /// Per `connect` vedere [`Link::new`].
+    pub fn start<N: FnMut(u32, Request) + Send + 'static>(
+        place: &Place,
+        size: Size,
+        largest: Size,
+        connect: impl FnOnce(Replies) -> io::Result<N>,
+    ) -> io::Result<Self> {
         let (images, memory) = shared(largest.length())?;
         if place.temporary.exists() {
             fs::remove_dir_all(&place.temporary)?;
@@ -77,6 +86,8 @@ impl Engine {
             .args([PROGRAM, PROGRAM])
             .env_clear()
             .env("LANG", "C.UTF-8")
+            // Senza un limite ogni thread terrebbe da parte memoria propria.
+            .env("MALLOC_ARENA_MAX", "2")
             // Disegna il processore, senza schermo.
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
             .env("EGL_PLATFORM", "surfaceless")
@@ -84,7 +95,7 @@ impl Engine {
             .env("GALLIVM_PERF", "nopt")
             .current_dir("/")
             .many_threads(THREADS)
-            .share_memory(MEMORY)
+            .share_memory(place.memory.min(MEMORY))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .folder("/tmp", &place.temporary, true)
@@ -109,7 +120,7 @@ impl Engine {
         };
         let mut engine = Self {
             process,
-            link: Link::new(output, input, place.limit, notify)?,
+            link: Link::new(output, input, place.limit, notify, connect)?,
             images,
             arrived,
         };

@@ -171,6 +171,9 @@ pub(crate) fn boot(
             if matches!(script, Script::Store | Script::Search) {
                 network::start_repository(&work_dir.0)?;
             }
+            if script == Script::BrowserSites {
+                network::start_sites(&work_dir.0)?;
+            }
             if script == Script::Vpn {
                 network::start_vpn(&work_dir.0)?;
             }
@@ -284,6 +287,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
+        Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
@@ -331,7 +335,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::SlowVoice) => 300,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
-        Devices::Desktop(Script::Browser) => 240,
+        Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
         Devices::Blank(Medium::Voice) => 120,
         _ => 0,
     };
@@ -421,6 +425,7 @@ pub(crate) fn boot(
         }
         Devices::Desktop(Script::Security) => volume::check_security(&work_dir.0)?,
         Devices::Desktop(Script::Browser) => volume::check_browser(&work_dir.0)?,
+        Devices::Desktop(Script::BrowserSites) => desktop::check_visits(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
@@ -710,7 +715,7 @@ fn qemu_args(
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(
             Devices::Engine { is_real: true }
-            | Devices::Desktop(Script::Browser | Script::BrowserFaults),
+            | Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserFaults),
         ) => "2048",
         // Chi lo usa tiene aperte più applicazioni di una prova. La voce naturale richiede molta memoria: vedere
         // `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
@@ -1333,6 +1338,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Real
                     | Script::Layout
                     | Script::Browser
+                    | Script::BrowserSites
             )
             | Devices::Portable { .. }
     ) {
@@ -1358,7 +1364,13 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
             && !matches!(
                 devices,
-                Devices::Desktop(Script::Network | Script::Store | Script::Search | Script::Vpn)
+                Devices::Desktop(
+                    Script::Network
+                        | Script::Store
+                        | Script::Search
+                        | Script::Vpn
+                        | Script::BrowserSites
+                )
             )
         {
             // Basta un indirizzo, che assegna QEMU.

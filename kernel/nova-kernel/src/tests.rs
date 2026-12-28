@@ -197,6 +197,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustyvault"
         | "terminale"
         | "browser"
+        | "browser-siti"
         | "browser-guasti"
         | "browser-memoria"
         | "linux-finestre"

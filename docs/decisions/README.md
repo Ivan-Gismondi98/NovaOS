@@ -27,7 +27,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Grafica | Toolkit NOVA in Rust; Graphics Server e Compositor in user-space | Cap. 17 |
 | AI | Facoltativa, senza accesso diretto al kernel né privilegi propri | Cap. 20; REV5 |
 | Autonomia | Funzioni essenziali senza rete, account, cloud o AI | REV5 |
-| Browser | NOVA Browser, in Rust, con Servo come motore isolato, l'unica parte che può contenere librerie C e C++. Si installa a parte. Telemetria e sync disattivati. Approvata da Il Señor il 26 e il 28 dicembre 2026 | Cap. 22; [0089](0089-motore-e-nome-del-browser.md), [0229](0229-servo-in-nova-os.md) |
+| Browser | NOVA Browser, in Rust, con Servo come motore isolato, l'unica parte che può contenere librerie C e C++. Si installa a parte. Telemetria e sync disattivati. Approvata da Il Señor il 26 e il 28 dicembre 2026 | Cap. 22; [0089](0089-motore-e-nome-del-browser.md), [0229](0229-servo-in-nova-os.md), [0238](0238-siti-veri.md) |
 | Vault | RustyVault (era NOVA Vault), locale e cifrato, con backup su supporto esterno | Cap. 23; REV15 |
 | Nomi delle applicazioni | Famiglia Rusty per le applicazioni native, a partire da RustyFiles; NOVA resta alla piattaforma. Il browser resta NOVA Browser. Questioni aperte da R-02 a R-06 | REV15 |
 | Gestione applicazioni e servizi | Application Manager e Service Manager in user-space | REV4 |
@@ -412,6 +412,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0235](0235-ricerca-giornaliera.md) | Ricerca giornaliera delle nuove versioni | Approvata; dettagli da rivedere |
 | [0236](0236-motore-di-nova-browser.md) | Motore di NOVA Browser in un processo isolato | Approvata; dettagli da rivedere |
 | [0237](0237-finestra-di-nova-browser.md) | Finestra di NOVA Browser | Approvata; dettagli da rivedere |
+| [0238](0238-siti-veri.md) | Siti veri in NOVA Browser | Approvata; dettagli da rivedere |
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |
 | [0254](0254-ingrandimento-del-dock.md) | Le icone del dock crescono al passaggio del puntatore | Approvata; dettagli da rivedere |
 | [0255](0255-anteprime-dal-dock.md) | Anteprime delle finestre dal dock | Approvata la prima tappa; dettagli da rivedere |

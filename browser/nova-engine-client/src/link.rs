@@ -2,11 +2,13 @@
 
 use std::collections::HashSet;
 use std::io::{self, Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_engine_protocol::{Command, Event, Fault, receive, send};
+use nova_engine_protocol::{Command, Event, Fault, Reply, Request, receive, send};
 
 /// Comandi che attendono il motore. Se diventano di più, il motore è bloccato.
 const MAX_COMMANDS: usize = 1024;
@@ -14,6 +16,40 @@ const MAX_COMMANDS: usize = 1024;
 const MAX_EVENTS: usize = 64;
 /// Risorse che il motore può chiedere insieme.
 const MAX_REQUESTS: usize = 512;
+
+/// Parti di connessioni che possono attendere il motore: al massimo 2 MiB.
+const MAX_REPLIES: usize = 32;
+
+/// Con cui chi ha la rete risponde al motore, da un altro thread.
+#[derive(Clone)]
+pub struct Replies {
+    commands: SyncSender<Command>,
+    /// Risposte non ancora partite.
+    waiting: Arc<AtomicUsize>,
+}
+
+impl Replies {
+    /// Conviene mandare altri dati. Se no, il motore è occupato.
+    #[must_use]
+    pub fn has_room(&self) -> bool {
+        self.waiting.load(Ordering::Relaxed) < MAX_REPLIES
+    }
+
+    /// Falso se il motore è finito. Attende se il motore è molto in ritardo.
+    pub fn send(&self, connection: u32, reply: Reply) -> bool {
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        self.commands.send(Command::Link(connection, reply)).is_ok()
+    }
+}
+
+/// Per un motore che non deve avere connessioni: le rifiuta tutte.
+pub fn no_network(replies: Replies) -> impl FnMut(u32, Request) + Send + 'static {
+    move |connection, request| {
+        if let Request::Connect { .. } = request {
+            replies.send(connection, Reply::Broken);
+        }
+    }
+}
 
 /// Il motore non si può più usare.
 #[derive(Debug)]
@@ -53,18 +89,31 @@ pub struct Link {
 
 impl Link {
     /// Con un motore che risponde entro `limit` anche mentre disegna. `arrived` viene chiamata, da un altro thread, dopo ogni
-    /// messaggio e alla fine.
-    pub fn new(
+    /// messaggio e alla fine. `connect` riceve il modo di rispondere, e restituisce chi tratta le richieste sulle connessioni:
+    /// anche questo da un altro thread.
+    pub fn new<N: FnMut(u32, Request) + Send + 'static>(
         mut source: impl Read + Send + 'static,
         mut target: impl Write + Send + 'static,
         limit: Duration,
         arrived: impl Fn() + Send + 'static,
+        connect: impl FnOnce(Replies) -> io::Result<N>,
     ) -> io::Result<Self> {
         let (commands, waiting) = sync_channel::<Command>(MAX_COMMANDS);
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut network = connect(Replies {
+            commands: commands.clone(),
+            waiting: Arc::clone(&count),
+        })?;
         let (sender, events) = sync_channel(MAX_EVENTS);
         thread::Builder::new().spawn(move || {
             loop {
-                let event = receive(&mut source);
+                let event = match receive(&mut source) {
+                    Ok(Event::Link(connection, request)) => {
+                        network(connection, request);
+                        continue;
+                    }
+                    event => event,
+                };
                 let is_last = event.is_err();
                 let is_over = sender.send(event).is_err() || is_last;
                 arrived();
@@ -75,9 +124,13 @@ impl Link {
         })?;
         thread::Builder::new().spawn(move || {
             for command in waiting {
+                let is_reply = matches!(command, Command::Link(..));
                 // Se il motore è finito, lo dice l'altro thread.
                 if send(&command, &mut target).is_err() {
                     return;
+                }
+                if is_reply {
+                    count.fetch_sub(1, Ordering::Relaxed);
                 }
             }
         })?;

@@ -4,16 +4,19 @@
 //! QEMU fa precedere ogni pacchetto dalla sua lunghezza, su quattro byte. Il cavo si scollega con i
 //! comandi di `qmp`.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::mem;
 use std::net::Ipv4Addr;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_net_simulator::Router;
+use nova_net_simulator::sites::Sites;
 
 use crate::Error;
 use crate::qmp::{self, Qmp};
@@ -23,8 +26,8 @@ use crate::{repository, volume};
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
 /// Nome della scheda per QEMU.
 pub(crate) const CARD: &str = "scheda0";
-/// Descrizione dei pacchetti passati fuori dalla VPN.
-const REPORT: &str = "vpn.txt";
+/// Ciò che la rete ha visto: i pacchetti passati fuori dalla VPN, oppure le visite ai siti.
+const REPORT: &str = "rete.txt";
 /// Oltre questa lunghezza QEMU non sta seguendo il protocollo.
 const MAX_LENGTH: usize = 65_536;
 
@@ -66,18 +69,34 @@ pub(crate) fn start_repository(directory: &Path) -> io::Result<()> {
     serve(directory, router)
 }
 
+/// Come [`start`], solo con indirizzi IPv4 e con i siti di [`Sites`]. Alla fine lascia le loro visite a [`check_sites`].
+pub(crate) fn start_sites(directory: &Path) -> io::Result<()> {
+    let sites = Sites::start()?;
+    let seen = sites.seen.clone();
+    let mut router = Router::with_internet(ROUTER, Arc::new(move |_, port| sites.dial(port)));
+    router.has_v6 = false;
+    serve_then(directory, router, move |_| Some(seen.all()))
+}
+
+/// I siti devono aver ricevuto le visite di `expected`, una per riga, e nessun'altra. Le ripetizioni non contano: dipendono
+/// da quanto è veloce il computer.
+pub(crate) fn check_sites(directory: &Path, expected: &str) -> Result<(), Error> {
+    let report = read_report(directory)?;
+    let [seen, expected] = [&*report, expected].map(|text| text.lines().collect::<BTreeSet<_>>());
+    let more: Vec<_> = seen.difference(&expected).collect();
+    // L'icona di un sito non si chiede se la pagina cambia prima.
+    let less = expected.difference(&seen);
+    let less: Vec<_> = less.filter(|line| !line.contains("/favicon.ico")).collect();
+    if more.is_empty() && less.is_empty() {
+        println!("Visite ai siti: {}, come su Linux", seen.len());
+        return Ok(());
+    }
+    Err(format!("visite inattese ai siti: {more:#?}\nmancanti: {less:#?}").into())
+}
+
 /// Controlla che nulla sia passato fuori dalla VPN, anche mentre la prova non poteva chiederlo.
 pub(crate) fn check_vpn(directory: &Path) -> Result<(), Error> {
-    /// Il thread della rete termina poco dopo QEMU.
-    const TIMEOUT: Duration = Duration::from_secs(5);
-    let start = Instant::now();
-    let report = loop {
-        match fs::read_to_string(directory.join(REPORT)) {
-            Ok(report) => break report,
-            Err(error) if start.elapsed() > TIMEOUT => return Err(error.into()),
-            Err(_) => thread::sleep(Duration::from_millis(20)),
-        }
-    };
+    let report = read_report(directory)?;
     if report.is_empty() {
         Ok(())
     } else {
@@ -85,16 +104,40 @@ pub(crate) fn check_vpn(directory: &Path) -> Result<(), Error> {
     }
 }
 
-fn serve(directory: &Path, mut router: Router) -> io::Result<()> {
-    let report = directory.join(REPORT);
-    let listener = UnixListener::bind(path(directory))?;
+fn read_report(directory: &Path) -> io::Result<String> {
+    /// Il thread della rete termina poco dopo QEMU.
+    const TIMEOUT: Duration = Duration::from_secs(5);
+    let start = Instant::now();
+    loop {
+        match fs::read_to_string(directory.join(REPORT)) {
+            Ok(report) => return Ok(report),
+            Err(error) if start.elapsed() > TIMEOUT => return Err(error),
+            Err(_) => thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+fn serve(directory: &Path, router: Router) -> io::Result<()> {
+    serve_then(directory, router, |router| {
+        router.seen().map(|seen| seen.what.clone())
+    })
+}
+
+/// Le righe di `report` arrivano a [`read_report`], quando QEMU è terminato.
+fn serve_then(
+    directory: &Path,
+    mut router: Router,
+    report: impl FnOnce(&Router) -> Option<Vec<String>> + Send + 'static,
+) -> io::Result<()> {
+    let path = directory.join(REPORT);
+    let listener = UnixListener::bind(self::path(directory))?;
     let control = qmp::path(directory);
     thread::spawn(move || {
         let result = listener
             .accept()
             .and_then(|(stream, _)| run(stream, &control, &mut router))
-            .and_then(|()| match router.seen() {
-                Some(seen) => write_report(&report, &seen.what),
+            .and_then(|()| match report(&router) {
+                Some(lines) => write_report(&path, &lines),
                 None => Ok(()),
             });
         if let Err(error) = result {
@@ -105,9 +148,9 @@ fn serve(directory: &Path, mut router: Router) -> io::Result<()> {
 }
 
 /// In un colpo solo: chi legge non deve trovarne una parte.
-fn write_report(path: &Path, visible: &[String]) -> io::Result<()> {
+fn write_report(path: &Path, lines: &[String]) -> io::Result<()> {
     let partial = path.with_extension("parziale");
-    fs::write(&partial, visible.join("\n"))?;
+    fs::write(&partial, lines.join("\n"))?;
     fs::rename(partial, path)
 }
 

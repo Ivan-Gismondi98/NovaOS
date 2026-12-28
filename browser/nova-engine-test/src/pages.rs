@@ -6,7 +6,7 @@ use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor, Event, Key, MAX_PART, Modifiers, Point, Question, Size,
 };
 
-const SITE: &str = "https://prova.invalid/";
+const SITE: &str = "https://prova.nova.invalid/";
 const PAGES: [(&str, &str, &str); 5] = [
     ("", "text/html", include_str!("../pagine/prima.html")),
     (
@@ -72,7 +72,7 @@ struct Browser<M> {
     cursor: Cursor,
     copied: Option<String>,
     question: Option<(u32, Question)>,
-    /// Una pagina intera chiesta al browser, e non trovata.
+    /// Una pagina intera che non è arrivata.
     missing: Option<String>,
     /// Il motore attende [`SLOW`].
     waits: bool,
@@ -109,7 +109,10 @@ impl<M: Motor> Browser<M> {
             Event::Withdraw(_) => self.question = None,
             Event::Crashed(reason) => self.crashed = Some(reason),
             Event::Cancel(_) => self.waits = false,
-            Event::Ready | Event::Alive(_) | Event::Loading => {}
+            // Qui il motore non ha una rete.
+            Event::Failed(address) => self.missing = Some(address),
+            Event::Ready | Event::Alive(_) | Event::Loading | Event::Visit(_) | Event::Link(..) => {
+            }
         }
         true
     }
@@ -383,7 +386,9 @@ mod nova {
     use std::path::Path;
     use std::time::Instant;
 
-    use nova_engine_client::{Broken, Command, Engine, Event, LIMIT, Place, Size};
+    use nova_engine_client::{
+        Broken, Command, Engine, Event, LIMIT, MEMORY, Place, Size, no_network,
+    };
 
     use super::{Duration, LONG, Motor, SIZE, check};
 
@@ -409,9 +414,11 @@ mod nova {
         let place = Place {
             root: root.into(),
             temporary: crate::TEMPORARY.into(),
+            memory: MEMORY,
             limit: LIMIT,
         };
-        let mut engine = Engine::start(&place, SIZE, SIZE).unwrap();
+        let mut engine =
+            Engine::start(&place, SIZE, SIZE, |replies| Ok(no_network(replies))).unwrap();
         assert_eq!(engine.next(LONG).unwrap(), Some(Event::Ready));
         println!("Motore pronto in {:?}", start.elapsed());
         let seen = check(engine);

@@ -12,7 +12,7 @@ use crate::check::{POLL_INTERVAL, wait_for};
 use crate::interaction::User;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
-use crate::{Error, components, engine, hotplug, linux, usb, volume};
+use crate::{Error, components, engine, hotplug, linux, network, usb, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
@@ -63,6 +63,8 @@ pub(crate) enum Script {
     Shot,
     /// NOVA Browser con il motore vero e le pagine che contiene.
     Browser,
+    /// NOVA Browser con il motore vero e siti simulati.
+    BrowserSites,
     /// NOVA Browser con un motore che si comporta male.
     BrowserFaults,
     /// NOVA Browser su un computer senza memoria per il motore.
@@ -150,6 +152,7 @@ impl Script {
             Self::Monitor => "monitor",
             Self::Shot => "schermata",
             Self::Browser => "browser",
+            Self::BrowserSites => "browser-siti",
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
@@ -199,7 +202,7 @@ pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
     let path = path.to_str().ok_or("percorso temporaneo non valido")?;
     let arguments = ["run", "--", path, script.name()];
     match script {
-        Script::Browser => {
+        Script::Browser | Script::BrowserSites => {
             let (motor, fonts) = engine::reference(&directory.join("caratteri.xml"))?;
             volume::reference_browser(&arguments, &motor, Some(&fonts))
         }
@@ -405,6 +408,16 @@ pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) ->
 
 pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Browser, directory, log, end)
+}
+
+pub(crate) fn check_browser_sites(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::BrowserSites, directory, log, end)
+}
+
+/// Dopo la prova: i siti devono aver visto ciò che hanno visto preparando le immagini attese.
+pub(crate) fn check_visits(directory: &Path) -> Result<(), Error> {
+    let expected = fs::read_to_string(expected(directory).join("visite.txt"))?;
+    network::check_sites(directory, &expected)
 }
 
 pub(crate) fn check_browser_faults(

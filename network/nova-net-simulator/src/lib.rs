@@ -7,7 +7,9 @@
 //! davanti a messaggi errati, che nelle prove indicano un difetto.
 
 mod bridge;
+mod internet;
 mod names;
+pub mod sites;
 pub mod tls;
 pub mod vpn;
 pub mod web;
@@ -29,6 +31,8 @@ use smoltcp::wire::{
 };
 
 use bridge::Bridge;
+pub use internet::Dial;
+use internet::Internet;
 pub use names::{ADDRESSES, ADDRESSES_V6, ALIAS, MANY, MISSING, ONLY_V6, SILENT, SILENT_V6};
 use vpn::Vpn;
 
@@ -126,6 +130,8 @@ pub struct Router {
     /// Server della VPN, e le porte per i suoi messaggi e per i comandi.
     vpn: Option<(Vpn, SocketHandle, SocketHandle)>,
     web: Option<web::Server>,
+    /// Server su questo computer, o altrove, con cui si collega chi cerca un sito.
+    internet: Option<Internet>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
@@ -199,6 +205,7 @@ impl Router {
             sessions,
             vpn: None,
             web: None,
+            internet: None,
             forced: None,
             forced_router: None,
             has_v4: true,
@@ -226,6 +233,20 @@ impl Router {
     pub fn with_web(address: Ipv4Addr, answer: web::Answer) -> Self {
         let mut router = Self::new(address);
         router.web = Some(web::Server::new(&mut router.sockets, answer));
+        router
+    }
+
+    /// Come [`Self::new`], con un indirizzo pubblico diverso per ogni nome. `dial` si collega davvero con chi risponde a
+    /// quel nome: di solito [`sites::Sites`]. Restano come sono i nomi delle altre prove.
+    #[must_use]
+    pub fn with_internet(address: Ipv4Addr, dial: Dial) -> Self {
+        let mut router = Self::new(address);
+        // Quelle dell'eco cifrata occupano la stessa porta.
+        router.sessions.clear();
+        router.interface.set_any_ip(true);
+        let routes = router.interface.routes_mut();
+        routes.add_default_ipv4_route(PUBLIC).unwrap();
+        router.internet = Some(Internet::new(&mut router.sockets, dial));
         router
     }
 
@@ -271,6 +292,9 @@ impl Router {
         self.echo_encrypted();
         if let Some(web) = &mut self.web {
             web.poll(&mut self.sockets);
+        }
+        if let Some(internet) = &mut self.internet {
+            internet.poll(&mut self.sockets);
         }
         self.bridge.poll(&mut self.interface, &mut self.sockets);
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
@@ -332,7 +356,8 @@ impl Router {
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
         let delay = delay.map(Duration::from);
         let vpn = self.vpn.as_ref().map(|(vpn, ..)| vpn.next_poll());
-        delay.into_iter().chain(vpn).min()
+        let internet = self.internet.as_ref().and_then(Internet::next_poll);
+        delay.into_iter().chain(vpn).chain(internet).min()
     }
 
     /// Comunica a tutti la rete IPv6, indicata dai primi 64 bit di `network`, e per quanto tempo vale. Zero
@@ -393,7 +418,9 @@ impl Router {
     fn answer_names(&mut self) {
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.names);
         while let Ok((data, sender)) = socket.recv() {
-            if let Some(answer) = names::answer(data, self.address) {
+            let internet = &mut self.internet;
+            let find = |name: &str| internet.as_mut()?.find(name);
+            if let Some(answer) = names::answer(data, self.address, find) {
                 socket.send_slice(&answer, sender).unwrap();
             }
         }

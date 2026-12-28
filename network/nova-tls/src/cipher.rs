@@ -18,11 +18,11 @@ use rustls::{
 use crate::digest::{SHA256, SHA384};
 
 /// Byte che autenticano un messaggio, uguali per i tre algoritmi.
-const TAG: usize = 16;
+pub(crate) const TAG: usize = 16;
 
 /// Messaggi cifrati con la stessa chiave prima di cambiarla: limite di AES-GCM nella RFC 8446, cap. 5.5, che per
 /// messaggi interi è 2^24,5.
-const AES_LIMIT: u64 = 1 << 24;
+pub(crate) const AES_LIMIT: u64 = 1 << 24;
 
 /// In ordine di preferenza. AES è più veloce di `ChaCha20` se il processore ha istruzioni proprie; senza, in
 /// software resta a tempo costante ma è lento.

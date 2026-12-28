@@ -14,9 +14,10 @@ use std::rc::Rc;
 
 use comune::Window;
 use nova_browser::{
-    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CONFIRM, FORWARD, LISTED, MUTE, Motor, PAGE, RELOAD,
-    REOPEN, RETURN,
+    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FORWARD, LISTED, MUTE, Motor, PAGE,
+    RELOAD, REOPEN, RETRY, RETURN,
 };
+use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
 use nova_engine_client::{
     Answer, Area, Broken, Button, Choice, Command, Cursor, Event, Key, MAX_CLIPBOARD, Point,
@@ -46,6 +47,9 @@ struct World {
     refusal: Option<io::ErrorKind>,
     commands: Vec<Command>,
     events: VecDeque<Result<Event, Broken>>,
+    reports: VecDeque<Report>,
+    /// Quante volte il browser ha interrotto le connessioni.
+    stops: u32,
     /// Colore delle immagini.
     color: [u8; 4],
 }
@@ -69,6 +73,14 @@ impl Motor for Fake {
         target.resize(size.length(), 0);
         target.as_chunks_mut::<4>().0.fill(color);
         self.send(Command::Taken)
+    }
+
+    fn report(&mut self) -> Option<Report> {
+        self.0.borrow_mut().reports.pop_front()
+    }
+
+    fn stop(&mut self) {
+        self.0.borrow_mut().stops += 1;
     }
 }
 
@@ -107,6 +119,24 @@ impl Test {
         let events = events.into_iter().map(Ok);
         self.fake.0.borrow_mut().events.extend(events);
         self.window.settle();
+    }
+
+    /// Una pagina di un sito vero.
+    fn arrive_site(&mut self, address: &str, has_back: bool) {
+        self.tell([
+            Event::Visit(address.into()),
+            Event::Address {
+                address: address.into(),
+                has_back,
+                has_forward: false,
+            },
+            Event::Title("Esempio".into()),
+            Event::Loaded,
+        ]);
+    }
+
+    fn report(&mut self, report: Report) {
+        self.fake.0.borrow_mut().reports.push_back(report);
     }
 
     fn arrive(&mut self, name: &str, title: &str, has_back: bool) {
@@ -251,30 +281,164 @@ fn the_page_follows_the_window() {
     assert!(test.commands().contains(&largest));
 }
 
+fn server(host: &str, port: u16) -> Server {
+    Server {
+        host: host.into(),
+        port,
+    }
+}
+
 #[test]
-fn sites_and_words_never_reach_the_network() {
+fn sites_open_and_say_how_they_are_reached() {
     let mut test = Test::with_page();
     test.window.visit("esempio.it");
-    assert!(test.window.has("I siti arrivano con la prossima tappa"));
-    assert_eq!(test.window.address(), "https://esempio.it");
+    assert_eq!(
+        test.commands(),
+        [Command::Open("https://esempio.it".into())]
+    );
+    let address = "https://esempio.it/";
+    test.tell([Event::Visit(address.into())]);
+    // Prima che il server lo dimostri non si dice nulla.
+    assert!(!test.window.has("Cifrata") && !test.window.has("Non sicura"));
+    test.report(Report::Verified(server("esempio.it", 443)));
+    test.arrive_site(address, true);
+    assert_eq!(test.window.address(), address);
+    assert!(test.window.has("Cifrata"));
+    // Un altro sito cifrato con cui nessuna connessione è stata verificata.
+    test.arrive_site("https://altro.it/", true);
+    assert!(!test.window.has("Cifrata") && !test.window.has("Non sicura"));
+    test.arrive_site("http://esempio.it/", true);
+    assert!(test.window.has("Non sicura") && !test.window.has("Cifrata"));
+    // Le parole si cercano, solo con Invio.
+    test.commands();
+    test.window.key(0x0f, CONTROL);
+    test.window.write("che tempo");
     assert_eq!(test.commands(), []);
-    test.window.click(RETURN);
-    assert_eq!(test.window.address(), "nova:prova/moduli.html");
     test.window.visit("che tempo fa");
-    assert!(test.window.has("Non è un indirizzo"));
+    let search = "https://duckduckgo.com/html/?q=che+tempo+fa";
+    assert_eq!(test.commands(), [Command::Open(search.into())]);
+}
+
+#[test]
+fn a_missing_site_says_why_and_can_be_tried_again() {
+    let address = "https://banca.it/entra";
+    for (reason, title) in [
+        (Reason::Forbidden, "non può usare Internet"),
+        (Reason::Offline, "non è collegato a Internet"),
+        (Reason::Stopped, "La rete si è fermata"),
+        (Reason::Unknown, "Questo sito non esiste"),
+        (Reason::Silent, "Il sito non risponde"),
+        (Reason::Closed, "non accetta la connessione"),
+        (Reason::Local, "nella tua rete"),
+        (Reason::Unsafe(Refusal::Expired), "è scaduto"),
+        (Reason::Unsafe(Refusal::NotYetValid), "l'ora del computer"),
+        (Reason::Unsafe(Refusal::OtherName), "di un altro sito"),
+        (Reason::Unsafe(Refusal::UnknownAuthority), "Nessuno di cui"),
+        (Reason::Unsafe(Refusal::Forged), "non è autentico"),
+        (Reason::Unsafe(Refusal::TooOld), "cifrature vecchie"),
+        (Reason::Unsafe(Refusal::Protocol), "non è riuscita"),
+    ] {
+        let mut test = Test::with_page();
+        test.tell([Event::Visit(address.into())]);
+        // Riguarda un altro sito, da cui arriva solo un'immagine.
+        test.report(Report::Failed(server("altro.it", 443), Reason::Unknown));
+        test.report(Report::Failed(server("banca.it", 443), reason));
+        test.tell([Event::Failed(address.into())]);
+        assert!(test.window.has(title), "{reason:?}");
+        assert!(test.window.has(&format!("«{address}» non è stato aperto")));
+        assert_eq!(test.window.address(), address);
+        assert!(!test.window.has("comunque"));
+        // Il motore la considera arrivata, con una pagina di errore sua: l'avviso resta.
+        test.tell([
+            Event::Address {
+                address: address.into(),
+                has_back: true,
+                has_forward: false,
+            },
+            Event::Title("Errore".into()),
+            Event::Loaded,
+        ]);
+        assert!(test.window.has(title));
+        assert_eq!(test.title(), "NOVA Browser");
+        test.window.click(RETRY);
+        assert_eq!(test.commands(), [Command::Open(address.into())]);
+        test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+        assert!(test.window.has("La risposta si è interrotta"));
+        test.window.click(RETURN);
+        assert_eq!(test.commands(), [Command::Back]);
+    }
+}
+
+#[test]
+fn a_slow_site_does_not_keep_the_window() {
+    let mut test = Test::with_page();
+    let address = "https://lento.it/";
+    test.tell([Event::Visit(address.into())]);
+    // Il pulsante che ricarica, durante l'arrivo interrompe.
+    test.window.click(RELOAD);
+    assert_eq!(test.fake.0.borrow().stops, 1);
+    test.tell([Event::Failed(address.into())]);
+    assert!(test.window.has("Hai interrotto la pagina"));
+    test.window.click(RETRY);
+    test.window
+        .browser
+        .set_longest_visit(std::time::Duration::ZERO);
+    test.tell([Event::Visit(address.into())]);
+    assert!(test.window.has("Il sito non risponde"));
+    assert_eq!(test.fake.0.borrow().stops, 2);
+    // Il motore è lo stesso: non ha colpa.
+    assert_eq!(test.started(), 1);
+}
+
+#[test]
+fn a_page_arriving_does_not_mix_with_a_new_address() {
+    let mut test = Test::with_page();
+    // Ctrl+L, e prima delle lettere arriva la pagina.
+    test.window.key(0x0f, CONTROL);
+    test.arrive_site("https://esempio.it/", true);
+    test.window.write("altro.it");
+    assert_eq!(test.window.address(), "altro.it");
+}
+
+#[test]
+fn a_page_can_be_stopped_before_it_starts() {
+    let mut test = Test::with_page();
+    let address = "https://lento.it/";
+    test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+    test.window.click(RETRY);
+    test.window.click(RELOAD);
+    assert_eq!(test.fake.0.borrow().stops, 1);
+    // Il motore la chiede solo ora, e può aprire altre connessioni.
+    test.tell([Event::Visit(address.into())]);
+    assert_eq!(test.fake.0.borrow().stops, 2);
+    test.report(Report::Verified(server("lento.it", 443)));
+    test.tell([Event::Loading]);
+    assert_eq!(test.fake.0.borrow().stops, 3);
+    test.tell([Event::Failed(address.into())]);
+    assert!(test.window.has("Hai interrotto la pagina"));
+    // La volta dopo si apre.
+    test.window.click(RETRY);
+    test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+    assert!(test.window.has("La risposta si è interrotta"));
+    assert_eq!(test.fake.0.borrow().stops, 3);
+}
+
+#[test]
+fn the_data_of_the_sites_can_be_forgotten() {
+    let mut test = Test::with_page();
+    test.report(Report::Verified(server("esempio.it", 443)));
+    test.arrive_site("https://esempio.it/", false);
     test.window.click(BACK);
-    // Un collegamento della pagina.
-    test.request(7, true, "GET", "https://example.com/");
-    assert_eq!(test.commands(), [Command::Refuse(7)]);
-    assert!(test.window.has("«https://example.com/» non è stato aperto"));
-    test.window.click(RETURN);
-    // Una sua parte manca senza disturbare.
-    test.request(8, false, "GET", "https://example.com/spia.png");
-    assert_eq!(test.commands(), [Command::Refuse(8)]);
-    assert!(!test.window.has("example.com"));
-    test.request(9, true, "POST", &format!("{SITE}moduli.html"));
-    assert_eq!(test.commands(), [Command::Refuse(9)]);
-    assert!(test.window.has("voleva inviare dati"));
+    test.window.click(CLEAR);
+    assert!(test.window.has("sono stati cancellati"));
+    test.window.click(CONFIRM);
+    assert_eq!(test.started(), 2);
+    assert!(test.window.find(FORWARD).unwrap().disabled);
+    // Il nuovo motore non ha ancora verificato nessuno.
+    test.tell([Event::Ready]);
+    test.window.visit("esempio.it");
+    test.arrive_site("https://esempio.it/", false);
+    assert!(!test.window.has("Cifrata"));
 }
 
 #[test]
@@ -304,7 +468,7 @@ fn history_continues_to_the_start_page() {
     assert_eq!(test.commands(), [Command::Back]);
     test.arrive("moduli.html", "Moduli", false);
     test.window.click(BACK);
-    assert!(test.window.has("Questa versione apre le pagine di prova"));
+    assert!(test.window.has("Scrivi in alto l'indirizzo"));
     assert_eq!(test.commands(), []);
     assert_eq!(test.window.address(), "");
     test.window.click(FORWARD);
@@ -480,20 +644,19 @@ fn another_engine_replaces_a_broken_one() {
         [Command::Open(format!("{SITE}moduli.html"))]
     );
     test.arrive("moduli.html", "Moduli", false);
-    // Un motore che dice di essere in un posto che il browser non gli ha dato.
+    // Un motore che dice di essere in un posto che non esiste.
     test.tell([Event::Address {
-        address: "https://banca.it/".into(),
+        address: "nova:inizio".into(),
         has_back: false,
         has_forward: false,
     }]);
     assert!(test.window.has("in modo inatteso"));
-    assert!(!test.window.has("banca.it"));
     // Senza memoria non riparte, ma la pagina iniziale funziona.
     test.fake.0.borrow_mut().refusal = Some(io::ErrorKind::OutOfMemory);
     test.window.click(REOPEN);
     assert!(test.window.has("Non c'è abbastanza memoria"));
     test.window.click(RETURN);
-    assert!(test.window.has("Questa versione apre le pagine di prova"));
+    assert!(test.window.has("Scrivi in alto l'indirizzo"));
     test.window.click(LISTED.item(2));
     assert_eq!(test.started(), 3);
 }
@@ -502,7 +665,7 @@ fn another_engine_replaces_a_broken_one() {
 fn an_engine_lost_at_the_start_does_not_disturb() {
     let mut test = Test::new();
     test.fail(Broken::Silent);
-    assert!(test.window.has("Questa versione apre le pagine di prova"));
+    assert!(test.window.has("Scrivi in alto l'indirizzo"));
     assert_eq!(test.started(), 1);
     test.window.click(LISTED.item(0));
     assert_eq!(test.started(), 2);
