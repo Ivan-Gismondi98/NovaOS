@@ -24,7 +24,7 @@ pub struct Template {
     permission: Option<&'static str>,
 }
 
-pub const TEMPLATES: [Template; 3] = [
+pub const TEMPLATES: [Template; 4] = [
     Template {
         name: "finestra",
         description: "una finestra con un pulsante, che ricorda il proprio stato",
@@ -42,6 +42,12 @@ pub const TEMPLATES: [Template; 3] = [
         description: "registra dal microfono, conserva e riproduce",
         program: include_str!("../templates/suono.rs"),
         permission: Some("microfono: Registrare la tua voce"),
+    },
+    Template {
+        name: "schermo",
+        description: "legge lo schermo e ne copia il colore negli appunti",
+        program: include_str!("../templates/schermo.rs"),
+        permission: Some("schermo: Trovare il colore di ciò che vedi"),
     },
 ];
 

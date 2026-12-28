@@ -725,10 +725,11 @@ version = "0.0.0"
 
 [[package]]
 name = "nova-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nova-audio-client",
  "nova-display-client",
+ "nova-display-protocol",
  "nova-file-choice",
  "nova-getrandom",
  "nova-rt",

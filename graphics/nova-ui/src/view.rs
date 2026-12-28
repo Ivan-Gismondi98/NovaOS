@@ -193,6 +193,12 @@ pub trait Application {
         None
     }
 
+    /// Testo da copiare negli appunti, una volta sola. Si copia solo mentre l'utente sta usando la finestra, e fino a
+    /// 1 MiB. I campi di testo copiano e incollano da soli.
+    fn take_copied_text(&mut self) -> Option<String> {
+        None
+    }
+
     /// La finestra non serve più e va chiusa.
     fn is_finished(&self) -> bool {
         false
