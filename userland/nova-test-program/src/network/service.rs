@@ -22,6 +22,8 @@ use crate::serving::{Running, group};
 const PER_CLIENT: usize = 8;
 const TOTAL: usize = 16;
 
+/// L'errore indica la riga della prova che ha chiamato questa funzione.
+#[track_caller]
 fn done<T>(result: Result<T, Error>) -> T {
     match result {
         Ok(value) => value,
