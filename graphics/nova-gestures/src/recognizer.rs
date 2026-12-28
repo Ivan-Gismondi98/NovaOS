@@ -1,3 +1,4 @@
+use alloc::string::String;
 use core::time::Duration;
 
 use nova_display_protocol::{Phase, Point};
@@ -17,6 +18,8 @@ pub struct Recognizer {
     recognizer: TouchRecognizer,
     /// Operazione da eseguire se il gesto arriva alla fine.
     claimed: Option<Operation>,
+    /// Identificativo dell'applicazione su cui è iniziato il gesto. Vuoto se non ce n'è una.
+    application: String,
 }
 
 impl Recognizer {
@@ -26,12 +29,14 @@ impl Recognizer {
             recognizer: TouchRecognizer::new(engine.thresholds()),
             engine,
             claimed: None,
+            application: String::new(),
         })
     }
 
     pub fn handle(&mut self, request: &Request) -> Outcome {
         match request {
             Request::Frame(frame) => return self.frame(frame),
+            Request::Application(name) => self.application.clone_from(name),
             Request::Reset => self.reset(),
             Request::Configure(gestures) => {
                 // Le scelte lette sono sempre valide: in caso contrario restano quelle in uso.
@@ -78,7 +83,11 @@ impl Recognizer {
                 fingers, direction, ..
             }) if fingers >= SYSTEM_FINGERS => {
                 let interaction = Interaction::Swipe { fingers, direction };
-                if let Some(resolution) = self.engine.resolve(Target::default(), interaction) {
+                let target = Target {
+                    application: Some(&self.application),
+                    context: None,
+                };
+                if let Some(resolution) = self.engine.resolve(target, interaction) {
                     self.claimed = Some(resolution.operation);
                     outcome.is_claimed = true;
                 }

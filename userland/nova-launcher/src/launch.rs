@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
-use nova_display_client::{Program, ProgramRights};
+use nova_display_client::{Program, ProgramRights, Title};
 use nova_net_client::{Access, Network};
 use nova_permissions::{Resource, Resources};
 use nova_rt::ipc::Channel;
@@ -205,6 +205,7 @@ pub fn display_access(application: &Application, allowed: Resources) -> Program 
             can_notify: allowed.contains(Resource::Notifications),
             is_guard: false,
         },
+        application: Title::new(&application.name),
         ..Program::new(&application.manifest.title)
     }
 }

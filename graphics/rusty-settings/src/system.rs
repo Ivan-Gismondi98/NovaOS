@@ -45,6 +45,8 @@ use crate::{
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
+/// Applicazioni del sistema. Quelle installate non possono prendere il loro identificativo.
+const SYSTEM: &str = "/programmi/sistema";
 /// `Documenti/Profili` dell'utente.
 const PROFILES: &str = "/profili";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
@@ -59,6 +61,14 @@ pub fn options() -> Result<Options<'static>, &'static str> {
         minimum: size(MINIMUM).ok_or("dimensioni minime non valide")?,
         portable: false,
     })
+}
+
+fn read_manifest(folder: &Path) -> Option<Manifest> {
+    let file = folder.join(FILE);
+    if fs::metadata(&file).ok()?.len() > MAX_LENGTH as u64 {
+        return None;
+    }
+    Manifest::parse(&fs::read_to_string(file).ok()?).ok()
 }
 
 /// Servizi ricevuti da chi ha avviato il programma.
@@ -207,11 +217,7 @@ impl System {
 
     /// Le applicazioni che il gestore rifiuta, per esempio perché modificate, si tralasciano come nel launcher.
     fn read(&mut self, folder: &Path) -> Option<Entry> {
-        let file = folder.join(FILE);
-        if fs::metadata(&file).ok()?.len() > MAX_LENGTH as u64 {
-            return None;
-        }
-        let manifest = Manifest::parse(&fs::read_to_string(file).ok()?).ok()?;
+        let manifest = read_manifest(folder)?;
         let evaluation = self.evaluate(&manifest.name)?;
         let permissions = manifest.permissions.into_iter().map(|permission| {
             let resource = permission.resource;
@@ -359,6 +365,21 @@ impl Services for System {
             .collect();
         entries.sort_by_cached_key(|entry| (entry.title.to_lowercase(), entry.name.clone()));
         entries
+    }
+
+    fn windowed(&mut self) -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = Vec::new();
+        for folder in [SYSTEM, INSTALLED] {
+            for folder in fs::read_dir(folder).into_iter().flatten().flatten() {
+                if let Some(manifest) = read_manifest(&folder.path())
+                    && found.iter().all(|(name, _)| *name != manifest.name)
+                {
+                    found.push((manifest.name, manifest.title));
+                }
+            }
+        }
+        found.sort_by_cached_key(|(name, title)| (title.to_lowercase(), name.clone()));
+        found
     }
 
     fn choose(&mut self, name: &str, resource: Resource, is_allowed: bool) -> Result<(), String> {

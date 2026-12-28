@@ -12,7 +12,7 @@ use nova_ui::theme::ResolvedTheme;
 
 use crate::Settings;
 use crate::pages::{RESET, adjust, arrange, caption, group, heading, reset, unavailable};
-use crate::{profiles, shortcuts};
+use crate::{own_gestures, profiles, shortcuts};
 
 const PROFILE: WidgetId = WidgetId::new("profilo");
 const NATURAL_SCROLL: WidgetId = WidgetId::new("scorrimento-naturale");
@@ -29,7 +29,9 @@ const LONGER: WidgetId = WidgetId::new("pressione-lunga");
 const LONGER_TIME: WidgetId = WidgetId::new("tempo-pressione-lunga");
 const PRESS_TIME: WidgetId = WidgetId::new("tempo-pressione");
 const OPERATION: WidgetId = WidgetId::new("operazione");
-const BACK: WidgetId = WidgetId::new("gesti-indietro");
+/// In una sola applicazione: fare ciò che il gesto fa altrove.
+const AS_ELSEWHERE: WidgetId = WidgetId::new("operazione-come-altrove");
+pub(crate) const BACK: WidgetId = WidgetId::new("gesti-indietro");
 
 /// Profilo, nome nel file e nome per l'utente.
 const PROFILES: [(Preset, &str, &str); 4] = [
@@ -151,7 +153,10 @@ impl Settings {
             return unavailable();
         };
         if let Some(gesture) = self.assigning {
-            return assign(gestures, gesture);
+            return self.show_assignment(gestures, gesture);
+        }
+        if let Some(nodes) = self.show_own_gestures(gestures) {
+            return nodes;
         }
         if let Some(nodes) = self.show_profiles(gestures, theme) {
             return nodes;
@@ -299,6 +304,7 @@ impl Settings {
         }));
         rows.extend(warnings(gestures));
         nodes.push(group(rows));
+        nodes.push(self.show_changed_applications(gestures));
         nodes.push(caption(
             "Ctrl+Alt+Esc riporta al profilo Standard fino alla fine della sessione, anche senza mouse.",
         ));
@@ -388,6 +394,9 @@ impl Settings {
             Action::Activate(id) if self.page == crate::Page::Gestures => *id,
             _ => return false,
         };
+        if self.act_on_own_gestures(id) {
+            return true;
+        }
         let switch = |is_on: bool| if is_on { "spento" } else { "attivo" };
         if id == RESET {
             // Anche le scelte di accessibilità di questa pagina. Le scorciatoie sono di un'altra.
@@ -397,7 +406,15 @@ impl Settings {
                 own.unwrap_or_default()
             ));
         } else if id == BACK {
-            self.assigning = None;
+            // Dalla scelta dell'operazione si torna ai gesti dell'applicazione, e da lì alla pagina.
+            if self.assigning.take().is_none() {
+                self.own_gestures = own_gestures::View::Closed;
+            }
+            self.scroll = 0.0;
+        } else if id == AS_ELSEWHERE {
+            if let (Some(gesture), Some(application)) = (self.assigning, self.own_application()) {
+                self.change_gestures(&own_gestures::choice(application, gesture, "come-altrove"));
+            }
         } else if id == PRESS || id == LONGER {
             self.assigning = Some(if id == PRESS {
                 LONG_PRESS
@@ -443,6 +460,9 @@ impl Settings {
             if let Some(gesture) = self.assigning {
                 let operation = operation.name();
                 self.change_gestures(&match gesture {
+                    _ if let Some(application) = self.own_application() => {
+                        own_gestures::choice(application, gesture, operation)
+                    }
                     LONG_PRESS => format!("pressione = {operation}"),
                     LONGER_PRESS => format!("pressione-lunga = {operation}"),
                     Interaction::Click { .. } => format!("titolo = {gesture} {operation}"),
@@ -453,6 +473,32 @@ impl Settings {
             return false;
         }
         true
+    }
+}
+
+impl Settings {
+    /// Le operazioni che un gesto può chiedere, ovunque o nell'applicazione scelta.
+    fn show_assignment(&self, gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
+        let Some(application) = self.own_application() else {
+            return assign(gestures, gesture);
+        };
+        let own = gestures.own_operation(application, gesture);
+        let elsewhere = own_gestures::as_elsewhere(gestures, gesture);
+        let mut choices = vec![Node::radio(
+            AS_ELSEWHERE,
+            capitalized(&elsewhere),
+            own.is_none(),
+        )];
+        choices.extend(operations(gesture, own));
+        let title = self.title_of(application);
+        vec![
+            group([
+                heading(&format!("{} in {title}", name(gesture))),
+                Node::column(choices),
+            ]),
+            caption("La scelta vale subito, con le dita sulla finestra di quell'applicazione."),
+            done(),
+        ]
     }
 }
 
@@ -467,9 +513,25 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
         ),
         _ => (gestures.operation(gesture), "sullo schermo tattile"),
     };
+    vec![
+        group([
+            heading(&name(gesture)),
+            Node::column(operations(gesture, Some(current)).collect::<Vec<_>>()),
+        ]),
+        caption(format!("La scelta vale subito: puoi provarla {place}.")),
+        done(),
+    ]
+}
+
+fn done() -> Node {
+    Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)])
+}
+
+/// `current` è quella scelta adesso.
+fn operations(gesture: Interaction, current: Option<Operation>) -> impl Iterator<Item = Node> {
     let operations = (0..)
         .zip(OPERATIONS)
-        .filter(|(_, operation)| match gesture {
+        .filter(move |(_, operation)| match gesture {
             LONG_PRESS | LONGER_PRESS => {
                 Gestures::press_operations().any(|allowed| allowed == *operation)
             }
@@ -479,21 +541,13 @@ fn assign(gestures: &Gestures, gesture: Interaction) -> Vec<Node> {
             // Edit Mode modifica ciò che si tiene premuto.
             _ => *operation != Operation::EditMode,
         });
-    let nodes = operations.map(|(index, operation)| {
+    operations.map(move |(index, operation)| {
         Node::radio(
             OPERATION.item(index),
             operation.label(),
-            operation == current,
+            Some(operation) == current,
         )
-    });
-    vec![
-        group([
-            heading(&name(gesture)),
-            Node::column(nodes.collect::<Vec<_>>()),
-        ]),
-        caption(format!("La scelta vale subito: puoi provarla {place}.")),
-        Node::row([Node::button(BACK, "Fatto", ButtonStyle::Primary)]),
-    ]
+    })
 }
 
 fn press_button(id: WidgetId, press: Interaction, operation: Operation) -> Node {

@@ -65,7 +65,10 @@ impl Desk {
         );
         windows.set_keyboard(layout);
         let client = windows
-            .connect(nova_display_protocol::control::Program::new("Prova"))
+            .connect(nova_display_protocol::control::Program {
+                application: Title::new("prova"),
+                ..nova_display_protocol::control::Program::new("Prova")
+            })
             .unwrap();
         let mut desk = Self {
             input,
@@ -628,6 +631,24 @@ fn one_finger_belongs_to_the_program() {
         })
         .collect();
     assert_eq!(phases, [Phase::Down, Phase::Up]);
+}
+
+#[test]
+fn a_gesture_belongs_to_the_window_where_it_starts() {
+    let mut desk = Desk::new(KeyboardLayout::Italian);
+    let gestures = Gestures::default().changed("gesto-in = prova swipe:3:su impostazioni");
+    desk.gestures = Some(Recognizer::new(&gestures.unwrap()).unwrap());
+    // La prima volta le dita partono dalla finestra, la seconda dallo sfondo e vi passano sopra.
+    let mut asked = |start: u16| {
+        desk.fingers(nova_input::Phase::Down, 3, start);
+        for step in 1..=5 {
+            desk.fingers(nova_input::Phase::Moved, 3, start - 2_000 * step);
+        }
+        desk.fingers(nova_input::Phase::Up, 3, start - 10_000)
+    };
+    assert_eq!(asked(36_000), Some(Operation::Settings));
+    assert_eq!(asked(65_000), None);
+    assert_eq!(asked(36_000), Some(Operation::Settings));
 }
 
 #[test]

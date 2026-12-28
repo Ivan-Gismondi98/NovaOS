@@ -2,7 +2,7 @@ use alloc::string::{String, ToString};
 use alloc::{format, vec};
 
 use nova_display_protocol::{KeyboardLayout, ThemeName};
-use nova_interaction::{Button, Interaction, Operation};
+use nova_interaction::{Button, Direction, Interaction, Operation, Target};
 use nova_permissions::Owner;
 use nova_theme::{
     Color, DockPlacement, DockSize, MinuteOfDay, Mode, Motion, TextScale, ThemeError, themes,
@@ -442,6 +442,55 @@ fn gesture_choices_fit_in_a_message() {
         standard.changed("durate = 100%\nmovimento = 100%\nsolo-gesti-semplici = spento"),
         Ok(Gestures::default())
     );
+}
+
+#[test]
+fn a_gesture_can_differ_in_one_application() {
+    let gesture = Interaction::swipe(3, Direction::Up);
+    let initial = Gestures::default();
+    let text = "gesto = swipe:3:su launcher\ngesto-in = rustyfiles swipe:3:su notifiche\n\
+                gesto-in = rustyfiles swipe:3:giù nessuna\ngesto-in = editor swipe:3:su launcher";
+    let changed = initial.changed(text).unwrap();
+    assert_eq!(changed.applications(), [("rustyfiles", 2), ("editor", 1)]);
+    assert_eq!(Gestures::parse(&changed.to_string()), Ok(changed.clone()));
+    let engine = changed.engine().unwrap();
+    for (application, expected) in [
+        (Some("rustyfiles"), Operation::Notifications),
+        (Some("rustyshot"), Operation::Launcher),
+        (Some(""), Operation::Launcher),
+        (None, Operation::Launcher),
+    ] {
+        let target = Target {
+            application,
+            context: None,
+        };
+        let found = engine.resolve(target, gesture).unwrap().operation;
+        assert_eq!(found, expected, "{application:?}");
+    }
+    // Resta propria anche se altrove cambia, finché non si toglie.
+    let changed = changed.changed("gesto = swipe:3:su cerca").unwrap();
+    let own = changed.own_operation("editor", gesture);
+    assert_eq!(own, Some(Operation::Launcher));
+    let changed = changed.changed("gesto-in = editor swipe:3:su come-altrove");
+    let changed = changed.unwrap();
+    assert_eq!(changed.applications(), [("rustyfiles", 2)]);
+    assert_eq!(changed.own_operation("editor", gesture), None);
+    // Un altro profilo le toglie.
+    let another = changed.changed("profilo = standard").unwrap();
+    assert_eq!(another, initial);
+    for wrong in [
+        "editor swipe:3:su",
+        "editor swipe:2:su launcher",
+        "editor swipe:3:su elimina-definitivamente",
+        "Editor swipe:3:su launcher",
+        "../editor swipe:3:su launcher",
+        " swipe:3:su launcher",
+    ] {
+        let text = alloc::format!("gesto-in = {wrong}");
+        assert_eq!(initial.changed(&text), Err(Error::Value), "{wrong}");
+    }
+    let twice = "gesto-in = editor swipe:3:su cerca\ngesto-in = editor swipe:3:su launcher";
+    assert_eq!(initial.changed(twice), Err(Error::Line));
 }
 
 #[test]

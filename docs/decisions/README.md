@@ -346,6 +346,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0210](0210-memoria-delle-applicazioni.md) | Memoria delle applicazioni occupata solo quando serve | Da approvare |
 | [0211](0211-rustydisks.md) | RustyDisks, la finestra che ripara i dischi esterni | Piano approvato, dettagli da rivedere |
 | [0212](0212-rustyphotos.md) | RustyPhotos, la finestra che mostra le immagini | Applicazione approvata, dettagli da rivedere |
+| [0213](0213-gesti-per-applicazione.md) | Gesti diversi in una sola applicazione | Presa per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

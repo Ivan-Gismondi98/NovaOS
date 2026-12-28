@@ -251,7 +251,13 @@ impl InputManager {
                     self.keyboard.end_mode();
                 }
                 let contact = contact(device, finger);
+                let is_first = phase == Phase::Down && !windows.is_touched();
                 windows.touch(contact, phase, position);
+                if is_first {
+                    // Il gesto resta dell'applicazione su cui è iniziato.
+                    let application = windows.touched_application().into();
+                    self.requests.push(Request::Application(application));
+                }
                 self.changes.push(Change {
                     finger: contact,
                     phase,

@@ -1346,9 +1346,11 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     let speed = "velocita-puntatore = 50%\n";
     let others = "titolo = doppio-clic:sinistro riduci-finestra\npressione = launcher\n\
                   pressione-lunga = notifiche\n";
+    // Il ripristino con la tastiera vale solo fino alla fine della sessione.
+    let own = "gesto-in = impostazioni swipe:3:su launcher\n";
     for (user, scroll, double_click, movement, speed, operation, others) in [
         (1000, "attivo", 1450, 275, speed, "launcher", others),
-        (1001, "spento", 500, 100, "", "notifiche", ""),
+        (1001, "spento", 500, 100, "", "notifiche", own),
     ] {
         let expected = format!(
             "versione = 1\n\

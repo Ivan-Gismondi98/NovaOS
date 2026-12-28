@@ -946,6 +946,7 @@ impl Session {
                             can_notify: name == APPLICATIONS[0],
                             ..Rights::default()
                         },
+                        application: Title::new(&name),
                         ..Program::new(&shown)
                     };
                     let client = self.desk.windows.connect(program).ok_or("programmi")?;
@@ -1389,7 +1390,16 @@ impl Session {
 
     /// Tre dita verso l'alto, sullo sfondo a sinistra delle finestre.
     pub(crate) fn swipe(&mut self) -> Outcome {
-        let (x, y) = (40, 640);
+        self.swipe_from(40)
+    }
+
+    /// Tre dita verso l'alto, sulla finestra al centro dello schermo.
+    pub(crate) fn swipe_on_window(&mut self) -> Outcome {
+        self.swipe_from(560)
+    }
+
+    fn swipe_from(&mut self, x: i32) -> Outcome {
+        let y = 640;
         self.line(&format!("tre-dita-su {x} {y}"));
         let mut place = |phase, y| {
             for finger in 0..3 {
@@ -1399,9 +1409,20 @@ impl Session {
             self.desk.windows.touch_frame(NOW);
         };
         place(Phase::Down, y);
+        let application = self.desk.windows.touched_application();
+        let application = application.to_owned();
+        let mut place = |phase, y| {
+            for finger in 0..3 {
+                let at = point(x + 50 * i32::from(finger), y);
+                self.desk.windows.touch(finger, phase, at);
+            }
+            self.desk.windows.touch_frame(NOW);
+        };
         place(Phase::Moved, y - 250);
         let gesture = Interaction::swipe(3, Direction::Up);
-        let operation = self.services.gestures().operation(gesture);
+        let gestures = self.services.gestures();
+        let own = gestures.own_operation(&application, gesture);
+        let operation = own.unwrap_or_else(|| gestures.operation(gesture));
         if operation != Operation::Nothing {
             self.desk.windows.cancel_touch(NOW);
         }

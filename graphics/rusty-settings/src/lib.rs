@@ -10,6 +10,7 @@ mod backups;
 mod clock;
 mod gestures;
 mod network;
+mod own_gestures;
 mod pages;
 mod profiles;
 mod screens;
@@ -81,9 +82,12 @@ pub struct Settings {
     trial: TextEdit,
     /// Gesto di cui si sceglie l'operazione.
     assigning: Option<Interaction>,
+    own_gestures: own_gestures::View,
     choosing: Option<Choosing>,
     profiles: profiles::Profiles,
     applications: Vec<Entry>,
+    /// Identificativo e nome di ogni applicazione che può avere gesti propri.
+    windowed: Vec<(String, String)>,
     facts: Vec<(String, String)>,
     /// Schermi in uso. Nessuno finché il servizio grafico non risponde.
     screens: Vec<ScreenInfo>,
@@ -123,9 +127,11 @@ impl Settings {
             gestures: None,
             trial: TextEdit::with_text(gestures::TRIAL_TEXT),
             assigning: None,
+            own_gestures: own_gestures::View::default(),
             choosing: None,
             profiles: profiles::Profiles::default(),
             applications: Vec::new(),
+            windowed: Vec::new(),
             facts: Vec::new(),
             screens: Vec::new(),
             cost: None,
@@ -149,6 +155,7 @@ impl Settings {
         settings.read_gestures();
         settings.read_preferences();
         settings.applications = settings.services.applications();
+        settings.windowed = settings.services.windowed();
         settings.facts = settings.services.facts();
         settings
     }
@@ -241,6 +248,7 @@ impl Settings {
         self.page = page;
         self.scroll = 0.0;
         self.assigning = None;
+        self.own_gestures = own_gestures::View::default();
         self.choosing = None;
         self.profiles = profiles::Profiles::default();
         self.problem = None;
@@ -249,6 +257,7 @@ impl Settings {
         self.is_resetting_sounds = false;
         self.account.is_unlocked = false;
         match page {
+            Page::Gestures => self.windowed = self.services.windowed(),
             Page::Applications => self.applications = self.services.applications(),
             Page::Sounds => {
                 self.read_computer_audio();

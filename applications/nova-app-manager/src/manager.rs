@@ -779,7 +779,9 @@ impl Manager {
             mem::forget(channel);
         }
         // Nomi e permessi richiesti sono nei manifesti.
-        command.folder(nova_launcher::INSTALLED, nova_launcher::INSTALLED, false);
+        for folder in [nova_launcher::SYSTEM, nova_launcher::INSTALLED] {
+            command.folder(folder, folder, false);
+        }
         Ok(near)
     }
 }

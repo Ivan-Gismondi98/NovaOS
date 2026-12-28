@@ -108,6 +108,28 @@ fn wrong_messages_are_refused() {
 }
 
 #[test]
+fn an_application_can_have_its_own_gestures() {
+    let gestures = Gestures::default().changed("gesto-in = editor swipe:3:destra cerca");
+    let mut recognizer = Recognizer::new(&gestures.unwrap()).unwrap();
+    for (application, expected) in [
+        ("editor", Operation::Search),
+        ("altra", Operation::PreviousDesktop),
+        ("", Operation::PreviousDesktop),
+    ] {
+        let request = Request::Application(application.into());
+        let mut data = [0; MAX_LENGTH];
+        let (kind, length) = request.encode(&mut data);
+        let received = Request::decode(kind, &data[..length]);
+        assert_eq!(received.as_ref(), Some(&request));
+        assert_eq!(recognizer.handle(&request), Outcome::default());
+        let end = fingers(3, Phase::Up, 350, 1120);
+        let last = swipe(&mut recognizer, 3, &end).last().unwrap().finished;
+        assert_eq!(last, Some(expected), "{application}");
+    }
+    assert_eq!(Request::decode(4, b"\xff"), None);
+}
+
+#[test]
 fn the_user_decides_what_a_gesture_does() {
     let mut recognizer = Recognizer::new(&Gestures::default()).unwrap();
     let mut configure = |gestures: Gestures| {

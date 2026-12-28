@@ -147,7 +147,7 @@ La REV19 aggiunge requisiti non ancora realizzati. La colonna "Tappa" è una pro
 | Aggiunta | Situazione in `nova-interaction` | Tappa |
 |---|---|---|
 | Soglie e velocità per applicazione | Le soglie valgono per l'intero profilo | Prima di I4 |
-| Profilo assegnato a un'applicazione o a un contesto | Un solo profilo attivo | Prima di I4 |
+| Profilo assegnato a un'applicazione o a un contesto | Un solo profilo attivo. I singoli gesti possono cambiare in [una sola applicazione](../decisions/0213-gesti-per-applicazione.md) | Prima di I4 |
 | Regole disattivate senza cancellarle | Una regola esiste oppure no | Prima di I4 |
 | Profili iniziali modificabili e ripristinabili | Si possono solo duplicare | Prima di I4 |
 | Migrazione del formato tra versioni | Il formato ha una versione, senza migrazione | I4 |

@@ -7,6 +7,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
 
+use nova_interaction::Operation;
 use nova_preferences::{Gestures, MAX_TEXT, ProfileError};
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, TextEdit, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
@@ -122,8 +123,8 @@ fn is_name(name: &str) -> bool {
             .all(|letter| letter.is_alphanumeric() || " -".contains(letter))
 }
 
-/// Che cosa cambierebbe, una frase per ogni scelta.
-fn differences(now: &Gestures, new: &Gestures) -> Vec<String> {
+/// Che cosa cambierebbe, una frase per ogni scelta. `title` è il nome di un'applicazione per l'utente.
+fn differences(now: &Gestures, new: &Gestures, title: impl Fn(&str) -> String) -> Vec<String> {
     let mut found = Vec::new();
     let mut compare = |name: String, now: String, new: String| {
         if now != new {
@@ -175,6 +176,19 @@ fn differences(now: &Gestures, new: &Gestures) -> Vec<String> {
         let operation = |choices: &Gestures| choices.operation(gesture).label().to_owned();
         compare(gestures::name(gesture), operation(now), operation(new));
     }
+    let mut applications: Vec<_> = [now.applications(), new.applications()].concat();
+    applications.sort_unstable();
+    applications.dedup_by_key(|(application, _)| *application);
+    for (application, _) in applications {
+        for gesture in Gestures::swipes() {
+            let operation = |choices: &Gestures| {
+                let own = choices.own_operation(application, gesture);
+                own.map_or("come altrove", Operation::label).to_owned()
+            };
+            let name = format!("{} in {}", gestures::name(gesture), title(application));
+            compare(name, operation(now), operation(new));
+        }
+    }
     for operation in Gestures::shortcuts() {
         compare(
             format!("Scorciatoia di «{}»", operation.label()),
@@ -215,7 +229,8 @@ impl Settings {
             return None;
         }
         if let Some((name, choices)) = &profiles.chosen {
-            return Some(show_profile(name, gestures, choices));
+            let title = |application: &str| self.title_of(application);
+            return Some(show_profile(name, gestures, choices, title));
         }
         let mut rows = vec![heading("Profili salvati")];
         if profiles.names.is_empty() {
@@ -352,11 +367,16 @@ impl Settings {
 }
 
 /// Che cosa cambia usando un profilo.
-fn show_profile(name: &str, gestures: &Gestures, choices: &Result<Gestures, String>) -> Vec<Node> {
+fn show_profile(
+    name: &str,
+    gestures: &Gestures,
+    choices: &Result<Gestures, String>,
+    title: impl Fn(&str) -> String,
+) -> Vec<Node> {
     let mut rows = vec![heading(name)];
     let is_usable = match choices {
         Ok(choices) => {
-            let differences = differences(gestures, choices);
+            let differences = differences(gestures, choices, title);
             let is_new = !differences.is_empty();
             rows.push(caption(if is_new {
                 "Se lo usi, cambia questo:"
