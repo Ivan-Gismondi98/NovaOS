@@ -9,7 +9,7 @@ use nova_ui::TransparencyCost;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{Color, DockPlacement, DockSize, MinuteOfDay, Motion, ResolvedTheme, base};
 
-use crate::{QUARTERS, Settings, show_time};
+use crate::{Page, QUARTERS, Settings, show_time};
 
 pub(crate) const COLOR: WidgetId = WidgetId::new("colore");
 pub(crate) const OTHER_COLOR: WidgetId = WidgetId::new("altro-colore");
@@ -31,103 +31,27 @@ const CHOICE_WIDTH: f32 = 132.0;
 /// Larghezza che basta a un nome e al suo cursore con il testo al 100%.
 const ADJUST_WIDTH: f32 = 320.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    Look,
-    Desktop,
-    Screens,
-    Gestures,
-    Keyboard,
-    Sounds,
-    Applications,
-    Network,
-    Vpn,
-    Account,
-    Time,
-    Backups,
-    Updates,
-    About,
-}
-
-impl Page {
-    pub const ALL: [Self; 14] = [
-        Self::Look,
-        Self::Desktop,
-        Self::Screens,
-        Self::Gestures,
-        Self::Keyboard,
-        Self::Sounds,
-        Self::Applications,
-        Self::Network,
-        Self::Vpn,
-        Self::Account,
-        Self::Time,
-        Self::Backups,
-        Self::Updates,
-        Self::About,
-    ];
-
-    #[must_use]
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Look => "Aspetto",
-            Self::Desktop => "Scrivania",
-            Self::Screens => "Schermi ed energia",
-            Self::Gestures => "Interazione e gesti",
-            Self::Keyboard => "Tastiera",
-            Self::Sounds => "Suoni",
-            Self::Applications => "Applicazioni e permessi",
-            Self::Network => "Rete",
-            Self::Vpn => "VPN",
-            Self::Account => "Account",
-            Self::Time => "Data e ora",
-            Self::Backups => "Copie di sicurezza",
-            Self::Updates => "Aggiornamenti",
-            Self::About => "Informazioni",
+/// Valori iniziali delle preferenze di questa pagina.
+pub(crate) fn initial(page: Page) -> &'static str {
+    match page {
+        Page::Look => {
+            "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
+             scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nlettore-schermo = spento\nmovimento = completo\n\
+             trasparenza = auto\n"
         }
-    }
-
-    pub(crate) fn icon(self) -> &'static str {
-        match self {
-            Self::Look => "palette",
-            Self::Desktop => "home",
-            Self::Screens => "display",
-            Self::Gestures => "pointer",
-            Self::Keyboard => "keyboard",
-            Self::Sounds => "volume",
-            Self::Applications => "shield",
-            Self::Network => "network",
-            Self::Vpn => "vpn",
-            Self::Account => "user",
-            Self::Time => "clock",
-            Self::Backups => "drive",
-            Self::Updates => "refresh",
-            Self::About => "info",
-        }
-    }
-
-    /// Valori iniziali delle preferenze di questa pagina.
-    pub(crate) fn initial(self) -> &'static str {
-        match self {
-            Self::Look => {
-                "tema-chiaro = pure\ntema-scuro = cosmic\naspetto = chiaro\nchiaro-dalle = 07:00\n\
-                 scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nlettore-schermo = spento\nmovimento = completo\n\
-                 trasparenza = auto\n"
-            }
-            Self::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
-            Self::Screens => "ingrandimento = 100%\nspegni-schermo = 15\n",
-            Self::Time => "fuso-orario = Europe/Rome\n",
-            Self::Gestures
-            | Self::Keyboard
-            | Self::Sounds
-            | Self::Applications
-            | Self::Network
-            | Self::Vpn
-            | Self::Account
-            | Self::Backups
-            | Self::Updates
-            | Self::About => "",
-        }
+        Page::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
+        Page::Screens => "ingrandimento = 100%\nspegni-schermo = 15\n",
+        Page::Time => "fuso-orario = Europe/Rome\n",
+        Page::Gestures
+        | Page::Keyboard
+        | Page::Sounds
+        | Page::Applications
+        | Page::Network
+        | Page::Vpn
+        | Page::Account
+        | Page::Backups
+        | Page::Updates
+        | Page::About => "",
     }
 }
 

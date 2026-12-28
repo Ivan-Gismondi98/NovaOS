@@ -18,7 +18,6 @@ mod packages;
 mod pages;
 mod profiles;
 mod screens;
-mod search;
 mod services;
 mod shortcuts;
 mod sounds;
@@ -49,12 +48,13 @@ pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
+pub use nova_settings_index::Page;
 pub use packages::{PackageError, PackageFile};
+pub use pages::permission_id;
 use pages::{
     CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR,
     READER, RESET, STEP, TEXT_SIZE,
 };
-pub use pages::{Page, permission_id};
 pub use profiles::{PROFILE_NAME, list_profiles, read_profile, save_profile, saved_profile_id};
 pub use services::{Entry, Grant, Permission, Services, Sounds, WRONG_SOUND, facts, heard};
 use shortcuts::Choosing;
@@ -259,7 +259,8 @@ impl Settings {
         self.applications = self.services.applications();
     }
 
-    fn open(&mut self, page: Page) {
+    /// Mostra una pagina, come se l'utente l'avesse scelta dall'elenco.
+    pub fn open(&mut self, page: Page) {
         self.leave_update();
         self.leave_package();
         self.page = page;
@@ -303,7 +304,7 @@ impl Settings {
                 )
             }));
         } else {
-            let found = search::find(self.search.text());
+            let found = nova_settings_index::find(self.search.text());
             if found.is_empty() {
                 nodes.push(Node::paragraph(
                     "Nessuna impostazione trovata.",
@@ -424,7 +425,7 @@ impl Application for Settings {
                 self.search.apply(command);
             }
             Action::Submit(SEARCH) => {
-                if let Some((_, page)) = search::find(self.search.text()).first() {
+                if let Some((_, page)) = nova_settings_index::find(self.search.text()).first() {
                     self.open(*page);
                 }
             }
@@ -465,12 +466,17 @@ impl Application for Settings {
             | self.work_on_backups()
             | self.work_on_computer_audio()
             | self.work_on_replaced_sound();
-        self.work_on_account() || is_new
+        let is_new = self.work_on_account() || is_new;
+        let wanted = self.services.wanted_page();
+        if let Some(page) = wanted {
+            self.open(page);
+        }
+        is_new || wanted.is_some()
     }
 
     #[cfg(target_os = "nova")]
     fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
-        self.services.file_handle().into_iter().collect()
+        self.services.handles()
     }
 }
 
@@ -485,7 +491,7 @@ impl Settings {
             self.open(Page::ALL[index]);
             return;
         }
-        let found = search::find(self.search.text());
+        let found = nova_settings_index::find(self.search.text());
         if let Some(index) = at(RESULT, found.len()) {
             self.open(found[index].1);
             return;
@@ -516,7 +522,7 @@ impl Settings {
             let value = if is_on { "spento" } else { "acceso" };
             self.change(&format!("lettore-schermo = {value}"));
         } else if id == RESET {
-            self.change(self.page.initial());
+            self.change(pages::initial(self.page));
             self.color = TextEdit::default();
         } else {
             for (application, entry) in self.applications.iter().enumerate() {

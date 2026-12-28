@@ -18,6 +18,7 @@ use nova_display_protocol::{
 use nova_interaction::Operation;
 use nova_permissions::{Evaluation, Resource};
 use nova_preferences::{Applications, Component, Preferences};
+use nova_settings_index::Page;
 use nova_ui::core::{Action, Command as Drawing, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
 use nova_ui::{Application as _, View};
@@ -375,6 +376,42 @@ fn the_launcher_finds_and_opens_applications() {
     assert_eq!(desk.state.menu(), None);
     desk.state.refused("Non si può.");
     assert_eq!(desk.state.menu(), Some(&Menu::Notice("Non si può.".into())));
+}
+
+#[test]
+fn the_launcher_finds_single_settings() {
+    let mut desk = Desk::new("", &["Agenda", "Impostazioni"]);
+    desk.click(Part::Bar, None, "Applicazioni");
+    let mut menu = desk.view(Part::Menu);
+    write(&mut desk, &mut menu, "fuso");
+    let found = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(found, ["Fuso orario"]);
+    let enter = EventKind::Key {
+        time: std::time::Duration::ZERO,
+        code: 0x28,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    };
+    menu.handle(&mut desk.state.face(Part::Menu), enter);
+    let commands = desk.state.take_commands();
+    let wanted = Command::OpenSettings(Page::Time);
+    assert_eq!(commands, [Command::ReturnKeyboard, wanted.clone()]);
+    desk.state.launched(7);
+    desk.state.take_commands();
+    desk.state.apply(open(1, 7, "Impostazioni", true));
+    desk.state.take_commands();
+
+    // Se sono già aperte si vede la loro finestra.
+    desk.click(Part::Bar, None, "Applicazioni");
+    let mut menu = desk.view(Part::Menu);
+    write(&mut desk, &mut menu, "fuso");
+    desk.state.take_commands();
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Fuso orario");
+    assert!(
+        commands.ends_with(&[Command::Activate(1), wanted]),
+        "{commands:?}"
+    );
 }
 
 #[test]

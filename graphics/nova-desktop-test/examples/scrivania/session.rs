@@ -975,7 +975,22 @@ impl Session {
                     let running = running.ok_or("applicazione sconosciuta")?;
                     self.state.started(id, running.name.clone());
                 }
-                Command::Launch(name) => {
+                launch @ (Command::Launch(_) | Command::OpenSettings(_)) => {
+                    if let Command::OpenSettings(page) = launch {
+                        self.services.show_page(page);
+                        let mut applications = self.applications.iter_mut();
+                        let open = applications.find(|running| running.name == SETTINGS);
+                        if let Some(open) = open {
+                            open.app.work();
+                            open.picture.view.invalidate();
+                            self.state.launched(open.number);
+                            continue;
+                        }
+                    }
+                    let name = match launch {
+                        Command::Launch(name) => name,
+                        _ => SETTINGS.into(),
+                    };
                     self.last_number += 1;
                     let number = self.last_number;
                     let (title, size_of_window, minimum) = match &*name {
@@ -1021,7 +1036,12 @@ impl Session {
                         title: Title::new(title),
                     };
                     let app: Box<dyn Application> = match &*name {
-                        SETTINGS => Box::new(Settings::new(Box::new(self.services.clone()))),
+                        SETTINGS => {
+                            let mut settings = Settings::new(Box::new(self.services.clone()));
+                            // Va alla pagina chiesta dal launcher.
+                            settings.work();
+                            Box::new(settings)
+                        }
                         FILES => {
                             let place = self.output.join("file");
                             let (documents, stick) = files::create(&place, self.name)?;

@@ -1,8 +1,111 @@
-//! Ricerca tra i nomi delle impostazioni.
+//! Pagine delle Impostazioni e ricerca tra i nomi delle impostazioni. Le usano le Impostazioni e il launcher.
+
+#![forbid(unsafe_code)]
 
 use nova_ui::fold;
 
-use crate::Page;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Look,
+    Desktop,
+    Screens,
+    Gestures,
+    Keyboard,
+    Sounds,
+    Applications,
+    Network,
+    Vpn,
+    Account,
+    Time,
+    Backups,
+    Updates,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Self; 14] = [
+        Self::Look,
+        Self::Desktop,
+        Self::Screens,
+        Self::Gestures,
+        Self::Keyboard,
+        Self::Sounds,
+        Self::Applications,
+        Self::Network,
+        Self::Vpn,
+        Self::Account,
+        Self::Time,
+        Self::Backups,
+        Self::Updates,
+        Self::About,
+    ];
+
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Look => "Aspetto",
+            Self::Desktop => "Scrivania",
+            Self::Screens => "Schermi ed energia",
+            Self::Gestures => "Interazione e gesti",
+            Self::Keyboard => "Tastiera",
+            Self::Sounds => "Suoni",
+            Self::Applications => "Applicazioni e permessi",
+            Self::Network => "Rete",
+            Self::Vpn => "VPN",
+            Self::Account => "Account",
+            Self::Time => "Data e ora",
+            Self::Backups => "Copie di sicurezza",
+            Self::Updates => "Aggiornamenti",
+            Self::About => "Informazioni",
+        }
+    }
+
+    #[must_use]
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Look => "palette",
+            Self::Desktop => "home",
+            Self::Screens => "display",
+            Self::Gestures => "pointer",
+            Self::Keyboard => "keyboard",
+            Self::Sounds => "volume",
+            Self::Applications => "shield",
+            Self::Network => "network",
+            Self::Vpn => "vpn",
+            Self::Account => "user",
+            Self::Time => "clock",
+            Self::Backups => "drive",
+            Self::Updates => "refresh",
+            Self::About => "info",
+        }
+    }
+
+    /// Nome con cui un programma indica la pagina a un altro.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Look => "aspetto",
+            Self::Desktop => "scrivania",
+            Self::Screens => "schermi",
+            Self::Gestures => "gesti",
+            Self::Keyboard => "tastiera",
+            Self::Sounds => "suoni",
+            Self::Applications => "applicazioni",
+            Self::Network => "rete",
+            Self::Vpn => "vpn",
+            Self::Account => "account",
+            Self::Time => "ora",
+            Self::Backups => "copie",
+            Self::Updates => "aggiornamenti",
+            Self::About => "informazioni",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.name() == name)
+    }
+}
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
 const SETTINGS: [(&str, &str, Page); 43] = [
@@ -183,14 +286,20 @@ const SETTINGS: [(&str, &str, Page); 43] = [
     ("Processore", "computer", Page::About),
 ];
 
-/// Impostazioni che contengono tutte le parole, prima quelle che le hanno nel nome.
-pub(crate) fn find(text: &str) -> Vec<(&'static str, Page)> {
+/// Impostazioni con parole che cominciano come tutte quelle scritte, prima quelle che le hanno nel nome.
+#[must_use]
+pub fn find(text: &str) -> Vec<(&'static str, Page)> {
     let text = fold(text);
     let words: Vec<&str> = text.split_whitespace().collect();
     if words.is_empty() {
         return Vec::new();
     }
-    let has_all = |text: &str| words.iter().all(|word| text.contains(word));
+    // Conta l'inizio delle parole: due lettere in mezzo a una parola non dicono nulla.
+    let has_all = |text: &str| {
+        let parts = text.split(|letter: char| !letter.is_alphanumeric());
+        let starts = |word: &&str| parts.clone().any(|part| part.starts_with(*word));
+        words.iter().all(starts)
+    };
     let mut found: Vec<_> = SETTINGS
         .iter()
         .filter_map(|(name, others, page)| {
@@ -205,4 +314,32 @@ pub(crate) fn find(text: &str) -> Vec<(&'static str, Page)> {
         .into_iter()
         .map(|(_, name, page)| (name, page))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_is_found_by_its_name() {
+        for page in Page::ALL {
+            assert_eq!(Page::from_name(page.name()), Some(page));
+            assert!(page.name().bytes().all(|byte| byte.is_ascii_lowercase()));
+        }
+        assert_eq!(Page::from_name("altro"), None);
+    }
+
+    #[test]
+    fn settings_named_like_the_text_come_first() {
+        let found = find("Fuso");
+        assert_eq!(found, [("Fuso orario", Page::Time)]);
+        assert_eq!(
+            find("volume").first().map(|(_, page)| *page),
+            Some(Page::Sounds)
+        );
+        // Dentro a «indirizzi» ci sono, ma non all'inizio.
+        for text in ["  ", "zz"] {
+            assert_eq!(find(text), []);
+        }
+    }
 }

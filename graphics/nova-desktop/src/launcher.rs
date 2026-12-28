@@ -1,4 +1,4 @@
-//! Launcher: ricerca, applicazioni preferite, recenti e installate, uscita.
+//! Launcher: ricerca di applicazioni e impostazioni, applicazioni preferite, recenti e installate, uscita.
 
 use nova_preferences::{Component, Group, Movable};
 use nova_ui::core::{
@@ -15,6 +15,8 @@ pub(crate) const LIST: WidgetId = WidgetId::new("elenco");
 pub(crate) const FOUND: WidgetId = WidgetId::new("trovata");
 pub(crate) const FAVORITE: WidgetId = WidgetId::new("preferita");
 pub(crate) const RECENT: WidgetId = WidgetId::new("recente");
+/// Impostazione trovata.
+pub(crate) const SETTING: WidgetId = WidgetId::new("impostazione-trovata");
 /// Aggiunge un'applicazione alle preferite, o la toglie.
 pub(crate) const PIN: WidgetId = WidgetId::new("nel-dock");
 /// Dimentica le applicazioni recenti.
@@ -23,8 +25,13 @@ pub(crate) const FORGET: WidgetId = WidgetId::new("dimentica");
 const COLUMNS: usize = 5;
 
 pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Layer {
-    let field =
-        Node::field(SEARCH, "Cerca", "Cerca un'applicazione", &state.search).leading_icon("search");
+    let field = Node::field(
+        SEARCH,
+        "Cerca",
+        "Cerca applicazioni e impostazioni",
+        &state.search,
+    )
+    .leading_icon("search");
     let sections = if state.search.text().trim().is_empty() {
         all(state)
     } else {
@@ -101,11 +108,23 @@ pub(crate) fn chosen(state: &State) -> Vec<Node> {
 
 fn found(state: &State) -> Vec<Node> {
     let found = search(&state.installed, state.search.text());
-    if found.is_empty() {
-        let text = format!("Nessuna applicazione per «{}».", state.search.text().trim());
+    let settings = state.found_settings();
+    if found.is_empty() && settings.is_empty() {
+        let text = format!("Nessun risultato per «{}».", state.search.text().trim());
         return vec![Node::paragraph(text, TextRole::Body)];
     }
-    vec![rows(state, found)]
+    let mut sections = Vec::new();
+    if !found.is_empty() {
+        sections.push(rows(state, found));
+    }
+    if !settings.is_empty() {
+        sections.push(Node::text("Impostazioni", TextRole::Label));
+        let rows = (0..).zip(settings).map(|(index, (name, page))| {
+            Node::list_item(SETTING.item(index), page.icon(), name, page.title()).symbol()
+        });
+        sections.push(Node::column(rows.collect::<Vec<_>>()));
+    }
+    sections
 }
 
 /// Icone con il nome sotto. `None` se nessuna di queste applicazioni è installata.

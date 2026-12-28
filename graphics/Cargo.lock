@@ -844,6 +844,7 @@ dependencies = [
  "nova-preferences",
  "nova-preferences-client",
  "nova-rt",
+ "nova-settings-index",
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-ui",
@@ -1321,6 +1322,13 @@ dependencies = [
  "nova-audit-log",
  "nova-rt",
  "nova-supervision",
+]
+
+[[package]]
+name = "nova-settings-index"
+version = "0.0.0"
+dependencies = [
+ "nova-ui",
 ]
 
 [[package]]
@@ -1895,6 +1903,7 @@ dependencies = [
  "nova-preferences",
  "nova-preferences-client",
  "nova-rt",
+ "nova-settings-index",
  "nova-sound",
  "nova-system-image",
  "nova-system-sounds",

@@ -19,6 +19,7 @@ nova-package-protocol = { path = "../../applications/nova-package-protocol" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-time-zone = { path = "../../services/nova-time-zone" }
+nova-settings-index = { path = "../nova-settings-index" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-ui = { path = "../nova-ui" }

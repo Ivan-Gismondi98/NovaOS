@@ -46,9 +46,9 @@ use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
 use crate::installation::{PackageSource, Worker, describe, open_package};
 use crate::{
     BackupContents, Connection, Entry, FirewallChange, Grant, InstallError, Installation, MINIMUM,
-    PackageError, PackageFile, Permission, Question, Refusal as UserRefusal, Role, SIZE, SavedVpn,
-    Services, Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND,
-    facts, heard, list_profiles, read_profile, save_profile,
+    PackageError, PackageFile, Page, Permission, Question, Refusal as UserRefusal, Role, SIZE,
+    SavedVpn, Services, Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
+    WRONG_SOUND, facts, heard, list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -525,8 +525,20 @@ impl Services for System {
         Some(chosen)
     }
 
-    fn file_handle(&self) -> Option<&ipc::Handle> {
-        self.file.as_ref().map(Pending::handle)
+    fn wanted_page(&mut self) -> Option<Page> {
+        match self.applications.as_mut()?.page() {
+            Ok(page) => Page::from_name(&page?),
+            Err(_) => {
+                self.applications = None;
+                None
+            }
+        }
+    }
+
+    fn handles(&self) -> Vec<&ipc::Handle> {
+        let file = self.file.as_ref().map(Pending::handle);
+        let applications = self.applications.as_ref().map(Applications::handle);
+        file.into_iter().chain(applications).collect()
     }
 
     fn user(&mut self) -> Result<User, String> {

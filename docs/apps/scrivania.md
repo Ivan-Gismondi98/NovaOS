@@ -33,7 +33,9 @@ Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua f
 
 *Schermate reali in QEMU, affiancate. Le due applicazioni sono di prova.*
 
-Si scrive subito: la ricerca guarda nome e descrizione, senza badare ad accenti e maiuscole, e Invio apre il primo risultato. Resta nel computer: non usa la rete.
+![Il launcher trova l'impostazione «Fuso orario», e sceglierla apre le Impostazioni sulla pagina Data e ora](../design/prototipo/nova-os-cerca-impostazioni.jpg)
+
+Si scrive subito: la ricerca guarda nome e descrizione delle applicazioni, senza badare ad accenti e maiuscole, e Invio apre il primo risultato. Sotto le applicazioni ci sono le singole impostazioni, per esempio «fuso orario» o «colore»: sceglierne una apre le Impostazioni sulla sua pagina, o ce le porta se sono già aperte. I motivi sono nella decisione [0248](../decisions/0248-impostazioni-nel-launcher.md). Resta nel computer: non usa la rete.
 
 La puntina accanto a un'applicazione la aggiunge al dock o la toglie. Le preferite sono al massimo dodici, le recenti sei; «Cancella recenti» le dimentica. Ogni utente ritrova le proprie dopo il riavvio. Le conserva il [servizio delle preferenze](../services/preferenze.md#applicazioni-preferite-e-recenti), e le conosce solo la scrivania.
 
@@ -143,7 +145,7 @@ In QEMU, scenario `scrivania`, con la vera sessione. `cargo nova` confronta ogni
 Lo scenario `launcher` continua con lo stesso metodo:
 
 - `mario`, NOVA Pure: aggiunge un'applicazione al dock, ne cerca un'altra e scrive un testo che la fa rifiutare di chiudersi. Riavvia, annulla, poi riavvia comunque. Dopo il vero riavvio della macchina virtuale ritrova dock e recenti, ed esce mentre un'applicazione si chiude da sé;
-- `anna`, NOVA Deep Blue con testo al 150%: launcher con la tastiera, ricerca senza risultati, launcher con il tocco. Spegne, e la macchina virtuale si spegne davvero.
+- `anna`, NOVA Deep Blue con testo al 150%: launcher con la tastiera, ricerca senza risultati, launcher con il tocco. Cerca due impostazioni, una con le Impostazioni chiuse e una con le Impostazioni aperte, e arriva ogni volta alla pagina giusta. Spegne, e la macchina virtuale si spegne davvero.
 
 Lo scenario `notifiche`:
 
@@ -169,7 +171,7 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 ## Limiti attuali
 
 - Si usa in QEMU, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os). Su un computer vero non è ancora provata.
-- Il launcher cerca solo applicazioni: le singole impostazioni si cercano nelle Impostazioni, i documenti arrivano con RustyFiles. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
+- Il launcher non cerca i documenti: si cercano in RustyFiles. Di un'impostazione apre la pagina, senza evidenziare la voce. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
 - Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock.
 - Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
 - Una versione nuova pronta per il riavvio è provata solo su Linux.

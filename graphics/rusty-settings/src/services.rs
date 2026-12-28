@@ -12,6 +12,7 @@ use nova_system_sounds::{Profile, Volume};
 use nova_update_protocol::Versions;
 use nova_vpn_protocol::Summary;
 
+use crate::Page;
 use crate::account::{Question, Refusal, User};
 use crate::backups::BackupContents;
 use crate::network::{Connection, FirewallChange};
@@ -82,9 +83,12 @@ pub trait Services {
     /// deciso.
     fn chosen_file(&mut self) -> Option<Option<Chosen>>;
 
-    /// Da attendere per [`Self::chosen_file`].
+    /// Pagina che l'utente ha chiesto da un altro programma, una volta sola.
+    fn wanted_page(&mut self) -> Option<Page>;
+
+    /// Da attendere per [`Self::chosen_file`] e [`Self::wanted_page`].
     #[cfg(target_os = "nova")]
-    fn file_handle(&self) -> Option<&nova_rt::ipc::Handle>;
+    fn handles(&self) -> Vec<&nova_rt::ipc::Handle>;
 
     /// Chi usa il computer.
     fn user(&mut self) -> Result<User, String>;
