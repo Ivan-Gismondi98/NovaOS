@@ -3,8 +3,9 @@
 use std::io::{self, Read, Write};
 
 use crate::{
-    Button, Command, Event, Header, Key, MAX_ADDRESS, MAX_HEADER, MAX_HEADERS, MAX_LENGTH,
-    MAX_PART, MAX_TEXT, Point, Size,
+    Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
+    MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_LENGTH, MAX_PART, MAX_TEXT, Modifiers,
+    Point, Question, SCALES, Size,
 };
 
 const HEAD: usize = 5;
@@ -113,6 +114,72 @@ impl Writer {
         Some(())
     }
 
+    fn flags(&mut self, flags: &[bool]) {
+        self.0.extend(flags.iter().copied().map(u8::from));
+    }
+
+    fn modifiers(&mut self, held: Modifiers) {
+        self.flags(&[held.shift, held.control, held.alt]);
+    }
+
+    fn question(&mut self, question: &Question) -> Option<()> {
+        match question {
+            Question::Alert(message) => {
+                self.0.push(0);
+                self.bytes(message.as_bytes(), MAX_TEXT)
+            }
+            Question::Confirm(message) => {
+                self.0.push(1);
+                self.bytes(message.as_bytes(), MAX_TEXT)
+            }
+            Question::Text { message, value } => {
+                self.0.push(2);
+                self.bytes(message.as_bytes(), MAX_TEXT)?;
+                self.bytes(value.as_bytes(), MAX_TEXT)
+            }
+            Question::Choice {
+                area,
+                is_multiple,
+                choices,
+            } => {
+                self.0.push(3);
+                self.point(area.start);
+                self.number(area.width);
+                self.number(area.height);
+                self.flags(&[*is_multiple]);
+                if choices.len() > MAX_CHOICES {
+                    return None;
+                }
+                self.number(choices.len() as u16);
+                for choice in choices {
+                    self.bytes(choice.label.as_bytes(), MAX_CHOICE)?;
+                    self.flags(&[choice.is_title, choice.is_disabled, choice.is_selected]);
+                }
+                Some(())
+            }
+        }
+    }
+
+    fn answer(&mut self, answer: &Answer) -> Option<()> {
+        match answer {
+            Answer::Dismiss => self.0.push(0),
+            Answer::Confirm => self.0.push(1),
+            Answer::Text(text) => {
+                self.0.push(2);
+                self.bytes(text.as_bytes(), MAX_TEXT)?;
+            }
+            Answer::Choices(places) => {
+                self.0.push(3);
+                if places.len() > MAX_CHOICES {
+                    return None;
+                }
+                self.number(places.len() as u16);
+                places.iter().for_each(|place| self.number(*place));
+            }
+        }
+        Some(())
+    }
+
     fn key(&mut self, key: Key) {
         let (kind, letter) = match key {
             Key::Character(letter) => (0, u32::from(letter)),
@@ -196,6 +263,66 @@ impl Reader<'_> {
             .collect()
     }
 
+    fn modifiers(&mut self) -> Option<Modifiers> {
+        Some(Modifiers {
+            shift: self.flag()?,
+            control: self.flag()?,
+            alt: self.flag()?,
+        })
+    }
+
+    fn cursor(&mut self) -> Option<Cursor> {
+        CURSORS.get(usize::from(self.byte()?)).copied()
+    }
+
+    /// Numero di elementi che seguono, al massimo [`MAX_CHOICES`].
+    fn count(&mut self) -> Option<usize> {
+        Some(usize::from(self.number()?)).filter(|count| *count <= MAX_CHOICES)
+    }
+
+    fn question(&mut self) -> Option<Question> {
+        Some(match self.byte()? {
+            0 => Question::Alert(self.text(MAX_TEXT)?),
+            1 => Question::Confirm(self.text(MAX_TEXT)?),
+            2 => Question::Text {
+                message: self.text(MAX_TEXT)?,
+                value: self.text(MAX_TEXT)?,
+            },
+            3 => Question::Choice {
+                area: Area {
+                    start: self.point()?,
+                    width: self.number()?,
+                    height: self.number()?,
+                },
+                is_multiple: self.flag()?,
+                choices: (0..self.count()?)
+                    .map(|_| {
+                        Some(Choice {
+                            label: self.text(MAX_CHOICE)?,
+                            is_title: self.flag()?,
+                            is_disabled: self.flag()?,
+                            is_selected: self.flag()?,
+                        })
+                    })
+                    .collect::<Option<_>>()?,
+            },
+            _ => return None,
+        })
+    }
+
+    fn answer(&mut self) -> Option<Answer> {
+        Some(match self.byte()? {
+            0 => Answer::Dismiss,
+            1 => Answer::Confirm,
+            2 => Answer::Text(self.text(MAX_TEXT)?),
+            3 => {
+                let count = self.count()?;
+                Answer::Choices((0..count).map(|_| self.number()).collect::<Option<_>>()?)
+            }
+            _ => return None,
+        })
+    }
+
     fn button(&mut self) -> Option<Button> {
         match self.byte()? {
             0 => Some(Button::Primary),
@@ -238,6 +365,20 @@ fn button(button: Button) -> u8 {
     }
 }
 
+/// Il numero di una forma è il suo posto.
+const CURSORS: [Cursor; 10] = [
+    Cursor::Arrow,
+    Cursor::Text,
+    Cursor::Hand,
+    Cursor::Wait,
+    Cursor::Forbidden,
+    Cursor::ResizeHorizontal,
+    Cursor::ResizeVertical,
+    Cursor::ResizeFalling,
+    Cursor::ResizeRising,
+    Cursor::Hidden,
+];
+
 impl Message for Command {
     fn encode(&self, writer: &mut Writer) -> Option<u8> {
         Some(match self {
@@ -271,12 +412,14 @@ impl Message for Command {
                 writer.point(*distance);
                 8
             }
-            Self::KeyDown(key) => {
+            Self::KeyDown(key, held) => {
                 writer.key(*key);
+                writer.modifiers(*held);
                 9
             }
-            Self::KeyUp(key) => {
+            Self::KeyUp(key, held) => {
                 writer.key(*key);
+                writer.modifiers(*held);
                 10
             }
             Self::Taken => 11,
@@ -307,6 +450,23 @@ impl Message for Command {
                 writer.long(*number);
                 16
             }
+            Self::Reload => 17,
+            Self::Scale(percent) => {
+                writer.number(*percent);
+                18
+            }
+            Self::Leave => 19,
+            Self::Copy => 20,
+            Self::Cut => 21,
+            Self::Paste(text) => {
+                writer.bytes(text.as_bytes(), MAX_CLIPBOARD)?;
+                22
+            }
+            Self::Answer(question, answer) => {
+                writer.long(*question);
+                writer.answer(answer)?;
+                23
+            }
         })
     }
 
@@ -320,8 +480,8 @@ impl Message for Command {
             6 => Self::Press(reader.button()?, reader.point()?),
             7 => Self::Release(reader.button()?, reader.point()?),
             8 => Self::Scroll(reader.point()?, reader.point()?),
-            9 => Self::KeyDown(reader.key()?),
-            10 => Self::KeyUp(reader.key()?),
+            9 => Self::KeyDown(reader.key()?, reader.modifiers()?),
+            10 => Self::KeyUp(reader.key()?, reader.modifiers()?),
             11 => Self::Taken,
             12 => Self::Respond {
                 request: reader.long()?,
@@ -332,6 +492,13 @@ impl Message for Command {
             14 => Self::Complete(reader.long()?),
             15 => Self::Refuse(reader.long()?),
             16 => Self::Ping(reader.long()?),
+            17 => Self::Reload,
+            18 => Self::Scale(reader.number().filter(|percent| SCALES.contains(percent))?),
+            19 => Self::Leave,
+            20 => Self::Copy,
+            21 => Self::Cut,
+            22 => Self::Paste(reader.text(MAX_CLIPBOARD)?),
+            23 => Self::Answer(reader.long()?, reader.answer()?),
             _ => return None,
         })
     }
@@ -362,11 +529,13 @@ impl Message for Event {
             Self::Loaded => 5,
             Self::Request {
                 request,
+                is_page,
                 method,
                 address,
                 headers,
             } => {
                 writer.long(*request);
+                writer.flags(&[*is_page]);
                 writer.bytes(method.as_bytes(), MAX_TEXT)?;
                 writer.bytes(address.as_bytes(), MAX_ADDRESS)?;
                 writer.headers(headers)?;
@@ -384,6 +553,25 @@ impl Message for Event {
                 writer.long(*number);
                 9
             }
+            Self::Loading => 10,
+            Self::Cursor(cursor) => {
+                let place = CURSORS.iter().position(|other| other == cursor)?;
+                writer.0.push(place as u8);
+                11
+            }
+            Self::Copied(text) => {
+                writer.bytes(text.as_bytes(), MAX_CLIPBOARD)?;
+                12
+            }
+            Self::Ask(number, question) => {
+                writer.long(*number);
+                writer.question(question)?;
+                13
+            }
+            Self::Withdraw(number) => {
+                writer.long(*number);
+                14
+            }
         })
     }
 
@@ -400,6 +588,7 @@ impl Message for Event {
             5 => Self::Loaded,
             6 => Self::Request {
                 request: reader.long()?,
+                is_page: reader.flag()?,
                 method: reader.text(MAX_TEXT)?,
                 address: reader.text(MAX_ADDRESS)?,
                 headers: reader.headers()?,
@@ -407,6 +596,11 @@ impl Message for Event {
             7 => Self::Cancel(reader.long()?),
             8 => Self::Crashed(reader.text(MAX_TEXT)?),
             9 => Self::Alive(reader.long()?),
+            10 => Self::Loading,
+            11 => Self::Cursor(reader.cursor()?),
+            12 => Self::Copied(reader.text(MAX_CLIPBOARD)?),
+            13 => Self::Ask(reader.long()?, reader.question()?),
+            14 => Self::Withdraw(reader.long()?),
             _ => return None,
         })
     }

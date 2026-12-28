@@ -26,6 +26,16 @@ fn commands() -> Vec<Command> {
         Command::Part(7, vec![1; MAX_PART]),
         Command::Complete(7),
         Command::Refuse(8),
+        Command::Reload,
+        Command::Scale(150),
+        Command::Leave,
+        Command::Copy,
+        Command::Cut,
+        Command::Paste("è\n".repeat(MAX_CLIPBOARD / 3)),
+        Command::Answer(1, Answer::Dismiss),
+        Command::Answer(2, Answer::Confirm),
+        Command::Answer(3, Answer::Text("sì".into())),
+        Command::Answer(4, Answer::Choices(vec![0, 1023])),
     ];
     for button in [Button::Primary, Button::Secondary, Button::Middle] {
         commands.push(Command::Press(button, POINT));
@@ -47,8 +57,12 @@ fn commands() -> Vec<Command> {
         Key::PageUp,
         Key::PageDown,
     ] {
-        commands.push(Command::KeyDown(key));
-        commands.push(Command::KeyUp(key));
+        let held = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        commands.push(Command::KeyDown(key, held));
+        commands.push(Command::KeyUp(key, Modifiers::default()));
     }
     commands
 }
@@ -67,12 +81,42 @@ fn events() -> Vec<Event> {
         Event::Alive(3),
         Event::Request {
             request: u32::MAX,
+            is_page: true,
             method: "GET".into(),
             address: "https://nova.test/a.css".into(),
             headers: vec![("accept".into(), b"text/css".to_vec()); 3],
         },
         Event::Cancel(9),
         Event::Crashed("memoria finita".into()),
+        Event::Loading,
+        Event::Cursor(Cursor::Hidden),
+        Event::Copied("testo".into()),
+        Event::Ask(1, Question::Alert("Ciao".into())),
+        Event::Ask(2, Question::Confirm("Continuare?".into())),
+        Event::Ask(
+            3,
+            Question::Text {
+                message: "Nome?".into(),
+                value: "Anna".into(),
+            },
+        ),
+        Event::Ask(
+            4,
+            Question::Choice {
+                area: Area {
+                    start: POINT,
+                    width: 80,
+                    height: 20,
+                },
+                is_multiple: true,
+                choices: vec![Choice {
+                    label: "Roma".into(),
+                    is_selected: true,
+                    ..Choice::default()
+                }],
+            },
+        ),
+        Event::Withdraw(4),
     ]
 }
 
@@ -130,6 +174,8 @@ fn excessive_messages_do_not_leave() {
     for command in [
         Command::Open(long),
         Command::Part(1, vec![0; MAX_PART + 1]),
+        Command::Paste("a".repeat(MAX_CLIPBOARD + 1)),
+        Command::Answer(1, Answer::Choices(vec![0; MAX_CHOICES + 1])),
         respond(vec![(String::new(), Vec::new()); MAX_HEADERS + 1]),
         respond(vec![(String::new(), vec![0; MAX_HEADER + 1])]),
         // Ogni intestazione è valida, tutte insieme no.
@@ -152,6 +198,17 @@ fn sizes_have_limits() {
         ));
     }
     assert_eq!(SIZE.length(), 2_400_000);
+}
+
+#[test]
+fn a_page_cannot_be_infinitely_large_or_small() {
+    for percent in [0, SCALES.start() - 1, SCALES.end() + 1, u16::MAX] {
+        let data = encode(&Command::Scale(percent));
+        assert!(matches!(
+            receive::<Command>(&mut &data[..]),
+            Err(Fault::Format)
+        ));
+    }
 }
 
 /// Contenuto dichiarato enorme: non si riserva memoria e non si attende.

@@ -1132,6 +1132,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-browser"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-engine-client",
+ "nova-rt",
+ "nova-ui",
+]
+
+[[package]]
 name = "nova-clock-client"
 version = "0.0.0"
 dependencies = [
@@ -1193,6 +1204,7 @@ dependencies = [
  "nova-audio-protocol",
  "nova-audit-log",
  "nova-backup-control",
+ "nova-browser",
  "nova-compositor",
  "nova-desktop",
  "nova-device-access-client",
@@ -1200,6 +1212,7 @@ dependencies = [
  "nova-disk-repair",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-engine-client",
  "nova-file-choice",
  "nova-file-chooser",
  "nova-identity-client",
@@ -1298,6 +1311,19 @@ version = "0.0.0"
 dependencies = [
  "nova-supervision",
 ]
+
+[[package]]
+name = "nova-engine-client"
+version = "0.0.0"
+dependencies = [
+ "nova-engine-protocol",
+ "nova-linux-abi",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-engine-protocol"
+version = "0.0.0"
 
 [[package]]
 name = "nova-ethernet"
@@ -1482,6 +1508,10 @@ dependencies = [
 
 [[package]]
 name = "nova-interaction"
+version = "0.0.0"
+
+[[package]]
+name = "nova-linux-abi"
 version = "0.0.0"
 
 [[package]]

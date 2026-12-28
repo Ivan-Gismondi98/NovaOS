@@ -12,6 +12,7 @@ use std::time::Duration;
 use nova_engine_protocol::{Command, Event, Size};
 use nova_linux_abi::SHARED_SERVICE;
 use nova_rt::Rights;
+use nova_rt::ipc::{Event as Signal, Handle};
 use nova_rt::memory::{Mapping, SharedMemory};
 
 use crate::link::{Broken, Link};
@@ -44,6 +45,8 @@ pub struct Engine {
     process: Child,
     link: Link,
     images: Mapping,
+    /// Segnalato a ogni messaggio.
+    arrived: Signal,
 }
 
 fn shared(length: usize) -> io::Result<(Mapping, SharedMemory)> {
@@ -97,10 +100,18 @@ impl Engine {
         let (Some(input), Some(output)) = (process.stdin.take(), process.stdout.take()) else {
             unreachable!("ingresso e uscita sono stati chiesti");
         };
+        let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
+        let arrived = Signal::new().map_err(no_memory)?;
+        let sender = Signal(arrived.0.duplicate(Rights::SIGNAL).map_err(no_memory)?);
+        let notify = move || {
+            // L'evento esiste finché esiste il motore.
+            let _ = sender.signal();
+        };
         let mut engine = Self {
             process,
-            link: Link::new(output, input, place.limit)?,
+            link: Link::new(output, input, place.limit, notify)?,
             images,
+            arrived,
         };
         let sent = engine.link.send(Command::Resize(size));
         sent.map_err(|_| io::ErrorKind::BrokenPipe)?;
@@ -132,6 +143,11 @@ impl Engine {
         target.resize(size.length(), 0);
         self.images.read(0, target);
         self.send(Command::Taken)
+    }
+
+    /// Pronto quando c'è qualcosa da leggere con [`Self::next`]. Chi lo attende deve leggere finché non resta nulla.
+    pub fn arrived(&self) -> &Handle {
+        &self.arrived.0
     }
 
     /// Numero del processo e modo di fermarlo, per le prove.

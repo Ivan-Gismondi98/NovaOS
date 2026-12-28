@@ -34,9 +34,11 @@ nova-vpn-client = { path = "../../network/nova-vpn-client" }
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-audit-log = { path = "../../services/nova-audit-log" }
+nova-browser = { path = "../../browser/nova-browser" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
+nova-engine-client = { path = "../../browser/nova-engine-client" }
 nova-disk-repair = { path = "../../storage/nova-disk-repair" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-input-manager = { path = "../nova-input-manager" }

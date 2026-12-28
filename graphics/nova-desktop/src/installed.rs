@@ -19,12 +19,14 @@ pub struct Installed {
     pub title: String,
     /// Una frase, o niente.
     pub description: String,
-    /// Icona propria, che per ora hanno solo le applicazioni del sistema.
+    /// Icona propria, che hanno solo le applicazioni di NOVA OS.
     pub icon: Option<&'static str>,
     /// Permessi che dichiara, con il motivo.
     pub permissions: Vec<(Resource, String)>,
 }
 
+/// NOVA Browser, che si installa a parte.
+const BROWSER: &str = "nova-browser";
 /// Applicazioni del sistema e loro icone.
 const ICONS: [(&str, &str); 9] = [
     (SETTINGS, "settings"),
@@ -49,6 +51,9 @@ pub fn read_installed(system: &Path, folder: &Path) -> Vec<Installed> {
         installed.icon = known.map(|(_, icon)| *icon);
     }
     let mut others = read_folder(folder);
+    if let Some(browser) = others.iter_mut().find(|other| other.name == BROWSER) {
+        browser.icon = Some("browser");
+    }
     others.retain(|other| found.iter().all(|system| system.name != other.name));
     found.append(&mut others);
     found.sort_by_cached_key(|installed| (installed.title.to_lowercase(), installed.name.clone()));

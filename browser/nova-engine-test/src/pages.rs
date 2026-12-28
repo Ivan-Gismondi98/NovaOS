@@ -2,15 +2,22 @@
 
 use std::time::{Duration, Instant};
 
-use nova_engine_client::{Broken, Button, Command, Event, Key, MAX_PART, Point, Size};
+use nova_engine_client::{
+    Answer, Broken, Button, Command, Cursor, Event, Key, MAX_PART, Modifiers, Point, Question, Size,
+};
 
 const SITE: &str = "https://prova.invalid/";
-const PAGES: [(&str, &str, &str); 4] = [
+const PAGES: [(&str, &str, &str); 5] = [
     ("", "text/html", include_str!("../pagine/prima.html")),
     (
         "seconda.html",
         "text/html",
         include_str!("../pagine/seconda.html"),
+    ),
+    (
+        "controlli.html",
+        "text/html",
+        include_str!("../pagine/controlli.html"),
     ),
     ("stile.css", "text/css", include_str!("../pagine/stile.css")),
     (
@@ -62,6 +69,11 @@ struct Browser<M> {
     history: (bool, bool),
     loaded: u32,
     crashed: Option<String>,
+    cursor: Cursor,
+    copied: Option<String>,
+    question: Option<(u32, Question)>,
+    /// Una pagina intera chiesta al browser, e non trovata.
+    missing: Option<String>,
     /// Il motore attende [`SLOW`].
     waits: bool,
 }
@@ -86,11 +98,18 @@ impl<M: Motor> Browser<M> {
             } => self.history = (has_back, has_forward),
             Event::Loaded => self.loaded += 1,
             Event::Request {
-                request, address, ..
-            } => self.answer(request, &address),
+                request,
+                is_page,
+                address,
+                ..
+            } => self.answer(request, is_page, address),
+            Event::Cursor(cursor) => self.cursor = cursor,
+            Event::Copied(text) => self.copied = Some(text),
+            Event::Ask(number, question) => self.question = Some((number, question)),
+            Event::Withdraw(_) => self.question = None,
             Event::Crashed(reason) => self.crashed = Some(reason),
             Event::Cancel(_) => self.waits = false,
-            Event::Ready | Event::Alive(_) => {}
+            Event::Ready | Event::Alive(_) | Event::Loading => {}
         }
         true
     }
@@ -105,7 +124,7 @@ impl<M: Motor> Browser<M> {
         })
     }
 
-    fn answer(&mut self, request: u32, address: &str) {
+    fn answer(&mut self, request: u32, is_page: bool, address: String) {
         let name = address.strip_prefix(SITE);
         if name == Some(SLOW) {
             self.waits = true;
@@ -113,6 +132,7 @@ impl<M: Motor> Browser<M> {
         }
         let page = PAGES.iter().find(|(page, ..)| name == Some(page));
         let Some((_, kind, content)) = page else {
+            self.missing = is_page.then_some(address);
             return self.send(Command::Refuse(request));
         };
         self.send(Command::Respond {
@@ -155,6 +175,17 @@ impl<M: Motor> Browser<M> {
         }
     }
 
+    fn write(&mut self, letter: char, held: Modifiers) {
+        self.send(Command::KeyDown(Key::Character(letter), held));
+        self.send(Command::KeyUp(Key::Character(letter), held));
+    }
+
+    /// Attende una domanda della pagina.
+    fn asked(&mut self) -> (u32, Question) {
+        self.wait("domanda", |browser| browser.question.is_some());
+        self.question.take().unwrap()
+    }
+
     fn click(&mut self, point: Point) {
         self.send(Command::Move(point));
         self.send(Command::Press(Button::Primary, point));
@@ -179,6 +210,10 @@ pub(crate) fn check(motor: impl Motor) -> Seen {
         history: (false, false),
         loaded: 0,
         crashed: None,
+        cursor: Cursor::Arrow,
+        copied: None,
+        question: None,
+        missing: None,
         waits: false,
     };
     let start = Instant::now();
@@ -205,8 +240,7 @@ pub(crate) fn check(motor: impl Motor) -> Seen {
 
     browser.click(FIELD);
     for letter in TEXT.chars() {
-        browser.send(Command::KeyDown(Key::Character(letter)));
-        browser.send(Command::KeyUp(Key::Character(letter)));
+        browser.write(letter, Modifiers::default());
     }
     browser.wait("testo", |browser| browser.title == format!("Testo: {TEXT}"));
     println!("Testo scritto nella pagina");
@@ -237,6 +271,8 @@ pub(crate) fn check(motor: impl Motor) -> Seen {
     });
     println!("Collegamento seguito, e ritorno alla prima pagina");
 
+    check_controls(&mut browser);
+
     browser.send(Command::Resize(SMALLER));
     browser.wait("dimensione", |browser| browser.size == SMALLER);
     println!("Dimensione cambiata");
@@ -254,6 +290,91 @@ pub(crate) fn check(motor: impl Motor) -> Seen {
     browser.wait("rifiuto di un file", |browser| browser.crashed.is_some());
     println!("Un file non si apre come pagina");
     Seen { first, image }
+}
+
+/// Ciò che la pagina non può fare da sola: menu, domande, appunti, puntatore.
+fn check_controls<M: Motor>(browser: &mut Browser<M>) {
+    let place = |y| Point { x: 100, y };
+    let (field, choice, questions, link) = (place(35), place(85), place(135), place(178));
+    let title = |expected: &'static str| move |browser: &Browser<M>| browser.title == expected;
+    browser.send(Command::Open(format!("{SITE}controlli.html")));
+    browser.wait("controlli", |browser| {
+        browser.title == "Controlli" && browser.shows(EMPTY, DARK)
+    });
+    browser.settle();
+
+    browser.send(Command::Move(link));
+    browser.wait("mano", |browser| browser.cursor == Cursor::Hand);
+    browser.send(Command::Move(EMPTY));
+    browser.wait("freccia", |browser| browser.cursor == Cursor::Arrow);
+
+    browser.click(field);
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    browser.write('b', control);
+    browser.wait("Ctrl", title("Tasto: b false"));
+    browser.write('a', control);
+    browser.wait("tutto scelto", title("Tasto: a false"));
+    browser.send(Command::Copy);
+    browser.wait("copia", |browser| {
+        browser.copied.as_deref() == Some("copiami")
+    });
+    browser.send(Command::Paste("perché".into()));
+    browser.wait("incolla", title("Campo: perché"));
+    println!("Puntatore, combinazioni di tasti, copia e incolla");
+
+    browser.click(choice);
+    // Il primo menu può chiudersi subito, e aprirsi di nuovo.
+    browser.settle();
+    let (number, question) = browser.asked();
+    let Question::Choice {
+        choices,
+        is_multiple: false,
+        area,
+    } = question
+    else {
+        panic!("{question:?}");
+    };
+    let labels: Vec<_> = choices.iter().map(|choice| &choice.label[..]).collect();
+    assert_eq!(labels, ["Milano", "Centro", "Roma", "Terni"]);
+    assert!(choices[0].is_selected && choices[1].is_title && choices[3].is_disabled);
+    assert_eq!((area.start.x, area.start.y, area.width), (20, 70, 200));
+    // Titoli e voci disattivate non si scelgono.
+    browser.send(Command::Answer(number, Answer::Choices(vec![2])));
+    browser.wait("scelta", title("Scelta: Roma"));
+
+    browser.click(questions);
+    let (number, question) = browser.asked();
+    assert_eq!(question, Question::Alert("Avviso".into()));
+    browser.send(Command::Answer(number, Answer::Confirm));
+    let (number, question) = browser.asked();
+    assert_eq!(question, Question::Confirm("Continuare?".into()));
+    browser.send(Command::Answer(number, Answer::Dismiss));
+    let (number, question) = browser.asked();
+    let (message, value) = ("Nome?".into(), "Anna".into());
+    assert_eq!(question, Question::Text { message, value });
+    browser.send(Command::Answer(number, Answer::Text("Luca".into())));
+    browser.wait("risposte", title("Risposte: false Luca"));
+    println!("Menu e domande della pagina, con le risposte");
+
+    browser.send(Command::Reload);
+    browser.wait("ricarica", title("Controlli"));
+    browser.settle();
+    browser.send(Command::Scale(200));
+    browser.wait("ingrandimento", title("Scala: 2 320"));
+    browser.send(Command::Scale(100));
+    browser.wait("grandezza normale", title("Scala: 1 640"));
+    browser.send(Command::Open(
+        "data:text/html,<title>Dentro</title><img src='data:,' onerror='document.title+=1'>".into(),
+    ));
+    browser.wait("pagina nell'indirizzo", title("Dentro1"));
+    browser.send(Command::Open("https://altrove.invalid/".into()));
+    browser.wait("pagina non trovata", |browser| {
+        browser.missing.as_deref() == Some("https://altrove.invalid/")
+    });
+    println!("Ricarica, ingrandimento e pagina non trovata");
 }
 
 #[cfg(target_os = "nova")]

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Moduli</title>
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<header>
+<h1>Moduli</h1>
+<p>Nulla di ciò che scrivi qui esce dal browser.</p>
+<nav><a href="testo.html">Testo e colori</a> <a href="disegno.html">Disegno</a></nav>
+</header>
+<main>
+<form action="moduli.html">
+<label for="nome">Nome</label>
+<input id="nome" name="nome" autocomplete="off">
+<label for="citta">Città</label>
+<select id="citta" name="citta">
+<optgroup label="Nord"><option>Torino</option><option>Milano</option><option>Venezia</option></optgroup>
+<optgroup label="Centro e Sud"><option>Roma</option><option>Napoli</option><option>Palermo</option></optgroup>
+</select>
+<button>Invia</button><button type="button" id="domanda">Fai una domanda</button>
+</form>
+<output id="esito"></output>
+</main>
+<script>
+const result = document.querySelector("#esito");
+const sent = new URLSearchParams(location.search);
+if (sent.has("nome")) result.textContent = `Ricevuto: ${sent.get("nome") || "nessun nome"}, ${sent.get("citta")}`;
+document.querySelector("#domanda").addEventListener("click", () => {
+  const name = prompt("Come ti chiami?", document.querySelector("#nome").value);
+  if (name === null) result.textContent = "Nessuna risposta";
+  else if (confirm(`Ti chiami ${name}?`)) result.textContent = `Ciao, ${name}`;
+  else result.textContent = "Riprova";
+});
+</script>
+</body>
+</html>

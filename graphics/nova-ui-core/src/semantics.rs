@@ -24,6 +24,8 @@ pub enum Role {
     List,
     ListItem,
     Terminal,
+    /// Contenuto disegnato da altri, come una pagina web.
+    Page,
     MenuItem,
     DockItem,
     /// Parte della Desktop Shell che si può spostare e ridimensionare.
@@ -78,6 +80,7 @@ impl Element {
             Kind::Text { text, .. } => text,
             Kind::Image { label, .. }
             | Kind::Grid { label, .. }
+            | Kind::Page { label, .. }
             | Kind::Scroll { label, .. }
             | Kind::Button { label, .. }
             | Kind::Switch { label, .. }
@@ -107,6 +110,7 @@ impl Element {
             Kind::Text { .. } => Role::Text,
             Kind::Image { .. } => Role::Image,
             Kind::Grid { .. } => Role::Terminal,
+            Kind::Page { .. } => Role::Page,
             Kind::Button { .. } => Role::Button,
             Kind::Switch { .. } | Kind::Tile { .. } => Role::Switch,
             Kind::Radio { .. } => Role::Radio,

@@ -281,6 +281,9 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
+        Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
+        Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
+        Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
@@ -317,6 +320,9 @@ pub(crate) fn boot(
     let rest = match scenario.devices {
         Devices::Desktop(Script::Idle) => 60,
         Devices::Desktop(Script::Heard | Script::Voice) => 30,
+        // Un motore che non risponde, e le pagine di quello vero.
+        Devices::Desktop(Script::BrowserFaults) => 90,
+        Devices::Desktop(Script::Browser) => 240,
         Devices::Blank(Medium::Voice) => 120,
         _ => 0,
     };
@@ -405,6 +411,7 @@ pub(crate) fn boot(
             sound::check_file_choice(&work_dir.0)?;
         }
         Devices::Desktop(Script::Security) => volume::check_security(&work_dir.0)?,
+        Devices::Desktop(Script::Browser) => volume::check_browser(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
@@ -686,8 +693,12 @@ fn qemu_args(
     args.push("chardev:serial0".into());
     // Mebibyte. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
     let memory = match image.map(|(_, scenario)| scenario.devices) {
-        // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria.
-        Some(Devices::Engine { is_real: true }) => "2048",
+        // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria. NOVA Browser non si apre se
+        // non ce n'è abbastanza, qualunque motore contenga.
+        Some(
+            Devices::Engine { is_real: true }
+            | Devices::Desktop(Script::Browser | Script::BrowserFaults),
+        ) => "2048",
         // Chi lo usa tiene aperte più applicazioni di una prova.
         Some(Devices::Desktop(Script::Real)) => "2048",
         Some(
@@ -1307,6 +1318,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Quiet
                     | Script::Real
                     | Script::Layout
+                    | Script::Browser
             )
             | Devices::Portable { .. }
     ) {
@@ -1348,6 +1360,13 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         };
         add("-device", port(8));
         add("-netdev", network);
+        if devices == Devices::Desktop(Script::Browser) {
+            let path = option_value(&volume::network_dump(directory))?;
+            add(
+                "-object",
+                format!("filter-dump,id=ascolto,netdev=rete0,file={path}"),
+            );
+        }
         let card = match devices {
             Devices::IntelNetwork(card) => card.into(),
             _ => format!("virtio-net-pci,{isolated}"),

@@ -62,7 +62,10 @@ fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> 
         fs::create_dir_all(content.join(folder))?;
     }
     for (name, program) in programs {
-        fs::copy(program, content.join("programmi").join(name))?;
+        // Si installa a parte: qui occuperebbe solo spazio.
+        if *name != engine::NAME {
+            fs::copy(program, content.join("programmi").join(name))?;
+        }
     }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
     let volume = volume_path(directory);
@@ -232,21 +235,81 @@ pub(crate) fn create_engine(
     add_translator(directory, &linux::translator()?)?;
     let folder = content_path(directory).join("programmi");
     let extra = if is_real {
-        let source = engine::folder()?.join(nova_app_manifest::ROOT);
-        // Solo collegamenti: sono centinaia di MiB, e nessuno li cambia.
-        let target = folder.join("motore");
-        image::execute(Command::new("cp").arg("-al").arg(source).arg(target))?;
+        link_engine(&folder.join("motore"))?;
         ENGINE
     } else {
-        let target = folder.join("motore-finto/usr/bin");
-        fs::create_dir_all(&target)?;
-        fs::copy(linux::fake_engine()?, target.join("nova-engine"))?;
+        copy_fake_engine(&folder.join("motore-finto"))?;
         0
     };
     let test = find(programs, "prova-motore")?;
     let programs = ["accesso", "sessione"].map(|name| (name, test.clone()));
     create_larger(directory, &programs, extra)
 }
+
+/// Solo collegamenti: sono centinaia di MiB, e nessuno li cambia.
+fn link_engine(target: &Path) -> Result<(), Error> {
+    let source = engine::folder()?.join(engine::ENGINE);
+    image::execute(Command::new("cp").arg("-al").arg(source).arg(target))
+}
+
+fn copy_fake_engine(target: &Path) -> Result<(), Error> {
+    let target = target.join("usr/bin");
+    fs::create_dir_all(&target)?;
+    fs::copy(linux::fake_engine()?, target.join("nova-engine"))?;
+    Ok(())
+}
+
+/// Installa NOVA Browser, con il motore vero o con quello che si comporta male.
+fn install_browser(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    is_real: bool,
+) -> Result<(), Error> {
+    let folder = content_path(directory)
+        .join("programmi/applicazioni")
+        .join(engine::NAME);
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join(nova_app_manifest::FILE), engine::manifest()?)?;
+    fs::copy(
+        find(programs, engine::NAME)?,
+        folder.join(nova_app_manifest::PROGRAM),
+    )?;
+    let target = folder.join(engine::ENGINE);
+    if is_real {
+        link_engine(&target)?;
+    } else {
+        copy_fake_engine(&target)?;
+    }
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    add_translator(directory, &linux::translator()?)
+}
+
+/// Ciò che è passato dalla scheda di rete mentre si usava NOVA Browser.
+pub(crate) fn network_dump(directory: &Path) -> PathBuf {
+    directory.join("rete.pcap")
+}
+
+/// NOVA Browser non deve aver chiesto nulla alla rete, nemmeno il nome di un sito.
+pub(crate) fn check_browser(directory: &Path) -> Result<(), Error> {
+    let dump = fs::read(network_dump(directory))?;
+    // Il sistema chiede almeno un indirizzo: senza, la prova non guarderebbe nulla.
+    if !dump
+        .windows(CARD_ADDRESS.len())
+        .any(|part| part == CARD_ADDRESS)
+    {
+        return Err("la scheda di rete non ha trasmesso nulla".into());
+    }
+    let text = dump.to_ascii_lowercase();
+    for name in ["esempio", "example", "tempo"] {
+        if text.windows(name.len()).any(|part| part == name.as_bytes()) {
+            return Err(format!("NOVA Browser ha chiesto «{name}» alla rete").into());
+        }
+    }
+    Ok(())
+}
+
+/// Lo stesso valore è in `vm.rs`.
+const CARD_ADDRESS: [u8; 6] = [0x52, 0x54, 0x00, 0x4e, 0x4f, 0x56];
 
 /// La prima pagina deve coincidere con quella attesa, tranne piccole differenze di calcolo tra processori.
 pub(crate) fn check_engine(directory: &Path, output: &Path) -> Result<(), Error> {
@@ -1096,6 +1159,7 @@ pub(crate) fn create_preferences(
 }
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
+const LARGER: &str = "aspetto = scuro\ntema-scuro = cosmic\ningrandimento = 150%\n";
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
                       lettore-schermo = acceso\n";
@@ -1185,7 +1249,9 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
-    create(directory, &prepare_desktop(directory, programs, script)?)
+    let programs = prepare_desktop(directory, programs, script)?;
+    let extra = if script == Script::Browser { ENGINE } else { 0 };
+    create_larger(directory, &programs, extra)
 }
 
 /// Come [`create_desktop`], per un disco con due versioni del sistema.
@@ -1295,6 +1361,16 @@ fn prepare_desktop<'a>(
             install_chooser(&content, programs)?;
             let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Browser | Script::BrowserFaults | Script::BrowserMemory => {
+            let is_real = script == Script::Browser;
+            install_browser(directory, programs, is_real)?;
+            if is_real {
+                (&[(1001, LARGER)][..], "preferita = nova-browser\n")
+            } else {
+                let favorites = "preferita = nova-browser\npreferita = appunti\n";
+                (&[(1001, DEEP_BLUE)][..], favorites)
+            }
         }
         Script::LinuxWindows => {
             let folder = content.join("programmi/applicazioni/finestre");
@@ -2086,9 +2162,21 @@ pub(crate) fn check_sounds(directory: &Path) -> Result<(), Error> {
 
 /// Le immagini attese dagli scenari di [`Script`].
 pub(crate) fn reference_desktop(arguments: &[&str]) -> Result<(), Error> {
-    let options = ["--package", "nova-desktop-test", "--example", "scrivania"];
-    graphics_command(arguments, &options)
+    graphics_command(arguments, &DESKTOP)
 }
+
+/// Come [`reference_desktop`], con un motore per NOVA Browser e le impostazioni dei suoi caratteri.
+pub(crate) fn reference_browser(
+    arguments: &[&str],
+    motor: &Path,
+    fonts: Option<&Path>,
+) -> Result<(), Error> {
+    let mut variables = vec![("NOVA_MOTORE", motor)];
+    variables.extend(fonts.map(|fonts| ("FONTCONFIG_FILE", fonts)));
+    graphics_command_with(arguments, &DESKTOP, &variables)
+}
+
+const DESKTOP: [&str; 4] = ["--package", "nova-desktop-test", "--example", "scrivania"];
 
 /// Un salvataggio incompleto fatto con altri strumenti.
 const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
@@ -2147,6 +2235,14 @@ pub(crate) fn expect_transparency() {
 static IS_TRANSPARENT: AtomicBool = AtomicBool::new(false);
 
 fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {
+    graphics_command_with(arguments, options, &[])
+}
+
+fn graphics_command_with(
+    arguments: &[&str],
+    options: &[&str],
+    variables: &[(&str, &Path)],
+) -> Result<(), Error> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../graphics/Cargo.toml");
     let (command, rest) = arguments.split_first().ok_or("comando assente")?;
     let mut cargo = cargo::command();
@@ -2155,6 +2251,7 @@ fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {
     }
     image::execute(
         cargo
+            .envs(variables.iter().copied())
             .arg(command)
             .args(["--release", "--locked", "--quiet"])
             .args(options)

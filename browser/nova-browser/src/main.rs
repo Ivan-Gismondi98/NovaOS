@@ -1,0 +1,32 @@
+//! NOVA Browser: `/applicazione/programma` del suo pacchetto, avviato dal gestore delle applicazioni.
+//!
+//! Non chiede alcun permesso. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
+
+#![forbid(unsafe_code)]
+
+#[cfg(target_os = "nova")]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::nova::take_service;
+
+    use nova_browser::{Browser, MINIMUM, SIZE, TITLE, start};
+    use nova_display_client::{Door, Size};
+    use nova_rt::ipc::{Channel, Handle};
+
+    let service = |name: &str| take_service(name).and_then(Handle::from_raw).map(Channel);
+    let door = Door(service(nova_display_client::SERVICE).ok_or("nessuno schermo")?);
+    let size = |(width, height)| Size::new(width, height).ok_or("dimensioni non valide");
+    let options = nova_ui::Options {
+        title: TITLE,
+        size: size(SIZE)?,
+        minimum: size(MINIMUM)?,
+        portable: false,
+    };
+    let mut browser = Browser::new(Box::new(start));
+    nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {})?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "nova"))]
+fn main() {
+    eprintln!("Questo programma funziona solo su NOVA OS.");
+}
