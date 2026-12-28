@@ -363,7 +363,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ogni installazione chiede la password di un amministratore. Un archivio di NOVA OS non c'è ancora.
+- RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ogni installazione chiede la password di un amministratore. La connessione può essere cifrata, e ciò che arriva è sempre firmato. Un archivio di NOVA OS non c'è ancora.
 
 ![RustyMonitor in NOVA OS: processore e memoria di ogni applicazione, e la domanda prima di fermarne una](docs/design/prototipo/nova-os-monitor.jpg)
 
@@ -479,7 +479,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermata reale in QEMU: il modello `schermo` del kit. A sinistra senza il permesso, a destra dopo aver letto lo schermo, copiato il colore con il pulsante e incollato con Ctrl+V.*
 
-**Limiti:** NOVA OS non ha ancora un proprio archivio di applicazioni. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
+**Limiti:** NOVA OS non ha ancora un proprio archivio di applicazioni. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. RustyStore non controlla se il certificato di un archivio è stato revocato.
 
 **Approfondimenti:** [pacchetti](docs/apps/pacchetti.md) · [kit](docs/development/kit-applicazioni.md) · [gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) · [archivi](docs/apps/archivi.md) · [libreria standard](docs/development/libreria-standard.md)
 <!-- fine area: applicazioni -->

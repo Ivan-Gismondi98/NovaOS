@@ -1,6 +1,6 @@
 # Archivi e aggiornamenti
 
-Un archivio è una cartella di [pacchetti](pacchetti.md) con un indice firmato, pubblicata da un server HTTP. Le scelte e i motivi sono nella decisione [0064](../decisions/0064-archivi-di-pacchetti.md).
+Un archivio è una cartella di [pacchetti](pacchetti.md) con un indice firmato, pubblicata da un server HTTP o HTTPS. Le scelte e i motivi sono nella decisione [0064](../decisions/0064-archivi-di-pacchetti.md).
 
 | Parte | Compito |
 |---|---|
@@ -47,7 +47,9 @@ In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con
 
 ## Limiti attuali
 
-- **La connessione non è cifrata**: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
+- Con un indirizzo `http` la connessione **non è cifrata**: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
+- Con `https` il server deve usare TLS 1.3. I certificati revocati non si riconoscono: resta la firma dell'archivio.
+- Uno scaricamento cifrato riuscito è provato su Linux. In QEMU è provato il rifiuto di un certificato sconosciuto.
 - Si installa solo la versione più recente, e uno scaricamento interrotto ricomincia da capo.
 - La scadenza dipende dall'orologio del computer.
 - Risposte HTTP a pezzi e rinvii ad altri indirizzi non sono previsti.

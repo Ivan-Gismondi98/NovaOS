@@ -14,7 +14,7 @@ use nova_identity_client::{
     Request as IdentityRequest, Role,
 };
 use nova_package_client::{Error as PackageError, Packages};
-use nova_package_protocol::{Application, Refusal};
+use nova_package_protocol::Application;
 use nova_repository::{Error as IndexError, Index};
 use nova_repository_client::{Address, Error, InstallError, install};
 use nova_rt::ipc::Channel;
@@ -197,6 +197,10 @@ fn explain(error: Error) -> String {
     match error {
         Error::Network(error) if error.kind() == ErrorKind::PermissionDenied => {
             "Connessione non consentita. Serve il permesso di usare la rete, e l'indirizzo non può essere nella rete locale.".into()
+        }
+        // Lo dice `nova-tls`.
+        Error::Network(error) if error.kind() == ErrorKind::InvalidData => {
+            "Il certificato del server non è valido per questo indirizzo.".into()
         }
         Error::Network(error) => {
             eprintln!("Archivio non raggiunto: {error}");
