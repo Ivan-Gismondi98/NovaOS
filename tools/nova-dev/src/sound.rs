@@ -413,8 +413,8 @@ fn natural_likeness(played: &[Frame], expected: &[i16]) -> f64 {
             .map(|&sample| i64::from(sample).pow(2))
             .sum::<i64>()
     };
-    let parts = expected.chunks_exact(PROBE).enumerate();
-    let Some((number, probe)) = parts.max_by_key(|(_, part)| loudness(part)) else {
+    let parts = expected.as_chunks::<PROBE>().0.iter().enumerate();
+    let Some((number, probe)) = parts.max_by_key(|(_, part)| loudness(part.as_slice())) else {
         return 0.0;
     };
     let whole = [0, 1].map(|start| {
