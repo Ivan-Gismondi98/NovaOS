@@ -62,7 +62,10 @@ fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> 
         fs::create_dir_all(content.join(folder))?;
     }
     for (name, program) in programs {
-        fs::copy(program, content.join("programmi").join(name))?;
+        // Si installa a parte: qui occuperebbe solo spazio.
+        if *name != engine::NAME {
+            fs::copy(program, content.join("programmi").join(name))?;
+        }
     }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
     let volume = volume_path(directory);
