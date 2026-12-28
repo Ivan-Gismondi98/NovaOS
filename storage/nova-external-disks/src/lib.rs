@@ -9,11 +9,12 @@
 use core::fmt;
 use core::time::Duration;
 
+use nova_rt::MAX_HANDLES;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_volumes::external::{
     CHANGE, CLOSE, CLOSING, CREATE, DELETE, DELETED, DISK, END, FREE_AREA, LIST, LIST_DISKS,
     LIST_FREE, LOSSES, LOST, MAX_NAME, NAME, NAMED, OPEN, OPENED, PREPARE, PREPARING, PROTOCOL,
-    REFUSED, SHARE, VOLUME, WATCH, WATCHING,
+    REFUSED, REPAIR, REPAIRING, SHARE, SHARE_REPAIR, VOLUME, WATCH, WATCHING,
 };
 
 pub use nova_volumes::external::{Area, Disk, DiskState, Format, Losses, SERVICE};
@@ -48,6 +49,15 @@ impl fmt::Debug for Name {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.as_str().fmt(formatter)
     }
+}
+
+/// Un volume affidato a chi lo ripara. Nessun altro lo può usare finché non viene eliminato.
+#[derive(Debug)]
+pub struct Repair {
+    /// Canale verso la partizione, con il protocollo dei dischi. Va chiuso prima di eliminare la riparazione.
+    pub partition: Channel,
+    /// Il gestore lo chiude se il disco viene tolto.
+    pub end: Channel,
 }
 
 /// Gestore dei dischi esterni.
@@ -181,18 +191,37 @@ impl ExternalDisks {
     /// quale volume e che cosa contiene, e averne avuto la conferma. Il rifiuto è [`Refusal::Missing`] se intanto il disco
     /// è cambiato e [`Refusal::Busy`] se un volume del disco è in uso.
     pub fn delete_volume(&self, volume: &Volume) -> Result<(), Error> {
-        let mut data = [0; 20];
-        data[..16].copy_from_slice(&volume.id);
-        data[16..].copy_from_slice(&volume.connection.to_le_bytes());
-        match self.ask(DELETE, &data, &mut [0; Volume::LENGTH])? {
+        match self.ask(DELETE, &key(volume), &mut [0; Volume::LENGTH])? {
             (DELETED, ..) => Ok(()),
             _ => Err(Error::Unavailable),
         }
     }
 
-    /// Un altro collegamento, da consegnare a un programma fidato.
+    /// Prende un volume ext4 per ripararlo, senza passare da un filesystem. **Chi lo riceve può cambiare qualunque suo
+    /// file**: spetta a lui chiedere le conferme all'utente.
+    ///
+    /// Il rifiuto è [`Refusal::Request`] se il collegamento non lo permette, [`Refusal::Missing`] se intanto il disco è
+    /// cambiato, [`Refusal::Busy`] se qualcuno usa il volume e [`Refusal::Unsupported`] se non è di Linux.
+    pub fn repair(&self, volume: &Volume) -> Result<Repair, Error> {
+        let (kind, _, handles) = self.exchange(REPAIR, &key(volume), &mut [0; Volume::LENGTH])?;
+        match (kind, handles) {
+            (REPAIRING, [Some(partition), Some(end), ..]) => Ok(Repair {
+                partition: Channel(partition),
+                end: Channel(end),
+            }),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// Un altro collegamento, da consegnare a un programma fidato. Non permette [`Self::repair`].
     pub fn share(&self) -> Result<Self, Error> {
         self.channel(SHARE, &[]).map(Self)
+    }
+
+    /// Come [`Self::share`], ma permette anche [`Self::repair`]. Va dato soltanto al programma che ripara. Il rifiuto è
+    /// [`Refusal::Request`] se non lo permette nemmeno questo.
+    pub fn share_repair(&self) -> Result<Self, Error> {
+        self.channel(SHARE_REPAIR, &[]).map(Self)
     }
 
     fn channel(&self, kind: u32, data: &[u8]) -> Result<Channel, Error> {
@@ -209,6 +238,16 @@ impl ExternalDisks {
         data: &[u8],
         answer: &mut [u8],
     ) -> Result<(u32, usize, Option<Handle>), Error> {
+        let (kind, length, [handle, ..]) = self.exchange(kind, data, answer)?;
+        Ok((kind, length, handle))
+    }
+
+    fn exchange(
+        &self,
+        kind: u32,
+        data: &[u8],
+        answer: &mut [u8],
+    ) -> Result<(u32, usize, [Option<Handle>; MAX_HANDLES]), Error> {
         let mut message = Message {
             protocol: PROTOCOL,
             kind,
@@ -227,7 +266,14 @@ impl ExternalDisks {
             let reason = reason.filter(|_| received.length == 1);
             return Err(reason.map_or(Error::Unavailable, Error::Refused));
         }
-        let [handle, ..] = received.handles;
-        Ok((received.kind, received.length, handle))
+        Ok((received.kind, received.length, received.handles))
     }
+}
+
+/// Riconosce un volume e il suo collegamento.
+fn key(volume: &Volume) -> [u8; 20] {
+    let mut data = [0; 20];
+    data[..16].copy_from_slice(&volume.id);
+    data[16..].copy_from_slice(&volume.connection.to_le_bytes());
+    data
 }

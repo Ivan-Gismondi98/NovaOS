@@ -15,8 +15,8 @@ use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
-    interaction, linux, network, portable, preferences, qmp, screen, sharing, sound, std_library,
-    timing, usb, volume, windows,
+    interaction, linux, network, portable, preferences, qmp, repairs, screen, sharing, sound,
+    std_library, timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -110,6 +110,10 @@ pub(crate) fn boot(
             volume::create_backups(&work_dir.0, &std_library::programs()?)?;
             backups::create(&work_dir.0)?;
         }
+        Devices::Repairs => {
+            volume::create_repairs(&work_dir.0, &std_library::programs()?)?;
+            repairs::create(&work_dir.0)?;
+        }
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
         }
@@ -195,6 +199,7 @@ pub(crate) fn boot(
         Devices::Installed(Interface::Usb) => Some(usb::replug_system),
         Devices::ExternalDisks => Some(external::exchange),
         Devices::Backups => Some(backups::exchange),
+        Devices::Repairs => Some(repairs::exchange),
         Devices::Windows => Some(windows::check),
         Devices::Interaction => Some(interaction::check),
         Devices::UsbInteraction => Some(interaction::check_usb),
@@ -275,6 +280,7 @@ pub(crate) fn boot(
             sound::check_hotplug(&work_dir.0)?;
         }
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
+        Devices::Repairs => repairs::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
@@ -709,6 +715,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repository
             | Devices::Slots(_)
             | Devices::Backups
+            | Devices::Repairs
             | Devices::Installed(_)
             | Devices::Portable { .. }
             | Devices::Repaired
@@ -878,6 +885,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::UsbInteraction
         | Devices::HotPlug
         | Devices::Backups
+        | Devices::Repairs
         | Devices::Timing
         | Devices::Components
         | Devices::Desktop(_)
@@ -1018,9 +1026,14 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
     }
-    if devices == Devices::Backups {
-        add_external_disks(&mut add, directory, backups::COUNT)?;
-        add_usb(&mut add, port(10), 10, &backups::DEVICES);
+    let external = match devices {
+        Devices::Backups => Some((backups::COUNT, &backups::DEVICES[..])),
+        Devices::Repairs => Some((repairs::COUNT, &repairs::DEVICES[..])),
+        _ => None,
+    };
+    if let Some((count, devices)) = external {
+        add_external_disks(&mut add, directory, count)?;
+        add_usb(&mut add, port(10), 10, devices);
         let control = option_value(&qmp::path(directory))?;
         add("-qmp", format!("unix:{control},server=on,wait=off"));
     }

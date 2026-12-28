@@ -366,6 +366,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0193](0193-riparazione-che-elimina.md) | Riparazione che elimina le parti irrecuperabili | Approvata, realizzata in parte |
 | [0194](0194-autorizzazione-thunderbolt.md) | Autorizzazione delle periferiche Thunderbolt | Approvata, non ancora realizzata |
 | [0195](0195-vpn-wireguard.md) | WireGuard come protocollo VPN iniziale | Approvata, non ancora realizzata |
+| [0196](0196-servizio-di-riparazione.md) | Servizio che ripara i dischi esterni | Approvata |
 | [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
 | [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
 | [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |

@@ -81,7 +81,9 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     ] {
         services.extend(service(name).map(|channel| (name, channel)));
     }
-    services.extend(disks.map(|disks| (nova_external_disks::SERVICE, disks.0)));
+    // Le applicazioni non ricevono il diritto di riparare un disco, che passa sopra ai suoi file.
+    let shared = disks.as_ref().and_then(|disks| disks.share().ok());
+    services.extend(shared.map(|disks| (nova_external_disks::SERVICE, disks.0)));
     services.extend(
         control
             .flatten()

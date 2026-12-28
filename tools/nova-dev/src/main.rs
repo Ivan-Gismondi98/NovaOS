@@ -29,6 +29,7 @@ mod portable;
 mod preferences;
 mod progress;
 mod qmp;
+mod repairs;
 mod repository;
 mod scenario;
 mod screen;

@@ -21,7 +21,7 @@ pub const CHANGE: u32 = 4;
 /// Smette di usare un volume, per tutti, dopo averne reso permanenti le modifiche. Dati: identificatore. Risposta:
 /// [`CLOSING`] o [`REFUSED`]. Quando ha finito lo stato del volume cambia, e l'evento di [`WATCH`] viene segnalato.
 pub const CLOSE: u32 = 5;
-/// Chiede un altro canale con gli stessi diritti, da consegnare a un programma fidato. Risposta: [`OPENED`] o
+/// Chiede un altro canale, da consegnare a un programma fidato, che non permette [`REPAIR`]. Risposta: [`OPENED`] o
 /// [`REFUSED`].
 pub const SHARE: u32 = 6;
 /// Chiede un disco, anche se non contiene volumi. Dati: posizione nell'elenco, su 4 byte. Risposta: [`DISK`] o
@@ -44,6 +44,11 @@ pub const CREATE: u32 = 12;
 /// **Elimina un volume** dalla tabella del suo disco, e con lui i suoi file. Dati: identificatore e
 /// [`crate::Volume::connection`], su 4 byte. Risposta: [`DELETED`] o [`REFUSED`].
 pub const DELETE: u32 = 13;
+/// Chiede di riparare un volume ext4 che nessuno sta usando. Dati: come per [`DELETE`]. Risposta: [`REPAIRING`] o
+/// [`REFUSED`]. Intanto il volume risulta in uso, e il suo disco non si può cancellare né dividere.
+pub const REPAIR: u32 = 14;
+/// Come [`SHARE`], ma il nuovo canale permette anche [`REPAIR`]. Va dato soltanto al programma che ripara.
+pub const SHARE_REPAIR: u32 = 15;
 
 /// Handle: un evento, segnalato a ogni cambiamento.
 pub const WATCHING: u32 = 1;
@@ -65,6 +70,9 @@ pub const LOST: u32 = 10;
 /// Dati: [`Area`].
 pub const FREE_AREA: u32 = 11;
 pub const DELETED: u32 = 12;
+/// Handle: un canale verso la partizione, con il protocollo del disco, e uno da chiudere quando la riparazione è finita e
+/// il primo non si usa più. Il gestore lo chiude se il disco viene tolto.
+pub const REPAIRING: u32 = 13;
 
 /// Basta per tutti i nomi previsti da FAT, exFAT ed ext4, e per i primi 32 caratteri di uno NTFS.
 pub const MAX_NAME: usize = 96;

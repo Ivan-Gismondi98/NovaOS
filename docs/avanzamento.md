@@ -130,6 +130,7 @@ Peso 3, conclusa.
 - QEMU, `recupero`: elenco dei file che un disco danneggiato farebbe perdere
 - QEMU, `recupero`: copia su un altro disco dei file ancora leggibili, con un rapporto
 - QEMU, `recupero`: eliminazione delle parti irrecuperabili, con una conferma per ogni file
+- QEMU, `riparazione-esterna`: servizio che esamina, recupera e ripara un disco esterno per conto di una finestra
 - da fare: finestra per esaminare, recuperare e riparare un disco
 - QEMU, `dischi-esterni`: volumi creati ed eliminati su un disco esterno
 - da fare: volumi ridimensionati, e programma per dividere un disco

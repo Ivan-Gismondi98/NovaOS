@@ -127,6 +127,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "interazione-usb"
         | "schede-a-caldo"
         | "copie"
+        | "riparazione-esterna"
         | "riservatezza"
         | "due-schermi"
         | "schermo-riserva"

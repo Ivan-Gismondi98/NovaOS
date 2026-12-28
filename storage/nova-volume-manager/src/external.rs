@@ -15,11 +15,12 @@ use nova_rt::{CallError, Rights};
 use nova_volume_name::volume_name;
 use nova_volumes::external::{Area, Disk, DiskState, Key, MAX_NAME};
 use nova_volumes::{
-    Ended, Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, Volume, external,
+    Ended, Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, State, Volume, external,
 };
 
 use crate::{
-    Manager, NOW, Preparation, Service, Slot, TAKE_TIMEOUT, Task, change_table, number, read_table,
+    Manager, NOW, Preparation, Repair, Service, Slot, TAKE_TIMEOUT, Task, change_table, number,
+    read_table,
 };
 
 /// Driver che consegna dischi.
@@ -49,6 +50,7 @@ pub(crate) struct Client {
     pub(crate) channel: Channel,
     /// Da segnalare a ogni cambiamento.
     event: Option<Event>,
+    can_repair: bool,
 }
 
 impl Manager {
@@ -60,11 +62,12 @@ impl Manager {
         Ok(())
     }
 
-    pub(crate) fn add_client(&mut self, channel: Channel) -> Result<(), Refusal> {
+    pub(crate) fn add_client(&mut self, channel: Channel, can_repair: bool) -> Result<(), Refusal> {
         let place = self.clients.iter_mut().find(|place| place.is_none());
         *place.ok_or(Refusal::Limit)? = Some(Client {
             channel,
             event: None,
+            can_repair,
         });
         Ok(())
     }
@@ -156,6 +159,35 @@ impl Manager {
         has_ended
     }
 
+    /// Riprende i volumi di chi ha finito di ripararli. Vero se ce ne sono.
+    pub(crate) fn check_repairs(&mut self) -> bool {
+        let mut has_ended = false;
+        for slot in self.disks.iter_mut().flatten() {
+            let repair = slot.repair.as_ref();
+            // Chi ripara non deve inviare nulla.
+            if repair.is_some_and(|repair| {
+                repair.end.receive(&mut [], NOW).err() != Some(CallError::TimedOut)
+            }) {
+                if let Some(repair) = slot.repair.take()
+                    && let Some(entry) = self.catalog.find(&repair.volume)
+                {
+                    entry.retry();
+                }
+                has_ended = true;
+            }
+        }
+        has_ended
+    }
+
+    pub(crate) fn is_repairing(&self, id: &Id) -> bool {
+        let mut slots = self.disks.iter().flatten();
+        slots.any(|slot| {
+            slot.repair
+                .as_ref()
+                .is_some_and(|repair| repair.volume == *id)
+        })
+    }
+
     /// Controlla che i driver ci siano ancora.
     pub(crate) fn check_sources(&mut self) {
         for index in 0..self.sources.len() {
@@ -208,6 +240,8 @@ impl Manager {
             buffer[..data.len()].copy_from_slice(data);
             data.len()
         };
+        // Solo una riparazione ne ha due.
+        let mut second = None;
         let result = match received.kind {
             external::WATCH if data.is_empty() => {
                 watch(client).map(|event| (external::WATCHING, 0, Some(event)))
@@ -246,8 +280,15 @@ impl Manager {
             external::CREATE => self.create(data).map(|()| (external::PREPARING, 0, None)),
             external::DELETE => self.delete(data).map(|()| (external::DELETED, 0, None)),
             external::SHARE if data.is_empty() => self
-                .share_client()
+                .share_client(false)
                 .map(|channel| (external::OPENED, 0, Some(channel))),
+            external::SHARE_REPAIR if data.is_empty() && client.can_repair => self
+                .share_client(true)
+                .map(|channel| (external::OPENED, 0, Some(channel))),
+            external::REPAIR if client.can_repair => self.repair(data).map(|(partition, end)| {
+                second = Some(end);
+                (external::REPAIRING, 0, Some(partition))
+            }),
             _ => Err(Refusal::Request),
         };
         let (kind, length, handle) =
@@ -256,7 +297,7 @@ impl Manager {
             protocol: external::PROTOCOL,
             kind,
             data: &buffer[..length],
-            handles: [handle, None, None, None],
+            handles: [handle, second, None, None],
         };
         client.channel.send(&mut message, NOW).is_ok()
     }
@@ -269,10 +310,13 @@ impl Manager {
     /// Volume in questa posizione, contando solo quelli dei dischi esterni collegati.
     fn external_volume(&self, index: usize) -> Option<Volume> {
         let volumes = self.catalog.entries().iter().map(|entry| entry.describe());
-        let mut volumes = volumes.filter(|volume| {
-            volume.state != nova_volumes::State::Missing && self.is_external(volume.disk)
-        });
-        volumes.nth(index)
+        let mut volumes = volumes
+            .filter(|volume| volume.state != State::Missing && self.is_external(volume.disk));
+        let mut volume = volumes.nth(index)?;
+        if self.is_repairing(&volume.id) {
+            volume.state = State::Active;
+        }
+        Some(volume)
     }
 
     /// Disco in questa posizione, contando solo quelli esterni collegati.
@@ -308,7 +352,7 @@ impl Manager {
         let mut entries = self.catalog.entries().iter();
         let is_used = entries.any(|entry| entry.disk == disk && is_active(&entry.phase));
         let slot = self.disks[disk as usize].as_ref();
-        if is_used || slot.is_some_and(|slot| slot.preparation.is_some()) {
+        if is_used || slot.is_some_and(|slot| slot.preparation.is_some() || slot.repair.is_some()) {
             return Err(Refusal::Busy);
         }
         Ok(())
@@ -416,16 +460,48 @@ impl Manager {
         })
     }
 
-    /// Toglie un volume dalla tabella.
-    fn delete(&mut self, data: &[u8]) -> Result<(), Refusal> {
+    /// Affida un volume a chi lo ripara: un canale verso la partizione, e uno che dirà quando ha finito.
+    fn repair(&mut self, data: &[u8]) -> Result<(Handle, Handle), Refusal> {
+        let volume = self.find_connected(data)?;
+        let entry = self.catalog.find(&volume.id).ok_or(Refusal::Missing)?;
+        let partition = entry.partition;
+        if partition.kind != LINUX_DATA || volume.state == State::Unsupported {
+            return Err(Refusal::Unsupported);
+        }
+        if matches!(volume.state, State::Active | State::Closing) {
+            return Err(Refusal::Busy);
+        }
+        let slot = self.disks[volume.disk as usize].as_mut();
+        let slot = slot.ok_or(Refusal::Missing)?;
+        if slot.repair.is_some() || slot.preparation.is_some() {
+            return Err(Refusal::Busy);
+        }
+        let channel = slot.disk.share(partition.first, partition.sectors);
+        let channel = channel.map_err(|_| Refusal::Busy)?;
+        let [end, far] = Channel::pair().map_err(|_| Refusal::Limit)?;
+        slot.repair = Some(Repair {
+            volume: volume.id,
+            end,
+        });
+        self.announce();
+        Ok((channel.0, far.0))
+    }
+
+    /// Volume indicato da identificatore e collegamento, se da allora il disco è rimasto collegato.
+    fn find_connected(&mut self, data: &[u8]) -> Result<Volume, Refusal> {
         let (id, connection) = data.split_last_chunk().ok_or(Refusal::Request)?;
         let id = self.find_external(id)?;
         let volume = self.catalog.find(&id).ok_or(Refusal::Missing)?.describe();
-        if volume.connection != u32::from_le_bytes(*connection)
-            || volume.state == nova_volumes::State::Missing
-        {
+        if volume.connection != u32::from_le_bytes(*connection) || volume.state == State::Missing {
             return Err(Refusal::Missing);
         }
+        Ok(volume)
+    }
+
+    /// Toglie un volume dalla tabella.
+    fn delete(&mut self, data: &[u8]) -> Result<(), Refusal> {
+        let volume = self.find_connected(data)?;
+        let id = volume.id;
         self.check_unused(volume.disk)?;
         let table = self.whole_table(volume.disk)?;
         let place = volume.number as usize;
@@ -491,12 +567,12 @@ impl Manager {
     }
 
     /// Il posto di chi lo chiede, vuoto mentre riceve la risposta, non conta.
-    fn share_client(&mut self) -> Result<Handle, Refusal> {
+    fn share_client(&mut self, can_repair: bool) -> Result<Handle, Refusal> {
         if self.clients.iter().filter(|place| place.is_none()).count() < 2 {
             return Err(Refusal::Limit);
         }
         let [near, far] = Channel::pair().map_err(|_| Refusal::Limit)?;
-        self.add_client(near)?;
+        self.add_client(near, can_repair)?;
         Ok(far.0)
     }
 }

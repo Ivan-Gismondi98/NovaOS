@@ -1,0 +1,28 @@
+[package]
+name = "nova-disk-repair"
+description = "Servizio che ripara un disco esterno, con una conferma per ogni eliminazione"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-disk-repair"
+test = false
+bench = false
+
+[dependencies]
+nova-audit-log = { path = "../../services/nova-audit-log" }
+nova-ext4-check = { path = "../nova-ext4-check" }
+nova-filesystem = { path = "../nova-filesystem" }
+nova-vfs = { path = "../nova-vfs" }
+
+# Le usa solo il programma vero: su Linux si prova il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-block-client = { path = "../../drivers/nova-block-client" }
+nova-external-disks = { path = "../nova-external-disks" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

@@ -178,6 +178,39 @@ fn a_full_disk_stays_usable() {
     check(&disk.0.data.borrow());
 }
 
+/// Come una copia su un disco troppo piccolo: ogni file che non ci sta viene tolto.
+#[test]
+fn a_file_that_does_not_fit_leaves_nothing_behind() {
+    for (length, part) in [(8, 65_536), (8, 262_144), (9, 100_000), (16, 262_144)] {
+        let disk = Memory::new(linux_format(length << 20));
+        let mut volume = disk.mount();
+        let root = volume.root();
+        let data = vec![5; part];
+        for index in 0..12 {
+            let file = format!("file{index}");
+            let node = volume.create(root, name(&file), Kind::File).unwrap().node;
+            let mut position = 0;
+            let result = loop {
+                if position > 1_500_000 {
+                    break Ok(());
+                }
+                match volume.write(node, position, &data) {
+                    Ok(()) => position += part as u64,
+                    Err(error) => break Err(error),
+                }
+            };
+            if result.is_err() {
+                assert_eq!(result, Err(Error::Full));
+                let removed = volume.remove(root, name(&file)).unwrap().unwrap();
+                volume.release(removed).unwrap();
+                volume.sync().unwrap();
+            }
+        }
+        volume.unmount().unwrap();
+        check(&disk.0.data.borrow());
+    }
+}
+
 #[test]
 fn protected_broken_and_foreign_disks_are_recognized() {
     // Troppo piccolo per il registro delle modifiche.

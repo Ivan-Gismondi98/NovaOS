@@ -35,7 +35,9 @@ La sessione riceve il servizio `dischi-esterni`:
 | `create_volume` | Crea un volume vuoto in uno spazio libero |
 | `delete_volume` | **Elimina un volume** e i suoi file |
 | `losses` | Dice quante volte si sono perse modifiche, e su quale volume l'ultima |
-| `share` | Crea un altro collegamento per un programma fidato |
+| `repair` | Affida un volume ext4 a chi lo [ripara](riparazione-dischi.md): intanto nessun altro lo può usare. Serve un diritto a parte |
+| `share` | Crea un altro collegamento per un programma fidato, senza il diritto di riparare |
+| `share_repair` | Lo stesso, con il diritto di riparare: solo per il programma che ripara |
 
 Con [`attach_folder`](../development/libreria-standard.md#servizi) la cartella compare in un percorso scelto dal programma, e i file si leggono con `std::fs`. Quando il disco viene tolto il canale si chiude e ogni operazione dà errore.
 
@@ -103,7 +105,8 @@ Su Linux: FAT con nomi lunghi, cartelle grandi, volumi creati da `mtools`, strut
 
 In QEMU:
 
-- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT, infine diviso in più volumi;
+- `dischi-esterni`: file letti da una partizione FAT16, da una exFAT, da una NTFS e da un disco senza partizioni, scritture rifiutate a chi ha aperto in sola lettura, file creati, rinominati ed eliminati su FAT ed exFAT, nomi dei volumi, disco tolto con un file aperto e durante una scrittura, disco illeggibile collegato insieme a uno valido, poi preparato in ext4 e in exFAT, infine diviso in più volumi, e un volume riservato a chi lo ripara;
+- `riparazione-esterna`: un disco danneggiato [esaminato e riparato](riparazione-dischi.md);
 - `interazione-usb`: nel sistema completo la sessione legge e perde una chiavetta mentre le finestre restano aperte;
 - `schede-a-caldo`: la sessione legge gli stessi file da un disco NVMe collegato a computer acceso, poi tolto;
 - `rustyfiles`: l'utente sposta, crea ed elimina file su una chiavetta, e prepara un disco illeggibile.

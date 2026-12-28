@@ -3,6 +3,7 @@
 use core::time::Duration;
 
 use nova_block::removable;
+use nova_block_client::RemoteDisk;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, Options, PROTOCOL, Reply, Request};
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Priority, Program};
@@ -40,6 +41,8 @@ struct Answer {
     data: [u8; MAX_NAME],
     length: usize,
     handle: Option<Handle>,
+    /// Solo in una riparazione.
+    second: Option<Handle>,
 }
 
 fn request(channel: &Channel, kind: u32, data: &[u8]) -> Answer {
@@ -52,12 +55,13 @@ fn request(channel: &Channel, kind: u32, data: &[u8]) -> Answer {
     ok(channel.send(&mut message, None));
     let mut data = [0; MAX_NAME];
     let received = ok(channel.receive(&mut data, LIMIT));
-    let [handle, ..] = received.handles;
+    let [handle, second, ..] = received.handles;
     Answer {
         kind: received.kind,
         data,
         length: received.length,
         handle,
+        second,
     }
 }
 
@@ -341,8 +345,77 @@ fn prepare_disk(manager: &Manager, user: &User) {
         assert!((volume.disk, volume.state) == (0, State::Idle));
         fill(user, 3, &volume.id);
         if format == 2 {
+            let Some(other) = user.volume(1) else {
+                panic!("volume assente");
+            };
+            repair(user, &volume, &other);
             old = lose_changes(manager, user, &volume.id);
         }
+    }
+}
+
+/// Prende un volume per ripararlo: intanto nessun altro lo usa, e solo chi ne ha il diritto può farlo.
+fn repair(user: &User, volume: &Volume, other: &Volume) {
+    let key = |volume: &Volume, connection: u32| {
+        let mut data = [0; 20];
+        data[..16].copy_from_slice(&volume.id);
+        data[16..].copy_from_slice(&(volume.connection + connection).to_le_bytes());
+        data
+    };
+    let share = |channel: &Channel, kind| {
+        let answer = request(channel, kind, &[]);
+        let (external::OPENED, Some(channel)) = (answer.kind, answer.handle) else {
+            panic!("collegamento negato");
+        };
+        User {
+            channel: Channel(channel),
+            event: ok(Event::new()),
+        }
+    };
+    // Le applicazioni ricevono un collegamento senza il diritto, che non possono recuperare.
+    let application = share(&user.channel, external::SHARE);
+    application.expect_refusal(external::REPAIR, &key(volume, 0), Refusal::Request);
+    application.expect_refusal(external::SHARE_REPAIR, &[], Refusal::Request);
+    drop(application);
+    let program = share(&user.channel, external::SHARE_REPAIR);
+    let refuse = |data: &[u8], reason| program.expect_refusal(external::REPAIR, data, reason);
+    refuse(&volume.id, Refusal::Request);
+    refuse(&key(volume, 1), Refusal::Missing);
+    // Non è di Linux.
+    refuse(&key(other, 0), Refusal::Unsupported);
+    let client = user.open(&volume.id);
+    refuse(&key(volume, 0), Refusal::Busy);
+    user.close(3, &volume.id);
+    expect_closed(&client.channel);
+
+    let answer = request(&program.channel, external::REPAIR, &key(volume, 0));
+    let (external::REPAIRING, Some(partition), Some(end)) =
+        (answer.kind, answer.handle, answer.second)
+    else {
+        panic!("riparazione negata");
+    };
+    let state = || user.volume(3).map(|volume| volume.state);
+    assert!(state() == Some(State::Active), "stato errato");
+    refuse(&key(volume, 0), Refusal::Busy);
+    for kind in [external::OPEN, external::CHANGE] {
+        user.expect_refusal(kind, &volume.id, Refusal::Busy);
+    }
+    user.expect_refusal(external::DELETE, &key(volume, 0), Refusal::Busy);
+    let Ok(mut partition) = RemoteDisk::new(Channel(partition)) else {
+        panic!("partizione negata");
+    };
+    assert!(partition.description().sectors == volume.sectors);
+    let mut sector = [0; 512];
+    assert!(partition.read(2, &mut sector).is_ok());
+    assert!(sector[56..58] == [0x53, 0xEF], "non è la partizione");
+    // Fuori non arriva.
+    assert!(partition.read(volume.sectors, &mut sector).is_err());
+    drop(partition);
+    drop(end);
+    let limit = nova_rt::now() + Duration::from_secs(20);
+    while state() != Some(State::Idle) {
+        assert!(nova_rt::now() < limit, "volume ancora in uso");
+        ok(nova_rt::sleep(Duration::from_millis(10)));
     }
 }
 
