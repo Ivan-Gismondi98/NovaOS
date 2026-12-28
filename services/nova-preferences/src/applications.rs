@@ -227,6 +227,19 @@ impl Applications {
         true
     }
 
+    /// Mette un'applicazione tra le preferite, prima di quella indicata o in fondo, o la sposta lì. Falso se non è tra le
+    /// preferite e sono già [`MAX_FAVORITES`].
+    pub fn place_favorite(&mut self, name: &str, before: Option<&str>) -> bool {
+        if !self.is_favorite(name) && self.favorites.len() == MAX_FAVORITES {
+            return false;
+        }
+        self.favorites.retain(|favorite| favorite != name);
+        let before = before.and_then(|before| self.favorites.iter().position(|it| it == before));
+        let place = before.unwrap_or(self.favorites.len());
+        self.favorites.insert(place, name.into());
+        true
+    }
+
     /// Ordina le preferite come in `names`. Quelle che mancano non lo sono più; un nome nuovo si tralascia.
     pub fn arrange(&mut self, names: &[String]) {
         let mut arranged = Vec::new();

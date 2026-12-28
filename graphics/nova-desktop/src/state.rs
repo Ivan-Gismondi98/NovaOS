@@ -14,9 +14,10 @@ use nova_settings_index::Page;
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
-use nova_ui::{Application, Shortcut, View};
+use nova_ui::{Application, Drag, Shortcut, View};
 
 use crate::cards::Warned;
+use crate::carry::{self, Carried};
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::dock::{self, ALL, TRASH};
 use crate::documents::{Document, Documents, MAX_DOCUMENTS, folded, matches as has_text};
@@ -228,6 +229,10 @@ pub struct State {
     pub(crate) hold: Option<Hold>,
     pub(crate) zoom: Zoom,
     pub(crate) peek: Peek,
+    /// Applicazione che l'utente trascina.
+    pub(crate) carried: Option<Carried>,
+    /// Posto dell'elenco delle applicazioni, finché resta aperto.
+    pub(crate) menu_spot: Option<(u16, u16)>,
     /// Nel Cestino dell'utente c'è qualcosa.
     pub(crate) has_trash: bool,
     pub(crate) pointing: Pointing,
@@ -277,6 +282,11 @@ impl State {
     }
 
     pub fn set_installed(&mut self, installed: Vec<Installed>) {
+        let names =
+            |list: &[Installed]| -> Vec<String> { list.iter().map(|it| it.name.clone()).collect() };
+        if names(&self.installed) != names(&installed) {
+            self.carried = None;
+        }
         self.installed = installed;
     }
 
@@ -537,6 +547,7 @@ impl State {
             return;
         }
         let pointed = view.pointed(&self.face(part));
+        let pointed = pointed.filter(|_| self.carried.is_none());
         let pointed = pointed.and_then(|(id, rect)| {
             let (name, title) = if id == ALL {
                 ("", "Applicazioni")
@@ -567,6 +578,7 @@ impl State {
             self.keyboard = Some(part);
             // Il pannello delle anteprime la riceve soltanto con un clic.
             return self.hold.is_none()
+                && self.carried.is_none()
                 && part != Part::Peek
                 && (part != Part::Menu || self.is_menu_called);
         }
@@ -658,6 +670,7 @@ impl State {
             Menu::Editing => self.start_editing(),
             Menu::Launcher | Menu::Applications | Menu::Search => {
                 self.search = TextEdit::default();
+                self.menu_spot = None;
                 self.chosen = None;
                 self.documents = Documents::default();
                 self.is_finding = false;
@@ -1049,7 +1062,7 @@ impl State {
 }
 
 /// Posizione di `id` tra gli elementi di un elenco.
-fn position(id: WidgetId, list: WidgetId, count: usize) -> Option<usize> {
+pub(crate) fn position(id: WidgetId, list: WidgetId, count: usize) -> Option<usize> {
     (0..count).find(|index| id == list.item(*index as u32))
 }
 
@@ -1100,6 +1113,7 @@ impl Application for Face<'_> {
             Part::Note => layers::note(self.state, width),
             Part::Banner => notifications::banner(self.state, theme),
             Part::Peek => peek::layer(self.state, theme),
+            Part::Carried => carry::layer(self.state, theme),
         };
         layer.into_iter().collect()
     }
@@ -1114,7 +1128,33 @@ impl Application for Face<'_> {
     }
 
     fn restyled(&mut self, theme: &ResolvedTheme) {
-        self.state.shown = Some(Shown::new(theme));
+        let shown = Shown::new(theme);
+        if (self.state.shown).is_none_or(|before| before.look != shown.look) {
+            self.state.carried = None;
+            self.state.menu_spot = None;
+        }
+        self.state.shown = Some(shown);
+    }
+
+    fn can_drag(&self, id: WidgetId) -> bool {
+        self.state.carriable(self.part, id).is_some()
+    }
+
+    fn touch_drags(&self, id: WidgetId) -> bool {
+        self.part == Part::Dock && self.can_drag(id)
+    }
+
+    // Negli elenchi un dito che si sposta subito scorre.
+    fn hold_drags(&self, id: WidgetId) -> bool {
+        self.part == Part::Menu && self.can_drag(id)
+    }
+
+    fn outlives(&self, _id: WidgetId) -> bool {
+        true
+    }
+
+    fn drag(&mut self, drag: Drag) {
+        self.state.carry(self.part, drag);
     }
 
     fn choose(&mut self, field: WidgetId, is_down: bool) -> Option<WidgetId> {

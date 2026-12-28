@@ -28,6 +28,8 @@ const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
 };
 /// Oltre questa distanza un dito che si muove non tocca più: scorre.
 const TOUCH_SLOP: f32 = 10.0;
+/// Un dito fermo per questo tempo su ciò che si può trascinare lo trascina, vedere [`Application::hold_drags`].
+const HOLD_TO_DRAG: Duration = Duration::from_millis(400);
 /// Tra due clic dello stesso doppio clic.
 const CLICK_SLOP: f32 = 4.0;
 /// Oltre questa distanza il mouse premuto trascina.
@@ -91,6 +93,8 @@ struct Dragging {
     start: Point,
     /// Falso finché può ancora essere un clic.
     has_moved: bool,
+    /// Ultimo posto conosciuto.
+    bounds: Rect,
 }
 
 /// Ciò che arriva a una griglia di caratteri, vedere [`nova_ui_core::Node::grid`]. Righe e colonne si contano da zero.
@@ -189,6 +193,16 @@ pub trait Application {
         false
     }
 
+    /// Un dito che resta fermo su questo componente e poi si sposta lo trascina. Se si sposta subito scorre.
+    fn hold_drags(&self, _id: WidgetId) -> bool {
+        false
+    }
+
+    /// Il trascinamento prosegue anche se il componente di partenza non si vede più.
+    fn outlives(&self, _id: WidgetId) -> bool {
+        false
+    }
+
     /// Due dita su questo componente lo ingrandiscono, vedere [`Self::pinch`].
     fn can_pinch(&self, _id: WidgetId) -> bool {
         false
@@ -275,6 +289,10 @@ struct Touch {
     is_scrolling: bool,
     /// Il componente segue il dito, come un cursore.
     is_dragging: bool,
+    /// Quando si è appoggiato.
+    time: Option<Duration>,
+    /// Si è spostato, e il prossimo istante dice se trascina ciò che ha tenuto premuto o se scorre.
+    is_undecided: bool,
 }
 
 /// Due dita che ingrandiscono un componente. La prima è quella di [`Touch`].
@@ -619,6 +637,7 @@ impl View {
                 phase,
                 position,
             } => self.touch(app, finger, phase, point(position)),
+            EventKind::TouchFrame(time) => self.touch_frame(app, time),
             EventKind::Key {
                 code: input::ESCAPE,
                 is_pressed: true,
@@ -802,6 +821,7 @@ impl View {
             source,
             start,
             has_moved: false,
+            bounds: Rect::default(),
         });
     }
 
@@ -822,11 +842,16 @@ impl View {
             self.send(app, UiEvent::PointerMoved(at));
         }
         let over = self.under(app, at);
-        let Some(bounds) = self.frame(app).and_then(|frame| frame.rect(source)) else {
+        let bounds = self.frame(app).and_then(|frame| frame.rect(source));
+        let known = self.dragging.as_ref().map(|dragging| dragging.bounds);
+        let Some(bounds) = bounds.or(known.filter(|_| app.outlives(source))) else {
             // Il componente non c'è più.
             self.cancel_drag(app);
             return;
         };
+        if let Some(dragging) = &mut self.dragging {
+            dragging.bounds = bounds;
+        }
         app.drag(Drag::Moved {
             source,
             over,
@@ -942,6 +967,27 @@ impl View {
         true
     }
 
+    /// Fine dei cambiamenti di uno stesso istante. Chi ha tenuto il dito fermo su ciò che si può trascinare lo trascina;
+    /// chi lo ha mosso subito scorre.
+    fn touch_frame(&mut self, app: &mut dyn Application, time: Duration) {
+        let Some(touch) = &mut self.touch else {
+            return;
+        };
+        let start = *touch.time.get_or_insert(time);
+        if !std::mem::take(&mut touch.is_undecided) {
+            return;
+        }
+        let (start_place, at) = (touch.start, touch.last);
+        if time.saturating_sub(start) >= HOLD_TO_DRAG {
+            self.start_drag(app, start_place, |_| true);
+            self.move_drag(app, at, 0.0);
+        } else {
+            touch.is_scrolling = true;
+            self.send(app, UiEvent::PointerLeft);
+            self.scroll(app, start_place, start_place.y - at.y);
+        }
+    }
+
     fn touch(&mut self, app: &mut dyn Application, finger: u16, phase: Phase, at: Point) {
         if self.touch_with_two(app, finger, phase, at) {
             return;
@@ -956,6 +1002,8 @@ impl View {
                     last: at,
                     is_scrolling: false,
                     is_dragging: hit.is_some_and(|hit| hit.drags),
+                    time: None,
+                    is_undecided: false,
                 });
                 self.press(app, at, 1);
                 self.start_drag(app, at, |id| app.touch_drags(id));
@@ -985,9 +1033,18 @@ impl View {
             self.send(app, UiEvent::PointerLeft);
             return;
         }
+        // Si è spostato e alzato nello stesso istante.
+        touch.is_scrolling |= touch.is_undecided && phase != Phase::Moved;
         let distance = (at.x - touch.start.x).hypot(at.y - touch.start.y);
         if phase == Phase::Moved && !touch.is_dragging {
             let begins = !touch.is_scrolling && distance > self.pointing.allowed(TOUCH_SLOP);
+            let pressed = self.interaction.pressed();
+            if begins && touch.time.is_some() && pressed.is_some_and(|id| app.hold_drags(id)) {
+                // Decide `touch_frame`, che conosce l'ora.
+                touch.last = at;
+                touch.is_undecided = true;
+                return;
+            }
             touch.is_scrolling |= begins;
             if touch.is_scrolling {
                 let (start, moved) = (touch.start, touch.last.y - at.y);

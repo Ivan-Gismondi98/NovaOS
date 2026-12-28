@@ -99,6 +99,10 @@ Sistema+Tab, il gesto del profilo in uso o il menu Finestre mostrano insieme le 
 
 La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la panoramica, `Place::Free`, e per il pannello accanto al [dock](../apps/scrivania.md), `Place::Previews` e `Place::PreviewsAbove`, che non copre le finestre e non prende la tastiera, e per il dock stesso, che mostra quelle ridotte a icona. Un riquadro può lasciare libero un quadrato in basso a destra, dove la scrivania disegna l'icona dell'applicazione. Le scelte sono nelle decisioni [0133](../decisions/0133-panoramica.md), [0255](../decisions/0255-anteprime-dal-dock.md) e [0265](../decisions/0265-dock-in-tre-parti.md).
 
+## Icona trascinata
+
+Quando si trascina un'applicazione, la scrivania ne disegna l'icona in una superficie `Place::Carried`. Il servizio la tiene sotto al puntatore o al primo dito, senza darle input, e dice a barra e dock dove si trova la mano con `EventKind::CarriedMoved`. Per le applicazioni la superficie è vietata e l'evento non arriva mai. Le scelte sono nella [decisione 0266](../decisions/0266-applicazioni-trascinate-nel-dock.md).
+
 ## Schermo bloccato
 
 Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/identita.md#schermata-di-accesso) finché il programma iniziale non gli chiede di mostrare le finestre. Sistema+L o la voce "Blocca" del menu dell'utente lo bloccano di nuovo, e così dieci minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md). Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).

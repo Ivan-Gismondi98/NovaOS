@@ -353,6 +353,14 @@ pub(crate) struct Session {
 
 /// Dove arriva un dito che in QEMU tocca il centro di questo punto. Lo schermo tattile ha una precisione sua, e di quanto
 /// si ingrandisce un'immagine dipende anche dalle frazioni di punto.
+/// Dove si rilascia ciò che si trascina.
+#[derive(Clone, Copy)]
+pub(crate) enum Target<'a> {
+    /// Su un elemento del dock.
+    Dock(&'a str),
+    Place(i32, i32),
+}
+
 fn finger_at(x: i32, y: i32) -> Point {
     // Come `Interaction::fingers_apart` di `nova-dev`, poi il driver e il gestore dell'input.
     const TOUCH: i64 = 0x7fff;
@@ -1706,6 +1714,69 @@ impl Session {
         self.point_at(to_x, to_y)?;
         self.look(name)?;
         self.hold_button(false)
+    }
+
+    /// Trascina un'applicazione su un'altra del dock, o in un punto dello schermo, e guarda prima di rilasciare.
+    pub(crate) fn carry(&mut self, from: (Part, &str), to: Target<'_>, name: &str) -> Outcome {
+        self.lift(from, to, name)?;
+        self.hold_button(false)
+    }
+
+    /// Come [`Self::carry`], ma annulla con Esc.
+    pub(crate) fn carry_and_cancel(
+        &mut self,
+        from: (Part, &str),
+        to: Target<'_>,
+        name: &str,
+    ) -> Outcome {
+        self.lift(from, to, name)?;
+        self.key(crate::ESCAPE)?;
+        self.look(&format!("{name}-annullata"))?;
+        self.hold_button(false)
+    }
+
+    fn lift(&mut self, (part, label): (Part, &str), to: Target<'_>, name: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        let (to_x, to_y) = self.target(to)?;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        self.point_at(to_x, to_y)?;
+        self.look(name)
+    }
+
+    fn target(&mut self, target: Target<'_>) -> Outcome<(i32, i32)> {
+        match target {
+            Target::Dock(label) => self.center(Part::Dock, label),
+            Target::Place(x, y) => Ok((x, y)),
+        }
+    }
+
+    /// Come [`Self::carry`], con un dito che prima resta fermo.
+    pub(crate) fn carry_with_a_finger(
+        &mut self,
+        (part, label): (Part, &str),
+        to: Target<'_>,
+        name: &str,
+    ) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        let (to_x, to_y) = self.target(to)?;
+        let touch = |session: &mut Self, action: &str, phase, (x, y), time| {
+            let place = format!("{} {}", session.pixels(x), session.pixels(y));
+            session.line(format!("{action} {place}").trim());
+            session.desk.windows.touch(1, phase, finger_at(x, y));
+            session.desk.windows.touch_frame(NOW + time);
+            session.settle()
+        };
+        touch(self, "dito-giu", Phase::Down, (x, y), Duration::ZERO)?;
+        self.line("riposa 1");
+        let later = Duration::from_secs(1);
+        touch(self, "dito", Phase::Moved, (to_x, to_y), later)?;
+        self.look(name)?;
+        self.line("dito-su");
+        let end = finger_at(to_x, to_y);
+        self.desk.windows.touch(1, Phase::Up, end);
+        self.desk.windows.touch_frame(NOW + later);
+        self.settle()
     }
 
     /// Come [`Self::drag`], tra due componenti dell'applicazione in uso.

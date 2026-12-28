@@ -33,7 +33,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, BROWSER, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session,
-    TOOLS, VAULT, WINDOWS,
+    TOOLS, Target, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -2731,6 +2731,22 @@ fn mario_dock(session: &mut Session) -> Outcome {
     session.look("domanda")?;
     session.click_in(Role::Button, "Elimina per sempre")?;
     session.look("svuotato")?;
+    // Un'applicazione entra nel dock dall'elenco, cambia posto, e ne esce restando aperta.
+    session.click(Part::Dock, "Applicazioni")?;
+    session.look("elenco-riaperto")?;
+    let in_list = (Part::Menu, "Ricette");
+    session.carry(in_list, Target::Place(300, 300), "in-viaggio")?;
+    session.carry(in_list, Target::Dock("Appunti"), "sul-dock")?;
+    session.look("fissata")?;
+    session.key(ESCAPE)?;
+    session.look("elenco-chiuso")?;
+    let appunti = (Part::Dock, "Appunti");
+    session.carry(appunti, Target::Dock(rusty_files::TITLE), "riordinata")?;
+    session.look("prima")?;
+    session.carry_and_cancel(appunti, Target::Place(480, 600), "fuori")?;
+    let ricette = (Part::Dock, "Ricette");
+    session.carry(ricette, Target::Place(480, 600), "tolta")?;
+    session.look("solo-aperta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -2757,6 +2773,17 @@ fn anna_dock(session: &mut Session) -> Outcome {
     session.look("sulla-finestra")?;
     session.key(ENTER)?;
     session.look("richiamata")?;
+    // Dall'elenco si trascina ciò che si è tenuto premuto, nel dock basta spostarlo.
+    session.touch(Part::Dock, "Applicazioni")?;
+    session.look("elenco-riaperto")?;
+    let settings = (Part::Menu, "Impostazioni");
+    session.carry_with_a_finger(settings, Target::Place(64, 205), "sul-dock")?;
+    session.look("fissata")?;
+    session.key(ESCAPE)?;
+    session.look("elenco-chiuso")?;
+    let appunti = (Part::Dock, "Appunti");
+    session.carry_with_a_finger(appunti, Target::Place(700, 400), "tolta")?;
+    session.look("senza-appunti")?;
     // RustyFiles si apre direttamente sul Cestino.
     session.touch(Part::Dock, "Cestino")?;
     session.look("cestino")?;
