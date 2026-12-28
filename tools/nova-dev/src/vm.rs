@@ -127,6 +127,9 @@ pub(crate) fn boot(
         }
         Devices::Desktop(script) => {
             volume::create_desktop(&work_dir.0, &std_library::programs()?, script)?;
+            if script == Script::Repairs {
+                repairs::create(&work_dir.0)?;
+            }
             desktop::prepare(&work_dir.0, script)?;
             if script == Script::Files {
                 external::create(&work_dir.0)?;
@@ -217,6 +220,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
+        Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
@@ -321,6 +325,7 @@ pub(crate) fn boot(
             volume::check_file_choice(&work_dir.0)?;
             sound::check_file_choice(&work_dir.0)?;
         }
+        Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
         Devices::Desktop(Script::Voice) => sound::check_voice(&work_dir.0)?,
@@ -1093,6 +1098,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         if devices == Devices::Desktop(Script::Copies) {
             add_external_disks(&mut add, directory, 1)?;
             add_usb(&mut add, port(13), 13, &backups::DEVICES[..1]);
+        }
+        if devices == Devices::Desktop(Script::Repairs) {
+            add_external_disks(&mut add, directory, repairs::COUNT)?;
+            add_usb(&mut add, port(13), 13, &repairs::DEVICES);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));

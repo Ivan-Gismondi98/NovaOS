@@ -37,6 +37,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `font-types` | 0.12.7 | MIT OR Apache-2.0 | sì | https://github.com/googlefonts/fontations |
 | `fontdb` | 0.23.0 | MIT |  | https://github.com/RazrFalcon/fontdb |
 | `fontique` | 0.14.0 | Apache-2.0 OR MIT | sì | https://github.com/linebender/parley |
+| `getrandom` | 0.4.4 | MIT OR Apache-2.0 |  | https://github.com/rust-random/getrandom |
 | `glifo` | 0.6.0 | Apache-2.0 OR MIT | sì | https://github.com/linebender/vello |
 | `guillotiere` | 0.7.0 | MIT OR Apache-2.0 | sì | https://github.com/nical/guillotiere |
 | `harfrust` | 0.16.2 | MIT | sì | https://github.com/harfbuzz/harfrust |
@@ -84,12 +85,14 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `potential_utf` | 0.1.6 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `proc-macro2` | 1.0.108 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/proc-macro2 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/quote |
+| `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |  | https://github.com/r-efi/r-efi |
 | `rangemap` | 1.10.0 | MIT OR Apache-2.0 |  | https://github.com/jeffparsons/rangemap |
 | `read-fonts` | 0.37.0 | MIT OR Apache-2.0 |  | https://github.com/googlefonts/fontations |
 | `read-fonts` | 0.47.0 | MIT OR Apache-2.0 | sì | https://github.com/googlefonts/fontations |
 | `resvg` | 0.51.0 | Apache-2.0 OR MIT |  | https://github.com/linebender/resvg |
 | `rgb` | 0.8.53 | MIT |  | https://github.com/kornelski/rust-rgb |
 | `roxmltree` | 0.21.3 | MIT OR Apache-2.0 |  | https://github.com/RazrFalcon/roxmltree |
+| `rsext4` | 0.9.2 | Apache-2.0 |  | https://github.com/Starry-OS/rsext4 |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT |  | https://github.com/rust-lang/rustc-hash |
 | `self_cell` | 1.3.0 | Apache-2.0 OR GPL-2.0-only |  | https://github.com/Voultapher/self_cell |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
@@ -139,6 +142,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `zeno` | 0.3.3 | Apache-2.0 OR MIT |  | https://github.com/dfrg/zeno |
 | `zerofrom` | 0.1.8 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerofrom-derive` | 0.1.8 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
+| `zeroize` | 1.9.2 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/utils |
 | `zerotrie` | 0.2.5 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerovec` | 0.11.9 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |

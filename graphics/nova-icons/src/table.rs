@@ -97,6 +97,7 @@ pub(crate) const APPLICATIONS: Table = table! { "icons/applicazioni":
     "application"
     "browser"
     "computer"
+    "disks"
     "files"
     "music"
     "photos"

@@ -1,0 +1,5 @@
+identificativo = rustydisks
+nome = RustyDisks
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Controlla e ripara i dischi esterni

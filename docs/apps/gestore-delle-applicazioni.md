@@ -52,6 +52,8 @@ Le applicazioni di NOVA OS stanno in `/programmi/sistema`, nel volume del sistem
 
 Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documenti e i dischi esterni. Le sole [Impostazioni](impostazioni.md) ricevono in più l'ingresso alle preferenze, un canale con cui cambiare i suoni di sistema, quello della sessione verso il servizio delle identità e uno con cui valutare e scegliere i permessi, ma non avviare o fermare applicazioni. Entrambe si aprono una sola volta: un altro avvio restituisce lo stesso numero.
 
+[RustyDisks](rustydisks.md) riceve l'elenco dei dischi esterni e il canale di un [servizio di riparazione](../storage/riparazione-dischi.md) avviato soltanto per lei. Può chiederne l'apertura anche RustyFiles, che non può avviare altro.
+
 ## Che cosa vede un'applicazione
 
 | Percorso | Contenuto |
@@ -80,4 +82,4 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 - La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 24 applicazioni insieme, e una sola finestra per scegliere un file.
+- Al massimo 23 applicazioni insieme, e una sola finestra per scegliere un file.

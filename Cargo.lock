@@ -771,6 +771,7 @@ dependencies = [
  "nova-audio-client",
  "nova-backup-control",
  "nova-clock-client",
+ "nova-disk-repair",
  "nova-display-client",
  "nova-external-disks",
  "nova-file-choice",

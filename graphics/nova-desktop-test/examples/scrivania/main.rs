@@ -4,6 +4,7 @@
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
 mod copies;
+mod disks;
 mod files;
 mod login;
 mod monitor;
@@ -22,7 +23,7 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, FILES, GUEST, MONITOR, SHOT, Session, TOOLS};
+use session::{APPLICATIONS, DISKS, FILES, GUEST, MONITOR, SHOT, Session, TOOLS};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -409,6 +410,89 @@ fn anna_monitor(session: &mut Session) -> Outcome {
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
 }
+
+/// Da RustyFiles: copia dei file, una perdita confermata e le altre conservate.
+fn mario_repairs(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyFiles")?;
+    session.look("file")?;
+    session.click_in(Role::NavigationItem, "Controlla un disco…")?;
+    session.look("dischi")?;
+    session.click_in(Role::ListItem, "FOTO")?;
+    session.look("scelto")?;
+    session.click_in(Role::Button, "Controlla")?;
+    session.look("esito")?;
+    session.click_in(Role::Button, "Rivedi le parti…")?;
+    session.look("prima-copia")?;
+    session.click_in(Role::Button, "Copia i file…")?;
+    session.look("dove")?;
+    session.click_in(Role::Button, "Copia")?;
+    session.expect_work();
+    session.look("copiati")?;
+    session.click_in(Role::Button, "Rivedi le parti…")?;
+    session.look("prima")?;
+    session.click_in(Role::Radio, "Elimina la parte persa")?;
+    session.look("scelta")?;
+    session.click_in(Role::Button, "Continua")?;
+    session.look("seconda")?;
+    // Senza scegliere, non si elimina.
+    session.click_in(Role::Button, "Continua")?;
+    session.look("terza")?;
+    session.key(ENTER)?;
+    session.look("terza-ancora")?;
+    session.click_in(Role::Button, "Continua")?;
+    session.look("rapporto")?;
+    session.click_in(Role::Button, "Lascia il disco")?;
+    session.look("lasciato")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con la sola tastiera, testo al 200% e lettore dello schermo: le parti rimaste, poi la correzione.
+fn anna_repairs(session: &mut Session) -> Outcome {
+    session.line("attendi Lettore dello schermo pronto");
+    session.look("vuota")?;
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.write("rustyd")?;
+    session.key(ENTER)?;
+    session.look("dischi")?;
+    session.reach(Role::ListItem, "FOTO")?;
+    session.key(ENTER)?;
+    session.reach(Role::Button, "Controlla")?;
+    session.key(ENTER)?;
+    session.look("esito")?;
+    session.reach(Role::Button, "Rivedi le parti…")?;
+    session.key(ENTER)?;
+    session.look("prima-copia")?;
+    session.reach(Role::Button, "Continua senza copia")?;
+    session.key(ENTER)?;
+    for name in ["prima", "seconda"] {
+        session.look(name)?;
+        session.reach(Role::Radio, "Elimina la parte persa")?;
+        session.key(ENTER)?;
+        session.reach(Role::Button, "Continua")?;
+        session.look(&format!("{name}-scelta"))?;
+        session.key(ENTER)?;
+    }
+    session.look("eliminate")?;
+    session.reach(Role::Button, "Correggi")?;
+    session.key(ENTER)?;
+    session.look("riparato")?;
+    session.key(ESCAPE)?;
+    session.look("lasciato")?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const REPAIRS: [Turn; 2] = [
+    ("mario", "", mario_repairs, End::LogOut),
+    ("anna", READER, anna_repairs, End::ShutDown),
+];
 
 /// L'immagine comprende il menu aperto, e non la finestra di RustyShot.
 fn mario_shot(session: &mut Session) -> Outcome {
@@ -1938,6 +2022,7 @@ fn main() -> Outcome {
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
+        Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.
         Some("confronta") => {

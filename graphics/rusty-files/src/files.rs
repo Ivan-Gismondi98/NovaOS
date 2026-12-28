@@ -20,7 +20,8 @@ use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, s
 use crate::trash::{Trash, Trashed};
 use crate::view::{
     BACK, CANCEL, CHOOSE, CLOSE_TAB, COMMAND, CONFIRM, Command, DIALOG, DISK, DOCUMENTS, FORWARD,
-    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PREPARE, PREVIEW, REFRESH, SEARCH, STOP, TAB, TRASH, UP,
+    ITEM, LIST, MAX_SHOWN, NAME, NEW_TAB, PREPARE, PREVIEW, REFRESH, REPAIR, SEARCH, STOP, TAB,
+    TRASH, UP,
 };
 
 pub const TITLE: &str = "RustyFiles";
@@ -173,6 +174,8 @@ pub struct Files {
     trash: Trash,
     disks: Box<dyn Disks>,
     pub(crate) found: Vec<Disk>,
+    /// RustyDisks sa controllare uno dei dischi collegati.
+    pub(crate) can_repair: bool,
     /// Dischi che si stanno modificando.
     changing: Vec<Disk>,
     last_look: Instant,
@@ -203,6 +206,7 @@ impl Files {
             trash,
             disks,
             found: Vec::new(),
+            can_repair: false,
             changing: Vec::new(),
             last_look: Instant::now(),
             tabs: vec![Tab::new(Place::Folder(root.clone()))],
@@ -223,6 +227,7 @@ impl Files {
         // Ciò che uno spegnimento ha interrotto. Se non riesce, l'elenco del Cestino lo tralascia.
         let _ = files.trash.clean();
         files.found = files.disks.look();
+        files.can_repair = files.disks.can_repair();
         files.read();
         files
     }
@@ -1079,9 +1084,10 @@ impl Files {
     fn look_for_disks(&mut self) -> bool {
         self.last_look = Instant::now();
         let found = self.disks.look();
+        let could_repair = std::mem::replace(&mut self.can_repair, self.disks.can_repair());
         if found == self.found {
             self.release();
-            return false;
+            return could_repair != self.can_repair;
         }
         self.follow_prepared(&found);
         // Un disco tolto e ricollegato può contenere altro.
@@ -1170,6 +1176,41 @@ impl Files {
         }
     }
 
+    /// Lascia i dischi e apre RustyDisks, che ne prende uno solo se nessun altro lo usa.
+    fn repair(&mut self) {
+        if self.job.is_some() {
+            return self.fail("Prima attendi la fine del lavoro in corso.");
+        }
+        let home = Place::Folder(self.root.clone());
+        let is_outside = |place: &Place| {
+            let is_in = |disk: &Disk| matches!(place, Place::Folder(folder) if folder.starts_with(&disk.path));
+            self.found.iter().any(is_in)
+        };
+        let is_current = is_outside(&self.tab().place);
+        for tab in &mut self.tabs {
+            if is_outside(&tab.place) {
+                (tab.place, tab.search) = (home.clone(), TextEdit::default());
+            }
+        }
+        // Ciò che era copiato da un disco lo terrebbe aperto.
+        let found = &self.found;
+        self.clipboard.take_if(|(_, paths)| {
+            let mut disks = found.iter();
+            disks.any(|disk| paths.iter().any(|path| path.starts_with(&disk.path)))
+        });
+        if is_current {
+            self.read();
+        }
+        self.release();
+        match self.disks.repair() {
+            Ok(()) => {
+                self.has_failed = false;
+                self.message = Some("RustyDisks è aperto.".into());
+            }
+            Err(problem) => self.fail(problem),
+        }
+    }
+
     fn activate(&mut self, id: WidgetId) {
         let at = |list: WidgetId, count: usize| position(list, id, count);
         if let Some(index) = at(TAB, self.tabs.len()) {
@@ -1210,6 +1251,7 @@ impl Files {
                         self.ask(Dialog::Prepare(disk));
                     }
                 }
+                REPAIR => self.repair(),
                 STOP => self.cancel(),
                 CONFIRM => self.confirm(),
                 CANCEL => self.dialog = None,

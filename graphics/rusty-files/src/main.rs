@@ -13,7 +13,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let service = |name: &str| take_service(name).and_then(Handle::from_raw).map(Channel);
     let display = service(nova_display_client::SERVICE).ok_or("nessuno schermo")?;
-    let system = System::new(service(nova_external_disks::SERVICE));
+    let system = System::new(
+        service(nova_external_disks::SERVICE),
+        service(nova_app_client::SERVICE),
+    );
     let mut files = Files::new("/documenti".into(), Box::new(system));
     if let Some(sounds) = service(nova_system_sounds_client::SERVICE) {
         let mut notifier = Notifier::new(SystemSounds(sounds));

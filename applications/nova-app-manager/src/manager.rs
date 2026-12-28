@@ -17,6 +17,7 @@ use nova_audio_client::Audio;
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_clock_client::Clock;
 use nova_display_client::{Door, Error as DisplayError, Program, ProgramRights};
+use nova_external_disks::ExternalDisks;
 use nova_launcher::{Application, OpenError};
 use nova_net_client::Network;
 use nova_permissions_client::{
@@ -48,6 +49,8 @@ const FILES: &str = "rustyfiles";
 const MONITOR: &str = "rustymonitor";
 /// Il programma con cui l'utente conserva un'immagine dello schermo.
 const SHOT: &str = "rustyshot";
+/// Il programma che ripara i dischi esterni.
+const DISKS: &str = "rustydisks";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza
 /// e, per la password di chi le usa, identità.
 const SETTINGS_SERVICES: [&str; 3] = [
@@ -58,7 +61,7 @@ const SETTINGS_SERVICES: [&str; 3] = [
 /// Servizi della sessione che la scrivania non riceve.
 const WITHOUT_DESKTOP: [&str; 1] = [nova_backup_control::SERVICE];
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 24;
+const MAX_RUNNING: usize = 23;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
@@ -66,9 +69,10 @@ const FREE_MEMORY: u64 = 32 << 20;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 5;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i quattro delle
-// impostazioni, quello di RustyFiles e quello di RustyMonitor. La finestra per scegliere un file ne aggiunge tre.
+// impostazioni, i due di RustyFiles,
+// quello di RustyMonitor e quello di RustyDisks. La finestra per scegliere un file ne aggiunge tre.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 6 + 3 <= nova_rt::MAX_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 8 + 3 <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -77,6 +81,8 @@ const RETRY: Option<Duration> = Some(Duration::from_millis(100));
 /// Attesa prima di riavviare la scrivania, che raddoppia a ogni interruzione ravvicinata.
 const FIRST_DELAY: Duration = Duration::from_millis(250);
 const MAX_FAILURES: u32 = 6;
+/// Tempo concesso alla riparazione di un disco, quando l'utente esce, per concludere ciò che stava scrivendo.
+const REPAIR_END: Duration = Duration::from_secs(60);
 /// Una scrivania rimasta attiva così a lungo non conta le interruzioni precedenti.
 const STABLE: Duration = Duration::from_secs(60);
 
@@ -95,6 +101,8 @@ pub struct Channels {
     pub clock: Option<Clock>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
+    /// Dischi esterni con il diritto di ripararli, che va soltanto al servizio che ripara.
+    pub repairs: Option<ExternalDisks>,
     /// Permette di sapere quante risorse del computer sono in uso.
     pub machine: Option<Handle>,
 }
@@ -117,11 +125,13 @@ struct Running {
 enum Asker {
     Settings,
     Monitor,
+    Files,
 }
 
 impl Asker {
     /// Le impostazioni cambiano anche volume e scheda audio, ma non avviano né fermano le applicazioni. RustyMonitor può
     /// fermarle, ma non sa altro di loro.
+    /// RustyFiles può soltanto aprire RustyDisks.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -142,6 +152,7 @@ impl Asker {
                     | Request::GetMachineUsage
                     | Request::Stop(_)
             ),
+            Self::Files => matches!(request, Request::Launch(DISKS)),
         }
     }
 }
@@ -168,6 +179,8 @@ struct Manager {
     /// In ordine di avvio.
     running: Vec<Running>,
     last_id: u32,
+    /// Servizi che riparano un disco. Ognuno finisce da sé dopo la propria finestra.
+    repairs: Vec<Child>,
     /// Da comunicare alla scrivania.
     ended: VecDeque<Ended>,
 }
@@ -199,6 +212,7 @@ pub fn run(
         chooser: None,
         running: Vec::new(),
         last_id: 0,
+        repairs: Vec::new(),
         ended: VecDeque::new(),
     };
     // Un ripristino finito quando le Impostazioni erano già chiuse.
@@ -429,6 +443,13 @@ impl Manager {
         }
     }
 
+    /// Vero se un servizio che ripara è ancora attivo.
+    fn has_repairs(&mut self) -> bool {
+        let repairs = &mut self.repairs;
+        repairs.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        !repairs.is_empty()
+    }
+
     fn stop_all(&mut self) {
         if let Some(mut chooser) = self.chooser.take() {
             // Può essere già finita.
@@ -439,6 +460,11 @@ impl Manager {
             // Può essere già finita.
             let _ = running.child.kill();
             let _ = running.child.wait();
+        }
+        // I canali verso i servizi si sono chiusi con le finestre. Ciò che scrivono sul disco deve arrivare in fondo.
+        let end = Instant::now() + REPAIR_END;
+        while self.has_repairs() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -561,8 +587,9 @@ impl Manager {
         let is_files = application.is_system && name == FILES;
         let is_monitor = application.is_system && name == MONITOR;
         let is_shot = application.is_system && name == SHOT;
+        let is_disks = application.is_system && name == DISKS;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
-        let is_single = is_settings || is_files || is_monitor;
+        let is_single = is_settings || is_files || is_monitor || is_disks;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
@@ -621,6 +648,10 @@ impl Manager {
                 }
             } else if is_files {
                 self.give_files(&mut command, id)?;
+                requests = Some((Asker::Files, give_requests(&mut command)?));
+            } else if is_disks {
+                self.give_disks(&mut command, id);
+                self.give_repairs(&mut command);
             } else if is_shot {
                 // Degli altri documenti non ha bisogno.
                 let pictures = Path::new(DOCUMENTS).join("Immagini");
@@ -668,16 +699,42 @@ impl Manager {
             // Ora appartiene al comando.
             command.service(name, ManuallyDrop::new(channel).0.raw());
         }
+        self.give_disks(command, id);
+        Ok(())
+    }
+
+    /// Consegna i dischi esterni, senza il diritto di ripararli. Un programma ne può fare a meno.
+    fn give_disks(&mut self, command: &mut Command, id: u32) {
         let mut relays = self.relays.iter_mut();
         let service = nova_external_disks::SERVICE;
         let relay = relays.find(|relay| relay.name() == service);
         let opened = relay.map_or(Ok(None), |relay| relay.open(id));
-        // Senza dischi esterni i documenti si usano comunque.
         if let Ok(Some((name, channel))) = opened {
             // Ora appartiene al comando.
             command.service(name, ManuallyDrop::new(channel).0.raw());
         }
-        Ok(())
+    }
+
+    /// Avvia il servizio che ripara e ne consegna il canale. Senza, la finestra si apre e lo dice.
+    fn give_repairs(&mut self, command: &mut Command) {
+        self.has_repairs();
+        let Some(disks) = &self.channels.repairs else {
+            return;
+        };
+        let documents = Path::new(HOME).join("documenti");
+        let started = fs::create_dir_all(&documents)
+            .map_err(Into::into)
+            .and_then(|()| nova_disk_repair::client::command(disks, &documents))
+            .and_then(|(mut service, repairs)| Ok((service.spawn()?, repairs)));
+        match started {
+            Ok((child, repairs)) => {
+                self.repairs.push(child);
+                // Ora appartiene al comando.
+                let channel = ManuallyDrop::new(repairs.0);
+                command.service(nova_disk_repair::protocol::SERVICE, channel.0.raw());
+            }
+            Err(error) => eprintln!("Riparazione dei dischi non avviata: {error}"),
+        }
     }
 
     /// Consegna ciò che serve solo alle impostazioni, e restituisce il canale da cui arriveranno le loro richieste.

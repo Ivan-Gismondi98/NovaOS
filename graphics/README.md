@@ -16,6 +16,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `nova-file-chooser` | [Finestra di sistema per scegliere un file](../docs/decisions/0205-finestra-per-scegliere-un-file.md) | `nova-ui`, `rusty-files` |
 | `rusty-files` | [RustyFiles](../docs/apps/rustyfiles.md), file, copie e Cestino | `nova-ui` |
 | `rusty-shot` | [RustyShot](../docs/apps/rustyshot.md), immagini dello schermo | `nova-ui` |
+| `rusty-disks` | [RustyDisks](../docs/apps/rustydisks.md), controllo e riparazione dei dischi esterni | `nova-ui` |
 | `rusty-monitor` | [RustyMonitor](../docs/apps/rustymonitor.md), processore e memoria di ogni applicazione | `nova-ui` |
 | `rusty-terminal` | [RustyTerminal](../docs/apps/rustyterminal.md), finestra dei programmi da riga di comando | `nova-ui`, `nova-terminal-screen` |
 | `rusty-settings` | [Impostazioni](../docs/apps/impostazioni.md), prima applicazione del sistema | `nova-ui` |

@@ -32,6 +32,7 @@ pub(crate) const PREVIEW: WidgetId = WidgetId::new("dettagli");
 pub(crate) const CHOOSE: WidgetId = WidgetId::new("scegli");
 pub(crate) const COMMAND: WidgetId = WidgetId::new("comando");
 pub(crate) const PREPARE: WidgetId = WidgetId::new("prepara");
+pub(crate) const REPAIR: WidgetId = WidgetId::new("controlla-disco");
 pub(crate) const STOP: WidgetId = WidgetId::new("interrompi");
 pub(crate) const DIALOG: WidgetId = WidgetId::new("domanda");
 pub(crate) const NAME: WidgetId = WidgetId::new("nome");
@@ -195,6 +196,14 @@ impl Files {
             let is_open = matches!(place, Place::Folder(folder) if folder.starts_with(&disk.path));
             Node::nav_item(DISK.item(index), "drive", disk.name.as_str(), is_open)
         }));
+        if self.can_repair {
+            nodes.push(Node::nav_item(
+                REPAIR,
+                "shield-check",
+                "Controlla un disco…",
+                false,
+            ));
+        }
         nodes.push(Node::nav_item(
             TRASH,
             "trash",

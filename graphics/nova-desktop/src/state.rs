@@ -88,6 +88,8 @@ pub(crate) struct Leaving {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Launch(String),
+    /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
+    Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
     Evaluate(String),
     /// Registra la risposta dell'utente su un permesso.
@@ -265,7 +267,10 @@ impl State {
     }
 
     pub fn started(&mut self, id: u32, name: impl Into<String>) {
-        self.running.push((id, name.into()));
+        // La sua finestra può arrivare prima della risposta del gestore.
+        if self.running.iter().all(|(running, _)| *running != id) {
+            self.running.push((id, name.into()));
+        }
     }
 
     /// Applicazione trovata aperta all'avvio della scrivania.
@@ -362,6 +367,12 @@ impl State {
                     }
                     Some(index) => self.windows[index] = window,
                     None => {
+                        let id = window.application;
+                        if self.starting.is_empty()
+                            && self.running.iter().all(|(running, _)| *running != id)
+                        {
+                            self.commands.push(Command::Identify(id));
+                        }
                         if !self.resumed.contains(&window.application) {
                             self.play("interfaccia.finestra-aperta");
                         }

@@ -682,6 +682,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-block"
+version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+]
+
+[[package]]
+name = "nova-block-client"
+version = "0.0.0"
+dependencies = [
+ "nova-block",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-clock-client"
 version = "0.0.0"
 dependencies = [
@@ -737,6 +752,7 @@ dependencies = [
  "nova-backup-control",
  "nova-compositor",
  "nova-desktop",
+ "nova-disk-repair",
  "nova-display-client",
  "nova-display-protocol",
  "nova-file-choice",
@@ -758,13 +774,28 @@ dependencies = [
  "nova-theme",
  "nova-time-zone",
  "nova-ui",
+ "nova-vfs",
  "nova-window-manager",
  "png",
+ "rusty-disks",
  "rusty-files",
  "rusty-monitor",
  "rusty-settings",
  "rusty-shot",
  "rusty-terminal",
+]
+
+[[package]]
+name = "nova-disk-repair"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-block-client",
+ "nova-ext4-check",
+ "nova-external-disks",
+ "nova-filesystem",
+ "nova-rt",
+ "nova-vfs",
 ]
 
 [[package]]
@@ -789,6 +820,14 @@ dependencies = [
 [[package]]
 name = "nova-ethernet"
 version = "0.0.0"
+
+[[package]]
+name = "nova-ext4-check"
+version = "0.0.0"
+dependencies = [
+ "nova-filesystem",
+ "nova-vfs",
+]
 
 [[package]]
 name = "nova-external-disks"
@@ -823,6 +862,14 @@ name = "nova-file-protocol"
 version = "0.0.0"
 dependencies = [
  "nova-vfs",
+]
+
+[[package]]
+name = "nova-filesystem"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+ "rsext4",
 ]
 
 [[package]]
@@ -1427,10 +1474,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsext4"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d10f5947a8d47b4cca4da1b2e394ebd46fec43e3dfca8622a14c416fefd0cf38"
+dependencies = [
+ "bitflags",
+ "thiserror",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
+name = "rusty-disks"
+version = "0.0.0"
+dependencies = [
+ "nova-disk-repair",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-external-disks",
+ "nova-partition",
+ "nova-preferences",
+ "nova-rt",
+ "nova-ui",
+]
 
 [[package]]
 name = "rusty-files"
@@ -1438,9 +1509,11 @@ version = "0.0.0"
 dependencies = [
  "crc32fast",
  "flate2",
+ "nova-app-client",
  "nova-display-client",
  "nova-display-protocol",
  "nova-external-disks",
+ "nova-partition",
  "nova-preferences",
  "nova-rt",
  "nova-system-sounds-client",

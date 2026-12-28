@@ -5,6 +5,7 @@
 //! attese vengono da `graphics/nova-compositor/examples/interazione.rs`. Vanno cambiati insieme.
 
 use std::fmt::Write as _;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -20,6 +21,8 @@ use crate::{Error, external, volume};
 
 /// Tempo concesso al sistema per mostrare l'effetto di un'azione.
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
+/// Tempo concesso a un lavoro che dipende dal disco e dalla velocità del computer.
+const WORK_LIMIT: Duration = Duration::from_secs(60);
 /// Un messaggio può arrivare solo dopo un riavvio.
 const BOOT_LIMIT: Duration = Duration::from_secs(30);
 /// Più dell'attesa prima di ripetere un tasto.
@@ -58,6 +61,8 @@ pub(crate) struct User<'a> {
     pause: Duration,
     /// Percentuale scelta nelle Impostazioni, vedere [`Self::set_speed`].
     speed: i64,
+    /// Attesa per la prossima schermata.
+    patience: Duration,
 }
 
 impl<'a> User<'a> {
@@ -77,7 +82,19 @@ impl<'a> User<'a> {
             pointer: CENTER,
             pause: Duration::ZERO,
             speed: 100,
+            patience: LIMIT,
         })
+    }
+
+    /// La prossima schermata arriva solo alla fine di un lavoro lungo.
+    pub(crate) fn expect_work(&mut self) {
+        self.patience = WORK_LIMIT;
+    }
+
+    /// Fino a quando attendere la prossima schermata.
+    pub(crate) fn next_limit(&mut self) -> Instant {
+        self.end
+            .min(Instant::now() + mem::replace(&mut self.patience, LIMIT))
     }
 
     /// Collega o scollega il cavo della scheda di rete.

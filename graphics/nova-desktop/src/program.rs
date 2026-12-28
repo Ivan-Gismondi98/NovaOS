@@ -82,6 +82,8 @@ impl Memory {
 #[derive(Clone, Debug)]
 enum Asked {
     Launch,
+    /// Applicazione con questo numero, cercata a questa posizione tra quelle aperte.
+    Identity(u32, u32),
     /// Permessi dell'applicazione con questo nome.
     Evaluation(String),
     Choice,
@@ -372,6 +374,16 @@ impl Desktop<'_> {
                         self.refresh();
                         self.state.refused(reason(refusal));
                     }
+                    (Some(Asked::Identity(wanted, index)), Reply::Running { id, name }) => {
+                        if id == wanted {
+                            self.state.started(id, name);
+                        } else {
+                            let next = index + 1;
+                            self.ask(&Question::GetRunning(next), Asked::Identity(wanted, next))?;
+                        }
+                    }
+                    // Intanto è finita.
+                    (Some(Asked::Identity(..)), Reply::Refused(_)) => {}
                     (Some(Asked::Evaluation(name)), Reply::Evaluation(evaluation)) => {
                         self.state.evaluated(&name, &evaluation);
                     }
@@ -490,6 +502,9 @@ impl Desktop<'_> {
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {
                 self.ask(&Question::Launch(&name), Asked::Launch)?;
+            }
+            Command::Identify(id) => {
+                self.ask(&Question::GetRunning(0), Asked::Identity(id, 0))?;
             }
             Command::Evaluate(name) => {
                 self.ask(&Question::Evaluate(&name), Asked::Evaluation(name.clone()))?;

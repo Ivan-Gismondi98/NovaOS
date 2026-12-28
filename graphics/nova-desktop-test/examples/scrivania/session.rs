@@ -22,6 +22,7 @@ use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, ClipboardRequest, View};
 use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
+use rusty_disks::Repair;
 use rusty_files::Files;
 use rusty_monitor::Monitor;
 use rusty_settings::{Services as _, Settings};
@@ -29,6 +30,7 @@ use rusty_terminal::Terminal;
 
 use crate::comune::{self, Desk, Outcome};
 use crate::copies;
+use crate::disks::{self, Images, Opener};
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
@@ -53,6 +55,8 @@ const SETTINGS: &str = "impostazioni";
 const SETTINGS_DESCRIPTION: &str = "Aspetto, scrivania, suoni e permessi delle applicazioni";
 pub(crate) const FILES: &str = "rustyfiles";
 const FILES_DESCRIPTION: &str = "Documenti, dischi esterni e Cestino";
+pub(crate) const DISKS: &str = "rustydisks";
+const DISKS_DESCRIPTION: &str = "Controlla e ripara i dischi esterni";
 pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
 pub(crate) const SHOT: &str = "rustyshot";
@@ -238,6 +242,10 @@ pub(crate) struct Session {
     /// Quanto sono durate finora le pressioni prolungate.
     held: Duration,
     pub(crate) has_stick: bool,
+    /// Ci sono i dischi da riparare, al posto della chiavetta.
+    has_disks: bool,
+    /// RustyFiles può chiedere di aprire RustyDisks.
+    opener: Opener,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
     /// La parte con l'orologio, com'era l'ultima volta.
@@ -291,6 +299,7 @@ fn state(
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [
         (FILES, rusty_files::TITLE, FILES_DESCRIPTION, "files"),
+        (DISKS, rusty_disks::TITLE, DISKS_DESCRIPTION, "disks"),
         (
             MONITOR,
             rusty_monitor::TITLE,
@@ -380,6 +389,7 @@ impl Session {
     ) -> Self {
         let mut services = Services::new(preferences, name, computer.now, START);
         computer.tell(&mut services);
+        let has_disks = applications.favorites().iter().any(|name| name == DISKS);
         Self {
             desk,
             state: state(
@@ -401,6 +411,8 @@ impl Session {
             computer,
             held: Duration::ZERO,
             has_stick: true,
+            has_disks,
+            opener: Opener::default(),
             clocks: 0,
             clock: Strip::default(),
             end: None,
@@ -619,7 +631,10 @@ impl Session {
             self.desk.advance();
         }
         if let Some(text) = self.desk.windows.take_description() {
-            self.line(&format!("attendi Voce: «{}»", text.as_str()));
+            let mut line = format!("Voce: «{}»", text.as_str());
+            // Il registro del kernel taglia i messaggi più lunghi.
+            line.truncate(line.floor_char_boundary(256));
+            self.line(&format!("attendi {line}"));
         }
         Ok(())
     }
@@ -851,7 +866,12 @@ impl Session {
         if self.state.needs_gestures() {
             self.state.set_gestures(self.services.gestures());
         }
-        for command in self.state.take_commands() {
+        let mut commands = self.state.take_commands();
+        let is_opened = self.opener.take();
+        if is_opened {
+            commands.push(Command::Launch(DISKS.into()));
+        }
+        for command in commands {
             match command {
                 Command::Activate(number) => {
                     self.desk.request(client, &Request::Activate(number))?;
@@ -880,6 +900,12 @@ impl Session {
                     is_allowed,
                     ..
                 } => self.services.choose(&name, resource, is_allowed)?,
+                Command::Identify(id) => {
+                    let mut applications = self.applications.iter();
+                    let running = applications.find(|running| running.number == id);
+                    let running = running.ok_or("applicazione sconosciuta")?;
+                    self.state.started(id, running.name.clone());
+                }
                 Command::Launch(name) => {
                     self.last_number += 1;
                     let number = self.last_number;
@@ -888,6 +914,7 @@ impl Session {
                             let minimum = rusty_settings::MINIMUM;
                             (rusty_settings::TITLE, rusty_settings::SIZE, minimum)
                         }
+                        DISKS => (rusty_disks::TITLE, rusty_disks::SIZE, rusty_disks::MINIMUM),
                         FILES => (rusty_files::TITLE, rusty_files::SIZE, rusty_files::MINIMUM),
                         MONITOR => {
                             let minimum = rusty_monitor::MINIMUM;
@@ -920,10 +947,18 @@ impl Session {
                         FILES => {
                             let place = self.output.join("file");
                             let (documents, stick) = files::create(&place, self.name)?;
-                            Box::new(Files::new(
-                                documents,
-                                Box::new(Sticks::new(self.has_stick.then_some(stick))),
-                            ))
+                            let disks: Box<dyn rusty_files::Disks> = if self.has_disks {
+                                Box::new(self.opener.clone())
+                            } else {
+                                Box::new(Sticks::new(self.has_stick.then_some(stick)))
+                            };
+                            Box::new(Files::new(documents, disks))
+                        }
+                        DISKS => {
+                            let folder = disks::copy(&self.output)?;
+                            let documents = self.output.join("riparazioni").join(self.name);
+                            fs::create_dir_all(&documents)?;
+                            Box::new(Repair::new(Box::new(Images::new(folder, documents)?)))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SHOT => {
@@ -944,13 +979,17 @@ impl Session {
                         picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
-                        title: if [MONITOR, SHOT].contains(&&*name) {
+                        title: if [DISKS, MONITOR, SHOT].contains(&&*name) {
                             title.into()
                         } else {
                             shown
                         },
                         screen: None,
                     });
+                    if is_opened {
+                        // La scrivania lo scopre dalla sua finestra.
+                        continue;
+                    }
                     self.state.launched(number);
                     if self.state.applications().recent().first() != Some(&name) {
                         return Err("applicazione avviata diversa da quella chiesta".into());
@@ -1350,6 +1389,20 @@ impl Session {
         self.settle()
     }
 
+    /// Preme Tab finché l'applicazione in uso non mette in evidenza questo componente.
+    pub(crate) fn reach(&mut self, role: Role, label: &str) -> Outcome {
+        for _ in 0..12 {
+            let running = self.applications.last_mut().ok_or("nessuna applicazione")?;
+            let nodes = running.picture.view.semantics(&*running.app);
+            let mut nodes = nodes.iter();
+            if nodes.any(|node| node.focused && node.role == role && node.name == label) {
+                return Ok(());
+            }
+            self.key((0x2b, "tab"))?;
+        }
+        Err(format!("{label} non si raggiunge").into())
+    }
+
     /// Come [`Self::key`], tenendo premuto Ctrl.
     pub(crate) fn control(&mut self, key: (u16, &str)) -> Outcome {
         let modifiers = Modifiers {
@@ -1539,6 +1592,11 @@ impl Session {
             .windows
             .pointer_button(Button::Primary, is_pressed, NOW);
         self.settle()
+    }
+
+    /// Il prossimo sguardo può attendere un minuto: il computer sta facendo un lavoro lungo.
+    pub(crate) fn expect_work(&mut self) {
+        self.line("con-calma");
     }
 
     /// Salva lo schermo.

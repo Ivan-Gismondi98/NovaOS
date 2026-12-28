@@ -28,6 +28,9 @@ const OUTSIDE: (&str, &str) = ("esterno", "usb-storage,drive=esterno1");
 pub(crate) const DEVICES: [(&str, &str); 3] =
     [DAMAGED, OUTSIDE, ("piccolo", "usb-storage,drive=esterno2")];
 
+/// Nomi dei volumi. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/disks.rs`.
+const NAMES: [&str; 3] = ["FOTO", "COPIE", "PICCOLO"];
+
 /// File intatti e file danneggiati.
 const WHOLE: usize = 12;
 const LOST: usize = 3;
@@ -58,6 +61,8 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     for (index, size) in (0..).zip(SIZES) {
         let source = if index == 0 { &source } else { &others };
         volume::format(source, &volume, size)?;
+        let request = format!("ssv volume_name {}", NAMES[index as usize]);
+        debugfs(&["-w", "-R", &request], &volume)?;
         if index == 0 {
             for lost in 0..LOST {
                 // Il contenuto non si trova più.
@@ -153,6 +158,36 @@ pub(crate) fn check(directory: &Path, output: &str) -> Result<(), Error> {
         if index == 1 && fs::read(extracted.join("nota.txt"))? != b"di qualcun altro\n" {
             return Err("un file che era sul disco del recupero è cambiato".into());
         }
+    }
+    Ok(())
+}
+
+/// Dopo la prova con la finestra: il disco è sano per Linux e conserva gli altri file, che mario ha anche tra i documenti
+/// insieme al rapporto. Gli altri dischi non sono cambiati.
+pub(crate) fn check_window(directory: &Path) -> Result<(), Error> {
+    let volume = directory.join("controllo.img");
+    let partition = &fs::read(path(directory, 0))?[FIRST as usize..];
+    fs::write(&volume, partition)?;
+    volume::check_filesystem(&volume)?;
+    let repaired = directory.join("riparato");
+    fs::create_dir_all(&repaired)?;
+    debugfs(&["-R", &format!("rdump / {}", repaired.display())], &volume)?;
+    let documents = volume::documents(directory, "1000")?;
+    for folder in [repaired, documents.join("Recupero 1/File")] {
+        for file in 0..WHOLE {
+            let path = folder.join(format!("foto {file}.raw"));
+            if fs::read(&path)? != content(file) {
+                return Err(format!("contenuto inatteso: {}", path.display()).into());
+            }
+        }
+    }
+    let reports = [
+        fs::read_to_string(documents.join("Riparazione 1.txt"))?,
+        fs::read_to_string(volume::documents(directory, "1001")?.join("Riparazione 1.txt"))?,
+    ];
+    let done = reports.map(|report| report.matches("Eseguito: ").count());
+    if done != [1, 2] {
+        return Err(format!("eliminazioni nei rapporti: {done:?}").into());
     }
     Ok(())
 }

@@ -63,6 +63,7 @@ Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conse
 - Si annullano solo i nuovi nomi e gli spostamenti dentro lo stesso disco.
 - Una copia interrotta perché il disco è stato tolto resta nascosta, con un nome che inizia con `.rustyfiles-incompleto-`. La copia successiva nella stessa cartella la elimina.
 - **Un disco vuoto o danneggiato si può preparare.** RustyFiles spiega che cosa può contenere, chiede conferma e lo cancella. Poi lo apre, pronto per i file, in formato exFAT. Il comando non compare per i dischi che il sistema sa leggere.
+- **Controlla un disco…** apre [RustyDisks](rustydisks.md), che cerca di recuperare i file prima di rinunciarvi. RustyFiles lascia prima i dischi che sta mostrando, e non può riparare.
 
 ## Archivi
 

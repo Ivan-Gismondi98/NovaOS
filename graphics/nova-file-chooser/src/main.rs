@@ -21,7 +21,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
     let display = service(nova_display_client::SERVICE).ok_or("nessuno schermo")?;
-    let disks = System::new(service(nova_external_disks::SERVICE));
+    // Non apre altri programmi.
+    let disks = System::new(service(nova_external_disks::SERVICE), None);
     let documents = "/documenti".into();
     let options = nova_file_chooser::options(&request)?;
     let asker = Box::new(asker);

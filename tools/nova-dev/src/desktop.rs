@@ -84,6 +84,8 @@ pub(crate) enum Script {
     Voice,
     /// Lo schermo si blocca da solo se nessuno usa il computer.
     Idle,
+    /// Controllo e riparazione di un disco esterno, anche con il lettore dello schermo.
+    Repairs,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -117,6 +119,7 @@ impl Script {
             Self::Reader => "lettore",
             Self::Voice => "voce",
             Self::Idle => "inattivita",
+            Self::Repairs => "rustydisks",
             Self::Real => "desktop-vero",
         }
     }
@@ -252,9 +255,13 @@ pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(
     check(Script::Idle, directory, log, end)
 }
 
+pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Repairs, directory, log, end)
+}
+
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     // Il controller USB dei dischi può avere una tastiera.
-    let has_usb = matches!(script, Script::Files | Script::Copies);
+    let has_usb = matches!(script, Script::Files | Script::Copies | Script::Repairs);
     let count = if has_usb { 4 } else { 3 };
     wait_for(log, &format!("Dispositivi di input pronti: {count}"), end)?;
     let expected = expected(directory);
@@ -304,6 +311,10 @@ fn run(
         ["guarda", name] => {
             let clock = clock.as_ref().ok_or("orologio non indicato")?;
             see(user, expected, name, Some(clock))
+        }
+        ["con-calma"] => {
+            user.expect_work();
+            Ok(())
         }
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
@@ -378,7 +389,7 @@ fn see(
         corner: (0, 0),
         size: SCREEN,
     };
-    let end = user.limit();
+    let end = user.next_limit();
     loop {
         let found = user.photo()?;
         let mut results = pictures

@@ -2,7 +2,7 @@
 
 `storage/nova-disk-repair` è il programma che esamina e ripara un volume ext4 di un disco esterno per conto di una finestra. Usa il [controllo di ext4](controllo-ext4.md), che spiega che cosa si corregge, si recupera e si elimina. I motivi delle scelte sono nella [decisione 0196](../decisions/0196-servizio-di-riparazione.md).
 
-**Manca ancora la finestra**: per ora lo usano solo le prove.
+La finestra è [RustyDisks](../apps/rustydisks.md).
 
 ## Diritti
 
