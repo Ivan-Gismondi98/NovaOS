@@ -388,7 +388,9 @@ mod nova {
     use std::path::Path;
     use std::time::Instant;
 
-    use nova_engine_client::{Broken, Command, Engine, Event, LIMIT, Place, Size, no_network};
+    use nova_engine_client::{
+        Broken, Command, Engine, Event, LIMIT, MEMORY, Place, Size, no_network,
+    };
 
     use super::{Duration, LONG, Motor, SIZE, check};
 
@@ -414,6 +416,7 @@ mod nova {
         let place = Place {
             root: root.into(),
             temporary: crate::TEMPORARY.into(),
+            memory: MEMORY,
             limit: LIMIT,
         };
         let mut engine =

@@ -13,7 +13,7 @@ mod link;
 mod local;
 
 #[cfg(target_os = "nova")]
-pub use engine::{Engine, LIMIT, Place};
+pub use engine::{Engine, LIMIT, MEMORY, Place};
 pub use link::{Broken, Link, Replies, no_network};
 #[cfg(target_os = "linux")]
 pub use local::Local;

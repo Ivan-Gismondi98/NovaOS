@@ -77,6 +77,8 @@ const PAGE: u64 = 4096;
 const FREE_MEMORY: u64 = 32 << 20;
 /// Con il motore delle pagine: quanto basta per aprire un sito. Ne può occupare di più, se c'è.
 const ENGINE_MEMORY: u64 = 700 << 20;
+/// Memoria che il motore lascia alle altre applicazioni: una pagina che ne chiede sempre di più non deve chiuderle.
+const SPARE_MEMORY: u64 = 60 << 20;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 6;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
@@ -638,7 +640,7 @@ impl Manager {
         }
         let is_linux = application.manifest.platform == Platform::Linux;
         let uses_engine = application.manifest.uses_engine;
-        check_memory(name, uses_engine)?;
+        let free = check_memory(name, uses_engine)?;
         if (is_linux || uses_engine) && !nova_launcher::supports_linux() {
             return Err(Refusal::Compatibility);
         }
@@ -685,6 +687,9 @@ impl Manager {
         let command = command.and_then(|mut command| {
             if uses_fonts {
                 self.fonts.give(&mut command);
+            }
+            if uses_engine {
+                command.arg((free - SPARE_MEMORY).to_string());
             }
             if is_settings {
                 command.args(&subject);
@@ -944,8 +949,8 @@ fn give_requests(command: &mut Command) -> io::Result<Channel> {
     Ok(near)
 }
 
-/// Rifiuta un'altra applicazione se la memoria della sessione è quasi piena.
-fn check_memory(name: &str, uses_engine: bool) -> Result<(), Refusal> {
+/// Byte liberi per la sessione. Rifiuta un'altra applicazione se sono quasi finiti.
+fn check_memory(name: &str, uses_engine: bool) -> Result<u64, Refusal> {
     let (needed, refusal) = if uses_engine {
         (ENGINE_MEMORY, Refusal::EngineMemory)
     } else {
@@ -954,7 +959,7 @@ fn check_memory(name: &str, uses_engine: bool) -> Result<(), Refusal> {
     let usage = process::own_usage().map_err(|_| Refusal::Unavailable)?;
     let free = usage.limit.saturating_sub(usage.pages) * PAGE;
     if free >= needed {
-        return Ok(());
+        return Ok(free);
     }
     let limit = usage.limit * PAGE;
     eprintln!("{name} non avviata: liberi {free} byte su {limit}, ne servono {needed}");

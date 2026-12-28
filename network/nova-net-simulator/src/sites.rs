@@ -339,10 +339,14 @@ fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result
         stream.flush()?;
         match response.ending {
             Ending::Complete => {}
-            Ending::Endless => loop {
+            Ending::Endless => {
+                // Riempie la finestra, poi va piano: la prova riguarda l'attesa, non la memoria.
                 stream.write_all(&b"<p>ancora</p>\n".repeat(64))?;
-                thread::sleep(Duration::from_millis(20));
-            },
+                loop {
+                    stream.write_all(b"<p>ancora</p>\n")?;
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
             _ => return Ok(()),
         }
     }

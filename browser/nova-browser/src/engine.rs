@@ -50,7 +50,7 @@ fn connect<S: System>(
 }
 
 /// Avvia un motore isolato, contenuto nel pacchetto del browser. Vedere [`crate::Start`]. `network` manca se l'utente non
-/// ha dato il permesso.
+/// ha dato il permesso. `memory` sono i byte che il motore può usare, al massimo.
 ///
 /// # Errors
 ///
@@ -58,6 +58,7 @@ fn connect<S: System>(
 #[cfg(target_os = "nova")]
 pub fn start(
     network: Option<&nova_net_client::Network>,
+    memory: u64,
     size: Size,
     largest: Size,
 ) -> io::Result<Box<dyn Motor>> {
@@ -69,6 +70,7 @@ pub fn start(
         root: "/applicazione/motore".into(),
         // Nella cartella privata, svuotata a ogni avvio.
         temporary: "/dati/motore".into(),
+        memory,
         limit: nova_engine_client::LIMIT,
     };
     let authority = std::fs::read(AUTHORITY).ok();

@@ -26,7 +26,7 @@ const PROGRAM: &str = "/usr/bin/nova-engine";
 const THREADS: NonZero<u32> = NonZero::new(96).unwrap();
 /// Memoria del motore, al massimo. Superarla chiude solo lui. Una pagina semplice ne usa circa 440 MiB, diversi siti
 /// veri uno dopo l'altro 300 di più.
-const MEMORY: u64 = 1 << 30;
+pub const MEMORY: u64 = 1 << 30;
 /// Attesa più lunga di una risposta. La prima immagine richiede molti secondi, durante i quali il motore non risponde.
 pub const LIMIT: Duration = Duration::from_secs(120);
 
@@ -37,6 +37,8 @@ pub struct Place {
     pub root: PathBuf,
     /// Cartella in cui il motore può scrivere, riservata a lui: ciò che contiene si elimina a ogni avvio.
     pub temporary: PathBuf,
+    /// Memoria che il motore può usare, al massimo [`MEMORY`].
+    pub memory: u64,
     /// Attesa più lunga di una risposta, di solito [`LIMIT`].
     pub limit: Duration,
 }
@@ -93,7 +95,7 @@ impl Engine {
             .env("GALLIVM_PERF", "nopt")
             .current_dir("/")
             .many_threads(THREADS)
-            .share_memory(MEMORY)
+            .share_memory(place.memory.min(MEMORY))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .folder("/tmp", &place.temporary, true)

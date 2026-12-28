@@ -21,7 +21,7 @@ Fino alla seconda tappa il motore consegnava al browser ogni richiesta già pron
 | Cookie | Solo del sito nella barra dell'indirizzo, finché la finestra è aperta | Un inserzionista non riconosce la stessa persona su siti diversi |
 | Rete di casa | Nessun indirizzo privato o di questo computer, controllato **dopo** aver tradotto il nome | Un sito qualunque può dare al proprio nome l'indirizzo del router |
 | Connessioni | Otto insieme, sei per server, il limite del servizio di rete. Con HTTP/2 ne basta una per server. Le altre attendono | Bastano ai siti provati |
-| Memoria | Il motore può usare fino a 1 GiB invece di 640 MiB, e tiene pronte solo le due pagine più vicine nella cronologia | Dopo una ventina di pagine la memoria finiva e il motore si interrompeva |
+| Memoria | Il motore può usare la memoria libera della sessione, fino a 1 GiB invece di 640 MiB, ma ne lascia sempre 60 MiB alle altre applicazioni. Nella cronologia tiene pronte solo le due pagine più vicine | Alcuni siti veri uno dopo l'altro ne richiedono più di 700. Una pagina che ne chiede sempre di più chiude il motore, e il browser permette di riaprirlo |
 | Ricerca | DuckDuckGo, nella versione senza JavaScript, solo premendo Invio | Funziona meglio con Servo, e nulla parte mentre si scrive |
 | Nome del browser | Quello di Servo | Non si finge un altro browser, anche se qualche sito risponderà peggio |
 | Prova delle reti | Un'autorità di prova accanto al programma, che `tools/nova-dev` mette solo sui dischi degli scenari | Nessun pacchetto preparato con `cargo nova engine` la contiene |
@@ -34,6 +34,7 @@ Il piano diceva che il permesso di usare Internet si chiede al primo sito. NOVA 
 
 - Il motore può essere controllato da chi scrive una pagina. Ogni sua richiesta ha limiti: 256 connessioni chieste, 256 KiB in attesa per direzione. Una richiesta sbagliata chiude quella connessione, non le altre.
 - Una connessione già aperta non si accorge del cavo staccato. Dopo due secondi senza risposta il browser controlla la rete.
+- Tornando indietro di più di due pagine il motore le chiede di nuovo al sito. Se una era la risposta a un modulo, il modulo viene inviato un'altra volta: gli altri browser prima lo chiedono, Servo no.
 - Una pagina interrotta a metà resta visibile, come negli altri browser.
 - L'avviso sul motivo di un errore lo scrive il browser: la pagina di errore di Servo non si vede.
 
