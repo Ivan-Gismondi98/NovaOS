@@ -11,14 +11,13 @@ use nova_package::{
 };
 
 use crate::Error;
-use crate::cli::{ChangeKeyOptions, PackageOptions};
 
 /// Byte copiati alla volta.
 const CHUNK: usize = 64 << 10;
 
 /// Crea una chiave, che solo chi possiede il file può leggere. Non sostituisce un file esistente: senza la
 /// vecchia chiave non si potrebbero più aggiornare le applicazioni già pubblicate.
-pub(crate) fn create_key(path: &Path) -> Result<(), Error> {
+pub fn create_key(path: &Path) -> Result<(), Error> {
     let mut bytes = [0; 32];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     let mut options = OpenOptions::new();
@@ -37,12 +36,13 @@ pub(crate) fn create_key(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn create(options: &PackageOptions) -> Result<(), Error> {
-    let key = read_key(&options.key)?;
-    let package = write(&options.folder, &key, &options.output)?;
+/// Crea il pacchetto dell'applicazione in `folder` e ne scrive il riassunto.
+pub fn create(folder: &Path, key: &Path, output: &Path) -> Result<(), Error> {
+    let key = read_key(key)?;
+    let package = write(folder, &key, output)?;
     println!(
         "Pacchetto creato: {} ({} {}, {} file)\nChiave pubblica: {}",
-        options.output.display(),
+        output.display(),
         package.manifest.name,
         package.manifest.version,
         package.files.len(),
@@ -52,10 +52,10 @@ pub(crate) fn create(options: &PackageOptions) -> Result<(), Error> {
 }
 
 /// Aggiunge al manifesto l'autorizzazione della vecchia chiave per quella nuova.
-pub(crate) fn change_key(options: &ChangeKeyOptions) -> Result<(), Error> {
-    let old = read_key(&options.key)?;
-    let new = PublicKey::parse(&options.new).ok_or("--new non è una chiave pubblica")?;
-    let path = options.folder.join(nova_app_manifest::FILE);
+pub fn change_key(folder: &Path, key: &Path, new: &str) -> Result<(), Error> {
+    let old = read_key(key)?;
+    let new = PublicKey::parse(new).ok_or("--new non è una chiave pubblica")?;
+    let path = folder.join(nova_app_manifest::FILE);
     let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let wrong = |error| format!("manifesto errato: {error:?}");
     let name = Manifest::parse(&text).map_err(wrong)?.name;
@@ -65,7 +65,7 @@ pub(crate) fn change_key(options: &ChangeKeyOptions) -> Result<(), Error> {
         return Err("la vecchia chiave ha già ceduto l'applicazione, o è uguale alla nuova".into());
     }
     // Un errore a metà non deve rovinare il manifesto.
-    let partial = options.folder.join(".applicazione.parziale");
+    let partial = folder.join(".applicazione.parziale");
     fs::write(&partial, text)?;
     fs::rename(&partial, &path)?;
     println!(
@@ -75,7 +75,7 @@ pub(crate) fn change_key(options: &ChangeKeyOptions) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn read_key(path: &Path) -> Result<SecretKey, Error> {
+pub fn read_key(path: &Path) -> Result<SecretKey, Error> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let bytes = from_hex(text.trim())
         .ok_or_else(|| format!("{} non contiene una chiave", path.display()))?;
@@ -83,7 +83,7 @@ pub(crate) fn read_key(path: &Path) -> Result<SecretKey, Error> {
 }
 
 /// Crea in `output` il pacchetto dell'applicazione in `folder`.
-pub(crate) fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Package, Error> {
+pub fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Package, Error> {
     let manifest = folder.join(nova_app_manifest::FILE);
     let manifest = fs::read_to_string(&manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
@@ -112,7 +112,7 @@ pub(crate) fn write(folder: &Path, key: &SecretKey, output: &Path) -> Result<Pac
 }
 
 /// Aggiunge a `folder` la firma che avrebbe se venisse da un pacchetto, per installarla senza il servizio.
-pub(crate) fn seal(folder: &Path, key: &SecretKey) -> Result<(), Error> {
+pub fn seal(folder: &Path, key: &SecretKey) -> Result<(), Error> {
     let manifest = fs::read_to_string(folder.join(nova_app_manifest::FILE))?;
     let mut files = Vec::new();
     collect(folder, "", &mut files)?;
@@ -224,13 +224,9 @@ mod tests {
 
         // Solo la nuova chiave può firmare, dopo il cambio.
         let next = SecretKey::new(&[9; 32]);
-        let options = ChangeKeyOptions {
-            folder: folder.clone(),
-            key: root.join("chiave"),
-            new: next.public().to_string(),
-        };
-        change_key(&options).unwrap();
-        assert!(change_key(&options).is_err());
+        let change = || change_key(&folder, &root.join("chiave"), &next.public().to_string());
+        change().unwrap();
+        assert!(change().is_err());
         assert!(write(&folder, &key, &output).is_err());
         let package = write(&folder, &next, &output).unwrap();
         assert!(is_successor(&package.manifest, &package.key, &key.public()));

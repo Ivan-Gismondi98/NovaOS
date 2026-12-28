@@ -1,0 +1,15 @@
+[package]
+name = "nova-getrandom"
+description = "Numeri casuali del sistema per le librerie che usano getrandom"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "nova")'.dependencies]
+getrandom = { version = "0.4.4", default-features = false }
+nova-rt = { path = "../nova-rt" }
+
+[lints]
+workspace = true

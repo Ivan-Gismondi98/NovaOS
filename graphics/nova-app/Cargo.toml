@@ -1,0 +1,22 @@
+[package]
+name = "nova-app"
+description = "Libreria per scrivere applicazioni di NOVA OS: finestra, file scelti dall'utente e segreti"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-ui = { path = "../nova-ui" }
+
+# I servizi esistono solo su NOVA OS: altrove si prova il resto.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-file-choice = { path = "../../applications/nova-file-choice" }
+nova-getrandom = { path = "../../userland/nova-getrandom" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
+
+[lints]
+workspace = true

@@ -370,3 +370,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0197](0197-protocollo-wireguard.md) | Libreria e protocollo per la VPN | Approvata; dettagli per delega, da rivedere |
 | [0198](0198-servizio-vpn.md) | Servizio della VPN e traffico fermo in caso di caduta | Approvata; dettagli per delega, da rivedere |
 | [0199](0199-chiavi-e-conferme-vpn.md) | Chiavi della VPN e conferma dell'amministratore | Approvata; dettagli per delega, da rivedere |
+| [0222](0222-kit-per-le-applicazioni.md) | Kit per scrivere applicazioni | Approvata per delega, da rivedere |

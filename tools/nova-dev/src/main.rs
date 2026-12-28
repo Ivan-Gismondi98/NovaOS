@@ -24,7 +24,6 @@ mod interactive;
 mod limine;
 mod linux;
 mod network;
-mod package;
 mod portable;
 mod preferences;
 mod progress;
@@ -33,6 +32,7 @@ mod repairs;
 mod repository;
 mod scenario;
 mod screen;
+mod sdk;
 mod sharing;
 mod sound;
 mod std_library;
@@ -48,6 +48,7 @@ use cli::Command;
 
 /// Errore già pronto per essere mostrato a chi usa lo strumento.
 type Error = Box<dyn std::error::Error>;
+use nova_sdk::package;
 
 fn main() -> ExitCode {
     let command = match cli::parse(std::env::args_os().skip(1)) {
@@ -76,8 +77,13 @@ fn main() -> ExitCode {
         Command::Vm(options) => vm::run(&options),
         Command::Fuzz(options) => fuzz::run(&options),
         Command::Key(path) => package::create_key(&path),
-        Command::ChangeKey(options) => package::change_key(&options),
-        Command::Package(options) => package::create(&options),
+        Command::ChangeKey(options) => {
+            package::change_key(&options.folder, &options.key, &options.new)
+        }
+        Command::Kit(folder) => sdk::create(&folder),
+        Command::Package(options) => {
+            package::create(&options.folder, &options.key, &options.output)
+        }
         Command::Repository(options) => repository::create(&options),
         Command::Dependencies => dependencies::check(),
         Command::Fingerprints => fingerprints::print(),

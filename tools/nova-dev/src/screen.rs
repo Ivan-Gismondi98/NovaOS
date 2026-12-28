@@ -160,6 +160,20 @@ impl Screenshot {
         lit * 20 < pixels.len()
     }
 
+    /// Vero se c'è una finestra sopra allo sfondo, che è una fotografia: solo una finestra ha tratti di colore uniforme.
+    pub(crate) fn has_window(&self) -> bool {
+        const RUN: usize = 100;
+        const ROWS: usize = 50;
+        let rows = self.pixels.chunks_exact(self.size.0 as usize * 3);
+        let is_flat = |row: &&[u8]| {
+            let (pixels, _) = row.as_chunks::<3>();
+            pixels
+                .chunk_by(|left, right| left == right)
+                .any(|run| run.len() >= RUN)
+        };
+        rows.filter(is_flat).count() >= ROWS
+    }
+
     /// Confronta il contenuto di una finestra con i pixel attesi: rosso, verde, blu e opacità. Non guarda il bordo,
     /// disegnato dal servizio grafico, e i quadrati di lato `skipped` negli angoli arrotondati. Con zero guarda tutto.
     /// I punti attesi trasparenti hanno un contenuto che non si può prevedere.

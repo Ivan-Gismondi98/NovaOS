@@ -1019,6 +1019,7 @@ dependencies = [
  "nova-partition",
  "nova-recovery",
  "nova-repository",
+ "nova-sdk",
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
@@ -1305,6 +1306,14 @@ dependencies = [
  "nova-display-protocol",
  "nova-interaction",
  "nova-preferences",
+]
+
+[[package]]
+name = "nova-getrandom"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "nova-rt",
 ]
 
 [[package]]
@@ -1919,6 +1928,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sdk"
+version = "0.1.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
+]
+
+[[package]]
 name = "nova-secrets"
 version = "0.0.0"
 dependencies = [
@@ -2498,7 +2515,7 @@ dependencies = [
  "gotatun-noise",
  "gotatun-packet",
  "mock_instant",
- "nova-rt",
+ "nova-getrandom",
  "zeroize",
 ]
 

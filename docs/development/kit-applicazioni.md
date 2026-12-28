@@ -1,0 +1,109 @@
+# Kit per scrivere applicazioni
+
+Con il kit si scrive, si prova e si impacchetta un'applicazione di NOVA OS **senza il repository del sistema e senza rete**. È una cartella sola, che si può spostare.
+
+**Stato: sperimentale, per uso interno.** La licenza di NOVA OS non è ancora scelta, quindi il kit non va distribuito. Le interfacce possono cambiare, vedere [Versioni](#versioni).
+
+## Creare il kit
+
+Dalla radice del repository, su Linux o in WSL:
+
+```sh
+cargo nova sdk ~/nova-kit
+```
+
+La cartella non deve esistere. Serve la rete solo se mancano le librerie di terze parti già scaricate da una compilazione di NOVA OS.
+
+| Nel kit | Contenuto |
+|---|---|
+| `nova-sdk` | Il programma con cui si lavora |
+| `libreria-standard` | La libreria standard di Rust per NOVA OS, già compilata |
+| `sistema` | Descrizione di NOVA OS per il compilatore |
+| `librerie` | Sorgenti di `nova-app` e delle librerie del sistema che usa |
+| `terze-parti`, `Cargo.lock` | Librerie di terze parti, con le proprie licenze, nelle versioni provate |
+| `rust.txt` | Versione di Rust richiesta |
+| `LEGGIMI.md` | Questa pagina |
+
+## Primo progetto
+
+Serve Rust, nella versione di `rust.txt`: `rustup toolchain install <versione>`.
+
+```sh
+~/nova-kit/nova-sdk new editor        # crea la cartella `editor`
+cd editor
+~/nova-kit/nova-sdk test              # esegue le prove su questo computer
+~/nova-kit/nova-sdk build             # compila per NOVA OS
+```
+
+Il nome della cartella è l'identificativo dell'applicazione: lettere minuscole, cifre e trattini, fino a 32 caratteri.
+
+| Modello | Contenuto |
+|---|---|
+| `finestra` | Una finestra con un pulsante, che ricorda il proprio stato |
+| `file` | Apre un file scelto dall'utente, ne conta le parole e salva il risultato |
+
+Si sceglie con `--template file`; senza indicarlo vale `finestra`.
+
+```text
+editor/
+├── Cargo.toml          un normale progetto Rust
+├── applicazione.txt    nome, versione, editore e permessi
+├── file/               facoltativa: ciò che l'applicazione trova in /applicazione
+└── src/main.rs
+```
+
+`build` prepara in `target/applicazione` ciò che andrà nel pacchetto. La prima volta compila anche le librerie, in circa un minuto.
+
+## Pubblicare
+
+```sh
+nova-sdk key ~/chiavi/editor                       # una volta sola
+nova-sdk package --key ~/chiavi/editor             # crea editor-0.1.0.nova
+```
+
+La chiave dimostra che gli aggiornamenti vengono da chi ha pubblicato l'applicazione. **Va conservata al sicuro e fuori dal progetto**: chi la perde non può più aggiornare l'applicazione. Chi la possiede può cederla con `nova-sdk change-key`.
+
+Per un aggiornamento si aumenta `versione` in `applicazione.txt`.
+
+## Che cosa può fare un'applicazione
+
+Un'applicazione è un programma Rust normale. File, rete, thread e orologio si usano con la libreria standard; `nova-app` aggiunge il resto.
+
+| Per | Si usa | Permesso |
+|---|---|---|
+| Finestra e componenti | `nova_app::run`, `nova_app::ui` | |
+| Un file scelto dall'utente | `nova_app::files` | |
+| Conservare dati | `std::fs` in `/dati` | |
+| Password e chiavi | `nova_app::secrets` | |
+| File del pacchetto | `std::fs` in `/applicazione` | |
+| Tutti i documenti | `std::fs` in `/documenti` | `documenti`, `modifica-documenti` |
+| Internet | `std::net` | `rete` |
+| Notifiche | `Application::take_notification` | `notifiche` |
+
+La documentazione di ogni interfaccia si prepara dentro un progetto con `nova-sdk doc`, anche senza rete.
+
+- Tutto il resto del computer non esiste, per l'applicazione. Un permesso si dichiara in `applicazione.txt`, con il motivo, e decide l'utente: `permesso = rete: Scaricare le previsioni`.
+- L'interfaccia descrive la schermata a partire dallo stato, e il sistema la aggiorna. Tema, lettore dello schermo, tastiera e tocco funzionano senza altro codice.
+- Gli errori scritti con `eprintln!` finiscono nel registro del sistema.
+
+## Librerie di terze parti
+
+Si aggiungono con `cargo add`, come in ogni progetto Rust. Se una non è nel kit, i comandi vogliono `--online`, che la scarica da crates.io. Non funzionano le librerie che contengono C o che chiamano direttamente un altro sistema operativo. Quelle che usano `getrandom` funzionano dalla versione 0.3.
+
+`cargo check` e gli editor funzionano senza `nova-sdk`, ma controllano il programma per il computer di chi sviluppa.
+
+## Versioni
+
+`nova-app` ha una versione propria, diversa da quella del sistema.
+
+- Fino alla 1.0 una versione minore, come da 0.1 a 0.2, può cambiare le interfacce. Una correzione, come da 0.1.0 a 0.1.1, no.
+- Un'interfaccia da togliere resta per almeno una versione minore, segnata come superata: il compilatore indica che cosa usare al suo posto.
+- `nova_app::ui` contiene i componenti del sistema e cambia più spesso del resto.
+- Un'applicazione contiene le librerie con cui è stata compilata. Un'applicazione già pubblicata dipende solo dal kernel e dai servizi del sistema, che **oggi non garantiscono la compatibilità tra versioni**: fino alla prima versione stabile di NOVA OS può servire ricompilarla.
+- La libreria standard compilata funziona solo con la versione di Rust in `rust.txt`: un kit nuovo può richiederne un'altra.
+
+## Limiti
+
+- Il kit si prepara e si usa su Linux e WSL. Su Windows e macOS non è provato.
+- Non c'è un simulatore: la finestra si vede solo su NOVA OS, per esempio in QEMU.
+- Non ci sono ancora interfacce per suono, appunti, immagini dello schermo e più finestre.

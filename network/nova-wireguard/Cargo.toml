@@ -16,7 +16,7 @@ gotatun-packet = "0.1.0"
 zeroize = { version = "1.9.2", default-features = false }
 
 [target.'cfg(target_os = "nova")'.dependencies]
-nova-rt = { path = "../../userland/nova-rt" }
+nova-getrandom = { path = "../../userland/nova-getrandom" }
 
 [dev-dependencies]
 # L'orologio delle prove: `gotatun-noise` lo usa solo con questa opzione.

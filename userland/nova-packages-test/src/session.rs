@@ -62,7 +62,7 @@ pub(crate) fn authorize(identity: &Identity) -> [u8; 16] {
 }
 
 /// Canale con cui modificare le applicazioni.
-fn administer(identity: &Identity, packages: &Packages) -> Packages {
+pub(crate) fn administer(identity: &Identity, packages: &Packages) -> Packages {
     let ticket = authorize(identity);
     let administrator = packages.administer(ticket, TIMEOUT).unwrap();
     // Il biglietto vale una volta sola.
@@ -72,14 +72,14 @@ fn administer(identity: &Identity, packages: &Packages) -> Packages {
 }
 
 /// Pacchetto letto dal disco.
-struct File {
+pub(crate) struct File {
     package: Package,
     bytes: Vec<u8>,
     head: usize,
 }
 
 impl File {
-    fn open(name: &str) -> Self {
+    pub(crate) fn open(name: &str) -> Self {
         let bytes = fs::read(format!("/programmi/pacchetti/{name}.nova")).unwrap();
         let prefix: &[u8; PREFIX] = bytes.first_chunk().unwrap();
         let head = head_length(prefix).unwrap();
@@ -101,7 +101,7 @@ impl File {
     }
 }
 
-fn install(
+pub(crate) fn install(
     administrator: &Packages,
     installer: &Installer<'_>,
     name: &str,

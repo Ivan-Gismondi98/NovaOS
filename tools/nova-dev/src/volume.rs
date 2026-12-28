@@ -10,10 +10,11 @@ use std::time::{Duration, UNIX_EPOCH};
 use nova_backup::{Archive, Existing, RecoveryKey};
 use nova_package::{SecretKey, hand_over};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size};
+use nova_sdk::project::copy_folder;
 
 use crate::desktop::Script;
-use crate::std_library::{self, copy_directory};
-use crate::{Error, cargo, disk, image, linux, package, repository};
+use crate::std_library;
+use crate::{Error, cargo, disk, image, linux, package, repository, sdk};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 120 * MIB;
@@ -384,6 +385,14 @@ pub(crate) fn create_applications(
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
+/// Come [`create_applications`], con il solo pacchetto di un'applicazione creata con il kit.
+pub(crate) fn create_kit(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let packages = content_path(directory).join("programmi/pacchetti");
+    fs::create_dir_all(&packages)?;
+    sdk::create_package(directory, &packages.join(format!("{}.nova", sdk::EXAMPLE)))?;
+    create_with_desktop(directory, programs, "prova-pacchetti")
+}
+
 /// La vera sessione, con la scrivania di prova.
 fn create_with_desktop(
     directory: &Path,
@@ -678,7 +687,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         fs::copy(declaration, service.join("servizio.txt"))?;
         fs::copy(program, service.join("programma"))?;
     }
-    copy_directory(
+    copy_folder(
         &root.join("docs/design/wallpapers"),
         &content.join("sfondi"),
     )?;
@@ -690,7 +699,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
     ] {
         fs::create_dir_all(content.join(folder))?;
     }
-    copy_directory(&root.join(SOUNDS), &content.join("suoni"))?;
+    copy_folder(&root.join(SOUNDS), &content.join("suoni"))?;
     let key = system_key().public().to_string();
     fs::write(content.join("aggiornamenti/chiave.txt"), key)?;
     Ok(())
@@ -785,7 +794,7 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
 pub(crate) fn create_graphics(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design");
     let resources = content_path(directory).join("programmi/risorse");
-    copy_directory(&design.join("wallpapers"), &resources.join("wallpapers"))?;
+    copy_folder(&design.join("wallpapers"), &resources.join("wallpapers"))?;
     create(directory, programs)
 }
 
@@ -1946,6 +1955,13 @@ pub(crate) fn check_applications(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     let choices = b"nova-permessi 1\n1000 standard breve documenti consenti\n";
     expect_file(&volume, "/permessi/scelte.txt", choices)
+}
+
+/// Come [`check`], per ciò che ha salvato l'applicazione creata con il kit.
+pub(crate) fn check_kit(directory: &Path) -> Result<(), Error> {
+    let private = "/utenti/1000/applicazioni/standard";
+    let path = format!("{private}/{}/conto.txt", sdk::EXAMPLE);
+    expect_file(&extract(directory)?, &path, b"3")
 }
 
 /// Come [`check`], per ciò che hanno scritto le applicazioni per Linux.

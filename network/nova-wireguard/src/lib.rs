@@ -7,9 +7,11 @@ mod configuration;
 mod error;
 mod keys;
 mod network;
-#[cfg(target_os = "nova")]
-mod random;
 mod tunnel;
+
+// Dà numeri casuali a `getrandom`.
+#[cfg(target_os = "nova")]
+use nova_getrandom as _;
 
 pub use configuration::{Configuration, Endpoint, Host, Ignored, MAX_LEN, Peer};
 pub use error::{Error, Problem};
