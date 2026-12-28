@@ -41,4 +41,4 @@ Ognuna con il proprio piano operativo, una PR e un'approvazione.
 
 ## Verifica
 
-Solo quella dello studio: una pagina di prova in NOVA OS e sei siti su Linux.
+Solo quella dello studio: una pagina di prova in NOVA OS, anche in una finestra con clic e testo, e sei siti su Linux. In NOVA OS il passaggio a una seconda pagina non riesce, per il limite di 32 thread per processo.
