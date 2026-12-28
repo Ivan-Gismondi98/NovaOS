@@ -13,9 +13,11 @@ extern crate alloc;
 mod calls;
 mod files;
 mod load;
+mod local;
 mod memory;
 mod polls;
 mod processes;
+mod pulse;
 mod shared;
 mod sockets;
 mod sound;
@@ -80,6 +82,9 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     let terminal = terminal.map(Rc::new);
     if display.is_some() {
         variables.extend(wayland::VARIABLES.map(|text| text.as_bytes().to_vec()));
+    }
+    if audio.is_some() {
+        variables.push(pulse::VARIABLE.as_bytes().to_vec());
     }
     let services = Services {
         network,

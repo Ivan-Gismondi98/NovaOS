@@ -1,0 +1,14 @@
+[package]
+name = "nova-linux-pulse"
+description = "Suono dei programmi per Linux, con il protocollo di PulseAudio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-linux-abi = { path = "../nova-linux-abi" }
+
+[lints]
+workspace = true

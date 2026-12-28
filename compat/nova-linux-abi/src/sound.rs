@@ -10,6 +10,8 @@ pub type Frame = [i16; 2];
 const RATE: u32 = 48_000;
 /// Byte di un campione per tutti i canali, al massimo.
 const MAX_SIZE: usize = 8;
+/// Il campione più alto. Quello più basso supera di poco -1, e torna uguale.
+const LOUDEST: f32 = 32_767.0;
 
 /// Campioni che i programmi possono usare.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,9 +21,16 @@ pub enum Samples {
     /// Con segno, dal byte meno significativo.
     Short,
     Long,
+    /// 24 bit in 3 byte.
+    Packed,
+    /// 24 bit in 4 byte, con quello più significativo da ignorare.
+    Padded,
+    /// Con la virgola, da -1 a 1.
+    Float,
 }
 
 impl Samples {
+    /// Quelli che i dispositivi OSS e ALSA dichiarano.
     pub const ALL: [Self; 3] = [Self::Byte, Self::Short, Self::Long];
 
     /// Numero dell'interfaccia OSS: un bit per formato.
@@ -31,6 +40,9 @@ impl Samples {
             Self::Byte => 0x8,
             Self::Short => 0x10,
             Self::Long => 0x1000,
+            Self::Float => 0x4000,
+            Self::Padded => 0x8000,
+            Self::Packed => 0x4_0000,
         }
     }
 
@@ -38,7 +50,8 @@ impl Samples {
         match self {
             Self::Byte => 1,
             Self::Short => 2,
-            Self::Long => 4,
+            Self::Packed => 3,
+            Self::Long | Self::Padded | Self::Float => 4,
         }
     }
 }
@@ -78,9 +91,24 @@ impl SoundFormat {
         own as usize * self.frame_size()
     }
 
+    /// Byte che, ripetuto, non si sente.
+    #[must_use]
+    pub fn silence(self) -> u8 {
+        match self.samples {
+            Samples::Byte => 0x80,
+            _ => 0,
+        }
+    }
+
     fn read(self, data: &[u8]) -> Frame {
         let size = self.samples.size();
         let read = |channel: usize| match data[channel * size..][..size] {
+            [a, b, c, d] if self.samples == Samples::Float => {
+                let value = f32::from_le_bytes([a, b, c, d]) * LOUDEST;
+                // La conversione toglie la parte dopo la virgola, e limita i valori troppo grandi.
+                (value + 0.5_f32.copysign(value)) as i16
+            }
+            [_, low, high, _] if self.samples == Samples::Padded => i16::from_le_bytes([low, high]),
             [value] => i16::from_le_bytes([0, value ^ 0x80]),
             // I due byte più significativi.
             [.., low, high] => i16::from_le_bytes([low, high]),
@@ -98,6 +126,12 @@ impl SoundFormat {
                 Samples::Byte => target.push((value >> 8) as u8 ^ 0x80),
                 Samples::Short => target.extend(value.to_le_bytes()),
                 Samples::Long => target.extend((i32::from(*value) << 16).to_le_bytes()),
+                Samples::Packed => {
+                    let [low, high] = value.to_le_bytes();
+                    target.extend([0, low, high]);
+                }
+                Samples::Padded => target.extend((i32::from(*value) << 8).to_le_bytes()),
+                Samples::Float => target.extend((f32::from(*value) / LOUDEST).to_le_bytes()),
             }
         }
     }
@@ -238,7 +272,9 @@ mod tests {
     use super::*;
 
     fn formats() -> impl Iterator<Item = SoundFormat> {
-        Samples::ALL.into_iter().flat_map(|samples| {
+        let others = [Samples::Packed, Samples::Padded, Samples::Float];
+        let all = Samples::ALL.into_iter().chain(others);
+        all.flat_map(|samples| {
             [false, true].into_iter().flat_map(move |is_stereo| {
                 [4000, 8000, 44_100, 48_000, 192_000].map(|rate| SoundFormat {
                     samples,
@@ -294,6 +330,40 @@ mod tests {
             SoundReader::new(format).read(&written, &mut result);
             assert_eq!(result, [[75 << 8; 2]]);
         }
+    }
+
+    #[test]
+    fn every_sample_survives_the_wider_formats() {
+        for samples in [
+            Samples::Long,
+            Samples::Packed,
+            Samples::Padded,
+            Samples::Float,
+        ] {
+            let format = SoundFormat {
+                samples,
+                is_stereo: false,
+                rate: RATE,
+            };
+            let all = (i16::MIN..=i16::MAX)
+                .map(|value| [value; 2])
+                .collect::<Vec<_>>();
+            let (mut data, mut result) = (Vec::new(), Vec::new());
+            SoundWriter::new(format).write(&all, &mut data);
+            SoundReader::new(format).read(&data, &mut result);
+            assert!(result == all, "{samples:?}");
+        }
+        // Fuori dai limiti, o senza senso.
+        let format = SoundFormat {
+            samples: Samples::Float,
+            is_stereo: false,
+            rate: RATE,
+        };
+        let data = [9.0, -9.0, f32::INFINITY, f32::NAN].map(f32::to_le_bytes);
+        let mut result = Vec::new();
+        SoundReader::new(format).read(data.as_flattened(), &mut result);
+        let expected = [i16::MAX, i16::MIN, i16::MAX, 0].map(|value| [value; 2]);
+        assert_eq!(result, expected);
     }
 
     #[test]

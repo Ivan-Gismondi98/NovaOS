@@ -23,6 +23,7 @@ Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pac
 | python3.12 | 3.12.3 | `python3.12` | JSON e server HTTP della libreria standard | Riuscito |
 | curl | 8.5.0 | `curl` | Pagina scaricata da `python3.12`, senza TLS | Riuscito |
 | alsa-utils | 1.2.9 | `aplay`, `arecord` | [Suono e microfono](programmi-linux.md#suono) senza configurazione, scenario `linux-audio` | Riuscito |
+| pulseaudio-utils | 16.1 | `pactl`, `paplay`, `parecord` | [PulseAudio](programmi-linux.md#pulseaudio) senza configurazione: descrizione del servizio, 24 bit riprodotti e 16 registrati, senza perdere campioni | Riuscito, provato a mano |
 | mpg123 | 1.32.5 | `mpg123` | Un file MP3, con `-o oss` | Riuscito, provato a mano |
 | l3afpad | 0.8.18 | `l3afpad`, editor con GTK 3 | Testo scritto e salvato, menu, chiusura | Riuscito, provato a mano |
 | galculator | 2.1.4 | `galculator`, calcolatrice con GTK 3 | Un conto dalla tastiera | Riuscito, provato a mano |

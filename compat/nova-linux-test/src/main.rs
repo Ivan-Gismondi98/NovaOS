@@ -7,15 +7,18 @@ mod drawing;
 mod files;
 mod network;
 mod processes;
+mod pulse;
 mod signals;
 mod sound;
 mod threads;
 mod window;
 
 use std::collections::HashMap;
-use std::ffi::{c_int, c_long, c_void};
-use std::io::{self, IsTerminal, Read, Write};
+use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
+use std::fs::File;
+use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::process::{ExitCode, abort};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, hint, panic, ptr, slice, thread};
@@ -56,6 +59,7 @@ unsafe extern "C" {
     fn getrusage(who: c_int, usage: *mut u64) -> c_int;
     fn sysinfo(computer: *mut u64) -> c_int;
     fn madvise(address: *mut c_void, length: usize, advice: c_int) -> c_int;
+    fn memfd_create(name: *const c_char, options: c_uint) -> c_int;
 }
 
 fn main() -> ExitCode {
@@ -85,6 +89,14 @@ fn main() -> ExitCode {
             signals::check().unwrap();
             println!("Segnali provati");
             files::leave_mark().unwrap();
+            ExitCode::SUCCESS
+        }
+        Some("pulse") => {
+            pulse::check().unwrap();
+            ExitCode::SUCCESS
+        }
+        Some("pulse-microfono") => {
+            pulse::record().unwrap();
             ExitCode::SUCCESS
         }
         Some("suono") => {
@@ -309,7 +321,69 @@ fn check_memory() {
     assert_eq!(code(Pages::new(PAGE, WRITE | EXECUTE)), ACCESS);
     assert_eq!(code(pages.protect(0..PAGE, WRITE | EXECUTE)), ACCESS);
     assert_eq!(code(Pages::new(0, READ)), INVALID);
+    check_shared_memory().unwrap();
     println!("Memoria provata");
+}
+
+/// Un file senza nome conserva il proprio contenuto anche quando non lo si vede.
+fn check_shared_memory() -> io::Result<()> {
+    const SHARED: c_int = 1;
+    const FIXED: c_int = 0x10;
+    /// Più della metà della memoria concessa: una copia non ci starebbe. Si usano solo tre pagine.
+    const LENGTH: usize = 16 << 20;
+    // SAFETY: il nome termina con uno zero.
+    let file = unsafe { memfd_create(c"prova".as_ptr(), 0) };
+    done(file.min(0))?;
+    // SAFETY: il file è appena stato creato, e non è di nessun altro.
+    let mut file = unsafe { File::from_raw_fd(file) };
+    file.set_len(LENGTH as u64)?;
+    let show = |file: &File| {
+        let null = ptr::null_mut();
+        Pages::map(null, LENGTH, READ | WRITE, SHARED, file.as_raw_fd(), 0)
+    };
+    let mut pages = show(&file)?;
+    pages.content()[..3].copy_from_slice(b"uno");
+    pages.content()[LENGTH - 1] = 9;
+    pages.protect(0..PAGE, 0)?;
+    drop(pages);
+
+    // Scrivere nel file mentre non lo si vede, e rivederlo.
+    file.set_len(2 * PAGE as u64)?;
+    file.write_all(b"due")?;
+    let mut pages = Pages::map(
+        ptr::null_mut(),
+        2 * PAGE,
+        READ | WRITE,
+        SHARED,
+        file.as_raw_fd(),
+        0,
+    )?;
+    assert_eq!(&pages.content()[..4], b"due\0");
+    pages.content()[PAGE] = 7;
+    let place = pages.0;
+    drop(pages);
+    // Lo stesso posto per altra memoria: il file non deve cambiare.
+    let mut other = Pages::at(place, 2 * PAGE, READ | WRITE, ANONYMOUS | FIXED)?;
+    assert_eq!((other.0, other.content()[PAGE]), (place, 0));
+    other.content().fill(1);
+    file.seek(SeekFrom::Start(0))?;
+    let mut content = Vec::new();
+    file.read_to_end(&mut content)?;
+    assert_eq!((content.len(), &content[..4]), (2 * PAGE, &b"due\0"[..]));
+    assert_eq!((content[PAGE - 1], content[PAGE]), (0, 7));
+    // Chiuso prima il file, poi tolta la memoria.
+    file.set_len(LENGTH as u64)?;
+    let mut pages = show(&file)?;
+    // Ciò che si toglie dalla fine torna a zero.
+    pages.content()[PAGE + 1] = 8;
+    pages.content()[3 * PAGE] = 8;
+    file.set_len(PAGE as u64 + 1)?;
+    file.set_len(LENGTH as u64)?;
+    drop(file);
+    let content = pages.content();
+    let ends = [PAGE, PAGE + 1, 3 * PAGE].map(|index| content[index]);
+    assert_eq!(ends, [7, 0, 0]);
+    Ok(())
 }
 
 /// Richieste errate: ricevono un errore e il programma prosegue.

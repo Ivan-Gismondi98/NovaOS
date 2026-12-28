@@ -11,6 +11,7 @@ NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificar
 | Kernel | Non conosce Linux. Offre memoria a indirizzi scelti e rimanda le istruzioni `syscall` a una funzione dello stesso processo, vedere [Processi](../kernel/processi.md#programmi-di-altri-sistemi) |
 | `compat/nova-linux-runtime` | Carica il programma, ne prepara lo stack e ne traduce le chiamate |
 | `compat/nova-linux-wayland` | La parte del servizio grafico nel protocollo Wayland. Non chiama il sistema: si prova su Linux, anche con programmi veri |
+| `compat/nova-linux-pulse` | La parte del servizio audio nel protocollo di PulseAudio. Anche questo si prova su Linux |
 | `compat/nova-linux-abi` | Formato dei programmi, stack iniziale, regole della memoria, numeri e nomi delle chiamate. Si prova su Linux |
 | `compat/nova-linux-test` | Programma Rust ordinario per Linux, usato nelle prove |
 
@@ -33,7 +34,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi, e la presa delle [finestre](#finestre) |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
-| Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`, tranne che con `memfd_create`, dentro lo stesso processo. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
+| Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`, tranne che con `memfd_create`, dentro lo stesso processo. Finché il file è aperto, il contenuto conserva i propri indirizzi anche dopo `munmap`. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
 | Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
@@ -110,7 +111,21 @@ Limiti:
 - con OSS il suono parte sempre appena c'è: `SNDCTL_DSP_SETTRIGGER` si accetta senza effetto;
 - le regolazioni di `/dev/mixer` e di ALSA non esistono: decide il servizio audio;
 - riducendo i campioni al secondo, per esempio da 96000 a 48000, i suoni più acuti possono lasciare un disturbo, perché manca un filtro;
-- mancano PulseAudio e PipeWire.
+- mancano il protocollo proprio di PipeWire e i suoni con più di due canali.
+
+### PulseAudio
+
+I programmi che usano PulseAudio, direttamente o attraverso la libreria `libpulse`, funzionano senza configurazione. Chi ha il servizio audio trova nella variabile `PULSE_SERVER` l'indirizzo di una presa: risponde `compat/nova-linux-pulse`, nello stesso processo. I motivi sono nella decisione [0232](../decisions/0232-pulseaudio-per-i-programmi-linux.md).
+
+| Aspetto | Valori |
+|---|---|
+| Campioni | 8, 16, 24 e 32 bit e virgola mobile, su 1 o 2 canali |
+| Flussi | Al massimo 32 insieme per ogni programma |
+| Funzioni | Riproduzione, registrazione, pausa, fine attesa, svuotamento, volume e silenzio del flusso, posizione e ritardo |
+| Dispositivi | Uno per ascoltare e uno per registrare, entrambi «NOVA». Il loro volume non si cambia da un programma |
+| Microfono | Senza il permesso, «accesso negato» |
+
+La libreria tenta di riservare per sé il file `cookie`, che qui non serve, e può scrivere `lock: Invalid argument`: i blocchi tra programmi sui file mancano ancora, e il suono funziona comunque. Il suono avanza quando il programma chiama il sistema. Chi calcola a lungo senza farlo può sentire interruzioni.
 
 ## Finestre
 
@@ -144,9 +159,10 @@ Limiti:
 - `cargo nova run --scenario linux-comandi` e `linux-strumenti`: i [programmi di Ubuntu](programmi-provati.md), avviati da `bash`;
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
 - `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, e mille connessioni con richieste a caso, che non devono interrompere nulla;
+- `cargo test --package nova-linux-pulse`: riproduzione, ritardi, pausa, fine, posizioni, microfono negato, e duemila connessioni con richieste a caso;
 - `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
-- `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat` e da `aplay`, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;
+- `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat`, da `aplay` e con il protocollo di PulseAudio, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;
 - `cargo nova run --scenario linux-segnali`: con entrambe le librerie C, funzioni con registri vettoriali e stack propri, segnali bloccati e attesi, letture e attese interrotte o ricominciate, timer, invii tra thread, verso programmi avviati e verso chi li ha avviati;
 - `cargo nova run --scenario linux-thread`: con entrambe le librerie C, blocchi contesi, attese con scadenza, flussi tra thread, file e altri programmi usati insieme, 100 thread in successione, fine del programma con un thread ancora attivo.

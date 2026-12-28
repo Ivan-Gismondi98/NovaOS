@@ -2185,6 +2185,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Suono provato",
             "Microfono negato",
             "Nota suonata",
+            "PulseAudio provato",
             "Tutti i programmi provati",
             "Microfono registrato",
             "Scrivania terminata: exit code: 0",

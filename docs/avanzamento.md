@@ -317,8 +317,8 @@ Peso 3, conclusa.
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
 - da fare: trascinamento e accelerazione grafica per i programmi con finestre
-- QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA e OSS
-- da fare: PulseAudio e altre periferiche
+- QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA, OSS e PulseAudio
+- da fare: altre periferiche, come videocamere e controller di gioco
 
 ## Fase 15: Installazione, riparazione e copie di sicurezza
 
