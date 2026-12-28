@@ -119,7 +119,7 @@ impl Keyboard {
         }
         if let Some(key) = self.layout.key(code) {
             let shortcut = Interaction::shortcut(self.modifiers(), key);
-            if let Some(operation) = self.shortcut(engine, shortcut) {
+            if let Some(operation) = self.shortcut(engine, windows, shortcut) {
                 self.repeat = None;
                 return self.perform(operation, windows, time);
             }
@@ -130,15 +130,28 @@ impl Keyboard {
 
     /// Operazione di una scorciatoia del sistema. Quelle che riguardano il contenuto di una finestra
     /// spettano al programma, che riceve i tasti.
-    fn shortcut(&mut self, engine: &mut Engine, shortcut: Interaction) -> Option<Operation> {
-        let reader = Modifiers {
+    fn shortcut(
+        &mut self,
+        engine: &mut Engine,
+        windows: &mut WindowManager,
+        shortcut: Interaction,
+    ) -> Option<Operation> {
+        let control_system = Modifiers {
             control: true,
             system: true,
             ..Modifiers::NONE
         };
-        if shortcut == Interaction::shortcut(reader, Key::Enter) {
+        if shortcut == Interaction::shortcut(control_system, Key::Enter) {
             // Riservata: chi non vede deve poterla usare anche prima dell'accesso, quando nessuno ha ancora scelto.
             self.is_reader_asked = true;
+            return Some(Operation::Nothing);
+        }
+        if shortcut == Interaction::shortcut(control_system, Key::Space)
+            && windows.switch_keyboard()
+        {
+            // Riservata quando le lettere latine non ci sono, altrimenti è libera.
+            self.set_layout(windows.keyboard().into());
+            self.accent = None;
             return Some(Operation::Nothing);
         }
         let control_alt = |key| {

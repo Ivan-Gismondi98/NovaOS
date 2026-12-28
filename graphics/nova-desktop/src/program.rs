@@ -317,6 +317,7 @@ impl Desktop<'_> {
                     self.pass(part, kind)?;
                 }
             }
+            EventKind::KeyboardSet { layout, other } => self.state.set_layout(layout, other),
             EventKind::Called(shortcut) => {
                 if let Some(part) = self.state.called(shortcut) {
                     self.take_keyboard(part)?;
@@ -526,6 +527,9 @@ impl Desktop<'_> {
                     .send(&Request::MoveToDesktop(number, index), None)?;
             }
             Command::TakeKeyboard(part) => self.take_keyboard(part)?,
+            Command::SwitchKeyboard => {
+                self.display.send(&Request::SwitchKeyboard, None)?;
+            }
             Command::ReturnKeyboard => self.display.send(&Request::ReturnKeyboard, None)?,
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {

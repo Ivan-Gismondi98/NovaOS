@@ -52,11 +52,21 @@ Nel file ogni scorciatoia cambiata è una riga `tasti`, per esempio `tasti = lau
 
 ## Disposizione dei tasti
 
-La stessa pagina sceglie tra tastiera italiana, americana, britannica, francese, spagnola e tedesca (decisioni [0200](../decisions/0200-disposizione-della-tastiera.md) e [0204](../decisions/0204-altre-tastiere-e-tasti-morti.md)). Vale dal tasto successivo, in ogni finestra e su tutte le tastiere collegate. Nel file è la riga `tastiera = americana`.
+La stessa pagina sceglie tra tastiera italiana, americana, britannica, francese, spagnola, tedesca, polacca, greca, russa e ucraina (decisioni [0200](../decisions/0200-disposizione-della-tastiera.md), [0204](../decisions/0204-altre-tastiere-e-tasti-morti.md) e [0246](../decisions/0246-greco-e-cirillico.md)). Vale dal tasto successivo, in ogni finestra e su tutte le tastiere collegate. Nel file è la riga `tastiera = americana`.
 
 La schermata di accesso mostra la disposizione in uso, perché una password non si vede mentre si scrive, e un pulsante la cambia. A schermo bloccato quel cambio vale solo per la password: dopo, l'utente ritrova la propria.
 
-I tasti morti della tastiera francese, spagnola e tedesca mettono l'accento sulla lettera seguente. Con lo spazio si scrive il solo accento; un tasto che non scrive nulla, come una freccia, lo annulla.
+I tasti morti della tastiera francese, spagnola, tedesca e greca mettono l'accento sulla lettera seguente. Con lo spazio si scrive il solo accento; un tasto che non scrive nulla, come una freccia, lo annulla.
+
+### Lettere latine e altri alfabeti
+
+![Pagina Tastiera di NOVA OS con dieci disposizioni e quella greca scelta: una parola greca nel campo di ricerca e il pulsante «Greca» nella barra](prototipo/nova-os-greco.jpg)
+
+*Schermata reale in QEMU.*
+
+Con la tastiera greca, russa o ucraina servono spesso anche le lettere latine, per esempio per un indirizzo o una password. **Ctrl+Sistema+Spazio** passa alla disposizione americana e poi torna a quella scelta. La barra mostra quale delle due è in uso, e un clic fa la stessa cosa.
+
+Le altre scorciatoie non cambiano: Ctrl+C è dove le tastiere americane hanno la C.
 
 ## Dalla scelta al gesto
 

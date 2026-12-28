@@ -43,9 +43,14 @@ const DIAERESIS: char = '\u{308}';
 /// Accento di un tasto morto, lo stesso scritto da solo, e le lettere che lo possono avere.
 const ACCENTS: [(char, char, &str, &str); 4] = [
     (GRAVE, '`', "aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
-    (ACUTE, '´', "aeiouyAEIOUY", "áéíóúýÁÉÍÓÚÝ"),
+    (
+        ACUTE,
+        '´',
+        "aeiouyAEIOUYαεηιουωΑΕΗΙΟΥΩ",
+        "áéíóúýÁÉÍÓÚÝάέήίόύώΆΈΉΊΌΎΏ",
+    ),
     (CIRCUMFLEX, '^', "aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
-    (DIAERESIS, '¨', "aeiouyAEIOUY", "äëïöüÿÄËÏÖÜŸ"),
+    (DIAERESIS, '¨', "aeiouyAEIOUYιυΙΥ", "äëïöüÿÄËÏÖÜŸϊϋΪΫ"),
 ];
 
 pub(crate) fn is_accent(character: char) -> bool {
@@ -104,6 +109,10 @@ impl From<KeyboardLayout> for &'static Layout {
             KeyboardLayout::French => &Layout::FRENCH,
             KeyboardLayout::Spanish => &Layout::SPANISH,
             KeyboardLayout::German => &Layout::GERMAN,
+            KeyboardLayout::Polish => &Layout::POLISH,
+            KeyboardLayout::Greek => &Layout::GREEK,
+            KeyboardLayout::Russian => &Layout::RUSSIAN,
+            KeyboardLayout::Ukrainian => &Layout::UKRAINIAN,
         }
     }
 }
@@ -314,6 +323,190 @@ impl Layout {
         moved: &[('y', two('z', 'Z')), ('z', two('y', 'Y'))],
     };
 
+    /// Quella «da programmatore»: è l'americana, con le lettere polacche su AltGr.
+    pub const POLISH: Self = Self {
+        third: &[
+            ('a', 'ą', 'Ą'),
+            ('c', 'ć', 'Ć'),
+            ('e', 'ę', 'Ę'),
+            ('l', 'ł', 'Ł'),
+            ('n', 'ń', 'Ń'),
+            ('o', 'ó', 'Ó'),
+            ('s', 'ś', 'Ś'),
+            ('u', '€', ' '),
+            ('x', 'ź', 'Ź'),
+            ('z', 'ż', 'Ż'),
+        ],
+        ..Self::AMERICAN
+    };
+
+    pub const GREEK: Self = Self {
+        digits: Self::AMERICAN.digits,
+        symbols: [
+            two('-', '_'),
+            two('=', '+'),
+            two('[', '{'),
+            two(']', '}'),
+            two('\\', '|'),
+            two('\\', '|'),
+            two(ACUTE, DIAERESIS),
+            two('\'', '"'),
+            two('`', '~'),
+            two(',', '<'),
+            two('.', '>'),
+            two('/', '?'),
+        ],
+        extra: two('<', '>'),
+        third: &[],
+        // Sulle tastiere greche le due vocali con entrambi i segni non hanno un tasto: sono su AltGr.
+        moved: &[
+            ('q', two(';', ':')),
+            ('w', two('ς', 'Σ')),
+            ('e', ['ε', 'Ε', '€', ' ']),
+            ('r', two('ρ', 'Ρ')),
+            ('t', two('τ', 'Τ')),
+            ('y', ['υ', 'Υ', 'ΰ', ' ']),
+            ('u', two('θ', 'Θ')),
+            ('i', ['ι', 'Ι', 'ΐ', ' ']),
+            ('o', two('ο', 'Ο')),
+            ('p', two('π', 'Π')),
+            ('a', two('α', 'Α')),
+            ('s', two('σ', 'Σ')),
+            ('d', two('δ', 'Δ')),
+            ('f', two('φ', 'Φ')),
+            ('g', two('γ', 'Γ')),
+            ('h', two('η', 'Η')),
+            ('j', two('ξ', 'Ξ')),
+            ('k', two('κ', 'Κ')),
+            ('l', two('λ', 'Λ')),
+            ('z', two('ζ', 'Ζ')),
+            ('x', two('χ', 'Χ')),
+            ('c', two('ψ', 'Ψ')),
+            ('v', two('ω', 'Ω')),
+            ('b', two('β', 'Β')),
+            ('n', two('ν', 'Ν')),
+            ('m', two('μ', 'Μ')),
+        ],
+    };
+
+    pub const RUSSIAN: Self = Self {
+        digits: [
+            two('1', '!'),
+            two('2', '"'),
+            two('3', '№'),
+            two('4', ';'),
+            two('5', '%'),
+            two('6', ':'),
+            two('7', '?'),
+            ['8', '*', '₽', ' '],
+            two('9', '('),
+            two('0', ')'),
+        ],
+        symbols: [
+            two('-', '_'),
+            two('=', '+'),
+            two('х', 'Х'),
+            two('ъ', 'Ъ'),
+            two('\\', '/'),
+            two('\\', '/'),
+            two('ж', 'Ж'),
+            two('э', 'Э'),
+            two('ё', 'Ё'),
+            two('б', 'Б'),
+            two('ю', 'Ю'),
+            two('.', ','),
+        ],
+        extra: two('/', '|'),
+        third: &[],
+        moved: &[
+            ('q', two('й', 'Й')),
+            ('w', two('ц', 'Ц')),
+            ('e', two('у', 'У')),
+            ('r', two('к', 'К')),
+            ('t', two('е', 'Е')),
+            ('y', two('н', 'Н')),
+            ('u', two('г', 'Г')),
+            ('i', two('ш', 'Ш')),
+            ('o', two('щ', 'Щ')),
+            ('p', two('з', 'З')),
+            ('a', two('ф', 'Ф')),
+            ('s', two('ы', 'Ы')),
+            ('d', two('в', 'В')),
+            ('f', two('а', 'А')),
+            ('g', two('п', 'П')),
+            ('h', two('р', 'Р')),
+            ('j', two('о', 'О')),
+            ('k', two('л', 'Л')),
+            ('l', two('д', 'Д')),
+            ('z', two('я', 'Я')),
+            ('x', two('ч', 'Ч')),
+            ('c', two('с', 'С')),
+            ('v', two('м', 'М')),
+            ('b', two('и', 'И')),
+            ('n', two('т', 'Т')),
+            ('m', two('ь', 'Ь')),
+        ],
+    };
+
+    pub const UKRAINIAN: Self = Self {
+        digits: [
+            two('1', '!'),
+            two('2', '"'),
+            ['3', '№', ' ', '₴'],
+            two('4', ';'),
+            two('5', '%'),
+            two('6', ':'),
+            two('7', '?'),
+            two('8', '*'),
+            two('9', '('),
+            two('0', ')'),
+        ],
+        symbols: [
+            two('-', '_'),
+            two('=', '+'),
+            two('х', 'Х'),
+            two('ї', 'Ї'),
+            ['ґ', 'Ґ', '\\', '|'],
+            ['ґ', 'Ґ', '\\', '|'],
+            two('ж', 'Ж'),
+            two('є', 'Є'),
+            two('\'', 'ʼ'),
+            two('б', 'Б'),
+            two('ю', 'Ю'),
+            ['.', ',', '/', ' '],
+        ],
+        extra: two('/', '|'),
+        third: &[],
+        moved: &[
+            ('q', two('й', 'Й')),
+            ('w', two('ц', 'Ц')),
+            ('e', two('у', 'У')),
+            ('r', two('к', 'К')),
+            ('t', two('е', 'Е')),
+            ('y', two('н', 'Н')),
+            ('u', two('г', 'Г')),
+            ('i', two('ш', 'Ш')),
+            ('o', two('щ', 'Щ')),
+            ('p', two('з', 'З')),
+            ('a', two('ф', 'Ф')),
+            ('s', two('і', 'І')),
+            ('d', two('в', 'В')),
+            ('f', two('а', 'А')),
+            ('g', two('п', 'П')),
+            ('h', two('р', 'Р')),
+            ('j', two('о', 'О')),
+            ('k', two('л', 'Л')),
+            ('l', two('д', 'Д')),
+            ('z', two('я', 'Я')),
+            ('x', two('ч', 'Ч')),
+            ('c', two('с', 'С')),
+            ('v', two('м', 'М')),
+            ('b', two('и', 'И')),
+            ('n', two('т', 'Т')),
+            ('m', two('ь', 'Ь')),
+        ],
+    };
+
     fn levels(&self, code: u16) -> Levels {
         let at = |first: u16, list: &[Levels]| {
             let index = usize::from(code.checked_sub(first)?);
@@ -351,10 +544,11 @@ impl Layout {
         if !state.caps_lock || state.alt_gr {
             return Some(character);
         }
-        // Con le lettere Maiusc e Bloc Maiusc si annullano; con le accentate, che sotto a Maiusc hanno un
+        // Dove Maiusc dà la maiuscola, con Bloc Maiusc si annullano; con le accentate, che sotto a Maiusc hanno un
         // altro segno, Bloc Maiusc è l'unico modo per scriverle maiuscole.
-        if character.is_ascii_uppercase() {
-            return Some(character.to_ascii_lowercase());
+        let [plain, shifted, ..] = self.levels(code);
+        if state.shift && plain != shifted && plain.to_uppercase().eq([shifted]) {
+            return Some(plain);
         }
         let mut upper = character.to_uppercase();
         match (upper.next(), upper.next()) {
@@ -384,7 +578,10 @@ impl Layout {
             0x1e..=0x26 => Key::Character(char::from(b'1' + (code - DIGITS) as u8)),
             0x27 => Key::Character('0'),
             _ => {
-                let [plain, ..] = self.levels(code);
+                // Le scorciatoie si imparano con le lettere latine, e così le mostrano i menu.
+                let [a, ..] = self.levels(LETTERS);
+                let layout = if a < 'α' { self } else { &Self::AMERICAN };
+                let [plain, ..] = layout.levels(code);
                 return plain.is_alphanumeric().then_some(Key::Character(plain));
             }
         })

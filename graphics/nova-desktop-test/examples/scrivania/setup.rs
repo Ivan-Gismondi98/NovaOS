@@ -201,7 +201,7 @@ impl Room {
                 if let EventKind::Configured(new) = event {
                     configuration = Some(new);
                 }
-                if let EventKind::KeyboardSet(layout) = event {
+                if let EventKind::KeyboardSet { layout, .. } = event {
                     self.setup.keyboard_changed(layout);
                 }
                 self.picture.view.handle(&mut self.setup, event);

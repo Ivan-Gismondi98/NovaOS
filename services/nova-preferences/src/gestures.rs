@@ -39,13 +39,17 @@ const NO_SHORTCUT: &str = "nessuna";
 /// Al posto dell'operazione, per un gesto che in un'applicazione torna a fare ciò che fa altrove.
 const AS_ELSEWHERE: &str = "come-altrove";
 
-const KEYBOARDS: [(&str, KeyboardLayout); 6] = [
+const KEYBOARDS: [(&str, KeyboardLayout); 10] = [
     ("italiana", KeyboardLayout::Italian),
     ("americana", KeyboardLayout::American),
     ("britannica", KeyboardLayout::British),
     ("francese", KeyboardLayout::French),
     ("spagnola", KeyboardLayout::Spanish),
     ("tedesca", KeyboardLayout::German),
+    ("polacca", KeyboardLayout::Polish),
+    ("greca", KeyboardLayout::Greek),
+    ("russa", KeyboardLayout::Russian),
+    ("ucraina", KeyboardLayout::Ukrainian),
 ];
 
 const PRESETS: [(&str, Preset); 4] = [

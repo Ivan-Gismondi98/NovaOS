@@ -13,10 +13,10 @@ use core::time::Duration;
 
 use nova_theme::{Color, TextStyle};
 use nova_ui_core::{Bitmap, Command, Paint, Point, Rect, Scene, TextMeasurer};
-use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
+use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
 use parley::{
-    FontContext, FontFamily, FontWeight, FontWidth, Layout, LayoutContext, LineHeight,
-    PositionedLayoutItem, StyleProperty,
+    FontContext, FontFamily, FontFamilyName, FontWeight, FontWidth, Layout, LayoutContext,
+    LineHeight, PositionedLayoutItem, StyleProperty,
 };
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{Affine, Arc as Curve, BezPath, Cap, Line, RoundedRect, Shape, Stroke};
@@ -30,6 +30,21 @@ use crate::{Area, Target};
 
 const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin.ttf");
 const FAMILY: &str = "Noto Sans";
+/// Altri caratteri dello stesso disegno, con la sola larghezza [`UI_WIDTH`]: si usano per ciò che manca nel primo.
+const OTHERS: [(&str, &[u8]); 3] = [
+    (
+        "Noto Sans Latin Extended",
+        include_bytes!("../assets/NotoSans-latin-ext.ttf"),
+    ),
+    (
+        "Noto Sans Greek",
+        include_bytes!("../assets/NotoSans-greek.ttf"),
+    ),
+    (
+        "Noto Sans Cyrillic",
+        include_bytes!("../assets/NotoSans-cyrillic.ttf"),
+    ),
+];
 /// Asse larghezza approvato per l'interfaccia, in percentuale.
 pub const UI_WIDTH: f32 = nova_theme::base::FONT_UI_WIDTH;
 /// Testi già disposti conservati. I titoli li scelgono i programmi: non devono riempire la memoria.
@@ -114,6 +129,13 @@ impl VelloEngine {
             system_fonts: false,
         });
         collection.register_fonts(Blob::new(Arc::new(FONT)), None);
+        for (name, font) in OTHERS {
+            let info = FontInfoOverride {
+                family_name: Some(name),
+                ..FontInfoOverride::default()
+            };
+            collection.register_fonts(Blob::new(Arc::new(font)), Some(info));
+        }
         let settings = RenderSettings {
             level: if portable {
                 Level::baseline()
@@ -172,7 +194,11 @@ impl VelloEngine {
         }
         Rc::clone(cache.entry(key).or_insert_with(|| {
             let mut builder = layouts.ranged_builder(fonts, text, scale, false);
-            builder.push_default(StyleProperty::FontFamily(FontFamily::named(family)));
+            let [latin, greek, cyrillic] = OTHERS.map(|(name, _)| FontFamilyName::named(name));
+            let families = [FontFamilyName::named(family), latin, greek, cyrillic];
+            builder.push_default(StyleProperty::FontFamily(FontFamily::List(
+                families.as_slice().into(),
+            )));
             builder.push_default(StyleProperty::FontSize(style.size));
             builder.push_default(StyleProperty::FontWidth(FontWidth::from_percentage(
                 UI_WIDTH,
@@ -581,5 +607,54 @@ impl VelloEngine {
         }
         self.flush(&mut target)?;
         Ok(timing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Glifi mancanti in un testo.
+    fn missing(text: &str) -> usize {
+        let style = TextStyle {
+            family: nova_theme::base::FONT_UI,
+            size: 14.0,
+            line_height: 20.0,
+            weight: 400,
+        };
+        let face = Face {
+            style,
+            is_grid: false,
+        };
+        let layout = VelloEngine::new(true).layout(text, face, 1.0);
+        let mut missing = 0;
+        for line in layout.lines() {
+            for item in line.items() {
+                if let PositionedLayoutItem::GlyphRun(run) = item {
+                    missing += run.glyphs().filter(|glyph| glyph.id == 0).count();
+                }
+            }
+        }
+        missing
+    }
+
+    #[test]
+    fn european_languages_have_their_letters() {
+        for text in [
+            "Perché città È €",
+            "Zażółć gęślą jaźń",
+            "Příliš žluťoučký kůň",
+            "Árvíztűrő tükörfúrógép",
+            "Mulțumesc, șapte țări",
+            "Pijamalı hasta yağız şoföre",
+            "Ξεσκεπάζω την ψυχοφθόρα βδελυγμία",
+            "Съешь же ещё этих мягких булок",
+            "Чуєш їх, доцю, ґанок",
+            "Љубичица и њен џак",
+        ] {
+            assert_eq!(missing(text), 0, "{text}");
+        }
+        // Ciò che manca davvero si vede.
+        assert!(missing("漢字") > 0);
     }
 }

@@ -12,8 +12,8 @@ use nova_desktop::{
     BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State, VpnChange, Vpns,
 };
 use nova_display_protocol::{
-    Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
-    Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
+    Button, Configuration, Desktops, EventKind, KeyboardLayout, Message, Modifiers, News,
+    Notification, OpenWindow, Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
 };
 use nova_interaction::Operation;
 use nova_permissions::{Evaluation, Resource};
@@ -1569,4 +1569,23 @@ fn the_editing_panel_fits_on_the_screen() {
         let (_, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
         assert!(size.height() <= 720, "{section}: {}", size.height());
     }
+}
+
+#[test]
+fn the_bar_shows_the_keyboard_only_when_there_is_another() {
+    let mut desk = Desk::new("", &[]);
+    let is_shown = |desk: &mut Desk, name: &str| {
+        desk.bar.invalidate();
+        let nodes = desk.bar.semantics(&desk.state.face(Part::Bar));
+        nodes.iter().any(|node| node.name == name)
+    };
+    assert!(!is_shown(&mut desk, "Italiana"));
+    let (greek, american) = (KeyboardLayout::Greek, KeyboardLayout::American);
+    desk.state.set_layout(greek, Some(american));
+    let commands = desk.click(Part::Bar, None, "Greca");
+    assert_eq!(commands, [Command::SwitchKeyboard]);
+    desk.state.set_layout(american, Some(greek));
+    assert!(is_shown(&mut desk, "Americana"));
+    desk.state.set_layout(KeyboardLayout::Italian, None);
+    assert!(!is_shown(&mut desk, "Italiana"));
 }

@@ -1408,6 +1408,25 @@ fn mario_shortcuts(session: &mut Session) -> Outcome {
     session.look("trattino")?;
     session.key(BACKSPACE)?;
     session.look("di-nuovo-la-tastiera")?;
+    session.click_in(Role::Radio, "Greca")?;
+    session.look("tastiera-greca")?;
+    session.click_in(Role::TextField, "Cerca")?;
+    session.greek()?;
+    session.look("greco")?;
+    for _ in "γειά".chars() {
+        session.key(BACKSPACE)?;
+    }
+    session.look("greco-cancellato")?;
+    session.switch_keyboard()?;
+    session.write("a")?;
+    session.look("lettere-latine")?;
+    session.key(BACKSPACE)?;
+    session.look("latine-cancellate")?;
+    // Il pulsante della barra torna alla disposizione scelta.
+    session.click(Part::Bar, "Americana")?;
+    session.look("di-nuovo-greca")?;
+    session.click_in(Role::Radio, "Americana")?;
+    session.look("di-nuovo-americana")?;
     session.click_in(Role::Button, "Applicazioni: Sistema+Spazio")?;
     session.look("scelta")?;
     session.click_in(Role::TextField, "Lettera o cifra")?;
@@ -1452,6 +1471,9 @@ fn anna_shortcuts(session: &mut Session) -> Outcome {
     session.look("accento")?;
     session.key(BACKSPACE)?;
     session.look("di-nuovo-la-tastiera")?;
+    session.point_in(Role::Button, "Barra: Sistema+B")?;
+    session.wheel(4)?;
+    session.look("scorciatoie")?;
     session.touch_in(Role::Button, "Impostazioni: Sistema+I")?;
     session.look("scelta")?;
     session.touch_in(Role::Button, "Togli la scorciatoia")?;
