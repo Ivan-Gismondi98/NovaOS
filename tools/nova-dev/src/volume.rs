@@ -18,11 +18,11 @@ use crate::std_library;
 use crate::{Error, cargo, disk, image, linux, package, repository, sdk};
 
 const MIB: u64 = 1 << 20;
-const DISK: u64 = 120 * MIB;
+const DISK: u64 = 184 * MIB;
 /// Partizione usata dalla prova.
-const VOLUME: std::ops::Range<u64> = MIB..113 * MIB;
+const VOLUME: std::ops::Range<u64> = MIB..177 * MIB;
 /// Partizione vicina, che non deve cambiare.
-const NEIGHBOR: std::ops::Range<u64> = 113 * MIB..114 * MIB;
+const NEIGHBOR: std::ops::Range<u64> = 177 * MIB..178 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 const PATTERN: u8 = 0xa5;
@@ -870,6 +870,11 @@ const DISKS: &str = include_str!("../../../graphics/rusty-disks/applicazione.txt
 const FILES: &str = include_str!("../../../graphics/rusty-files/applicazione.txt");
 /// Manifesto di RustyShot.
 const SHOT: &str = include_str!("../../../graphics/rusty-shot/applicazione.txt");
+/// Manifesto di RustySecurity.
+const SECURITY: &str = include_str!("../../../graphics/rusty-security/applicazione.txt");
+/// Operazioni già registrate quando comincia lo scenario `rustysecurity`.
+const PAST_OPERATIONS: &str =
+    include_str!("../../../graphics/nova-desktop-test/examples/scrivania/registro.txt");
 /// Manifesto di RustyMonitor.
 const MONITOR: &str = include_str!("../../../graphics/rusty-monitor/applicazione.txt");
 /// Documenti di mario e di anna. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
@@ -1002,6 +1007,15 @@ fn prepare_desktop<'a>(
             install_repairs(&content, programs)?;
             add_reader(&content)?;
             let favorites = "preferita = rustyfiles\npreferita = rustydisks\n";
+            (&[(1001, READER)][..], favorites)
+        }
+        Script::Security => {
+            install_system(&content, programs, "rustysecurity", SECURITY)?;
+            add_reader(&content)?;
+            let folder = content.join("registro");
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("operazioni.txt"), PAST_OPERATIONS)?;
+            let favorites = "preferita = rustysecurity\npreferita = appunti\n";
             (&[(1001, READER)][..], favorites)
         }
         Script::Photos => {
@@ -1204,6 +1218,7 @@ fn prepare_real<'a>(
         ("rustyfiles", FILES),
         ("rustymonitor", MONITOR),
         ("rustyphotos", PHOTOS),
+        ("rustysecurity", SECURITY),
         ("rustyshot", SHOT),
     ];
     for (name, manifest) in applications {
@@ -2202,6 +2217,35 @@ pub(crate) fn check_chosen_packages(directory: &Path) -> Result<(), Error> {
     ];
     if found != expected {
         return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    Ok(())
+}
+
+/// Come [`check`], per la lettura del registro: resta scritta, e non lo cambia.
+pub(crate) fn check_security(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let log = String::from_utf8(read_file(&volume, "/registro/operazioni.txt")?)?;
+    if !log.starts_with(PAST_OPERATIONS) {
+        return Err("le operazioni passate sono cambiate".into());
+    }
+    let past = PAST_OPERATIONS.lines().count();
+    let operations = read_operations(&volume)?;
+    let reading: Vec<_> = operations[past..]
+        .iter()
+        .filter(|operation| {
+            let mut words = operation.split(' ').skip(1);
+            matches!(words.next(), Some("amministrazione" | "registro-letto"))
+        })
+        .collect();
+    // La prima conferma è per creare gli altri utenti, le altre per leggere il registro.
+    let expected = [
+        "identita amministrazione mario riuscita",
+        "identita amministrazione mario fallita",
+        "identita amministrazione mario riuscita",
+        "identita registro-letto mario riuscita",
+    ];
+    if reading != expected {
+        return Err(format!("operazioni inattese: {reading:#?}").into());
     }
     Ok(())
 }

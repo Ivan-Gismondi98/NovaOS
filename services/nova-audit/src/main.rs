@@ -1,7 +1,7 @@
 //! Registro locale delle operazioni: unico programma che può scrivere nella sua cartella.
 //!
 //! Risponde solo quando l'operazione è sul disco. Chi la segnala non può leggere il registro né
-//! scegliere con quale nome comparirvi.
+//! scegliere con quale nome comparirvi. Chi legge, su richiesta di un amministratore, non può scrivere.
 
 #![no_std]
 #![no_main]
@@ -11,7 +11,10 @@ extern crate alloc;
 use alloc::string::String;
 use core::arch::naked_asm;
 
-use nova_audit_log::{Event, File, Journal, PROTOCOL, RECORD, RECORDED, REFUSED, Refusal, Store};
+use nova_audit_log::{
+    Cursor, Event, File, Journal, LINES, MAX_LINES, OPEN, OPENED, PROTOCOL, READ, READERS, RECORD,
+    RECORDED, REFUSED, Refusal, Store,
+};
 use nova_program::files::{Access, Error, FileError, Folder, Options, Refusal as FileRefusal};
 use nova_rt::heap::Heap;
 use nova_rt::ipc::Channel;
@@ -129,11 +132,16 @@ impl Store for Files {
 
 struct Audit(Journal<Files>);
 
+enum Client {
+    /// Segnala operazioni, e compare nel registro con questo nome.
+    Writer(String),
+    Reader(Cursor),
+}
+
 impl Service for Audit {
     const PROTOCOL: u32 = PROTOCOL;
     const HAS_RESOURCES: bool = true;
-    /// Nome con cui il client compare nel registro.
-    type Client = String;
+    type Client = Client;
     type Error = Error;
 
     fn start(_: &mut Manager, [folder, ..]: Resources) -> Result<Self, Error> {
@@ -145,17 +153,40 @@ impl Service for Audit {
         Journal::open(files).map(Self)
     }
 
-    fn connect(&mut self, name: &str) -> Option<String> {
-        Some(name.into())
+    fn connect(&mut self, name: &str) -> Option<Client> {
+        Some(Client::Writer(name.into()))
     }
 
     fn handle(
         &mut self,
         _: &mut Manager,
-        client: &mut String,
+        client: &mut Client,
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
-    ) -> Result<Reply<String>, Error> {
+    ) -> Result<Reply<Client>, Error> {
+        let name = match client {
+            Client::Writer(name) if request.kind == OPEN && name == READERS => {
+                return Ok(Reply {
+                    share: Some(Client::Reader(Cursor::default())),
+                    ..Reply::new(OPENED)
+                });
+            }
+            Client::Writer(name) => name,
+            Client::Reader(cursor) => {
+                let is_restart = match (request.kind, &buffer[..request.length]) {
+                    (READ, [restart @ (0 | 1)]) => *restart == 1,
+                    _ => return Ok(refuse(Refusal::Invalid, buffer)),
+                };
+                if is_restart {
+                    *cursor = Cursor::default();
+                }
+                let length = self.0.read_back(cursor, &mut buffer[..MAX_LINES])?;
+                return Ok(Reply {
+                    length,
+                    ..Reply::new(LINES)
+                });
+            }
+        };
         let event = match request.kind {
             RECORD => Event::decode(&buffer[..request.length]),
             _ => None,
@@ -163,7 +194,7 @@ impl Service for Audit {
         let result = match event {
             Some(event) => {
                 let (now, date) = (nova_rt::now(), nova_rt::date());
-                self.0.record(client, &event, now, date)?
+                self.0.record(name, &event, now, date)?
             }
             None => Err(Refusal::Invalid),
         };
@@ -171,21 +202,19 @@ impl Service for Audit {
             Ok(number) => {
                 buffer[..8].copy_from_slice(&number.to_le_bytes());
                 Reply {
-                    kind: RECORDED,
                     length: 8,
-                    share: None,
-                    handles: Default::default(),
+                    ..Reply::new(RECORDED)
                 }
             }
-            Err(refusal) => {
-                buffer[0] = refusal as u8;
-                Reply {
-                    kind: REFUSED,
-                    length: 1,
-                    share: None,
-                    handles: Default::default(),
-                }
-            }
+            Err(refusal) => refuse(refusal, buffer),
         })
+    }
+}
+
+fn refuse(refusal: Refusal, buffer: &mut [u8; MAX_MESSAGE]) -> Reply<Client> {
+    buffer[0] = refusal as u8;
+    Reply {
+        length: 1,
+        ..Reply::new(REFUSED)
     }
 }

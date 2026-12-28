@@ -245,6 +245,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
+        Devices::Desktop(Script::Security) => Some(desktop::check_security),
         Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
@@ -360,6 +361,7 @@ pub(crate) fn boot(
             volume::check_file_choice(&work_dir.0)?;
             sound::check_file_choice(&work_dir.0)?;
         }
+        Devices::Desktop(Script::Security) => volume::check_security(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,

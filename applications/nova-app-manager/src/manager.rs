@@ -52,11 +52,14 @@ const MONITOR: &str = "rustymonitor";
 const SHOT: &str = "rustyshot";
 /// Il programma che ripara i dischi esterni.
 const DISKS: &str = "rustydisks";
+/// Il programma che mostra le protezioni del computer e, a un amministratore, il registro delle operazioni.
+const SECURITY: &str = "rustysecurity";
+const IDENTITY: &str = "identita";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN
 /// e, per la password di chi le usa, identità.
 const SETTINGS_SERVICES: [&str; 4] = [
     nova_preferences_client::SERVICE,
-    "identita",
+    IDENTITY,
     nova_backup_control::SERVICE,
     nova_vpn_client::SERVICE,
 ];
@@ -67,7 +70,7 @@ const PHOTOS: &str = "rustyphotos";
 /// Cartella in cui RustyShot conserva le proprie, dentro ai documenti.
 const PICTURES: &str = "Immagini";
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 22;
+const MAX_RUNNING: usize = 21;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
@@ -75,10 +78,10 @@ const FREE_MEMORY: u64 = 32 << 20;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 6;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
-// impostazioni, i due di RustyFiles,
-// quello di RustyMonitor e quello di RustyDisks. La finestra per scegliere un file ne aggiunge tre.
+// impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor e quello di RustyDisks. La finestra per
+// scegliere un file ne aggiunge tre.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 9 + 3 <= nova_rt::MAX_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 11 + 3 <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -133,12 +136,13 @@ enum Asker {
     Settings,
     Monitor,
     Files,
+    Security,
 }
 
 impl Asker {
     /// Le impostazioni cambiano anche volume e scheda audio, ma non avviano né fermano le applicazioni. RustyMonitor può
     /// fermarle, ma non sa altro di loro.
-    /// RustyFiles può soltanto aprire RustyDisks e un'immagine.
+    /// RustyFiles può soltanto aprire RustyDisks e un'immagine, RustySecurity sapere a quale rete si è collegati.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -162,6 +166,7 @@ impl Asker {
             Self::Files => {
                 matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
             }
+            Self::Security => matches!(request, Request::GetNetwork),
         }
     }
 }
@@ -602,9 +607,10 @@ impl Manager {
         let is_monitor = application.is_system && name == MONITOR;
         let is_shot = application.is_system && name == SHOT;
         let is_disks = application.is_system && name == DISKS;
+        let is_security = application.is_system && name == SECURITY;
         let is_photos = application.is_system && name == PHOTOS;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
-        let is_single = is_settings || is_files || is_monitor || is_disks;
+        let is_single = is_settings || is_files || is_monitor || is_disks || is_security;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
@@ -667,6 +673,9 @@ impl Manager {
             } else if is_disks {
                 self.give_disks(&mut command, id);
                 self.give_repairs(&mut command);
+            } else if is_security {
+                self.give_security(&mut command, id);
+                requests = Some((Asker::Security, give_requests(&mut command)?));
             } else if is_shot {
                 // Degli altri documenti non ha bisogno.
                 let pictures = Path::new(DOCUMENTS).join(PICTURES);
@@ -722,11 +731,34 @@ impl Manager {
 
     /// Consegna i dischi esterni, senza il diritto di ripararli. Un programma ne può fare a meno.
     fn give_disks(&mut self, command: &mut Command, id: u32) {
+        self.give_relayed(command, id, nova_external_disks::SERVICE);
+    }
+
+    /// Consegna un servizio della sessione, se c'è.
+    fn give_relayed(&mut self, command: &mut Command, id: u32, service: &str) {
         let mut relays = self.relays.iter_mut();
-        let service = nova_external_disks::SERVICE;
         let relay = relays.find(|relay| relay.name() == service);
         let opened = relay.map_or(Ok(None), |relay| relay.open(id));
         if let Ok(Some((name, channel))) = opened {
+            // Ora appartiene al comando.
+            command.service(name, ManuallyDrop::new(channel).0.raw());
+        }
+    }
+
+    /// Consegna ciò da cui si leggono le protezioni, e il servizio delle identità, che apre il registro delle operazioni
+    /// a chi scrive la password di un amministratore. Senza, la finestra si apre e lo dice.
+    fn give_security(&mut self, command: &mut Command, id: u32) {
+        self.give_relayed(command, id, IDENTITY);
+        let firewall = self.channels.permissions.share_firewall(TIMEOUT).ok();
+        let updates = self.channels.updates.as_ref();
+        let updates = updates.and_then(|updates| updates.share(TIMEOUT).ok());
+        for (name, channel) in [
+            firewall.map(|firewall| (nova_permissions_client::SERVICE, firewall.0)),
+            updates.map(|updates| (nova_update_client::SERVICE, updates.0)),
+        ]
+        .into_iter()
+        .flatten()
+        {
             // Ora appartiene al comando.
             command.service(name, ManuallyDrop::new(channel).0.raw());
         }

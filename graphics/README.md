@@ -18,6 +18,7 @@ Codice della grafica, separato dal kernel: questo workspace ha un proprio `Cargo
 | `rusty-files` | [RustyFiles](../docs/apps/rustyfiles.md), file, copie e Cestino | `nova-ui` |
 | `rusty-shot` | [RustyShot](../docs/apps/rustyshot.md), immagini dello schermo | `nova-ui` |
 | `rusty-disks` | [RustyDisks](../docs/apps/rustydisks.md), controllo e riparazione dei dischi esterni | `nova-ui` |
+| `rusty-security` | [RustySecurity](../docs/apps/rustysecurity.md), protezioni e registro delle operazioni | `nova-ui` |
 | `rusty-photos` | [RustyPhotos](../docs/apps/rustyphotos.md), fotografie e immagini | `nova-ui`, `nova-pictures` |
 | `nova-pictures` | Lettura di immagini JPEG e PNG, poche righe alla volta e già ridotte | `zune-jpeg`, `png` |
 | `rusty-monitor` | [RustyMonitor](../docs/apps/rustymonitor.md), processore e memoria di ogni applicazione | `nova-ui` |

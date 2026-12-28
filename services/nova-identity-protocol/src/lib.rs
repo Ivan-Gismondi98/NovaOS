@@ -125,6 +125,8 @@ pub enum Request<'a> {
     AuthorizeClock,
     /// Come [`Self::AuthorizeInstallation`], per il servizio della VPN e [`Self::RedeemVpn`].
     AuthorizeVpn,
+    /// Chiede un canale da cui leggere il registro delle operazioni, con il protocollo di `nova-audit-log`.
+    OpenLog,
     /// Utente alla posizione indicata, in ordine di numero.
     GetUser(u32),
     CreateUser {
@@ -356,6 +358,7 @@ impl<'a> Request<'a> {
             Self::AuthorizeFirewall => 51,
             Self::AuthorizeClock => 52,
             Self::AuthorizeVpn => 53,
+            Self::OpenLog => 60,
         }
     }
 
@@ -370,6 +373,7 @@ impl<'a> Request<'a> {
             | Self::AuthorizeFirewall
             | Self::AuthorizeClock
             | Self::AuthorizeVpn
+            | Self::OpenLog
             | Self::LogInAsGuest
             | Self::WhoAmI => {}
             Self::Redeem(Ticket(ticket))
@@ -499,6 +503,7 @@ impl<'a> Request<'a> {
             51 => Self::AuthorizeFirewall,
             52 => Self::AuthorizeClock,
             53 => Self::AuthorizeVpn,
+            60 => Self::OpenLog,
             _ => return None,
         };
         reader.end(request)
@@ -605,6 +610,7 @@ mod tests {
             Request::AuthorizeClock,
             Request::RedeemVpn(Ticket([6; 16])),
             Request::AuthorizeVpn,
+            Request::OpenLog,
             Request::Status,
             Request::SetUp { name, password },
             Request::LogIn { name, password },

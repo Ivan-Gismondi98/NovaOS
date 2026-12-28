@@ -8,6 +8,7 @@ mod disks;
 mod files;
 mod login;
 mod monitor;
+mod security;
 mod services;
 mod session;
 mod setup;
@@ -24,7 +25,7 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SHOT, Session, TOOLS};
+use session::{APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, Session, TOOLS};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -507,6 +508,60 @@ fn anna_repairs(session: &mut Session) -> Outcome {
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
 }
+
+/// Le protezioni, poi il registro delle operazioni con la password.
+fn mario_security(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustySecurity")?;
+    session.look("protezioni")?;
+    session.click_in(Role::Radio, "Registro")?;
+    session.look("registro")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("campo")?;
+    session.write("sbagliata")?;
+    session.key(ENTER)?;
+    session.look("errata")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("aperto")?;
+    session.click_in(Role::Radio, "Da controllare")?;
+    session.look("da-controllare")?;
+    session.click_in(Role::ListItem, "Servizio interrotto")?;
+    session.look("scelta")?;
+    session.click_in(Role::Radio, "Accessi e utenti")?;
+    session.look("accessi")?;
+    session.wheel(40)?;
+    session.look("in-fondo")?;
+    session.click_in(Role::Button, "Mostra altre")?;
+    session.look("altre")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Non è un'amministratrice: il registro non si apre. Con la tastiera e il lettore dello schermo.
+fn anna_security(session: &mut Session) -> Outcome {
+    session.line("attendi Lettore dello schermo pronto");
+    session.look("vuota")?;
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.write("rustyse")?;
+    session.key(ENTER)?;
+    session.look("protezioni")?;
+    session.reach(Role::Radio, "Registro")?;
+    session.key(ENTER)?;
+    session.look("vietato")?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const PROTECTIONS: [Turn; 2] = [
+    ("mario", "", mario_security, End::LogOut),
+    ("anna", READER, anna_security, End::ShutDown),
+];
 
 const REPAIRS: [Turn; 2] = [
     ("mario", "", mario_repairs, End::LogOut),
@@ -2344,6 +2399,7 @@ fn main() -> Outcome {
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
+        Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.

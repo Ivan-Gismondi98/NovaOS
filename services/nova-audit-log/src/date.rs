@@ -37,6 +37,37 @@ impl fmt::Display for Date {
     }
 }
 
+impl Date {
+    /// Legge ciò che scrive [`fmt::Display`]. `None` se il testo non è una data.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        if text == "-" {
+            return Some(Self(None));
+        }
+        let text: &[u8; 20] = text.as_bytes().try_into().ok()?;
+        let number = |start: usize, end: usize| {
+            text[start..end].iter().try_fold(0_u64, |value, byte| {
+                byte.is_ascii_digit()
+                    .then(|| 10 * value + u64::from(byte - b'0'))
+            })
+        };
+        let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+        let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+        if year < 1970 || !(1..=12).contains(&month) || day == 0 || hour > 23 {
+            return None;
+        }
+        // Il contrario di quanto fa `fmt`, con gli anni che iniziano da marzo.
+        let year = if month <= 2 { year - 1 } else { year };
+        let position = (month + 9) % 12;
+        let days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * position + 2) / 5 + day;
+        let seconds = 86_400 * (days - 719_469) + 3600 * hour + 60 * minute + second;
+        let date = Self(Some(Duration::from_secs(seconds)));
+        // Rifiuta i giorni che non esistono e la punteggiatura diversa.
+        let is_same = alloc::format!("{date}").as_bytes() == text;
+        is_same.then_some(date)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::string::ToString;
@@ -57,7 +88,29 @@ mod tests {
         ] {
             let date = Date(Some(Duration::from_secs(seconds)));
             assert_eq!(date.to_string(), expected);
+            let read = Date::parse(expected).unwrap();
+            assert_eq!(read.0, Some(Duration::from_secs(seconds)));
         }
         assert_eq!(Date(None).to_string(), "-");
+        assert!(Date::parse("-").is_some_and(|date| date.0.is_none()));
+    }
+
+    #[test]
+    fn bad_dates_are_refused() {
+        for bad in [
+            "",
+            "2026-02-29T00:00:00Z",
+            "2026-13-01T00:00:00Z",
+            "2026-01-00T00:00:00Z",
+            "2026-01-01T24:00:00Z",
+            "2026-01-01T00:60:00Z",
+            "1969-12-31T23:59:59Z",
+            "2026/01/01T00:00:00Z",
+            "2026-01-01T00:00:00+",
+            "+026-01-01T00:00:00Z",
+            "2026-01-01T00:00:0èZ",
+        ] {
+            assert!(Date::parse(bad).is_none(), "{bad}");
+        }
     }
 }

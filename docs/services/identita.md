@@ -89,7 +89,7 @@ Un file alterato ferma il servizio. Non diventa mai un elenco vuoto, che permett
 
 ## Operazioni registrate
 
-Nel [registro delle operazioni](registro-delle-operazioni.md), con l'esito: `accesso`, `sblocco`, `amministrazione`, `password-modificata`, `password-sostituita`, `account-creato`, `account-eliminato`, `ruolo-modificato`, `gruppo-creato`, `gruppo-eliminato`, `membro-aggiunto`, `membro-tolto`. Un nome che non esiste compare come `sconosciuto`, perché potrebbe essere una password scritta nel posto sbagliato.
+Nel [registro delle operazioni](registro-delle-operazioni.md), con l'esito: `accesso`, `sblocco`, `amministrazione`, `password-modificata`, `password-sostituita`, `account-creato`, `account-eliminato`, `ruolo-modificato`, `gruppo-creato`, `gruppo-eliminato`, `membro-aggiunto`, `membro-tolto`, `registro-letto`. Un nome che non esiste compare come `sconosciuto`, perché potrebbe essere una password scritta nel posto sbagliato.
 
 ## Prove
 

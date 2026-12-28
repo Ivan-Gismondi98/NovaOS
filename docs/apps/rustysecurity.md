@@ -1,0 +1,49 @@
+# RustySecurity
+
+Mostra che cosa protegge il computer, che cosa manca ancora, e il [registro delle operazioni](../services/registro-delle-operazioni.md). Le scelte e i motivi sono nella [decisione 0243](../decisions/0243-rustysecurity.md).
+
+![RustySecurity in NOVA OS: le protezioni del computer e il registro delle operazioni, con un accesso non riuscito](../design/prototipo/nova-os-sicurezza.jpg)
+
+*Schermate reali in QEMU, affiancate. Le operazioni dei giorni precedenti sono di prova.*
+
+## Protezioni
+
+| Voce | Da dove arriva |
+|---|---|
+| Firewall | Dal servizio dei [permessi](../services/permessi.md): fiducia nella rete in uso e blocchi scelti da un amministratore |
+| Sistema | Dal servizio degli [aggiornamenti](../boot/versioni-del-sistema.md): versione in uso e versione pronta |
+| Applicazioni | Vale sempre: ogni applicazione è separata dalle altre |
+| Disco | Oggi non è cifrato, e la finestra lo dice |
+| Avvio | Secure Boot non è ancora usato, e la finestra lo dice |
+
+Le ultime tre voci descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cambiate insieme a ciò che descrivono. Da qui non si cambia niente: per firewall e permessi ci sono le [Impostazioni](impostazioni.md).
+
+## Registro
+
+1. Un amministratore apre **Registro** e riscrive la propria password.
+2. Compaiono le operazioni, dalla più recente, con l'ora del suo fuso orario. **Mostra altre** aggiunge le precedenti.
+3. **Accessi e utenti** mostra solo ciò che riguarda le persone, **Da controllare** ciò che è fallito o vietato.
+4. Un clic su un'operazione mostra le parole usate nel registro.
+
+- Un utente standard o un ospite legge soltanto che serve un amministratore: il registro contiene i nomi di tutti.
+- Anche la lettura resta nel registro, come `registro-letto`.
+- Dopo cinque password sbagliate si attende, come per l'accesso.
+- Un'operazione che RustySecurity non conosce compare con il suo nome originale: nessuna riga viene nascosta.
+
+## Permessi
+
+RustySecurity non riceve privilegi. Ha quattro canali: identità, firewall in sola lettura, versioni del sistema in sola lettura, e il gestore delle applicazioni, a cui può chiedere soltanto lo stato della rete.
+
+Il canale con cui si legge il registro lo consegna il servizio delle identità, dopo la password. Da lì non si può scrivere né eliminare. RustySecurity chiude subito il permesso di gestire gli utenti, che la stessa password darebbe.
+
+## Prove
+
+- **Su Linux:** password sbagliata e troppi tentativi, filtri, righe rovinate, registro che cambia file durante la lettura, servizio che si interrompe, testo al 200%.
+- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra e arriva alla prima operazione. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata.
+
+## Limiti attuali
+
+- Il registro resta aperto finché non si chiude la finestra.
+- Non si può cercare una parola, né salvare o stampare il registro.
+- Non avvisa da sola: chi vuole sapere deve aprirla.
+- Chi modifica il disco da un altro sistema può cambiare il registro senza lasciare tracce.

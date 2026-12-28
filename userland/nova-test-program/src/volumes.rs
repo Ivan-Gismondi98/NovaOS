@@ -16,7 +16,7 @@ use nova_volumes::{
 
 use crate::behavior::Behavior;
 use crate::drivers::Session;
-use crate::files::{CREATE, Client, DENIED, FROM_LINUX, FROM_NOVA};
+use crate::files::{CREATE, Client, DENIED, FROM_LINUX, FROM_NOVA, VOLUME as PARTITION};
 use crate::ipc::{channel, ok};
 
 const READ_ONLY: Error = Error::File(nova_vfs::Error::ReadOnly);
@@ -215,7 +215,7 @@ pub(crate) fn use_volumes(handle: u64) {
     let [Some(volume), Some(empty), None] = [0, 1, 2].map(|index| manager.volume(index)) else {
         panic!("volumi errati");
     };
-    assert!((volume.number, volume.sectors) == (0, 229_376));
+    assert!((volume.number, volume.sectors) == (0, PARTITION.end - PARTITION.start));
     assert!((empty.number, empty.sectors) == (1, 2048));
     manager.expect_states([State::Idle; 2]);
     let _ = nova_rt::log("Volumi trovati");

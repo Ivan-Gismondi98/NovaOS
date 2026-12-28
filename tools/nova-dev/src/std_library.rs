@@ -15,7 +15,7 @@ use crate::{Error, cargo, image, volume};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 35] = [
+const PROGRAMS: [(&str, &str, &str); 36] = [
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
         "userland/nova-backup-test",
@@ -122,6 +122,7 @@ const PROGRAMS: [(&str, &str, &str); 35] = [
     ("graphics/rusty-files", "rusty-files", "rustyfiles"),
     ("graphics/rusty-monitor", "rusty-monitor", "rustymonitor"),
     ("graphics/rusty-photos", "rusty-photos", "rustyphotos"),
+    ("graphics/rusty-security", "rusty-security", "rustysecurity"),
     ("graphics/rusty-shot", "rusty-shot", "rustyshot"),
     ("graphics/rusty-settings", "rusty-settings", "impostazioni"),
     ("graphics/rusty-terminal", "rusty-terminal", "terminale"),

@@ -17,10 +17,12 @@ extern crate alloc;
 
 pub mod date;
 mod journal;
+mod record;
 
 use nova_supervision::{MAX_NAME, is_valid_name};
 
-pub use journal::{File, Journal, MAX_EVENTS, MAX_FILE, Store, WINDOW};
+pub use journal::{Cursor, File, Journal, MAX_EVENTS, MAX_FILE, Store, WINDOW};
+pub use record::Record;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4155_0001;
@@ -33,6 +35,21 @@ pub const RECORD: u32 = 1;
 pub const RECORDED: u32 = 2;
 /// Risposta: l'operazione non è stata registrata. Dati: [`Refusal`] su un byte.
 pub const REFUSED: u32 = 3;
+/// Chiede un canale da cui si può soltanto leggere. Lo ottiene solo il servizio di [`READERS`], che sa chi è un
+/// amministratore.
+pub const OPEN: u32 = 4;
+/// Risposta a [`OPEN`], con il canale.
+pub const OPENED: u32 = 5;
+/// Da un canale di sola lettura: righe intere, dalle più recenti verso le più vecchie. Dati: un byte, 1 per ricominciare
+/// dall'ultima.
+pub const READ: u32 = 6;
+/// Risposta a [`READ`]. Dati: le righe, in ordine di data, oppure nulla se sono finite.
+pub const LINES: u32 = 7;
+
+/// Servizio che può dare a qualcuno il diritto di leggere.
+pub const READERS: &str = "identita";
+/// Byte di una risposta. Contiene almeno una riga.
+pub const MAX_LINES: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -52,7 +69,11 @@ pub enum Result {
 }
 
 impl Result {
-    fn text(self) -> &'static str {
+    const ALL: [Self; 3] = [Self::Success, Self::Failure, Self::Denied];
+
+    /// Com'è scritto nel registro.
+    #[must_use]
+    pub fn text(self) -> &'static str {
         match self {
             Self::Success => "riuscita",
             Self::Failure => "fallita",

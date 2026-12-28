@@ -17,6 +17,8 @@ const PRESSED: f32 = 0.16;
 const DISABLED: f32 = 0.45;
 /// Diametro dei punti di ridimensionamento.
 const HANDLE: f32 = 12.0;
+/// Lato di un simbolo rispetto al posto dell'icona di una riga.
+const SYMBOL: f32 = 0.625;
 
 const FOCUS_DISTANCE: f32 = base::SIZE_FOCUS_GAP + base::SIZE_FOCUS_RING;
 
@@ -543,6 +545,7 @@ impl Painter<'_> {
                 icon,
                 initial,
                 picture,
+                is_symbol,
                 selected,
                 ..
             } => {
@@ -560,6 +563,10 @@ impl Painter<'_> {
                         bitmap: bitmap.clone(),
                         rect: area.centered(width * scale, height * scale),
                     });
+                } else if *is_symbol {
+                    let size = size * SYMBOL;
+                    let color = fade(colors.text);
+                    self.icon(icon, area.centered(size, size), Some(color));
                 } else {
                     self.icon(icon, area, None);
                     self.initial(initial.as_deref(), area);

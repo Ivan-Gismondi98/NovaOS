@@ -31,7 +31,7 @@ Nei testi non c'è posto per spazi, righe o contenuti: nessuno può scrivere rig
 - Una riga rimasta a metà dopo un'interruzione viene tolta all'avvio successivo.
 - I file sono due, da 256 KiB: quando il primo è pieno sostituisce il precedente. Il registro non può riempire il disco.
 - Ogni servizio può registrare 60 operazioni al minuto. Oltre riceve un rifiuto, e una sola riga `limite-superato` segnala che ne mancano. Così un servizio non cancella le tracce degli altri.
-- Nessun client può leggere il registro.
+- Lo legge solo un amministratore, che riscrive la password in [RustySecurity](../apps/rustysecurity.md). Il servizio delle identità gli consegna un canale da cui non si può scrivere, e la lettura resta registrata.
 
 Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la stessa operazione può comparire due volte, con numeri diversi.
 
@@ -46,6 +46,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `dispositivo-collegato`, `dispositivo-tolto` | Una [scheda](../kernel/dispositivi.md#collegamento-a-computer-acceso) è stata collegata o tolta a computer acceso |
 | `servizio-escluso` | Una dichiarazione errata, senza dipendenze o con troppe pagine, oppure un programma illeggibile |
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
+| `registro-letto` | Un amministratore ha aperto il registro |
 | `accesso`, `account-creato` e altre | Dal servizio di [identità](identita.md#operazioni-registrate) |
 | `consenti-…`, `nega-…`, `dimentica-…`, `permessi-alterati` | Dal servizio dei [permessi](permessi.md) |
 | `preferenze-alterate` | Dal servizio delle [preferenze](preferenze.md), quando il file di un utente è rovinato |
@@ -56,11 +57,13 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 
 Su Linux: messaggi errati, date, numerazione dopo un riavvio, righe interrotte in ogni punto, contenuto estraneo, cambio di file e limite per servizio.
 
-In QEMU, scenari `sistema` e `identita`: il servizio riparte dopo l'arresto di ogni componente. Alla fine Linux controlla che i numeri siano consecutivi e che le operazioni siano quelle attese.
+In QEMU, scenario `rustysecurity`: un amministratore legge il registro, che non cambia.
+
+Scenari `sistema` e `identita`: il servizio riparte dopo l'arresto di ogni componente. Alla fine Linux controlla che i numeri siano consecutivi e che le operazioni siano quelle attese.
 
 ## Limiti attuali
 
 - Chi modifica il disco da un altro sistema può alterare il registro senza lasciare tracce.
 - Se il registro non è disponibile il sistema continua: le operazioni compaiono solo nel registro del kernel.
 - Se il disco è pieno il servizio si interrompe e, dopo cinque tentativi, viene abbandonato.
-- Manca un programma per consultarlo.
+- Un utente non può leggere le proprie operazioni senza un amministratore.

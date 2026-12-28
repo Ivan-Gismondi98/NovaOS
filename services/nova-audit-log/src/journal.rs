@@ -17,7 +17,7 @@ pub const WINDOW: Duration = Duration::from_secs(60);
 /// Parte finale di un file letta per riprendere la numerazione. Contiene più righe intere.
 const TAIL: usize = 1024;
 /// Chi ha avviato il gestore dei servizi. Nessun servizio può chiamarsi così.
-const OWNER: &str = "NOVA";
+pub(crate) const OWNER: &str = "NOVA";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
@@ -49,9 +49,24 @@ struct Origin {
     count: u32,
 }
 
+/// Fin dove è arrivato chi legge, andando all'indietro.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cursor(Option<Place>);
+
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    file: File,
+    /// Byte che precedono le righe già lette.
+    end: u64,
+    /// Valore di [`Journal::rotations`] quando la posizione era giusta.
+    rotations: u32,
+}
+
 #[derive(Debug)]
 pub struct Journal<S> {
     store: S,
+    /// Volte in cui il file in uso ha sostituito il precedente.
+    rotations: u32,
     length: u64,
     next: u64,
     /// Uno per ogni servizio che ha registrato qualcosa: il gestore ne limita il numero.
@@ -82,6 +97,7 @@ impl<S: Store> Journal<S> {
         }
         Ok(Self {
             store,
+            rotations: 0,
             length,
             next: last.unwrap_or(0).saturating_add(1),
             origins: Vec::new(),
@@ -113,6 +129,63 @@ impl<S: Store> Journal<S> {
                 Ok(Err(Refusal::TooMany))
             }
         }
+    }
+
+    /// Righe intere che precedono `cursor`, all'inizio di `buffer`. Ne restituisce la lunghezza, zero se sono finite.
+    pub fn read_back(&mut self, cursor: &mut Cursor, buffer: &mut [u8]) -> Result<usize, S::Error> {
+        let mut place = match cursor.0 {
+            None => Place {
+                file: File::Current,
+                end: self.length,
+                rotations: self.rotations,
+            },
+            Some(place) => match (self.rotations.wrapping_sub(place.rotations), place.file) {
+                (0, _) => place,
+                // Il file che si stava leggendo è diventato quello precedente.
+                (1, File::Current) => Place {
+                    file: File::Previous,
+                    ..place
+                },
+                // Non esiste più.
+                _ => Place {
+                    end: 0,
+                    file: File::Previous,
+                    ..place
+                },
+            },
+        };
+        place.rotations = self.rotations;
+        let length = loop {
+            if place.end == 0 {
+                if place.file == File::Previous {
+                    break 0;
+                }
+                place.file = File::Previous;
+                place.end = self.store.length(File::Previous)?;
+                continue;
+            }
+            let count = place.end.min(buffer.len() as u64) as usize;
+            let start = place.end - count as u64;
+            let part = &mut buffer[..count];
+            self.store.read(place.file, start, part)?;
+            // La prima riga può essere cominciata prima.
+            let first = if start == 0 {
+                Some(0)
+            } else {
+                part.iter()
+                    .position(|byte| *byte == b'\n')
+                    .map(|end| end + 1)
+            };
+            // Senza una riga intera non è un registro: si va oltre.
+            let first = first.filter(|first| *first < count);
+            place.end = start + first.unwrap_or(0) as u64;
+            if let Some(first) = first {
+                part.copy_within(first.., 0);
+                break count - first;
+            }
+        };
+        cursor.0 = Some(place);
+        Ok(length)
     }
 
     /// Operazioni di `origin` nell'intervallo attuale, compresa questa.
@@ -156,6 +229,7 @@ impl<S: Store> Journal<S> {
         if self.length + added > MAX_FILE {
             self.store.rotate()?;
             self.length = 0;
+            self.rotations = self.rotations.wrapping_add(1);
         }
         self.store.append(line.as_bytes())?;
         self.length += added;
@@ -323,6 +397,87 @@ mod tests {
         files.current.clear();
         let last = last_number(&files.previous).unwrap();
         assert_eq!(record(&mut files, ""), last + 1);
+    }
+
+    fn numbers(content: &[u8]) -> Vec<u64> {
+        let lines = text(content).lines();
+        lines
+            .map(|line| last_number(line.as_bytes()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn lines_are_read_from_the_last_one() {
+        let mut files = Files::default();
+        let Ok(mut journal) = Journal::open(&mut files);
+        let mut buffer = [0; 1000];
+        let mut cursor = Cursor::default();
+        assert_eq!(journal.read_back(&mut cursor, &mut buffer), Ok(0));
+        let mut now = Duration::ZERO;
+        let count = 2 * MAX_FILE / 40;
+        for _ in 0..count {
+            now += WINDOW / MAX_EVENTS;
+            assert!(matches!(journal.record("", &EVENT, now, None), Ok(Ok(_))));
+        }
+        let mut cursor = Cursor::default();
+        let mut expected = count;
+        loop {
+            let Ok(length) = journal.read_back(&mut cursor, &mut buffer);
+            if length == 0 {
+                break;
+            }
+            for number in numbers(&buffer[..length]).into_iter().rev() {
+                assert_eq!(number, expected);
+                expected -= 1;
+            }
+        }
+        // Fino alla prima riga del file precedente.
+        assert!(expected < count - MAX_FILE / 60);
+        assert_eq!(expected + 1, numbers(&files.previous)[0]);
+    }
+
+    #[test]
+    fn a_reader_survives_a_change_of_file() {
+        let mut files = Files::default();
+        let Ok(mut journal) = Journal::open(&mut files);
+        let mut now = Duration::ZERO;
+        let mut add = |journal: &mut Journal<_>, count| {
+            for _ in 0..count {
+                now += WINDOW / MAX_EVENTS;
+                let Ok(number) = journal.record("", &EVENT, now, None);
+                number.unwrap();
+            }
+        };
+        let file = MAX_FILE / 40;
+        add(&mut journal, 100);
+        let mut buffer = [0; 1000];
+        let mut cursor = Cursor::default();
+        let Ok(length) = journal.read_back(&mut cursor, &mut buffer);
+        let first = numbers(&buffer[..length])[0];
+        add(&mut journal, file);
+        let Ok(length) = journal.read_back(&mut cursor, &mut buffer);
+        assert_eq!(numbers(&buffer[..length]).last(), Some(&(first - 1)));
+        // Dopo altri due cambi quelle righe non ci sono più.
+        add(&mut journal, 2 * file);
+        assert_eq!(journal.read_back(&mut cursor, &mut buffer), Ok(0));
+    }
+
+    #[test]
+    fn content_without_lines_is_skipped() {
+        let mut files = Files {
+            previous: alloc::vec![0; 5000],
+            ..Files::default()
+        };
+        record(&mut files, "");
+        let Ok(mut journal) = Journal::open(&mut files);
+        let mut cursor = Cursor::default();
+        let mut buffer = [0; 1000];
+        let Ok(length) = journal.read_back(&mut cursor, &mut buffer);
+        assert_eq!(numbers(&buffer[..length]), [1]);
+        // Solo l'inizio del file potrebbe essere una riga: chi legge la riconosce dal formato.
+        let Ok(length) = journal.read_back(&mut cursor, &mut buffer);
+        assert!(crate::Record::parse(&buffer[..length]).is_none());
+        assert_eq!(journal.read_back(&mut cursor, &mut buffer), Ok(0));
     }
 
     #[test]

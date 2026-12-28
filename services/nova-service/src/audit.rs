@@ -2,7 +2,9 @@
 
 use core::time::Duration;
 
-use nova_audit_log::{Event, MAX_EVENT, PROTOCOL, RECORD, RECORDED, Result as Outcome, SERVICE};
+use nova_audit_log::{
+    Event, MAX_EVENT, OPEN, OPENED, PROTOCOL, RECORD, RECORDED, Result as Outcome, SERVICE,
+};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Message};
 
@@ -41,6 +43,33 @@ impl Audit {
             "Operazione non registrata: {action} {subject} {result:?}"
         ));
     }
+
+    /// Canale da cui si può leggere il registro. Lo ottiene solo [`nova_audit_log::READERS`].
+    pub fn open(&mut self, manager: &mut Manager) -> Option<Channel> {
+        for _ in 0..2 {
+            if self.0.is_none() {
+                self.0 = manager.connect(SERVICE).ok().flatten();
+            }
+            match open(self.0.as_ref()?) {
+                Ok(reader) => return reader,
+                Err(_) => self.0 = None,
+            }
+        }
+        None
+    }
+}
+
+fn open(channel: &Channel) -> Result<Option<Channel>, CallError> {
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind: OPEN,
+        ..Message::default()
+    };
+    channel.send(&mut message, TIMEOUT)?;
+    let received = channel.receive(&mut [0; 8], TIMEOUT)?;
+    let [handle, ..] = received.handles;
+    let is_opened = (received.protocol, received.kind) == (PROTOCOL, OPENED);
+    Ok(handle.filter(|_| is_opened).map(Channel))
 }
 
 /// Falso se il registro rifiuta l'operazione.
