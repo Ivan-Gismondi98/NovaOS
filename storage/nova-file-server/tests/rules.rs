@@ -5,8 +5,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use nova_file_protocol::{Access, Error, Options, Reply, Request, Transfer, entries};
-use nova_file_server::{Client, MAX_OPEN, Memory, Outcome, Server};
+use nova_file_protocol::{
+    Access, Bytes, Error, Lock, Options, Reply, Request, Scope, Transfer, entries,
+};
+use nova_file_server::{Client, MAX_LOCKS, MAX_OPEN, Memory, Outcome, Server};
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, SECTOR};
 use nova_vfs::{Error as FileError, FileSystem, Kind, Position};
 
@@ -106,6 +108,7 @@ const INVALID: Reply = file_error(FileError::Invalid);
 const DENIED: Reply = Reply::Error(Error::Denied);
 const REFUSED: Reply = Reply::Error(Error::Request);
 const CLOSED: Reply = Reply::Error(Error::Closed);
+const BUSY: Reply = Reply::Error(Error::Busy);
 
 const fn file_error(error: FileError) -> Reply {
     Reply::Error(Error::File(error))
@@ -534,4 +537,149 @@ fn disk_errors_are_remembered() {
     assert!(!server.borrow().has_failed());
     assert_eq!(user.ask(Request::Sync), file_error(FileError::Device));
     assert!(server.borrow().has_failed() && server.borrow().is_changed());
+}
+
+fn lock(file: u32, lock: Lock, start: u64, end: u64) -> Request<'static> {
+    Request::Lock {
+        file,
+        lock,
+        range: Bytes { start, end },
+        scope: Scope::Client,
+        tries: false,
+    }
+}
+
+fn whole_lock(file: u32, lock: Lock) -> Request<'static> {
+    Request::Lock {
+        file,
+        lock,
+        range: Bytes {
+            start: 0,
+            end: u64::MAX,
+        },
+        scope: Scope::File,
+        tries: false,
+    }
+}
+
+#[test]
+fn locks_coordinate_clients() {
+    let (server, _, mut first) = start();
+    let mut second = User::new(&server);
+    let file = first.open(CREATE, "archivio");
+    let other = second.open(ALL, "archivio");
+
+    // In lettura insieme, in scrittura uno solo.
+    first.succeed(lock(file, Lock::Shared, 0, 10));
+    second.succeed(lock(other, Lock::Shared, 5, 20));
+    assert_eq!(second.ask(lock(other, Lock::Exclusive, 5, 20)), BUSY);
+    // Il rifiuto non cambia ciò che aveva.
+    assert_eq!(first.ask(lock(file, Lock::Exclusive, 15, 16)), BUSY);
+    second.succeed(lock(other, Lock::Exclusive, 10, 20));
+    assert_eq!(first.ask(lock(file, Lock::Shared, 19, 30)), BUSY);
+    first.succeed(lock(file, Lock::Shared, 20, 30));
+
+    // Chiedere soltanto non blocca nulla.
+    let asks = Request::Lock {
+        file,
+        lock: Lock::Exclusive,
+        range: Bytes { start: 30, end: 40 },
+        scope: Scope::Client,
+        tries: true,
+    };
+    first.succeed(asks);
+    second.succeed(lock(other, Lock::Exclusive, 30, 40));
+    assert_eq!(first.ask(asks), BUSY);
+    second.succeed(lock(other, Lock::Free, 0, u64::MAX));
+    first.succeed(lock(file, Lock::Free, 0, u64::MAX));
+
+    // Libera solo la parte in mezzo.
+    first.succeed(lock(file, Lock::Exclusive, 0, 30));
+    first.succeed(lock(file, Lock::Free, 10, 20));
+    second.succeed(lock(other, Lock::Exclusive, 10, 20));
+    assert_eq!(second.ask(lock(other, Lock::Shared, 9, 10)), BUSY);
+    assert_eq!(second.ask(lock(other, Lock::Shared, 20, 21)), BUSY);
+
+    // Valgono per il client finché tiene aperto il file, comunque lo abbia aperto.
+    let again = first.open(ALL, "archivio");
+    first.succeed(lock(again, Lock::Exclusive, 0, 5));
+    first.succeed(Request::Close { file });
+    assert_eq!(second.ask(lock(other, Lock::Shared, 0, 1)), BUSY);
+    first.succeed(Request::Close { file: again });
+    second.succeed(lock(other, Lock::Exclusive, 0, u64::MAX));
+    // Finiscono anche con il client.
+    let file = first.open(ALL, "archivio");
+    assert_eq!(first.ask(lock(file, Lock::Shared, 0, 1)), BUSY);
+    second.leave();
+    first.succeed(lock(file, Lock::Shared, 0, 1));
+
+    assert_eq!(first.ask(lock(file, Lock::Shared, 5, 5)), REFUSED);
+    assert_eq!(first.ask(lock(60, Lock::Shared, 5, 6)), CLOSED);
+}
+
+#[test]
+fn whole_locks_belong_to_the_open_file() {
+    let (_, _, mut user) = start();
+    let file = user.open(CREATE, "archivio");
+    let other = user.open(ALL, "archivio");
+    user.succeed(whole_lock(file, Lock::Exclusive));
+    assert_eq!(user.ask(whole_lock(other, Lock::Shared)), BUSY);
+    // Gli altri blocchi non lo vedono.
+    user.succeed(lock(other, Lock::Exclusive, 0, 10));
+    user.succeed(Request::Close { file });
+    user.succeed(whole_lock(other, Lock::Shared));
+}
+
+#[test]
+fn locks_have_a_limit() {
+    let (server, _, mut user) = start();
+    let file = user.open(CREATE, "archivio");
+    for index in 0..MAX_LOCKS as u64 {
+        user.succeed(lock(file, Lock::Shared, index * 2, index * 2 + 1));
+    }
+    let last = MAX_LOCKS as u64 * 2;
+    let limit = Reply::Error(Error::Limit);
+    assert_eq!(user.ask(lock(file, Lock::Shared, last, last + 1)), limit);
+    // Un altro client non ne risente, e quelli vicini diventano uno solo.
+    let mut other = User::new(&server);
+    let number = other.open(ALL, "archivio");
+    other.succeed(lock(number, Lock::Shared, last, last + 1));
+    user.succeed(lock(file, Lock::Shared, 0, last));
+    user.succeed(lock(file, Lock::Shared, last + 5, last + 6));
+}
+
+/// Confronto, byte per byte, con un modello semplice.
+#[test]
+fn locks_match_a_simple_model() {
+    const LENGTH: usize = 12;
+    let (server, _, first) = start();
+    let mut users = [first, User::new(&server), User::new(&server)];
+    let files = [CREATE, ALL, ALL];
+    let files: [u32; 3] = std::array::from_fn(|index| users[index].open(files[index], "archivio"));
+    let mut model = [[Lock::Free; LENGTH]; 3];
+    let mut seed = 5_u64;
+    let mut next = |limit: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % limit as u64) as usize
+    };
+    for _ in 0..20_000 {
+        let (user, start) = (next(3), next(LENGTH));
+        let end = start + 1 + next(LENGTH - start);
+        let wanted = [Lock::Free, Lock::Shared, Lock::Exclusive][next(3)];
+        let is_blocked = (0..3).filter(|other| *other != user).any(|other| {
+            model[other][start..end].iter().any(|held| {
+                *held != Lock::Free
+                    && wanted != Lock::Free
+                    && (*held == Lock::Exclusive || wanted == Lock::Exclusive)
+            })
+        });
+        let request = lock(files[user], wanted, start as u64, end as u64);
+        let expected = if is_blocked { BUSY } else { Reply::Done };
+        assert_eq!(users[user].ask(request), expected);
+        if !is_blocked {
+            model[user][start..end].fill(wanted);
+        }
+    }
 }

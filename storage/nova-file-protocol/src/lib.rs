@@ -136,6 +136,32 @@ pub struct Transfer {
     pub length: u32,
 }
 
+/// Blocco di una parte di un file. È un avviso per gli altri programmi: letture e scritture non lo controllano.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    Free,
+    /// Più programmi insieme, se nessuno ha quello esclusivo.
+    Shared,
+    /// Un solo programma.
+    Exclusive,
+}
+
+/// A chi appartiene un blocco. Quelli di tipo diverso non si ostacolano.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Al client, qualunque file aperto usi. Finisce quando chiude l'ultimo.
+    Client,
+    /// Al file aperto, fino alla sua chiusura.
+    File,
+}
+
+/// Byte da `start`, compreso, a `end`, escluso.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bytes {
+    pub start: u64,
+    pub end: u64,
+}
+
 /// Richiesta di un client. I percorsi usano `/` tra i nomi; quello vuoto indica la cartella del
 /// canale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +203,16 @@ pub enum Request<'a> {
     Sync,
     /// Chiede un canale limitato a una cartella interna. Risposta: [`Reply::Shared`].
     Share { access: Access, path: &'a [u8] },
+    /// Blocca o libera una parte di un file aperto, anche oltre la sua fine. Non attende: se un altro client ne ha
+    /// già una incompatibile l'errore è [`Error::Busy`]. Risposta: [`Reply::Done`].
+    Lock {
+        file: u32,
+        lock: Lock,
+        range: Bytes,
+        scope: Scope,
+        /// Vero per sapere se riuscirebbe, senza cambiare nulla.
+        tries: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +247,8 @@ pub enum Error {
     Closed,
     /// Formato della richiesta errato, oppure memoria assente, troppo piccola o senza i diritti.
     Request,
+    /// Un altro client ha bloccato quella parte del file.
+    Busy,
 }
 
 impl From<FileError> for Error {
@@ -219,7 +257,7 @@ impl From<FileError> for Error {
     }
 }
 
-const ERRORS: [Error; 17] = [
+const ERRORS: [Error; 18] = [
     Error::Denied,
     Error::Limit,
     Error::Closed,
@@ -237,6 +275,7 @@ const ERRORS: [Error; 17] = [
     Error::File(FileError::Unsupported),
     Error::File(FileError::Damaged),
     Error::File(FileError::Device),
+    Error::Busy,
 ];
 
 impl Error {
@@ -302,6 +341,33 @@ impl<'a> Request<'a> {
                 access: Access::from_byte(reader.byte()?)?,
                 path: reader.path()?,
             },
+            15 => {
+                let file = reader.u32()?;
+                let options = reader.byte()?;
+                Self::Lock {
+                    file,
+                    lock: match options & 3 {
+                        0 => Lock::Free,
+                        1 => Lock::Shared,
+                        2 => Lock::Exclusive,
+                        _ => return None,
+                    },
+                    scope: if options & 1 << 2 == 0 {
+                        Scope::Client
+                    } else {
+                        Scope::File
+                    },
+                    tries: match options >> 3 {
+                        0 => false,
+                        1 => true,
+                        _ => return None,
+                    },
+                    range: Bytes {
+                        start: reader.u64()?,
+                        end: reader.u64()?,
+                    },
+                }
+            }
             _ => return None,
         };
         reader.0.is_empty().then_some(request)
@@ -374,6 +440,24 @@ impl<'a> Request<'a> {
                 writer.byte(access.to_byte());
                 writer.path(path)?;
                 14
+            }
+            Self::Lock {
+                file,
+                lock,
+                range,
+                scope,
+                tries,
+            } => {
+                let lock = match lock {
+                    Lock::Free => 0,
+                    Lock::Shared => 1,
+                    Lock::Exclusive => 2,
+                };
+                writer.u32(file);
+                writer.byte(lock | u8::from(scope == Scope::File) << 2 | u8::from(tries) << 3);
+                writer.u64(range.start);
+                writer.u64(range.end);
+                15
             }
         };
         Some((kind, writer.length()))

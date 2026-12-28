@@ -5,6 +5,7 @@
 
 mod drawing;
 mod files;
+mod locks;
 mod network;
 mod processes;
 mod pulse;
@@ -73,6 +74,7 @@ fn main() -> ExitCode {
             check_memory();
             files::check().unwrap();
             processes::check().unwrap();
+            locks::check().unwrap();
             check_errors();
             println!("Programma Linux provato");
             ExitCode::SUCCESS

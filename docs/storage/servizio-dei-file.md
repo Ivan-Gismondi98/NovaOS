@@ -26,6 +26,8 @@ Un programma collega una memoria condivisa, apre un file e ne scambia i dati con
 
 Il contenuto diventa permanente con `Sync`, oppure da solo: dopo un secondo senza richieste, o al più tardi cinque secondi dopo la prima modifica.
 
+Due programmi che modificano lo stesso file si coordinano bloccandone una parte o tutto. È un avviso tra loro: letture e scritture non lo controllano. Chiusura del file e fine del programma lo tolgono sempre. I motivi sono nella decisione [0233](../decisions/0233-blocchi-sui-file.md).
+
 Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazio alla chiusura.
 
 ## Limiti per programma
@@ -34,6 +36,7 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 |---|---|
 | File aperti per canale | 64 |
 | Canali serviti insieme | 63 |
+| Blocchi per canale | 128 |
 | Percorso | 960 byte |
 | Memoria condivisa | Una per canale, fino a 4 MiB |
 

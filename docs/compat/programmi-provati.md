@@ -20,7 +20,8 @@ Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pac
 | less | 590 | `less` | File più lungo dello schermo, fino alla fine | Riuscito |
 | nano | 7.2 | `nano` | Nuovo file scritto e salvato | Riuscito |
 | git | 2.43.0 | `git` | Nuovo archivio, aggiunta, salvataggio e storia | Riuscito |
-| python3.12 | 3.12.3 | `python3.12` | JSON e server HTTP della libreria standard | Riuscito |
+| python3.12 | 3.12.3 | `python3.12` | JSON e server HTTP della libreria standard; un archivio SQLite modificato da tre processi insieme | Riuscito |
+| util-linux | 2.39.3 | `flock` | Un file occupato da un altro programma, e poi libero | Riuscito |
 | curl | 8.5.0 | `curl` | Pagina scaricata da `python3.12`, senza TLS | Riuscito |
 | alsa-utils | 1.2.9 | `aplay`, `arecord` | [Suono e microfono](programmi-linux.md#suono) senza configurazione, scenario `linux-audio` | Riuscito |
 | pulseaudio-utils | 16.1 | `pactl`, `paplay`, `parecord` | [PulseAudio](programmi-linux.md#pulseaudio) senza configurazione: descrizione del servizio, 24 bit riprodotti e 16 registrati, senza perdere campioni | Riuscito, provato a mano |

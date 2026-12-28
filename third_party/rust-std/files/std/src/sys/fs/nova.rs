@@ -3,7 +3,9 @@
 //! Un programma raggiunge solo le cartelle che ha ricevuto. Ogni percorso si risolve qui, senza
 //! consultare il disco: `..` toglie l'ultimo nome.
 
-use nova_program::files::{Access, Info, Kind, Options, Position, entries};
+use nova_program::files::{
+    Access, Bytes, Error, Info, Kind, Lock, Options, Position, Refusal, Scope, entries,
+};
 use nova_rt::ipc::Handle;
 
 use crate::ffi::OsString;
@@ -15,7 +17,8 @@ pub use crate::sys::fs::common::{Dir, copy, exists, remove_dir_all};
 use crate::sys::pal::{Folder, environment, file_error, open_folder};
 use crate::sys::time::SystemTime;
 use crate::sys::unsupported;
-use crate::{fmt, vec};
+use crate::time::Duration;
+use crate::{fmt, thread, vec};
 
 /// Percorso assoluto senza `.` né `..`. `base` deve già esserlo.
 pub(crate) fn normalize(base: &Path, path: &Path) -> PathBuf {
@@ -308,24 +311,45 @@ impl File {
         self.fsync()
     }
 
+    /// Un blocco appartiene al file aperto e finisce con la sua chiusura. È un avviso per chi ne chiede un altro.
+    fn set_lock(&self, lock: Lock) -> Result<(), TryLockError> {
+        let whole = Bytes { start: 0, end: u64::MAX };
+        let mut files = self.0.folder.files.lock().unwrap();
+        files.lock(self.0.number, lock, whole, Scope::File).map_err(|error| match error {
+            Error::Refused(Refusal::Busy) => TryLockError::WouldBlock,
+            error => TryLockError::Error(file_error(error)),
+        })
+    }
+
+    /// Il servizio dei file non avvisa quando un blocco finisce: si riprova dopo poco.
+    fn wait_lock(&self, lock: Lock) -> io::Result<()> {
+        loop {
+            match self.set_lock(lock) {
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),
+                Err(TryLockError::Error(error)) => return Err(error),
+                Ok(()) => return Ok(()),
+            }
+        }
+    }
+
     pub fn lock(&self) -> io::Result<()> {
-        unsupported()
+        self.wait_lock(Lock::Exclusive)
     }
 
     pub fn lock_shared(&self) -> io::Result<()> {
-        unsupported()
+        self.wait_lock(Lock::Shared)
     }
 
     pub fn try_lock(&self) -> Result<(), TryLockError> {
-        unsupported().map_err(TryLockError::Error)
+        self.set_lock(Lock::Exclusive)
     }
 
     pub fn try_lock_shared(&self) -> Result<(), TryLockError> {
-        unsupported().map_err(TryLockError::Error)
+        self.set_lock(Lock::Shared)
     }
 
     pub fn unlock(&self) -> io::Result<()> {
-        unsupported()
+        self.wait_lock(Lock::Free)
     }
 
     pub fn truncate(&self, size: u64) -> io::Result<()> {

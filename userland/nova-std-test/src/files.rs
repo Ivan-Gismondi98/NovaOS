@@ -1,7 +1,8 @@
 use std::fmt::Debug;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::time::Duration;
 
 use crate::Result;
 
@@ -48,6 +49,24 @@ pub(crate) fn check() -> Result {
     // Le copie condividono la posizione.
     assert_eq!(file.try_clone()?.stream_position()?, 3);
     file.set_len(5)?;
+
+    // Un blocco vale per il file aperto, copie comprese, e finisce con l'ultima.
+    let other = File::open("lavoro/uno.txt")?;
+    file.lock()?;
+    let copy = file.try_clone()?;
+    copy.try_lock()?;
+    assert!(matches!(
+        other.try_lock_shared(),
+        Err(TryLockError::WouldBlock)
+    ));
+    let waiter = std::thread::spawn(move || other.lock_shared().map(|()| other));
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(!waiter.is_finished());
+    copy.unlock()?;
+    let other = waiter.join().map_err(|_| "attesa interrotta")??;
+    assert!(matches!(file.try_lock(), Err(TryLockError::WouldBlock)));
+    drop(other);
+    file.try_lock()?;
     assert_eq!(file.metadata()?.len(), 5);
     drop(file);
     assert_eq!(fs::read("lavoro/uno.txt")?, b"UNO e");

@@ -5,7 +5,7 @@ use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, Rights};
 
-pub use nova_file_protocol::{Access, Error as Refusal, Options, entries};
+pub use nova_file_protocol::{Access, Bytes, Error as Refusal, Lock, Options, Scope, entries};
 pub use nova_vfs::{Error as FileError, Info, Kind, Position};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +127,35 @@ impl Folder {
 
     pub fn set_length(&mut self, file: u32, length: u64) -> Result<(), Error> {
         self.perform(Request::SetLength { file, length })
+    }
+
+    /// Blocca o libera una parte di un file, per coordinarsi con altri programmi. Non attende: se un altro ne ha già
+    /// una incompatibile l'errore è [`Refusal::Busy`].
+    pub fn lock(&mut self, file: u32, lock: Lock, range: Bytes, scope: Scope) -> Result<(), Error> {
+        self.perform(Request::Lock {
+            file,
+            lock,
+            range,
+            scope,
+            tries: false,
+        })
+    }
+
+    /// Come [`Self::lock`], ma senza cambiare nulla.
+    pub fn can_lock(
+        &mut self,
+        file: u32,
+        lock: Lock,
+        range: Bytes,
+        scope: Scope,
+    ) -> Result<(), Error> {
+        self.perform(Request::Lock {
+            file,
+            lock,
+            range,
+            scope,
+            tries: true,
+        })
     }
 
     /// Copia in `target` i prossimi elementi di una cartella aperta, nel formato di [`entries`], e ne

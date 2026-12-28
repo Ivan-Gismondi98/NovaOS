@@ -29,7 +29,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun blocco dei file. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
+| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 64 file aperti insieme per cartella concessa. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
 | Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture |
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi, e la presa delle [finestre](#finestre) |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
@@ -81,6 +81,7 @@ Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [s
 
 Limiti:
 
+- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 63 in tutto: con una decina di processi insieme `fork` può rispondere `EMFILE`;
 - prese, `epoll` ed `eventfd` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono;
 - la porta locale scelta con `bind` prima di `connect` si ignora;
 - una porta TCP occupata si scopre con `listen`, non con `bind`;
@@ -125,7 +126,7 @@ I programmi che usano PulseAudio, direttamente o attraverso la libreria `libpuls
 | Dispositivi | Uno per ascoltare e uno per registrare, entrambi «NOVA». Il loro volume non si cambia da un programma |
 | Microfono | Senza il permesso, «accesso negato» |
 
-La libreria tenta di riservare per sé il file `cookie`, che qui non serve, e può scrivere `lock: Invalid argument`: i blocchi tra programmi sui file mancano ancora, e il suono funziona comunque. Il suono avanza quando il programma chiama il sistema. Chi calcola a lungo senza farlo può sentire interruzioni.
+Il suono avanza quando il programma chiama il sistema. Chi calcola a lungo senza farlo può sentire interruzioni.
 
 ## Finestre
 

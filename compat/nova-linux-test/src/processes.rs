@@ -10,7 +10,7 @@ use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
-fn command(action: &str) -> io::Result<Command> {
+pub(crate) fn command(action: &str) -> io::Result<Command> {
     let mut command = Command::new(env::current_exe()?);
     command.arg("figlio").arg(action);
     Ok(command)
@@ -34,6 +34,7 @@ pub(crate) fn act(arguments: &[String]) -> io::Result<ExitCode> {
             io::stdin().read_line(&mut line)?;
             print!("{}", line.to_uppercase());
         }
+        "blocca" => crate::locks::hold()?,
         "scrivi" => println!("riga di un altro programma"),
         "attendi" => {
             println!("pronto");

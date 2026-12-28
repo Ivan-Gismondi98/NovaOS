@@ -29,6 +29,7 @@ fn describe(code: io::RawOsError) -> (io::ErrorKind, &'static str) {
             Some(Refusal::Denied) => (PermissionDenied, "permission denied"),
             Some(Refusal::Limit) => (QuotaExceeded, "too many open files or connections"),
             Some(Refusal::Closed) => (InvalidInput, "file is not open"),
+            Some(Refusal::Busy) => (WouldBlock, "file locked by another program"),
             Some(Refusal::Request) => (InvalidInput, "request refused by the file service"),
             Some(Refusal::File(error)) => match error {
                 FileError::NotFound => (NotFound, "file or directory not found"),

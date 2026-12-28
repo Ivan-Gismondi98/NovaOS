@@ -48,6 +48,8 @@ pub enum Errno {
     /// Lo spazio per il risultato non basta.
     Range = 34,
     NameTooLong = 36,
+    /// Il blocco di un file non è possibile, o sono troppi.
+    NoLock = 37,
     /// Chiamata non supportata.
     NoCall = 38,
     NotEmpty = 39,
@@ -233,6 +235,7 @@ numbers! {
     KILL = 62 "kill",
     UNAME = 63 "uname",
     FCNTL = 72 "fcntl",
+    FLOCK = 73 "flock",
     FSYNC = 74 "fsync",
     FDATASYNC = 75 "fdatasync",
     TRUNCATE = 76 "truncate",

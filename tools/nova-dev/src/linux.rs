@@ -26,7 +26,7 @@ const TERMINAL_FILES: [(&str, &str); 3] = [
 ];
 
 /// Programmi di Ubuntu della matrice in `docs/compat/programmi-provati.md`, con il file che li prova.
-const TOOLS: [&str; 52] = [
+const TOOLS: [&str; 53] = [
     "awk",
     "base64",
     "bash",
@@ -46,6 +46,7 @@ const TOOLS: [&str; 52] = [
     "env",
     "expr",
     "find",
+    "flock",
     "git",
     "grep",
     "gzip",
@@ -85,7 +86,7 @@ const SOUND_TOOL: &str = "aplay";
 const SOUND_FILES: &str = "/usr/share/alsa";
 /// Elenca i sorgenti e i moduli compilati usati dalla prova.
 const PYTHON_FILES: &str = "
-import argparse, contextlib, encodings.idna, http.server, json, runpy, sys
+import argparse, contextlib, encodings.idna, http.server, json, runpy, sqlite3, sys
 for module in list(sys.modules.values()):
     if not module.__name__.startswith(('_ssl', 'ssl', 'sitecustomize')):
         for name in ('__file__', '__cached__'):
