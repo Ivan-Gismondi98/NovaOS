@@ -25,15 +25,21 @@ use nova_update_search_control::Search;
 use nova_vpn_client::Door as VpnDoor;
 
 use crate::cards_link::CardsLink;
+use crate::documents::Documents;
+use crate::documents_link::DocumentsLink;
 use crate::updates_link::{News, UpdatesLink};
 use crate::vpn_link::VpnLink;
-use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, read_installed};
+use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, has_trash, read_installed};
 
 const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
+/// Documenti dell'utente.
+const DOCUMENTS: &str = "/dati/documenti";
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
 const MINUTE: u64 = 60;
+/// Tempo tra due sguardi al Cestino mentre RustyFiles è aperto. Altrimenti basta uno al minuto.
+const TRASH_INTERVAL: Duration = Duration::from_secs(2);
 /// Tempo che le applicazioni hanno per chiudersi, prima di chiedere all'utente.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -94,6 +100,8 @@ impl Memory {
 #[derive(Clone, Debug)]
 enum Asked {
     Launch,
+    /// Un documento, che nel frattempo può non esserci più.
+    Document,
     /// Applicazione con questo numero, cercata a questa posizione tra quelle aperte.
     Identity(u32, u32),
     /// Permessi dell'applicazione con questo nome.
@@ -123,6 +131,10 @@ struct Desktop<'a> {
     preview: Option<DockLook>,
     margins: Margins,
     minute: u64,
+    /// Quando guardare di nuovo nel Cestino.
+    trash_check: Instant,
+    /// RustyFiles era aperto all'ultimo sguardo. Quando si apre o si chiude si guarda subito.
+    could_change_trash: bool,
     started: Instant,
     /// Fine dell'attesa delle applicazioni, mentre l'utente esce.
     deadline: Option<Instant>,
@@ -131,6 +143,7 @@ struct Desktop<'a> {
     vpn: Option<VpnLink>,
     cards: Option<CardsLink>,
     updates: Option<UpdatesLink>,
+    documents: Option<DocumentsLink>,
     changed: &'a mut dyn FnMut(&State),
 }
 
@@ -159,6 +172,8 @@ pub fn run(
         preview: None,
         margins: Margins::default(),
         minute: 0,
+        trash_check: Instant::now(),
+        could_change_trash: false,
         started: Instant::now(),
         deadline: None,
         portable: options.portable,
@@ -168,6 +183,7 @@ pub fn run(
         updates: options
             .search
             .and_then(|search| UpdatesLink::start(search).ok()),
+        documents: DocumentsLink::start(DOCUMENTS.into()).ok(),
         changed: options.changed,
     };
     desktop.state.set_can_lock(options.can_lock);
@@ -223,6 +239,9 @@ impl Desktop<'_> {
                 self.state.cards_read(&cards);
             }
             self.collect_updates();
+            if let Some(found) = self.documents.as_ref().and_then(DocumentsLink::found) {
+                self.state.documents_found(found);
+            }
             self.tick()?;
             self.check_deadline();
             for event in self.state.take_sounds() {
@@ -253,14 +272,25 @@ impl Desktop<'_> {
         if let Some(end) = self.state.next_change() {
             next = next.min(end.saturating_sub(self.started.elapsed()));
         }
+        next = next.min(if self.must_check_trash() {
+            Duration::ZERO
+        } else {
+            self.trash_check.saturating_duration_since(Instant::now())
+        });
         let mut handles = vec![&self.display.0.0, self.applications.handle()];
         handles.extend(self.vpn.as_ref().map(VpnLink::handle));
         handles.extend(self.cards.as_ref().map(CardsLink::handle));
         handles.extend(self.updates.as_ref().map(UpdatesLink::handle));
+        handles.extend(self.documents.as_ref().map(DocumentsLink::handle));
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(Problem::Drawing(format!("attesa fallita: {error:?}"))),
         }
+    }
+
+    fn must_check_trash(&self) -> bool {
+        self.could_change_trash != self.state.can_change_trash()
+            || self.trash_check <= Instant::now()
     }
 
     /// Le applicazioni che non si chiudono in tempo non tengono ferma l'uscita: decide l'utente.
@@ -289,6 +319,16 @@ impl Desktop<'_> {
         self.state.set_now(self.started.elapsed());
         if let Some((part, event)) = self.state.check_hold() {
             self.pass(part, event)?;
+        }
+        if self.must_check_trash() {
+            self.state.set_has_trash(has_trash(Path::new(DOCUMENTS)));
+            self.could_change_trash = self.state.can_change_trash();
+            let interval = if self.could_change_trash {
+                TRASH_INTERVAL
+            } else {
+                Duration::from_secs(MINUTE)
+            };
+            self.trash_check = Instant::now() + interval;
         }
         let minute = seconds() / MINUTE;
         if minute != self.minute {
@@ -405,8 +445,14 @@ impl Desktop<'_> {
                 // Va solo alle impostazioni.
                 Answer::Page(_) => {}
                 Answer::Reply(reply) => match (self.asked.pop_front(), reply) {
-                    (Some(Asked::Launch), Reply::Started(id)) => self.state.launched(id),
-                    (Some(Asked::Launch), Reply::Refused(refusal)) => {
+                    (Some(Asked::Launch | Asked::Document), Reply::Started(id)) => {
+                        self.state.launched(id)
+                    }
+                    (Some(Asked::Document), Reply::Refused(Refusal::NotFound)) => {
+                        self.state
+                            .refused("Questo documento non c'è più, o è stato spostato.");
+                    }
+                    (Some(Asked::Launch | Asked::Document), Reply::Refused(refusal)) => {
                         self.refresh();
                         self.state.refused(reason(refusal));
                     }
@@ -575,6 +621,23 @@ impl Desktop<'_> {
             }
             Command::OpenSettings(page) => {
                 self.ask(&Question::OpenSettings(page.name()), Asked::Launch)?;
+            }
+            Command::OpenTrash => self.ask(&Question::OpenTrash, Asked::Launch)?,
+            Command::FindDocuments(text) => match &self.documents {
+                Some(documents) => documents.find(text),
+                None => self.state.documents_found(Documents {
+                    text,
+                    ..Documents::default()
+                }),
+            },
+            Command::ShowDocument(path) => {
+                self.ask(&Question::ShowDocument(&path), Asked::Document)?;
+            }
+            Command::ShowPicture(path) => {
+                self.ask(&Question::ShowPicture(&path), Asked::Document)?;
+            }
+            Command::SearchDocuments(text) => {
+                self.ask(&Question::SearchDocuments(&text), Asked::Launch)?;
             }
             Command::Identify(id) => {
                 self.ask(&Question::GetRunning(0), Asked::Identity(id, 0))?;

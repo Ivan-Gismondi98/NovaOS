@@ -2,8 +2,8 @@ use nova_theme::{Color, QuickTile, ResolvedTheme, RunningIndicator, Shadow, base
 
 use crate::frame::{
     Element, ICON, LIST_ICON, PlacedLayer, RADIO_SIZE, SWITCH_HEIGHT, SWITCH_WIDTH, TILE_ICON,
-    grid_text_top, icon_factor, list_text_left, preview_area, radio_text_left, style, tile_face,
-    tile_text_top,
+    dock_badge, grid_text_top, icon_factor, list_text_left, preview_area, radio_text_left, style,
+    tile_face, tile_text_top,
 };
 use crate::grid::whole;
 use crate::node::Kind;
@@ -611,6 +611,26 @@ impl Painter<'_> {
                     let color = fade(colors.text_secondary);
                     self.text(detail, x, y + body, TextRole::Caption, color);
                 }
+            }
+            Kind::DockItem {
+                icon,
+                size,
+                initial,
+                is_window: true,
+                ..
+            } => {
+                self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
+                // Si riconosce anche una finestra dello stesso colore del dock.
+                self.fill(rect, base::RADIUS_MD, colors.text.with_opacity(0.1));
+                self.push(Command::Stroke {
+                    rect,
+                    radius: base::RADIUS_MD,
+                    width: 1.0,
+                    color: colors.text.with_opacity(0.3),
+                });
+                let badge = dock_badge(rect, *size);
+                self.icon(icon, badge, None);
+                self.initial(initial.as_deref(), badge);
             }
             Kind::DockItem {
                 icon,

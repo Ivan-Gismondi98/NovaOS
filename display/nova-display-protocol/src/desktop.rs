@@ -36,13 +36,20 @@ pub enum Place {
     Previews { x: u16, y: u16 },
     /// Come [`Self::Previews`], ma nel posto di [`Self::NoteAbove`].
     PreviewsAbove { x: u16, y: u16 },
+    /// Ciò che l'utente trascina: il centro della superficie segue il puntatore, o il primo dito, anche fuori dallo
+    /// schermo. Come [`Self::Note`] non riceve né clic né tastiera. Finché c'è, dock e barra ricevono
+    /// [`crate::EventKind::CarriedMoved`].
+    Carried,
 }
 
 impl Place {
     /// Si vede soltanto.
     #[must_use]
     pub fn is_note(self) -> bool {
-        matches!(self, Self::Note { .. } | Self::NoteAbove { .. })
+        matches!(
+            self,
+            Self::Note { .. } | Self::NoteAbove { .. } | Self::Carried
+        )
     }
 
     /// Può mostrare [`Previews`].
@@ -50,7 +57,11 @@ impl Place {
     pub fn has_previews(self) -> bool {
         matches!(
             self,
-            Self::Free | Self::Previews { .. } | Self::PreviewsAbove { .. }
+            Self::Bottom
+                | Self::Left
+                | Self::Free
+                | Self::Previews { .. }
+                | Self::PreviewsAbove { .. }
         )
     }
 }
@@ -84,6 +95,7 @@ impl Panel {
             Place::MenuAbove { x, y } => (9, x, y),
             Place::Previews { x, y } => (10, x, y),
             Place::PreviewsAbove { x, y } => (11, x, y),
+            Place::Carried => (12, 0, 0),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -112,6 +124,7 @@ impl Panel {
             (9, ..) => Place::MenuAbove { x, y },
             (10, ..) => Place::Previews { x, y },
             (11, ..) => Place::PreviewsAbove { x, y },
+            (12, 0, 0) => Place::Carried,
             _ => return None,
         };
         Some(Self {
@@ -236,15 +249,18 @@ pub struct Slot {
     pub y: u16,
     pub width: u16,
     pub height: u16,
+    /// Lato dell'angolo in basso a destra che l'anteprima lascia libero: lì si vede la superficie, per esempio con
+    /// l'icona dell'applicazione. Zero se la copre tutta.
+    pub corner: u16,
 }
 
 impl Slot {
-    const LENGTH: usize = 16;
+    const LENGTH: usize = 18;
 
     fn encode(self) -> [u8; Self::LENGTH] {
         let mut data = [0; Self::LENGTH];
         data[..8].copy_from_slice(&self.number.to_le_bytes());
-        let sides = [self.x, self.y, self.width, self.height];
+        let sides = [self.x, self.y, self.width, self.height, self.corner];
         for (target, side) in data[8..].as_chunks_mut().0.iter_mut().zip(sides) {
             *target = side.to_le_bytes();
         }
@@ -252,14 +268,16 @@ impl Slot {
     }
 
     fn decode(data: &[u8; Self::LENGTH]) -> Self {
-        let &[a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = data;
-        let [x, y, width, height] = [[i, j], [k, l], [m, n], [o, p]].map(u16::from_le_bytes);
+        let &[a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r] = data;
+        let [x, y, width, height, corner] =
+            [[i, j], [k, l], [m, n], [o, p], [q, r]].map(u16::from_le_bytes);
         Self {
             number: u64::from_le_bytes([a, b, c, d, e, f, g, h]),
             x,
             y,
             width,
             height,
+            corner,
         }
     }
 }

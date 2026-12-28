@@ -2759,6 +2759,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "nova-app-client",
+ "nova-app-protocol",
  "nova-display-client",
  "nova-display-protocol",
  "nova-external-disks",

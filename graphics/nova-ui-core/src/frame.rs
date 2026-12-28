@@ -953,6 +953,23 @@ pub fn preview_area(theme: &ResolvedTheme, rect: Rect) -> Rect {
     )
 }
 
+/// Quanto l'icona di un [`Node::dock_window`] esce dal riquadro, e spazio che la separa dalla finestra.
+const BADGE_OUTSIDE: f32 = 3.0;
+const BADGE_GAP: f32 = 2.0;
+
+/// Icona dell'applicazione in un [`Node::dock_window`] che occupa `rect`.
+pub(crate) fn dock_badge(rect: Rect, size: f32) -> Rect {
+    let place = |end: f32| end + BADGE_OUTSIDE - size;
+    Rect::new(place(rect.right()), place(rect.bottom()), size, size)
+}
+
+/// Dove va disegnata la finestra di un [`Node::dock_window`] che occupa `rect`, e lato dell'angolo in basso a destra da
+/// lasciare all'icona, che misura `size`.
+pub fn dock_window_area(rect: Rect, size: f32) -> (Rect, f32) {
+    let area = rect.inset(1.0);
+    (area, area.right() - dock_badge(rect, size).x + BADGE_GAP)
+}
+
 /// Un pulsante in colonna resta largo quanto il suo testo.
 fn is_text_control(node: &Node) -> bool {
     matches!(

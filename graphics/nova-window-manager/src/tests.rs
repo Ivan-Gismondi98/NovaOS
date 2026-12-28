@@ -1894,6 +1894,80 @@ fn notes_are_only_seen() {
 }
 
 #[test]
+fn what_is_carried_follows_the_hand_and_the_dock_knows_where() {
+    const CARRIED: u32 = 60;
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let dock = manager.window(desktop.key(DOCK)).unwrap().content_bounds();
+    let start = at(dock.x + 30, dock.y + 40);
+    manager.pointer_moved(start, NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    let panel = Panel {
+        place: Place::Carried,
+        border: 50,
+        gap: 0,
+        radius: 0,
+    };
+    desktop.panel(&mut manager, CARRIED, panel, size(100, 100));
+    let carried = desktop.key(CARRIED);
+    let client = desktop.client;
+    let bounds = |manager: &WindowManager| {
+        let window = manager.window(carried).unwrap();
+        window.content_bounds()
+    };
+    let around = |x: i32, y: i32| Bounds::new(x - 50, y - 50, 100, 100);
+    assert_eq!(bounds(&manager), around(dock.x + 30, dock.y + 40));
+
+    let known = |manager: &mut WindowManager| {
+        let events = manager.events(client);
+        manager.sent(client, events.len());
+        let mut events = events.into_iter().rev();
+        events.find_map(|event| match event.kind {
+            EventKind::CarriedMoved(position) if event.window == WindowId(DOCK) => Some(position),
+            _ => None,
+        })
+    };
+    known(&mut manager);
+    // Anche fuori dallo schermo, e fuori dal dock.
+    manager.pointer_moved(at(3, 5), NOW);
+    assert_eq!(bounds(&manager), around(3, 5));
+    assert_eq!(known(&mut manager), Some(at(3 - dock.x, 5 - dock.y)));
+    // Non copre ciò che ha sotto, e chi non si muove non riceve nulla.
+    assert!(
+        manager
+            .hit(at(3, 5))
+            .is_none_or(|(key, _)| key != desktop.key(CARRIED))
+    );
+    manager.pointer_moved(at(3, 5), NOW);
+    assert_eq!(known(&mut manager), None);
+    manager.pointer_button(Button::Primary, false, NOW);
+    desktop.ask(&mut manager, &Request::Close(WindowId(CARRIED)));
+
+    // Con un dito, che vale anche dopo essersi alzato.
+    manager.touch(1, Phase::Down, start);
+    desktop.panel(&mut manager, CARRIED, panel, size(100, 100));
+    manager.touch(1, Phase::Moved, at(200, 300));
+    assert_eq!(bounds(&manager), around(200, 300));
+    manager.touch(1, Phase::Up, at(200, 300));
+    manager.compose(NOW);
+    assert_eq!(bounds(&manager), around(200, 300));
+
+    // Solo la scrivania può mostrarla.
+    let mut program = Program::new(&mut manager);
+    let request = Request::OpenPanel {
+        window: WindowId(1),
+        panel,
+        size: size(100, 100),
+    };
+    assert_eq!(manager.request(program.client, &request), Ok(()));
+    assert_eq!(
+        program.take(&mut manager, 1),
+        [EventKind::Refused(Refusal::Forbidden)]
+    );
+}
+
+#[test]
 fn previews_beside_the_dock_leave_windows_and_keyboard_alone() {
     let mut manager = manager();
     let mut desktop = Program::desktop(&mut manager);
@@ -1926,11 +2000,12 @@ fn previews_beside_the_dock_leave_windows_and_keyboard_alone() {
         y: 10,
         width: 90,
         height: 90,
+        corner: 0,
     };
     let previews = Previews::new([slot]);
     // Anche di una finestra che non si vede.
     manager.minimize(window);
-    for (panel, count) in [(key.window, 1), (WindowId(BAR), 0)] {
+    for (panel, count) in [(key.window, 1), (WindowId(DOCK), 1), (WindowId(BAR), 0)] {
         desktop.ask(&mut manager, &Request::ShowPreviews(panel, previews));
         assert_eq!(manager.previews(desktop.key(panel.0)).count(), count);
     }

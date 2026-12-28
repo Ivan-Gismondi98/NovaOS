@@ -258,6 +258,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `scrivania` | Tre utenti usano [barra, dock e menu](../apps/scrivania.md) con mouse, tastiera e tocco; la scrivania si interrompe e riparte |
 | `launcher` | [Launcher](../apps/scrivania.md#launcher), applicazioni preferite, riavvio e spegnimento veri della macchina virtuale |
 | `ricerca` | [Ricerca](../apps/scrivania.md#ricerca) di applicazioni, impostazioni e comandi sopra a ogni finestra, con la conferma prima di uscire o spegnere |
+| `ricerca-documenti` | [Documenti](../apps/scrivania.md#documenti) trovati per nome e aperti in RustyFiles o in RustyPhotos, e ricerca che continua in RustyFiles |
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
@@ -288,6 +289,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `gesti` | [Gesti scelti da ogni utente](../design/NOVA_INTERACTION_SETTINGS.md), provati con uno schermo tattile virtuale e riportati al profilo Standard da tastiera |
 | `disposizione` | [Edit Mode](../design/NOVA_EDIT_MODE.md): dock spostato, ridimensionato e riordinato con mouse, tocco e tastiera; parti nascoste di barra e launcher |
 | `anteprime` | [Anteprime delle finestre](../decisions/0255-anteprime-dal-dock.md) accanto al dock in basso e a sinistra, con una finestra ridotta a icona e una in un altro desktop |
+| `dock` | [Dock in tre parti](../decisions/0265-dock-in-tre-parti.md), in basso e a sinistra: elenco delle applicazioni, finestre ridotte a icona, Cestino e [applicazioni trascinate](../decisions/0266-applicazioni-trascinate-nel-dock.md) con mouse e dita |
 | `desktop` | [Desktop virtuali](../display/finestre.md#desktop-virtuali) aperti, chiusi e raggiunti con mouse e tastiera, con finestre spostate dall'uno all'altro, [panoramica](../display/finestre.md#panoramica) e [finestre affiancate](../display/finestre.md#finestre-affiancate) |
 | `accesso` | [Schermata di accesso](../services/identita.md#schermata-di-accesso): primo utente, altri utenti e ospite, e [schermo bloccato](../display/finestre.md#schermo-bloccato) anche dopo due guasti |
 | `lettore` | [Lettore dello schermo](../design/componenti.md#lettore-schermo) con la sola tastiera, testo al 200% e contrasto aumentato, anche a schermo bloccato. Una voce di prova scrive nel registro ciò che direbbe |

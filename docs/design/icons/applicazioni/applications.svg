@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="apps-b" gradientUnits="userSpaceOnUse" x1="6" y1="5" x2="58" y2="59"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C6D3EE"/></linearGradient>
+    <linearGradient id="apps-a" gradientUnits="userSpaceOnUse" x1="14" y1="14" x2="50" y2="50"><stop offset="0" stop-color="#35C2FF"/><stop offset="0.5" stop-color="#2F6BFF"/><stop offset="1" stop-color="#8A3FFC"/></linearGradient>
+  </defs>
+  <rect x="5" y="5" width="54" height="54" rx="13" fill="url(#apps-b)" stroke="#9FB2D8" stroke-width="1.2"/>
+  <path d="M18 14h4a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4zM42 14h4a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4zM18 38h4a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4zM42 38h4a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4v-4a4 4 0 0 1 4-4zM32 26a6 6 0 1 1 0 12a6 6 0 0 1 0-12z" fill="url(#apps-a)"/>
+</svg>

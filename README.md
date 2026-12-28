@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 284 voci, 8 sono complete, 211 funzionano solo in QEMU e 65 sono da fare.
+Su 287 voci, 8 sono complete, 214 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 284 voci, 8 sono complete, 211 funzionano solo in QEMU e 65 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 43% | 0 | 73 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 76 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -249,13 +249,33 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate dello scenario `anteprime`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
-- La ricerca si apre sopra a ogni finestra con Sistema+Spazio o con la lente nella barra. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera. I documenti non ci sono ancora.
+- Il dock ha tre parti: le applicazioni preferite, ciò che è aperto e il Cestino. La prima icona apre l'elenco di tutte le applicazioni installate, con la ricerca.
+- Le finestre ridotte a icona restano nel dock in miniatura, con il loro vero contenuto. Un clic le riporta, anche da un altro desktop.
+- L'icona del Cestino mostra se contiene qualcosa. Un clic lo apre in RustyFiles.
+
+![Il dock di NOVA OS in tre parti: in NOVA Pure in basso, con l'elenco delle applicazioni aperto; in NOVA Deep Blue a sinistra, con una finestra ridotta a icona](docs/design/prototipo/nova-os-dock-tre-parti.jpg)
+
+*Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
+
+- Le applicazioni si trascinano nel dock dall'elenco o dal launcher, si riordinano e si tolgono trascinandole fuori, con mouse o dita. Esc annulla.
+
+![Un'applicazione trascinata sul dock, che le fa posto; una trascinata fuori, con la scritta «Togli dal dock»; Impostazioni trascinata nel dock di lato](docs/design/prototipo/nova-os-dock-trascinare.jpg)
+
+*Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
+
+- La ricerca si apre sopra a ogni finestra con Sistema+Spazio o con la lente nella barra. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
 
 ![La ricerca di NOVA OS: in NOVA Pure applicazioni, impostazioni e comandi per «ri», e in NOVA Deep Blue, con il testo grande, un comando scelto con le frecce](docs/design/prototipo/nova-os-ricerca.jpg)
 
 *Schermate reali in QEMU, affiancate: la ricerca di due utenti. Due applicazioni sono di prova.*
 
-- Il launcher si apre dalla barra, dal dock o con Maiusc+Sistema+Spazio. Cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
+- La stessa ricerca trova per nome file e cartelle dei Documenti, senza creare un indice. Apre le immagini in RustyPhotos e mostra gli altri file in RustyFiles, scelti nella loro cartella. Il contenuto dei file e i dischi esterni restano esclusi.
+
+![La ricerca di NOVA OS trova il documento «orari.txt», scelto con le frecce, e Invio lo mostra in RustyFiles, scelto nella sua cartella e con l'anteprima](docs/design/prototipo/nova-os-ricerca-documenti.jpg)
+
+*Schermate dello scenario `ricerca-documenti`, affiancate: in QEMU ogni punto è uguale.*
+
+- Il launcher si apre dalla barra o con Maiusc+Sistema+Spazio. Cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
 - Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.

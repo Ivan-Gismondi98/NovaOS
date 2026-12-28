@@ -12,7 +12,8 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{DockPlacement, DockSize, Motion, ResolvedTheme, base};
 
-use crate::layers::{self, BORDER, DOCK, MENU, Note};
+use crate::dock::dock_item_at;
+use crate::layers::{BORDER, DOCK, MENU, Note};
 use crate::notifications::free_width;
 use crate::{Command, Installed, Menu, Part, State, controls, launcher};
 
@@ -66,7 +67,7 @@ impl DockLook {
 /// Dock sullo schermo e posizione suggerita dal tema.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shown {
-    look: DockLook,
+    pub(crate) look: DockLook,
     suggested: DockPlacement,
     motion: Motion,
 }
@@ -427,8 +428,8 @@ impl State {
             return;
         };
         let favorites = &editing.current.favorites;
-        let item = layers::dock_item_at(editing.current.look, position);
-        // Il primo posto è del launcher, che non si sposta.
+        let item = dock_item_at(editing.current.look, position);
+        // Il primo posto è dell'elenco delle applicazioni, che non si sposta.
         let place = usize::try_from(item - 1).ok();
         let visible = visible(favorites, &self.installed);
         editing.dragged = place
@@ -457,7 +458,7 @@ impl State {
         let Some(place) = place else {
             return;
         };
-        let item = layers::dock_item_at(next.look, position) - 1;
+        let item = dock_item_at(next.look, position) - 1;
         let target = item.clamp(0, visible.len() as i32 - 1) as usize;
         let name = next.favorites.remove(visible[place]);
         next.favorites.insert(visible[target], name);
@@ -539,6 +540,12 @@ impl State {
     ///
     /// In Edit Mode si trascinano le applicazioni preferite nel dock.
     pub fn pressed(&mut self, part: Part, event: EventKind) {
+        if let EventKind::CarriedMoved(position) = event {
+            if part == Part::Dock {
+                self.carried_moved(position);
+            }
+            return;
+        }
         if part == Part::Dock {
             self.zoom_event(event);
         }

@@ -4,6 +4,7 @@
 
 #[cfg(target_os = "nova")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use std::env;
     use std::os::nova::take_service;
 
     use nova_display_client::Door;
@@ -21,6 +22,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(sounds) = service(nova_system_sounds_client::SERVICE) {
         let mut notifier = Notifier::new(SystemSounds(sounds));
         files = files.with_sounds(move |event| notifier.play(event));
+    }
+    if let Some(page) = env::args().nth(1) {
+        files.show_page(&page);
     }
     let door = Door(display);
     let options = rusty_files::options()?;
