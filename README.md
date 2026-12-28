@@ -150,7 +150,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN (sarà basata su WireGuard), nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
+**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN (il protocollo WireGuard è [pronto](docs/network/vpn-wireguard.md), il collegamento ancora no), nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
 <!-- fine area: rete -->

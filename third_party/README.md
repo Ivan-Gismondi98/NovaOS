@@ -7,6 +7,8 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch) e [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
+| `gotatun-crypto` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-crypto/0.1.0), MPL-2.0 | [`gotatun-crypto-0001`](patches/gotatun-crypto-0001-motore-in-rust.patch); aggiunto il testo della licenza |
+| `gotatun-noise` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-noise/0.1.0), MPL-2.0 | [`gotatun-noise-0001`](patches/gotatun-noise-0001-nova-os.patch); aggiunto il testo della licenza |
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch) e [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch); tolti esempi, prove separate e misure |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
@@ -98,6 +100,14 @@ Chi riceve annuncia quanti dati può ancora accettare. `smoltcp` ne accetta anch
 ## `smoltcp-0008`: server DHCP senza indirizzo
 
 Un'offerta DHCP inviata dall'indirizzo `0.0.0.0` veniva accettata. Al momento di rinnovarla la libreria scriveva a quell'indirizzo e si interrompeva: **chiunque nella rete locale poteva così fermare la rete di NOVA OS.** Ora le risposte senza un mittente valido si ignorano. Trovato dalle stesse prove.
+
+## `gotatun-crypto-0001`: cifratura in Rust
+
+La libreria affida ChaCha20-Poly1305 a `aws-lc-rs` o a `ring`, che contengono C e assembly. La modifica usa `chacha20poly1305`, già presente nel sistema, dietro la stessa interfaccia. Contiene solo il collegamento, nessun algoritmo, e tre prove con i dati di RFC 8439. Il motivo è nella decisione [0197](../docs/decisions/0197-protocollo-wireguard.md).
+
+## `gotatun-noise-0001`: supporto di NOVA OS
+
+Toglie la scelta tra le due librerie di prima e le dipendenze per i browser. Su NOVA OS usa l'orologio della libreria standard, come fa già su Windows.
 
 ## `hexyl-0001`: supporto di NOVA OS
 

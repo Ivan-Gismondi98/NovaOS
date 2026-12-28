@@ -24,6 +24,10 @@ allow = [
 exceptions = [
     # Il suo sorgente va reso disponibile a chi riceve il programma.
     { crate = "ucs2", allow = ["MPL-2.0"] },
+    # Come sopra: vedere LICENSES/vpn.md.
+    { crate = "gotatun-crypto", allow = ["MPL-2.0"] },
+    { crate = "gotatun-noise", allow = ["MPL-2.0"] },
+    { crate = "gotatun-packet", allow = ["MPL-2.0"] },
     # Autorità di Mozilla: il testo della licenza accompagna i dati.
     { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
     # Solo in voice/nova-voice, un programma a parte: vedere LICENSES/voce.md.

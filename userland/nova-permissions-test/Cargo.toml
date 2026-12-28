@@ -28,6 +28,7 @@ nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-rt = { path = "../nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-tls = { path = "../../network/nova-tls" }
+nova-wireguard = { path = "../../network/nova-wireguard" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-supervision = { path = "../../services/nova-supervision" }
 

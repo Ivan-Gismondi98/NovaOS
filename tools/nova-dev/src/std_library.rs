@@ -155,6 +155,8 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         format!("--sysroot={}", sysroot.display()),
         format!("-Clink-arg=-T{}/userland/nova-rt/x86_64.ld", root.display()),
         "-Cstrip=symbols".into(),
+        // Chi usa `getrandom` riceve i numeri casuali da network/nova-wireguard, `random.rs`.
+        "--cfg=getrandom_backend=\"custom\"".into(),
     ];
     // Riguardano solo i programmi, non ciò che Cargo esegue durante la compilazione.
     let name = format!(
