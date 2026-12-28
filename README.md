@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 252 voci, 8 sono complete, 179 funzionano solo in QEMU e 65 sono da fare.
+Su 253 voci, 8 sono complete, 180 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 252 voci, 8 sono complete, 179 funzionano solo in QEMU e 65 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 61 | 7 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 31% | 0 | 7 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 33% | 0 | 8 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 42% | 0 | 12 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
@@ -306,6 +306,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermata reale in QEMU: la trasparenza accesa.*
 
+![Pagina Applicazioni e permessi: una versione nuova da controllare prima di installarla, con il permesso che aggiunge, e la stessa applicazione installata](docs/design/prototipo/nova-os-applicazioni.jpg)
+
+*Schermate reali in QEMU, affiancate: un'applicazione aggiornata da un file.*
+
 ![RustyFiles in NOVA OS: una lettera con la sua anteprima in NOVA Pure, e una cartella nuova in NOVA Deep Blue con il testo grande](docs/design/prototipo/nova-os-rustyfiles.jpg)
 
 *Schermate reali in QEMU, affiancate: RustyFiles con i documenti di due utenti.*
@@ -431,6 +435,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ### Applicazioni e pacchetti
 
 - Un'applicazione è un solo file firmato, che si installa, si aggiorna e si rimuove senza eseguire comandi propri.
+- Un amministratore la installa dalle Impostazioni, da un file: prima vede versione, firma e permessi, poi conferma con la password. Nello stesso posto si aggiorna e si rimuove.
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
@@ -441,7 +446,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermata reale in QEMU: il modello `finestra` del kit, creato, firmato e installato dallo scenario `kit`. Al secondo avvio ritrova il conto.*
 
-**Limiti:** manca il programma con cui l'utente sceglie e installa. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
+**Limiti:** manca il programma con cui cercare le applicazioni in rete. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
 
 **Approfondimenti:** [pacchetti](docs/apps/pacchetti.md) · [kit](docs/development/kit-applicazioni.md) · [gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) · [archivi](docs/apps/archivi.md) · [libreria standard](docs/development/libreria-standard.md)
 <!-- fine area: applicazioni -->

@@ -2558,6 +2558,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "impostazioni-applicazioni",
+        description: "applicazioni installate da un file nelle impostazioni, aggiornate e rimosse",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Packages),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "impostazioni-aggiornamenti",
         description: "una nuova versione installata da un file scelto nelle impostazioni, e provata dopo il riavvio",
         program: Program::Kernel,

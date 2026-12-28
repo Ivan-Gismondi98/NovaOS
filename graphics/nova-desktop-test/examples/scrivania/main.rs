@@ -797,6 +797,63 @@ fn mario_updates(session: &mut Session) -> Outcome {
     Ok(())
 }
 
+/// Sceglie due file rovinati, poi installa un'applicazione, la usa, la aggiorna mentre è aperta e ne rimuove un'altra.
+fn mario_packages(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
+    session.look("applicazioni")?;
+    choose_version(session, files::FORGED, "alterata")?;
+    choose_version(session, files::DAMAGED, "cambiata")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Button, "Installa")?;
+    session.refresh()?;
+    session.look("contenuto-alterato")?;
+    choose_version(session, files::DIARY, "diario")?;
+    session.click_in(Role::Button, "Installa")?;
+    session.refresh()?;
+    session.look("installata")?;
+
+    session.applications_changed();
+    session.click(Part::Bar, "Applicazioni")?;
+    session.look("launcher")?;
+    session.click(Part::Menu, "Diario")?;
+    session.look("aperta")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni-davanti")?;
+    choose_version(session, files::NEW_DIARY, "nuovo-diario")?;
+    session.click_in(Role::Button, "Installa")?;
+    session.refresh()?;
+    session.look("aggiornata")?;
+
+    session.click_in(Role::Button, "Rimuovi Appunti…")?;
+    session.look("rimuovere")?;
+    session.click_in(Role::Button, "Rimuovi")?;
+    session.look("rimossa")?;
+    session.applications_changed();
+    session.click(Part::Bar, "Applicazioni")?;
+    session.look("launcher-senza-appunti")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Chi non è amministratore sceglie solo i permessi.
+fn anna_packages(session: &mut Session) -> Outcome {
+    session.inherit_packages()?;
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
+    session.look("applicazioni")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 fn choose_version(session: &mut Session, name: &str, label: &str) -> Outcome {
     session.click_in(Role::Button, "Scegli il file")?;
     session.look(&format!("finestra-{label}"))?;
@@ -1822,6 +1879,11 @@ const UPDATES: [Turn; 3] = [
     ("anna", DEEP_BLUE, anna_updates, End::ShutDown),
 ];
 
+const PACKAGES: [Turn; 2] = [
+    ("mario", "", mario_packages, End::LogOut),
+    ("anna", DEEP_BLUE, anna_packages, End::ShutDown),
+];
+
 const SETTINGS: [Turn; 2] = [
     ("mario", "", mario_settings, End::LogOut),
     ("anna", GLASS, anna_settings, End::ShutDown),
@@ -2267,6 +2329,7 @@ fn main() -> Outcome {
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-vpn") => (VPNS.to_vec(), &[]),
         Some("impostazioni-aggiornamenti") => (UPDATES.to_vec(), &[]),
+        Some("impostazioni-applicazioni") => (PACKAGES.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),

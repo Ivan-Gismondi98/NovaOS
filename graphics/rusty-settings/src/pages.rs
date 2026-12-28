@@ -9,7 +9,7 @@ use nova_ui::TransparencyCost;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{Color, DockPlacement, DockSize, MinuteOfDay, Motion, ResolvedTheme, base};
 
-use crate::{Entry, Grant, QUARTERS, Settings, show_time};
+use crate::{QUARTERS, Settings, show_time};
 
 pub(crate) const COLOR: WidgetId = WidgetId::new("colore");
 pub(crate) const OTHER_COLOR: WidgetId = WidgetId::new("altro-colore");
@@ -372,7 +372,7 @@ pub(crate) fn reset() -> Node {
 }
 
 /// Nome di un permesso per l'utente.
-fn resource_name(resource: Resource) -> &'static str {
+pub(crate) fn resource_name(resource: Resource) -> &'static str {
     match resource {
         Resource::Documents => "Leggere i documenti",
         Resource::DocumentChanges => "Modificare i documenti",
@@ -391,32 +391,6 @@ fn resource_name(resource: Resource) -> &'static str {
         Resource::Listening => "Ricevere collegamenti da altri computer",
         Resource::LocalNetwork => "Raggiungere i dispositivi vicini",
     }
-}
-
-fn application((number, entry): (usize, &Entry)) -> Node {
-    let mut nodes = vec![heading(&entry.title)];
-    if entry.permissions.is_empty() {
-        nodes.push(caption("Non chiede permessi."));
-    }
-    for (index, permission) in entry.permissions.iter().enumerate() {
-        let is_allowed = permission.grant == Grant::Allowed;
-        let name = resource_name(permission.resource);
-        let switch = Node::switch(permission_id(number, index), name, is_allowed)
-            .disabled(permission.grant == Grant::SessionOnly);
-        nodes.push(switch);
-        let reason = match permission.grant {
-            Grant::SessionOnly => {
-                format!(
-                    "{} Si concede solo quando l'applicazione lo chiede.",
-                    permission.reason
-                )
-            }
-            Grant::Undecided => format!("{} Non hai ancora scelto.", permission.reason),
-            Grant::Allowed | Grant::Denied => permission.reason.clone(),
-        };
-        nodes.push(caption(reason));
-    }
-    group(nodes)
 }
 
 /// Millisecondi con un decimale.
@@ -499,19 +473,7 @@ impl Settings {
             (Page::Gestures, _) => self.show_gestures(theme, width),
             (Page::Keyboard, _) => self.show_shortcuts(theme, width),
             (Page::Sounds, _) => self.show_sounds(theme, width),
-            (Page::Applications, _) => {
-                let mut nodes = vec![caption(
-                    "Un permesso cambiato vale dal prossimo avvio dell'applicazione.",
-                )];
-                nodes.extend(self.applications.iter().enumerate().map(application));
-                if self.applications.is_empty() {
-                    nodes.push(Node::paragraph(
-                        "Non ci sono applicazioni installate.",
-                        TextRole::Body,
-                    ));
-                }
-                nodes
-            }
+            (Page::Applications, _) => self.show_applications(theme),
             (Page::Backups, _) => self.show_backups(theme),
             (Page::Network, _) => self.show_network(theme, width),
             (Page::Vpn, _) => self.show_vpn(theme),

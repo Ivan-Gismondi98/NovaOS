@@ -215,6 +215,8 @@ impl Desktop<'_> {
             if self.state.needs_gestures() {
                 let gestures = self.gestures();
                 self.state.set_gestures(gestures);
+                // Un amministratore può averne appena installata una.
+                self.refresh();
             }
             for command in self.state.take_commands() {
                 if let Command::End(end) = command {

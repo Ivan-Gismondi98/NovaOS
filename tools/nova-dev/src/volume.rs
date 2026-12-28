@@ -965,7 +965,7 @@ fn prepare_desktop<'a>(
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         let has_permissions = matches!(
             script,
-            Script::Settings | Script::Network | Script::Permissions
+            Script::Settings | Script::Network | Script::Packages | Script::Permissions
         );
         if name == "ricette" {
             // Altrove si avvierebbe solo dopo le domande.
@@ -1076,6 +1076,12 @@ fn prepare_desktop<'a>(
         }
         Script::Updates => {
             install_documents(&content, &[])?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
+        Script::Packages => {
+            install_documents(&content, &[])?;
+            install_chooser(&content, programs)?;
+            add_packages(directory, &content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
@@ -1267,6 +1273,61 @@ fn install_chooser(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), E
     let program = find(programs, "scelta-file")?;
     fs::copy(program, content.join("programmi/scelta-file"))?;
     Ok(())
+}
+
+/// Ultima versione dell'applicazione installata nello scenario `impostazioni-applicazioni`.
+const DIARY: &str = "identificativo = diario\nnome = Diario\nversione = 1.1.0\neditore = Prova\n\
+                     descrizione = Una pagina per ogni giorno.\n\
+                     permesso = notifiche: Ricorda di scrivere.\n";
+
+/// Mette tra i documenti di mario le applicazioni da installare, e due da rifiutare: una con la firma alterata e una
+/// con il contenuto cambiato. Le legge anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
+fn add_packages(
+    directory: &Path,
+    content: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<(), Error> {
+    let chosen = directory.join("scelte");
+    fs::create_dir_all(&chosen)?;
+    let old = DIARY.replace("1.1.0", "1.0.0");
+    let (old, _) = old.split_once("permesso").ok_or("manifesto errato")?;
+    let small = old
+        .replace("diario", "cambiata")
+        .replace("Diario", "Cambiata");
+    let test = find(programs, "prova-scrivania")?;
+    let mut files = Vec::new();
+    for (file, manifest, program) in [
+        ("cambiata.nova", &*small, None),
+        ("diario.nova", old, Some(test)),
+        ("diario-nuovo.nova", DIARY, Some(test)),
+    ] {
+        let folder = directory.join("pacchetti").join(file);
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        let target = folder.join(nova_app_manifest::PROGRAM);
+        match program {
+            Some(program) => drop(fs::copy(program, target)?),
+            None => fs::write(target, "nessuno")?,
+        }
+        let output = chosen.join(file);
+        package::write(&folder, &SecretKey::new(&[1; 32]), &output)?;
+        files.push((file, fs::read(output)?));
+    }
+    // L'ultimo byte del programma.
+    if let Some(last) = files[0].1.last_mut() {
+        *last ^= 1;
+    }
+    // Il primo della firma, che nel pacchetto più piccolo precede i 7 del programma.
+    let mut forged = files[0].1.clone();
+    let signature = forged.len() - 7 - nova_package::SIGNATURE;
+    forged[signature] ^= 1;
+    files.push(("alterata.nova", forged));
+    for file in ["alterata.nova", "cambiata.nova"] {
+        let data = files.iter().find(|(name, _)| *name == file);
+        fs::write(chosen.join(file), &data.ok_or("file assente")?.1)?;
+    }
+    let files: Vec<_> = files.iter().map(|(name, data)| (*name, &**data)).collect();
+    add_versions(content, &files)
 }
 
 /// Documenti di mario e di anna, con altri in cartelle proprie.
@@ -2090,6 +2151,40 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
         "applicazione-rimossa editor riuscita",
         "applicazione-rimossa sconosciuto fallita",
         "editore-diverso editor vietata",
+    ];
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    Ok(())
+}
+
+/// Come [`check`], per le applicazioni installate e rimosse da mario nelle Impostazioni.
+pub(crate) fn check_chosen_packages(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let folder = "/programmi/applicazioni";
+    expect_file(
+        &volume,
+        &format!("{folder}/diario/applicazione.txt"),
+        DIARY.as_bytes(),
+    )?;
+    for name in ["appunti", "cambiata", ".nuova", ".vecchia"] {
+        expect_file(&volume, &format!("{folder}/{name}/applicazione.txt"), b"")?;
+    }
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("pacchetti "))
+        .collect();
+    let administrator = "amministrazione mario riuscita";
+    let installed = "applicazione-installata diario riuscita";
+    let expected = [
+        administrator,
+        administrator,
+        installed,
+        administrator,
+        installed,
+        administrator,
+        "applicazione-rimossa appunti riuscita",
     ];
     if found != expected {
         return Err(format!("operazioni inattese: {found:#?}").into());

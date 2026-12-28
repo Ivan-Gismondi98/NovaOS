@@ -3,26 +3,31 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::fs::File;
+use std::fs::{self, File};
+use std::path::PathBuf;
 use std::rc::Rc;
 
+use nova_app_manifest::{Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
-use nova_permissions::firewall::{Firewall, Place, Router, Rule};
-use nova_permissions::{Evaluation, Resource};
+use nova_package::{MAX_HEAD, Package, SecretKey};
+use nova_package_protocol::{Application, Refusal as PackageRefusal};
+use nova_permissions::firewall::{self, Firewall, Place, Router};
+use nova_permissions::{Evaluation, Profile, Resource, Rule, rule};
 use nova_preferences::{Gestures, Preferences};
 use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
 use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary};
+use rusty_settings::Services as _;
 use rusty_settings::{
-    BackupContents, Connection, Entry, FirewallChange, Grant, Installation, Permission, Question,
-    Refusal, Role, SavedVpn, Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
-    WRONG_SOUND, facts, heard,
+    BackupContents, Connection, Entry, FirewallChange, Grant, Installation, PackageError,
+    PackageFile, Permission, Question, Refusal, Role, SavedVpn, Sounds, UpdateError, UpdateFile,
+    User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
 
@@ -66,6 +71,19 @@ struct World {
     copies: Copies,
     vpns: Vpns,
     updates: Updates,
+    packages: Vec<Application>,
+    package: PackageChoice,
+}
+
+/// L'applicazione che si sta scegliendo o installando.
+#[derive(Default)]
+struct PackageChoice {
+    /// Cartella delle immagini attese: vedere [`files::package`].
+    output: PathBuf,
+    is_choosing: bool,
+    chosen: Option<Result<Option<PackageFile>, PackageError>>,
+    file: Option<PackageFile>,
+    installation: Option<Installation<PackageError>>,
 }
 
 /// La versione che si sta scegliendo o installando.
@@ -147,6 +165,8 @@ impl Services {
             copies: Copies::default(),
             vpns: Vpns::default(),
             updates: Updates::default(),
+            packages: ["appunti", "ricette"].map(package).into(),
+            package: PackageChoice::default(),
         })))
     }
 
@@ -184,7 +204,8 @@ impl Services {
         let mut world = self.0.borrow_mut();
         let firewall = world.connection.firewall.as_mut();
         let firewall = firewall.ok_or(Refusal::Unavailable)?;
-        let rule = Rule::parse("standard/ricette uscita * * * *").ok_or(Refusal::Unavailable)?;
+        let rule =
+            firewall::Rule::parse("standard/ricette uscita * * * *").ok_or(Refusal::Unavailable)?;
         apply(firewall, FirewallChange::SetPlace(ROUTER, Place::Private))?;
         apply(firewall, FirewallChange::Add(rule))
     }
@@ -223,6 +244,34 @@ impl Services {
         }
     }
 
+    /// Dove trovare le applicazioni da installare.
+    pub(crate) fn set_output(&self, output: PathBuf) {
+        self.0.borrow_mut().package.output = output;
+    }
+
+    pub(crate) fn is_choosing_package(&self) -> bool {
+        self.0.borrow().package.is_choosing
+    }
+
+    /// Le applicazioni come le ha lasciate mario nello scenario `impostazioni-applicazioni`.
+    pub(crate) fn inherit_packages(&mut self) -> Result<(), String> {
+        let output = self.0.borrow().package.output.clone();
+        let file = open_package(files::package(&output, files::NEW_DIARY), "", 0);
+        self.0.borrow_mut().package.file = file.ok();
+        self.install_package()
+            .and_then(|()| self.remove_package("appunti"))
+            .map_err(|error| format!("{error:?}"))
+    }
+
+    /// Identificativo e nome delle applicazioni installate.
+    pub(crate) fn installed(&self) -> Vec<(String, String)> {
+        let world = self.0.borrow();
+        let entries = world.applications.iter();
+        entries
+            .map(|entry| (entry.name.clone(), entry.title.clone()))
+            .collect()
+    }
+
     /// Minuti dal 1970.
     pub(crate) fn now(&self) -> u64 {
         self.0.borrow().now
@@ -240,6 +289,8 @@ impl Services {
             world.saved.get_or_insert(None);
         } else if std::mem::take(&mut world.updates.is_choosing) {
             world.updates.chosen.get_or_insert(Ok(None));
+        } else if std::mem::take(&mut world.package.is_choosing) {
+            world.package.chosen.get_or_insert(Ok(None));
         } else {
             world.chosen.get_or_insert(None);
         }
@@ -251,7 +302,7 @@ impl Services {
 
     pub(crate) fn has_chosen(&self) -> bool {
         let world = self.0.borrow();
-        world.chosen.is_some() || world.updates.chosen.is_some()
+        world.chosen.is_some() || world.updates.chosen.is_some() || world.package.chosen.is_some()
     }
 
     /// Preferenze, se loro o la data sono cambiate dall'ultima volta.
@@ -284,10 +335,49 @@ fn apply(firewall: &mut Firewall, change: FirewallChange) -> Result<(), Refusal>
     .map_err(|_| Refusal::Unavailable)
 }
 
+/// Come le crea `tools/nova-dev`.
+fn package(name: &str) -> Application {
+    Application {
+        name: name.into(),
+        version: Version {
+            major: 1,
+            minor: 0,
+            patch: 0,
+        },
+        platform: Platform::Nova,
+        key: Some(SecretKey::new(&[1; 32]).public()),
+    }
+}
+
+/// Come `rusty-settings`, `installation.rs`.
+fn open_package(path: PathBuf, name: &str, length: u64) -> Result<PackageFile, PackageError> {
+    let mut data = fs::read(path).map_err(|_| PackageError::Unreadable)?;
+    data.truncate(MAX_HEAD);
+    let head = data
+        .first_chunk()
+        .and_then(|prefix| nova_package::head_length(prefix).ok());
+    let head = head.and_then(|length| data.get(..length));
+    let package = Package::parse(head.unwrap_or_default()).map_err(|_| PackageError::Format)?;
+    Ok(PackageFile {
+        name: name.into(),
+        length,
+        key: package.key,
+        manifest: package.manifest,
+    })
+}
+
 impl Owner for Services {
     /// Come `rusty-settings`, `installation.rs`.
     fn offer(&mut self, name: &str, length: u64) -> Result<(), String> {
-        let updates = &mut self.0.borrow_mut().updates;
+        let mut world = self.0.borrow_mut();
+        if world.package.is_choosing {
+            let package = &mut world.package;
+            let chosen = open_package(files::package(&package.output, name), name, length);
+            package.file = chosen.clone().ok();
+            package.chosen = Some(chosen.map(Some));
+            return Ok(());
+        }
+        let updates = &mut world.updates;
         let file = UpdateFile {
             name: name.into(),
             length,
@@ -543,6 +633,80 @@ impl rusty_settings::Services for Services {
     }
 
     fn stop_update(&mut self) {}
+
+    fn packages(&mut self) -> Option<Vec<Application>> {
+        Some(self.0.borrow().packages.clone())
+    }
+
+    fn choose_package(&mut self) -> Result<(), String> {
+        let wanted = Wanted::new(&["nova"], 1).ok_or("richiesta errata")?;
+        let world = &mut *self.0.borrow_mut();
+        world.request = Some(("Impostazioni", FileRequest::OpenParts(wanted)));
+        world.package.is_choosing = true;
+        Ok(())
+    }
+
+    fn chosen_package(&mut self) -> Option<Result<Option<PackageFile>, PackageError>> {
+        self.0.borrow_mut().package.chosen.take()
+    }
+
+    fn forget_package(&mut self) {
+        self.0.borrow_mut().package.file = None;
+    }
+
+    /// Finisce subito, come [`Self::install_update`].
+    fn install_package(&mut self) -> Result<(), PackageError> {
+        let world = &mut *self.0.borrow_mut();
+        let file = world.package.file.take().ok_or(PackageError::Unreadable)?;
+        let result = if file.name == files::DAMAGED {
+            Err(PackageError::Refused(PackageRefusal::Package))
+        } else {
+            let manifest = file.manifest;
+            world.packages.retain(|known| known.name != manifest.name);
+            world.packages.push(Application {
+                version: manifest.version,
+                ..package(&manifest.name)
+            });
+            world
+                .applications
+                .retain(|known| known.name != manifest.name);
+            let permissions = manifest.permissions.into_iter();
+            world.applications.push(Entry {
+                name: manifest.name,
+                title: manifest.title,
+                permissions: permissions
+                    .map(|permission| Permission {
+                        resource: permission.resource,
+                        reason: permission.reason,
+                        grant: match rule(Profile::Standard, permission.resource) {
+                            Rule::Automatic => Grant::Allowed,
+                            _ => Grant::Undecided,
+                        },
+                    })
+                    .collect(),
+            });
+            world
+                .applications
+                .sort_by(|one, other| one.title.cmp(&other.title));
+            Ok(())
+        };
+        world.package.installation = Some(Installation::Ended(result));
+        Ok(())
+    }
+
+    fn package_installation(&mut self) -> Installation<PackageError> {
+        let state = self.0.borrow_mut().package.installation.take();
+        state.unwrap_or(Installation::Running(0))
+    }
+
+    fn stop_package(&mut self) {}
+
+    fn remove_package(&mut self, name: &str) -> Result<(), PackageError> {
+        let world = &mut *self.0.borrow_mut();
+        world.packages.retain(|known| known.name != name);
+        world.applications.retain(|known| known.name != name);
+        Ok(())
+    }
 
     fn ask(&mut self, question: &Question<'_>) {
         let mut world = self.0.borrow_mut();

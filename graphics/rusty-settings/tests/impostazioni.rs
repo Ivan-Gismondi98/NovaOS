@@ -11,6 +11,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 
+use nova_app_manifest::{Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{
     Activity, Content, CopyId, Disk, Failure, Item, ItemKind, Outcome as BackupOutcome,
@@ -23,6 +24,8 @@ use nova_display_protocol::{
 use nova_file_choice::{Chosen, Wanted};
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
+use nova_package::{SecretKey, hand_over};
+use nova_package_protocol::{Application, Refusal as PackageRefusal};
 use nova_permissions::Resource;
 use nova_permissions::firewall::{Firewall, Place, Router, Rule};
 use nova_preferences::{Appearance, Gestures, Preferences, Transparency};
@@ -36,9 +39,10 @@ use nova_ui::theme::MinuteOfDay;
 use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, Summary};
 use rusty_settings::{
-    BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Installation, Page,
-    Permission, Question, Refusal, SavedVpn, Services, Settings, Sounds, UpdateError, UpdateFile,
-    User, VpnChange, VpnError, Vpns, WRONG_SOUND, heard, list_profiles, read_profile, save_profile,
+    BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Installation,
+    PackageError, PackageFile, Page, Permission, Question, Refusal, SavedVpn, Services, Settings,
+    Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, heard,
+    list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -87,6 +91,15 @@ struct World {
     update_error: Option<UpdateError>,
     installation: Option<Installation>,
     is_stopped: bool,
+    /// Assenti se il servizio dei pacchetti non risponde.
+    packages: Option<Vec<Application>>,
+    is_choosing_package: bool,
+    chosen_package: Option<Result<Option<PackageFile>, PackageError>>,
+    /// Applicazione che si può installare.
+    package: Option<PackageFile>,
+    package_error: Option<PackageError>,
+    package_installation: Option<Installation<PackageError>>,
+    removed: Vec<String>,
     /// Secondi dal 1970, con la correzione.
     date: u64,
     /// Assente se il servizio dell'orologio non risponde.
@@ -447,6 +460,54 @@ impl Services for Fake {
 
     fn stop_update(&mut self) {
         self.0.borrow_mut().is_stopped = true;
+    }
+
+    fn packages(&mut self) -> Option<Vec<Application>> {
+        self.0.borrow().packages.clone()
+    }
+
+    fn choose_package(&mut self) -> Result<(), String> {
+        self.0.borrow_mut().is_choosing_package = true;
+        Ok(())
+    }
+
+    fn chosen_package(&mut self) -> Option<Result<Option<PackageFile>, PackageError>> {
+        let mut world = self.0.borrow_mut();
+        let chosen = world.chosen_package.take()?;
+        world.package = chosen.clone().ok().flatten();
+        Some(chosen)
+    }
+
+    fn forget_package(&mut self) {
+        self.0.borrow_mut().package = None;
+    }
+
+    fn install_package(&mut self) -> Result<(), PackageError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = &world.package_error {
+            return Err(error.clone());
+        }
+        world.package.take().unwrap();
+        world.package_installation = Some(Installation::Running(0));
+        Ok(())
+    }
+
+    fn package_installation(&mut self) -> Installation<PackageError> {
+        self.0.borrow().package_installation.clone().unwrap()
+    }
+
+    fn stop_package(&mut self) {
+        self.0.borrow_mut().is_stopped = true;
+    }
+
+    fn remove_package(&mut self, name: &str) -> Result<(), PackageError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = &world.package_error {
+            return Err(error.clone());
+        }
+        world.applications.retain(|entry| entry.name != name);
+        world.removed.push(name.into());
+        Ok(())
     }
 
     fn date(&mut self) -> u64 {
@@ -1020,6 +1081,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Schermi ed energia",
         "Interazione e gesti",
         "Tastiera",
+        "Applicazioni e permessi",
         "Rete",
         "VPN",
         "Account",
@@ -1969,6 +2031,211 @@ fn others_only_see_the_versions() {
     window.world.borrow_mut().versions = None;
     window.click(Role::NavigationItem, "Aggiornamenti");
     assert!(!window.has("Versione di NOVA OS"));
+}
+
+const OWNER: [u8; 32] = [1; 32];
+const STRANGER: [u8; 32] = [2; 32];
+
+/// Pagina "Applicazioni e permessi" con le Ricette 1.0.0, firmate da [`OWNER`].
+fn managing_applications(role: rusty_settings::Role) -> Window {
+    let mut window = Window::new(World {
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        applications: vec![entry("Ricette", &[(Resource::Network, Grant::Allowed)])],
+        packages: Some(vec![Application {
+            name: "ricette".into(),
+            version: Version::parse("1.0.0").unwrap(),
+            platform: Platform::Nova,
+            key: Some(SecretKey::new(&OWNER).public()),
+        }]),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Applicazioni e permessi");
+    window
+}
+
+fn package(name: &str, version: &str, key: [u8; 32], rest: &str) -> PackageFile {
+    let manifest = format!(
+        "identificativo = {}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}",
+        name.to_lowercase()
+    );
+    PackageFile {
+        name: "scelto.nova".into(),
+        length: 200,
+        key: SecretKey::new(&key).public(),
+        manifest: Manifest::parse(&manifest).unwrap(),
+    }
+}
+
+fn choose_package(window: &mut Window, chosen: Result<Option<PackageFile>, PackageError>) {
+    window.click(Role::Button, "Scegli il file");
+    assert!(std::mem::take(
+        &mut window.world.borrow_mut().is_choosing_package
+    ));
+    window.world.borrow_mut().chosen_package = Some(chosen);
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+fn advance_package(window: &mut Window, installation: Installation<PackageError>) {
+    window.world.borrow_mut().package_installation = Some(installation);
+    std::thread::sleep(window.settings.pause().unwrap());
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+#[test]
+fn an_administrator_installs_an_application_from_a_file() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    assert!(window.has("Versione 1.0.0"));
+    choose_package(&mut window, Ok(None));
+    choose_package(&mut window, Err(PackageError::Format));
+    let problem = "Questo file non va bene: non è un'applicazione per NOVA OS, o è stato alterato.";
+    assert!(window.has(problem));
+
+    let editor = package(
+        "Editor",
+        "2.0.0",
+        STRANGER,
+        "permesso = rete: Aggiornarsi.\npermesso = notifiche: Avvisarti.\n",
+    );
+    choose_package(&mut window, Ok(Some(editor)));
+    assert!(window.has("Che cosa chiederà"));
+    // La rete la decide chi usa l'applicazione, le notifiche no.
+    assert!(window.has("Decide chi la usa, tranne dove è scritto altro."));
+    let granted = "Avvisarti. Concesso dall'inizio: ognuno può toglierlo in questa pagina.";
+    assert!(window.has(granted));
+    assert!(window.has("Usare la rete"));
+    assert!(window.has("Aggiornarsi."));
+    // Le prime 16 cifre della chiave.
+    let key = SecretKey::new(&STRANGER).public().to_string();
+    let key = [&key[..4], &key[4..8], &key[8..12], &key[12..16]].join(" ");
+    assert!(window.has(&key));
+    assert!(window.node(Role::Button, "Installa").disabled);
+    unlock(&mut window, Ok(()));
+    window.world.borrow_mut().package_error = Some(PackageError::Expired);
+    window.click(Role::Button, "Installa");
+    assert!(window.node(Role::TextField, "La tua password").invalid);
+    window.world.borrow_mut().package_error = None;
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Installa");
+    // Continua anche con un'altra pagina aperta.
+    window.click(Role::NavigationItem, "Informazioni");
+    advance_package(&mut window, Installation::Running(100));
+    window.click(Role::NavigationItem, "Applicazioni e permessi");
+    assert!(window.has("Installo «Editor»: 50%"));
+    let added = entry("Editor", &[]);
+    window.world.borrow_mut().applications.push(added);
+    advance_package(&mut window, Installation::Ended(Ok(())));
+    assert!(window.has("«Editor» 2.0.0 è installata. Si apre dal launcher."));
+    assert_eq!(window.settings.applications().len(), 2);
+}
+
+#[test]
+fn an_update_shows_what_changes() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    let permissions = "permesso = rete: Cercare.\npermesso = microfono: Dettare.\n";
+    let update = package("Ricette", "1.1.0", OWNER, permissions);
+    choose_package(&mut window, Ok(Some(update)));
+    assert!(window.has("1.1.0, al posto della 1.0.0"));
+    assert!(window.has("Usare la rete"));
+    assert!(window.has("Ascoltare dal microfono (nuovo)"));
+    window.click(Role::Button, "Annulla");
+    // La finestra di sistema può lasciare il disco.
+    assert_eq!(window.world.borrow().package, None);
+
+    let old = package("Ricette", "0.9.0", OWNER, "");
+    let stranger = package("Ricette", "2.0.0", STRANGER, "");
+    for (file, reason) in [
+        (old, "È già installata la 1.0.0, più recente."),
+        (
+            stranger,
+            "Questa applicazione porta il nome di una già usata su questo computer, ma l'ha firmata qualcun altro. \
+             Non si può installare.",
+        ),
+    ] {
+        choose_package(&mut window, Ok(Some(file)));
+        assert!(window.has(reason), "{reason}");
+        assert!(!window.has("La tua password"));
+        assert!(window.node(Role::Button, "Installa").disabled);
+        window.click(Role::Button, "Annulla");
+    }
+
+    // Una firma nuova che la precedente ha autorizzato.
+    let [owner, heir] = [OWNER, STRANGER].map(|key| SecretKey::new(&key));
+    let change = hand_over("ricette", &owner, &heir.public());
+    let successor = package("Ricette", "2.0.0", STRANGER, &format!("{change}\n"));
+    choose_package(&mut window, Ok(Some(successor)));
+    assert!(window.has(
+        "L'autore ha cambiato firma, e quella precedente lo conferma. I dati dell'applicazione restano."
+    ));
+}
+
+#[test]
+fn a_failed_package_changes_nothing_and_says_why() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    for (error, problem) in [
+        (
+            PackageError::Refused(PackageRefusal::Missing("motore".into())),
+            "Prima serve un'altra applicazione, «motore», in una versione adatta.",
+        ),
+        (
+            PackageError::Refused(PackageRefusal::Full),
+            "Lo spazio sul disco non basta per questa applicazione.",
+        ),
+        (
+            PackageError::Stopped,
+            "Installazione annullata. Nulla è cambiato.",
+        ),
+    ] {
+        choose_package(&mut window, Ok(Some(package("Editor", "1.0.0", OWNER, ""))));
+        if window.has("La tua password") {
+            unlock(&mut window, Ok(()));
+        }
+        window.click(Role::Button, "Installa");
+        window.click(Role::Button, "Annulla");
+        assert!(window.world.borrow().is_stopped);
+        advance_package(&mut window, Installation::Ended(Err(error)));
+        assert!(window.has(problem), "{problem}");
+        assert!(window.has("Scegli il file"));
+    }
+}
+
+#[test]
+fn an_application_is_removed_only_after_a_confirmation() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    window.click(Role::Button, "Rimuovi Ricette…");
+    assert!(window.has("Rimuovere «Ricette»?"));
+    window.click(Role::Button, "Annulla");
+    window.click(Role::Button, "Rimuovi Ricette…");
+    assert!(window.node(Role::Button, "Rimuovi").disabled);
+    unlock(&mut window, Ok(()));
+    let needed = PackageRefusal::Needed("ricette".into());
+    window.world.borrow_mut().package_error = Some(PackageError::Refused(needed));
+    window.click(Role::Button, "Rimuovi");
+    assert!(window.has("«Ricette» ne ha bisogno così com'è."));
+    assert!(window.world.borrow().removed.is_empty());
+    window.world.borrow_mut().package_error = None;
+    window.click(Role::Button, "Rimuovi Ricette…");
+    window.click(Role::Button, "Rimuovi");
+    assert_eq!(window.world.borrow().removed, ["ricette"]);
+    assert!(window.has("«Ricette» è stata rimossa."));
+    assert!(window.has("Non ci sono applicazioni installate."));
+}
+
+#[test]
+fn others_only_choose_the_permissions() {
+    let mut window = managing_applications(rusty_settings::Role::Standard);
+    assert!(window.has("Solo un amministratore può installare e rimuovere applicazioni."));
+    assert!(!window.has("Scegli il file"));
+    assert!(!window.has("Rimuovi Ricette…"));
+    window.click(Role::Switch, "Usare la rete");
+    assert_eq!(
+        window.settings.applications()[0].permissions[0].grant,
+        Grant::Denied
+    );
 }
 
 /// Pagina "Tastiera", mentre si sceglie la scorciatoia di un'operazione.

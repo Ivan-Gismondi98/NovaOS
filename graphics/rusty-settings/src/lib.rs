@@ -14,6 +14,7 @@ mod gestures;
 mod installation;
 mod network;
 mod own_gestures;
+mod packages;
 mod pages;
 mod profiles;
 mod screens;
@@ -48,6 +49,7 @@ pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
+pub use packages::{PackageError, PackageFile};
 use pages::{
     CHOICES, COLOR, COLORS, CONTRAST, Choice, DARK_FROM, DOCK_SIZE, LIGHT_FROM, OTHER_COLOR,
     READER, RESET, STEP, TEXT_SIZE,
@@ -61,7 +63,7 @@ use sounds::{COMPUTER_VOLUME, VOLUME};
 pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
-pub use updates::{Installation, UpdateError, UpdateFile, Version};
+pub use updates::{InstallError, Installation, UpdateError, UpdateFile, Version};
 pub use vpn::{SavedVpn, VPN_NAME, VpnChange, VpnError, Vpns};
 pub use zone::{PLACE, zone_id};
 
@@ -123,6 +125,7 @@ pub struct Settings {
     network: Network,
     vpn: vpn::View,
     updates: updates::View,
+    packages: packages::View,
     clock: clock::Clock,
     backups: backups::Backups,
 }
@@ -160,6 +163,7 @@ impl Settings {
             network: Network::default(),
             vpn: vpn::View::default(),
             updates: updates::View::default(),
+            packages: packages::View::default(),
             clock: clock::Clock::default(),
             backups: backups::Backups::default(),
         };
@@ -257,6 +261,7 @@ impl Settings {
 
     fn open(&mut self, page: Page) {
         self.leave_update();
+        self.leave_package();
         self.page = page;
         self.scroll = 0.0;
         self.assigning = None;
@@ -270,7 +275,7 @@ impl Settings {
         self.account.is_unlocked = false;
         match page {
             Page::Gestures => self.windowed = self.services.windowed(),
-            Page::Applications => self.applications = self.services.applications(),
+            Page::Applications => self.open_applications(),
             Page::Sounds => {
                 self.read_computer_audio();
                 self.read_sounds();
@@ -386,6 +391,7 @@ impl Application for Settings {
             || self.act_on_network(&action)
             || self.act_on_vpn(&action)
             || self.act_on_updates(&action)
+            || self.act_on_packages(&action)
             || self.act_on_clock(&action)
             || self.act_on_backups(&action)
             || self.act_on_account(&action)
@@ -443,6 +449,7 @@ impl Application for Settings {
             self.network_pause(),
             self.vpn_pause(),
             self.updates_pause(),
+            self.packages_pause(),
             self.backups_pause(),
             self.volume_pause(),
         ];
@@ -454,6 +461,7 @@ impl Application for Settings {
         let is_new = self.work_on_network()
             | self.work_on_vpn()
             | self.work_on_updates()
+            | self.work_on_packages()
             | self.work_on_backups()
             | self.work_on_computer_audio()
             | self.work_on_replaced_sound();

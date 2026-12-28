@@ -41,6 +41,9 @@ nova-install-plan = { path = "../../boot/nova-install-plan" }
 nova-interaction = { path = "../nova-interaction" }
 nova-login = { path = "../nova-login" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-package = { path = "../../applications/nova-package" }
+nova-package-protocol = { path = "../../applications/nova-package-protocol" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }

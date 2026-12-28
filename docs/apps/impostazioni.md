@@ -18,7 +18,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra sei, e scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
-| Applicazioni e permessi | Per ogni applicazione installata, i permessi che chiede, il motivo e un interruttore |
+| Applicazioni e permessi | Per ogni applicazione installata, la versione, i permessi che chiede, il motivo e un interruttore. Un amministratore [ne installa e ne rimuove](#installare-applicazioni) |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
 | [Data e ora](#data-e-ora) | Fuso orario; per un amministratore, data e ora del computer |
@@ -57,6 +57,18 @@ I nomi degli eventi sono in `src/sounds.rs`: una prova li confronta con il catal
 ## Permessi
 
 Un interruttore spento nega il permesso, uno acceso lo concede anche per le prossime sessioni. Vale dal prossimo avvio dell'applicazione. Se l'utente non ha ancora scelto, la pagina lo scrive. Alcuni permessi, che il [servizio dei permessi](../services/permessi.md) concede al massimo per una sessione, da qui non si possono accendere.
+
+## Installare applicazioni
+
+![Pagina Applicazioni e permessi: una versione nuova da controllare prima di installarla, con il permesso che aggiunge, e la stessa applicazione installata](../design/prototipo/nova-os-applicazioni.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Un amministratore sceglie un file `.nova` nella finestra di sistema. Prima di chiedere la password la pagina mostra nome, versione, quale sostituisce, editore dichiarato, inizio della firma, grandezza e permessi, con quelli nuovi in evidenza. Un file alterato, una versione precedente o un'applicazione firmata da qualcun altro vengono rifiutati.
+
+I permessi li sceglie chi usa l'applicazione. Le notifiche e la GPU, meno delicate, sono [concesse dall'inizio](../services/permessi.md): la pagina lo dice prima di installare, e ognuno può toglierle. «Rimuovi» chiede una conferma e lascia i documenti e i dati. Chi non è amministratore sceglie solo i propri permessi.
+
+Formato e controlli: [Pacchetti](pacchetti.md). Le scelte sono nella [decisione 0241](../decisions/0241-applicazioni-da-un-file.md).
 
 ## Rete
 
@@ -110,7 +122,8 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - la cartella `Documenti/Profili`, per i profili di interazione salvati, e nessun altro documento;
 - se il disco contiene due versioni, un canale verso il servizio degli aggiornamenti, che ne installa una solo con il biglietto di un amministratore;
-- in sola lettura, l'elenco delle applicazioni installate.
+- un canale verso il servizio dei pacchetti, che installa e rimuove un'applicazione solo con il biglietto di un amministratore;
+- in sola lettura, le applicazioni installate.
 
 Non può collegarsi alla rete, avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.
 
@@ -146,6 +159,12 @@ Nello scenario `impostazioni-vpn`, con un server WireGuard simulato:
 - `mario` sceglie il file, legge il riassunto, riscrive la password, si collega, spegne la VPN dai Controlli rapidi e la elimina;
 - `anna`, utente standard, non può aggiungerne e non vede quella di `mario`;
 - nel registro ci sono le quattro operazioni, senza nome né server, e tra i segreti non si legge nulla della VPN.
+
+Nello scenario `impostazioni-applicazioni`:
+
+- `mario` sceglie un file con la firma alterata e uno con il contenuto cambiato, che vengono rifiutati, poi installa un'applicazione, la apre dal launcher e la aggiorna mentre è aperta;
+- ne rimuove un'altra, che sparisce dal launcher;
+- `anna`, utente standard, vede le stesse applicazioni ma non può installarne né rimuoverne.
 
 Nello scenario `impostazioni-aggiornamenti`, su un disco con due versioni:
 

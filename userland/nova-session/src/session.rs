@@ -16,6 +16,7 @@ use nova_display_client::Door;
 use nova_external_disks::ExternalDisks;
 use nova_identity_client::{Identity, Reply, Request, Role};
 use nova_net_client::Network;
+use nova_package_client::Packages;
 use nova_permissions_client::Permissions;
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::Secrets;
@@ -63,6 +64,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         .as_ref()
         .and_then(|disks| start_backups(disks, &secrets, sounds.as_ref()));
     let (backups, control) = backups.unzip();
+    let packages = service(nova_package_client::SERVICE).map(Packages);
     let channels = Channels {
         permissions: Permissions(permissions.ok_or("servizio dei permessi assente")?),
         secrets,
@@ -70,17 +72,17 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         audio: service(nova_audio_client::SERVICE).map(Audio),
         sounds,
         updates: service(nova_update_client::SERVICE).map(Updates),
+        packages: packages
+            .as_ref()
+            .and_then(|packages| packages.share(TIMEOUT).ok()),
         clock: service(nova_clock_client::SERVICE).map(Clock),
         display: service(nova_display_client::SERVICE).map(Door),
         repairs: disks.as_ref().and_then(|disks| disks.share_repair().ok()),
         machine: take_service(MACHINE).and_then(Handle::from_raw),
     };
     let mut services = vec![("identita", identity)];
-    for name in [
-        nova_package_client::SERVICE,
-        nova_preferences_client::SERVICE,
-        nova_vpn_client::SERVICE,
-    ] {
+    services.extend(packages.map(|packages| (nova_package_client::SERVICE, packages.0)));
+    for name in [nova_preferences_client::SERVICE, nova_vpn_client::SERVICE] {
         services.extend(service(name).map(|channel| (name, channel)));
     }
     // Le applicazioni non ricevono il diritto di riparare un disco, che passa sopra ai suoi file.

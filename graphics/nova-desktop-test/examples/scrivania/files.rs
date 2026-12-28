@@ -130,6 +130,31 @@ pub(crate) fn create_with_versions(place: &Path, user: &str, output: &Path) -> O
     Ok(documents)
 }
 
+/// Applicazioni dello scenario `impostazioni-applicazioni`, che `tools/nova-dev` scrive in `scelte`, accanto a `output`.
+/// La firma della prima è alterata, e così il contenuto della seconda.
+pub(crate) const FORGED: &str = "alterata.nova";
+pub(crate) const DAMAGED: &str = "cambiata.nova";
+pub(crate) const DIARY: &str = "diario.nova";
+pub(crate) const NEW_DIARY: &str = "diario-nuovo.nova";
+
+pub(crate) fn package(output: &Path, name: &str) -> PathBuf {
+    output.with_file_name("scelte").join(name)
+}
+
+/// La cartella con i documenti di un utente e quelle applicazioni.
+pub(crate) fn create_with_packages(place: &Path, user: &str, output: &Path) -> Outcome<PathBuf> {
+    let packages = [FORGED, DAMAGED, DIARY, NEW_DIARY].map(|name| (name, package(output, name)));
+    let packages = packages
+        .iter()
+        .map(|(name, path)| Ok((*name, fs::read(path)?)))
+        .collect::<Outcome<Vec<_>>>()?;
+    let packages: Vec<_> = packages
+        .iter()
+        .map(|(name, data)| (*name, &**data))
+        .collect();
+    create_with(place, user, &packages, &[])
+}
+
 fn create_with(
     place: &Path,
     user: &str,
