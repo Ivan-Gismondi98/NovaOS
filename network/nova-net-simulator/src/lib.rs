@@ -1,6 +1,7 @@
 //! Rete simulata per le prove: un router che assegna gli indirizzi, traduce i nomi e rimanda indietro ciò
 //! che riceve alla porta 7, con TCP e UDP, IPv4 e IPv6. Alla porta 9 fa da ponte: si collega a sua volta a chi glielo
-//! chiede. Alla porta 443 risponde con TLS: vedere [`tls`]. Le altre porte rifiutano le connessioni, gli altri indirizzi non rispondono.
+//! chiede. Alla porta 443 risponde con TLS: vedere [`tls`]. Con [`Router::with_vpn`] è anche un server `WireGuard`: vedere
+//! [`vpn`]. Le altre porte rifiutano le connessioni, gli altri indirizzi non rispondono.
 //!
 //! Funziona solo su Linux e non è in contatto con reti vere. **Non è adatto a reti vere**: si interrompe
 //! davanti a messaggi errati, che nelle prove indicano un difetto.
@@ -8,12 +9,13 @@
 mod bridge;
 mod names;
 pub mod tls;
+pub mod vpn;
 
 use std::collections::VecDeque;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
+use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet, TUNNEL_HARDWARE_ADDRESS};
 use smoltcp::phy::ChecksumCapabilities;
 use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::{tcp, udp};
@@ -27,6 +29,7 @@ use smoltcp::wire::{
 
 use bridge::Bridge;
 pub use names::{ADDRESSES, ADDRESSES_V6, ALIAS, MANY, MISSING, ONLY_V6, SILENT, SILENT_V6};
+use vpn::Vpn;
 
 /// Durata di un indirizzo, in secondi.
 pub const LEASE: u32 = 600;
@@ -119,6 +122,8 @@ pub struct Router {
     bridge: Bridge,
     tls: tls::Server,
     sessions: Vec<(SocketHandle, Option<tls::Session>)>,
+    /// Server della VPN, e le porte per i suoi messaggi e per i comandi.
+    vpn: Option<(Vpn, SocketHandle, SocketHandle)>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
@@ -162,13 +167,7 @@ impl Router {
             }
         });
         let mut sockets = SocketSet::new(Vec::new());
-        let mut message_port = |port| {
-            let buffer =
-                || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 8], vec![0; 8192]);
-            let mut socket = udp::Socket::new(buffer(), buffer());
-            socket.bind(port).unwrap();
-            sockets.add(socket)
-        };
+        let mut message_port = |port| sockets.add(message_socket(port, 8192));
         let dhcp = message_port(67);
         let names = message_port(53);
         let message_echo = message_port(ECHO);
@@ -196,6 +195,7 @@ impl Router {
             bridge,
             tls: tls::Server::new(nova_tls::provider()),
             sessions,
+            vpn: None,
             forced: None,
             forced_router: None,
             has_v4: true,
@@ -208,15 +208,48 @@ impl Router {
         }
     }
 
+    /// Come [`Self::new`], con il server della VPN.
+    #[must_use]
+    pub fn with_vpn(address: Ipv4Addr) -> Self {
+        let mut router = Self::new(address);
+        let messages = router.sockets.add(message_socket(vpn::PORT, 1 << 20));
+        let control = router.sockets.add(message_socket(vpn::CONTROL, 8192));
+        router.vpn = Some((Vpn::new(&mut router.interface), messages, control));
+        router
+    }
+
+    /// Che cosa si è visto finora sul cavo con [`Self::with_vpn`].
+    #[must_use]
+    pub fn seen(&self) -> Option<&vpn::Seen> {
+        self.vpn.as_ref().map(|(vpn, ..)| &vpn.seen)
+    }
+
     /// Consegna un pacchetto al router, che lo elabora alla prossima chiamata di [`Self::poll`].
     pub fn receive(&mut self, packet: Vec<u8>) {
         self.is_searched |= is_search(&packet);
+        if let Some((vpn, ..)) = &mut self.vpn {
+            vpn.observe(&packet);
+        }
         self.wire.incoming.push_back(packet);
     }
 
     /// Elabora i pacchetti ricevuti e restituisce quelli da inviare. `now` non torna mai indietro.
     pub fn poll(&mut self, now: Duration) -> Vec<Vec<u8>> {
         let now = instant(now);
+        self.interface.poll(now, &mut self.wire, &mut self.sockets);
+        // I messaggi della VPN contengono altri pacchetti, e così le risposte.
+        while self.decrypt() {
+            self.serve(now);
+        }
+        self.serve(now);
+        while self.encrypt() {
+            self.interface.poll(now, &mut self.wire, &mut self.sockets);
+        }
+        std::mem::take(&mut self.wire.outgoing)
+    }
+
+    /// Risponde a tutto ciò che è arrivato.
+    fn serve(&mut self, now: Instant) {
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
         while self.assign() {}
         if std::mem::take(&mut self.is_searched) && self.has_v6 {
@@ -227,13 +260,65 @@ impl Router {
         self.echo_encrypted();
         self.bridge.poll(&mut self.interface, &mut self.sockets);
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
-        std::mem::take(&mut self.wire.outgoing)
+    }
+
+    /// Decifra qualche messaggio della VPN. Falso se non ce ne sono.
+    fn decrypt(&mut self) -> bool {
+        /// Più pacchetti insieme non entrerebbero nelle code del router.
+        const COUNT: usize = 8;
+        let Some((vpn, messages, control)) = &mut self.vpn else {
+            return false;
+        };
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(*control);
+        while let Ok((data, sender)) = socket.recv() {
+            let answer = vpn.command(data);
+            socket.send_slice(&answer, sender).unwrap();
+        }
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(*messages);
+        let mut count = 0;
+        while count < COUNT
+            && let Ok((data, sender)) = socket.recv()
+        {
+            count += 1;
+            let source = SocketAddr::new(sender.endpoint.addr.into(), sender.endpoint.port);
+            let data = data.to_vec();
+            let (answers, packet) = vpn.receive(&data, source);
+            for answer in answers {
+                socket.send_slice(&answer, sender.endpoint).unwrap();
+            }
+            self.wire.incoming.extend(packet);
+        }
+        count > 0
+    }
+
+    /// Cifra i pacchetti diretti alla VPN. Falso se non ce ne sono.
+    fn encrypt(&mut self) -> bool {
+        let Some((vpn, messages, _)) = &mut self.vpn else {
+            return false;
+        };
+        let is_plain = |frame: &mut Vec<u8>| frame.starts_with(TUNNEL_HARDWARE_ADDRESS.as_bytes());
+        let plain: Vec<_> = self.wire.outgoing.extract_if(.., is_plain).collect();
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(*messages);
+        let messages = plain.iter().filter_map(|frame| vpn.send(frame));
+        let messages: Vec<_> = messages.collect();
+        let mut has_work = !plain.is_empty();
+        for message in messages.into_iter().chain(vpn.tick()) {
+            if let Some(client) = vpn.client() {
+                has_work = true;
+                socket
+                    .send_slice(&message, IpEndpoint::from(client))
+                    .unwrap();
+            }
+        }
+        has_work
     }
 
     /// Tempo massimo prima della prossima chiamata a [`Self::poll`], se non arrivano pacchetti.
     pub fn next_poll(&mut self, now: Duration) -> Option<Duration> {
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
-        delay.map(Duration::from)
+        let delay = delay.map(Duration::from);
+        let vpn = self.vpn.as_ref().map(|(vpn, ..)| vpn.next_poll());
+        delay.into_iter().chain(vpn).min()
     }
 
     /// Comunica a tutti la rete IPv6, indicata dai primi 64 bit di `network`, e per quanto tempo vale. Zero
@@ -414,6 +499,18 @@ impl Router {
         socket.send_slice(&data, remote).unwrap();
         true
     }
+}
+
+/// Porta UDP, con lo stesso spazio per ciò che arriva e ciò che parte.
+#[expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
+fn message_socket(port: u16, length: usize) -> udp::Socket<'static> {
+    let buffer = || {
+        let messages = vec![udp::PacketMetadata::EMPTY; length / 1024];
+        udp::PacketBuffer::new(messages, vec![0; length])
+    };
+    let mut socket = udp::Socket::new(buffer(), buffer());
+    socket.bind(port).unwrap();
+    socket
 }
 
 /// Vero se un computer cerca i router IPv6.

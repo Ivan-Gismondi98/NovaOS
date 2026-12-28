@@ -16,7 +16,9 @@ mod link;
 mod stack;
 #[cfg(test)]
 mod tests;
+mod tunnel;
 
 pub use link::Link;
 pub use smoltcp::socket::tcp::State;
 pub use stack::{Configuration, Connection, Listener, Port, Query, Refusal, Stack, max_message};
+pub use tunnel::Tunnel;

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 244 voci, 8 sono complete, 166 funzionano solo in QEMU e 70 sono da fare.
+Su 245 voci, 8 sono complete, 167 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 244 voci, 8 sono complete, 166 funzionano solo in QEMU e 70 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 43% | 0 | 20 | 3 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
-| 10 | Rete | `██░░░░░░░░` 26% | 0 | 7 | 6 | 4 | conclusa |
+| 10 | Rete | `██░░░░░░░░` 28% | 0 | 8 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 59 | 8 | 8 | in corso |
@@ -147,10 +147,11 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Ricevere connessioni e raggiungere i dispositivi di casa richiedono due permessi distinti.
 - I programmi possono cifrare le connessioni con TLS 1.3, tutto in Rust. Un certificato scaduto, falso o di un altro sito viene sempre rifiutato.
 - Riconosce il cavo scollegato e ricollegato.
+- Può far passare il traffico da una [VPN WireGuard](docs/network/vpn-wireguard.md), cifrato da un programma separato. Se la VPN cade la rete si ferma e nessun dato esce in chiaro, nemmeno se un servizio si interrompe. Provato in QEMU con un server simulato.
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, VPN (il protocollo WireGuard è [pronto](docs/network/vpn-wireguard.md), il collegamento ancora no), nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
+**Limiti:** la VPN non si può ancora attivare dalle finestre. Nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
 <!-- fine area: rete -->

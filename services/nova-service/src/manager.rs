@@ -67,6 +67,12 @@ impl Manager {
         self.channel.send(&mut message(READY, &[]), None)
     }
 
+    /// Vero se attendendo altro sono arrivati client o risorse, di cui [`Self::channel`] non avvisa più.
+    #[must_use]
+    pub fn has_news(&self) -> bool {
+        self.resources.is_some() || self.clients.iter().any(Option::is_some)
+    }
+
     /// Client arrivato di recente.
     pub fn take_client(&mut self) -> Option<NewClient> {
         self.clients.iter_mut().find_map(Option::take)

@@ -35,7 +35,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `ext4-eliminazione` | Gli stessi, da cui eliminare una alla volta le parti irrecuperabili |
 | `rete` | Pacchetti ricevuti, con connessioni aperte |
 | `certificati`, `firme` | Certificati e firme di chi si presenta con TLS |
-| `vpn-configurazione`, `vpn-messaggi` | File di configurazione di una VPN e messaggi di chi si finge il server |
+| `vpn-configurazione`, `vpn-messaggi`, `vpn-pacchetti` | File di configurazione di una VPN, messaggi di chi si finge il server, pacchetti che arrivano dalla VPN mentre nessuno deve uscirne |
 | `hid`, `usb`, `disco-e-schermo` | Descrizioni e risposte di dispositivi USB, dischi e schermi |
 | `acpi`, `pci` | Tabelle del firmware e registri delle schede |
 | `manifesto`, `pacchetto`, `indice` | Applicazioni e archivi |

@@ -4,6 +4,7 @@
 //! QEMU fa precedere ogni pacchetto dalla sua lunghezza, su quattro byte. Il cavo si scollega con i
 //! comandi di `qmp`.
 
+use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::mem;
 use std::net::Ipv4Addr;
@@ -14,12 +15,15 @@ use std::time::{Duration, Instant};
 
 use nova_net_simulator::Router;
 
+use crate::Error;
 use crate::qmp::{self, Qmp};
 
 /// Lo stesso valore è in userland/nova-permissions-test, `connections.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
 /// Nome della scheda per QEMU.
 pub(crate) const CARD: &str = "scheda0";
+/// Descrizione dei pacchetti passati fuori dalla VPN.
+const REPORT: &str = "vpn.txt";
 /// Oltre questa lunghezza QEMU non sta seguendo il protocollo.
 const MAX_LENGTH: usize = 65_536;
 
@@ -35,12 +39,47 @@ pub(crate) fn echo(name: &str) -> String {
 /// Attende QEMU e gli risponde finché non termina, in un altro thread. Senza `has_v6` ci sono solo indirizzi IPv4, che
 /// non cambiano da una prova all'altra.
 pub(crate) fn start(directory: &Path, has_v6: bool) -> io::Result<()> {
+    let mut router = Router::new(ROUTER);
+    router.has_v6 = has_v6;
+    serve(directory, router)
+}
+
+/// Come [`start`], con il server della VPN. Alla fine lascia ciò che ha visto sul cavo a [`check_vpn`].
+pub(crate) fn start_vpn(directory: &Path) -> io::Result<()> {
+    serve(directory, Router::with_vpn(ROUTER))
+}
+
+/// Controlla che nulla sia passato fuori dalla VPN, anche mentre la prova non poteva chiederlo.
+pub(crate) fn check_vpn(directory: &Path) -> Result<(), Error> {
+    /// Il thread della rete termina poco dopo QEMU.
+    const TIMEOUT: Duration = Duration::from_secs(5);
+    let start = Instant::now();
+    let report = loop {
+        match fs::read_to_string(directory.join(REPORT)) {
+            Ok(report) => break report,
+            Err(error) if start.elapsed() > TIMEOUT => return Err(error.into()),
+            Err(_) => thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    if report.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("pacchetti passati fuori dalla VPN:\n{report}").into())
+    }
+}
+
+fn serve(directory: &Path, mut router: Router) -> io::Result<()> {
+    let report = directory.join(REPORT);
     let listener = UnixListener::bind(path(directory))?;
     let control = qmp::path(directory);
     thread::spawn(move || {
         let result = listener
             .accept()
-            .and_then(|(stream, _)| run(stream, &control, has_v6));
+            .and_then(|(stream, _)| run(stream, &control, &mut router))
+            .and_then(|()| match router.seen() {
+                Some(seen) => write_report(&report, &seen.what),
+                None => Ok(()),
+            });
         if let Err(error) = result {
             eprintln!("avviso: rete simulata interrotta: {error}");
         }
@@ -48,10 +87,15 @@ pub(crate) fn start(directory: &Path, has_v6: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn run(mut stream: UnixStream, control: &Path, has_v6: bool) -> io::Result<()> {
+/// In un colpo solo: chi legge non deve trovarne una parte.
+fn write_report(path: &Path, visible: &[String]) -> io::Result<()> {
+    let partial = path.with_extension("parziale");
+    fs::write(&partial, visible.join("\n"))?;
+    fs::rename(partial, path)
+}
+
+fn run(mut stream: UnixStream, control: &Path, router: &mut Router) -> io::Result<()> {
     let start = Instant::now();
-    let mut router = Router::new(ROUTER);
-    router.has_v6 = has_v6;
     let mut pending = Vec::new();
     let mut buffer = [0; 65_536];
     loop {

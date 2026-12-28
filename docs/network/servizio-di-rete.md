@@ -83,6 +83,10 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 
 I motivi sono nella decisione [0190](../decisions/0190-rete-a-computer-acceso.md).
 
+## VPN
+
+Il servizio della [VPN](vpn-wireguard.md), e nessun altro, può chiedere di affidargli il traffico. I pacchetti passano da una memoria condivisa, come i messaggi UDP. Reti e indirizzi, senza chiavi, restano in un file nella cartella `rete` finché l'utente non si scollega: se il servizio di rete si interrompe, riparte con quel traffico già fermo.
+
 ## Prove
 
 Su Linux: messaggi e valori errati; dati nell'ordine giusto anche quando i contatori ripartono da zero; due thread che si fermano appena possono e si scambiano 20 milioni di byte, per escludere segnali persi.
@@ -95,6 +99,8 @@ In QEMU, scenario `rete`:
 - servizio fermato e sostituito, poi scheda chiusa: il computer comunica ancora con sé stesso.
 
 Scenario `schede-a-caldo`: una scheda collegata a computer acceso, poi tolta e ricollegata durante una connessione, che riprende.
+
+Scenario `vpn`: vedere [VPN WireGuard](vpn-wireguard.md#prove).
 
 Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, rete pubblica e poi privata, biglietti non validi. Poi la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
 

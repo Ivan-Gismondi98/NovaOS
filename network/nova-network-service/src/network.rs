@@ -23,6 +23,7 @@ use crate::card::Card;
 use crate::connection::{CHUNK, Connection};
 use crate::guard::Guard;
 use crate::messages::Messages;
+use crate::tunnel::Tunnel;
 
 /// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 64 oggetti a processo e ciascuna
 /// ne usa tre.
@@ -46,9 +47,11 @@ pub(crate) struct Owner {
 
 /// Client collegato.
 #[derive(Debug)]
-pub(crate) struct Client {
+pub struct Client {
     pub(crate) owner: Owner,
     pub(crate) access: Access,
+    /// Il servizio della VPN. I canali che consegna ad altri non lo sono.
+    pub(crate) is_vpn: bool,
 }
 
 /// Controlla il traffico di una porta.
@@ -74,12 +77,21 @@ impl<'a> Filter<'a> {
         }
     }
 
+    /// La VPN porta a reti che nessuno ha dichiarato private.
+    fn place(&self, stack: &Stack, remote: SocketAddr) -> Place {
+        if stack.uses_tunnel(remote.ip()) {
+            Place::Public
+        } else {
+            place(self.guard, stack)
+        }
+    }
+
     /// Vero se il traffico non deve passare. Quello di questo computer con sé stesso passa sempre.
     pub(crate) fn blocks(&self, stack: &Stack, direction: Direction, remote: SocketAddr) -> bool {
         let traffic = Traffic {
             application: self.owner.application.as_deref(),
             direction,
-            place: place(self.guard, stack),
+            place: self.place(stack, remote),
             transport: self.transport,
             remote,
             local: self.local,
@@ -119,7 +131,7 @@ struct Watcher {
     sent: Option<bool>,
 }
 
-pub(crate) struct Network {
+pub struct Network {
     card: Card,
     /// Ultimo stato del cavo conosciuto. `None` finché non c'è mai stata una scheda.
     cable: Option<Cable>,
@@ -129,6 +141,7 @@ pub(crate) struct Network {
     place: Place,
     connections: Vec<Connection>,
     messages: Vec<Messages>,
+    tunnel: Tunnel,
     lookups: Vec<Lookup>,
     listeners: Vec<Listener>,
     /// Uno per client.
@@ -143,14 +156,19 @@ pub(crate) struct Network {
 
 impl Network {
     /// Senza una scheda i programmi di questo computer possono comunque comunicare tra loro.
-    pub(crate) fn open(manager: &mut Manager, card: Option<Handle>) -> Result<Self, CallError> {
+    pub(crate) fn open(
+        manager: &mut Manager,
+        card: Option<Handle>,
+        folder: Option<Handle>,
+    ) -> Result<Self, CallError> {
         let mut card = Card::new(card);
         let mut seed = [0; 32];
         nova_rt::random(&mut seed)?;
         let mut identifier = [0; 8];
         nova_rt::random(&mut identifier)?;
         let address = card.address();
-        let stack = Stack::new(address, seed, identifier, nova_rt::now(), &mut card);
+        let mut stack = Stack::new(address, seed, identifier, nova_rt::now(), &mut card);
+        let tunnel = Tunnel::open(folder, &mut stack);
         Ok(Self {
             cable: card.cable(),
             card,
@@ -159,6 +177,7 @@ impl Network {
             place: Place::Public,
             connections: Vec::new(),
             messages: Vec::new(),
+            tunnel,
             lookups: Vec::new(),
             listeners: Vec::new(),
             watchers: Vec::new(),
@@ -181,7 +200,7 @@ impl Network {
     }
 
     pub(crate) fn next_work(&mut self) -> Option<Duration> {
-        if self.has_news {
+        if self.has_news || self.tunnel.has_work(&self.stack) {
             return Some(Duration::ZERO);
         }
         let now = nova_rt::now();
@@ -300,6 +319,7 @@ impl Network {
     /// lasciato.
     fn transfer(&mut self, now: Duration) {
         self.accept();
+        self.tunnel.work(&mut self.stack);
         let mut index = 0;
         while index < self.connections.len() {
             let connection = &mut self.connections[index];
@@ -430,7 +450,11 @@ impl Network {
             number,
             application,
         };
-        Client { owner, access }
+        Client {
+            owner,
+            access,
+            is_vpn: false,
+        }
     }
 
     /// Vero se il client può avere un'altra connessione o porta UDP.
@@ -453,6 +477,9 @@ impl Network {
         let messages = self.messages.iter_mut();
         for messages in messages.filter(|messages| messages.owner.number == client.owner.number) {
             messages.abandon();
+        }
+        if client.is_vpn {
+            self.tunnel.abandon();
         }
         self.watchers
             .retain(|watcher| watcher.client != client.owner.number);
@@ -567,6 +594,42 @@ impl Network {
                     };
                 }
                 Refusal::Request
+            }
+            Some(
+                Question::TunnelList(_)
+                | Question::TunnelStart(_)
+                | Question::TunnelStop
+                | Question::TunnelStatus,
+            ) if !client.is_vpn => Refusal::Denied,
+            Some(Question::TunnelList(list)) => match self.tunnel.add(list) {
+                Ok(()) => return Reply::new(reply::DONE),
+                Err(refusal) => refusal,
+            },
+            Some(Question::TunnelStart(start)) => {
+                match self.tunnel.start(start, &mut self.stack, &self.wake) {
+                    Ok(handles) => {
+                        self.messages.iter_mut().for_each(Messages::forget);
+                        return Reply {
+                            handles,
+                            ..Reply::new(reply::TUNNEL)
+                        };
+                    }
+                    Err(refusal) => refusal,
+                }
+            }
+            Some(Question::TunnelStop) => match self.tunnel.stop(&mut self.stack) {
+                Ok(()) => {
+                    self.messages.iter_mut().for_each(Messages::forget);
+                    return Reply::new(reply::DONE);
+                }
+                Err(refusal) => refusal,
+            },
+            Some(Question::TunnelStatus) => {
+                buffer[0] = self.tunnel.is_active.into();
+                return Reply {
+                    length: 1,
+                    ..Reply::new(reply::TUNNEL_STATUS)
+                };
             }
             None => Refusal::Request,
         };

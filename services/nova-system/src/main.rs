@@ -34,6 +34,7 @@ mod volumes;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
+use core::mem;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
@@ -113,6 +114,8 @@ enum Problem {
     Network(#[expect(dead_code, reason = "compare nel registro")] nova_net_client::Error),
     /// Come [`Self::Network`], per il servizio audio.
     Audio(#[expect(dead_code, reason = "compare nel registro")] nova_audio_client::Error),
+    /// Come [`Self::Network`], per la VPN.
+    Vpn(#[expect(dead_code, reason = "compare nel registro")] nova_vpn_client::Error),
     /// Come [`Self::Network`], per il servizio grafico.
     Display(#[expect(dead_code, reason = "compare nel registro")] nova_display_client::Error),
     /// Come [`Self::Secrets`], per i suoni di sistema.
@@ -305,6 +308,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         external: External::new(can_grow),
         base,
         services,
+        has_used_vpn: false,
     };
     if action != STARTED {
         system.services.signals.send(signals::FAILED);
@@ -413,6 +417,8 @@ struct System<'a> {
     base: Base,
     /// Pagine per il programma di un utente.
     pages: u64,
+    /// La sessione ha raggiunto il servizio della VPN.
+    has_used_vpn: bool,
 }
 
 /// Ciò che una sessione può chiedere mentre è aperta.
@@ -420,6 +426,8 @@ struct Desk {
     /// Ingressi al servizio grafico e alle preferenze.
     display: Option<Channel>,
     preferences: Option<Channel>,
+    /// Ingresso al servizio della VPN, che senza richieste non occupa memoria.
+    vpn: Option<Channel>,
     look: Option<Look>,
     lock: Lock,
 }
@@ -553,6 +561,8 @@ impl System<'_> {
         // Prima che si apra una finestra.
         let look = Look::open(&mut self.services, &self.base, owner(user))?;
         let [preferences_door, preferences] = Channel::pair()?;
+        let has_vpn = self.services.has_vpn && network.is_some() && user.role != Role::Guest;
+        let [vpn_door, vpn] = Channel::pair()?;
         let sound = Sound::OpenSession(match user.role {
             Role::Guest => None,
             Role::Standard | Role::Administrator => Some(user.id),
@@ -585,6 +595,7 @@ impl System<'_> {
                     .then_some((nova_preferences_client::SERVICE, preferences)),
                 external.map(|disks| (nova_external_disks::SERVICE, disks)),
                 machine.map(|machine| (session_codes::MACHINE, Channel(machine))),
+                has_vpn.then_some((nova_vpn_client::SERVICE, vpn)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;
@@ -592,6 +603,7 @@ impl System<'_> {
         let desk = Desk {
             display: has_display.then_some(display_door),
             preferences: look.as_ref().map(|_| preferences_door),
+            vpn: has_vpn.then_some(vpn_door),
             look,
             lock,
         };
@@ -605,6 +617,10 @@ impl System<'_> {
             }
             _ => Outcome::Failure,
         };
+        // La configurazione e la rete non restano a chi entra dopo.
+        if mem::take(&mut self.has_used_vpn) {
+            self.services.close_vpn(&self.base)?;
+        }
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
         self.services.signals.send(signals::LOGGED_OUT);
@@ -634,6 +650,23 @@ impl System<'_> {
                 Err(error) => {
                     problem = Some(error);
                     Err(nova_display_client::Error::Unavailable)
+                }
+            }
+        });
+        problem.map_or(Ok(is_open), Err)
+    }
+
+    /// Come [`Self::answer_door`], per la VPN.
+    fn answer_vpn_door(&mut self, door: &Channel) -> Result<bool, Problem> {
+        let mut problem = None;
+        let is_open = nova_vpn_client::answer_door(door, || {
+            // Anche se la sessione si interrompe subito dopo.
+            self.has_used_vpn = true;
+            match self.services.open_vpn(&self.base) {
+                Ok(vpn) => vpn,
+                Err(error) => {
+                    problem = Some(error);
+                    None
                 }
             }
         });
@@ -750,6 +783,11 @@ impl System<'_> {
             {
                 desk.preferences = None;
             }
+            if let Some(channel) = &desk.vpn
+                && !self.answer_vpn_door(channel)?
+            {
+                desk.vpn = None;
+            }
             if self.services.look_links() != links {
                 // È ripartito proprio per rispondere: non sa ancora se lo schermo è bloccato, e nasconde le finestre.
                 continue;
@@ -766,7 +804,9 @@ impl System<'_> {
             let changes = desk.look.as_ref().and_then(Look::changes);
             let date = desk.look.as_ref().and_then(Look::date);
             let signals = [changes, date, desk.lock.news()];
-            let doors = [&desk.display, &desk.preferences].into_iter().flatten();
+            let doors = [&desk.display, &desk.preferences, &desk.vpn]
+                .into_iter()
+                .flatten();
             let handles = signals.into_iter().flatten();
             let handles = handles.chain(doors.map(|door| &door.0));
             let handles = handles.chain(program.handles()).chain(desk.lock.handles());

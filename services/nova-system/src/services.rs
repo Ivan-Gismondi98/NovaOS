@@ -20,7 +20,10 @@ use nova_preferences_client::{
     Error as PreferencesError, MAX_TEXT, Reply as PreferencesReply, Request as PreferencesRequest,
     Settings,
 };
-use nova_program::files::{Access, Folder, Kind, Options, Position, entries};
+use nova_program::files::{
+    Access, Error as FilesError, FileError, Folder, Kind, Options, Position,
+    Refusal as FilesRefusal, entries,
+};
 use nova_program::startup;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::process::{Outcome as ProcessOutcome, Priority};
@@ -38,6 +41,7 @@ use nova_system_sounds_client::{
 use nova_update_client::{
     Error as UpdateError, Reply as UpdateReply, Request as UpdateRequest, Updates,
 };
+use nova_vpn_client::Vpn;
 
 use crate::audit::Audit;
 use crate::lock::for_service;
@@ -83,6 +87,7 @@ enum Target {
     Sounds,
     Display,
     Preferences,
+    Vpn,
 }
 
 impl Target {
@@ -102,6 +107,7 @@ impl Target {
             Self::Sounds => nova_system_sounds_client::SERVICE,
             Self::Display => nova_display_client::SERVICE,
             Self::Preferences => nova_preferences_client::SERVICE,
+            Self::Vpn => nova_vpn_client::SERVICE,
         }
     }
 }
@@ -297,6 +303,28 @@ impl Remote for Network {
 
     fn receive(&self) -> Result<Self, Problem> {
         self.receive_share(NOW)?.map_err(Problem::Network)
+    }
+}
+
+impl Remote for Vpn {
+    const TARGET: Target = Target::Vpn;
+    type Request<'a> = nova_vpn_client::Request;
+    type Reply = (nova_vpn_client::Reply, Option<Vpn>);
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, *request, NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self::Reply, Problem> {
+        Self::receive(self, NOW)?.map_err(Problem::Vpn)
     }
 }
 
@@ -517,6 +545,7 @@ pub(crate) struct Services {
     has_audio: bool,
     pub(crate) has_display: bool,
     pub(crate) has_preferences: bool,
+    pub(crate) has_vpn: bool,
     pub(crate) audit: Audit,
     pub(crate) signals: Signals,
     cable: Cable,
@@ -533,6 +562,7 @@ pub(crate) struct Services {
     sounds: Link,
     display: Link,
     preferences: Link,
+    vpn: Link,
     /// Risposte del gestore per i due collegamenti di cui conta sapere quando cambiano.
     display_answers: u32,
     preferences_answers: u32,
@@ -551,6 +581,7 @@ impl Services {
         let mut audit = Audit::new();
         let mut refuse = |name: &str| audit.record("servizio-escluso", name, Outcome::Failure);
 
+        forget_vpn(base);
         let mut folder = open(base)?;
         let texts = read_declarations(folder.as_mut(), &mut refuse)?;
         let mut declarations = Vec::new();
@@ -603,6 +634,7 @@ impl Services {
             has_audio: false,
             has_display: false,
             has_preferences: false,
+            has_vpn: false,
             audit,
             signals: Signals::new(),
             cable: Cable::new(),
@@ -617,6 +649,7 @@ impl Services {
             sounds: Link::Closed,
             display: Link::Closed,
             preferences: Link::Closed,
+            vpn: Link::Closed,
             display_answers: 0,
             preferences_answers: 0,
             report,
@@ -667,6 +700,7 @@ impl Services {
         self.has_audio |= name == nova_audio_client::SERVICE;
         self.has_display |= name == nova_display_client::SERVICE;
         self.has_preferences |= name == nova_preferences_client::SERVICE;
+        self.has_vpn |= name == nova_vpn_client::SERVICE;
         self.needs.push(Needs {
             service: name.into(),
             devices: declaration.devices.clone(),
@@ -798,6 +832,7 @@ impl Services {
             Target::Sounds => &mut self.sounds,
             Target::Display => &mut self.display,
             Target::Preferences => &mut self.preferences,
+            Target::Vpn => &mut self.vpn,
             Target::Audit | Target::Signals | Target::Cable | Target::Identity => {
                 &mut self.identity
             }
@@ -860,6 +895,35 @@ impl Services {
             return Ok(None);
         }
         self.open_optional(base)
+    }
+
+    /// Canale verso il servizio della VPN per una sessione. Il servizio parte solo quando serve.
+    pub(crate) fn open_vpn(&mut self, base: &Base) -> Result<Option<Vpn>, Problem> {
+        match self.ask_optional::<Vpn>(base, &nova_vpn_client::Request::Share) {
+            Ok(answer) => Ok(answer.and_then(|(_, vpn)| vpn)),
+            Err(Problem::Call(CallError::TimedOut)) => {
+                log!("Il servizio della VPN non risponde");
+                Ok(None)
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Conclude la VPN di una sessione finita. Se non è possibile il traffico resta fermo.
+    pub(crate) fn close_vpn(&mut self, base: &Base) -> Result<(), Problem> {
+        match self.ask_optional::<Vpn>(base, &nova_vpn_client::Request::Disconnect) {
+            Ok(Some((nova_vpn_client::Reply::Done, _))) => {
+                log!("VPN conclusa");
+            }
+            Ok(answer) => {
+                log!("VPN non conclusa: {answer:?}");
+            }
+            Err(Problem::Call(CallError::TimedOut)) => {
+                log!("VPN non conclusa: il servizio non risponde");
+            }
+            Err(problem) => return Err(problem),
+        }
+        Ok(())
     }
 
     /// Canale verso l'audio per una sessione, che controlla anche il volume generale.
@@ -969,6 +1033,7 @@ impl Services {
                 | Problem::Clock(_)
                 | Problem::Network(_)
                 | Problem::Audio(_)
+                | Problem::Vpn(_)
                 | Problem::Sounds(_)
                 | Problem::Display(_)),
             ) => {
@@ -1183,4 +1248,22 @@ fn names(folder: &mut Folder) -> Result<Vec<String>, Problem> {
     folder.close(directory)?;
     names.sort();
     Ok(names)
+}
+
+/// Dopo l'accensione nessuna VPN è in uso: il file serve soltanto se il servizio di rete riparte.
+fn forget_vpn(Base { volumes, .. }: &Base) {
+    let folder = volumes.open(Access::ALL, nova_net_client::SERVICE);
+    let Ok(mut folder) = folder.and_then(|channel| Ok(Folder::new(channel, TRANSFER)?)) else {
+        return;
+    };
+    match folder.remove(Kind::File, nova_net_client::tunnel::FILE.as_bytes()) {
+        Ok(()) => {
+            log!("VPN precedente dimenticata");
+        }
+        Err(FilesError::Refused(FilesRefusal::File(FileError::NotFound))) => {}
+        // Il traffico resta fermo finché l'utente non si scollega dalla VPN.
+        Err(error) => {
+            log!("Stato della VPN non eliminato: {error:?}");
+        }
+    }
 }

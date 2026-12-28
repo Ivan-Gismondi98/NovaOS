@@ -11,6 +11,8 @@ use smoltcp::wire::{
     Ipv6Packet,
 };
 
+use crate::tunnel::Gate;
+
 /// Pacchetti diretti a questo stesso computer in attesa di essere elaborati.
 const MAX_OWN: usize = 64;
 
@@ -30,6 +32,8 @@ pub(crate) struct Buffers {
     outgoing: [u8; MAX_PACKET],
     /// Pacchetti diretti a questo stesso computer, che non passano dalla scheda.
     own: VecDeque<Vec<u8>>,
+    /// VPN in uso.
+    pub(crate) gate: Option<Gate>,
     /// Router IPv4 e indirizzo della sua scheda, appreso dalle sue risposte.
     pub(crate) router: (Option<Ipv4Addr>, Option<EthernetAddress>),
 }
@@ -39,12 +43,13 @@ impl Buffers {
         incoming: [0; MAX_PACKET],
         outgoing: [0; MAX_PACKET],
         own: VecDeque::new(),
+        gate: None,
         router: (None, None),
     };
 
     /// Vero se ci sono già pacchetti da elaborare.
-    pub(crate) fn has_own(&self) -> bool {
-        !self.own.is_empty()
+    pub(crate) fn has_incoming(&self) -> bool {
+        !self.own.is_empty() || self.gate.as_ref().is_some_and(Gate::has_incoming)
     }
 
     pub(crate) fn forget_own(&mut self) {
@@ -72,6 +77,7 @@ pub(crate) struct Outgoing<'a, L> {
     link: &'a mut L,
     buffer: &'a mut [u8; MAX_PACKET],
     own: &'a mut VecDeque<Vec<u8>>,
+    gate: Option<&'a mut Gate>,
     address: EthernetAddress,
 }
 
@@ -82,7 +88,7 @@ impl<L: Link> TxToken for Outgoing<'_, L> {
         let result = action(packet);
         if EthernetFrame::new_unchecked(&*packet).dst_addr() == self.address {
             self.own.push_back(packet.to_vec());
-        } else {
+        } else if self.gate.is_none_or(|gate| gate.send(packet)) {
             self.link.send(packet);
         }
         result
@@ -108,9 +114,13 @@ impl<L: Link> Device for Adapter<'_, L> {
             incoming,
             outgoing,
             own,
+            gate,
             router,
         } = self.buffers;
         let length = if let Some(packet) = own.pop_front() {
+            incoming[..packet.len()].copy_from_slice(&packet);
+            packet.len()
+        } else if let Some(packet) = gate.as_mut().and_then(Gate::next_incoming) {
             incoming[..packet.len()].copy_from_slice(&packet);
             packet.len()
         } else {
@@ -122,7 +132,8 @@ impl<L: Link> Device for Adapter<'_, L> {
                 {
                     *known = Some(owner);
                 }
-                if !claims_to_be_local(packet) {
+                let is_accepted = gate.as_ref().is_none_or(|gate| gate.accepts(packet));
+                if is_accepted && !claims_to_be_local(packet) {
                     break length;
                 }
             }
@@ -131,6 +142,7 @@ impl<L: Link> Device for Adapter<'_, L> {
             link: self.link,
             buffer: outgoing,
             own,
+            gate: gate.as_mut(),
             address: self.address,
         };
         Some((Incoming(&incoming[..length]), outgoing))
@@ -142,6 +154,7 @@ impl<L: Link> Device for Adapter<'_, L> {
             link: self.link,
             buffer: &mut self.buffers.outgoing,
             own: &mut self.buffers.own,
+            gate: self.buffers.gate.as_mut(),
             address: self.address,
         })
     }

@@ -7,21 +7,31 @@ use std::time::Duration;
 
 use nova_ethernet::{Address, MAX_PACKET};
 use nova_net_simulator::{ECHO, MANY, Router};
-use nova_net_stack::{Connection, Link, Listener, Port, Query, Stack};
+use nova_net_stack::{Connection, Link, Listener, Port, Query, Stack, Tunnel};
 
 use super::Target;
 
-pub(super) const TARGETS: &[Target] = &[Target {
-    name: "rete",
-    seeds: conversation,
-    run: receive,
-    is_fixed: false,
-}];
+pub(super) const TARGETS: &[Target] = &[
+    Target {
+        name: "rete",
+        seeds: conversation,
+        run: |data| receive(data, false),
+        is_fixed: false,
+    },
+    Target {
+        name: "vpn-pacchetti",
+        seeds: conversation,
+        run: |data| receive(data, true),
+        is_fixed: false,
+    },
+];
 
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
 /// Tempo tra un pacchetto e il successivo.
 const STEP: Duration = Duration::from_millis(20);
 const MAX_PACKETS: usize = 200;
+/// Porta della VPN, su entrambi i computer.
+const VPN: u16 = 51820;
 
 #[derive(Default)]
 struct Wire {
@@ -139,10 +149,23 @@ fn conversation() -> Vec<Vec<u8>> {
     vec![data]
 }
 
-fn receive(data: &[u8]) {
+/// Con `is_vpn` i pacchetti pari arrivano dal server di una VPN, che trasporta tutto il traffico.
+fn receive(data: &[u8], is_vpn: bool) {
     let mut computer = Computer::new();
+    if is_vpn {
+        let result = computer.stack.set_tunnel(Some(&Tunnel {
+            addresses: vec![Ipv4Addr::new(10, 0, 0, 10).into()],
+            networks: vec![(Ipv4Addr::UNSPECIFIED.into(), 0)],
+            name_servers: vec![ROUTER.into()],
+            mtu: 1420,
+            port: VPN,
+            server: SocketAddr::new(ROUTER.into(), VPN),
+            is_exclusive: true,
+        }));
+        assert_eq!(result, Ok(()));
+    }
     let mut left = data;
-    for _ in 0..MAX_PACKETS {
+    for index in 0..MAX_PACKETS {
         let Some((length, rest)) = left.split_first_chunk() else {
             break;
         };
@@ -153,15 +176,34 @@ fn receive(data: &[u8]) {
         left = rest;
         let mut packet = packet.to_vec();
         repair(&mut packet);
-        computer.wire.incoming.push_back(packet);
+        if is_vpn && index % 2 == 0 {
+            computer
+                .stack
+                .receive_from_tunnel(packet.get(14..).unwrap_or_default());
+        } else {
+            computer.wire.incoming.push_back(packet);
+        }
         computer.step();
-        computer.wire.sent.clear();
+        while computer.stack.next_for_tunnel().is_some() {}
+        for packet in computer.wire.sent.drain(..) {
+            assert!(!is_vpn || is_service(&packet), "uscito dalla VPN");
+        }
     }
     // Il tempo passa anche per ciò che è rimasto a metà.
     for _ in 0..5 {
         computer.now += Duration::from_secs(30);
         computer.step();
         computer.wire.sent.clear();
+    }
+}
+
+/// Vero se un pacchetto serve alla rete stessa, e può quindi passare fuori dalla VPN: ARP, DHCP e ICMPv6 o gruppi.
+fn is_service(packet: &[u8]) -> bool {
+    match (packet.get(12..14), packet.get(14..)) {
+        (Some([8, 6]), _) => true,
+        (Some([8, 0]), Some(packet)) => packet[9] == 17 && packet[22..24] == [0, 67],
+        (Some([0x86, 0xdd]), Some(packet)) => matches!(packet[6], 0 | 58),
+        _ => false,
     }
 }
 

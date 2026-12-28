@@ -1551,6 +1551,7 @@ name = "nova-net-simulator"
 version = "0.0.0"
 dependencies = [
  "nova-tls",
+ "nova-wireguard",
  "p256",
  "rustls",
  "smoltcp",
@@ -1575,6 +1576,7 @@ dependencies = [
  "nova-net-protocol",
  "nova-net-stack",
  "nova-permissions-client",
+ "nova-program",
  "nova-rt",
  "nova-service",
 ]
@@ -2147,6 +2149,7 @@ dependencies = [
  "nova-update-client",
  "nova-usb-driver",
  "nova-volumes",
+ "nova-vpn-client",
 ]
 
 [[package]]
@@ -2229,6 +2232,7 @@ dependencies = [
  "nova-net-client",
  "nova-net-protocol",
  "nova-net-stack",
+ "nova-network-service",
  "nova-preferences",
  "nova-preferences-service",
  "nova-program",
@@ -2425,6 +2429,44 @@ dependencies = [
  "nova-file-protocol",
  "nova-partition",
  "nova-supervision",
+]
+
+[[package]]
+name = "nova-vpn-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-vpn-protocol",
+]
+
+[[package]]
+name = "nova-vpn-protocol"
+version = "0.0.0"
+
+[[package]]
+name = "nova-vpn-service"
+version = "0.0.0"
+dependencies = [
+ "nova-net-client",
+ "nova-rt",
+ "nova-service",
+ "nova-vpn-protocol",
+ "nova-wireguard",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-vpn-test"
+version = "0.0.0"
+dependencies = [
+ "nova-identity-client",
+ "nova-identity-protocol",
+ "nova-rt",
+ "nova-service",
+ "nova-supervision",
+ "nova-vpn-client",
+ "nova-vpn-protocol",
+ "nova-vpn-service",
 ]
 
 [[package]]

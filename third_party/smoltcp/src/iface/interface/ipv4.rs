@@ -269,7 +269,7 @@ impl InterfaceInner {
                 ..
             } => {
                 // Only process ARP packets for us.
-                if !self.has_ip_addr(target_protocol_addr) {
+                if !self.has_link_addr(target_protocol_addr) {
                     return None;
                 }
 
@@ -419,7 +419,16 @@ impl InterfaceInner {
 
     #[cfg(feature = "proto-ipv4-fragmentation")]
     pub(super) fn dispatch_ipv4_frag<Tx: TxToken>(&mut self, tx_token: Tx, frag: &mut Fragmenter) {
-        let caps = self.caps.clone();
+        #[allow(unused_mut)]
+        let mut caps = self.caps.clone();
+        #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+        if let Some(tunnel) = &self.tunnel
+            && frag.ipv4.dst_hardware_addr == crate::iface::TUNNEL_HARDWARE_ADDRESS
+        {
+            let link_header_len = caps.max_transmission_unit - caps.ip_mtu();
+            let mtu = caps.ip_mtu().min(tunnel.mtu);
+            caps.max_transmission_unit = link_header_len + mtu;
+        }
 
         let max_fragment_size = caps.max_ipv4_fragment_size(frag.ipv4.repr.buffer_len());
         let payload_len = (frag.packet_len - frag.sent_bytes).min(max_fragment_size);
