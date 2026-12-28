@@ -215,6 +215,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `identita` | [Utenti](../services/identita.md): accessi riusciti e rifiutati, sessioni, cartelle personali e amministrazione |
 | `permessi` | [Applicazioni isolate](../services/permessi.md) con i soli permessi scelti dall'utente, e [segreti](../services/segreti.md) |
 | `suoni-guasto` | Il servizio audio si interrompe durante un [suono di sistema](../audio/suoni-di-sistema.md), poi i suoni riprendono |
+| `servizi-ritrovati` | Rete e audio si interrompono durante la sessione, che li [ritrova](../apps/gestore-delle-applicazioni.md#se-un-servizio-si-interrompe) per le applicazioni avviate dopo |
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
 | `kit` | Tre applicazioni create, provate, compilate e firmate senza rete con il solo [kit](kit-applicazioni.md), poi installate e usate con la tastiera: un contatore, riaperto, un registratore, senza e con il microfono, e un lettore di colori, che senza il permesso non legge lo schermo e con il permesso copia un testo negli appunti |

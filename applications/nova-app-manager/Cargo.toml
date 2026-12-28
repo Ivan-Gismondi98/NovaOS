@@ -27,6 +27,7 @@ nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-secrets-client = { path = "../../services/nova-secrets-client" }
+nova-session-door = { path = "../../services/nova-session-door" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-clock-client = { path = "../../services/nova-clock-client" }

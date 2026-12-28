@@ -97,6 +97,11 @@ pub(crate) fn boot(
             volume::create_sound_fault(&work_dir.0, &std_library::programs()?)?;
             sound::create(&work_dir.0)?;
         }
+        Devices::Restored => {
+            volume::create_restored(&work_dir.0, &std_library::programs()?)?;
+            network::start(&work_dir.0, false)?;
+            sound::create(&work_dir.0)?;
+        }
         Devices::Packages => volume::create_packages(&work_dir.0, &std_library::programs()?)?,
         Devices::Windows => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-finestre")?;
@@ -686,7 +691,8 @@ fn qemu_args(
             Devices::Graphics
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
-            | Devices::LinuxSound(_),
+            | Devices::LinuxSound(_)
+            | Devices::Restored,
         ) => "512",
         _ => "256",
     };
@@ -797,6 +803,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Identity
             | Devices::Permissions
             | Devices::SoundFault
+            | Devices::Restored
             | Devices::Packages
             | Devices::Windows
             | Devices::Interaction
@@ -983,6 +990,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Identity
         | Devices::Permissions
         | Devices::SoundFault
+        | Devices::Restored
         | Devices::Packages
         | Devices::Windows
         | Devices::Interaction
@@ -1258,6 +1266,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
             | Devices::Permissions
+            | Devices::Restored
             | Devices::Vpn
             | Devices::Repository
             | Devices::Slots(Second::Published)
@@ -1388,6 +1397,7 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::Permissions
             | Devices::SoundFault
             | Devices::Kit
+            | Devices::Restored
             | Devices::LinuxSound(_)
             | Devices::Blank(Medium::Voice)
             | Devices::Desktop(

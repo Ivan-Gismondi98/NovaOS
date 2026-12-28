@@ -186,6 +186,7 @@ Peso 2, conclusa.
 - da fare: audio Bluetooth
 - QEMU, `permessi`: suoni di avvio, spegnimento, accesso, uscita, rete ed errori
 - QEMU, `suoni-guasto`: suoni ripresi dopo un guasto del servizio audio
+- QEMU, `servizi-ritrovati`: rete e audio ritrovati dalla sessione dopo un guasto
 - QEMU, `versione-nuova`: suono di un aggiornamento completato
 - QEMU, `versione-errata`: suono di un aggiornamento fallito
 - QEMU, `interazione-usb`: suoni dei dischi USB collegati, tolti e non riconosciuti

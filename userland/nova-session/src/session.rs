@@ -21,6 +21,7 @@ use nova_package_client::Packages;
 use nova_permissions_client::Permissions;
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::Secrets;
+use nova_session_door::Door as Services;
 use nova_supervision::session::MACHINE;
 use nova_system_sounds_client::SystemSounds;
 use nova_update_client::Updates;
@@ -80,6 +81,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         cards: service(nova_device_access_client::SERVICE).map(Cards),
         display: service(nova_display_client::SERVICE).map(Door),
         repairs: disks.as_ref().and_then(|disks| disks.share_repair().ok()),
+        door: service(nova_session_door::SERVICE).map(Services),
         machine: take_service(MACHINE).and_then(Handle::from_raw),
     };
     let mut services = vec![("identita", identity)];

@@ -396,3 +396,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0225](0225-rustystore.md) | RustyStore e archivi scelti dall'utente | Presa per delega, da rivedere |
 | [0226](0226-archivi-con-https.md) | Archivi con connessioni cifrate | Presa per delega, da rivedere |
 | [0227](0227-appunti-e-schermo-per-le-applicazioni.md) | Appunti e schermo per chi scrive applicazioni | Approvata per delega, da rivedere |
+| [0228](0228-servizi-ritrovati.md) | Servizi ritrovati dopo un'interruzione | Approvata per delega, da rivedere |

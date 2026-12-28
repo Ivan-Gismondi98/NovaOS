@@ -1,0 +1,19 @@
+[package]
+name = "nova-session-door"
+description = "Ingresso con cui una sessione ritrova i servizi ripartiti"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

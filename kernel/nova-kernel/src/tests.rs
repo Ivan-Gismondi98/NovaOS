@@ -141,6 +141,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "finestre-firmware"
         | "permessi"
         | "suoni-guasto"
+        | "servizi-ritrovati"
         | "pacchetti"
         | "applicazioni"
         | "kit"

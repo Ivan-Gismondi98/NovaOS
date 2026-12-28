@@ -783,6 +783,7 @@ dependencies = [
  "nova-preferences-client",
  "nova-rt",
  "nova-secrets-client",
+ "nova-session-door",
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
@@ -2066,10 +2067,18 @@ dependencies = [
  "nova-preferences-client",
  "nova-rt",
  "nova-secrets-client",
+ "nova-session-door",
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
  "nova-vpn-client",
+]
+
+[[package]]
+name = "nova-session-door"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
 ]
 
 [[package]]
@@ -2199,6 +2208,7 @@ dependencies = [
  "nova-screen-driver",
  "nova-secrets-client",
  "nova-service-declaration",
+ "nova-session-door",
  "nova-sound",
  "nova-sound-driver",
  "nova-startup",
