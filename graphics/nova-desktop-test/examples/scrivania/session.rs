@@ -2051,6 +2051,9 @@ impl Session {
             Some(Operation::Launcher) => {
                 self.desk.windows.call_desktop(Shortcut::Launcher);
             }
+            Some(Operation::Search) => {
+                self.desk.windows.call_desktop(Shortcut::Search);
+            }
             Some(operation) => return Err(format!("{operation:?} non è prevista").into()),
             None => {}
         }

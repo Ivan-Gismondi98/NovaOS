@@ -229,7 +229,7 @@ fn anna_finder(session: &mut Session) -> Outcome {
 /// Con il testo grande i risultati scorrono, e le frecce portano in vista quello scelto. Due volte Invio non spegne.
 fn luca_finder(session: &mut Session) -> Outcome {
     session.look("vuota")?;
-    session.call(Shortcut::Search, "spc")?;
+    session.press_shortcut("ctrl+alt+tasto:r", "ctrl alt r")?;
     session.look("ricerca")?;
     session.write("s")?;
     session.look("molti")?;
