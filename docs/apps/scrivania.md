@@ -66,7 +66,7 @@ Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le ant
 
 *Schermate reali in QEMU, affiancate. Appunti e Ricette sono applicazioni di prova.*
 
-Si apre con Sistema+Spazio, con Ctrl+Alt+R o con la lente nella barra e si scrive subito. Trova applicazioni, singole impostazioni, comandi e documenti, senza badare ad accenti e maiuscole. Il risultato migliore è in cima e già scelto: Invio lo usa, le frecce ne scelgono un altro. Esc, o un clic altrove, la chiude e la tastiera torna alla finestra di prima.
+Si apre con Sistema+F, con Sistema+Spazio, con Ctrl+Alt+R o con la lente nella barra e si scrive subito. Trova applicazioni, singole impostazioni, comandi e documenti, senza badare ad accenti e maiuscole. Il risultato migliore è in cima e già scelto: Invio lo usa, le frecce ne scelgono un altro. Esc, o un clic altrove, la chiude e la tastiera torna alla finestra di prima.
 
 | Comando | Effetto |
 |---|---|
@@ -166,7 +166,7 @@ Queste sono le scorciatoie iniziali: ognuno può [cambiarle](../design/NOVA_INTE
 
 | Tasti | Effetto |
 |---|---|
-| Sistema+Spazio, Sistema+F, Ctrl+Alt+R | Apre la ricerca. In una finestra di Windows funziona la terza ([decisione 0262](../decisions/0262-ricerca-da-una-finestra-di-windows.md)) |
+| Sistema+F, Sistema+Spazio, Ctrl+Alt+R | Apre la ricerca. In una finestra di Windows funziona la terza ([decisione 0262](../decisions/0262-ricerca-da-una-finestra-di-windows.md)) |
 | Maiusc+Sistema+Spazio | Apre il launcher |
 | Sistema+B | Passa alla barra |
 | Sistema+T | Passa al dock |

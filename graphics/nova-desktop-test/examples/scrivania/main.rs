@@ -2394,7 +2394,7 @@ fn anna_shortcuts(session: &mut Session) -> Outcome {
     session.look("accento")?;
     session.key(BACKSPACE)?;
     session.look("di-nuovo-la-tastiera")?;
-    session.point_in(Role::Button, "Cerca: Sistema+Spazio")?;
+    session.point_in(Role::Button, "Cerca: Sistema+F")?;
     session.wheel(4)?;
     session.look("scorciatoie")?;
     session.touch_in(Role::Button, "Impostazioni: Sistema+I")?;

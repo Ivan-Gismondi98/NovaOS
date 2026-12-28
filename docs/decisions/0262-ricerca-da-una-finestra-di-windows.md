@@ -1,7 +1,8 @@
-# 0262 — Una scorciatoia per la ricerca anche dentro Windows
+# 0262 — Scorciatoie della ricerca, anche dentro Windows
 
-- **Stato:** Da approvare con la sua pull request
+- **Stato:** Approvata
 - **Data:** 29 dicembre 2026
+- **Approvata da:** Il Señor ha approvato Ctrl+Alt+R, poi ha chiesto Sistema+F. Tenere anche le altre due è una proposta di chi l'ha realizzata
 - **Riferimenti:** [ricerca sopra a ogni finestra](0260-ricerca-sopra-alle-finestre.md), [scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie)
 
 ## Contesto
@@ -10,7 +11,13 @@ Su un computer Windows, con NOVA OS in una finestra di QEMU, Sistema+Spazio non 
 
 ## Decisione
 
-La ricerca si apre anche con **Ctrl+Alt+R**. Sistema+Spazio e Sistema+F restano, e i menu continuano a mostrare la prima.
+| Combinazione | Uso |
+|---|---|
+| **Sistema+F** | La principale, quella che la pagina Tastiera mostra |
+| Sistema+Spazio | Resta, per chi viene da macOS |
+| **Ctrl+Alt+R** | Per NOVA OS in una finestra di Windows. Lì Windows+F apre l'Hub di Feedback e non arriva |
+
+Per la terza sono state scartate:
 
 | Combinazione | Perché no |
 |---|---|
@@ -26,4 +33,4 @@ La ricerca si apre anche con **Ctrl+Alt+R**. Sistema+Spazio e Sistema+F restano,
 
 ## Verifica
 
-Su Linux, prove delle preferenze e della finestra `gtk` di QEMU, che consegna Ctrl+Alt+R alla macchina virtuale. In QEMU lo scenario `ricerca` apre la ricerca così. Dentro Windows non è ancora provata.
+Su Linux, prove delle preferenze e della finestra `gtk` di QEMU, che consegna Ctrl+Alt+R alla macchina virtuale. In QEMU lo scenario `ricerca` le usa tutte e tre. Dentro Windows non è ancora provata.

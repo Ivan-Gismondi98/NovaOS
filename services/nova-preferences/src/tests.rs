@@ -718,7 +718,14 @@ fn choices_from_an_older_version_win_over_new_shortcuts() {
     let old = "versione = 1\ntasti = launcher ctrl+alt+tasto:r\n";
     let gestures = Gestures::parse(old).unwrap();
     assert_eq!(gestures.user_of(search), Some(Operation::Launcher));
+    let find = key("sistema+tasto:f");
+    assert_eq!(gestures.shortcut(Operation::Search), Some(find));
+    // La combinazione principale già data ad altro: resta quella con lo spazio, anche dopo averla riletta.
+    let old = "versione = 1\ntasti = dock sistema+tasto:f\n";
+    let gestures = Gestures::parse(old).unwrap();
+    assert_eq!(gestures.user_of(find), Some(Operation::Dock));
     assert_eq!(gestures.shortcut(Operation::Search), Some(space));
+    assert_eq!(Gestures::parse(&gestures.to_string()), Ok(gestures));
     // Chi sceglie ora viene avvisato, invece.
     let taken = own.changed("tasti = barra sistema+tasto:spazio");
     assert_eq!(taken, Err(Error::Value));
