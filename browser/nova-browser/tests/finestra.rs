@@ -391,6 +391,16 @@ fn a_slow_site_does_not_keep_the_window() {
 }
 
 #[test]
+fn a_page_arriving_does_not_mix_with_a_new_address() {
+    let mut test = Test::with_page();
+    // Ctrl+L, e prima delle lettere arriva la pagina.
+    test.window.key(0x0f, CONTROL);
+    test.arrive_site("https://esempio.it/", true);
+    test.window.write("altro.it");
+    assert_eq!(test.window.address(), "altro.it");
+}
+
+#[test]
 fn a_page_can_be_stopped_before_it_starts() {
     let mut test = Test::with_page();
     let address = "https://lento.it/";

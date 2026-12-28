@@ -72,7 +72,7 @@ struct Browser<M> {
     cursor: Cursor,
     copied: Option<String>,
     question: Option<(u32, Question)>,
-    /// Una pagina intera chiesta al browser, e non trovata.
+    /// Una pagina intera che non è arrivata.
     missing: Option<String>,
     /// Il motore attende [`SLOW`].
     waits: bool,
@@ -109,12 +109,10 @@ impl<M: Motor> Browser<M> {
             Event::Withdraw(_) => self.question = None,
             Event::Crashed(reason) => self.crashed = Some(reason),
             Event::Cancel(_) => self.waits = false,
-            Event::Ready
-            | Event::Alive(_)
-            | Event::Loading
-            | Event::Visit(_)
-            | Event::Failed(_)
-            | Event::Link(..) => {}
+            // Qui il motore non ha una rete.
+            Event::Failed(address) => self.missing = Some(address),
+            Event::Ready | Event::Alive(_) | Event::Loading | Event::Visit(_) | Event::Link(..) => {
+            }
         }
         true
     }

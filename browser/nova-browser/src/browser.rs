@@ -294,7 +294,13 @@ impl Browser {
             _ => shown(self.waiting.as_deref().unwrap_or(&self.page.address)),
         };
         if !self.is_editing && self.address.text() != text {
+            // Chi l'ha scelto tutto sta per scriverne un altro: il nuovo testo non deve restargli davanti.
+            let is_chosen =
+                self.focus.1 == ADDRESS && self.address.selected() == self.address.text();
             self.address = TextEdit::with_text(text);
+            if is_chosen {
+                self.address.apply(EditCommand::SelectAll);
+            }
         }
         self.title = match &self.shown {
             Shown::Page if !self.page.title.is_empty() => {
