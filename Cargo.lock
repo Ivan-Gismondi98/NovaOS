@@ -971,6 +971,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-browser-network"
+version = "0.0.0"
+dependencies = [
+ "nova-engine-client",
+ "nova-net-client",
+ "nova-rt",
+ "nova-tls",
+]
+
+[[package]]
 name = "nova-capability"
 version = "0.0.0"
 dependencies = [

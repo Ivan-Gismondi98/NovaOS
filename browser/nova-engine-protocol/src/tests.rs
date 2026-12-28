@@ -36,6 +36,16 @@ fn commands() -> Vec<Command> {
         Command::Answer(2, Answer::Confirm),
         Command::Answer(3, Answer::Text("sì".into())),
         Command::Answer(4, Answer::Choices(vec![0, 1023])),
+        Command::Link(
+            5,
+            Reply::Connected {
+                is_multiplexed: true,
+            },
+        ),
+        Command::Link(5, Reply::Data(vec![2; MAX_PART])),
+        Command::Link(5, Reply::Sent(WINDOW)),
+        Command::Link(5, Reply::Ended),
+        Command::Link(5, Reply::Broken),
     ];
     for button in [Button::Primary, Button::Secondary, Button::Middle] {
         commands.push(Command::Press(button, POINT));
@@ -117,6 +127,21 @@ fn events() -> Vec<Event> {
             },
         ),
         Event::Withdraw(4),
+        Event::Visit("https://nova.test/entra".into()),
+        Event::Failed("https://nova.test/".into()),
+        Event::Link(
+            5,
+            Request::Connect {
+                host: "a".repeat(MAX_HOST),
+                port: 443,
+                is_encrypted: true,
+                can_multiplex: false,
+            },
+        ),
+        Event::Link(5, Request::Data(vec![3; MAX_PART])),
+        Event::Link(5, Request::Read(1)),
+        Event::Link(5, Request::Finish),
+        Event::Link(5, Request::Close),
     ]
 }
 
@@ -204,6 +229,23 @@ fn sizes_have_limits() {
 fn a_page_cannot_be_infinitely_large_or_small() {
     for percent in [0, SCALES.start() - 1, SCALES.end() + 1, u16::MAX] {
         let data = encode(&Command::Scale(percent));
+        assert!(matches!(
+            receive::<Command>(&mut &data[..]),
+            Err(Fault::Format)
+        ));
+    }
+}
+
+/// Chi riceve non deve conservare più di quanto ha promesso.
+#[test]
+fn credits_have_limits() {
+    for count in [0, WINDOW + 1, u32::MAX] {
+        let data = encode(&Event::Link(1, Request::Read(count)));
+        assert!(matches!(
+            receive::<Event>(&mut &data[..]),
+            Err(Fault::Format)
+        ));
+        let data = encode(&Command::Link(1, Reply::Sent(count)));
         assert!(matches!(
             receive::<Command>(&mut &data[..]),
             Err(Fault::Format)

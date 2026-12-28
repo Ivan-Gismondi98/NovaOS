@@ -9,9 +9,9 @@ use std::process::{Child, Command as Process, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use nova_engine_protocol::{Command, Event, Size};
+use nova_engine_protocol::{Command, Event, Request, Size};
 
-use crate::link::{Broken, Link};
+use crate::link::{Broken, Link, Replies};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -24,7 +24,12 @@ pub struct Local {
 }
 
 impl Local {
-    pub fn start(program: &Path, size: Size) -> io::Result<Self> {
+    /// Per `connect` vedere [`Link::new`].
+    pub fn start<N: FnMut(u32, Request) + Send + 'static>(
+        program: &Path,
+        size: Size,
+        connect: impl FnOnce(Replies) -> io::Result<N>,
+    ) -> io::Result<Self> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = env::temp_dir().join(format!("nova-motore-{}-{number}", std::process::id()));
@@ -40,7 +45,7 @@ impl Local {
             unreachable!("ingresso e uscita sono stati chiesti");
         };
         let mut engine = Self {
-            link: Link::new(output, input, LIMIT, || {})?,
+            link: Link::new(output, input, LIMIT, || {}, connect)?,
             process,
             memory: File::open(&path)?,
             path,

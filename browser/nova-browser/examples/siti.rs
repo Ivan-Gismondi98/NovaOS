@@ -1,0 +1,246 @@
+//! La finestra, il motore vero e i siti simulati, su Linux. Le stesse regole si provano in QEMU: qui bastano pochi secondi.
+//!
+//! `cargo run --example siti -- <motore> <cartella>`. Con altri indirizzi alla fine apre invece quelli, attraverso
+//! l'intermediario indicato da `HTTPS_PROXY` e con l'autorità di `NOVA_AUTORITA`, in formato DER.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "nelle prove un errore deve interrompere"
+)]
+
+#[path = "../tests/comune/mod.rs"]
+mod comune;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+use comune::Window;
+use nova_browser::{BACK, CLEAR, CONFIRM, PAGE, RELOAD, RETRY, RETURN, start_local};
+use nova_browser_network::Local;
+use nova_net_simulator::sites::{self, ADS, ANCIENT, BANK, HOME, NAMES, OLD, SHOP, Seen, Sites};
+use nova_net_simulator::tls;
+use nova_ui::Application as _;
+
+const LIMIT: Duration = Duration::from_secs(20);
+
+struct Test {
+    window: Window,
+    folder: PathBuf,
+}
+
+impl Test {
+    fn wait(&mut self, what: &str, is_done: impl Fn(&mut Window) -> bool) {
+        let begin = Instant::now();
+        while !is_done(&mut self.window) {
+            if begin.elapsed() > LIMIT {
+                self.save("errore");
+                let texts: Vec<_> = self.window.nodes().iter().map(|n| n.name.clone()).collect();
+                panic!("{what}: {:?} {texts:?}", self.window.browser.title());
+            }
+            self.rest(1);
+        }
+        println!("{what}: {:?}", begin.elapsed());
+    }
+
+    /// Lascia lavorare il motore per qualche centesimo di secondo.
+    fn rest(&mut self, times: u32) {
+        for _ in 0..times {
+            self.window.settle();
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn save(&mut self, name: &str) {
+        self.window.view.invalidate();
+        self.window.view.draw(&self.window.browser).unwrap();
+        let frame = self.window.view.image().unwrap().frame();
+        let size = self.window.size;
+        let mut image = format!("P6\n{} {}\n255\n", size.0, size.1).into_bytes();
+        let pixels = frame.as_chunks::<4>().0;
+        image.extend(pixels.iter().flat_map(|pixel| &pixel[..3]));
+        fs::write(self.folder.join(format!("{name}.ppm")), image).unwrap();
+    }
+
+    fn open(&mut self, address: &str, title: &str) {
+        self.window.visit(address);
+        let title = format!("{title} - NOVA Browser");
+        self.wait(address, |window| {
+            window.browser.title() == Some(&title) && window.has("Ricarica")
+        });
+        self.rest(20);
+    }
+
+    fn refused(&mut self, address: &str, text: &str) {
+        self.window.visit(address);
+        self.wait(address, |window| window.has(text));
+        assert!(!self.window.has("Cifrata"));
+    }
+}
+
+fn main() {
+    let mut arguments = env::args_os().skip(1);
+    let (Some(program), Some(folder)) = (arguments.next(), arguments.next()) else {
+        panic!("uso: siti <motore> <cartella> [indirizzi]");
+    };
+    let folder = PathBuf::from(folder);
+    fs::create_dir_all(&folder).unwrap();
+    let addresses: Vec<String> = arguments.map(|text| text.into_string().unwrap()).collect();
+    let mut system = Local::default();
+    let mut authority = tls::AUTHORITY.to_vec();
+    let sites = Sites::start().unwrap();
+    if addresses.is_empty() {
+        let names = NAMES.into_iter().chain(tls::REFUSED);
+        for name in names.chain([ANCIENT, HOME]) {
+            for (port, address) in [(80, sites.plain), (443, sites.encrypted)] {
+                system.servers.insert((name.into(), port), address);
+            }
+        }
+    } else {
+        let proxy = env::var("HTTPS_PROXY").unwrap();
+        let proxy = proxy.trim_start_matches("http://").trim_end_matches('/');
+        system.proxy = Some(proxy.replace("localhost", "127.0.0.1").parse().unwrap());
+        authority = fs::read(env::var_os("NOVA_AUTORITA").unwrap()).unwrap();
+    }
+    let window = Window::new(Box::new(move |size, _| {
+        start_local(program.as_ref(), size, system.clone(), &[&authority])
+    }));
+    let mut test = Test { window, folder };
+    test.wait("motore pronto", |window| window.has("Pronto."));
+    if addresses.is_empty() {
+        check(&mut test, &sites.seen);
+    } else {
+        look(&mut test, &addresses);
+    }
+}
+
+/// Apre siti veri e ne conserva le immagini. L'esito lo giudica chi le guarda.
+fn look(test: &mut Test, addresses: &[String]) {
+    for (index, address) in addresses.iter().enumerate() {
+        test.window.visit(address);
+        let begin = Instant::now();
+        test.rest(20);
+        while test.window.has("Interrompi") && begin.elapsed() < LIMIT * 2 {
+            test.rest(10);
+        }
+        test.rest(100);
+        println!(
+            "{address}: {:?} in {:?}",
+            test.window.browser.title(),
+            begin.elapsed()
+        );
+        test.save(&format!("sito-{index}"));
+    }
+}
+
+fn check(test: &mut Test, seen: &Seen) {
+    test.open("negozio.prova", "Negozio");
+    assert_eq!(test.window.address(), "https://negozio.prova/");
+    assert!(test.window.has("Cifrata"));
+    test.save("negozio");
+    test.open("https://negozio.prova/sposta", "Arrivato");
+    assert_eq!(test.window.address(), "https://negozio.prova/qui");
+    test.open("vecchio.prova", "Negozio");
+    assert!(test.window.has("Cifrata"));
+    test.open("http://negozio.prova", "Negozio in chiaro");
+    assert!(test.window.has("Non sicura"));
+    test.save("in-chiaro");
+
+    // Accesso con un modulo: il campo ha già il focus.
+    test.open("negozio.prova/entra", "Entra");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(120.0, top + 88.0);
+    test.rest(10);
+    test.window.write("Anna");
+    test.window
+        .key(0x28, nova_display_protocol::Modifiers::default());
+    test.wait("accesso", |window| {
+        window.browser.title() == Some("Ciao Anna - NOVA Browser")
+    });
+    let sent = seen.with("POST https://negozio.prova/entra");
+    assert_eq!(
+        sent,
+        ["POST https://negozio.prova/entra [] nome=Anna&parola="]
+    );
+    // Il cookie protetto non esce in chiaro.
+    let before = seen.all().len();
+    test.open("http://negozio.prova/", "Negozio in chiaro");
+    let plain = seen.all()[before..].join("\n");
+    assert!(!plain.contains("utente="), "{plain}");
+
+    // Un altro sito, e che cosa ne può sapere il primo.
+    test.open("banca.prova", "Banca");
+    test.open("negozio.prova/curioso", "Rifiutato");
+    assert_eq!(
+        seen.with("banca.prova/saldo"),
+        ["GET https://banca.prova/saldo []"]
+    );
+    test.window.visit("negozio.prova/furbo");
+    test.wait("invio da un altro sito", |window| {
+        window.browser.title() == Some("Pagamento - NOVA Browser")
+    });
+    let paid = seen.with("banca.prova/paga");
+    assert_eq!(paid, ["POST https://banca.prova/paga [largo=si] somma=100"]);
+    test.open("negozio.prova/annunci", "Annunci mostrati");
+    let ads = seen.with(ADS);
+    assert_eq!(ads.len(), 2);
+    assert!(ads.iter().all(|line| line.contains("[]")), "{ads:?}");
+    let before = seen.all().len();
+    test.open("negozio.prova/router", "Raggiunti: 0");
+    test.open("http://negozio.prova/router", "Raggiunti: 0");
+    assert!(seen.all()[before..].iter().all(|line| line.contains(SHOP)));
+    test.refused("casa.prova", "nella tua rete");
+    test.refused("http://192.168.1.1", "nella tua rete");
+    test.refused("localhost", "nella tua rete");
+
+    for (name, text) in tls::REFUSED.into_iter().zip([
+        "è scaduto",
+        "Nessuno di cui",
+        "di un altro sito",
+        "non è autentico",
+        "non è autentico",
+        "non è autentico",
+        "non è autentico",
+    ]) {
+        test.refused(name, text);
+        assert!(seen.with(&format!("https://{name}")).is_empty(), "{name}");
+    }
+    test.save("certificato");
+    test.refused(ANCIENT, "cifrature vecchie");
+    test.refused("inventato.prova", "non esiste");
+    test.window.click(RETURN);
+    test.rest(20);
+
+    // Ciò che è arrivato resta, come negli altri browser.
+    test.open("negozio.prova/tagliato", "Tagliato");
+    test.window.visit("negozio.prova/infinito");
+    test.wait("pagina infinita", |window| {
+        window.browser.title() == Some("Infinito - NOVA Browser")
+    });
+    test.window.click(RELOAD);
+    test.wait("interrotta", |window| window.has("Ricarica"));
+    test.window.visit("negozio.prova/muto");
+    test.rest(50);
+    test.window.click(RELOAD);
+    test.wait("interrotta da me", |window| window.has("Hai interrotto"));
+    test.window
+        .browser
+        .set_longest_visit(Duration::from_secs(1));
+    test.window.click(RETRY);
+    test.wait("nessuna risposta", |window| window.has("non risponde"));
+    test.window.browser.set_longest_visit(LIMIT);
+
+    test.open("negozio.prova/conto", "Ciao Anna");
+    while test.window.find(CLEAR).is_none() {
+        test.window.click(BACK);
+        test.rest(10);
+    }
+    test.save("inizio");
+    test.window.click(CLEAR);
+    test.window.click(CONFIRM);
+    test.open("negozio.prova/conto", "Non sei entrato");
+    assert!(
+        !sites::NAMES.contains(&HOME) && !seen.with(BANK).is_empty() && !seen.with(OLD).is_empty()
+    );
+    println!("Tutto come previsto");
+}

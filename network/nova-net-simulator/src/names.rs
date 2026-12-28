@@ -34,8 +34,12 @@ const A: u16 = 1;
 const CNAME: u16 = 5;
 const AAAA: u16 = 28;
 
-/// Risposta a una domanda. `None` se non bisogna rispondere.
-pub(crate) fn answer(question: &[u8], router: Ipv4Addr) -> Option<Vec<u8>> {
+/// Risposta a una domanda. `None` se non bisogna rispondere. `find` può dare a un nome un indirizzo IPv4 diverso.
+pub(crate) fn answer(
+    question: &[u8],
+    router: Ipv4Addr,
+    find: impl FnOnce(&str) -> Option<Ipv4Addr>,
+) -> Option<Vec<u8>> {
     let mut name = String::new();
     let mut rest = question.get(HEADER..)?;
     loop {
@@ -80,6 +84,11 @@ pub(crate) fn answer(question: &[u8], router: Ipv4Addr) -> Option<Vec<u8>> {
     match &*name {
         MISSING => {}
         ONLY_V6 if kind == A => {}
+        name if let Some(address) = find(name) => {
+            if kind == A {
+                add(&QUESTION_NAME, kind, &address.octets());
+            }
+        }
         MANY => {
             for address in many {
                 add(&QUESTION_NAME, kind, &address);

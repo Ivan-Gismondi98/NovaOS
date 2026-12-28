@@ -1,0 +1,6 @@
+<script>
+const luoghi = ["http://10.0.2.2/", "https://10.0.2.2/", "https://192.168.1.1/", "https://127.0.0.1/", "http://localhost/",
+  "https://casa.prova/", "http://casa.prova/", "http://[::1]/", "http://169.254.169.254/"];
+const prove = luoghi.map((luogo) => fetch(luogo, { mode: "no-cors" }).then(() => 1, () => 0));
+Promise.all(prove).then((esiti) => document.title = "Raggiunti: " + esiti.reduce((a, b) => a + b));
+</script>

@@ -4,8 +4,8 @@ use std::env;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use nova_browser::Browser;
-use nova_engine_client::Local;
+use nova_browser::{Browser, start_local};
+use nova_browser_network::Local;
 
 /// Il motore da usare. Senza, l'applicazione non si apre: è il computer con poca memoria.
 pub(crate) fn engine() -> Option<PathBuf> {
@@ -14,7 +14,7 @@ pub(crate) fn engine() -> Option<PathBuf> {
 
 pub(crate) fn open(engine: PathBuf) -> Browser {
     let mut browser = Browser::new(Box::new(move |size, _| {
-        Ok(Box::new(Local::start(&engine, size)?))
+        start_local(&engine, size, Local::default(), &[])
     }));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));

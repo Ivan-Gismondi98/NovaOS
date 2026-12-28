@@ -9,15 +9,18 @@ publish.workspace = true
 workspace = "../../graphics"
 
 [dependencies]
+nova-browser-network = { path = "../nova-browser-network" }
 nova-engine-client = { path = "../nova-engine-client" }
 nova-ui = { path = "../../graphics/nova-ui" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }
+nova-net-client = { path = "../../network/nova-net-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 
 [dev-dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-net-simulator = { path = "../../network/nova-net-simulator" }
 
 [lints]
 workspace = true

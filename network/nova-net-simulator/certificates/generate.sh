@@ -58,6 +58,8 @@ done
 certificate intermedia intermedia "Intermedia di prova" radice sha384 "${always[@]}" "$authority"
 certificate valido server tls.prova intermedia sha256 "${always[@]}" \
     "$(name tls.prova),DNS:falso.prova,DNS:alterato.prova,DNS:tagliato.prova,DNS:manomesso.prova,IP:10.0.2.2"
+certificate siti server siti.prova intermedia sha256 "${always[@]}" \
+    "$(name negozio.prova),DNS:banca.prova,DNS:annunci.prova,DNS:vecchio.prova"
 certificate scaduto server scaduto.prova intermedia sha256 20250101000000Z 20250201000000Z "$(name scaduto.prova)"
 certificate ignoto server ignoto.prova sconosciuta sha384 "${always[@]}" "$(name ignoto.prova)"
 # Un'autorità intermedia con una chiave troppo corta.

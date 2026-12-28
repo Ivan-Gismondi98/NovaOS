@@ -1,10 +1,11 @@
 //! Stato della finestra, e ciò che passa tra l'utente e il motore.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::mem;
 use std::time::{Duration, Instant};
 
+use nova_browser_network::{Reason, Report, Server};
 use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor as PageCursor, Event, Key, MAX_CLIPBOARD, MAX_PART,
     MAX_SIDE, Point, Question, SCALES, Size,
@@ -16,12 +17,12 @@ use nova_ui::{
     TransparencyCost,
 };
 
-use crate::address::{Target, is_possible, parse, shown};
+use crate::address::{Target, is_possible, parse, server, shown};
 use crate::keys;
 use crate::pages;
 use crate::view::{
-    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CONFIRM, DIALOG, FORWARD, LISTED, MENU, MUTE, PAGE,
-    RELOAD, REOPEN, RETURN,
+    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, DIALOG, FORWARD, LISTED, MENU, MUTE,
+    PAGE, RELOAD, REOPEN, RETRY, RETURN,
 };
 
 /// Il motore, dopo l'avvio. Un errore dice che non si può più usare.
@@ -30,6 +31,10 @@ pub trait Motor {
     /// Messaggio già arrivato, senza attendere.
     fn next(&mut self) -> Result<Option<Event>, Broken>;
     fn take_image(&mut self, size: Size, target: &mut Vec<u8>) -> Result<(), Broken>;
+    /// Notizie dalla rete. Una connessione non riuscita arriva qui prima che il motore dica che gli manca una pagina.
+    fn report(&mut self) -> Option<Report>;
+    /// Interrompe le connessioni in corso.
+    fn stop(&mut self);
     /// Pronto quando arriva un messaggio.
     #[cfg(target_os = "nova")]
     fn arrived(&self) -> &nova_rt::ipc::Handle;
@@ -46,6 +51,8 @@ const CHECK: Duration = Duration::from_secs(5);
 /// Attesa più lunga di una pagina chiesta dall'utente. Un motore può rispondere anche se una pagina lo tiene occupato
 /// senza fine, e allora se ne avvia un altro.
 const LONGEST_LOAD: Duration = Duration::from_secs(60);
+/// Attesa più lunga di una pagina da un sito. Poi si può riprovare.
+const LONGEST_VISIT: Duration = Duration::from_secs(60);
 /// Messaggi del motore letti prima di tornare agli eventi della finestra.
 const MAX_EVENTS: usize = 64;
 /// Domande di una pagina prima di offrire di non riceverne altre.
@@ -67,18 +74,36 @@ pub(crate) enum Shown {
 /// Perché una pagina non si vede.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Notice {
-    /// Un sito, che richiede la rete.
-    Site(String),
-    /// Un testo che non è un indirizzo.
-    Words(String),
     /// Una pagina del browser che non esiste.
     Missing(String),
-    /// La pagina vuole inviare dati.
-    Sending,
+    /// Una pagina di un sito non è arrivata.
+    Lost(String, Cause),
     /// Il motore non c'è più, o non è partito.
     Broken(&'static str),
     /// Il motore c'è, ma la pagina si è interrotta.
     Crashed,
+}
+
+/// Perché un sito non si vede.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    /// Nessuna connessione.
+    Network(Reason),
+    /// La connessione c'era, e la risposta è rimasta a metà o non ha senso.
+    Broken,
+    /// L'ha interrotta l'utente.
+    Stopped,
+}
+
+/// Che cosa si sa della connessione con il sito mostrato.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Safety {
+    /// Non viene da un sito, o non si sa.
+    Unknown,
+    /// Il browser ha verificato il server, e ciò che passa è cifrato.
+    Encrypted,
+    /// Chiunque lungo la strada può leggere e cambiare tutto.
+    Plain,
 }
 
 /// Una domanda della pagina, e la risposta che si sta preparando.
@@ -121,6 +146,14 @@ pub struct Browser {
     /// Quando il motore ha ricevuto l'ultima richiesta di una pagina, se non ne ha ancora mostrata una.
     opened: Option<Instant>,
     longest_load: Duration,
+    /// Pagina di un sito in arrivo, e da quando.
+    visit: Option<(String, Instant)>,
+    longest_visit: Duration,
+    /// L'utente ha interrotto la pagina in arrivo.
+    is_stopped: bool,
+    /// Server con cui questo motore ha avuto una connessione verificata, e quelli irraggiungibili.
+    verified: HashSet<Server>,
+    failures: HashMap<Server, Reason>,
     /// Momenti da scrivere nel registro: l'avvio del motore, finché non mostra una pagina.
     started: Option<Instant>,
     opened_first: Option<Instant>,
@@ -180,6 +213,11 @@ impl Browser {
             is_loading: false,
             opened: None,
             longest_load: LONGEST_LOAD,
+            visit: None,
+            longest_visit: LONGEST_VISIT,
+            is_stopped: false,
+            verified: HashSet::new(),
+            failures: HashMap::new(),
             started: None,
             opened_first: None,
             requests: HashSet::new(),
@@ -202,6 +240,24 @@ impl Browser {
     /// Attesa più lunga di una pagina, al posto di quella normale.
     pub fn set_longest_load(&mut self, limit: Duration) {
         self.longest_load = limit;
+    }
+
+    /// Lo stesso per la pagina di un sito.
+    pub fn set_longest_visit(&mut self, limit: Duration) {
+        self.longest_visit = limit;
+    }
+
+    /// Ciò che la barra dice della pagina mostrata.
+    pub(crate) fn safety(&self) -> Safety {
+        let address = &self.page.address;
+        if self.shown != Shown::Page || self.waiting.is_some() || address.starts_with(pages::SITE) {
+            return Safety::Unknown;
+        }
+        match server(address) {
+            Some((server, true)) if self.verified.contains(&server) => Safety::Encrypted,
+            Some((_, false)) => Safety::Plain,
+            _ => Safety::Unknown,
+        }
     }
 
     /// La domanda da mostrare, solo sopra alla sua pagina.
@@ -234,9 +290,7 @@ impl Browser {
     fn describe(&mut self) {
         let text = match &self.shown {
             Shown::Start => String::new(),
-            Shown::Notice(Notice::Site(address)) => address.clone(),
-            Shown::Notice(Notice::Words(text)) => text.clone(),
-            Shown::Notice(Notice::Missing(address)) => shown(address),
+            Shown::Notice(Notice::Missing(address) | Notice::Lost(address, _)) => shown(address),
             _ => shown(self.waiting.as_deref().unwrap_or(&self.page.address)),
         };
         if !self.is_editing && self.address.text() != text {
@@ -260,6 +314,7 @@ impl Browser {
             }
             self.focus(match self.shown {
                 Shown::Notice(Notice::Broken(_) | Notice::Crashed) => REOPEN,
+                Shown::Notice(Notice::Lost(..)) => RETRY,
                 _ => RETURN,
             });
         } else {
@@ -272,15 +327,14 @@ impl Browser {
     fn open(&mut self, target: Target) {
         match target {
             Target::Start => self.show(Shown::Start),
-            Target::Own(address) => self.open_page(address),
-            Target::Site(address) => self.show(Shown::Notice(Notice::Site(address))),
-            Target::Words(text) => self.show(Shown::Notice(Notice::Words(text))),
+            Target::Page(address) => self.open_page(address),
         }
     }
 
     fn open_page(&mut self, address: String) {
         self.forget_questions();
         self.is_loading = true;
+        self.visit = None;
         if self.is_ready {
             self.load(Command::Open(address.clone()));
         }
@@ -322,6 +376,20 @@ impl Browser {
     }
 
     fn leave_notice(&mut self) {
+        // Per il motore quella non arrivata è comunque una pagina, e prima ce n'è un'altra.
+        if let Shown::Notice(Notice::Lost(address, _)) = &self.shown
+            && *address == self.page.address
+            && self.page.has_back
+        {
+            self.before = Shown::Start;
+            self.load(Command::Back);
+            return self.show(Shown::Page);
+        }
+        if let Shown::Notice(Notice::Lost(address, _)) = &self.shown
+            && *address == self.page.address
+        {
+            self.before = Shown::Start;
+        }
         let before = mem::replace(&mut self.before, Shown::Start);
         // Senza motore la pagina di prima non c'è più.
         self.show(if before == Shown::Page && self.page.picture.is_none() {
@@ -338,6 +406,10 @@ impl Browser {
         if self.is_loading {
             self.is_loading = false;
             self.opened = None;
+            self.is_stopped = self.visit.is_some();
+            if let Some(motor) = &mut self.motor {
+                motor.stop();
+            }
             for request in mem::take(&mut self.requests) {
                 self.send(Command::Refuse(request));
             }
@@ -346,6 +418,20 @@ impl Browser {
             self.is_loading = true;
             self.load(Command::Reload);
         }
+    }
+
+    /// Elimina cookie e dati dei siti, che vivono solo nel motore: ne parte un altro.
+    fn clear(&mut self) {
+        self.show(Shown::Start);
+        self.fail("");
+        self.failure = None;
+        self.waiting = None;
+        self.page = Page::default();
+        self.before = Shown::Start;
+        self.describe();
+        self.remark = Some(
+            "I cookie e gli altri dati dei siti sono stati cancellati, e ogni pagina è stata chiusa.",
+        );
     }
 
     /// Dopo un'interruzione, con un altro motore se serve.
@@ -365,6 +451,7 @@ impl Browser {
     /// Chiede una pagina, che deve arrivare entro [`PATIENCE_FOR_PAGE`].
     fn load(&mut self, command: Command) {
         self.opened = Some(Instant::now());
+        self.failures.clear();
         if self.started.is_some() {
             self.opened_first = self.opened;
         }
@@ -395,6 +482,10 @@ impl Browser {
         self.is_loading = false;
         self.failure = Some(reason);
         self.opened = None;
+        self.visit = None;
+        self.is_stopped = false;
+        self.verified.clear();
+        self.failures.clear();
         self.requests.clear();
         self.questions.clear();
         self.held.clear();
@@ -426,8 +517,62 @@ impl Browser {
         }
     }
 
+    fn hear(&mut self) {
+        while let Some(report) = self.motor.as_mut().and_then(|motor| motor.report()) {
+            match report {
+                Report::Verified(server) => {
+                    self.verified.insert(server);
+                }
+                Report::Failed(server, reason) => {
+                    eprintln!("nessuna connessione: {reason:?}");
+                    self.failures.insert(server, reason);
+                }
+            }
+        }
+    }
+
+    /// Mostra perché una pagina non è arrivata.
+    fn miss(&mut self, address: String) {
+        // Prima ne può essere stata chiesta un'altra.
+        if self
+            .visit
+            .take_if(|(visited, _)| *visited == address)
+            .is_none()
+        {
+            return;
+        }
+        self.is_loading = false;
+        self.waiting = None;
+        self.opened = None;
+        let failure = server(&address).and_then(|(server, _)| self.failures.remove(&server));
+        let cause = match failure {
+            _ if mem::take(&mut self.is_stopped) => Cause::Stopped,
+            Some(reason) => Cause::Network(reason),
+            None => Cause::Broken,
+        };
+        if self.shown == Shown::Page {
+            self.show(Shown::Notice(Notice::Lost(address, cause)));
+        }
+    }
+
     fn receive(&mut self, event: Event) -> Result<(), Broken> {
         match event {
+            Event::Visit(address) => {
+                if server(&address).is_none() {
+                    return Err(Broken::Format);
+                }
+                self.is_stopped = false;
+                self.is_loading = true;
+                // Il motore ha fatto la sua parte: ora si attende il sito.
+                self.opened = None;
+                self.visit = Some((address, Instant::now()));
+            }
+            Event::Failed(address) => {
+                self.hear();
+                self.miss(address);
+            }
+            // Resta a chi ha la rete.
+            Event::Link(..) => {}
             Event::Ready => {
                 self.is_ready = true;
                 if let Some(start) = self.started {
@@ -481,6 +626,10 @@ impl Browser {
                 }
                 self.waiting = None;
                 self.opened = None;
+                self.hear();
+                // Se arriva un'altra parte della cronologia, la pagina attesa è ancora in arrivo.
+                self.visit.take_if(|(visited, _)| *visited == address);
+                self.failures.clear();
                 self.page.address = address;
                 self.page.has_back = has_back;
                 self.page.has_forward = has_forward;
@@ -555,7 +704,7 @@ impl Browser {
         }
     }
 
-    /// Consegna una risorsa al motore. Tutto ciò che non è nel browser richiederebbe la rete.
+    /// Consegna al motore una parte delle pagine contenute nel browser. Per i siti il motore chiede una connessione.
     fn answer(&mut self, request: u32, is_page: bool, method: &str, address: String) {
         let found = pages::find(&address).filter(|_| method == "GET");
         let Some((kind, content)) = found else {
@@ -564,15 +713,8 @@ impl Browser {
                 self.is_loading = false;
                 self.waiting = None;
                 self.opened = None;
-                let notice = if method != "GET" {
-                    Notice::Sending
-                } else if address.starts_with(pages::SITE) {
-                    Notice::Missing(address)
-                } else {
-                    Notice::Site(address)
-                };
                 if self.shown == Shown::Page {
-                    self.show(Shown::Notice(notice));
+                    self.show(Shown::Notice(Notice::Missing(address)));
                 }
             }
             return;
@@ -775,6 +917,12 @@ impl Application for Browser {
             Action::Activate(RELOAD) => self.reload(),
             Action::Activate(RETURN) => self.leave_notice(),
             Action::Activate(REOPEN) => self.reopen(),
+            Action::Activate(RETRY) => {
+                if let Shown::Notice(Notice::Lost(address, _)) = &self.shown {
+                    self.open_page(address.clone());
+                }
+            }
+            Action::Activate(CLEAR) => self.clear(),
             Action::Activate(CONFIRM) | Action::Submit(ANSWER) => self.confirm(),
             Action::Activate(CANCEL) | Action::Dismiss(DIALOG | MENU) => {
                 if self.remark.take().is_none() {
@@ -947,6 +1095,21 @@ impl Application for Browser {
         }
         let mut has_changed = false;
         self.has_more = false;
+        self.hear();
+        if let Some((address, _)) = self
+            .visit
+            .take_if(|(_, start)| start.elapsed() > self.longest_visit)
+        {
+            if let Some((server, _)) = server(&address) {
+                self.failures.insert(server, Reason::Silent);
+            }
+            if let Some(motor) = &mut self.motor {
+                motor.stop();
+            }
+            self.visit = Some((address.clone(), Instant::now()));
+            self.miss(address);
+            has_changed = true;
+        }
         for _ in 0..MAX_EVENTS {
             let Some(motor) = &mut self.motor else {
                 break;

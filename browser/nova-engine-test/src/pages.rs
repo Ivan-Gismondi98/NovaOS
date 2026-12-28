@@ -6,7 +6,7 @@ use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor, Event, Key, MAX_PART, Modifiers, Point, Question, Size,
 };
 
-const SITE: &str = "https://prova.invalid/";
+const SITE: &str = "https://prova.nova.invalid/";
 const PAGES: [(&str, &str, &str); 5] = [
     ("", "text/html", include_str!("../pagine/prima.html")),
     (
@@ -383,7 +383,7 @@ mod nova {
     use std::path::Path;
     use std::time::Instant;
 
-    use nova_engine_client::{Broken, Command, Engine, Event, LIMIT, Place, Size};
+    use nova_engine_client::{Broken, Command, Engine, Event, LIMIT, Place, Size, no_network};
 
     use super::{Duration, LONG, Motor, SIZE, check};
 
@@ -411,7 +411,8 @@ mod nova {
             temporary: crate::TEMPORARY.into(),
             limit: LIMIT,
         };
-        let mut engine = Engine::start(&place, SIZE, SIZE).unwrap();
+        let mut engine =
+            Engine::start(&place, SIZE, SIZE, |replies| Ok(no_network(replies))).unwrap();
         assert_eq!(engine.next(LONG).unwrap(), Some(Event::Ready));
         println!("Motore pronto in {:?}", start.elapsed());
         let seen = check(engine);

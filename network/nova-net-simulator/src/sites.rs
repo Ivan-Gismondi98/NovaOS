@@ -1,0 +1,404 @@
+//! Siti inventati, su questo computer: gli stessi per le prove del browser su Linux e per quelle in QEMU, dove
+//! [`crate::Router::with_internet`] li fa trovare con il loro nome.
+
+use std::fmt::Write as _;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use rustls::server::Acceptor;
+use rustls::version::{TLS12, TLS13};
+use rustls::{ServerConfig, StreamOwned};
+
+use crate::tls::Certificates;
+
+/// Dove si compra e si entra.
+pub const SHOP: &str = "negozio.prova";
+/// Un altro sito, con dati che il primo non deve poter leggere.
+pub const BANK: &str = "banca.prova";
+/// Chi mette le proprie immagini nelle pagine degli altri.
+pub const ADS: &str = "annunci.prova";
+/// Conosce solo TLS 1.2.
+pub const OLD: &str = "vecchio.prova";
+/// Conosce solo cifrature che nessuno dovrebbe più usare.
+pub const ANCIENT: &str = "antico.prova";
+/// Un nome qualsiasi, che però indica il router di casa.
+pub const HOME: &str = "casa.prova";
+/// I nomi con un certificato valido. Vedere anche [`crate::tls::REFUSED`].
+pub const NAMES: [&str; 4] = [SHOP, BANK, ADS, OLD];
+
+/// Una richiesta più lunga viene interrotta.
+const MAX_REQUEST: usize = 64 << 10;
+/// Una connessione inattiva si chiude.
+const IDLE: Duration = Duration::from_secs(60);
+
+/// Ciò che i siti hanno visto finora, una riga per richiesta: metodo, indirizzo, cookie e contenuto. Una riga
+/// `rifiutato <nome>` indica una cifratura che il client non ha accettato.
+#[derive(Clone, Default)]
+pub struct Seen(Arc<Mutex<Vec<String>>>);
+
+impl Seen {
+    fn lines(&self) -> MutexGuard<'_, Vec<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[must_use]
+    pub fn all(&self) -> Vec<String> {
+        self.lines().clone()
+    }
+
+    /// Le righe che contengono questo testo.
+    #[must_use]
+    pub fn with(&self, text: &str) -> Vec<String> {
+        let mut lines = self.all();
+        lines.retain(|line| line.contains(text));
+        lines
+    }
+}
+
+/// I siti in funzione, finché il programma non finisce.
+#[derive(Clone)]
+pub struct Sites {
+    pub seen: Seen,
+    /// Dove rispondono senza cifratura, e con.
+    pub plain: SocketAddr,
+    pub encrypted: SocketAddr,
+}
+
+#[expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
+impl Sites {
+    /// # Errors
+    ///
+    /// Non c'è una porta libera.
+    pub fn start() -> io::Result<Self> {
+        let config = |version| {
+            let provider = Arc::new(nova_tls::provider_for_sites());
+            let mut config = ServerConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[version])
+                .unwrap()
+                .with_no_client_auth()
+                .with_cert_resolver(Arc::new(Certificates));
+            config.alpn_protocols = vec![b"http/1.1".into()];
+            Arc::new(config)
+        };
+        let configs = [config(&TLS13), config(&TLS12)];
+        let seen = Seen::default();
+        let (plain, encrypted) = (listen()?, listen()?);
+        let sites = Self {
+            seen: seen.clone(),
+            plain: plain.local_addr()?,
+            encrypted: encrypted.local_addr()?,
+        };
+        let other = seen.clone();
+        serve(plain, move |stream| talk(stream, "http", &other));
+        serve(encrypted, move |stream| secure(stream, &configs, &seen));
+        Ok(sites)
+    }
+
+    /// Si collega al server di un nome, qualunque sia, come vuole [`crate::Router::with_internet`].
+    ///
+    /// # Errors
+    ///
+    /// La porta non è quella di un sito.
+    pub fn dial(&self, port: u16) -> io::Result<TcpStream> {
+        TcpStream::connect(match port {
+            80 => self.plain,
+            443 => self.encrypted,
+            _ => return Err(ErrorKind::ConnectionRefused.into()),
+        })
+    }
+}
+
+fn listen() -> io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+}
+
+fn serve(
+    listener: TcpListener,
+    talk: impl Fn(TcpStream) -> io::Result<()> + Send + Sync + 'static,
+) {
+    let talk = Arc::new(talk);
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let talk = Arc::clone(&talk);
+            thread::spawn(move || {
+                // Un browser chiude quando vuole.
+                let _ = stream.set_read_timeout(Some(IDLE));
+                let _ = talk(stream);
+            });
+        }
+    });
+}
+
+fn secure(mut stream: TcpStream, configs: &[Arc<ServerConfig>; 2], seen: &Seen) -> io::Result<()> {
+    let mut acceptor = Acceptor::default();
+    let accepted = loop {
+        if acceptor.read_tls(&mut stream)? == 0 {
+            return Ok(());
+        }
+        match acceptor.accept() {
+            Ok(Some(accepted)) => break accepted,
+            Ok(None) => {}
+            Err((error, _)) => return Err(io::Error::other(error)),
+        }
+    };
+    let name = accepted
+        .client_hello()
+        .server_name()
+        .unwrap_or_default()
+        .to_owned();
+    if name == ANCIENT {
+        // Un avviso: nessun algoritmo in comune.
+        return stream.write_all(&[21, 3, 3, 0, 2, 2, 40]);
+    }
+    let config = &configs[usize::from(name == OLD)];
+    let refuse = || seen.lines().push(format!("rifiutato {name}"));
+    let mut connection = match accepted.into_connection(Arc::clone(config)) {
+        Ok(connection) => connection,
+        Err((error, mut alert)) => {
+            refuse();
+            alert.write_all(&mut stream)?;
+            return Err(io::Error::other(error));
+        }
+    };
+    if let Err(error) = connection.complete_io(&mut stream) {
+        refuse();
+        return Err(error);
+    }
+    let result = talk(StreamOwned::new(connection, stream), "https", seen);
+    if result
+        .as_ref()
+        .is_err_and(|error| error.kind() == ErrorKind::InvalidData)
+    {
+        refuse();
+    }
+    result
+}
+
+struct Request {
+    method: String,
+    host: String,
+    path: String,
+    cookie: String,
+    body: String,
+    is_encrypted: bool,
+}
+
+fn read_request<S: Read>(
+    stream: &mut S,
+    data: &mut Vec<u8>,
+    is_encrypted: bool,
+) -> io::Result<Option<Request>> {
+    let end = loop {
+        if let Some(end) = data.windows(4).position(|part| part == b"\r\n\r\n") {
+            break end + 4;
+        }
+        if !read_more(stream, data)? {
+            return Ok(None);
+        }
+    };
+    let head = String::from_utf8_lossy(&data[..end]).into_owned();
+    let header = |name: &str| {
+        head.lines().find_map(|line| {
+            let (other, value) = line.split_once(':')?;
+            other
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_owned())
+        })
+    };
+    let length: usize = header("content-length")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    while data.len() < end + length {
+        if !read_more(stream, data)? {
+            return Ok(None);
+        }
+    }
+    let body = String::from_utf8_lossy(&data[end..end + length]).into_owned();
+    data.drain(..end + length);
+    let mut words = head.split(' ');
+    let (method, path) = (words.next(), words.next());
+    Ok(Some(Request {
+        method: method.unwrap_or_default().into(),
+        path: path.unwrap_or_default().into(),
+        host: header("host").unwrap_or_default(),
+        cookie: header("cookie").unwrap_or_default(),
+        body,
+        is_encrypted,
+    }))
+}
+
+fn read_more<S: Read>(stream: &mut S, data: &mut Vec<u8>) -> io::Result<bool> {
+    let mut buffer = [0; 4096];
+    let count = stream.read(&mut buffer)?;
+    data.extend_from_slice(&buffer[..count]);
+    if data.len() > MAX_REQUEST {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(count > 0)
+}
+
+/// Come il server si comporta dopo l'inizio della risposta.
+enum Ending {
+    Complete,
+    /// Chiude prima di aver mandato tutto.
+    Cut,
+    /// Non finisce mai.
+    Endless,
+    /// Non risponde affatto.
+    Silent,
+}
+
+struct Response {
+    status: &'static str,
+    kind: &'static str,
+    headers: String,
+    body: Vec<u8>,
+    ending: Ending,
+}
+
+fn page(title: &str, body: &str) -> Response {
+    let html = format!(
+        "<!DOCTYPE html><html lang=it><meta charset=utf-8><title>{title}</title>\
+         <link rel=stylesheet href=/stile.css><h1>{title}</h1>{body}"
+    );
+    Response {
+        status: "200 OK",
+        kind: "text/html; charset=utf-8",
+        headers: String::new(),
+        body: html.into(),
+        ending: Ending::Complete,
+    }
+}
+
+fn file(kind: &'static str, body: &[u8]) -> Response {
+    Response {
+        kind,
+        body: body.into(),
+        ..page("", "")
+    }
+}
+
+fn go(status: &'static str, address: &str) -> Response {
+    let mut response = page("Altrove", "");
+    response.status = status;
+    response.headers = format!("Location: {address}\r\n");
+    response
+}
+
+impl Response {
+    fn cookie(mut self, cookie: &str) -> Self {
+        // Non può fallire: scrive in memoria.
+        let _ = write!(self.headers, "Set-Cookie: {cookie}\r\n");
+        self
+    }
+
+    fn ending(mut self, ending: Ending) -> Self {
+        self.ending = ending;
+        self
+    }
+}
+
+fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result<()> {
+    let mut data = Vec::new();
+    while let Some(request) = read_request(&mut stream, &mut data, scheme == "https")? {
+        let Request {
+            method,
+            host,
+            path,
+            cookie,
+            body,
+            ..
+        } = &request;
+        let line = format!("{method} {scheme}://{host}{path} [{cookie}] {body}");
+        seen.lines().push(line.trim_end().into());
+        let response = respond(&request);
+        if let Ending::Silent = response.ending {
+            thread::sleep(IDLE * 10);
+            return Ok(());
+        }
+        let length = match response.ending {
+            Ending::Complete => format!("Content-Length: {}\r\n", response.body.len()),
+            Ending::Cut => format!("Content-Length: {}\r\n", response.body.len() + 100_000),
+            _ => "Connection: close\r\n".into(),
+        };
+        let head = format!(
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\n{length}{}\r\n",
+            response.status, response.kind, response.headers
+        );
+        stream.write_all(head.as_bytes())?;
+        stream.write_all(&response.body)?;
+        stream.flush()?;
+        match response.ending {
+            Ending::Complete => {}
+            Ending::Endless => loop {
+                stream.write_all(&b"<p>ancora</p>\n".repeat(64))?;
+                thread::sleep(Duration::from_millis(20));
+            },
+            _ => return Ok(()),
+        }
+    }
+    Ok(())
+}
+
+fn respond(request: &Request) -> Response {
+    let path = request.path.split('?').next().unwrap_or_default();
+    let method = request.method.as_str();
+    match (request.host.as_str(), method, path) {
+        (_, _, "/stile.css") => file("text/css", include_bytes!("../siti/stile.css")),
+        (SHOP, _, "/programma.js") => {
+            file("text/javascript", include_bytes!("../siti/programma.js"))
+        }
+        (SHOP, _, "/logo.png") => file("image/png", include_bytes!("../siti/logo.png")),
+        (SHOP, _, "/") if !request.is_encrypted => page(
+            "Negozio in chiaro",
+            "<p>Chiunque può leggere questa pagina.</p>",
+        ),
+        (SHOP | OLD, _, "/") => page("Negozio", include_str!("../siti/negozio.html")),
+        // Tre passaggi.
+        (SHOP, _, "/sposta") => go("302 Found", "/sposta-ancora"),
+        (SHOP, _, "/sposta-ancora") => go("301 Moved Permanently", "https://negozio.prova/qui"),
+        (SHOP, _, "/qui") => page("Arrivato", "<p>Dopo due spostamenti.</p>"),
+        (SHOP, "POST", "/entra") => {
+            let name = field(&request.body, "nome");
+            go("303 See Other", "/conto")
+                .cookie(&format!("utente={name}; Path=/; Secure; HttpOnly"))
+                .cookie("visto=si; Path=/")
+        }
+        (SHOP, _, "/entra") => page("Entra", include_str!("../siti/entra.html")),
+        (SHOP | BANK, _, "/conto") => match field(&request.cookie, "utente") {
+            "" => page("Non sei entrato", ""),
+            name => page(&format!("Ciao {name}"), ""),
+        },
+        (SHOP, _, "/curioso") => page("Curioso", include_str!("../siti/curioso.html")),
+        (SHOP, _, "/annunci") => page("Annunci", include_str!("../siti/annunci.html")),
+        (SHOP, _, "/router") => page("Router", include_str!("../siti/router.html")),
+        (SHOP, _, "/furbo") => page("Furbo", include_str!("../siti/furbo.html")),
+        (SHOP, _, "/muto") => page("", "").ending(Ending::Silent),
+        (SHOP, _, "/tagliato") => page("Tagliato", "").ending(Ending::Cut),
+        (SHOP, _, "/infinito") => page("Infinito", "").ending(Ending::Endless),
+        (BANK, _, "/") => page("Banca", "<p>Sei entrato.</p>")
+            .cookie("utente=Anna; Path=/; Secure; HttpOnly")
+            .cookie("stretto=si; Path=/; SameSite=Strict")
+            .cookie("largo=si; Path=/; Secure; SameSite=None"),
+        (BANK, _, "/saldo") => file("text/plain", b"mille"),
+        (BANK, _, "/paga") => page("Pagamento", ""),
+        (ADS, _, "/punto.png") => file("image/png", include_bytes!("../siti/logo.png"))
+            .cookie("seguito=si; Path=/; Secure; SameSite=None"),
+        _ => {
+            let mut response = page("Non c'è", "");
+            response.status = "404 Not Found";
+            response
+        }
+    }
+}
+
+/// Un valore di un modulo o dei cookie. Vuoto se manca.
+fn field<'a>(text: &'a str, name: &str) -> &'a str {
+    let mut parts = text.split(['&', ';']).map(str::trim);
+    parts
+        .find_map(|part| part.strip_prefix(name)?.strip_prefix('='))
+        .unwrap_or_default()
+}

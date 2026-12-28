@@ -38,6 +38,10 @@ pub const MAX_CHOICES: usize = 1024;
 pub const MAX_CHOICE: usize = 128;
 /// Pixel per ogni punto della pagina, in percentuale.
 pub const SCALES: std::ops::RangeInclusive<u16> = 25..=500;
+/// Byte del nome di un server.
+pub const MAX_HOST: usize = 255;
+/// Byte di una connessione che possono attendere chi li riceve, in ogni direzione. Chi ne manda di più sbaglia.
+pub const WINDOW: u32 = 256 << 10;
 /// Byte del contenuto di un messaggio.
 pub const MAX_LENGTH: usize = 256 << 10;
 
@@ -217,6 +221,44 @@ pub enum Command {
     Complete(u32),
     /// La risorsa non si può avere, o la risposta si è interrotta.
     Refuse(u32),
+    /// Una connessione che riguarda la rete, e non la pagina.
+    Link(u32, Reply),
+}
+
+/// Ciò che il browser comunica su una connessione chiesta con [`Request::Connect`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// È pronta. Se è cifrata, il server ha dimostrato di essere quello chiesto.
+    Connected { is_multiplexed: bool },
+    /// Byte arrivati, al massimo [`MAX_PART`].
+    Data(Vec<u8>),
+    /// Questi byte sono partiti: se ne possono mandare altrettanti.
+    Sent(u32),
+    /// Il server ha finito. Si può ancora inviare.
+    Ended,
+    /// Non c'è, o non c'è più.
+    Broken,
+}
+
+/// Ciò che il motore chiede su una connessione. I numeri non si ripetono.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Connect {
+        host: String,
+        port: u16,
+        /// Il browser la cifra, e verifica che il server sia `host`.
+        is_encrypted: bool,
+        /// Il server può scegliere HTTP/2.
+        can_multiplex: bool,
+    },
+    /// Byte da inviare, al massimo [`MAX_PART`].
+    Data(Vec<u8>),
+    /// Questi byte sono stati letti: ne possono arrivare altrettanti.
+    Read(u32),
+    /// Non ci sono altri byte da inviare.
+    Finish,
+    /// Non serve più.
+    Close,
 }
 
 /// Dal motore al browser.
@@ -258,6 +300,11 @@ pub enum Event {
     Cancel(u32),
     /// La pagina si è interrotta. Il motore può aprirne un'altra.
     Crashed(String),
+    /// Una pagina intera sta per essere chiesta a un sito, con le connessioni di [`Event::Link`].
+    Visit(String),
+    /// La pagina intera a questo indirizzo non è arrivata.
+    Failed(String),
+    Link(u32, Request),
 }
 
 #[cfg(test)]

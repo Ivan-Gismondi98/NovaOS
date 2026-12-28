@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use nova_engine_client::{Broken, Command, Engine, Event, Place, Size};
+use nova_engine_client::{Broken, Command, Engine, Event, Place, Size, no_network};
 
 const LONG: Duration = Duration::from_secs(60);
 /// Breve: il motore finto non disegna nulla.
@@ -16,7 +16,7 @@ fn start(root: &Path) -> Engine {
         temporary: crate::TEMPORARY.into(),
         limit: LIMIT,
     };
-    let mut engine = Engine::start(&place, size, size).unwrap();
+    let mut engine = Engine::start(&place, size, size, |replies| Ok(no_network(replies))).unwrap();
     assert_eq!(engine.next(LONG).unwrap(), Some(Event::Ready));
     engine
 }

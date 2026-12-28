@@ -1,0 +1,19 @@
+[package]
+name = "nova-browser-network"
+description = "Connessioni che NOVA Browser apre, cifra e controlla per il motore isolato"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-engine-client = { path = "../nova-engine-client" }
+nova-tls = { path = "../../network/nova-tls" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-net-client = { path = "../../network/nova-net-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

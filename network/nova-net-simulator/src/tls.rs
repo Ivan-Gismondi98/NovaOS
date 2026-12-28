@@ -125,7 +125,7 @@ impl Session {
 }
 
 #[derive(Debug)]
-struct Certificates;
+pub(crate) struct Certificates;
 
 impl ResolvesServerCert for Certificates {
     fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
@@ -148,6 +148,9 @@ impl ResolvesServerCert for Certificates {
             }
             Some("manomesso.prova") => *own.last_mut()? ^= 1,
             Some("falso.prova") => key[31] ^= 1,
+            Some(name) if crate::sites::NAMES.contains(&name) => {
+                own = include_bytes!("../certificates/siti.der").into();
+            }
             _ => {}
         }
         let chain = std::iter::once(own)
