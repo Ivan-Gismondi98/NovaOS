@@ -31,6 +31,7 @@ use crate::notifications::{
 };
 use crate::overview::{self, OPEN_OVERVIEW};
 use crate::permissions::{self, Asking};
+use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
 use crate::{Installed, search};
 
@@ -55,6 +56,8 @@ pub enum Menu {
     Leaving,
     /// Un'applicazione chiede un permesso, prima di avviarsi.
     Permission,
+    /// La domanda sulla ricerca delle nuove versioni.
+    Updates,
     /// Ciò che non è riuscito.
     Notice(String),
 }
@@ -130,6 +133,9 @@ pub enum Command {
     ReadVpns,
     /// Si collega a una VPN o si scollega. Risponde [`State::vpns_read`], dopo [`State::vpn_refused`] se non riesce.
     ChangeVpn(VpnChange),
+    /// Accende o spegne la ricerca giornaliera delle nuove versioni. Risponde [`State::search_read`], o
+    /// [`State::search_refused`] se non riesce.
+    SearchDaily(bool),
     /// Mostra il dock con questo aspetto, senza salvarlo. `None` torna a quello delle preferenze.
     ShowDock(Option<DockLook>),
     /// Conserva la modifica delle preferenze contenuta nel testo. Fino al nuovo aspetto resta l'ultimo dock mostrato.
@@ -164,6 +170,7 @@ pub struct State {
     pub(crate) received: Received,
     pub(crate) quick: Quick,
     pub(crate) vpn: vpn::Quick,
+    pub(crate) updates: Search,
     /// Avvisi sulle schede.
     pub(crate) warned: Vec<Warned>,
     /// Tempo trascorso dall'avvio della scrivania.
@@ -690,7 +697,7 @@ impl State {
             }
             _ => return,
         };
-        if self.edit(id) || self.answer(id) || self.switch_vpn(id) {
+        if self.edit(id) || self.answer(id) || self.answer_about_search(id) || self.switch_vpn(id) {
             return;
         }
         if id == OPEN_OVERVIEW {
@@ -905,6 +912,9 @@ impl Application for Face<'_> {
             Part::Menu if self.state.menu == Some(Menu::Editing) => edit::layer(self.state, theme),
             Part::Menu if self.state.menu == Some(Menu::Permission) => {
                 permissions::layer(self.state, theme)
+            }
+            Part::Menu if self.state.menu == Some(Menu::Updates) => {
+                Some(updates::layer(self.state, theme))
             }
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),

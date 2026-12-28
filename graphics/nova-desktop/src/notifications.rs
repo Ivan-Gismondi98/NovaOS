@@ -160,6 +160,17 @@ impl State {
 
     /// Il sistema avvisa l'utente. `application` è quella di cui parla. Restituisce il numero della notifica.
     pub(crate) fn warn(&mut self, title: String, text: &str, application: Option<String>) -> u32 {
+        self.warn_with(title, text, application, Some("notifiche.avviso"))
+    }
+
+    /// Come [`Self::warn`], con un altro suono. Senza un suono arriva solo nell'elenco.
+    pub(crate) fn warn_with(
+        &mut self,
+        title: String,
+        text: &str,
+        application: Option<String>,
+        sound: Option<&'static str>,
+    ) -> u32 {
         let entry = self.received.add(Entry {
             number: 0,
             source: Source::System,
@@ -169,7 +180,9 @@ impl State {
             application,
         });
         let number = entry.number;
-        self.show_banner(entry, "notifiche.avviso");
+        if let Some(sound) = sound {
+            self.show_banner(entry, sound);
+        }
         number
     }
 
@@ -219,6 +232,7 @@ impl State {
         self.now = now;
         self.received.banner.take_if(|(_, end)| *end <= now);
         self.read_controls();
+        self.ask_about_search();
     }
 
     /// L'elenco si è aperto.
@@ -244,6 +258,10 @@ impl State {
         self.received.remove(entry.number);
         if self.is_about_card(entry.number) && self.has_settings() {
             self.open_setting(Page::Cards);
+            return;
+        }
+        if self.is_about_version(entry.number) && self.has_settings() {
+            self.open_setting(Page::Updates);
             return;
         }
         if let Some(index) = entry.application.as_ref().and_then(|name| self.find(name)) {

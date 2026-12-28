@@ -2,7 +2,7 @@
 
 I 40 suoni ufficiali di NOVA OS e le regole con cui saranno riprodotti. I requisiti sono nella REV18, le scelte nelle decisioni [0059](../decisions/0059-suoni-di-sistema.md), [0140](../decisions/0140-pagina-dei-suoni.md), [0141](../decisions/0141-suoni-della-scrivania.md) e [0142](../decisions/0142-volumi-dei-suoni.md).
 
-**Hanno un suono i 30 eventi che il sistema conosce già; gli altri 10 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
+**Hanno un suono i 31 eventi che il sistema conosce già; gli altri 9 aspettano le funzioni a cui appartengono.** Ogni utente sceglie i propri nella pagina Suoni delle [Impostazioni](../apps/impostazioni.md#suoni).
 
 ![Pagina Suoni delle Impostazioni: volume, silenzio, profili ed eventi in NOVA Pure, e testo al 150% in NOVA Deep Blue](../design/prototipo/nova-os-suoni.jpg)
 
@@ -99,6 +99,7 @@ Lo spegnimento e il riavvio guadagnano la durata del saluto su qualunque compute
 | `interfaccia.volume` | Il volume scelto nei Controlli rapidi è in uso. Trascinando il cursore conta l'ultimo valore | Scrivania |
 | `notifiche.ordinaria` | Compare l'avviso di una notifica. Tace con Non disturbare, con l'elenco aperto o se l'applicazione è silenziata | Scrivania |
 | `notifiche.avviso` | Compare l'avviso di un'applicazione interrotta | Scrivania |
+| `aggiornamenti.disponibile` | La [ricerca giornaliera](../apps/impostazioni.md#dalla-rete) trova una nuova versione, una volta sola per versione. Si sente solo con il profilo Completo | Scrivania |
 | `notifiche.conferma` | Si chiede se eliminare per sempre, preparare un disco, chiudere durante una copia, o uscire con applicazioni ancora aperte | RustyFiles e scrivania |
 | `notifiche.completata` | Una copia o uno spostamento è finito. Se l'utente lo interrompe tace | RustyFiles |
 | `notifiche.fallita` | Un'operazione sui file non è riuscita, anche in parte | RustyFiles |

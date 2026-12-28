@@ -256,6 +256,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
+| `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |
 | `impostazioni-copie` | [Pagina Copie di sicurezza](../apps/impostazioni.md#copie-di-sicurezza): disco scelto, chiave di recupero, documenti ripristinati |
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |

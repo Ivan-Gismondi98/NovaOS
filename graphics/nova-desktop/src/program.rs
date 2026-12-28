@@ -21,9 +21,11 @@ use nova_rt::CallError;
 use nova_rt::ipc::wait;
 use nova_system_sounds_client::{Notifier, SystemSounds};
 use nova_ui::{Problem, Surface, View};
+use nova_update_search_control::Search;
 use nova_vpn_client::Door as VpnDoor;
 
 use crate::cards_link::CardsLink;
+use crate::updates_link::{News, UpdatesLink};
 use crate::vpn_link::VpnLink;
 use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, read_installed};
 
@@ -56,6 +58,8 @@ pub struct Options<'a> {
     pub vpn: Option<VpnDoor>,
     /// Assente se la sessione non può autorizzare le schede.
     pub cards: Option<Cards>,
+    /// Assente se la sessione non può cercare nuove versioni, o non deve chiederlo.
+    pub search: Option<Search>,
     /// Riceve lo stato dopo ogni cambiamento: serve alle prove.
     pub changed: &'a mut dyn FnMut(&State),
 }
@@ -126,6 +130,7 @@ struct Desktop<'a> {
     sounds: Option<Notifier>,
     vpn: Option<VpnLink>,
     cards: Option<CardsLink>,
+    updates: Option<UpdatesLink>,
     changed: &'a mut dyn FnMut(&State),
 }
 
@@ -160,6 +165,9 @@ pub fn run(
         sounds: options.sounds.map(Notifier::new),
         vpn: options.vpn.and_then(|door| VpnLink::start(door).ok()),
         cards: options.cards.and_then(|cards| CardsLink::start(cards).ok()),
+        updates: options
+            .search
+            .and_then(|search| UpdatesLink::start(search).ok()),
         changed: options.changed,
     };
     desktop.state.set_can_lock(options.can_lock);
@@ -214,6 +222,7 @@ impl Desktop<'_> {
             if let Some(cards) = self.cards.as_ref().and_then(CardsLink::list) {
                 self.state.cards_read(&cards);
             }
+            self.collect_updates();
             self.tick()?;
             self.check_deadline();
             for event in self.state.take_sounds() {
@@ -247,6 +256,7 @@ impl Desktop<'_> {
         let mut handles = vec![&self.display.0.0, self.applications.handle()];
         handles.extend(self.vpn.as_ref().map(VpnLink::handle));
         handles.extend(self.cards.as_ref().map(CardsLink::handle));
+        handles.extend(self.updates.as_ref().map(UpdatesLink::handle));
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(Problem::Drawing(format!("attesa fallita: {error:?}"))),
@@ -451,6 +461,22 @@ impl Desktop<'_> {
         }
     }
 
+    fn collect_updates(&mut self) {
+        let Some(updates) = &self.updates else {
+            return;
+        };
+        let (news, is_over) = updates.news();
+        for new in news {
+            match new {
+                News::State(state) => self.state.search_read(state),
+                News::Refused => self.state.search_refused(),
+            }
+        }
+        if is_over {
+            self.updates = None;
+        }
+    }
+
     fn ask_vpn(&self, change: Option<VpnChange>) {
         if let Some(vpn) = &self.vpn {
             vpn.ask(change);
@@ -576,6 +602,12 @@ impl Desktop<'_> {
             }
             Command::ReadVpns => self.ask_vpn(None),
             Command::ChangeVpn(change) => self.ask_vpn(Some(change)),
+            Command::SearchDaily(is_daily) => {
+                let updates = self.updates.as_ref();
+                if !updates.is_some_and(|updates| updates.choose(is_daily)) {
+                    self.state.search_refused();
+                }
+            }
             Command::AskToClose(number) => {
                 self.display.send(&Request::AskToClose(number), None)?;
             }

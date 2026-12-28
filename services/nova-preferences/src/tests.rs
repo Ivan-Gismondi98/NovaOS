@@ -358,6 +358,7 @@ fn notification_choices_fit_in_a_message() {
     let name = |index: usize| alloc::format!("{index:0>32}");
     let mut notifications = Notifications::default();
     notifications.is_quiet = true;
+    notifications.announced = Some([u32::MAX; 3]);
     for index in 0..=MAX_MUTED {
         notifications.toggle_muted(&name(index));
     }
@@ -377,6 +378,11 @@ fn notification_choices_fit_in_a_message() {
     let parse = |lines: &str| Notifications::parse(&alloc::format!("versione = 1\n{lines}"));
     assert_eq!(parse(""), Ok(Notifications::default()));
     assert_eq!(parse("domani = si"), Ok(Notifications::default()));
+    let announced = parse("vista = 1.20.3").unwrap().announced;
+    assert_eq!(announced, Some([1, 20, 3]));
+    for value in ["1.2", "1.2.3.4", "1.2.x", ""] {
+        assert!(parse(&alloc::format!("vista = {value}")).is_err());
+    }
     assert_eq!(parse("non-disturbare = forse"), Err(Error::Value));
     assert_eq!(parse("silenziata = ../a"), Err(Error::Value));
     assert_eq!(parse("silenziata = a\nsilenziata = a"), Err(Error::Line));

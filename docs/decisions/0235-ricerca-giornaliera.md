@@ -23,7 +23,7 @@ NOVA OS sa scaricare e installare una nuova versione, ma nessun programma del si
 | Versione che qui non si è avviata | Non si propone più | Fallirebbe di nuovo |
 | Indirizzo e chiave | `programmi/aggiornamenti.txt`, nel volume del sistema in sola lettura | Senza il file la ricerca è assente |
 
-La domanda al primo avvio, la scelta nelle Impostazioni e l'avviso sulla scrivania usano i messaggi di `services/nova-update-search-control`.
+La domanda al primo avvio, la scelta nelle Impostazioni e l'avviso sulla scrivania usano i messaggi di `services/nova-update-search-control`: decisione [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md).
 
 ## Alternative
 
@@ -39,4 +39,4 @@ La domanda al primo avvio, la scelta nelle Impostazioni e l'avviso sulla scrivan
 
 ## Verifica
 
-Su Linux: regole del consenso, attese, stato conservato e messaggi alterati. In QEMU, scenario `aggiornamento-rete`: nessuna ricerca senza consenso, versione trovata, scelta conservata dopo un riavvio del programma, biglietto falso rifiutato, scaricamento interrotto dall'utente, caduta della connessione con ripresa, installazione e avvio della nuova versione. Il server sta nella rete locale di QEMU: **la ricerca con GitHub e con i soli diritti di rete della sessione vera non è provata**.
+Su Linux: regole del consenso, attese, stato conservato e messaggi alterati. In QEMU, scenario `aggiornamento-rete`: nessuna ricerca senza consenso, versione trovata, scelta conservata dopo un riavvio del programma, biglietto falso rifiutato, scaricamento interrotto dall'utente, caduta della connessione con ripresa, installazione e avvio della nuova versione. Lì il server sta nella rete locale di QEMU. Nello scenario `impostazioni-ricerca` sta fuori, e la ricerca usa i soli diritti di rete della sessione vera. **Con GitHub non è provata.**

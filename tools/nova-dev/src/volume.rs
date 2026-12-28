@@ -1012,8 +1012,9 @@ pub(crate) fn create_desktop(
 pub(crate) fn separate_desktop(
     directory: &Path,
     programs: &[(&str, PathBuf)],
+    script: Script,
 ) -> Result<[PathBuf; 2], Error> {
-    let programs = prepare_desktop(directory, programs, Script::Updates)?;
+    let programs = prepare_desktop(directory, programs, script)?;
     let [system, data] = separate(directory, &programs)?;
     let folder = "programmi/sistema";
     fs::rename(data.join(folder), system.join(folder))?;
@@ -1178,7 +1179,7 @@ fn prepare_desktop<'a>(
             install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
-        Script::Updates | Script::Cards => {
+        Script::Updates | Script::Search | Script::Cards => {
             install_documents(&content, &[])?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
@@ -1218,8 +1219,10 @@ fn prepare_desktop<'a>(
             fs::copy(find(programs, "copie")?, content.join("programmi/copie"))?;
         }
         let mut chosen = with_desktop(directory, programs, "prova-scrivania")?;
-        if script == Script::Updates {
-            chosen.push(("scelta-file", find(programs, "scelta-file")?.clone()));
+        if matches!(script, Script::Updates | Script::Search) {
+            for name in ["scelta-file", "ricerca-aggiornamenti"] {
+                chosen.push((name, find(programs, name)?.clone()));
+            }
         }
         return Ok(chosen);
     }

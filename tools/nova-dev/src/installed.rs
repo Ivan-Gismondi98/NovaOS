@@ -12,6 +12,7 @@ use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_system_image::Announcement;
 
+use crate::desktop::Script;
 use crate::scenario::Second;
 use crate::{Error, disk, image, repository, volume};
 
@@ -58,10 +59,10 @@ pub(crate) fn create(
     programs: &[(&str, PathBuf)],
     second: Second,
 ) -> Result<(), Error> {
-    let [system, data] = if second == Second::Chosen {
-        volume::separate_desktop(directory, programs)?
-    } else {
-        volume::separate_contents(directory, programs)?
+    let [system, data] = match second {
+        Second::Chosen => volume::separate_desktop(directory, programs, Script::Updates)?,
+        Second::Announced => volume::separate_desktop(directory, programs, Script::Search)?,
+        _ => volume::separate_contents(directory, programs)?,
     };
     let format = |index: usize, content: &Path| {
         volume::format(content, &file(directory, index), LAYOUT[index].1 * MIB)
@@ -81,12 +82,20 @@ pub(crate) fn create(
             volume::find(programs, search)?,
             system.join("programmi").join(search),
         )?;
+    }
+    let server = match second {
+        Second::Published => Some("10.0.2.100".to_owned()),
+        // La sessione non raggiunge la rete locale: serve un indirizzo di Internet, che è quello del router simulato.
+        Second::Announced => Some(nova_net_simulator::PUBLIC.to_string()),
+        _ => None,
+    };
+    if let Some(server) = server {
         let key = volume::system_key().public();
-        fs::write(&source, format!("http://10.0.2.100/archivio {key}\n"))?;
+        fs::write(&source, format!("http://{server}/archivio {key}\n"))?;
     }
     format(SYSTEMS[0][1], &system)?;
     match second {
-        Second::Works | Second::Damaged | Second::Failed | Second::Chosen => {}
+        Second::Works | Second::Damaged | Second::Failed | Second::Chosen | Second::Announced => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
@@ -98,10 +107,12 @@ pub(crate) fn create(
         ];
         let image = nova_system_image::build(SECOND, [&parts[0], &parts[1]], &volume::system_key())
             .map_err(|error| format!("immagine non creata: {error:?}"))?;
-        if second == Second::Published {
+        // Le finestre mostrano quanto è grande: serve alle immagini attese.
+        fs::write(directory.join("grandezza.txt"), image.len().to_string())?;
+        if matches!(second, Second::Published | Second::Announced) {
             publish(&volume::repository_path(directory), &image)?;
         } else if second == Second::Chosen {
-            choose(directory, &data, &image)?;
+            choose(&data, &image)?;
         } else {
             // Cartella del primo utente.
             let home = data.join("utenti/1000");
@@ -190,7 +201,7 @@ pub(crate) fn create(
 
 /// Mette tra i documenti la nuova versione e due file da rifiutare: uno che non ne contiene una, e l'inizio di una con
 /// la firma alterata.
-fn choose(directory: &Path, data: &Path, image: &[u8]) -> Result<(), Error> {
+fn choose(data: &Path, image: &[u8]) -> Result<(), Error> {
     let prefix = image.first_chunk().ok_or("immagine troppo corta")?;
     let length = nova_system_image::head_length(prefix)
         .map_err(|error| format!("intestazione errata: {error:?}"))?;
@@ -204,8 +215,6 @@ fn choose(directory: &Path, data: &Path, image: &[u8]) -> Result<(), Error> {
             ("sistema.nova", image),
         ],
     )?;
-    // La finestra per scegliere un file mostra quanto è grande: serve alle immagini attese.
-    fs::write(directory.join("grandezza.txt"), image.len().to_string())?;
     Ok(())
 }
 
@@ -228,13 +237,15 @@ fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
 /// Controlla quale versione resta in uso, e il contenuto dei volumi.
 pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     let (expected, status) = match second {
-        Second::Works | Second::Downloaded | Second::Chosen | Second::Published => {
-            (Slot::B, Status::Confirmed)
-        }
+        Second::Works
+        | Second::Downloaded
+        | Second::Chosen
+        | Second::Published
+        | Second::Announced => (Slot::B, Status::Confirmed),
         Second::Broken | Second::Failed => (Slot::A, Status::Failed),
         Second::Damaged => (Slot::A, Status::Trial(1)),
     };
-    if second == Second::Published
+    if matches!(second, Second::Published | Second::Announced)
         && !volume::repository_path(directory)
             .join(repository::RESUMED)
             .exists()
@@ -279,6 +290,8 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         if second == Second::Published {
             // Un biglietto falso, uno scaricamento interrotto dall'utente e uno riuscito.
             expected.extend([stranger, administrator, administrator, done]);
+        } else if second == Second::Announced {
+            expected.extend([administrator, done]);
         } else if second == Second::Chosen {
             expected.extend([administrator, signature, administrator, done]);
         } else {
@@ -295,6 +308,9 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
             "NOVA sessione-terminata mario riuscita",
             "NOVA sessione-terminata anna riuscita",
         ]);
+    }
+    if second == Second::Announced {
+        expected.push("NOVA sessione-terminata mario riuscita");
     }
     if !second.is_installed() {
         expected.push("NOVA sessione-terminata ospite riuscita");

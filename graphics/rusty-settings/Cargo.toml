@@ -25,6 +25,7 @@ nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-ui = { path = "../nova-ui" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }
+nova-update-search-control = { path = "../../services/nova-update-search-control" }
 nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]

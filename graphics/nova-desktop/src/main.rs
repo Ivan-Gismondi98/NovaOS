@@ -33,6 +33,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cards: service(nova_device_access_client::SERVICE)
             .ok()
             .map(nova_device_access_client::Cards),
+        // La scelta di un ospite finisce con la sua sessione: non gli si chiede nulla.
+        search: service(nova_update_search_control::SERVICE)
+            .ok()
+            .filter(|_| user.role != Role::Guest)
+            .map(nova_update_search_control::Search),
         changed: &mut |_| {},
     };
     let applications = Applications::new(service(nova_app_client::SERVICE)?);

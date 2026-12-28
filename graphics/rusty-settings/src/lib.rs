@@ -14,6 +14,7 @@ mod gestures;
 #[cfg(target_os = "nova")]
 mod installation;
 mod network;
+mod online;
 mod own_gestures;
 mod packages;
 mod pages;
@@ -51,6 +52,7 @@ pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
 pub use nova_settings_index::Page;
+pub use online::{SearchChange, SearchError};
 pub use packages::{PackageError, PackageFile};
 pub use pages::permission_id;
 use pages::{
@@ -127,6 +129,7 @@ pub struct Settings {
     network: Network,
     vpn: vpn::View,
     updates: updates::View,
+    online: online::View,
     packages: packages::View,
     cards: cards::View,
     clock: clock::Clock,
@@ -166,6 +169,7 @@ impl Settings {
             network: Network::default(),
             vpn: vpn::View::default(),
             updates: updates::View::default(),
+            online: online::View::default(),
             packages: packages::View::default(),
             cards: cards::View::default(),
             clock: clock::Clock::default(),
@@ -397,6 +401,7 @@ impl Application for Settings {
             || self.act_on_network(&action)
             || self.act_on_vpn(&action)
             || self.act_on_updates(&action)
+            || self.act_on_search(&action)
             || self.act_on_packages(&action)
             || self.act_on_cards(&action)
             || self.act_on_clock(&action)
@@ -456,6 +461,7 @@ impl Application for Settings {
             self.network_pause(),
             self.vpn_pause(),
             self.updates_pause(),
+            self.search_pause(),
             self.packages_pause(),
             self.backups_pause(),
             self.volume_pause(),
@@ -468,6 +474,7 @@ impl Application for Settings {
         let is_new = self.work_on_network()
             | self.work_on_vpn()
             | self.work_on_updates()
+            | self.work_on_search()
             | self.work_on_packages()
             | self.work_on_cards()
             | self.work_on_backups()

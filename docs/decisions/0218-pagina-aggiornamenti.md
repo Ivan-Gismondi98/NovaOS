@@ -37,6 +37,8 @@ Il file può cambiare durante la lettura. Chi lo usa deve controllarlo, come fa 
 - Il servizio degli aggiornamenti offre alla sessione altri canali con gli stessi diritti (`Share`): il gestore delle applicazioni ne dà uno alle Impostazioni.
 - Finché un file è scelto, un'altra applicazione non può aprire la stessa finestra di sistema.
 
+La ricerca in rete è arrivata dopo, con le decisioni [0235](0235-ricerca-giornaliera.md) e [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md).
+
 ## Verifica
 
 Su Linux, prove di `rusty-settings`, `nova-file-chooser` e `nova-file-choice`. In QEMU lo scenario `impostazioni-aggiornamenti`: due file rifiutati, uno rovinato e uno con la firma alterata, una versione installata, il riavvio e la conferma. Alla fine Linux controlla lo stato delle versioni e il registro.

@@ -14,7 +14,7 @@ use crate::controls::{self, CONTROLS};
 use crate::edit::{self, DockLook, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
-use crate::{End, Installed, Menu, State, launcher, notifications, permissions};
+use crate::{End, Installed, Menu, State, launcher, notifications, permissions, updates};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
@@ -121,6 +121,7 @@ impl State {
                     Menu::Controls => controls::layer(self, &theme),
                     Menu::Editing => edit::layer(self, &theme)?,
                     Menu::Permission => permissions::layer(self, &theme)?,
+                    Menu::Updates => updates::layer(self, &theme),
                     _ => menu(self, &theme)?,
                 };
                 let size = bar.measure(layer);
@@ -134,6 +135,7 @@ impl State {
                     | Menu::Overview
                     | Menu::Leaving
                     | Menu::Permission
+                    | Menu::Updates
                     | Menu::Notice(_) => None,
                 };
                 let bar_width = self.width;
@@ -514,6 +516,7 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
         Menu::Launcher
         | Menu::Notifications
         | Menu::Controls
+        | Menu::Updates
         | Menu::Editing
         | Menu::Overview
         | Menu::Permission => {
