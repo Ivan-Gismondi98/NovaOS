@@ -449,6 +449,8 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 
+- Il 28 dicembre 2026 i 138 [scenari](docs/development/build-e-test.md#scenari) automatici sono stati ripetuti tutti in QEMU con il desktop completo, e ognuno è riuscito. Due solo dopo un rimedio alla prova o all'ambiente. `rete` ha superato una volta il tempo massimo e poi è riuscito 32 volte di seguito: la causa di quell'attesa non è ancora nota.
+
 **Limiti:** degli schermi le Impostazioni non cambiano risoluzione e frequenza. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. La voce del lettore dello schermo non è ancora stata provata da chi ne ha bisogno. Il tocco è provato solo con uno schermo tattile virtuale.
 
 **Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyDisks](docs/apps/rustydisks.md) · [RustyPhotos](docs/apps/rustyphotos.md) · [RustyStore](docs/apps/rustystore.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyShot](docs/apps/rustyshot.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
