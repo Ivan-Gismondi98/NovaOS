@@ -1,0 +1,46 @@
+# Workspace a sé: le librerie di brush, un programma di terze parti, restano nel suo Cargo.lock.
+[workspace]
+
+[package]
+name = "nova-brush"
+description = "brush, una shell compatibile con bash, come programma di NOVA OS"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+repository = "https://github.com/Ivan-Gismondi98/NovaOS"
+publish = false
+
+[[bin]]
+name = "brush"
+path = "src/main.rs"
+bench = false
+
+[dependencies]
+brush-builtins = { version = "=0.3.0", path = "../../third_party/brush-builtins" }
+brush-core = { version = "=0.6.0", path = "../../third_party/brush-core" }
+tokio = { version = "1", default-features = false, features = ["rt"] }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-getrandom = { path = "../../userland/nova-getrandom" }
+
+[patch.crates-io]
+brush-core = { path = "../../third_party/brush-core" }
+
+[lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_code = "deny"
+unreachable_pub = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("nova"))'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

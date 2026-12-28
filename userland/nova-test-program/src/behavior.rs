@@ -141,6 +141,8 @@ behaviors! {
     FaultyStorage,
     /// Avvia programmi letti da un disco, scritti con la libreria standard di Rust.
     UsePrograms,
+    /// Esegue gli script della shell di NOVA OS.
+    UseShell,
     /// Disegna l'interfaccia con un programma letto da un disco.
     DrawInterface,
     /// Esegue programmi per Linux letti da un disco.

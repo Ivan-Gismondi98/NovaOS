@@ -250,7 +250,8 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, file trascinati con il mouse
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco
 - QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
-- da fare: una shell di NOVA OS in RustyTerminal, compatibile con bash
+- QEMU, `shell`: shell di NOVA OS compatibile con bash, che esegue script
+- da fare: la shell di NOVA OS in RustyTerminal, da usare dal vivo
 - da fare: comandi di base per i file da usare nella shell
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera

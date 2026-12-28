@@ -30,6 +30,8 @@ exceptions = [
     { crate = "gotatun-packet", allow = ["MPL-2.0"] },
     # Autorità di Mozilla: il testo della licenza accompagna i dati.
     { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    # In terminal/nova-brush, usata solo su Unix: non entra in NOVA OS. Permette ogni uso.
+    { crate = "terminfo", allow = ["WTFPL"] },
     # Solo in voice/nova-voice, un programma a parte: vedere LICENSES/voce.md.
     { crate = "espeak-ng", allow = ["GPL-3.0-or-later"] },
     { crate = "espeak-ng-data-dict-it", allow = ["GPL-3.0-or-later"] },

@@ -1,0 +1,91 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -151,22 +151,6 @@
+ path = "src/lib.rs"
+ bench = false
+ 
+-[[test]]
+-name = "process_launcher_tests"
+-path = "tests/process_launcher_tests.rs"
+-
+-[[test]]
+-name = "registration_tests"
+-path = "tests/registration_tests.rs"
+-
+-[[test]]
+-name = "source_program_tests"
+-path = "tests/source_program_tests.rs"
+-
+-[[test]]
+-name = "task_spawner_tests"
+-path = "tests/task_spawner_tests.rs"
+-
+ [dependencies.brush-core]
+ version = "^0.6.0"
+ 
+@@ -205,13 +189,6 @@
+ ]
+ default-features = false
+ 
+-[dev-dependencies.anyhow]
+-version = "1.0.102"
+-
+-[dev-dependencies.pretty_assertions]
+-version = "1.4.1"
+-features = ["unstable"]
+-
+ [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies.procfs]
+ version = "0.18.0"
+ default-features = false
+@@ -236,7 +213,7 @@
+ ]
+ default-features = false
+ 
+-[target.'cfg(target_family = "wasm")'.dependencies.tokio]
++[target.'cfg(any(target_family = "wasm", target_os = "nova"))'.dependencies.tokio]
+ version = "1.52.3"
+ features = [
+     "io-util",
+@@ -244,7 +221,7 @@
+     "rt",
+ ]
+ 
+-[target.'cfg(target_os = "wasi")'.dependencies.uucore]
++[target.'cfg(any(target_os = "wasi", target_os = "nova"))'.dependencies.uucore]
+ version = "0.12.0"
+ features = ["format"]
+ default-features = false
+@@ -338,6 +315,11 @@
+ level = "deny"
+ priority = -1
+ 
++[lints.rust.unexpected_cfgs]
++level = "warn"
++priority = 1
++check-cfg = ['cfg(target_os, values("nova"))']
++
+ [lints.rust.unknown_lints]
+ level = "allow"
+ priority = -100
+--- a/src/factory.rs
++++ b/src/factory.rs
+@@ -245,7 +245,7 @@
+             "readarray".into(),
+             builtins::Registration::of::<mapfile::MapFileCommand>(),
+         );
+-        #[cfg(all(feature = "builtin.printf", any(unix, windows, target_os = "wasi")))]
++        #[cfg(all(feature = "builtin.printf", any(unix, windows, target_os = "wasi", target_os = "nova")))]
+         m.insert(
+             "printf".into(),
+             builtins::Registration::of::<printf::PrintfCommand>(),
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -77,7 +77,7 @@
+ mod mapfile;
+ #[cfg(feature = "builtin.popd")]
+ mod popd;
+-#[cfg(all(feature = "builtin.printf", any(unix, windows, target_os = "wasi")))]
++#[cfg(all(feature = "builtin.printf", any(unix, windows, target_os = "wasi", target_os = "nova")))]
+ mod printf;
+ #[cfg(feature = "builtin.pushd")]
+ mod pushd;
