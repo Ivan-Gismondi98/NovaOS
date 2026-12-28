@@ -710,6 +710,8 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.refresh()?;
     session.look("certificato-errato")?;
     session.click_in(Role::TextField, "Indirizzo")?;
+    // Mouse e tastiera sono dispositivi diversi: il clic deve arrivare prima.
+    session.look("indirizzo-errato")?;
     session.control((0x04, "a"))?;
     session.write(store::ADDRESS)?;
     session.look("senza-cifratura")?;
