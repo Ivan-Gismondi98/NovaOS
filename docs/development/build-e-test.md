@@ -163,6 +163,8 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e i suoni passano da PulseAudio o PipeWire, se rispondono. In WSL2 se ne occupa Windows, con la presa indicata da `PULSE_SERVER`. Se non risponde nessuno, il sistema si apre in silenzio e un messaggio lo dice.
 
+Windows tiene per sé molte combinazioni con il tasto Windows, che in NOVA OS è Sistema. La ricerca si apre anche con Ctrl+Alt+R, e le altre scorciatoie si cambiano nella pagina [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie).
+
 Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, il puntatore resta nell'area di prima: la freccia è in un punto e NOVA OS riceve il clic in un altro. È successo il 28 dicembre 2026 su un computer Windows, e si ripete su Linux con Weston e Xwayland. `gtk` non chiude il mouse. La sua finestra partirebbe da 640x480: `cargo nova desktop` le dà un tema con una dimensione minima di 1280x800, valido solo per quella finestra.
 
 ### Scenari

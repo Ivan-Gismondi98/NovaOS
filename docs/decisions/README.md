@@ -417,6 +417,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0255](0255-anteprime-dal-dock.md) | Anteprime delle finestre dal dock | Approvata la prima tappa; dettagli da rivedere |
 | [0260](0260-ricerca-sopra-alle-finestre.md) | Ricerca sopra a ogni finestra | Approvata; dettagli da rivedere |
 | [0261](0261-documenti-nella-ricerca.md) | Documenti per nome nella ricerca | Approvata; dettagli da rivedere |
+| [0262](0262-ricerca-da-una-finestra-di-windows.md) | Una scorciatoia per la ricerca anche dentro Windows | Da approvare |
 | [0265](0265-dock-in-tre-parti.md) | Dock in tre parti, con applicazioni, finestre ridotte e Cestino | Approvata la prima tappa; dettagli da rivedere |
 | [0266](0266-applicazioni-trascinate-nel-dock.md) | Applicazioni trascinate nel dock e fuori | Approvata; dettagli da rivedere |
 | [0270](0270-pulsanti-delle-finestre.md) | I pulsanti delle finestre sono sfere di vetro, a sinistra o a destra | Approvata; dettagli da rivedere |
