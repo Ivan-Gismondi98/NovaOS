@@ -732,6 +732,7 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.write(services::MARIO)?;
     session.key(ENTER)?;
     session.refresh()?;
+    session.line("con-calma");
     session.look("installata")?;
     session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
     session.look("aggiornamenti")?;
@@ -739,6 +740,7 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.write(services::MARIO)?;
     session.key(ENTER)?;
     session.refresh()?;
+    session.line("con-calma");
     session.look("aggiornata")?;
 
     session.applications_changed();
