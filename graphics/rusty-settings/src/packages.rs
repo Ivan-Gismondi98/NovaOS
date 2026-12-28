@@ -10,7 +10,7 @@ use nova_ui::core::{Action, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::size;
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::pages::{caption, fact, group, heading, permission_id, resource_name};
+use crate::pages::{caption, fact, group, heading, permission_id};
 use crate::updates::{InstallError, Installation, REFRESH, show_installation};
 use crate::{Entry, Grant, Page, Settings};
 
@@ -235,7 +235,7 @@ impl Settings {
         }
         for (index, permission) in entry.permissions.iter().enumerate() {
             let is_allowed = permission.grant == Grant::Allowed;
-            let name = resource_name(permission.resource);
+            let name = permission.resource.title();
             let switch = Node::switch(permission_id(number, index), name, is_allowed)
                 .disabled(permission.grant == Grant::SessionOnly);
             nodes.push(switch);
@@ -342,7 +342,7 @@ impl Settings {
             });
             let mark = if is_new { " (nuovo)" } else { "" };
             nodes.push(Node::paragraph(
-                format!("{}{mark}", resource_name(permission.resource)),
+                format!("{}{mark}", permission.resource.title()),
                 TextRole::Body,
             ));
             nodes.push(caption(if is_automatic(permission) {

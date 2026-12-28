@@ -95,6 +95,29 @@ impl Resource {
         Self::ALL.get(usize::from(byte)).copied()
     }
 
+    /// Che cosa permette, per l'utente.
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Documents => "Leggere i documenti",
+            Self::DocumentChanges => "Modificare i documenti",
+            Self::RemovableStorage => "Usare dischi e chiavette",
+            Self::Network => "Usare la rete",
+            Self::Microphone => "Ascoltare dal microfono",
+            Self::Camera => "Usare la fotocamera",
+            Self::Screen => "Leggere lo schermo",
+            Self::Clipboard => "Leggere gli appunti copiati altrove",
+            Self::Location => "Conoscere la posizione",
+            Self::Devices => "Usare dispositivi USB",
+            Self::Gpu => "Usare la scheda grafica",
+            Self::Credentials => "Usare le credenziali salvate",
+            Self::Notifications => "Inviare notifiche",
+            Self::Background => "Restare attiva senza finestre",
+            Self::Listening => "Ricevere collegamenti da altri computer",
+            Self::LocalNetwork => "Raggiungere i dispositivi vicini",
+        }
+    }
+
     /// Nome nei file e nel registro delle operazioni.
     #[must_use]
     pub fn name(self) -> &'static str {

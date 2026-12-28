@@ -265,6 +265,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, il volume di un altro allungato, e uno nuovo creato, eliminato e creato di nuovo |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |
+| `rustystore` | [RustyStore](../apps/rustystore.md): archivio aggiunto con indirizzo e chiave, applicazione installata con ciò che le serve, un'altra aggiornata |
 | `rustyphotos` | [RustyPhotos](../apps/rustyphotos.md): immagini aperte da RustyFiles e dal dock, ingrandite, trascinate e ruotate |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni, tastiera spagnola e greca con il passaggio alle lettere latine |

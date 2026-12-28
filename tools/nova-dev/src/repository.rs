@@ -116,7 +116,7 @@ pub(crate) fn respond(folder: &Path) -> Result<(), Error> {
     respond_to(folder, &mut io::stdin().lock(), &mut io::stdout().lock())
 }
 
-fn respond_to(
+pub(crate) fn respond_to(
     folder: &Path,
     input: &mut impl BufRead,
     output: &mut impl Write,

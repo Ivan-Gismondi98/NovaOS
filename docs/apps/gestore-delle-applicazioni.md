@@ -56,6 +56,8 @@ Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documen
 
 [RustySecurity](rustysecurity.md) riceve il canale verso il servizio delle identità, che le apre il [registro delle operazioni](../services/registro-delle-operazioni.md) dopo la password di un amministratore, e legge firewall e versioni del sistema. Al gestore può chiedere solo lo stato della rete.
 
+[RustyStore](rustystore.md) riceve i servizi `pacchetti` e `identita`: per installare serve comunque la password di un amministratore.
+
 [RustyPhotos](rustyphotos.md) riceve in `/immagini` la cartella dell'immagine da mostrare, in sola lettura. RustyFiles può chiedere di aprirne una indicandone il percorso: il gestore accetta soltanto un file dentro ai documenti. RustyFiles non può avviare altre applicazioni.
 
 ## Che cosa vede un'applicazione
@@ -86,4 +88,4 @@ Scenario `linux-pacchetti`: una shell per Linux e le sue librerie, installate co
 - La scrivania ferma un'applicazione senza avvisarla. Se ha una finestra, l'utente può chiederle di chiudersi dal titolo o con Alt+F4.
 - Se viene aggiornata mentre è in uso, il programma resta quello avviato ma i suoi file sono quelli nuovi.
 - Mancano le associazioni tra file e applicazioni e l'avvio di quelle non installate.
-- Al massimo 21 applicazioni insieme, e una sola finestra per scegliere un file.
+- Al massimo 20 applicazioni insieme, e una sola finestra per scegliere un file.

@@ -17,6 +17,7 @@ use nova_net_simulator::Router;
 
 use crate::Error;
 use crate::qmp::{self, Qmp};
+use crate::{repository, volume};
 
 /// Lo stesso valore è in userland/nova-permissions-test, `connections.rs`: vanno cambiati insieme.
 const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
@@ -47,6 +48,22 @@ pub(crate) fn start(directory: &Path, has_v6: bool) -> io::Result<()> {
 /// Come [`start`], con il server della VPN. Alla fine lascia ciò che ha visto sul cavo a [`check_vpn`].
 pub(crate) fn start_vpn(directory: &Path) -> io::Result<()> {
     serve(directory, Router::with_vpn(ROUTER))
+}
+
+/// Come [`start`], solo con indirizzi IPv4 e con l'archivio di [`volume::repository_path`] su
+/// [`nova_net_simulator::PUBLIC`].
+pub(crate) fn start_repository(directory: &Path) -> io::Result<()> {
+    let folder = volume::repository_path(directory);
+    let answer = move |request: &[u8]| {
+        let mut response = Vec::new();
+        if let Err(error) = repository::respond_to(&folder, &mut &*request, &mut response) {
+            eprintln!("avviso: archivio di prova: {error}");
+        }
+        response
+    };
+    let mut router = Router::with_web(ROUTER, Box::new(answer));
+    router.has_v6 = false;
+    serve(directory, router)
 }
 
 /// Controlla che nulla sia passato fuori dalla VPN, anche mentre la prova non poteva chiederlo.

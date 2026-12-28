@@ -894,6 +894,8 @@ const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
 /// Manifesto di RustyPhotos.
 const PHOTOS: &str = include_str!("../../../graphics/rusty-photos/applicazione.txt");
+/// Manifesto di RustyStore.
+const STORE: &str = include_str!("../../../graphics/rusty-store/applicazione.txt");
 /// Manifesto di RustyDisks.
 const DISKS: &str = include_str!("../../../graphics/rusty-disks/applicazione.txt");
 /// Manifesto di RustyFiles.
@@ -1054,6 +1056,11 @@ fn prepare_desktop<'a>(
             add_pictures(&content)?;
             let favorites = "preferita = rustyfiles\npreferita = rustyphotos\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Store => {
+            install_system(&content, programs, "rustystore", STORE)?;
+            publish_packages(directory, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = rustystore\n")
         }
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
@@ -1250,6 +1257,7 @@ fn prepare_real<'a>(
         ("rustyphotos", PHOTOS),
         ("rustysecurity", SECURITY),
         ("rustyshot", SHOT),
+        ("rustystore", STORE),
     ];
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
@@ -1375,6 +1383,44 @@ fn add_packages(
     }
     let files: Vec<_> = files.iter().map(|(name, data)| (*name, &**data)).collect();
     add_versions(content, &files)
+}
+
+/// Applicazioni dello scenario `rustystore`, con il loro manifesto. La prima è già installata nella versione precedente.
+const PUBLISHED: [(&str, &str); 3] = [
+    (
+        "appunti",
+        "identificativo = appunti\nnome = Appunti\nversione = 1.1.0\neditore = Prova\n",
+    ),
+    (
+        "disegno",
+        "identificativo = disegno\nnome = Disegno\nversione = 1.0.0\neditore = Prova\n\
+         descrizione = Forme e colori\nrichiede = motore 1.0.0\n\
+         permesso = notifiche: Avvisa quando finisce.\n",
+    ),
+    (
+        "motore",
+        "identificativo = motore\nnome = Motore\nversione = 1.0.0\neditore = Prova\n",
+    ),
+];
+
+/// Prepara l'archivio, e la chiave che l'utente deve scrivere. Li legge anche `graphics/nova-desktop-test`,
+/// `examples/scrivania/store.rs`.
+fn publish_packages(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let archive = repository_path(directory);
+    fs::create_dir_all(&archive)?;
+    let program = find(programs, "prova-scrivania")?;
+    for (name, manifest) in PUBLISHED {
+        let folder = directory.join("pacchetti").join(name);
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        fs::copy(program, folder.join(nova_app_manifest::PROGRAM))?;
+        let output = archive.join(format!("{name}.nova"));
+        package::write(&folder, &SecretKey::new(&[1; 32]), &output)?;
+    }
+    let manager = SecretKey::new(&[3; 32]);
+    repository::write(&archive, "Prova", 1, &manager)?;
+    fs::write(directory.join("chiave.txt"), manager.public().to_string())?;
+    Ok(())
 }
 
 /// Documenti di mario e di anna, con altri in cartelle proprie.
@@ -2276,6 +2322,31 @@ pub(crate) fn check_security(directory: &Path) -> Result<(), Error> {
     ];
     if reading != expected {
         return Err(format!("operazioni inattese: {reading:#?}").into());
+    }
+    Ok(())
+}
+
+/// Applicazioni installate da RustyStore, e l'archivio aggiunto, che resta di chi lo ha aggiunto.
+pub(crate) fn check_store(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (name, manifest) in PUBLISHED {
+        let path = format!("/programmi/applicazioni/{name}/applicazione.txt");
+        expect_file(&volume, &path, manifest.as_bytes())?;
+    }
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("pacchetti "))
+        .collect();
+    let expected = [
+        "amministrazione mario riuscita",
+        "applicazione-installata motore riuscita",
+        "applicazione-installata disegno riuscita",
+        "amministrazione mario riuscita",
+        "applicazione-installata appunti riuscita",
+    ];
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
     }
     Ok(())
 }

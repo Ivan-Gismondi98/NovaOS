@@ -56,6 +56,8 @@ const DISKS: &str = "rustydisks";
 /// Il programma che mostra le protezioni del computer e, a un amministratore, il registro delle operazioni.
 const SECURITY: &str = "rustysecurity";
 const IDENTITY: &str = "identita";
+/// Installa le applicazioni degli archivi.
+const STORE: &str = "rustystore";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN
 /// e, per la password di chi le usa, identità.
 const SETTINGS_SERVICES: [&str; 4] = [
@@ -71,7 +73,7 @@ const PHOTOS: &str = "rustyphotos";
 /// Cartella in cui RustyShot conserva le proprie, dentro ai documenti.
 const PICTURES: &str = "Immagini";
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 21;
+const MAX_RUNNING: usize = 20;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
@@ -79,10 +81,10 @@ const FREE_MEMORY: u64 = 32 << 20;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 6;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
-// impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor e quello di RustyDisks. La finestra per
+// impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks e di RustyStore. La finestra per
 // scegliere un file ne aggiunge tre.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 11 + 3 <= nova_rt::MAX_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 12 + 3 <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -624,9 +626,11 @@ impl Manager {
         let is_shot = application.is_system && name == SHOT;
         let is_disks = application.is_system && name == DISKS;
         let is_security = application.is_system && name == SECURITY;
+        let is_store = application.is_system && name == STORE;
         let is_photos = application.is_system && name == PHOTOS;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
-        let is_single = is_settings || is_files || is_monitor || is_disks || is_security;
+        let is_single =
+            is_settings || is_files || is_monitor || is_disks || is_security || is_store;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
@@ -693,6 +697,8 @@ impl Manager {
             } else if is_security {
                 self.give_security(&mut command, id);
                 requests = Some((Asker::Security, give_requests(&mut command)?));
+            } else if is_store {
+                self.give_installation(&mut command, id);
             } else if is_shot {
                 // Degli altri documenti non ha bisogno.
                 let pictures = Path::new(DOCUMENTS).join(PICTURES);
@@ -744,6 +750,18 @@ impl Manager {
         }
         self.give_disks(command, id);
         Ok(())
+    }
+
+    /// Consegna le applicazioni installate e l'identità. Per installare serve comunque la password di un
+    /// amministratore. Senza, la finestra si apre e lo dice.
+    fn give_installation(&mut self, command: &mut Command, id: u32) {
+        self.give_relayed(command, id, IDENTITY);
+        let packages = self.channels.packages.as_ref();
+        if let Some(packages) = packages.and_then(|packages| packages.share(TIMEOUT).ok()) {
+            // Ora appartiene al comando.
+            let channel = ManuallyDrop::new(packages.0);
+            command.service(nova_package_client::SERVICE, channel.0.raw());
+        }
     }
 
     /// Consegna i dischi esterni, senza il diritto di ripararli. Un programma ne può fare a meno.

@@ -10,6 +10,7 @@ mod bridge;
 mod names;
 pub mod tls;
 pub mod vpn;
+pub mod web;
 
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -124,6 +125,7 @@ pub struct Router {
     sessions: Vec<(SocketHandle, Option<tls::Session>)>,
     /// Server della VPN, e le porte per i suoi messaggi e per i comandi.
     vpn: Option<(Vpn, SocketHandle, SocketHandle)>,
+    web: Option<web::Server>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
@@ -196,6 +198,7 @@ impl Router {
             tls: tls::Server::new(nova_tls::provider()),
             sessions,
             vpn: None,
+            web: None,
             forced: None,
             forced_router: None,
             has_v4: true,
@@ -215,6 +218,14 @@ impl Router {
         let messages = router.sockets.add(message_socket(vpn::PORT, 1 << 20));
         let control = router.sockets.add(message_socket(vpn::CONTROL, 8192));
         router.vpn = Some((Vpn::new(&mut router.interface), messages, control));
+        router
+    }
+
+    /// Come [`Self::new`], con un server HTTP a ogni indirizzo del router, compreso [`PUBLIC`].
+    #[must_use]
+    pub fn with_web(address: Ipv4Addr, answer: web::Answer) -> Self {
+        let mut router = Self::new(address);
+        router.web = Some(web::Server::new(&mut router.sockets, answer));
         router
     }
 
@@ -258,6 +269,9 @@ impl Router {
         self.answer_names();
         self.echo();
         self.echo_encrypted();
+        if let Some(web) = &mut self.web {
+            web.poll(&mut self.sockets);
+        }
         self.bridge.poll(&mut self.interface, &mut self.sockets);
         self.interface.poll(now, &mut self.wire, &mut self.sockets);
     }

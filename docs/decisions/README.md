@@ -393,4 +393,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0222](0222-kit-per-le-applicazioni.md) | Kit per scrivere applicazioni | Approvata per delega, da rivedere |
 | [0223](0223-volumi-ext4-piu-lunghi.md) | Volumi ext4 che si allungano | Approvata per delega, da rivedere |
 | [0224](0224-suono-per-le-applicazioni.md) | Suono per chi scrive applicazioni | Approvata per delega, da rivedere |
+| [0225](0225-rustystore.md) | RustyStore e archivi scelti dall'utente | Presa per delega, da rivedere |
 | [0227](0227-appunti-e-schermo-per-le-applicazioni.md) | Appunti e schermo per chi scrive applicazioni | Approvata per delega, da rivedere |

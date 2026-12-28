@@ -1,0 +1,46 @@
+# RustyStore
+
+Cerca, installa e aggiorna le applicazioni degli [archivi](archivi.md) che l'utente ha aggiunto. Le scelte e i motivi sono nella [decisione 0225](../decisions/0225-rustystore.md). Il nome è provvisorio.
+
+![RustyStore in NOVA OS: le applicazioni di un archivio con un aggiornamento, e una da installare con ciò che le serve](../design/prototipo/nova-os-rustystore.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+## Uso
+
+1. In **Archivi** scrivi indirizzo e chiave, che ricevi da chi gestisce l'archivio. L'archivio si aggiunge solo se il suo elenco è firmato con quella chiave.
+2. Nella pagina iniziale scegli un'applicazione, anche con la ricerca. Vedi editore dichiarato, firma, grandezza, permessi che chiederà e che cos'altro serve.
+3. Con la password di un amministratore si installa insieme a ciò che le serve. Si può annullare.
+4. Se ci sono versioni nuove delle applicazioni installate, **Vedi gli aggiornamenti** le elenca e le installa insieme.
+
+Ogni applicazione chiede i permessi a chi la usa. Le notifiche e la scheda grafica sono concesse dall'inizio: la finestra lo dice prima, e ognuno può toglierle. Per rimuoverne una si usano le [Impostazioni](impostazioni.md), pagina «Applicazioni e permessi», da cui si installa anche un singolo file.
+
+**Nessun archivio è già presente**: NOVA OS non ne ha ancora uno proprio.
+
+## Che cosa può fare il programma
+
+| Riceve | Per |
+|---|---|
+| Rete, se l'utente la consente al primo avvio | Scaricare elenchi e pacchetti |
+| Servizio `pacchetti` | Leggere le applicazioni installate e proporne altre |
+| Servizio `identita` | Chiedere l'autorizzazione a un amministratore, con la sua password |
+| La propria cartella | Conservare gli archivi in `archivi.txt`, diversi per ogni utente |
+
+Non vede documenti, schermo o altre applicazioni. Non può installare un pacchetto alterato: firma, contenuto e chiave li controlla di nuovo il servizio `pacchetti`.
+
+Di ogni archivio conserva il numero dell'ultimo elenco: il server non può offrirne uno più vecchio, per esempio per nascondere un aggiornamento.
+
+## Prove
+
+- **Su Linux:** la finestra con tastiera e mouse e con archivi finti. Campi errati, chiave sbagliata, server spento, disco pieno, password errata, utente non amministratore, applicazione di un altro autore, dipendenza mancante, aggiornamento interrotto a metà, annullamento, testo al 200% nella finestra più piccola.
+- **In QEMU, scenario `rustystore`:** `mario` aggiunge un archivio pubblicato da un server di prova, sbaglia la password, installa un'applicazione con ciò che le serve, ne aggiorna un'altra e apre quella nuova. `anna` non vede i suoi archivi. Ogni punto dello schermo si confronta con l'immagine attesa, poi Linux controlla il disco e il registro delle operazioni.
+
+## Limiti attuali
+
+- La connessione non è cifrata: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
+- Gli aggiornamenti si cercano solo quando la finestra è aperta, e nulla avvisa se ce ne sono.
+- Non ci sono immagini, categorie o valutazioni: gli elenchi non le contengono.
+- Al massimo otto archivi per utente.
+- Un archivio nella rete locale non si può usare: servirebbe un altro permesso, che non viene chiesto.
+- Un pacchetto interrotto ricomincia da capo. Quelli già installati restano.
+- Provato solo con un server di prova dentro QEMU, mai con uno in rete.

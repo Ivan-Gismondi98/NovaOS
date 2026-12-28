@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use nova_interaction::Operation;
-use nova_permissions::Resource;
 use nova_preferences::{Appearance, Preferences, Transparency};
 use nova_ui::TransparencyCost;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
@@ -294,28 +293,6 @@ pub(crate) fn reset() -> Node {
         "Ripristina i valori iniziali",
         ButtonStyle::Secondary,
     )])
-}
-
-/// Nome di un permesso per l'utente.
-pub(crate) fn resource_name(resource: Resource) -> &'static str {
-    match resource {
-        Resource::Documents => "Leggere i documenti",
-        Resource::DocumentChanges => "Modificare i documenti",
-        Resource::RemovableStorage => "Usare dischi e chiavette",
-        Resource::Network => "Usare la rete",
-        Resource::Microphone => "Ascoltare dal microfono",
-        Resource::Camera => "Usare la fotocamera",
-        Resource::Screen => "Leggere lo schermo",
-        Resource::Clipboard => "Leggere gli appunti copiati altrove",
-        Resource::Location => "Conoscere la posizione",
-        Resource::Devices => "Usare dispositivi USB",
-        Resource::Gpu => "Usare la scheda grafica",
-        Resource::Credentials => "Usare le credenziali salvate",
-        Resource::Notifications => "Inviare notifiche",
-        Resource::Background => "Restare attiva senza finestre",
-        Resource::Listening => "Ricevere collegamenti da altri computer",
-        Resource::LocalNetwork => "Raggiungere i dispositivi vicini",
-    }
 }
 
 /// Millisecondi con un decimale.

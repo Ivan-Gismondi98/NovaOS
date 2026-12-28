@@ -14,6 +14,7 @@ mod services;
 mod session;
 mod setup;
 mod shot;
+mod store;
 mod terminal;
 
 use std::fs;
@@ -27,7 +28,9 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, Session, TOOLS};
+use session::{
+    APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session, TOOLS,
+};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -683,6 +686,78 @@ fn anna_pictures(session: &mut Session) -> Outcome {
 const PICTURES: [Turn; 2] = [
     ("mario", "", mario_pictures, End::LogOut),
     ("anna", DEEP_BLUE, anna_pictures, End::ShutDown),
+];
+
+/// Aggiunge un archivio, installa un'applicazione con ciò che le serve, la apre, e ne aggiorna un'altra.
+fn mario_store(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyStore")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("senza-archivi")?;
+    session.click_in(Role::Button, "Archivi")?;
+    session.look("archivi")?;
+    session.click_in(Role::TextField, "Indirizzo")?;
+    session.look("indirizzo")?;
+    session.write(store::ADDRESS)?;
+    session.reach(Role::TextField, "Chiave")?;
+    session.look("chiave")?;
+    let key = session.archive_key()?;
+    session.write(&key)?;
+    session.look("scritta")?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look("aggiunto")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.look("applicazioni")?;
+    session.click_in(Role::ListItem, "Disegno")?;
+    session.look("disegno")?;
+    session.reach(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write("sbagliata")?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look("password-errata")?;
+    session.reach(Role::TextField, "La tua password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look("installata")?;
+    session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
+    session.look("aggiornamenti")?;
+    session.reach(Role::TextField, "La tua password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look("aggiornata")?;
+
+    session.applications_changed();
+    session.click(Part::Bar, "Applicazioni")?;
+    session.look("launcher")?;
+    session.click(Part::Menu, "Disegno")?;
+    session.look("aperta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Gli archivi di mario non sono quelli di anna, che non è amministratore.
+fn anna_store(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyStore")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Non consentire")?;
+    session.look("senza-archivi")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const STORES: [Turn; 2] = [
+    ("mario", "", mario_store, End::LogOut),
+    ("anna", DEEP_BLUE, anna_store, End::ShutDown),
 ];
 
 /// L'immagine comprende il menu aperto, e non la finestra di RustyShot.
@@ -2542,6 +2617,7 @@ fn main() -> Outcome {
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
         Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
+        Some("rustystore") => (STORES.to_vec(), &[STORE]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.
         Some("confronta") => {

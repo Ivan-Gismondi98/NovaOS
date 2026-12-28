@@ -43,7 +43,7 @@ pub(crate) fn run(source: &str, packages: &Packages, administrator: &Packages) {
     // Il server offre un pacchetto diverso da quello indicato.
     let mut other = wanted[0].clone();
     other.path.clone_from(&wanted[1].path);
-    let result = install(&address, &other, administrator, &installer, |_| {});
+    let result = install(&address, &other, administrator, &installer, |_| true);
     assert!(matches!(
         result,
         Err(InstallError::Download(Error::Mismatch))
@@ -53,6 +53,7 @@ pub(crate) fn run(source: &str, packages: &Packages, administrator: &Packages) {
         let mut received = 0;
         install(&address, entry, administrator, &installer, |count| {
             received = count;
+            true
         })
         .unwrap();
         assert_eq!(received, entry.length);

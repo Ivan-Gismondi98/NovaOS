@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use nova_app_manifest::{Platform, Version};
+use nova_app_manifest::{Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_device_access_protocol::Card;
@@ -35,6 +35,7 @@ use rusty_shot::Places;
 use crate::cards::{Cards, Model};
 use crate::copies::Copies;
 use crate::files;
+use crate::session::STORE;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
@@ -78,6 +79,36 @@ struct World {
     cards: Cards,
     packages: Vec<Application>,
     package: PackageChoice,
+}
+
+impl World {
+    /// Installa un'applicazione, o la aggiorna.
+    fn add_package(&mut self, manifest: Manifest) {
+        self.packages.retain(|known| known.name != manifest.name);
+        self.packages.push(Application {
+            version: manifest.version,
+            ..package(&manifest.name)
+        });
+        self.applications
+            .retain(|known| known.name != manifest.name);
+        let permissions = manifest.permissions.into_iter();
+        self.applications.push(Entry {
+            name: manifest.name,
+            title: manifest.title,
+            permissions: permissions
+                .map(|permission| Permission {
+                    resource: permission.resource,
+                    reason: permission.reason,
+                    grant: match rule(Profile::Standard, permission.resource) {
+                        Rule::Automatic => Grant::Allowed,
+                        _ => Grant::Undecided,
+                    },
+                })
+                .collect(),
+        });
+        self.applications
+            .sort_by(|one, other| one.title.cmp(&other.title));
+    }
 }
 
 /// L'applicazione che si sta scegliendo o installando.
@@ -291,6 +322,27 @@ impl Services {
         self.install_package()
             .and_then(|()| self.remove_package("appunti"))
             .map_err(|error| format!("{error:?}"))
+    }
+
+    /// Aggiunge RustyStore, con il permesso del suo manifesto.
+    pub(crate) fn add_store(&self) {
+        self.0.borrow_mut().applications.push(Entry {
+            name: STORE.into(),
+            title: rusty_store::TITLE.into(),
+            permissions: vec![Permission {
+                resource: Resource::Network,
+                reason: "Scaricare le applicazioni dagli archivi che aggiungi.".into(),
+                grant: Grant::Undecided,
+            }],
+        });
+    }
+
+    pub(crate) fn add_package(&self, manifest: Manifest) {
+        self.0.borrow_mut().add_package(manifest);
+    }
+
+    pub(crate) fn is_administrator(&self) -> bool {
+        self.0.borrow().user.role == Role::Administrator
     }
 
     /// Identificativo e nome delle applicazioni installate.
@@ -695,33 +747,7 @@ impl rusty_settings::Services for Services {
         let result = if file.name == files::DAMAGED {
             Err(PackageError::Refused(PackageRefusal::Package))
         } else {
-            let manifest = file.manifest;
-            world.packages.retain(|known| known.name != manifest.name);
-            world.packages.push(Application {
-                version: manifest.version,
-                ..package(&manifest.name)
-            });
-            world
-                .applications
-                .retain(|known| known.name != manifest.name);
-            let permissions = manifest.permissions.into_iter();
-            world.applications.push(Entry {
-                name: manifest.name,
-                title: manifest.title,
-                permissions: permissions
-                    .map(|permission| Permission {
-                        resource: permission.resource,
-                        reason: permission.reason,
-                        grant: match rule(Profile::Standard, permission.resource) {
-                            Rule::Automatic => Grant::Allowed,
-                            _ => Grant::Undecided,
-                        },
-                    })
-                    .collect(),
-            });
-            world
-                .applications
-                .sort_by(|one, other| one.title.cmp(&other.title));
+            world.add_package(file.manifest);
             Ok(())
         };
         world.package.installation = Some(Installation::Ended(result));

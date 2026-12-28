@@ -1,0 +1,30 @@
+[package]
+name = "rusty-store"
+description = "Applicazioni e aggiornamenti dagli archivi scelti dall'utente, in NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-app-manifest = { path = "../../applications/nova-app-manifest" }
+nova-package = { path = "../../applications/nova-package" }
+nova-package-protocol = { path = "../../applications/nova-package-protocol" }
+nova-permissions = { path = "../../services/nova-permissions" }
+nova-repository = { path = "../../applications/nova-repository" }
+nova-repository-client = { path = "../../applications/nova-repository-client" }
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-package-client = { path = "../../applications/nova-package-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-preferences = { path = "../../services/nova-preferences" }
+
+[lints]
+workspace = true
