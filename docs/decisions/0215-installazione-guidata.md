@@ -30,7 +30,7 @@ Il supporto di installazione funzionava solo con un assistente di prova, che non
 ## Conseguenze
 
 - Il supporto contiene in più il servizio grafico e tre driver.
-- Sul supporto non c'è la voce del lettore dello schermo: chi non vede non può ancora installare da solo.
+- Sul supporto non c'è la voce del lettore dello schermo: chi non vede non può ancora installare da solo. Lo aggiunge la [decisione 0242](0242-voce-sul-supporto.md).
 - L'ambiente ha bisogno di più memoria: è provato con 1 GiB.
 
 ## Verifica

@@ -16,8 +16,21 @@ publish = false
 name = "nova-voice"
 bench = false
 
+# Per il supporto di installazione, dove non ci sono file: contiene i dati della lingua. Li legge, durante la
+# compilazione, dalla cartella indicata da `NOVA_VOCE`, preparata da `examples/dati.rs`.
+[[bin]]
+name = "nova-voice-medium"
+path = "src/medium.rs"
+required-features = ["supporto"]
+test = false
+bench = false
+
+[features]
+supporto = ["dep:nova-file-protocol", "dep:nova-file-server", "dep:nova-vfs"]
+
 [dependencies]
 espeak-ng = { version = "=0.3.0", default-features = false }
+nova-vfs = { path = "../../storage/nova-vfs", optional = true }
 
 [dev-dependencies]
 # Regole e suoni dell'italiano: li copia `examples/dati.rs`, il programma non li contiene.
@@ -25,6 +38,8 @@ espeak-ng = { version = "=0.3.0", default-features = false, features = ["bundled
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-audio-client = { path = "../../audio/nova-audio-client" }
+nova-file-protocol = { path = "../../storage/nova-file-protocol", optional = true }
+nova-file-server = { path = "../../storage/nova-file-server", optional = true }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-screen-reader = { path = "../../services/nova-screen-reader" }
 nova-service = { path = "../../services/nova-service" }

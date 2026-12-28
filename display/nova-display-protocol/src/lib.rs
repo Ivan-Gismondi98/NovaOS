@@ -56,7 +56,7 @@ pub use geometry::{Area, MAX_SIDE, Point, Scale, Size};
 pub use image::{Image, Images, Layout, NotDrawable, PIXEL_LENGTH};
 pub use message::Message;
 pub use request::{Cursor, Damage, MAX_AREAS, MAX_REQUEST_LENGTH, Request};
-pub use title::Title;
+pub use title::{Speech, Text, Title};
 
 /// Nome del servizio.
 pub const SERVICE: &str = "display";

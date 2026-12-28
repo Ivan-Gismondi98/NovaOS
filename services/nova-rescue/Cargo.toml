@@ -27,6 +27,8 @@ nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-sata-driver = { path = "../../drivers/nova-sata-driver" }
 nova-screen-driver = { path = "../../drivers/nova-screen-driver" }
+nova-sound = { path = "../../drivers/nova-sound" }
+nova-sound-driver = { path = "../../drivers/nova-sound-driver" }
 nova-startup = { path = "../nova-startup" }
 nova-supervision = { path = "../nova-supervision" }
 nova-usb-driver = { path = "../../drivers/nova-usb-driver" }

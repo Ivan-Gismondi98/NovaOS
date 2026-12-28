@@ -321,7 +321,7 @@ pub(crate) fn check_desktop(directory: &Path) -> Result<(), Error> {
 
 /// Frasi che lo scenario `voce` lascia finire, nell'ordine. Le compone il toolkit: cambiano con le finestre di
 /// `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
-const PHRASES: [&str; 3] = [
+pub(crate) const PHRASES: [&str; 3] = [
     "Applicazioni, menu. Cerca, campo di testo",
     "Titolo, campo di testo",
     "Schermo bloccato, finestra di dialogo. mario. Lo schermo è bloccato. Password. Password, campo protetto",
@@ -330,13 +330,13 @@ const PHRASES: [&str; 3] = [
 const VOICE_TOLERANCE: u16 = 4;
 
 /// La voce deve dire per intero le frasi indicate, come su Linux.
-pub(crate) fn check_voice(directory: &Path) -> Result<(), Error> {
+pub(crate) fn check_voice(directory: &Path, phrases: &[&str]) -> Result<(), Error> {
     let played = read_played(directory)?;
     let mut played = &played[..];
     let data = directory.join("dati-voce");
     let data = data.to_str().ok_or("percorso temporaneo non valido")?;
     volume::voice_example("dati", &[data])?;
-    for (number, phrase) in PHRASES.iter().enumerate() {
+    for (number, phrase) in phrases.iter().enumerate() {
         let path = directory.join(format!("frase-{number}.raw"));
         let output = path.to_str().ok_or("percorso temporaneo non valido")?;
         volume::voice_example("frase", &[data, output, phrase])?;

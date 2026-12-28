@@ -174,6 +174,8 @@ pub(crate) enum Medium {
     Disk,
     /// Un secondo disco, con un assistente che si usa con mouse e tastiera.
     Window,
+    /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
+    Voice,
     /// Una chiavetta, accanto a un'altra che non è un supporto.
     Usb,
 }
@@ -276,7 +278,7 @@ impl Devices {
     pub(crate) fn has_assistant(self) -> bool {
         matches!(
             self,
-            Self::Blank(Medium::Window) | Self::Damaged(Medium::Window)
+            Self::Blank(Medium::Window | Medium::Voice) | Self::Damaged(Medium::Window)
         )
     }
 }
@@ -1775,6 +1777,29 @@ pub(crate) const ALL: &[Scenario] = &[
             "Ambiente di recupero avviato",
             "Servizio grafico pronto",
             "Dischi esaminati: 2",
+            "Installazione confermata",
+            "NOVA OS installato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "installazione-voce",
+        description: "installazione dal supporto con la sola tastiera, ascoltando il lettore dello schermo",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank(Medium::Voice),
+        processor: Processor::Modern,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Servizio grafico pronto",
+            "Dischi esaminati: 2",
+            "Lettore dello schermo pronto",
             "Installazione confermata",
             "NOVA OS installato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",

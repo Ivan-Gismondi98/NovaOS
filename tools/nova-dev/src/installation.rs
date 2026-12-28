@@ -162,7 +162,7 @@ pub(crate) fn create(
         )?;
     }
 
-    if devices == Devices::Blank(Medium::Window) {
+    if matches!(devices, Devices::Blank(Medium::Window | Medium::Voice)) {
         create_disk(directory, SMALL_DISK)?;
         let mut disk = create_empty(&disk::path(directory, 0), LARGE_DISK)?;
         return occupy(&mut disk);

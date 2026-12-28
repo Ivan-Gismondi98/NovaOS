@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 253 voci, 8 sono complete, 180 funzionano solo in QEMU e 65 sono da fare.
+Su 253 voci, 8 sono complete, 181 funzionano solo in QEMU e 64 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 253 voci, 8 sono complete, 180 funzionano solo in QEMU e 65 sono da fare.
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 61 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 33% | 0 | 8 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 42% | 0 | 12 | 2 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
@@ -478,6 +478,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Riepilogo prima di installare, in QEMU.*
 
+- Si può installare anche senza vedere lo schermo: Ctrl+Sistema+Invio accende una voce italiana, che legge tutto ciò che verrà cancellato prima della conferma. Bastano i tasti.
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Un amministratore installa una nuova versione dalle Impostazioni, da un file: si copia accanto a quella in uso mentre il computer resta utilizzabile, e si prova al riavvio. Se non parte, il computer torna a quella precedente.

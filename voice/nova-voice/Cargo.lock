@@ -95,6 +95,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-file-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+]
+
+[[package]]
+name = "nova-file-server"
+version = "0.0.0"
+dependencies = [
+ "nova-file-protocol",
+ "nova-vfs",
+]
+
+[[package]]
 name = "nova-rt"
 version = "0.0.0"
 dependencies = [
@@ -143,14 +158,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-vfs"
+version = "0.0.0"
+
+[[package]]
 name = "nova-voice"
 version = "0.0.0"
 dependencies = [
  "espeak-ng",
  "nova-audio-client",
+ "nova-file-protocol",
+ "nova-file-server",
  "nova-rt",
  "nova-screen-reader",
  "nova-service",
+ "nova-vfs",
 ]
 
 [[package]]

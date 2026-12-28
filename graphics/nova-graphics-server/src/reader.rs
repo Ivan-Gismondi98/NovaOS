@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use nova_display_protocol::Title;
+use nova_display_protocol::Speech;
 use nova_display_protocol::reader::{PROTOCOL, SAY, SERVICE, STOP, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
@@ -21,7 +21,7 @@ pub(crate) struct Reader {
     /// Quando cercarlo. `None` se è collegato, spento o non tornerà più.
     next_attempt: Option<Duration>,
     /// Ciò che c'è sullo schermo: chi accende il lettore deve sapere dov'è.
-    text: Option<Title>,
+    text: Option<Speech>,
     /// Non ha ancora risposto all'ultima richiesta. Una alla volta: chi scrive in fretta sente l'ultimo carattere, invece
     /// di riempire la coda.
     is_busy: bool,
@@ -71,7 +71,7 @@ impl Reader {
     }
 
     /// Dice un testo al posto di quello precedente.
-    pub(crate) fn say(&mut self, text: Title) {
+    pub(crate) fn say(&mut self, text: Speech) {
         self.text = Some(text);
         self.is_waiting = true;
         self.send();

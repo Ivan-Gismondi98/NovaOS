@@ -107,7 +107,10 @@ impl Desk {
     /// L'utente ha scelto un altro aspetto.
     pub(crate) fn restyle(&mut self, theme: ResolvedTheme, appearance: Appearance) -> Outcome {
         self.theme = theme;
-        self.wallpaper = Some(read_wallpaper(&theme)?);
+        // Chi è partito senza sfondo resta senza.
+        if self.wallpaper.is_some() {
+            self.wallpaper = Some(read_wallpaper(&theme)?);
+        }
         for (canvas, _) in &mut self.canvases {
             canvas.set_theme(theme, Some(self.wallpaper.as_ref()));
         }

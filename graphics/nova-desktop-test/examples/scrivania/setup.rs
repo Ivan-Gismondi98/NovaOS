@@ -13,6 +13,7 @@ use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{Button, EventKind, Modifiers, Panel, Place, Request, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
+use nova_preferences::Preferences;
 use nova_setup::{
     BORDER, Computer, Documents, Drive, End, Existing, Fix, News, Place as Destination, Saved,
     Setup,
@@ -133,6 +134,10 @@ struct Room {
     size: Size,
     output: PathBuf,
     actions: String,
+    /// Ultima frase del lettore, se è acceso.
+    phrase: String,
+    /// Frasi che la prova lascia finire.
+    phrases: String,
 }
 
 fn natural_size(view: &View, setup: &Setup) -> Outcome<Size> {
@@ -178,6 +183,8 @@ impl Room {
             size,
             output: output.into(),
             actions: String::new(),
+            phrase: String::new(),
+            phrases: String::new(),
         })
     }
 
@@ -215,7 +222,47 @@ impl Room {
             }
             self.desk.advance();
         }
+        if let Some(text) = self.desk.windows.take_description() {
+            self.phrase = text.as_str().into();
+        }
         Ok(())
+    }
+
+    /// Accende il lettore, che comincia dalla schermata aperta.
+    fn turn_reader_on(&mut self) -> Outcome {
+        self.line("tasti ctrl meta_l ret");
+        self.line("attendi Lettore dello schermo pronto");
+        let preferences = Preferences {
+            reads_aloud: true,
+            ..Preferences::default()
+        };
+        session::restyle(&mut self.desk, &preferences, 0)?;
+        self.settle()
+    }
+
+    /// Lascia finire la frase.
+    fn listen(&mut self) -> Outcome {
+        // Dice più di dieci caratteri al secondo. Prima può finire la frase che questa interrompe.
+        let seconds = 5 + self.phrase.chars().count() / 10;
+        self.line(&format!("riposa {seconds}"));
+        if self.phrase.is_empty() {
+            return Err("il lettore non dice nulla".into());
+        }
+        self.phrases += &std::mem::take(&mut self.phrase);
+        self.phrases.push('\n');
+        Ok(())
+    }
+
+    /// Porta il focus su un componente con Tab.
+    fn reach(&mut self, label: &str) -> Outcome {
+        for _ in 0..12 {
+            let nodes = self.picture.view.semantics(&self.setup);
+            if nodes.iter().any(|node| node.focused && node.name == label) {
+                return Ok(());
+            }
+            self.key(0x2b, "tab")?;
+        }
+        Err(format!("{label} non si raggiunge con la tastiera").into())
     }
 
     /// Il computer comunica qualcosa, e lo scrive nel registro.
@@ -266,6 +313,12 @@ impl Room {
         self.settle()
     }
 
+    fn press_space(&mut self) -> Outcome {
+        self.line("tasti spc");
+        self.desk.windows.text(' ');
+        self.settle()
+    }
+
     /// Il servizio grafico si interrompe e riparte, senza che l'assistente perda il punto a cui era arrivato.
     fn interrupt_graphics(&mut self) -> Outcome {
         let (x, y) = (SCREEN.0 as i32 - 1, 0);
@@ -313,6 +366,45 @@ pub(crate) fn install(output: &Path) -> Outcome<String> {
     if room.world.borrow().end != Some(End::Restart) {
         return Err("il computer non si riavvia".into());
     }
+    Ok(room.actions)
+}
+
+/// Come sopra, con la sola tastiera e ascoltando il lettore dello schermo.
+pub(crate) fn install_by_ear(output: &Path) -> Outcome<String> {
+    let mut room = Room::new(output)?;
+    let drives = vec![drive(0, SMALL, &[])?, drive(1, LARGE, &[OTHER])?];
+    room.tell(News::Drives(drives), "Dischi esaminati: 2")?;
+    room.look("benvenuto")?;
+    room.turn_reader_on()?;
+    room.listen()?;
+    room.reach("Installa")?;
+    room.key(0x28, "ret")?;
+    room.look("dove")?;
+    room.listen()?;
+    room.reach("Su tutto il disco, cancellando ciò che contiene")?;
+    room.press_space()?;
+    room.look("tutto-il-disco")?;
+    room.reach("Continua")?;
+    room.key(0x28, "ret")?;
+    room.look("si-cancella")?;
+    // Ciò che si perderà va detto per intero.
+    room.listen()?;
+    room.reach("Ho capito: ciò che è elencato andrà perso")?;
+    room.press_space()?;
+    room.look("conferma")?;
+    room.listen()?;
+    room.reach("Cancella e installa")?;
+    room.key(0x28, "ret")?;
+    room.line("con-calma");
+    room.tell(News::Installed([1, 0, 0]), "NOVA OS installato: 1.0.0")?;
+    room.look("installato")?;
+    room.listen()?;
+    room.reach("Riavvia")?;
+    room.key(0x28, "ret")?;
+    if room.world.borrow().end != Some(End::Restart) {
+        return Err("il computer non si riavvia".into());
+    }
+    std::fs::write(room.output.join("frasi.txt"), &room.phrases)?;
     Ok(room.actions)
 }
 

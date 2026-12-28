@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 
 use nova_sdk::project::copy_folder;
 
-use crate::{Error, cargo, image};
+use crate::{Error, cargo, image, volume};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
@@ -138,6 +138,7 @@ const SERVICES: [(&str, &str); 3] = [
 const VPN: &str = "nova-vpn-service";
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
 const VOICE: &str = "nova-voice";
+const MEDIUM_VOICE: &str = "nova-voice-medium";
 pub(crate) const VOICE_DIRECTORY: &str = "voice/nova-voice";
 
 /// Il servizio grafico, compilato da [`programs`].
@@ -165,11 +166,45 @@ fn service(name: &str) -> PathBuf {
 
 /// Compila la libreria, se qualcosa è cambiato, e i programmi. Ne restituisce nomi e percorsi.
 pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()?;
-    let sysroot = library(&root)?;
+    let root = root()?;
     let output = root.join("target/nova/programmi");
+    let mut compile = compiler(&root, &output)?;
+    // Uno alla volta: quelli di terze parti hanno versioni bloccate e opzioni proprie.
+    let mut programs = Vec::from(PROGRAMS.map(|(directory, _, _)| directory));
+    programs.dedup();
+    let services = SERVICES.map(|(directory, _)| directory);
+    for directory in programs.into_iter().chain(services) {
+        image::execute(compile.current_dir(root.join(directory)))?;
+    }
+    let directory = output.join(TARGET).join("release");
+    Ok(PROGRAMS
+        .map(|(_, executable, name)| (name, directory.join(executable)))
+        .into())
+}
+
+/// Compila la voce per il supporto di installazione, che contiene i propri dati.
+pub(crate) fn medium_voice() -> Result<PathBuf, Error> {
+    let root = root()?;
+    let data = root.join("target/nova/dati-voce");
+    let path = data.to_str().ok_or("percorso non valido")?;
+    volume::voice_example("dati", &[path])?;
+    let mut compile = compiler(&root, &root.join("target/nova/programmi"))?;
+    compile
+        .args(["--features", "supporto", "--bin", MEDIUM_VOICE])
+        .env("NOVA_VOCE", &data)
+        .current_dir(root.join(VOICE_DIRECTORY));
+    image::execute(&mut compile)?;
+    Ok(service(MEDIUM_VOICE))
+}
+
+fn root() -> Result<PathBuf, Error> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    Ok(root.canonicalize()?)
+}
+
+/// `cargo build` per NOVA OS, da eseguire nella cartella di un programma.
+fn compiler(root: &Path, output: &Path) -> Result<Command, Error> {
+    let sysroot = library(root)?;
     // Un elenco vuoto di funzioni ammesse tiene i programmi sul Rust stabile.
     let flags = [
         cargo::without_local_paths()?.join(" "),
@@ -186,24 +221,13 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
         "CARGO_TARGET_{}_RUSTFLAGS",
         TARGET.to_uppercase().replace('-', "_")
     );
-    // Uno alla volta: quelli di terze parti hanno versioni bloccate e opzioni proprie.
-    let mut programs = Vec::from(PROGRAMS.map(|(directory, _, _)| directory));
-    programs.dedup();
-    let services = SERVICES.map(|(directory, _)| directory);
-    for directory in programs.into_iter().chain(services) {
-        let mut command = cargo_for_nova(&root);
-        command
-            .current_dir(root.join(directory))
-            .args(["build", "--release", "--locked", "--target", TARGET])
-            .arg("--target-dir")
-            .arg(&output)
-            .env(&name, flags.join(" "));
-        image::execute(&mut command)?;
-    }
-    let directory = output.join(TARGET).join("release");
-    Ok(PROGRAMS
-        .map(|(_, executable, name)| (name, directory.join(executable)))
-        .into())
+    let mut command = cargo_for_nova(root);
+    command
+        .args(["build", "--release", "--locked", "--target", TARGET])
+        .arg("--target-dir")
+        .arg(output)
+        .env(&name, flags.join(" "));
+    Ok(command)
 }
 
 fn cargo_for_nova(root: &Path) -> Command {

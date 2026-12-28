@@ -6,7 +6,7 @@
 //! gli altri dischi USB. Quelli l'assistente li riceve solo se li chiede, per copiarci i documenti.
 //!
 //! Se il supporto contiene il servizio grafico, l'assistente ha uno schermo, una tastiera e un mouse, vedere
-//! [`graphics`]. Altrimenti è un programma senza schermo, che serve alle prove.
+//! [`graphics`], e il lettore dello schermo se c'è anche una voce, vedere [`speech`]. Altrimenti è un programma senza schermo, che serve alle prove.
 
 #![no_std]
 #![no_main]
@@ -60,6 +60,7 @@ macro_rules! log {
 }
 
 mod graphics;
+mod speech;
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[unsafe(no_mangle)]

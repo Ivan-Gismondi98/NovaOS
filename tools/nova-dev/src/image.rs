@@ -55,7 +55,7 @@ const TEST_ASSISTANT: &str = "nova-rescue-test";
 const WINDOW_ASSISTANT: &str = "prova-installazione";
 const ASSISTANT_FILE: &str = "::/nova/assistente.elf";
 /// Programmi che il supporto contiene in più se l'assistente ha una finestra. Schermo e input si guastano a comando.
-const WINDOW_PROGRAMS: [(&str, &str, &str); 3] = [
+const WINDOW_PROGRAMS: [(&str, &str, &str); 5] = [
     (
         "nova-faulty-input-driver",
         "::/nova/driver-input.elf",
@@ -71,8 +71,19 @@ const WINDOW_PROGRAMS: [(&str, &str, &str); 3] = [
         "::/nova/driver-schermo-avvio.elf",
         "driver-schermo-avvio",
     ),
+    (
+        "nova-sound-driver",
+        "::/nova/driver-audio.elf",
+        "driver-audio",
+    ),
+    (
+        "nova-audio-service",
+        "::/nova/audio.elf",
+        nova_supervision::rescue::AUDIO,
+    ),
 ];
 const GRAPHICS_FILE: &str = "::/nova/grafica.elf";
+const READER_FILE: &str = "::/nova/lettore.elf";
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
@@ -409,7 +420,7 @@ fn medium_programs(
     scenario: &Scenario,
     directory: &Path,
 ) -> Result<Vec<(PathBuf, &'static str, &'static str)>, Error> {
-    use nova_supervision::rescue::{GRAPHICS, MODULE};
+    use nova_supervision::rescue::{GRAPHICS, MODULE, READER};
 
     let find = |(name, path, module)| (directory.join(name), path, module);
     let mut programs: Vec<_> = MEDIUM_PROGRAMS.map(find).into();
@@ -423,6 +434,7 @@ fn medium_programs(
     let (_, assistant) = assistant.ok_or("assistente non compilato")?;
     programs.push((assistant, ASSISTANT_FILE, MODULE));
     programs.push((std_library::graphics_server(), GRAPHICS_FILE, GRAPHICS));
+    programs.push((std_library::medium_voice()?, READER_FILE, READER));
     Ok(programs)
 }
 

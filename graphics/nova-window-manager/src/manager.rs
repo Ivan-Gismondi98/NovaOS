@@ -5,7 +5,7 @@ use core::time::Duration;
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
     Appearance, Area, Desktops, Event, EventKind, KeyboardLayout, Margins, Notification,
-    OpenWindow, Place, Point, Pointing, Refusal, Request, Size, Title, WindowId,
+    OpenWindow, Place, Point, Pointing, Refusal, Request, Size, Speech, Title, WindowId,
 };
 
 use crate::geometry::{screen_near, screen_of, sides};
@@ -97,7 +97,7 @@ pub struct WindowManager {
     /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
     pub(crate) has_asked_lock: bool,
     /// Da dire, se un lettore dello schermo è acceso. Conta solo l'ultima.
-    description: Option<Title>,
+    description: Option<Speech>,
     pub(crate) desktops: Desktops,
     /// Desktop come li conosce la scrivania.
     pub(crate) known_desktops: Desktops,
@@ -619,7 +619,7 @@ impl WindowManager {
     }
 
     /// Descrizione del componente in uso arrivata per ultima, da consegnare al lettore dello schermo.
-    pub fn take_description(&mut self) -> Option<Title> {
+    pub fn take_description(&mut self) -> Option<Speech> {
         self.description.take()
     }
 

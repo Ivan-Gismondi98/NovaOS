@@ -2307,6 +2307,10 @@ fn main() -> Outcome {
             let actions = setup::install(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
+        Some("installazione-voce") => {
+            let actions = setup::install_by_ear(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
         Some("riparazione-guidata") => {
             let actions = setup::repair(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);

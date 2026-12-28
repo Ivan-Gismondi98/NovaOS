@@ -10,7 +10,7 @@ use core::time::Duration;
 use nova_block::{Description, MAX_LENGTH, PROTOCOL as DISK, Part, Request, removable, reply};
 use nova_rt::ipc::{Channel, Handle, Message, Received};
 use nova_rt::process::Priority;
-use nova_startup::{Child, Resources};
+use nova_startup::{Child, Resources, watch};
 use nova_supervision::Failures;
 use nova_volumes::{
     ADD_CLIENT, ADD_EXTERNAL_DISK, ADD_SOURCE, DISK_LOST, DISK_READY, PROTOCOL, SET_PROGRAM,
@@ -18,7 +18,7 @@ use nova_volumes::{
 };
 
 use crate::Problem;
-use crate::devices::{Devices, watch};
+use crate::devices::Devices;
 
 /// Pagine del gestore, comprese quelle dei servizi dei file: bastano per due volumi in uso.
 pub(crate) const PAGES: u64 = 3600;
