@@ -26,6 +26,7 @@ Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pac
 | mpg123 | 1.32.5 | `mpg123` | Un file MP3, con `-o oss` | Riuscito, provato a mano |
 | l3afpad | 0.8.18 | `l3afpad`, editor con GTK 3 | Testo scritto e salvato, menu, chiusura | Riuscito, provato a mano |
 | galculator | 2.1.4 | `galculator`, calcolatrice con GTK 3 | Un conto dalla tastiera | Riuscito, provato a mano |
+| featherpad | 1.4.1 | `featherpad`, editor con Qt 5 | Testo scritto | Riuscito, provato a mano |
 
 La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
 

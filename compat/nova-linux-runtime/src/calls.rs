@@ -15,7 +15,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
-use nova_linux_abi::{Access, Errno, FileRecord, PAGE, encode, name, number};
+use nova_linux_abi::{Access, Errno, FileRecord, PAGE, WakeRule, encode, name, number};
 use nova_linux_signals::SIGNALS;
 use nova_rt::{log_format, placed, thread};
 
@@ -790,6 +790,7 @@ impl Linux {
         const WAKE: u64 = 1;
         const MOVE: u64 = 3;
         const COMPARE_AND_MOVE: u64 = 4;
+        const WAKE_AND_CHANGE: u64 = 5;
         const WAIT_WITH_BITS: u64 = 9;
         const WAKE_WITH_BITS: u64 = 10;
         let [address, operation, value, time, target, last] = arguments;
@@ -834,6 +835,15 @@ impl Linux {
                 }
                 let woken = self.futexes.wake(address, count, bits);
                 Ok(woken + self.futexes.move_to(address, time, target))
+            }
+            WAKE_AND_CHANGE => {
+                let rule = WakeRule::decode(last as u32)?;
+                let old = self.memory.exchange(target, |old| rule.apply(old))?;
+                let mut woken = self.futexes.wake(address, count, bits);
+                if rule.is_met(old) {
+                    woken += self.futexes.wake(target, u64::from(time as u32), bits);
+                }
+                Ok(woken)
             }
             _ => Err(self.refuse(number::FUTEX)),
         }

@@ -37,7 +37,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
 | Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
-| Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
+| Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, anche con una modifica, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
 | Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
 
 Ogni altra chiamata restituisce `ENOSYS` e compare una volta nel registro, con nome e numero.

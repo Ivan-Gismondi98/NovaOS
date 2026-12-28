@@ -4,6 +4,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
+use core::sync::atomic::{AtomicU32, Ordering};
 use core::{ptr, slice};
 
 use crate::shared::View;
@@ -165,6 +166,28 @@ impl Memory {
         let start = ptr::with_exposed_provenance_mut(address as usize);
         // SAFETY: come sopra, ed è scrivibile.
         Ok(unsafe { slice::from_raw_parts_mut(start, length as usize) })
+    }
+
+    /// Sostituisce un numero e restituisce quello di prima. Intanto un altro thread può usarlo.
+    pub(crate) fn exchange(
+        &mut self,
+        address: u64,
+        change: impl Fn(u32) -> u32,
+    ) -> Result<u32, Errno> {
+        if !address.is_multiple_of(4) {
+            return Err(Errno::Invalid);
+        }
+        self.check(address, 4, |access| access.read && access.write)?;
+        // SAFETY: la memoria esiste, è modificabile e allineata.
+        let word =
+            unsafe { AtomicU32::from_ptr(ptr::with_exposed_provenance_mut(address as usize)) };
+        let mut old = word.load(Ordering::SeqCst);
+        while let Err(current) =
+            word.compare_exchange_weak(old, change(old), Ordering::SeqCst, Ordering::SeqCst)
+        {
+            old = current;
+        }
+        Ok(old)
     }
 
     fn check(
