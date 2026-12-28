@@ -10,6 +10,7 @@ use nova_display_protocol::{
 use nova_interaction::Operation;
 use nova_permissions::Resource;
 use nova_preferences::{Applications, Gestures, MAX_FAVORITES, Notifications};
+use nova_settings_index::Page;
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
@@ -18,7 +19,7 @@ use nova_ui::{Application, Shortcut, View};
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::installed::{SETTINGS, SHOT};
-use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
+use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, KEYBOARD, LAUNCHER, LOCK,
     LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
@@ -89,6 +90,8 @@ pub(crate) struct Leaving {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Launch(String),
+    /// Apre le impostazioni su una pagina, o ce le porta se sono già aperte. Risposta come per [`Self::Launch`].
+    OpenSettings(Page),
     /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
     Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
@@ -665,6 +668,8 @@ impl State {
             Action::Submit(SEARCH) => {
                 if let Some(first) = search(&self.installed, self.search.text()).first() {
                     self.open_from_launcher(*first);
+                } else if let Some((_, page)) = self.found_settings().first() {
+                    self.open_setting(*page);
                 }
                 return;
             }
@@ -774,6 +779,11 @@ impl State {
             .find_map(|list| position(id, list, self.installed.len()))
         {
             self.open_from_launcher(index);
+        } else {
+            let found = self.found_settings();
+            if let Some(index) = position(id, SETTING, found.len()) {
+                self.open_setting(found[index].1);
+            }
         }
     }
 
@@ -796,6 +806,31 @@ impl State {
         if let Some(index) = self.settings() {
             self.use_application(index);
         }
+    }
+
+    /// Impostazioni che corrispondono al testo cercato nel launcher.
+    pub(crate) fn found_settings(&self) -> Vec<(&'static str, Page)> {
+        if self.has_settings() {
+            nova_settings_index::find(self.search.text())
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn open_setting(&mut self, page: Page) {
+        // La tastiera torna alla finestra di prima finché non compare quella nuova.
+        self.close_menu();
+        if self.is_starting(SETTINGS) {
+            return;
+        }
+        let ids = self.running.iter().filter(|(_, name)| name == SETTINGS);
+        let ids: Vec<u32> = ids.map(|(id, _)| *id).collect();
+        let mut windows = self.windows.iter();
+        if let Some(window) = windows.find(|window| ids.contains(&window.application)) {
+            self.commands.push(Command::Activate(window.number));
+        }
+        self.starting.push(SETTINGS.into());
+        self.commands.push(Command::OpenSettings(page));
     }
 
     /// Avvia chi legge lo schermo. Lo fa prima di mostrare la propria finestra, quindi un menu aperto resta visibile.

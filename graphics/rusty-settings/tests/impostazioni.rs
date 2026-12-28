@@ -62,6 +62,8 @@ struct World {
     /// Finestra per scegliere un file: che cosa accetta, e che cosa ha deciso l'utente.
     wanted: Option<Wanted>,
     chosen: Option<Option<Chosen>>,
+    /// Chiesta da un altro programma.
+    page: Option<Page>,
     /// Contenuti usati al posto dei suoni.
     files: Vec<(String, Vec<u8>)>,
     /// Eventi ascoltati.
@@ -352,6 +354,10 @@ impl Services for Fake {
         let chosen = world.chosen.take()?;
         world.wanted = None;
         Some(chosen)
+    }
+
+    fn wanted_page(&mut self) -> Option<Page> {
+        self.0.borrow_mut().page.take()
     }
 
     fn network(&mut self) -> Connection {
@@ -725,6 +731,16 @@ fn every_choice_is_saved_at_once() {
 
     window.click(Role::Button, "Ripristina i valori iniziali");
     assert_eq!(window.preferences(), Preferences::default());
+}
+
+#[test]
+fn another_program_can_ask_for_a_page() {
+    let mut window = Window::new(World::default());
+    assert!(!window.settings.work());
+    window.world.borrow_mut().page = Some(Page::Time);
+    assert!(window.settings.work());
+    assert_eq!(window.settings.page(), Page::Time);
+    assert!(!window.settings.work());
 }
 
 #[test]

@@ -191,6 +191,19 @@ fn anna_launcher(session: &mut Session) -> Outcome {
     session.look("chiuso")?;
     session.touch(Part::Dock, "Applicazioni")?;
     session.look("toccato")?;
+    // Una singola impostazione, prima con le Impostazioni chiuse e poi aperte.
+    session.write("fuso")?;
+    session.look("impostazione")?;
+    session.key(ENTER)?;
+    session.look("fuso-orario")?;
+    session.click(Part::Dock, "Applicazioni")?;
+    session.look("launcher-di-nuovo")?;
+    session.write("colore")?;
+    session.look("altra-impostazione")?;
+    session.click(Part::Menu, "Colore")?;
+    session.look("aspetto")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
     session.click(Part::Menu, "Spegni")
 }
 

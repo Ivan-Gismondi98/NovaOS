@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 257 voci, 8 sono complete, 187 funzionano solo in QEMU e 62 sono da fare.
+Su 258 voci, 8 sono complete, 188 funzionano solo in QEMU e 62 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 257 voci, 8 sono complete, 187 funzionano solo in QEMU e 62 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 63 | 6 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 64 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 33% | 0 | 8 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -232,7 +232,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate: la scrivania di tre utenti, ciascuno con il proprio tema. Le due applicazioni nel dock sono di prova.*
 
 - La barra mostra l'elenco delle finestre, l'ora e il menu dell'utente. Il dock avvia le applicazioni e porta davanti quelle aperte.
-- Il launcher cerca le applicazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
+- Il launcher cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
 - Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.
@@ -277,6 +277,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Il launcher di NOVA OS in NOVA Pure, con applicazioni preferite e recenti, e in NOVA Deep Blue, con il testo grande](docs/design/prototipo/nova-os-launcher.jpg)
 
 *Schermate reali in QEMU, affiancate: il launcher di due utenti.*
+
+![Il launcher di NOVA OS trova l'impostazione «Fuso orario», e sceglierla apre le Impostazioni sulla pagina Data e ora](docs/design/prototipo/nova-os-cerca-impostazioni.jpg)
+
+*Schermate reali in QEMU, affiancate.*
 
 ![Notifiche in NOVA OS: l'avviso di un'applicazione in NOVA Pure e quello di un'applicazione che si è interrotta in NOVA Deep Blue](docs/design/prototipo/nova-os-notifiche.jpg)
 

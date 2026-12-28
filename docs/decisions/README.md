@@ -360,6 +360,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0245](0245-finestra-per-dividere.md) | Finestra per dividere un disco in volumi | Presa per delega, da rivedere |
 | [0246](0246-greco-e-cirillico.md) | Greco, cirillico e lettere dell'Europa centrale | Presa per delega, da rivedere |
 | [0247](0247-nome-di-un-volume.md) | Nome di un volume nuovo | Presa per delega, da rivedere |
+| [0248](0248-impostazioni-nel-launcher.md) | Singole impostazioni nella ricerca del launcher | Presa per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

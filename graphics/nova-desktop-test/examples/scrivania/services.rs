@@ -26,8 +26,8 @@ use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary
 use rusty_settings::Services as _;
 use rusty_settings::{
     BackupContents, Connection, Entry, FirewallChange, Grant, Installation, PackageError,
-    PackageFile, Permission, Question, Refusal, Role, SavedVpn, Sounds, UpdateError, UpdateFile,
-    User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
+    PackageFile, Page, Permission, Question, Refusal, Role, SavedVpn, Sounds, UpdateError,
+    UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
 
@@ -55,6 +55,8 @@ struct World {
     sounds: SoundPreferences,
     /// Che cosa serve a un'applicazione, con il suo nome, finché la finestra per scegliere un file non si apre.
     request: Option<(&'static str, FileRequest)>,
+    /// Pagina delle impostazioni chiesta dal launcher.
+    page: Option<Page>,
     /// Che cosa ha deciso l'utente.
     chosen: Option<Option<Chosen>>,
     /// Come [`Self::chosen`], per un file da salvare.
@@ -100,6 +102,11 @@ struct Updates {
 pub(crate) struct Services(Rc<RefCell<World>>);
 
 impl Services {
+    /// Pagina che le impostazioni devono mostrare.
+    pub(crate) fn show_page(&self, page: Page) {
+        self.0.borrow_mut().page = Some(page);
+    }
+
     /// Le applicazioni chiedono ciò che `tools/nova-dev`, `create_desktop`, scrive nei loro manifesti.
     pub(crate) fn new(preferences: Preferences, name: &str, now: u64, first: u64) -> Self {
         let permission = |resource, reason: &str| Permission {
@@ -130,6 +137,7 @@ impl Services {
             speakers: AUTOMATIC,
             sounds: SoundPreferences::default(),
             request: None,
+            page: None,
             chosen: None,
             saved: None,
             user: User {
@@ -585,6 +593,10 @@ impl rusty_settings::Services for Services {
 
     fn chosen_file(&mut self) -> Option<Option<Chosen>> {
         self.0.borrow_mut().chosen.take()
+    }
+
+    fn wanted_page(&mut self) -> Option<Page> {
+        self.0.borrow_mut().page.take()
     }
 
     fn user(&mut self) -> Result<User, String> {

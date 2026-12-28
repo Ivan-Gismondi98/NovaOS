@@ -382,6 +382,8 @@ impl Desktop<'_> {
                     }
                     self.state.ended(ended.id, is_interrupted);
                 }
+                // Va solo alle impostazioni.
+                Answer::Page(_) => {}
                 Answer::Reply(reply) => match (self.asked.pop_front(), reply) {
                     (Some(Asked::Launch), Reply::Started(id)) => self.state.launched(id),
                     (Some(Asked::Launch), Reply::Refused(refusal)) => {
@@ -534,6 +536,9 @@ impl Desktop<'_> {
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {
                 self.ask(&Question::Launch(&name), Asked::Launch)?;
+            }
+            Command::OpenSettings(page) => {
+                self.ask(&Question::OpenSettings(page.name()), Asked::Launch)?;
             }
             Command::Identify(id) => {
                 self.ask(&Question::GetRunning(0), Asked::Identity(id, 0))?;

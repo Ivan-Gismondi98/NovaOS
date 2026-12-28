@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use nova_app_manifest::Platform;
 use nova_app_protocol::{
-    DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE,
+    DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE, SHOW_PAGE,
 };
 use nova_audio_client::Audio;
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
@@ -543,6 +543,7 @@ impl Manager {
                 let picture = find_picture(path).ok_or(Refusal::NotFound)?;
                 self.launch(PHOTOS, Some(picture)).map(Reply::Started)
             }
+            Request::OpenSettings(page) => self.open_settings(page).map(Reply::Started),
             Request::GetRunning(index) => {
                 let running = self.running.get(index as usize).ok_or(Refusal::NotFound)?;
                 Ok(Reply::Running {
@@ -599,8 +600,19 @@ impl Manager {
         }
     }
 
-    /// `picture` è l'immagine da mostrare: ha effetto solo per il programma che le apre.
-    fn launch(&mut self, name: &str, picture: Option<PathBuf>) -> Result<u32, Refusal> {
+    /// Apre le impostazioni su una pagina. A quelle già aperte lo comunica: se il nome è sbagliato lo ignorano.
+    fn open_settings(&mut self, page: &str) -> Result<u32, Refusal> {
+        let open = |running: &&Running| running.is_single && running.name == SETTINGS;
+        let Some(running) = self.running.iter().find(open) else {
+            return self.launch(SETTINGS, Some(page.into()));
+        };
+        let (_, channel) = running.requests.as_ref().ok_or(Refusal::Unavailable)?;
+        send(channel, SHOW_PAGE, page.as_bytes()).map_err(|_| Refusal::Unavailable)?;
+        Ok(running.id)
+    }
+
+    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni: ha effetto solo per il programma che lo apre.
+    fn launch(&mut self, name: &str, subject: Option<PathBuf>) -> Result<u32, Refusal> {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;
         let is_files = application.is_system && name == FILES;
@@ -660,6 +672,7 @@ impl Manager {
         let mut requests = None;
         let command = command.and_then(|mut command| {
             if is_settings {
+                command.args(&subject);
                 requests = Some((Asker::Settings, self.give_settings(&mut command, id)?));
             } else if is_monitor {
                 requests = Some((Asker::Monitor, give_requests(&mut command)?));
@@ -682,7 +695,7 @@ impl Manager {
                 fs::create_dir_all(&pictures)?;
                 command.folder("/immagini", pictures, true);
             } else if is_photos {
-                give_pictures(&mut command, picture.as_deref())?;
+                give_pictures(&mut command, subject.as_deref())?;
             }
             Ok(command)
         });

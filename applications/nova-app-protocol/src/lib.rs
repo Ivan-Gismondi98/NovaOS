@@ -44,6 +44,9 @@ pub enum Request<'a> {
     /// Apre un'immagine dei documenti, di cui si indica il percorso a partire da quella cartella. Risposta:
     /// [`Reply::Started`].
     ShowPicture(&'a str),
+    /// Apre le impostazioni sulla pagina con questo nome, o ce le porta se sono già aperte. Risposta:
+    /// [`Reply::Started`].
+    OpenSettings(&'a str),
     /// Applicazione avviata alla posizione indicata, in ordine di avvio.
     GetRunning(u32),
     /// Ferma subito l'applicazione avviata con questo numero, che può perdere ciò che non ha salvato.
@@ -299,6 +302,7 @@ impl<'a> Request<'a> {
             Self::KeepRestored => (13, Some(0)),
             Self::GetUsage(id) => (10, write(buffer, &id.to_le_bytes(), "")),
             Self::ShowPicture(path) => (14, write(buffer, &[], path)),
+            Self::OpenSettings(page) => (15, write(buffer, &[], page)),
         };
         Some((kind, length?))
     }
@@ -341,6 +345,7 @@ impl<'a> Request<'a> {
             }
             13 if data.is_empty() => Self::KeepRestored,
             14 => Self::ShowPicture(str::from_utf8(data).ok()?),
+            15 => Self::OpenSettings(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }
@@ -462,6 +467,9 @@ impl Ended {
     }
 }
 
+/// Messaggio che il gestore invia alle impostazioni già aperte: la pagina da mostrare, scelta dall'utente altrove.
+pub const SHOW_PAGE: u32 = 201;
+
 #[cfg(test)]
 mod tests {
     use nova_audio_protocol::Use;
@@ -492,6 +500,7 @@ mod tests {
             Request::GetMachineUsage,
             Request::GetUsage(7),
             Request::ShowPicture("Viaggi/Città/foto 1.jpg"),
+            Request::OpenSettings("copie"),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];

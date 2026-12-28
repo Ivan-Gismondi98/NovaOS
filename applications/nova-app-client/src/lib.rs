@@ -9,7 +9,7 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use core::time::Duration;
 
-use nova_app_protocol::{MAX_LENGTH, PROTOCOL};
+use nova_app_protocol::{MAX_LENGTH, PROTOCOL, SHOW_PAGE};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
@@ -38,14 +38,18 @@ pub enum Incoming {
     /// Alla richiesta più vecchia ancora senza risposta.
     Reply(Reply),
     Ended(Ended),
+    /// Solo alle impostazioni: la pagina che l'utente vuole vedere.
+    Page(String),
 }
 
-/// Collegamento della scrivania con il gestore.
+/// Collegamento della scrivania, o di un'applicazione del sistema, con il gestore.
 #[derive(Debug)]
 pub struct Applications {
     channel: Channel,
     /// Arrivati mentre si attendeva una risposta.
     ended: VecDeque<Ended>,
+    /// Conta solo l'ultima.
+    page: Option<String>,
 }
 
 impl Applications {
@@ -54,6 +58,7 @@ impl Applications {
         Self {
             channel,
             ended: VecDeque::new(),
+            page: None,
         }
     }
 
@@ -68,6 +73,14 @@ impl Applications {
     /// Apre un'immagine dei documenti. `path` parte da quella cartella.
     pub fn show_picture(&mut self, path: &str, timeout: Option<Duration>) -> Result<u32, Error> {
         match self.ask(&Request::ShowPicture(path), timeout)? {
+            Reply::Started(id) => Ok(id),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Apre le impostazioni sulla pagina con questo nome.
+    pub fn open_settings(&mut self, page: &str, timeout: Option<Duration>) -> Result<u32, Error> {
+        match self.ask(&Request::OpenSettings(page), timeout)? {
             Reply::Started(id) => Ok(id),
             _ => Err(Error::Protocol),
         }
@@ -110,6 +123,7 @@ impl Applications {
         loop {
             match self.receive(timeout)? {
                 Incoming::Ended(ended) => self.ended.push_back(ended),
+                Incoming::Page(page) => self.page = Some(page),
                 Incoming::Reply(Reply::Refused(refusal)) => return Err(Error::Refused(refusal)),
                 Incoming::Reply(reply) => return Ok(reply),
             }
@@ -147,12 +161,24 @@ impl Applications {
     pub fn ended(&mut self) -> Result<Option<Ended>, Error> {
         match self.incoming()? {
             Some(Incoming::Ended(ended)) => Ok(Some(ended)),
-            Some(Incoming::Reply(_)) => Err(Error::Protocol),
+            Some(_) => Err(Error::Protocol),
             None => Ok(None),
         }
     }
 
-    /// Da attendere, insieme ad altro, per sapere quando un'applicazione finisce.
+    /// Per le impostazioni, quando non hanno richieste in attesa: la pagina che l'utente ha chiesto altrove.
+    pub fn page(&mut self) -> Result<Option<String>, Error> {
+        loop {
+            match self.receive(NOW) {
+                Ok(Incoming::Page(page)) => self.page = Some(page),
+                Ok(_) => return Err(Error::Protocol),
+                Err(Error::Call(CallError::TimedOut)) => return Ok(self.page.take()),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Da attendere, insieme ad altro, per sapere quando arriva qualcosa.
     #[must_use]
     pub fn handle(&self) -> &Handle {
         &self.channel.0
@@ -167,6 +193,10 @@ impl Applications {
         let data = &data[..received.length];
         if let Some(ended) = Ended::decode(received.kind, data) {
             return Ok(Incoming::Ended(ended));
+        }
+        if received.kind == SHOW_PAGE {
+            let page = str::from_utf8(data).map_err(|_| Error::Protocol)?;
+            return Ok(Incoming::Page(page.into()));
         }
         let reply = Reply::decode(received.kind, data);
         reply.map(Incoming::Reply).ok_or(Error::Protocol)

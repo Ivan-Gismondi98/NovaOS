@@ -215,6 +215,7 @@ Peso 8, in corso.
 - QEMU, `impostazioni`: trasparenza di finestre e pannelli, automatica secondo la velocità del computer
 - QEMU, `scrivania`: barra, dock, menu e ripartenza della scrivania dopo un guasto
 - QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania
+- QEMU, `launcher`: ricerca delle singole impostazioni dal launcher, che apre la pagina giusta
 - QEMU, `notifiche`: notifiche delle applicazioni e del sistema, silenziose a scelta
 - QEMU, `controlli`: Controlli rapidi, con rete, volume e Non disturbare
 - da fare: luminosità, Bluetooth e batteria nei Controlli rapidi
