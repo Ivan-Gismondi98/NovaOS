@@ -3274,8 +3274,7 @@ fn voce(output: &Path, is_slow: bool) -> Outcome<String> {
     let session = &mut mario;
     session.look("benvenuto")?;
     // Prima dell'accesso nessuno ha ancora scelto il lettore.
-    session.line("tasti ctrl meta_l ret");
-    session.line("attendi Lettore dello schermo pronto");
+    session.turn_reader_on()?;
     if is_slow {
         session.line("attendi-con-calma Voce naturale pronta");
     }

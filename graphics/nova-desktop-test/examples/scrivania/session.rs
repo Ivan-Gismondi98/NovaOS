@@ -461,11 +461,16 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
 }
 
 pub(crate) fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> Outcome {
+    // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
+    let automatic = std::env::var_os("NOVA_TRASPARENZA").is_some();
+    restyle_with(desk, preferences, now, automatic)
+}
+
+/// `automatic` è la trasparenza che il servizio grafico sceglie da solo.
+fn restyle_with(desk: &mut Desk, preferences: &Preferences, now: u64, automatic: bool) -> Outcome {
     let quarters = nova_time_zone::utc_quarters(preferences.time_zone, now * 60);
     let minute = (now as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
     let time = MinuteOfDay::new((minute / 60) as u8, (minute % 60) as u8).ok_or("ora")?;
-    // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
-    let automatic = std::env::var_os("NOVA_TRASPARENZA").is_some();
     let (theme, mut appearance) = preferences
         .at(time, automatic)
         .map_err(|error| format!("{error:?}"))?;
@@ -589,7 +594,12 @@ impl Session {
     ) -> Outcome<Self> {
         let mut desk = Desk::new()?;
         let computer = Computer::new(0);
-        restyle(&mut desk, &Preferences::default(), computer.now)?;
+        if user.is_some() {
+            restyle(&mut desk, &Preferences::default(), computer.now)?;
+        } else {
+            // Appena acceso, il servizio grafico non ha ancora ricevuto preferenze: non misura la trasparenza.
+            restyle_with(&mut desk, &Preferences::default(), computer.now, false)?;
+        }
         desk.windows.lock();
         let purpose = match user {
             Some(_) => Purpose::LogIn,
@@ -633,6 +643,19 @@ impl Session {
         self.desk.windows.set_can_lock(password.is_some());
         self.desk.windows.unlock();
         self.open()
+    }
+
+    /// Accende il lettore prima dell'accesso. Il servizio grafico applica di nuovo l'aspetto iniziale, e misura la
+    /// trasparenza.
+    pub(crate) fn turn_reader_on(&mut self) -> Outcome {
+        self.line("tasti ctrl meta_l ret");
+        self.line("attendi Lettore dello schermo pronto");
+        let preferences = Preferences {
+            reads_aloud: true,
+            ..Preferences::default()
+        };
+        restyle(&mut self.desk, &preferences, self.computer.now)?;
+        self.settle()
     }
 
     /// Sistema+L.
