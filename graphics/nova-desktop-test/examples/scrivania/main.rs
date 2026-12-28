@@ -1065,7 +1065,41 @@ fn anna_gestures(session: &mut Session) -> Outcome {
     session.look("notifiche")?;
     session.key(ESCAPE)?;
     session.look("notifiche-chiuse")?;
+    // Sulla finestra delle Impostazioni lo stesso gesto fa altro.
+    session.click_in(Role::NavigationItem, KEYBOARD)?;
+    session.look("tastiera")?;
+    session.click_in(Role::NavigationItem, GESTURES)?;
+    session.look("di-nuovo-i-gesti")?;
+    session.point_in(Role::Slider, "Tempo del doppio clic")?;
+    session.wheel(31)?;
+    session.look("gesti-per-applicazione")?;
+    session.click_in(Role::Button, "Scegli un'applicazione…")?;
+    session.look("quale-applicazione")?;
+    session.click_in(Role::Button, "Impostazioni")?;
+    session.look("gesti-nelle-impostazioni")?;
+    session.click_in(
+        Role::Button,
+        "3 dita verso l'alto: come altrove (Notifiche)",
+    )?;
+    session.look("scelta-nelle-impostazioni")?;
+    session.click_in(Role::Radio, "Applicazioni")?;
+    session.look("scelto-nelle-impostazioni")?;
+    // Già in fondo: finché il gesto non è riconosciuto le dita fanno scorrere la pagina, più o meno secondo i tempi.
+    session.wheel(12)?;
+    // Lontano dalla finestra: dopo un tocco il mouse non evidenzia più ciò che ha sotto.
+    session.point_at(60, 690)?;
+    session.look("in-fondo")?;
+    session.swipe_on_window()?;
+    session.look("launcher-dalla-finestra")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.swipe()?;
+    session.look("notifiche-dallo-sfondo")?;
+    session.key(ESCAPE)?;
+    session.look("di-nuovo-chiuse")?;
     session.restore_gestures()?;
+    session.swipe_on_window()?;
+    session.look("ripristinato-sulla-finestra")?;
     session.swipe()?;
     session.look("ripristinato")?;
     session.click(Part::Bar, session.name)?;

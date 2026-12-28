@@ -38,6 +38,9 @@ pub trait Services {
     /// Applicazioni installate, in ordine di nome.
     fn applications(&mut self) -> Vec<Entry>;
 
+    /// Identificativo e nome delle applicazioni che possono avere una finestra, comprese quelle del sistema.
+    fn windowed(&mut self) -> Vec<(String, String)>;
+
     /// Registra la scelta su un permesso, anche per le prossime sessioni.
     fn choose(&mut self, name: &str, resource: Resource, is_allowed: bool) -> Result<(), String>;
 

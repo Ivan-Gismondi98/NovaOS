@@ -179,6 +179,17 @@ impl Services for Fake {
         self.0.borrow().applications.clone()
     }
 
+    fn windowed(&mut self) -> Vec<(String, String)> {
+        let world = self.0.borrow();
+        let installed = world.applications.iter();
+        let mut found: Vec<_> = installed
+            .map(|entry| (entry.name.clone(), entry.title.clone()))
+            .collect();
+        found.push(("impostazioni".into(), "Impostazioni".into()));
+        found.sort_by(|(_, one), (_, other)| one.cmp(other));
+        found
+    }
+
     fn choose(&mut self, name: &str, resource: Resource, is_allowed: bool) -> Result<(), String> {
         let mut world = self.0.borrow_mut();
         if let Some(fault) = world.fault {
@@ -1013,6 +1024,69 @@ fn a_gesture_gets_another_operation() {
     let button = window.node(Role::Button, "3 dita verso l'alto: Nessuna azione");
     assert!(button.disabled);
     window.click(Role::Button, "Ripristina i valori iniziali");
+    assert_eq!(window.world.borrow().gestures, Gestures::default());
+}
+
+#[test]
+fn a_gesture_differs_in_one_application() {
+    let mut window = Window::new(World {
+        applications: vec![entry("Agenda", &[]), entry("Ricette", &[])],
+        ..World::default()
+    });
+    let up = Gestures::swipes().next().unwrap();
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    window.click(Role::Button, "Scegli un'applicazione…");
+    window.click(Role::Button, "Indietro");
+    window.click(Role::Button, "Scegli un'applicazione…");
+    window.click(Role::Button, "Ricette");
+    window.click(
+        Role::Button,
+        "3 dita verso l'alto: come altrove (Nessuna azione)",
+    );
+    let elsewhere = "Come altrove (Nessuna azione)";
+    assert_eq!(window.node(Role::Radio, elsewhere).selected, Some(true));
+    window.click(Role::Radio, "Applicazioni");
+    let own = |window: &Window| {
+        let name = &window.settings.applications()[1].name;
+        window.world.borrow().gestures.own_operation(name, up)
+    };
+    assert_eq!(own(&window), Some(Operation::Launcher));
+    assert_eq!(
+        window.world.borrow().gestures.operation(up),
+        Operation::Nothing
+    );
+    window.click(Role::Radio, elsewhere);
+    assert_eq!(own(&window), None);
+    window.click(Role::Radio, "Notifiche");
+    window.click(Role::Button, "Fatto");
+    window.node(Role::Button, "3 dita verso l'alto: Notifiche");
+    window.click(Role::Button, "Fatto");
+
+    // Un profilo salvato dice anche in quale applicazione cambierebbe qualcosa.
+    window.click(Role::Button, "Profili salvati");
+    window.fill(&[("Nome del profilo", "ricette")]);
+    window.click(Role::Button, "Salva");
+    window.click(Role::Button, "Fatto");
+    window.click(Role::Button, "Ricette: 1 gesto");
+    window.click(Role::Button, "Tutti come altrove");
+    assert_eq!(own(&window), None);
+    window.click(Role::Button, "Fatto");
+    window.click(Role::Button, "Profili salvati");
+    window.click(Role::Button, "ricette");
+    let change = "3 dita verso l'alto in Ricette: Notifiche. Adesso: come altrove.";
+    assert!(window.has(change));
+    window.click(Role::Button, "Usa questo profilo");
+    assert_eq!(own(&window), Some(Operation::Notifications));
+
+    // Senza l'applicazione il gesto resta, e si può togliere.
+    window.world.borrow_mut().applications.pop();
+    window.click(Role::NavigationItem, "Applicazioni e permessi");
+    window.click(Role::NavigationItem, "Interazione e gesti");
+    let name = window.world.borrow().gestures.applications()[0]
+        .0
+        .to_owned();
+    window.click(Role::Button, &format!("{name}, non installata: 1 gesto"));
+    window.click(Role::Button, "Tutti come altrove");
     assert_eq!(window.world.borrow().gestures, Gestures::default());
 }
 

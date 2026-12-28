@@ -392,6 +392,20 @@ impl WindowManager {
         }
     }
 
+    /// Almeno un dito è sullo schermo.
+    #[must_use]
+    pub fn is_touched(&self) -> bool {
+        !self.touch.fingers.is_empty()
+    }
+
+    /// Identificativo dell'applicazione su cui sono le dita. Vuoto se non sono sulla finestra di un'applicazione.
+    #[must_use]
+    pub fn touched_application(&self) -> &str {
+        let window = self.touch.grab.and_then(Grab::window);
+        let program = window.and_then(|window| self.program(window.client));
+        program.map_or("", |program| program.application.as_str())
+    }
+
     /// Il gesto è del sistema, per esempio con tre dita: il programma non deve più seguirlo.
     pub fn cancel_touch(&mut self, time: Duration) {
         let fingers = self.touch.fingers.clone();

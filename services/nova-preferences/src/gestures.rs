@@ -22,6 +22,8 @@ const TIME: &str = "durate";
 const MOVEMENT: &str = "movimento";
 const SIMPLE: &str = "solo-gesti-semplici";
 const GESTURE: &str = "gesto";
+/// Lo stesso, in una sola applicazione.
+const OWN_GESTURE: &str = "gesto-in";
 const TITLE: &str = "titolo";
 const SHORTCUT: &str = "tasti";
 const KEYBOARD: &str = "tastiera";
@@ -34,6 +36,8 @@ const LONGER_PRESS_TIME: &str = "tempo-pressione-lunga";
 const PERSONAL: [&str; 5] = [TIME, MOVEMENT, SIMPLE, KEYBOARD, POINTER];
 /// Al posto della combinazione, per un'operazione senza scorciatoia.
 const NO_SHORTCUT: &str = "nessuna";
+/// Al posto dell'operazione, per un gesto che in un'applicazione torna a fare ciò che fa altrove.
+const AS_ELSEWHERE: &str = "come-altrove";
 
 const KEYBOARDS: [(&str, KeyboardLayout); 6] = [
     ("italiana", KeyboardLayout::Italian),
@@ -147,6 +151,8 @@ pub struct Gestures {
     pointer_speed: u16,
     /// Solo quelli diversi dal profilo.
     swipes: Vec<(Interaction, Operation)>,
+    /// Quelli che l'utente ha scelto per una sola applicazione, di cui c'è l'identificativo.
+    own_swipes: Vec<(String, Interaction, Operation)>,
     /// Solo quelli diversi dall'inizio.
     titles: Vec<(Interaction, Operation)>,
     /// Pressione prolungata sul dock e sulla barra, e millisecondi che deve durare.
@@ -176,6 +182,7 @@ impl Gestures {
             keyboard: KeyboardLayout::default(),
             pointer_speed: POINTER_SPEED,
             swipes: Vec::new(),
+            own_swipes: Vec::new(),
             titles: Vec::new(),
             press: initial_press(&profile),
             longer_press: LONGER,
@@ -228,6 +235,27 @@ impl Gestures {
         own.map(|(_, operation)| *operation)
             .or_else(|| self.preset.profile().find(&Scope::EVERYWHERE, gesture))
             .unwrap_or(Operation::Nothing)
+    }
+
+    /// Operazione che l'utente ha scelto per un gesto in una sola applicazione. `None` se lì fa ciò che fa altrove.
+    #[must_use]
+    pub fn own_operation(&self, application: &str, gesture: Interaction) -> Option<Operation> {
+        let mut own = self.own_swipes.iter();
+        own.find(|(name, own, _)| name == application && *own == gesture)
+            .map(|(.., operation)| *operation)
+    }
+
+    /// Identificativi delle applicazioni con gesti propri, e quanti ne hanno.
+    #[must_use]
+    pub fn applications(&self) -> Vec<(&str, usize)> {
+        let mut found: Vec<(&str, usize)> = Vec::new();
+        for (name, ..) in &self.own_swipes {
+            match found.iter_mut().find(|(known, _)| known == name) {
+                Some((_, count)) => *count += 1,
+                None => found.push((name, 1)),
+            }
+        }
+        found
     }
 
     /// Clic sul titolo di una finestra a cui si può assegnare un'operazione.
@@ -335,6 +363,13 @@ impl Gestures {
         for (gesture, operation) in &self.swipes {
             profile.assign(Scope::EVERYWHERE, *gesture, Some(*operation));
         }
+        for (application, gesture, operation) in &self.own_swipes {
+            let scope = Scope {
+                application: Some(application.clone()),
+                context: None,
+            };
+            profile.assign(scope, *gesture, Some(*operation));
+        }
         for (operation, _) in &self.shortcuts {
             profile.bindings.retain(|binding| {
                 binding.operation != *operation
@@ -429,6 +464,8 @@ impl Gestures {
             // Un gesto o una scorciatoia possono comparire più volte, ma per gesti o operazioni diverse.
             let key = if [GESTURE, TITLE, SHORTCUT].contains(&name) {
                 value.split_once(' ').map_or(value, |(gesture, _)| gesture)
+            } else if name == OWN_GESTURE {
+                value.rsplit_once(' ').map_or(value, |(gesture, _)| gesture)
             } else {
                 name
             };
@@ -452,6 +489,17 @@ impl Gestures {
                     let gesture = gesture.parse().map_err(|_| Error::Value)?;
                     let operation = Operation::from_name(operation).ok_or(Error::Value)?;
                     self.assign(gesture, operation)?;
+                }
+                OWN_GESTURE => {
+                    let mut words = value.splitn(3, ' ');
+                    let mut word = || words.next().ok_or(Error::Value);
+                    let (application, gesture, operation) = (word()?, word()?, word()?);
+                    let gesture = gesture.parse().map_err(|_| Error::Value)?;
+                    let operation = match operation {
+                        AS_ELSEWHERE => None,
+                        name => Some(Operation::from_name(name).ok_or(Error::Value)?),
+                    };
+                    self.assign_own(application, gesture, operation)?;
                 }
                 TITLE => {
                     let (click, operation) = value.split_once(' ').ok_or(Error::Value)?;
@@ -503,6 +551,23 @@ impl Gestures {
         if self.operation(gesture) != operation {
             self.swipes.push((gesture, operation));
         }
+        Ok(())
+    }
+
+    fn assign_own(
+        &mut self,
+        application: &str,
+        gesture: Interaction,
+        operation: Option<Operation>,
+    ) -> Result<(), Error> {
+        if !Self::swipes().any(|known| known == gesture) {
+            return Err(Error::Value);
+        }
+        self.own_swipes
+            .retain(|(name, own, _)| name != application || *own != gesture);
+        // Resta anche se altrove il gesto fa lo stesso: lì potrebbe cambiare.
+        self.own_swipes
+            .extend(operation.map(|operation| (application.into(), gesture, operation)));
         Ok(())
     }
 
@@ -619,6 +684,13 @@ impl fmt::Display for Gestures {
         }
         for (gesture, operation) in &self.swipes {
             writeln!(formatter, "{GESTURE} = {gesture} {}", operation.name())?;
+        }
+        for (application, gesture, operation) in &self.own_swipes {
+            let operation = operation.name();
+            writeln!(
+                formatter,
+                "{OWN_GESTURE} = {application} {gesture} {operation}"
+            )?;
         }
         for (click, operation) in &self.titles {
             writeln!(formatter, "{TITLE} = {click} {}", operation.name())?;

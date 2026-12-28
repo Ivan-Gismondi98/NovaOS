@@ -37,6 +37,7 @@ Provvisorio, definito in `graphics/nova-gestures`, `message.rs`. A ogni richiest
 |---|---|
 | `Frame` | Istante e cambiamenti: numero del dito, fase, posizione |
 | `Reset` | Lo schermo tattile è scomparso o ha perso degli eventi |
+| `Application` | L'identificativo dell'applicazione toccata dal primo dito, vuoto altrove. Vale per il gesto che comincia |
 | `Configure` | Le [scelte dell'utente](NOVA_INTERACTION_SETTINGS.md): profilo e gesti cambiati |
 
 | Risposta | Contenuto |
@@ -48,7 +49,7 @@ Le operazioni sono quelle di un elenco chiuso. Il servizio grafico chiude il col
 
 ## Prove
 
-Su Linux: gesti con una, due e tre dita, gesti interrotti, messaggi errati, e il comportamento delle finestre senza il servizio.
+Su Linux: gesti con una, due e tre dita, gesti diversi in una sola applicazione, gesti interrotti, messaggi errati, e il comportamento delle finestre senza il servizio.
 
 In QEMU, scenario `interazione`, con lo schermo tattile virtuale:
 

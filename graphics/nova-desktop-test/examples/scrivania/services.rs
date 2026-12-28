@@ -324,6 +324,17 @@ impl rusty_settings::Services for Services {
         self.0.borrow().applications.clone()
     }
 
+    fn windowed(&mut self) -> Vec<(String, String)> {
+        let world = self.0.borrow();
+        let installed = world.applications.iter();
+        let mut found: Vec<_> = installed
+            .map(|entry| (entry.name.clone(), entry.title.clone()))
+            .collect();
+        found.push(("impostazioni".into(), "Impostazioni".into()));
+        found.sort_by(|(_, one), (_, other)| one.cmp(other));
+        found
+    }
+
     fn choose(&mut self, name: &str, resource: Resource, is_allowed: bool) -> Result<(), String> {
         let mut world = self.0.borrow_mut();
         let entries = world.applications.iter_mut();

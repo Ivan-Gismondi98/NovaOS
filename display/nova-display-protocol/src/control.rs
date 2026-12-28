@@ -13,7 +13,9 @@ use crate::Title;
 /// I 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4443_0005;
 /// Byte di una richiesta, al massimo.
-pub const MAX_LENGTH: usize = 5 + Title::MAX_LENGTH;
+pub const MAX_LENGTH: usize = 6 + MAX_IDENTIFIER + Title::MAX_LENGTH;
+/// Byte dell'identificativo di un'applicazione.
+const MAX_IDENTIFIER: usize = 64;
 
 /// Richiesta a un ingresso, senza dati: un canale con i diritti stabiliti da chi risponde.
 pub const RENEW: u32 = 3;
@@ -186,6 +188,9 @@ pub struct Program {
     pub rights: Rights,
     /// Permette alla scrivania di sapere di chi è una finestra. Zero se non è un'applicazione.
     pub number: u32,
+    /// Identificativo dell'applicazione, verificato da chi la avvia: vi si legano le regole scelte dall'utente. Vuoto
+    /// se non è un'applicazione.
+    pub application: Title,
 }
 
 impl Program {
@@ -196,6 +201,7 @@ impl Program {
             name: Title::new(name),
             rights: Rights::default(),
             number: 0,
+            application: Title::new(""),
         }
     }
 }
@@ -221,12 +227,18 @@ impl Access {
                 name,
                 rights,
                 number,
+                application,
             }) => {
-                let name = name.as_bytes();
+                let (name, application) = (name.as_bytes(), application.as_bytes());
+                // Un identificativo valido è molto più corto.
+                let application = &application[..application.len().min(MAX_IDENTIFIER)];
+                let place = 6 + application.len();
                 data[0] = rights.encode();
                 data[1..5].copy_from_slice(&number.to_le_bytes());
-                data[5..5 + name.len()].copy_from_slice(name);
-                (1, 5 + name.len())
+                data[5] = application.len() as u8;
+                data[6..place].copy_from_slice(application);
+                data[place..place + name.len()].copy_from_slice(name);
+                (1, place + name.len())
             }
             Self::Control => (2, 0),
         }
@@ -235,11 +247,18 @@ impl Access {
     #[must_use]
     pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
         match (kind, data) {
-            (1, [flags, a, b, c, d, name @ ..]) => Some(Self::Windows(Program {
-                name: Title::decode(name)?,
-                rights: Rights::decode(*flags)?,
-                number: u32::from_le_bytes([*a, *b, *c, *d]),
-            })),
+            (1, [flags, a, b, c, d, length, texts @ ..]) => {
+                let (application, name) = texts.split_at_checked((*length).into())?;
+                if application.len() > MAX_IDENTIFIER {
+                    return None;
+                }
+                Some(Self::Windows(Program {
+                    name: Title::decode(name)?,
+                    rights: Rights::decode(*flags)?,
+                    number: u32::from_le_bytes([*a, *b, *c, *d]),
+                    application: Title::decode(application)?,
+                }))
+            }
             (2, []) => Some(Self::Control),
             _ => None,
         }
@@ -254,7 +273,7 @@ mod tests {
     fn only_exact_requests_are_accepted() {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         for name in ["", "Editor di testo", longest] {
-            for flags in 0..32 {
+            for flags in 0_u8..32 {
                 let access = Access::Windows(Program {
                     name: Title::new(name),
                     rights: Rights {
@@ -265,6 +284,7 @@ mod tests {
                         is_guard: flags & 16 != 0,
                     },
                     number: u32::MAX - 1,
+                    application: Title::new(&longest[..flags.into()]),
                 });
                 let mut data = [0; MAX_LENGTH];
                 let (kind, length) = access.encode(&mut data);
@@ -276,9 +296,10 @@ mod tests {
         assert_eq!(length, 0);
         // Diritti sconosciuti o assenti, nome ingannevole, dati di troppo.
         for (kind, data) in [
-            (1, &[32, 0, 0, 0, 0][..]),
-            (1, &[0; 4]),
-            (1, "\0\0\0\0\0a\u{202e}b".as_bytes()),
+            (1, &[32, 0, 0, 0, 0, 0][..]),
+            (1, &[0; 5]),
+            (1, &[0, 0, 0, 0, 0, 2, b'a']),
+            (1, "\0\0\0\0\0\0a\u{202e}b".as_bytes()),
             (2, &[0]),
             (0, &[]),
             (RENEW, &[]),

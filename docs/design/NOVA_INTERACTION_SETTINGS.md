@@ -70,6 +70,14 @@ Tempo del doppio clic e movimento tollerato valgono per i titoli delle finestre 
 - Il movimento è quello oltre il quale un clic diventa un trascinamento, un tocco uno scorrimento e una pressione non vale più.
 - Sotto il cursore del doppio clic c'è una riga su cui provarlo: la pagina scrive la parola scelta.
 
+## Gesti in una sola applicazione
+
+Con tre o quattro dita sulla finestra di un'applicazione un gesto può fare altro ([decisione 0213](../decisions/0213-gesti-per-applicazione.md)). In fondo alla pagina si sceglie l'applicazione, poi il gesto e l'operazione. «Come altrove» toglie la scelta.
+
+- Conta la finestra toccata dal primo dito. Sullo sfondo, sulla barra e sul dock valgono i gesti di tutti.
+- Nella preferenza c'è una riga per ogni scelta, per esempio `gesto-in = rustyphotos swipe:3:su nessuna`, con l'identificativo dell'applicazione.
+- Con «Solo gesti semplici» non vale nessuna di queste scelte.
+
 Se il servizio dei gesti si interrompe, il servizio grafico gli consegna di nuovo le scelte alla ripartenza.
 
 ## Tornare indietro
@@ -97,7 +105,8 @@ In QEMU, scenario `gesti`, con uno schermo tattile virtuale:
 - `mario` sceglie che il doppio clic sul titolo riduca la finestra a icona, e lo prova su quella delle Impostazioni;
 - `mario` assegna le Applicazioni e le Notifiche ai due gradi della pressione. Tenendo premuto il dock e rilasciando al primo apre il launcher, arrivando al secondo le notifiche. Esc annulla la pressione;
 - `anna` non trova le scelte di `mario`: per lei lo stesso gesto non fa nulla, finché non gli assegna le notifiche;
-- con Ctrl+Alt+Esc il gesto di `anna` torna senza effetto;
+- `anna` assegna le Applicazioni allo stesso gesto nelle sole Impostazioni: sulla loro finestra apre il launcher, sullo sfondo le notifiche;
+- con Ctrl+Alt+Esc il gesto di `anna` torna senza effetto, sullo sfondo e sulla finestra;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno.
 
 **Servono dispositivi fisici** per giudicare comodità, tempi e soglie, e per il touchpad, che QEMU non offre.

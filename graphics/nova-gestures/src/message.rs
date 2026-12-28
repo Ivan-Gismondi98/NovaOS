@@ -1,4 +1,4 @@
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::time::Duration;
 
@@ -19,6 +19,7 @@ pub const REPLY: u32 = 100;
 const FRAME: u32 = 1;
 const RESET: u32 = 2;
 const CONFIGURE: u32 = 3;
+const APPLICATION: u32 = 4;
 /// Byte di un cambiamento: dito, fase e posizione.
 const CHANGE: usize = 11;
 
@@ -41,6 +42,8 @@ pub struct Frame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Frame(Frame),
+    /// Identificativo dell'applicazione su cui inizia un gesto, vuoto se non ce n'è una. Precede le sue dita.
+    Application(String),
     /// Le dita sono scomparse: il gesto in corso non vale più.
     Reset,
     /// Le scelte dell'utente. Il gesto in corso non vale più.
@@ -68,6 +71,11 @@ impl Request {
                 let length = text.len().min(MAX_LENGTH);
                 data[..length].copy_from_slice(&text.as_bytes()[..length]);
                 return (CONFIGURE, length);
+            }
+            Self::Application(name) => {
+                let length = name.len().min(MAX_LENGTH);
+                data[..length].copy_from_slice(&name.as_bytes()[..length]);
+                return (APPLICATION, length);
             }
         };
         let (time, records) = data.split_at_mut(8);
@@ -99,6 +107,10 @@ impl Request {
             (CONFIGURE, text) => {
                 let text = core::str::from_utf8(text).ok()?;
                 return Gestures::parse(text).ok().map(Self::Configure);
+            }
+            (APPLICATION, name) => {
+                let name = core::str::from_utf8(name).ok()?;
+                return Some(Self::Application(name.into()));
             }
             (FRAME, _) => {}
             _ => return None,

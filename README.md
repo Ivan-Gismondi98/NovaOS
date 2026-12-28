@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 248 voci, 8 sono complete, 172 funzionano solo in QEMU e 68 sono da fare.
+Su 248 voci, 8 sono complete, 173 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 248 voci, 8 sono complete, 172 funzionano solo in QEMU e 68 sono da fare.
 | 10 | Rete | `███░░░░░░░` 30% | 0 | 9 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 60 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 61 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 36% | 0 | 8 | 3 | 3 | in corso |
@@ -199,6 +199,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare, ma non è la consegna alla scheda grafica. La misura indica ora quale immagine è lenta e in quale fase.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
+- Lo stesso gesto può fare altro in una sola applicazione. Conta la finestra che le dita toccano.
 - Le proprie scelte si salvano con un nome, in un file da copiare su un altro computer. Prima di usare un profilo si legge che cosa cambia.
 - La pressione prolungata sul dock e sulla barra ha due gradi, con durata e operazione a scelta. Mentre si preme un anello mostra il tempo, e accanto c'è che cosa succede rilasciando o continuando; spostare il puntatore o Esc annulla.
 - Doppio clic, clic centrale e clic destro sul titolo di una finestra possono ingrandirla, ridurla a icona o affiancarla, a scelta. Provato in QEMU.
