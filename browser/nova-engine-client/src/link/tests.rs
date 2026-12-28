@@ -15,6 +15,7 @@ fn connect() -> (Link, PipeReader, PipeWriter) {
 
 fn request(request: u32) -> Event {
     Event::Request {
+        is_page: false,
         request,
         method: "GET".into(),
         address: "https://nova.test/".into(),

@@ -4,13 +4,18 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::fs::File;
 use std::time::Duration;
 
-use nova_engine_protocol::{Event, MAX_ADDRESS, MAX_TEXT, send};
+use nova_engine_protocol::{
+    Answer, Cursor, Event, MAX_ADDRESS, MAX_CLIPBOARD, MAX_TEXT, Point, send,
+};
 use servo::{
-    LoadStatus, NavigationRequest, ServoDelegate, WebResourceLoad, WebView, WebViewDelegate,
+    ClipboardDelegate, Cursor as PageCursor, EmbedderControl, EmbedderControlId, InputEventId,
+    InputEventResult, LoadStatus, NavigationRequest, ServoDelegate, StringRequest, WebResourceLoad,
+    WebView, WebViewDelegate,
 };
 use url::Url;
 
 use crate::leave;
+use crate::questions::Questions;
 use crate::resources::Resources;
 
 /// Pausa tra una richiesta e l'altra della stessa pagina.
@@ -25,6 +30,12 @@ pub(crate) struct Page {
     resources: RefCell<Resources>,
     /// Pagina chiesta dal browser, finché Servo non la comincia, e quante volte si può ancora chiedere. Vedere [`Page::open`].
     wanted: RefCell<Option<(Url, u32)>>,
+    questions: RefCell<Questions>,
+    /// Testo da incollare, finché la pagina non ha gestito l'azione. In altri momenti non lo può leggere.
+    pasted: RefCell<Option<(InputEventId, String)>>,
+    /// Ultimo punto premuto, finché vale la pena di premerlo ancora. Vedere [`Page::take_repeat`].
+    pressed: Cell<Option<Point>>,
+    repeat: Cell<Option<Point>>,
 }
 
 /// Il motore apre solo pagine che gli dà il browser: i file del suo processo non sono pagine.
@@ -35,7 +46,32 @@ fn is_allowed(address: &Url) -> bool {
     )
 }
 
-fn shorten(mut text: String, most: usize) -> String {
+fn cursor(cursor: PageCursor) -> Cursor {
+    match cursor {
+        PageCursor::None => Cursor::Hidden,
+        PageCursor::Pointer => Cursor::Hand,
+        PageCursor::Wait | PageCursor::Progress => Cursor::Wait,
+        PageCursor::Text | PageCursor::VerticalText => Cursor::Text,
+        PageCursor::NoDrop | PageCursor::NotAllowed => Cursor::Forbidden,
+        PageCursor::EResize
+        | PageCursor::WResize
+        | PageCursor::EwResize
+        | PageCursor::ColResize => Cursor::ResizeHorizontal,
+        PageCursor::NResize
+        | PageCursor::SResize
+        | PageCursor::NsResize
+        | PageCursor::RowResize => Cursor::ResizeVertical,
+        PageCursor::NwResize | PageCursor::SeResize | PageCursor::NwseResize => {
+            Cursor::ResizeFalling
+        }
+        PageCursor::NeResize | PageCursor::SwResize | PageCursor::NeswResize => {
+            Cursor::ResizeRising
+        }
+        _ => Cursor::Arrow,
+    }
+}
+
+pub(crate) fn shorten(mut text: String, most: usize) -> String {
     text.truncate(text.floor_char_boundary(most));
     text
 }
@@ -47,6 +83,10 @@ impl Page {
             has_changed: Cell::new(false),
             resources: RefCell::default(),
             wanted: RefCell::default(),
+            questions: RefCell::default(),
+            pasted: RefCell::default(),
+            pressed: Cell::new(None),
+            repeat: Cell::new(None),
         }
     }
 
@@ -101,6 +141,26 @@ impl Page {
         self.resources.borrow_mut()
     }
 
+    pub(crate) fn answer(&self, number: u32, answer: Answer) {
+        self.questions.borrow_mut().answer(number, answer);
+    }
+
+    /// La pagina può leggere questo testo finché non ha gestito l'evento.
+    pub(crate) fn offer(&self, event: InputEventId, text: String) {
+        *self.pasted.borrow_mut() = Some((event, text));
+    }
+
+    /// È appena stato premuto questo punto con il pulsante principale.
+    pub(crate) fn press(&self, point: Point) {
+        self.pressed.set(Some(point));
+    }
+
+    /// Punto da premere un'altra volta. Servo apre un menu a scelta e subito dopo lo chiude, perché il menu riceve la
+    /// tastiera: con la seconda pressione l'ha già, e resta aperto.
+    pub(crate) fn take_repeat(&self) -> Option<Point> {
+        self.repeat.take()
+    }
+
     pub(crate) fn take_change(&self) -> bool {
         self.has_changed.take()
     }
@@ -108,6 +168,10 @@ impl Page {
     fn ask(&self, load: WebResourceLoad) {
         if load.request.is_for_main_frame && self.is_wanted(load.request.url.as_url()) {
             self.wanted.take();
+        }
+        // Contengono già tutto: li legge Servo, senza rete.
+        if matches!(load.request.url.scheme(), "data" | "blob" | "about") {
+            return;
         }
         let request = self.resources().add(load);
         if let Some(request) = request {
@@ -122,7 +186,48 @@ impl ServoDelegate for Page {
     }
 }
 
+impl ClipboardDelegate for Page {
+    fn get_text(&self, _: WebView, request: StringRequest) {
+        match self.pasted.take() {
+            Some((_, text)) => request.success(text),
+            None => request.failure("nulla da incollare".into()),
+        }
+    }
+
+    fn set_text(&self, _: WebView, text: String) {
+        // Tagliarlo darebbe un testo diverso da quello scelto.
+        if text.len() <= MAX_CLIPBOARD {
+            self.send(&Event::Copied(text));
+        }
+    }
+}
+
 impl WebViewDelegate for Page {
+    fn notify_cursor_changed(&self, _: WebView, new: PageCursor) {
+        self.send(&Event::Cursor(cursor(new)));
+    }
+
+    fn notify_input_event_handled(&self, _: WebView, event: InputEventId, _: InputEventResult) {
+        self.pasted.borrow_mut().take_if(|(id, _)| *id == event);
+    }
+
+    fn show_embedder_control(&self, _: WebView, control: EmbedderControl) {
+        let question = self.questions.borrow_mut().add(control);
+        if let Some((number, question)) = question {
+            self.send(&Event::Ask(number, question));
+        }
+    }
+
+    fn hide_embedder_control(&self, _: WebView, id: EmbedderControlId) {
+        let number = self.questions.borrow_mut().withdraw(id);
+        if let Some((number, is_choice)) = number {
+            self.send(&Event::Withdraw(number));
+            if is_choice {
+                self.repeat.set(self.pressed.take());
+            }
+        }
+    }
+
     fn notify_new_frame_ready(&self, _: WebView) {
         self.has_changed.set(true);
     }
@@ -145,8 +250,10 @@ impl WebViewDelegate for Page {
         if view.url().is_some_and(|address| self.is_wanted(&address)) {
             self.wanted.take();
         }
-        if matches!(status, LoadStatus::Complete | LoadStatus::Stopped) {
-            self.send(&Event::Loaded);
+        match status {
+            LoadStatus::Started => self.send(&Event::Loading),
+            LoadStatus::HeadParsed => {}
+            LoadStatus::Complete | LoadStatus::Stopped => self.send(&Event::Loaded),
         }
     }
 

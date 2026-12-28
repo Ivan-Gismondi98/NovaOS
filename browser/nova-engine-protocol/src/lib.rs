@@ -30,6 +30,14 @@ pub const MAX_PART: usize = 64 << 10;
 pub const MAX_HEADERS: usize = 64;
 /// Byte di un'intestazione, con il suo nome.
 pub const MAX_HEADER: usize = 16 << 10;
+/// Byte di un testo copiato o incollato.
+pub const MAX_CLIPBOARD: usize = 192 << 10;
+/// Voci di un menu a scelta. Il motore tralascia quelle oltre.
+pub const MAX_CHOICES: usize = 1024;
+/// Byte di una voce.
+pub const MAX_CHOICE: usize = 128;
+/// Pixel per ogni punto della pagina, in percentuale.
+pub const SCALES: std::ops::RangeInclusive<u16> = 25..=500;
 /// Byte del contenuto di un messaggio.
 pub const MAX_LENGTH: usize = 256 << 10;
 
@@ -61,6 +69,14 @@ pub struct Point {
     pub y: i16,
 }
 
+/// Parte della pagina visibile, in pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Area {
+    pub start: Point,
+    pub width: u16,
+    pub height: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
     Primary,
@@ -86,6 +102,73 @@ pub enum Key {
     PageDown,
 }
 
+/// Tasti tenuti premuti.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+}
+
+/// Forma del puntatore che la pagina chiede.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cursor {
+    #[default]
+    Arrow,
+    Text,
+    /// Sopra a ciò che si può premere.
+    Hand,
+    Wait,
+    Forbidden,
+    ResizeHorizontal,
+    ResizeVertical,
+    /// Dall'angolo in alto a sinistra a quello in basso a destra.
+    ResizeFalling,
+    ResizeRising,
+    Hidden,
+}
+
+/// Ciò che la pagina vuole sapere da chi la guarda. I testi sono suoi: vanno mostrati in modo che non sembrino del
+/// browser.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// Un avviso da chiudere.
+    Alert(String),
+    /// Sì o no.
+    Confirm(String),
+    /// Un testo, con quello iniziale.
+    Text { message: String, value: String },
+    /// Un menu a scelta.
+    Choice {
+        /// Dove si trova nella pagina.
+        area: Area,
+        /// Se ne possono scegliere più di una.
+        is_multiple: bool,
+        choices: Vec<Choice>,
+    },
+}
+
+/// Voce di un menu a scelta.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    /// È il titolo delle voci che seguono, e non si può scegliere.
+    pub is_title: bool,
+    pub is_disabled: bool,
+    pub is_selected: bool,
+}
+
+/// Risposta a una [`Question`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Dismiss,
+    /// Sì, oppure ho letto.
+    Confirm,
+    Text(String),
+    /// Posti delle voci scelte, da zero.
+    Choices(Vec<u16>),
+}
+
 /// Nome e valore.
 pub type Header = (String, Vec<u8>);
 
@@ -96,15 +179,28 @@ pub enum Command {
     /// Torna alla pagina precedente, o va alla successiva.
     Back,
     Forward,
+    /// Carica di nuovo la pagina mostrata.
+    Reload,
+    /// Pixel per ogni punto, in percentuale tra [`SCALES`].
+    Scale(u16),
     /// Dimensione della pagina visibile. Non deve superare quella della memoria condivisa.
     Resize(Size),
     Move(Point),
+    /// Il puntatore non è più sulla pagina.
+    Leave,
     Press(Button, Point),
     Release(Button, Point),
     /// Rotellina in pixel: positivi verso l'alto e verso sinistra.
     Scroll(Point, Point),
-    KeyDown(Key),
-    KeyUp(Key),
+    KeyDown(Key, Modifiers),
+    KeyUp(Key, Modifiers),
+    /// Copia il testo scelto: se c'è, arriva con [`Event::Copied`].
+    Copy,
+    Cut,
+    /// Incolla questo testo, che la pagina non può avere in altri modi.
+    Paste(String),
+    /// Risposta a [`Event::Ask`].
+    Answer(u32, Answer),
     /// Il motore risponde con [`Event::Alive`] e lo stesso numero, appena finisce ciò che sta facendo.
     Ping(u32),
     /// L'immagine è stata copiata: il motore può scrivere la successiva.
@@ -132,6 +228,15 @@ pub enum Event {
     /// La memoria condivisa contiene un'immagine di questa dimensione.
     Image(Size),
     Title(String),
+    /// Una pagina comincia ad arrivare.
+    Loading,
+    Cursor(Cursor),
+    /// Testo copiato dalla pagina. Può arrivare anche se nessuno lo ha chiesto.
+    Copied(String),
+    /// La pagina attende una risposta, e intanto può essere ferma.
+    Ask(u32, Question),
+    /// La risposta non serve più.
+    Withdraw(u32),
     /// Indirizzo della pagina mostrata, e se si può tornare indietro o andare avanti.
     Address {
         address: String,
@@ -143,6 +248,8 @@ pub enum Event {
     /// Una risorsa da scaricare. Il motore non può farlo da sé.
     Request {
         request: u32,
+        /// È una pagina intera, non una sua parte.
+        is_page: bool,
         method: String,
         address: String,
         headers: Vec<Header>,

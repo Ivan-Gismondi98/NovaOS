@@ -17,6 +17,10 @@ use nova_ui_core::{
 
 use crate::input::{self, Transfer};
 
+mod page;
+
+pub use page::PageEvent;
+
 /// Un orario qualsiasi: l'aspetto iniziale non ne dipende.
 const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
     Some(noon) => noon,
@@ -156,12 +160,21 @@ pub trait Application {
     /// Evento della griglia di caratteri in uso.
     fn grid(&mut self, _event: GridEvent) {}
 
+    /// Evento della pagina della schermata, vedere [`nova_ui_core::Node::page`].
+    fn page(&mut self, _event: PageEvent) {}
+
+    /// Puntatore da mostrare sulla pagina.
+    fn page_cursor(&self) -> Cursor {
+        Cursor::default()
+    }
+
     /// Carattere a larghezza fissa delle griglie.
     fn grid_font(&self) -> Option<&'static [u8]> {
         None
     }
 
-    /// Ciò che un componente appena usato, o una griglia, chiede agli appunti. Il testo arriva con [`GridEvent::Pasted`].
+    /// Ciò che un componente appena usato, una griglia o una pagina chiede agli appunti. Il testo arriva con
+    /// [`GridEvent::Pasted`] o [`PageEvent::Pasted`].
     fn take_clipboard_request(&mut self) -> Option<ClipboardRequest> {
         None
     }
@@ -311,6 +324,7 @@ pub struct View {
     pasting: Option<WidgetId>,
     /// Griglia in cui il puntatore è premuto, e ultima cella.
     grid_pressed: Option<(WidgetId, (usize, usize))>,
+    page: page::PageState,
     /// Tasti tenuti premuti.
     modifiers: Modifiers,
     /// Due clic vicini scelgono una parola, tre tutto il testo.
@@ -343,6 +357,7 @@ impl View {
             clipboard: None,
             pasting: None,
             grid_pressed: None,
+            page: page::PageState::default(),
             modifiers: Modifiers::default(),
             pointing: Pointing::default(),
         })
@@ -399,10 +414,11 @@ impl View {
         self.engine.set_grid_font(font);
     }
 
-    /// Il testo atteso dagli appunti va a una griglia, che lo usa tutto.
+    /// Il testo atteso dagli appunti va a una griglia o a una pagina, che lo usa tutto.
     #[cfg(target_os = "nova")]
-    pub(crate) fn is_pasting_into_grid(&mut self, app: &dyn Application) -> bool {
-        self.pasting.is_some() && self.focused_grid(app) == self.pasting
+    pub(crate) fn uses_whole_clipboard(&mut self, app: &dyn Application) -> bool {
+        self.pasting.is_some()
+            && (self.focused_grid(app) == self.pasting || self.focused_page(app) == self.pasting)
     }
 
     /// Griglia che ha la tastiera.
@@ -519,7 +535,7 @@ impl View {
         if let EventKind::Key { modifiers, .. } = event {
             self.modifiers = modifiers;
         }
-        if self.handle_grid(app, event) {
+        if self.handle_page(app, event) || self.handle_grid(app, event) {
             return;
         }
         match event {
@@ -682,6 +698,10 @@ impl View {
         };
         if self.focused_grid(app) == Some(id) {
             self.grid_event(app, GridEvent::Pasted(text.into()));
+            return;
+        }
+        if self.focused_page(app) == Some(id) {
+            self.page_event(app, PageEvent::Pasted(text.into()));
             return;
         }
         let can_write = self
@@ -957,6 +977,7 @@ impl View {
             }
             Phase::Up if !is_scrolling => {
                 self.send(app, UiEvent::PointerReleased(at));
+                self.tap_page(app, at);
             }
             _ => {}
         }
@@ -970,6 +991,9 @@ impl View {
             && let Some(at) = self.grid_cell(app, id, at)
         {
             self.grid_event(app, GridEvent::Scrolled { at, amount });
+            return;
+        }
+        if self.scroll_page(app, at, Point { x: 0.0, y: amount }) {
             return;
         }
         let action = self
@@ -1114,6 +1138,9 @@ impl View {
 
     /// Puntatore adatto a ciò che sta sotto.
     pub fn cursor(&mut self, app: &dyn Application) -> Cursor {
+        if let Some(cursor) = self.page_cursor(app) {
+            return cursor;
+        }
         let at = self.pointer;
         let hit = self.frame(app).and_then(|frame| frame.hit_test(at));
         if hit.is_some_and(|hit| hit.edits) {

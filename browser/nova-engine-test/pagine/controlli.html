@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Controlli</title>
+<style>
+body { margin: 0; background: #203040; }
+body > * { position: absolute; left: 20px; width: 200px; height: 30px; box-sizing: border-box; }
+#campo { top: 20px; }
+#scelta { top: 70px; }
+#domande { top: 120px; }
+a { top: 170px; color: white; }
+</style>
+</head>
+<body>
+<input id="campo" value="copiami" autocomplete="off">
+<select id="scelta">
+<option>Milano</option>
+<optgroup label="Centro"><option>Roma</option><option disabled>Terni</option></optgroup>
+</select>
+<button id="domande">Domande</button>
+<a href="seconda.html">Seconda pagina</a>
+<script>
+const say = (text) => { document.title = text; };
+const field = document.querySelector("#campo");
+field.addEventListener("input", () => say(`Campo: ${field.value}`));
+field.addEventListener("keydown", (event) => {
+  if (event.ctrlKey) say(`Tasto: ${event.key} ${event.shiftKey}`);
+});
+document.querySelector("#scelta").addEventListener("change", (event) => say(`Scelta: ${event.target.value}`));
+document.querySelector("#domande").addEventListener("click", () => {
+  alert("Avviso");
+  say(`Risposte: ${confirm("Continuare?")} ${prompt("Nome?", "Anna")}`);
+});
+addEventListener("resize", () => say(`Scala: ${devicePixelRatio} ${innerWidth}`));
+</script>
+</body>
+</html>
