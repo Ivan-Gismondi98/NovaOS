@@ -315,6 +315,16 @@ fn watch_many() -> io::Result<()> {
     );
     assert!(poll.wait(0)?.is_empty() && poll.wait(20)?.is_empty());
 
+    // Ogni avviso è una novità, anche se nessuno ha letto il precedente.
+    for _ in 0..2 {
+        (&*bell).write_all(&1_u64.to_ne_bytes())?;
+        assert_eq!(poll.wait(0)?, [(INPUT, bell_file)]);
+        assert!(poll.wait(0)?.is_empty());
+    }
+    let mut count = [0; 8];
+    (&*bell).read_exact(&mut count)?;
+    assert_eq!(u64::from_ne_bytes(count), 2);
+
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let address = listener.local_addr()?;
