@@ -9,7 +9,7 @@
 
 I programmi per Linux da riga di comando funzionano, ma nessuno poteva usarli senza una prova automatica. Mancava la finestra che ne mostra il testo e porta loro i tasti.
 
-NOVA OS non ha ancora una propria shell: quale adottare è una decisione aperta.
+NOVA OS non ha ancora una propria shell: quale adottare è una decisione aperta, ora nella [0251](0251-shell.md).
 
 ## Decisione
 

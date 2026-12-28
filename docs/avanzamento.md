@@ -250,7 +250,8 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, file trascinati con il mouse
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco
 - QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
-- da fare: una shell di NOVA OS, da scegliere
+- da fare: una shell di NOVA OS in RustyTerminal, compatibile con bash
+- da fare: comandi di base per i file da usare nella shell
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera
 - QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file
@@ -270,6 +271,7 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: tastiere britannica, francese, spagnola e tedesca, con i tasti morti
 - QEMU, `scorciatoie`: tastiera greca, con il passaggio alle lettere latine da tastiera o dalla barra, e lettere greche, cirilliche e dell'Europa centrale in ogni finestra
 - QEMU, `scorciatoie`: tastiere ebraica e araba, con testo, cursore e selezione da destra a sinistra
+- da fare: caratteri cinesi, giapponesi e coreani, da installare a parte
 - da fare: scrittura di cinese, giapponese e coreano
 - QEMU, `gesti`: velocità del puntatore a scelta dell'utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date

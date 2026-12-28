@@ -107,6 +107,8 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Candidato | Fonte |
 |---|---|---|
 | Caricatore di avvio | Programma proprio in Rust, per ora in prova. Limine resta il loader del sistema | [0182](0182-caricatore-in-rust.md) |
+| Shell | `brush`, compatibile con bash e in Rust. Studio concluso, piano da approvare | [0251](0251-shell.md) |
+| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano da approvare | [0252](0252-caratteri-cjk.md) |
 | Rendering | `wgpu`, da validare | Cap. 17 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
@@ -304,7 +306,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0131](0131-edit-mode.md) | Edit Mode della scrivania | Piano approvato, dettagli da rivedere |
 | [0132](0132-desktop-virtuali.md) | Desktop virtuali | Piano approvato, dettagli da rivedere |
 | [0133](0133-panoramica.md) | Panoramica delle finestre | Piano approvato, dettagli da rivedere |
-| [0134](0134-accesso-e-blocco.md) | Accesso e blocco dello schermo | Piano approvato, dettagli da rivedere |
+| [0134](0134-accesso-e-blocco.md) | Accesso e blocco dello schermo | Piano e 10 minuti approvati, altri dettagli da rivedere |
 | [0135](0135-lettore-dello-schermo.md) | Lettore dello schermo | Piano approvato, dettagli da rivedere |
 | [0136](0136-finestre-affiancate.md) | Finestre affiancate | Piano approvato, dettagli da rivedere |
 | [0137](0137-animazioni.md) | Animazioni della scrivania | Piano approvato, dettagli da rivedere |
@@ -324,7 +326,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0158](0158-fuso-orario.md) | Fuso orario di ogni utente | Presa durante la delega della notte, da rivedere |
 | [0159](0159-rustyterminal.md) | RustyTerminal, finestra dei programmi da riga di comando | Presa durante la delega della notte, da rivedere |
 | [0170](0170-ingrandimento.md) | Ingrandimento di tutto lo schermo scelto dall'utente | Presa durante la delega della notte, da rivedere |
-| [0171](0171-spegnimento-dello-schermo.md) | Spegnimento dello schermo quando nessuno usa il computer | Presa durante la delega della notte, da rivedere |
+| [0171](0171-spegnimento-dello-schermo.md) | Spegnimento dello schermo quando nessuno usa il computer | Presa durante la delega della notte, da rivedere; 15 minuti approvati |
 | [0172](0172-voce-italiana.md) | Voce italiana del lettore dello schermo | Libreria approvata, dettagli da rivedere |
 | [0173](0173-finestre-ridotte-a-icona.md) | Finestre ridotte a icona | Presa durante la delega del 27 dicembre, da rivedere |
 | [0174](0174-parti-nascoste-della-scrivania.md) | Parti nascoste della scrivania, in Edit Mode | Presa durante la delega del 27 dicembre, da rivedere |
@@ -350,12 +352,12 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0214](0214-un-file-dalle-copie.md) | Un solo file dalle copie di sicurezza | Presa per delega, da rivedere |
 | [0215](0215-installazione-guidata.md) | Programma grafico di installazione | Presa per delega, da rivedere |
 | [0216](0216-riparazione-guidata.md) | Programma grafico di riparazione | Presa per delega, da rivedere |
-| [0217](0217-pagina-vpn.md) | Le VPN nelle Impostazioni e nei Controlli rapidi | Presa per delega, da rivedere |
+| [0217](0217-pagina-vpn.md) | Le VPN nelle Impostazioni e nei Controlli rapidi | Presa per delega, da rivedere; «Chi» approvato |
 | [0218](0218-pagina-aggiornamenti.md) | Nuove versioni del sistema installate da un file | Presa per delega, da rivedere |
 | [0240](0240-documenti-copiati-dal-supporto.md) | Documenti copiati dal supporto di installazione | Presa per delega, da rivedere |
 | [0241](0241-applicazioni-da-un-file.md) | Applicazioni installate, aggiornate e rimosse dalle Impostazioni | Presa per delega, da rivedere |
 | [0242](0242-voce-sul-supporto.md) | Voce del lettore dello schermo sul supporto di installazione | Presa per delega, da rivedere |
-| [0243](0243-rustysecurity.md) | RustySecurity e lettura del registro delle operazioni | Presa per delega, da rivedere |
+| [0243](0243-rustysecurity.md) | RustySecurity e lettura del registro delle operazioni | Presa per delega, da rivedere; «Chi legge» approvato |
 | [0244](0244-finestra-per-allungare.md) | Finestra per allungare un volume | Presa per delega, da rivedere |
 | [0245](0245-finestra-per-dividere.md) | Finestra per dividere un disco in volumi | Presa per delega, da rivedere |
 | [0246](0246-greco-e-cirillico.md) | Greco, cirillico e lettere dell'Europa centrale | Presa per delega, da rivedere |
@@ -363,6 +365,8 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0248](0248-impostazioni-nel-launcher.md) | Singole impostazioni nella ricerca del launcher | Presa per delega, da rivedere |
 | [0249](0249-una-parte-dello-schermo.md) | RustyShot conserva una parte dello schermo | Presa per delega, da rivedere |
 | [0250](0250-ebraico-e-arabo.md) | Ebraico, arabo e scrittura da destra a sinistra | Presa per delega, da rivedere |
+| [0251](0251-shell.md) | Shell di NOVA OS | **Proposta**, brush scelto per lo studio; decide Il Señor |
+| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | **Proposta**, installazione a parte scelta; decide Il Señor |
 | [0219](0219-pagina-delle-schede.md) | Finestre per autorizzare le schede | Approvata; dettagli per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
@@ -389,7 +393,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0196](0196-servizio-di-riparazione.md) | Servizio che ripara i dischi esterni | Approvata |
 | [0197](0197-protocollo-wireguard.md) | Libreria e protocollo per la VPN | Approvata; dettagli per delega, da rivedere |
 | [0198](0198-servizio-vpn.md) | Servizio della VPN e traffico fermo in caso di caduta | Approvata; dettagli per delega, da rivedere |
-| [0199](0199-chiavi-e-conferme-vpn.md) | Chiavi della VPN e conferma dell'amministratore | Approvata; dettagli per delega, da rivedere |
+| [0199](0199-chiavi-e-conferme-vpn.md) | Chiavi della VPN e conferma dell'amministratore | Approvata; dettagli per delega, da rivedere; chi collega ed elimina approvato |
 | [0220](0220-schede-in-attesa.md) | Schede ferme fino all'autorizzazione | Approvata; dettagli per delega, da rivedere |
 | [0221](0221-schede-ricordate-e-revoca.md) | Schede ricordate e revoca | Approvata; dettagli per delega, da rivedere |
 | [0222](0222-kit-per-le-applicazioni.md) | Kit per scrivere applicazioni | Approvata per delega, da rivedere |
