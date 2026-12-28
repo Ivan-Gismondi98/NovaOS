@@ -399,17 +399,34 @@ fn create_with_desktop(
     programs: &[(&str, PathBuf)],
     test: &str,
 ) -> Result<(), Error> {
+    create(directory, &with_desktop(directory, programs, test)?)
+}
+
+/// Aggiunge i servizi e restituisce i programmi di una sessione, con accesso e scrivania di prova.
+fn with_desktop<'a>(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    test: &str,
+) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     let test = find(programs, test)?;
     add_services(directory)?;
     let session = find(programs, "sessione")?;
-    create(
-        directory,
-        &[
-            ("accesso", test.clone()),
-            ("scrivania", test.clone()),
-            ("sessione", session.clone()),
-        ],
-    )
+    Ok(vec![
+        ("accesso", test.clone()),
+        ("scrivania", test.clone()),
+        ("sessione", session.clone()),
+    ])
+}
+
+/// Aggiunge ai documenti di mario alcune versioni da installare.
+pub(crate) fn add_versions(content: &Path, files: &[(&str, &[u8])]) -> Result<(), Error> {
+    let documents = content.join("utenti/1000/documenti");
+    for (name, data) in files {
+        let path = documents.join(name);
+        fs::write(&path, data)?;
+        File::open(path)?.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+    }
+    Ok(())
 }
 
 /// Come [`create_applications`], con applicazioni per Linux: una con le librerie, una che le usa e una che
@@ -915,8 +932,29 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
+    create(directory, &prepare_desktop(directory, programs, script)?)
+}
+
+/// Come [`create_desktop`], per un disco con due versioni del sistema.
+pub(crate) fn separate_desktop(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<[PathBuf; 2], Error> {
+    let programs = prepare_desktop(directory, programs, Script::Updates)?;
+    let [system, data] = separate(directory, &programs)?;
+    let folder = "programmi/sistema";
+    fs::rename(data.join(folder), system.join(folder))?;
+    Ok([system, data])
+}
+
+/// Prepara servizi, applicazioni e scelte degli utenti, e restituisce gli altri programmi.
+fn prepare_desktop<'a>(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    script: Script,
+) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     if script == Script::Real {
-        return create_real(directory, programs);
+        return prepare_real(directory, programs);
     }
     let content = content_path(directory);
     for name in ["appunti", "ricette"] {
@@ -1036,6 +1074,10 @@ pub(crate) fn create_desktop(
             install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
+        Script::Updates => {
+            install_documents(&content, &[])?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
         Script::FileChoice => {
             install_documents(&content, &CHOICES)?;
@@ -1065,7 +1107,11 @@ pub(crate) fn create_desktop(
         if script == Script::Copies {
             fs::copy(find(programs, "copie")?, content.join("programmi/copie"))?;
         }
-        return create_with_desktop(directory, programs, "prova-scrivania");
+        let mut chosen = with_desktop(directory, programs, "prova-scrivania")?;
+        if script == Script::Updates {
+            chosen.push(("scelta-file", find(programs, "scelta-file")?.clone()));
+        }
+        return Ok(chosen);
     }
     add_services(directory)?;
     if script == Script::Idle {
@@ -1088,8 +1134,7 @@ pub(crate) fn create_desktop(
         ("sessione", "sessione"),
     ]
     .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
-    let content: Vec<_> = content.into_iter().collect::<Result<_, Error>>()?;
-    create(directory, &content)
+    content.into_iter().collect()
 }
 
 /// Aggiunge un lettore dello schermo che scrive nel registro ciò che direbbe.
@@ -1139,10 +1184,6 @@ pub(crate) fn voice_example(name: &str, arguments: &[&str]) -> Result<(), Error>
 }
 
 /// Il sistema come lo riceverà chi lo usa: nessun utente e nessun programma di prova.
-fn create_real(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
-    create(directory, &prepare_real(directory, programs)?)
-}
-
 /// Prepara servizi e applicazioni, e restituisce gli altri programmi.
 fn prepare_real<'a>(
     directory: &Path,

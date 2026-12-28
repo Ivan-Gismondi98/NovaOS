@@ -109,6 +109,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - la cartella `Documenti/Profili`, per i profili di interazione salvati, e nessun altro documento;
+- se il disco contiene due versioni, un canale verso il servizio degli aggiornamenti, che ne installa una solo con il biglietto di un amministratore;
 - in sola lettura, l'elenco delle applicazioni installate.
 
 Non può collegarsi alla rete, avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.
@@ -145,6 +146,12 @@ Nello scenario `impostazioni-vpn`, con un server WireGuard simulato:
 - `mario` sceglie il file, legge il riassunto, riscrive la password, si collega, spegne la VPN dai Controlli rapidi e la elimina;
 - `anna`, utente standard, non può aggiungerne e non vede quella di `mario`;
 - nel registro ci sono le quattro operazioni, senza nome né server, e tra i segreti non si legge nulla della VPN.
+
+Nello scenario `impostazioni-aggiornamenti`, su un disco con due versioni:
+
+- `mario` sceglie un file rovinato e uno con la firma alterata, che vengono rifiutati, poi installa la 1.1.0 e riavvia;
+- la nuova versione parte, viene confermata e la pagina la mostra in uso;
+- `anna`, utente standard, la vede ma non può installarne.
 
 Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
@@ -184,9 +191,20 @@ I due cambi di ora del 2026 in Italia sono provati su Linux.
 
 Servono dischi ext4, che si preparano da [RustyFiles](rustyfiles.md#dischi-esterni). Come funzionano: [Copie di sicurezza](../storage/copie-di-sicurezza.md). Scelte e motivi: decisioni [0209](../decisions/0209-pagina-delle-copie.md) e [0214](../decisions/0214-un-file-dalle-copie.md).
 
+## Aggiornamenti
+
+![Pagina Aggiornamenti delle Impostazioni: la versione 1.1.0 è pronta per il prossimo riavvio; dopo il riavvio un altro utente la vede in uso](../design/prototipo/nova-os-aggiornamenti.jpg)
+
+*Schermate reali in QEMU, affiancate, prima e dopo il riavvio.*
+
+Mostra la versione in uso, quella pronta per il prossimo riavvio e quella che non si è avviata.
+
+Un amministratore può installarne una da un file `.nova`, anche su una chiavetta. La pagina mostra che cosa il file dichiara, chiede la password e copia la nuova versione accanto a quella in uso, mentre il computer resta utilizzabile. Firma e contenuto li controlla il [servizio degli aggiornamenti](../boot/versioni-del-sistema.md#installazione). Chiudere le Impostazioni o premere «Annulla» interrompe la copia, senza conseguenze.
+
+La nuova versione entra in uso dal riavvio, che sceglie l'utente. Le scelte sono nella [decisione 0218](../decisions/0218-pagina-aggiornamenti.md).
+
 ## Limiti attuali
 
-- Non si può ancora scegliere da quale altoparlante esce il suono, né da quale microfono entra.
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Manca il Wi-Fi.
 - La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.

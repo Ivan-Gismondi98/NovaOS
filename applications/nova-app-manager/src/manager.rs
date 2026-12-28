@@ -774,6 +774,10 @@ impl Manager {
         let clock = self.channels.clock.as_ref();
         let clock = clock.and_then(|clock| clock.share(TIMEOUT).ok());
         given.extend(clock.map(|clock| (nova_clock_client::SERVICE, clock.0)));
+        // Presente solo se il disco può contenere due versioni.
+        let updates = self.channels.updates.as_ref();
+        let updates = updates.and_then(|updates| updates.share(TIMEOUT).ok());
+        given.extend(updates.map(|updates| (nova_update_client::SERVICE, updates.0)));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

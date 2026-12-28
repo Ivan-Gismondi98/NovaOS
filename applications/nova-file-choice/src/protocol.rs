@@ -13,6 +13,16 @@ pub(crate) const FILE: u32 = 2;
 pub(crate) const SAVE: u32 = 3;
 /// Il file è salvato. Dati: il nome scelto.
 pub(crate) const SAVED: u32 = 4;
+/// Come [`OPEN`], per un file di qualunque grandezza, da ricevere a parti. Dati: [`Wanted`], di cui valgono le estensioni.
+pub(crate) const OPEN_PARTS: u32 = 5;
+/// L'utente ha scelto. Dati: lunghezza su otto byte e nome. Handle: la memoria di [`PART`] byte in cui arrivano le parti.
+pub(crate) const PARTS: u32 = 6;
+/// Il programma chiede la parte che comincia dopo i byte indicati, su otto byte.
+pub(crate) const GET: u32 = 7;
+/// La parte è nella memoria. Dati: la sua lunghezza su quattro byte.
+pub(crate) const GOT: u32 = 8;
+/// Byte di una parte, al massimo.
+pub const PART: usize = 1 << 20;
 /// Byte di un messaggio: un nome ne occupa al massimo 255, che diventano il triplo se non è in UTF-8.
 pub(crate) const MAX_LENGTH: usize = 1024;
 /// Byte di un file, al massimo.
@@ -23,6 +33,7 @@ const MAX_ENDINGS: usize = 16;
 const MAX_ENDING: usize = 8;
 
 const NUMBER: usize = size_of::<u32>();
+const LENGTH: usize = size_of::<u64>();
 
 /// Che file serve.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,6 +128,20 @@ pub(crate) fn decode_file(data: &[u8]) -> Option<(usize, &str)> {
     (length <= MAX_FILE && !name.is_empty()).then_some((length as usize, name))
 }
 
+pub(crate) fn encode_parts(length: u64, name: &str, buffer: &mut [u8; MAX_LENGTH]) -> usize {
+    buffer[..LENGTH].copy_from_slice(&length.to_le_bytes());
+    let name = &name[..name.floor_char_boundary(MAX_LENGTH - LENGTH)];
+    let end = LENGTH + name.len();
+    buffer[LENGTH..end].copy_from_slice(name.as_bytes());
+    end
+}
+
+pub(crate) fn decode_parts(data: &[u8]) -> Option<(u64, &str)> {
+    let (length, name) = data.split_first_chunk()?;
+    let name = str::from_utf8(name).ok()?;
+    (!name.is_empty()).then_some((u64::from_le_bytes(*length), name))
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::vec;
@@ -185,6 +210,10 @@ mod tests {
         let (_, name) = decode_file(&buffer[..length]).unwrap();
         assert_eq!(name.len(), MAX_NAME);
         assert_eq!(decode_file(&[1, 0, 0, 0]), None);
+        let length = encode_parts(5 << 30, "è.nova", &mut buffer);
+        assert_eq!(decode_parts(&buffer[..length]), Some((5 << 30, "è.nova")));
+        assert_eq!(decode_parts(&[1; 7]), None);
+        assert_eq!(decode_parts(&[1; 8]), None);
         assert_eq!(decode_file(&[0xff, 0xff, 0xff, 0xff, b'a']), None);
     }
 }

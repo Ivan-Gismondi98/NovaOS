@@ -15,7 +15,7 @@ use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
 };
 use nova_display_client::{Door as DisplayDoor, Error as DisplayError};
-use nova_file_choice::{Chosen, Pending, Wanted};
+use nova_file_choice::{Chosen, MAX_FILE, Parts, Pending, Wanted};
 use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Role as IdentityRole, User as Account,
@@ -37,12 +37,15 @@ use nova_system_sounds_client::{
     Request as SoundRequest, SystemSounds, Volume,
 };
 use nova_ui::Options;
+use nova_update_client::{Updates, Versions};
 use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
 
+use crate::installation::{Worker, describe};
 use crate::{
-    BackupContents, Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
-    Refusal as UserRefusal, Role, SIZE, SavedVpn, Services, Sounds, TITLE, User, VpnChange,
-    VpnError, Vpns, WRONG_SOUND, facts, heard, list_profiles, read_profile, save_profile,
+    BackupContents, Connection, Entry, FirewallChange, Grant, Installation, MINIMUM, Permission,
+    Question, Refusal as UserRefusal, Role, SIZE, SavedVpn, Services, Sounds, TITLE, UpdateError,
+    UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard, list_profiles,
+    read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -102,6 +105,11 @@ pub struct System {
     display: Rc<DisplayDoor>,
     /// File che l'utente sta scegliendo.
     file: Option<Pending>,
+    /// Assente dopo un'interruzione del servizio, e sui dischi che non contengono due versioni.
+    updates: Option<Updates>,
+    /// Versione che l'utente ha scelto, da installare.
+    update: Option<Parts>,
+    installation: Option<Worker>,
 }
 
 impl System {
@@ -125,6 +133,9 @@ impl System {
             vpn: None,
             display,
             file: None,
+            updates: service(nova_update_client::SERVICE).map(Updates),
+            update: None,
+            installation: None,
         }
     }
 
@@ -164,6 +175,13 @@ impl System {
             self.vpn = Some(vpn);
         }
         result.map_err(vpn_error)
+    }
+
+    fn open_chooser(&self) -> Result<ipc::Channel, &'static str> {
+        self.display.choose_file().map_err(|error| match error {
+            DisplayError::Full => "La finestra per scegliere un file è già aperta.",
+            _ => NO_WINDOW,
+        })
     }
 
     fn evaluate(&mut self, name: &str) -> Option<Evaluation> {
@@ -293,6 +311,8 @@ fn identity_role(role: Role) -> IdentityRole {
 }
 
 const NO_PREFERENCES: &str = "Il servizio delle preferenze non risponde. Riprova tra poco.";
+
+const NO_WINDOW: &str = "La finestra per scegliere un file non si apre. Riprova tra poco.";
 
 const NO_SOUNDS: &str =
     "Il servizio dei suoni non risponde. Esci e accedi di nuovo per ricollegarlo.";
@@ -449,11 +469,7 @@ impl Services for System {
     }
 
     fn choose_file(&mut self, wanted: &Wanted) -> Result<(), String> {
-        const NO_WINDOW: &str = "La finestra per scegliere un file non si apre. Riprova tra poco.";
-        let channel = self.display.choose_file().map_err(|error| match error {
-            DisplayError::Full => "La finestra per scegliere un file è già aperta.",
-            _ => NO_WINDOW,
-        })?;
+        let channel = self.open_chooser()?;
         self.file = Some(Pending::new(channel, wanted).map_err(|_| NO_WINDOW)?);
         Ok(())
     }
@@ -689,6 +705,70 @@ impl Services for System {
         };
         self.protection = None;
         Err(refusal)
+    }
+
+    fn versions(&mut self) -> Option<Versions> {
+        let versions = self.updates.as_ref()?.versions(TIMEOUT);
+        if versions.is_err() {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.updates = None;
+        }
+        versions.ok()
+    }
+
+    fn choose_update(&mut self) -> Result<(), String> {
+        self.update = None;
+        let wanted = Wanted::new(&["nova"], MAX_FILE).ok_or(NO_WINDOW)?;
+        let channel = self.open_chooser()?;
+        self.file = Some(Pending::in_parts(channel, &wanted).map_err(|_| NO_WINDOW)?);
+        Ok(())
+    }
+
+    fn chosen_update(&mut self) -> Option<Result<Option<UpdateFile>, UpdateError>> {
+        match self.file.take()?.take_parts() {
+            Err(pending) => {
+                self.file = Some(pending);
+                None
+            }
+            Ok(None) => Some(Ok(None)),
+            Ok(Some(file)) => {
+                let described = describe(&file);
+                self.update = described.is_ok().then_some(file);
+                Some(described.map(Some))
+            }
+        }
+    }
+
+    fn forget_update(&mut self) {
+        self.update = None;
+    }
+
+    fn install_update(&mut self) -> Result<(), UpdateError> {
+        let administration = self.administration.as_ref().ok_or(UpdateError::Expired)?;
+        let answer = administration.ask(&IdentityRequest::AuthorizeInstallation, TIMEOUT);
+        let Ok((IdentityReply::Ticket(ticket), _)) = answer else {
+            return Err(UpdateError::Expired);
+        };
+        let updates = self.updates.as_ref().ok_or(UpdateError::Unavailable)?;
+        let administrator = updates.administer(ticket.0, TIMEOUT)?;
+        let file = self.update.take().ok_or(UpdateError::Unreadable)?;
+        self.installation = Some(Worker::start(file, administrator)?);
+        Ok(())
+    }
+
+    fn installation(&mut self) -> Installation {
+        let state = self.installation.as_mut().map(Worker::state);
+        let state = state.unwrap_or(Installation::Ended(Err(UpdateError::Unavailable)));
+        if matches!(state, Installation::Ended(_)) {
+            self.installation = None;
+        }
+        state
+    }
+
+    fn stop_update(&mut self) {
+        if let Some(worker) = &self.installation {
+            worker.stop();
+        }
     }
 
     fn date(&mut self) -> u64 {

@@ -191,6 +191,8 @@ pub(crate) enum Second {
     Failed,
     /// Da installare: la prima ne ha solo l'immagine firmata.
     Downloaded,
+    /// Come [`Self::Downloaded`], ma la installa una persona dalle Impostazioni, scegliendo il file.
+    Chosen,
     /// Da scaricare da un server.
     Published,
 }
@@ -198,7 +200,7 @@ pub(crate) enum Second {
 impl Second {
     /// Vero se la installa la prima versione, durante la prova.
     pub(crate) fn is_installed(self) -> bool {
-        matches!(self, Self::Downloaded | Self::Published)
+        matches!(self, Self::Downloaded | Self::Chosen | Self::Published)
     }
 }
 
@@ -252,7 +254,11 @@ impl Devices {
         self.has_medium()
             || matches!(
                 self,
-                Self::Slots(_) | Self::Installed(_) | Self::Portable { .. } | Self::Repaired
+                Self::Slots(_)
+                    | Self::Desktop(Script::Updates)
+                    | Self::Installed(_)
+                    | Self::Portable { .. }
+                    | Self::Repaired
             )
     }
 
@@ -2547,6 +2553,29 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
             "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "impostazioni-aggiornamenti",
+        description: "una nuova versione installata da un file scelto nelle impostazioni, e provata dopo il riavvio",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Updates),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Scrivania di mario",
+            "Riavvio del computer",
+            "Versione del sistema: 1.1.0, in prova",
+            "Versione confermata",
+            "Scrivania di mario",
+            "Scrivania di anna",
             "Sistema chiuso",
             "Spegnimento del computer",
         ],

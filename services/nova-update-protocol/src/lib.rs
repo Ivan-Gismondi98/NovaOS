@@ -34,6 +34,8 @@ pub enum Request {
     GetVersions,
     /// Chiede un canale di amministrazione, che vale per [`ADMINISTRATION`].
     Administer([u8; 16]),
+    /// Chiede un altro canale della sessione, con gli stessi diritti, per un suo programma.
+    Share,
 
     // Amministrazione.
     /// Chiede la memoria in cui scrivere l'immagine. Finché il canale resta aperto, nessun altro può
@@ -149,6 +151,7 @@ impl Request {
                 writer.bytes(ticket);
                 11
             }
+            Self::Share => 12,
             Self::Attach => 20,
             Self::Begin(length) => {
                 writer.bytes(&length.to_le_bytes());
@@ -171,6 +174,7 @@ impl Request {
             1 => Self::OpenSession,
             10 => Self::GetVersions,
             11 => Self::Administer(reader.bytes()?),
+            12 => Self::Share,
             20 => Self::Attach,
             21 => Self::Begin(reader.number()?),
             22 => Self::Receive(reader.number()?),
