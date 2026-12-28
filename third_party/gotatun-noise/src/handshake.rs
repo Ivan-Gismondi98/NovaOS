@@ -209,12 +209,17 @@ impl TimeStamper {
         }
     }
 
+    /// Time that the next timestamp will carry
+    fn now(&self) -> Duration {
+        Instant::now().duration_since(self.instant_at_start) + self.duration_at_start
+    }
+
     /// Take time reading and generate a 12 byte timestamp
     pub fn stamp(&self) -> [u8; 12] {
         // https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/drivers/net/wireguard/noise.c#n512
         const TAI64_BASE: u64 = 0x4000_0000_0000_000a;
         let mut ext_stamp = [0u8; 12];
-        let stamp = Instant::now().duration_since(self.instant_at_start) + self.duration_at_start;
+        let stamp = self.now();
         ext_stamp[0..8].copy_from_slice(&(stamp.as_secs() + TAI64_BASE).to_be_bytes());
         ext_stamp[8..12].copy_from_slice(&stamp.subsec_nanos().to_be_bytes());
         ext_stamp
@@ -492,6 +497,17 @@ impl Handshake {
             cookies: Default::default(),
             last_rtt: None,
         }
+    }
+
+    /// Time that the next handshake will carry.
+    pub(crate) fn time(&self) -> Duration {
+        self.stamper.now()
+    }
+
+    /// Makes [`Self::time`] at least `time`: a peer refuses a handshake older than the last one.
+    pub(crate) fn advance_time(&mut self, time: Duration) {
+        let missing = time.saturating_sub(self.stamper.now());
+        self.stamper.duration_at_start += missing;
     }
 
     pub(crate) fn is_in_progress(&self) -> bool {

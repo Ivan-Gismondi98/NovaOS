@@ -21,9 +21,11 @@ bench = false
 
 # Le usano solo i programmi veri.
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-clock-client = { path = "../../services/nova-clock-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-identity-protocol = { path = "../../services/nova-identity-protocol" }
 nova-rt = { path = "../nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-service = { path = "../../services/nova-service" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-vpn-client = { path = "../../network/nova-vpn-client" }

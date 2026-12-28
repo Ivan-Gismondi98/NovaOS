@@ -20,7 +20,10 @@ bench = false
 # Le usa solo il programma vero.
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-net-client = { path = "../nova-net-client" }
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-audit-log = { path = "../../services/nova-audit-log" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-service = { path = "../../services/nova-service" }
 nova-vpn-protocol = { path = "../nova-vpn-protocol" }
 nova-wireguard = { path = "../nova-wireguard" }

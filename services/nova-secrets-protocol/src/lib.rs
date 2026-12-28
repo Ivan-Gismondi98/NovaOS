@@ -48,6 +48,11 @@ pub enum Request<'a> {
     OpenSession(Owner),
     /// Alla fine dell'ultima sessione di un utente i suoi segreti si chiudono.
     CloseSession(u32),
+    /// Come [`Self::OpenSession`], con i soli segreti che un servizio del sistema conserva per l'utente.
+    OpenService {
+        user: u32,
+        name: &'a str,
+    },
 
     // Canale di una sessione.
     /// Chiede un canale con i soli segreti di un'applicazione.
@@ -174,6 +179,7 @@ impl<'a> Request<'a> {
             Self::Delete(_) => 3,
             Self::OpenSession(_) => 10,
             Self::CloseSession(_) => 11,
+            Self::OpenService { .. } => 12,
             Self::ShareApplication(_) => 20,
             Self::Erase => 21,
             Self::Status => 30,
@@ -197,6 +203,9 @@ impl<'a> Request<'a> {
             }
             Self::OpenSession(Owner::User(user)) => write(buffer, &[&user.to_le_bytes()]),
             Self::OpenSession(Owner::Guest) => Some(0),
+            Self::OpenService { user, name } => {
+                write(buffer, &[&user.to_le_bytes(), name.as_bytes()])
+            }
             Self::ShareApplication(application) => write(
                 buffer,
                 &[&[application.profile as u8], application.name.as_bytes()],
@@ -230,6 +239,11 @@ impl<'a> Request<'a> {
             10 if data.is_empty() => Self::OpenSession(Owner::Guest),
             10 => Self::OpenSession(Owner::User(number(data)?)),
             11 => Self::CloseSession(number(data)?),
+            12 => {
+                let (user, name) = split_number(data)?;
+                let name = str::from_utf8(name).ok()?;
+                Self::OpenService { user, name }
+            }
             20 => {
                 let (profile, name) = data.split_first()?;
                 Self::ShareApplication(Application {
@@ -321,6 +335,10 @@ mod tests {
             Request::OpenSession(Owner::Guest),
             Request::OpenSession(Owner::User(1000)),
             Request::CloseSession(1),
+            Request::OpenService {
+                user: 1000,
+                name: "vpn",
+            },
             Request::ShareApplication(application),
             Request::Erase,
             Request::Status,
@@ -372,6 +390,8 @@ mod tests {
             (2, &[0; 4 + KEY]),
             (3, &[0; 3]),
             (10, &[0; 5]),
+            (12, &[0; 3]),
+            (12, &[0, 0, 0, 0, 0xff]),
             (20, &[]),
             (20, &[9, b'a']),
             (21, &[0]),

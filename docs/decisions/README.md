@@ -46,7 +46,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
 | Schede di rete fisiche | Prima Intel 82574L e 82576, che QEMU simula, con lo stesso driver di quella virtuale. Approvata per delega, da rivedere | [0181](0181-schede-di-rete-intel.md) |
-| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026. Pronti protocollo e servizio, senza conferme e finestra | [0195](0195-vpn-wireguard.md), [0197](0197-protocollo-wireguard.md), [0198](0198-servizio-vpn.md) |
+| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026. Pronti protocollo, servizio, chiavi e conferme; manca la finestra | [0195](0195-vpn-wireguard.md), [0197](0197-protocollo-wireguard.md), [0198](0198-servizio-vpn.md), [0199](0199-chiavi-e-conferme-vpn.md) |
 | Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
 | Dispositivo audio | Uno per tutto il computer, scelto da chi ne controlla il volume, con il nome dato dal dispositivo. Approvata per delega, da rivedere | [0187](0187-scelta-del-dispositivo-audio.md) |
@@ -369,3 +369,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0196](0196-servizio-di-riparazione.md) | Servizio che ripara i dischi esterni | Approvata |
 | [0197](0197-protocollo-wireguard.md) | Libreria e protocollo per la VPN | Approvata; dettagli per delega, da rivedere |
 | [0198](0198-servizio-vpn.md) | Servizio della VPN e traffico fermo in caso di caduta | Approvata; dettagli per delega, da rivedere |
+| [0199](0199-chiavi-e-conferme-vpn.md) | Chiavi della VPN e conferma dell'amministratore | Approvata; dettagli per delega, da rivedere |

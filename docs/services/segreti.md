@@ -28,7 +28,8 @@ La cifratura è XChaCha20-Poly1305, che riconosce anche ogni modifica. Un file n
 | Canale | Lo riceve | Permette |
 |---|---|---|
 | Identità | Servizio di identità | Aprire i segreti di un utente, aggiungere una chiave, eliminarli con l'utente |
-| Sistema | Programma iniziale | Aprire e chiudere sessioni |
+| Sistema | Programma iniziale | Aprire e chiudere sessioni, anche per un servizio |
+| Servizio | Servizio che agisce per l'utente, come la [VPN](../network/vpn-wireguard.md) | Usare soltanto i segreti che ha salvato per quell'utente. La sessione non li vede |
 | Sessione | Sessione dell'utente | Usare i propri segreti, chiedere il canale di un'applicazione, eliminare tutto |
 | Applicazione | Applicazione avviata con `nova-launcher` | Usare soltanto i propri segreti |
 

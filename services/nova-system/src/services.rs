@@ -3,6 +3,7 @@
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::time::Duration;
 
 use nova_audio_client::{Access as AudioAccess, Audio};
@@ -308,8 +309,10 @@ impl Remote for Network {
 
 impl Remote for Vpn {
     const TARGET: Target = Target::Vpn;
-    type Request<'a> = nova_vpn_client::Request;
-    type Reply = (nova_vpn_client::Reply, Option<Vpn>);
+    /// Con il canale dei segreti da consegnare, che si può inviare una volta sola.
+    type Request<'a> = (nova_vpn_client::Request<'a>, Cell<Option<Handle>>);
+    /// Il canale chiesto, se la risposta ne prevede uno.
+    type Reply = Option<Vpn>;
 
     fn new(channel: Channel) -> Self {
         Self(channel)
@@ -319,8 +322,8 @@ impl Remote for Vpn {
         self.0
     }
 
-    fn send(&self, request: &Self::Request<'_>) -> Result<(), Problem> {
-        Ok(Self::send(self, *request, NOW)?)
+    fn send(&self, (request, handle): &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, request, handle.take(), NOW)?)
     }
 
     fn receive(&self) -> Result<Self::Reply, Problem> {
@@ -897,33 +900,49 @@ impl Services {
         self.open_optional(base)
     }
 
-    /// Canale verso il servizio della VPN per una sessione. Il servizio parte solo quando serve.
-    pub(crate) fn open_vpn(&mut self, base: &Base) -> Result<Option<Vpn>, Problem> {
-        match self.ask_optional::<Vpn>(base, &nova_vpn_client::Request::Share) {
-            Ok(answer) => Ok(answer.and_then(|(_, vpn)| vpn)),
-            Err(Problem::Call(CallError::TimedOut)) => {
-                log!("Il servizio della VPN non risponde");
-                Ok(None)
-            }
-            Err(problem) => Err(problem),
-        }
+    /// Apre la sessione di un utente nel servizio della VPN, che parte solo quando serve.
+    pub(crate) fn open_vpn(
+        &mut self,
+        base: &Base,
+        user: &str,
+        secrets: Secrets,
+    ) -> Result<Option<Vpn>, Problem> {
+        let request = nova_vpn_client::Request::OpenSession(user);
+        let answer = self.ask_vpn(base, request, Some(secrets.0.0))?;
+        Ok(answer.flatten())
+    }
+
+    /// Un altro canale per la sessione già aperta con [`Self::open_vpn`]. Manca se il servizio è ripartito.
+    pub(crate) fn share_vpn(&mut self, base: &Base) -> Result<Option<Vpn>, Problem> {
+        let answer = self.ask_vpn(base, nova_vpn_client::Request::Share, None)?;
+        Ok(answer.flatten())
     }
 
     /// Conclude la VPN di una sessione finita. Se non è possibile il traffico resta fermo.
     pub(crate) fn close_vpn(&mut self, base: &Base) -> Result<(), Problem> {
-        match self.ask_optional::<Vpn>(base, &nova_vpn_client::Request::Disconnect) {
-            Ok(Some((nova_vpn_client::Reply::Done, _))) => {
-                log!("VPN conclusa");
-            }
-            Ok(answer) => {
-                log!("VPN non conclusa: {answer:?}");
-            }
-            Err(Problem::Call(CallError::TimedOut)) => {
-                log!("VPN non conclusa: il servizio non risponde");
-            }
-            Err(problem) => return Err(problem),
+        let request = nova_vpn_client::Request::CloseSession;
+        if self.ask_vpn(base, request, None)?.is_some() {
+            log!("VPN conclusa");
+        } else {
+            log!("VPN non conclusa");
         }
         Ok(())
+    }
+
+    /// Un rifiuto o un servizio bloccato non fermano il sistema: compaiono solo nel registro.
+    fn ask_vpn(
+        &mut self,
+        base: &Base,
+        request: nova_vpn_client::Request<'_>,
+        secrets: Option<Handle>,
+    ) -> Result<Option<Option<Vpn>>, Problem> {
+        match self.ask_optional::<Vpn>(base, &(request, Cell::new(secrets))) {
+            Err(Problem::Call(CallError::TimedOut)) => {
+                log!("Il servizio della VPN non risponde");
+                Ok(None)
+            }
+            answer => answer,
+        }
     }
 
     /// Canale verso l'audio per una sessione, che controlla anche il volume generale.

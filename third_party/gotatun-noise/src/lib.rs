@@ -174,6 +174,17 @@ impl<R: Rng + Send> Tunn<R> {
         self.handshake.reset();
     }
 
+    /// Time that the next handshake will carry, since the Unix epoch.
+    pub fn time(&self) -> Duration {
+        self.handshake.time()
+    }
+
+    /// Makes [`Self::time`] at least `time`: a peer refuses a handshake older than the last one it
+    /// accepted, for example if the clock of this computer was set back in the meantime.
+    pub fn advance_time(&mut self, time: Duration) {
+        self.handshake.advance_time(time);
+    }
+
     /// Update the private key and clear existing sessions.
     pub fn set_static_private(
         &mut self,

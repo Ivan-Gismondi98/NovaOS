@@ -112,6 +112,18 @@ impl Tunnel {
         self.mtu
     }
 
+    /// L'ora che accompagna la prossima richiesta, dal 1970. Va conservata per [`Self::advance_time`].
+    #[must_use]
+    pub fn time(&self) -> Duration {
+        self.inner.time()
+    }
+
+    /// Fa in modo che l'ora delle richieste non preceda `time`. Il server rifiuta una richiesta meno recente
+    /// dell'ultima: senza, basterebbe un orologio riportato indietro per non potersi più collegare.
+    pub fn advance_time(&mut self, time: Duration) {
+        self.inner.advance_time(time);
+    }
+
     /// Inizia, o ricomincia da capo, il collegamento. Restituisce la richiesta per il server.
     pub fn connect(&mut self) -> Option<Packet> {
         self.inner.reset();

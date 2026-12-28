@@ -24,8 +24,10 @@ mod program {
     use std::thread::{scope, sleep};
     use std::time::{Duration, Instant};
 
+    use nova_clock_client::{Clock, Request as ClockRequest};
     use nova_identity_client::{Identity, Reply, Request};
     use nova_rt::ipc::{Channel, Handle, Message};
+    use nova_secrets_client::{Error as SecretError, Refusal, Secrets};
     use nova_supervision::system;
     use nova_vpn_client::{Door, Error, Failure, Phase, SERVICE, State, Vpn};
     use nova_vpn_protocol::PROTOCOL;
@@ -36,6 +38,7 @@ mod program {
     /// Byte per misurare la velocità, che tornano indietro.
     const LENGTH: usize = 2_000_000;
     const ECHO: u16 = 7;
+    const PASSWORD: &str = "una frase lunga";
     /// Computer su Internet, che si raggiunge anche senza VPN.
     const PUBLIC: Ipv4Addr = Ipv4Addr::new(198, 51, 100, 1);
     const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 3, 0, 0, 0, 1);
@@ -69,9 +72,27 @@ mod program {
     struct Window {
         door: Door,
         vpn: Vpn,
+        /// Canale di amministrazione del servizio di identità.
+        administration: Identity,
     }
 
     impl Window {
+        fn ticket(&self, request: &Request<'_>) -> [u8; 16] {
+            let Ok((Reply::Ticket(ticket), _)) = self.administration.ask(request, Some(TIMEOUT))
+            else {
+                panic!("biglietto non ottenuto");
+            };
+            ticket.0
+        }
+
+        /// Conserva una configurazione, come dopo la conferma di un amministratore.
+        #[track_caller]
+        fn add(&self, name: &str, text: &str) -> u32 {
+            self.vpn.prepare(text.as_bytes()).unwrap();
+            let ticket = self.ticket(&Request::AuthorizeVpn);
+            self.vpn.add(ticket, name).unwrap()
+        }
+
         fn state(&self) -> State {
             self.vpn.state().unwrap()
         }
@@ -93,8 +114,8 @@ mod program {
             }
         }
 
-        fn connect(&self) -> State {
-            self.vpn.connect().unwrap();
+        fn connect(&self, id: u32) -> State {
+            self.vpn.connect(id).unwrap();
             let allowed = [Phase::Searching, Phase::Connecting];
             self.wait(Phase::Connected, &allowed, TIMEOUT)
         }
@@ -207,11 +228,12 @@ mod program {
         2 * LENGTH * 8 / start.elapsed().as_micros().max(1) as usize
     }
 
-    fn check_everything(window: &Window) {
+    fn check_everything(window: &Window, id: u32) {
         let before = reach((PUBLIC, ECHO).into());
         let plain = speed();
         watch(true);
-        let state = window.connect();
+        let state = window.connect(id);
+        assert_eq!(state.active, Some(id));
         assert!(state.is_exclusive && state.last_handshake.is_some());
         // Una connessione iniziata prima continuerebbe fuori dalla VPN.
         let mut before = before;
@@ -239,6 +261,10 @@ mod program {
         socket.send_to(b"scollega", (PUBLIC, CABLE)).unwrap();
         sleep(Duration::from_secs(1));
         drop(reach((PUBLIC, ECHO).into()));
+        // Una sola VPN alla volta, e quella in uso non si può eliminare.
+        let refused = Err(Error::Refused(Failure::Request));
+        assert_eq!(window.vpn.connect(id + 1), refused);
+        assert_eq!(window.vpn.remove(id), refused);
         println!("VPN dopo il cavo scollegato: {:?}", window.state().phase);
     }
 
@@ -261,8 +287,8 @@ mod program {
         println!("VPN ripresa");
     }
 
-    /// Il servizio si interrompe: configurazione e chiavi si perdono, ma la rete resta ferma finché non si decide.
-    fn check_fault(window: &mut Window) {
+    /// Il servizio si interrompe: la rete resta ferma finché l'utente non decide, e nulla riparte da solo.
+    fn check_fault(window: &mut Window, id: u32) {
         let mut message = Message {
             protocol: PROTOCOL,
             kind: 0xfa,
@@ -274,12 +300,10 @@ mod program {
         window.vpn = window.door.open().unwrap();
         assert_eq!(window.state().phase, Phase::Blocked);
         is_stopped((PUBLIC, ECHO).into());
-        assert_eq!(
-            window.vpn.connect(),
-            Err(Error::Refused(Failure::Request)),
-            "configurazione conservata"
-        );
         println!("VPN interrotta: traffico fermo");
+        // I segreti arrivano anche al servizio nuovo.
+        window.connect(id);
+        drop(reach((PUBLIC, ECHO).into()));
         window.disconnect();
         println!("VPN: {} messaggi cifrati", report());
         drop(reach((PUBLIC, ECHO).into()));
@@ -289,10 +313,10 @@ mod program {
     fn check_partial(window: &Window) {
         let networks = "10.9.0.0/24, fd00:9::/64";
         let text = configuration(networks, SERVER_KEY, "10.0.2.2:51820");
-        window.vpn.prepare(text.as_bytes()).unwrap();
+        let id = window.add("Parziale", &text);
         let mut before = reach((PUBLIC, ECHO).into());
         watch(false);
-        assert!(!window.connect().is_exclusive);
+        assert!(!window.connect(id).is_exclusive);
         echo_of(&mut before);
         drop(reach((SERVER, ECHO).into()));
         drop(reach((SERVER_V6, ECHO).into()));
@@ -307,7 +331,8 @@ mod program {
     fn check_errors(window: &Window) {
         let refused = Err(Error::Refused(Failure::Request));
         assert_eq!(window.state(), State::default());
-        assert_eq!(window.vpn.connect(), refused);
+        let absent = Err(Error::Refused(Failure::NotFound));
+        assert_eq!(window.vpn.connect(1), absent);
         assert_eq!(
             window.vpn.prepare(b"[Interface]\nMTU=x\n"),
             Err(Error::Invalid(Some(2)))
@@ -315,25 +340,117 @@ mod program {
         assert_eq!(window.vpn.prepare(b""), Err(Error::Invalid(None)));
 
         let missing = configuration(EVERYTHING, SERVER_KEY, "nessuno.prova:51820");
-        window.vpn.prepare(missing.as_bytes()).unwrap();
-        window.vpn.connect().unwrap();
-        let state = window.wait(Phase::Ready, &[Phase::Searching], TIMEOUT);
+        let missing = window.add("Senza server", &missing);
+        window.vpn.connect(missing).unwrap();
+        let state = window.wait(Phase::Idle, &[Phase::Searching], TIMEOUT);
+        assert_eq!(state.active, Some(missing));
         assert_eq!(state.failure, Some(Failure::ServerName));
         drop(reach((PUBLIC, ECHO).into()));
 
         // Il server non risponde a chi usa una chiave sbagliata, e la rete resta ferma.
         let wrong = configuration(EVERYTHING, OTHER_KEY, NAMED);
-        window.vpn.prepare(wrong.as_bytes()).unwrap();
+        let wrong = window.add("Chiave sbagliata", &wrong);
         watch(true);
-        window.vpn.connect().unwrap();
+        window.vpn.connect(wrong).unwrap();
         window.wait(Phase::Connecting, &[Phase::Searching], TIMEOUT);
-        assert_eq!(window.vpn.prepare(wrong.as_bytes()), refused);
+        assert_eq!(window.vpn.connect(missing), refused);
         is_stopped((PUBLIC, ECHO).into());
         assert_eq!(window.state().phase, Phase::Connecting);
         window.disconnect();
         report();
         drop(reach((PUBLIC, ECHO).into()));
+        for id in [missing, wrong] {
+            window.vpn.remove(id).unwrap();
+            assert_eq!(window.vpn.remove(id), absent);
+        }
+        assert_eq!(window.vpn.entry(0), Ok(None));
         println!("VPN: errori provati");
+    }
+
+    /// Nulla si conserva senza un amministratore, e le chiavi non si possono più leggere.
+    fn check_confirmation(window: &Window) {
+        let text = configuration(EVERYTHING, SERVER_KEY, NAMED);
+        let refused = |failure| Err(Error::Refused(failure));
+        let ticket = || window.ticket(&Request::AuthorizeVpn);
+        assert_eq!(window.vpn.add(ticket(), "Casa"), refused(Failure::Request));
+
+        let file = format!("{text}PersistentKeepalive = 25\n[Interface]\n");
+        assert!(matches!(
+            window.vpn.prepare(file.as_bytes()),
+            Err(Error::Invalid(Some(_)))
+        ));
+        let file = text.replacen("[Interface]", "[Interface]\nPostUp = comando", 1);
+        let file = format!("{file}PersistentKeepalive = 25\n");
+        let shown = window.vpn.prepare(file.as_bytes()).unwrap();
+        assert_eq!(shown.server, NAMED);
+        assert_eq!(shown.addresses, ["10.9.0.2/32", "fd00:9::2/128"]);
+        assert_eq!(shown.networks, ["0.0.0.0/0", "::/0"]);
+        assert_eq!(shown.name_servers, ["10.9.0.1"]);
+        assert_eq!(shown.ignored, ["PostUp"]);
+        assert!(shown.is_exclusive && shown.keepalive == Some(25));
+
+        // Un biglietto inventato, uno per un'altra operazione e uno già usato non valgono.
+        let other = window.ticket(&Request::AuthorizeClock);
+        for wrong in [[7; 16], other] {
+            assert_eq!(window.vpn.add(wrong, "Casa"), refused(Failure::Denied));
+        }
+        assert_eq!(window.vpn.add(ticket(), " Casa"), refused(Failure::Name));
+        // La conferma vale solo per il programma che ha mostrato il riassunto.
+        let second = window.door.open().unwrap();
+        assert_eq!(second.add(ticket(), "Casa"), refused(Failure::Request));
+        let used = ticket();
+        let id = window.vpn.add(used, "Casa").unwrap();
+        assert_eq!(window.vpn.add(used, "Altra"), refused(Failure::Request));
+        assert_eq!(second.describe(id).unwrap(), shown);
+        window.vpn.prepare(text.as_bytes()).unwrap();
+        assert_eq!(window.vpn.add(used, "Altra"), refused(Failure::Denied));
+        assert_eq!(window.vpn.add(ticket(), "Casa"), refused(Failure::Name));
+
+        // Una configurazione lunga occupa più segreti.
+        let networks: Vec<_> = (0..200).map(|index| format!("10.1.{index}.0/24")).collect();
+        let long = configuration(&networks.join(","), SERVER_KEY, NAMED);
+        let long = window.add("Lunga", &long);
+        assert_eq!(window.vpn.describe(long).unwrap().networks, networks);
+        assert_eq!(window.vpn.entry(1).unwrap().unwrap().name, "Lunga");
+        for id in [id, long] {
+            window.vpn.remove(id).unwrap();
+        }
+        let absent = Err(Error::Refused(Failure::NotFound));
+        assert_eq!(window.vpn.describe(id), absent);
+
+        // Una troppo lunga non lascia nulla.
+        let networks: Vec<_> = (0..1000)
+            .map(|index| format!("2001:db8:1111:2222:3333:4444:5555:{index:x}/128"))
+            .collect();
+        let huge = configuration(&networks.join(","), SERVER_KEY, NAMED);
+        window.vpn.prepare(huge.as_bytes()).unwrap();
+        assert_eq!(window.vpn.add(ticket(), "Enorme"), refused(Failure::Limit));
+        assert_eq!(window.vpn.entry(0), Ok(None));
+
+        // La sessione ha i propri segreti, ma non quelli della VPN.
+        let id = window.add("Casa", &text);
+        let secrets = Secrets(service(nova_secrets_client::SERVICE));
+        assert_eq!(
+            secrets.name(0, Some(TIMEOUT)),
+            Err(SecretError::Refused(Refusal::NotFound))
+        );
+        window.vpn.remove(id).unwrap();
+        println!("VPN: conferme provate");
+    }
+
+    /// Il server rifiuta le richieste meno recenti dell'ultima: l'orologio indietro di un giorno non deve impedire il
+    /// collegamento.
+    fn check_clock(window: &Window, id: u32) {
+        let clock = Clock(service(nova_clock_client::SERVICE));
+        let ticket = window.ticket(&Request::AuthorizeClock);
+        let clock = clock.administer(ticket, Some(TIMEOUT)).unwrap();
+        let date = nova_rt::date().unwrap() - Duration::from_secs(86_400);
+        let request = ClockRequest::SetDate(date.as_secs());
+        clock.perform(&request, Some(TIMEOUT)).unwrap();
+        assert!(nova_rt::date().unwrap() < date + TIMEOUT);
+        window.connect(id);
+        window.disconnect();
+        println!("VPN con l'orologio indietro");
     }
 
     fn service(name: &str) -> Channel {
@@ -350,7 +467,7 @@ mod program {
         };
         let request = Request::SetUp {
             name: "ada",
-            password: "una frase lunga",
+            password: PASSWORD,
         };
         let Ok((Reply::Ticket(ticket), _)) = identity.ask(&request, timeout) else {
             panic!("utente non creato");
@@ -369,27 +486,38 @@ mod program {
     pub(super) fn run() {
         let door = Door(service(SERVICE));
         let vpn = door.open().unwrap();
-        let mut window = Window { door, vpn };
+        let identity = Identity(service(nova_identity_protocol::SERVICE));
+        let request = Request::Administer { password: PASSWORD };
+        let Ok((Reply::Shared, Some(administration))) = identity.ask(&request, Some(TIMEOUT))
+        else {
+            panic!("amministrazione rifiutata");
+        };
+        let mut window = Window {
+            door,
+            vpn,
+            administration,
+        };
         drop(reach((PUBLIC, ECHO).into()));
+        check_confirmation(&window);
         check_errors(&window);
 
-        // Una configurazione pronta non fa partire nulla.
+        // Una VPN conservata non fa partire nulla.
         let text = configuration(EVERYTHING, SERVER_KEY, NAMED);
-        window.vpn.prepare(text.as_bytes()).unwrap();
+        let id = window.add("Casa", &text);
         let encrypted = report();
         sleep(Duration::from_secs(1));
-        assert_eq!(window.state().phase, Phase::Ready);
+        assert_eq!(window.state().phase, Phase::Idle);
         assert_eq!(report(), encrypted, "collegamento non richiesto");
 
-        check_everything(&window);
+        check_everything(&window, id);
         check_silence(&window);
-        check_fault(&mut window);
+        check_fault(&mut window, id);
         check_partial(&window);
+        check_clock(&window, id);
 
         // Il servizio di rete si interrompe: riparte con il traffico già fermo, e la VPN lo riprende.
-        window.vpn.prepare(text.as_bytes()).unwrap();
         watch(true);
-        window.connect();
+        window.connect(id);
         const PAUSE: Duration = Duration::from_secs(3);
         sleep(PAUSE);
         ("guasto.prova", ECHO)

@@ -285,7 +285,10 @@ pub(crate) fn boot(
         }
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Repairs => repairs::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
-        Devices::Vpn => network::check_vpn(&work_dir.0)?,
+        Devices::Vpn => {
+            network::check_vpn(&work_dir.0)?;
+            volume::check_vpn(&work_dir.0)?;
+        }
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,

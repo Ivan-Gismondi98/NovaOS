@@ -81,6 +81,8 @@ pub enum Request<'a> {
     // Servizio dell'orologio.
     /// Chiede quale amministratore ha autorizzato la modifica di data e ora.
     RedeemClock(Ticket),
+    /// Chiede quale amministratore ha autorizzato una configurazione della VPN.
+    RedeemVpn(Ticket),
 
     // Canale di accesso.
     /// Chiede se esiste almeno un utente.
@@ -121,6 +123,8 @@ pub enum Request<'a> {
     AuthorizeFirewall,
     /// Come [`Self::AuthorizeInstallation`], per il servizio dell'orologio e [`Self::RedeemClock`].
     AuthorizeClock,
+    /// Come [`Self::AuthorizeInstallation`], per il servizio della VPN e [`Self::RedeemVpn`].
+    AuthorizeVpn,
     /// Utente alla posizione indicata, in ordine di numero.
     GetUser(u32),
     CreateUser {
@@ -328,6 +332,7 @@ impl<'a> Request<'a> {
             Self::RedeemInstallation(_) => 4,
             Self::RedeemFirewall(_) => 5,
             Self::RedeemClock(_) => 6,
+            Self::RedeemVpn(_) => 7,
             Self::Status => 10,
             Self::SetUp { .. } => 11,
             Self::LogIn { .. } => 12,
@@ -350,6 +355,7 @@ impl<'a> Request<'a> {
             Self::AuthorizeInstallation => 50,
             Self::AuthorizeFirewall => 51,
             Self::AuthorizeClock => 52,
+            Self::AuthorizeVpn => 53,
         }
     }
 
@@ -363,12 +369,14 @@ impl<'a> Request<'a> {
             | Self::AuthorizeInstallation
             | Self::AuthorizeFirewall
             | Self::AuthorizeClock
+            | Self::AuthorizeVpn
             | Self::LogInAsGuest
             | Self::WhoAmI => {}
             Self::Redeem(Ticket(ticket))
             | Self::RedeemInstallation(Ticket(ticket))
             | Self::RedeemFirewall(Ticket(ticket))
-            | Self::RedeemClock(Ticket(ticket)) => {
+            | Self::RedeemClock(Ticket(ticket))
+            | Self::RedeemVpn(Ticket(ticket)) => {
                 writer.bytes(ticket)?;
             }
             Self::GetUser(index) | Self::GetGroup(index) => writer.number(*index)?,
@@ -423,6 +431,7 @@ impl<'a> Request<'a> {
             4 => Self::RedeemInstallation(Ticket(reader.bytes()?)),
             5 => Self::RedeemFirewall(Ticket(reader.bytes()?)),
             6 => Self::RedeemClock(Ticket(reader.bytes()?)),
+            7 => Self::RedeemVpn(Ticket(reader.bytes()?)),
             10 => Self::Status,
             11 => Self::SetUp {
                 name: reader.name()?,
@@ -489,6 +498,7 @@ impl<'a> Request<'a> {
             50 => Self::AuthorizeInstallation,
             51 => Self::AuthorizeFirewall,
             52 => Self::AuthorizeClock,
+            53 => Self::AuthorizeVpn,
             _ => return None,
         };
         reader.end(request)
@@ -593,6 +603,8 @@ mod tests {
             Request::AuthorizeFirewall,
             Request::RedeemClock(Ticket([5; 16])),
             Request::AuthorizeClock,
+            Request::RedeemVpn(Ticket([6; 16])),
+            Request::AuthorizeVpn,
             Request::Status,
             Request::SetUp { name, password },
             Request::LogIn { name, password },

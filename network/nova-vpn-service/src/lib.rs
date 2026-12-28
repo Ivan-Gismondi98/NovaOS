@@ -1,4 +1,4 @@
-//! Servizio della VPN: custodisce la configurazione, cifra ciò che riceve dal servizio di rete e lo scambia con il
+//! Servizio della VPN: conserva le configurazioni tra i segreti dell'utente, cifra ciò che riceve dal servizio di rete e lo scambia con il
 //! server. Non si collega mai da solo: lo fa quando un programma lo chiede con `nova-vpn-client`.
 //!
 //! Il servizio di rete ferma il traffico destinato alla VPN finché questo non chiede di lasciarlo passare. Se questo
@@ -9,6 +9,7 @@
 
 mod link;
 mod service;
+mod store;
 
 pub use service::Vpn;
 

@@ -50,6 +50,8 @@ pub(crate) enum Client {
     Permissions,
     /// Servizio dell'orologio.
     Clock,
+    /// Servizio della VPN.
+    Vpn,
     /// Chiede nome e password.
     Login,
     /// Sessione aperta dell'utente con questo numero.
@@ -65,6 +67,7 @@ enum Purpose {
     Installation,
     Firewall,
     Clock,
+    Vpn,
 }
 
 struct Pending {
@@ -120,6 +123,10 @@ impl Identity {
             },
             Client::Clock => match request {
                 Request::RedeemClock(ticket) => self.redeem_administrator(ticket, Purpose::Clock),
+                _ => Err(Refusal::Denied),
+            },
+            Client::Vpn => match request {
+                Request::RedeemVpn(ticket) => self.redeem_administrator(ticket, Purpose::Vpn),
                 _ => Err(Refusal::Denied),
             },
             Client::Login => self.answer_login(manager, request)?,
@@ -319,6 +326,10 @@ impl Identity {
             }
             Request::AuthorizeClock => {
                 let ticket = self.issue(administrator, Purpose::Clock);
+                return Ok(ticket.map(Reply::Ticket));
+            }
+            Request::AuthorizeVpn => {
+                let ticket = self.issue(administrator, Purpose::Vpn);
                 return Ok(ticket.map(Reply::Ticket));
             }
             Request::GetUser(index) => {

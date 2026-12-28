@@ -130,6 +130,9 @@ impl Vpn {
         let Some(packet) = Visible::read(frame) else {
             return;
         };
+        if refuses_message(frame) {
+            return;
+        }
         if packet.protocol == IpProtocol::Udp && packet.port == PORT {
             self.seen.encrypted += 1;
             if let Watch::Ready(everything) = self.watch {
@@ -215,6 +218,28 @@ fn frame(packet: &[u8]) -> Vec<u8> {
     });
     frame.payload_mut().copy_from_slice(packet);
     frame.into_inner()
+}
+
+/// Vero per la risposta a un messaggio cifrato arrivato dopo la fine della VPN, quando la sua porta è chiusa. Ne ripete
+/// l'inizio, che resta cifrato.
+fn refuses_message(frame: &[u8]) -> bool {
+    const PORT_UNREACHABLE: [u8; 2] = [3, 3];
+    const ICMP_HEADER: usize = 8;
+    let refused = || {
+        let frame = EthernetFrame::new_checked(frame).ok()?;
+        let packet = Ipv4Packet::new_checked(frame.payload()).ok()?;
+        let content = packet.payload();
+        if packet.next_header() != IpProtocol::Icmp || !content.starts_with(&PORT_UNREACHABLE) {
+            return None;
+        }
+        // Il messaggio ripetuto può essere incompleto: basta la porta da cui era partito.
+        let repeated = content.get(ICMP_HEADER..)?;
+        let header = usize::from(repeated.first()? & 0xf) * 4;
+        let is_udp = *repeated.get(9)? == u8::from(IpProtocol::Udp);
+        let port = repeated.get(header..header + 2)?;
+        Some(is_udp && port == PORT.to_be_bytes())
+    };
+    refused().unwrap_or(false)
 }
 
 /// Pacchetto IP che chiunque sul cavo può leggere, tranne quelli che servono alla rete stessa.

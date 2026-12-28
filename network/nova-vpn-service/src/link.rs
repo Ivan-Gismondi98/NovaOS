@@ -45,11 +45,12 @@ struct Ports {
 }
 
 impl Link {
-    /// Affida il traffico alla VPN e invia la prima richiesta al server.
+    /// Affida il traffico alla VPN e invia la prima richiesta al server, con un'ora che non precede `time`.
     pub(crate) fn start(
         network: &Network,
         configuration: &Configuration,
         server: SocketAddr,
+        time: Duration,
     ) -> Result<Self, Failure> {
         let tunnel = Tunnel::new(configuration);
         let mut link = Self {
@@ -64,6 +65,7 @@ impl Link {
             next: nova_rt::now() + TICK,
             has_more: false,
         };
+        link.tunnel.advance_time(time);
         link.ports = Some(link.open(network, configuration)?);
         link.greet();
         Ok(link)
@@ -118,6 +120,16 @@ impl Link {
         self.has_more = true;
     }
 
+    /// L'ora che accompagna la prossima richiesta.
+    pub(crate) fn time(&self) -> Duration {
+        self.tunnel.time()
+    }
+
+    /// Il server ha risposto almeno una volta.
+    pub(crate) fn is_known(&self) -> bool {
+        self.is_known
+    }
+
     pub(crate) fn state(&self, now: Duration) -> State {
         let is_late = self
             .waiting_since
@@ -129,6 +141,7 @@ impl Link {
                 true if is_late || self.ports.is_none() => Phase::Silent,
                 true => Phase::Connected,
             },
+            active: None,
             failure: None,
             is_exclusive: self.is_exclusive,
             sent: status.sent as u64,

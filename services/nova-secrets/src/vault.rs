@@ -74,6 +74,8 @@ pub enum Space {
     /// La sessione dell'utente.
     Session,
     Application(Profile, String),
+    /// Un servizio del sistema, per conto dell'utente. La sessione non lo raggiunge.
+    Service(String),
 }
 
 impl Space {
@@ -83,17 +85,25 @@ impl Space {
             .then(|| Self::Application(application.profile, application.name.into()))
     }
 
-    /// Profilo e nome; la sessione usa un numero che nessun profilo ha.
+    #[must_use]
+    pub fn service(name: &str) -> Option<Self> {
+        is_valid_name(name).then(|| Self::Service(name.into()))
+    }
+
+    /// Profilo e nome; la sessione e i servizi usano un numero che nessun profilo ha.
     fn parts(&self) -> (u8, &str) {
         match self {
             Self::Session => (u8::MAX, ""),
             Self::Application(profile, name) => (*profile as u8, name),
+            Self::Service(name) => (u8::MAX, name),
         }
     }
 
     fn from_parts(profile: u8, name: &str) -> Option<Self> {
-        if (profile, name) == (u8::MAX, "") {
-            return Some(Self::Session);
+        match (profile, name) {
+            (u8::MAX, "") => return Some(Self::Session),
+            (u8::MAX, name) => return Self::service(name),
+            _ => {}
         }
         let profile = Profile::from_byte(profile)?;
         Self::application(Application { name, profile })
@@ -553,6 +563,21 @@ mod tests {
         let mut absent = |_: &mut [u8]| Err(Error::Random);
         assert_eq!(vault.write(&mut absent), Err(Error::Random));
         assert!(Vault::create(USER, &key(1), &mut absent).is_err());
+    }
+
+    #[test]
+    fn services_have_their_own_space() {
+        let mut vault = sample();
+        let service = Space::service("vpn").unwrap();
+        vault.put(&service, "chiave", b"segreta").unwrap();
+        let homonym = Space::Application(Profile::System, "vpn".into());
+        for other in [Space::Session, Space::service("altro").unwrap(), homonym] {
+            assert!(vault.get(&other, "chiave").is_none());
+        }
+        let text = vault.write(&mut random()).unwrap();
+        let vault = Vault::open(USER, &key(1), &text).unwrap();
+        assert_eq!(vault.get(&service, "chiave"), Some(&b"segreta"[..]));
+        assert_eq!(Space::service(""), None);
     }
 
     #[test]
