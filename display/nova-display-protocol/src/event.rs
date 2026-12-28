@@ -129,10 +129,12 @@ pub enum KeyboardLayout {
     Greek,
     Russian,
     Ukrainian,
+    Hebrew,
+    Arabic,
 }
 
 impl KeyboardLayout {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Italian,
         Self::American,
         Self::British,
@@ -143,6 +145,8 @@ impl KeyboardLayout {
         Self::Greek,
         Self::Russian,
         Self::Ukrainian,
+        Self::Hebrew,
+        Self::Arabic,
     ];
 
     /// Nome per l'utente.
@@ -159,13 +163,18 @@ impl KeyboardLayout {
             Self::Greek => "Greca",
             Self::Russian => "Russa",
             Self::Ukrainian => "Ucraina",
+            Self::Hebrew => "Ebraica",
+            Self::Arabic => "Araba",
         }
     }
 
     /// Falso se con i suoi tasti non si scrivono indirizzi, comandi e molte password.
     #[must_use]
     pub fn is_latin(self) -> bool {
-        !matches!(self, Self::Greek | Self::Russian | Self::Ukrainian)
+        !matches!(
+            self,
+            Self::Greek | Self::Russian | Self::Ukrainian | Self::Hebrew | Self::Arabic
+        )
     }
 
     /// Quella dopo, in cerchio.

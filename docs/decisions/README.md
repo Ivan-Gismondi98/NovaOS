@@ -362,6 +362,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0247](0247-nome-di-un-volume.md) | Nome di un volume nuovo | Presa per delega, da rivedere |
 | [0248](0248-impostazioni-nel-launcher.md) | Singole impostazioni nella ricerca del launcher | Presa per delega, da rivedere |
 | [0249](0249-una-parte-dello-schermo.md) | RustyShot conserva una parte dello schermo | Presa per delega, da rivedere |
+| [0250](0250-ebraico-e-arabo.md) | Ebraico, arabo e scrittura da destra a sinistra | Presa per delega, da rivedere |
 | [0219](0219-pagina-delle-schede.md) | Finestre per autorizzare le schede | Approvata; dettagli per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |

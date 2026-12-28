@@ -47,6 +47,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 ## Limiti attuali
 
 - Manca il corsivo: compare come testo normale.
+- Le parole ebraiche e arabe si leggono, ma il cursore non segue la loro direzione.
 - I caratteri che il font non ha, come quelli cinesi o alcune figure, restano vuoti.
 - Il puntatore dei programmi riceve solo il pulsante sinistro e la rotella.
 - Il segnale acustico non ha effetto.

@@ -1,5 +1,7 @@
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use nova_theme::TextStyle;
 
@@ -7,6 +9,60 @@ use nova_theme::TextStyle;
 pub trait TextMeasurer {
     /// Larghezza in pixel logici di una riga.
     fn width(&self, text: &str, style: TextStyle) -> f32;
+
+    /// Distanza del cursore dal bordo sinistro del testo, quando si trova al byte `index`.
+    fn caret(&self, text: &str, index: usize, style: TextStyle) -> f32 {
+        self.width(&text[..index], style)
+    }
+
+    /// Posizione in byte più vicina a `place`, una distanza dal bordo sinistro del testo.
+    fn position(&self, text: &str, place: f32, style: TextStyle) -> usize {
+        let ends: Vec<usize> = text
+            .char_indices()
+            .map(|(index, character)| index + character.len_utf8())
+            .collect();
+        // Primo carattere che finisce dopo il punto: il cursore va dal lato più vicino.
+        let index = ends.partition_point(|end| self.width(&text[..*end], style) <= place);
+        let start = index.checked_sub(1).map_or(0, |previous| ends[previous]);
+        ends.get(index).map_or(start, |end| {
+            let left = self.width(&text[..start], style);
+            let right = self.width(&text[..*end], style);
+            if place - left > right - place {
+                *end
+            } else {
+                start
+            }
+        })
+    }
+
+    /// Tratti occupati da una parte del testo, come distanze dal bordo sinistro. Sono più di uno
+    /// quando la parte mescola le due direzioni di scrittura.
+    fn spans(&self, text: &str, part: Range<usize>, style: TextStyle) -> Vec<Range<f32>> {
+        if part.is_empty() {
+            return Vec::new();
+        }
+        vec![self.caret(text, part.start, style)..self.caret(text, part.end, style)]
+    }
+}
+
+/// Lettere ebraiche, arabe e degli altri alfabeti che si scrivono da destra a sinistra. Le cifre
+/// arabe non contano: si leggono da sinistra.
+fn is_right_to_left(character: char) -> bool {
+    !matches!(character, '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}')
+        && matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
+}
+
+/// Una parte del testo si scrive da destra a sinistra.
+pub fn has_rtl(text: &str) -> bool {
+    text.chars().any(is_right_to_left)
+}
+
+/// Il testo si scrive da destra a sinistra. Lo decide la prima lettera, come nello standard
+/// Unicode per i testi in due direzioni.
+pub fn is_rtl(text: &str) -> bool {
+    text.chars()
+        .find(|character| is_right_to_left(*character) || character.is_alphabetic())
+        .is_some_and(is_right_to_left)
 }
 
 /// Accorcia una riga con i puntini se supera `maximum`.

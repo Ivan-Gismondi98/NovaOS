@@ -110,7 +110,7 @@ Il gruppo B resta nel prototipo solo per i confronti e si può togliere.
 
 - Tempi significativi solo in un container Linux e in WSL su GhismoPC; su NOVA OS manca una misura con KVM.
 - Un solo thread; le versioni a più thread non sono state provate.
-- Testi solo in caratteri latini: arabo, cinese, emoji e disposizione da destra a sinistra restano da verificare.
+- Testi verificati in caratteri latini, greci, cirillici, ebraici e arabi, anche da destra a sinistra. Cinese, giapponese, coreano ed emoji restano da verificare.
 - Memoria usata e consumo di energia non misurati.
 
 Per ripeterle: `cargo run --release -p nova-ui-prototype -- misure` da `graphics/`.

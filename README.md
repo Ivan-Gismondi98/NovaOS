@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 270 voci, 8 sono complete, 199 funzionano solo in QEMU e 63 sono da fare.
+Su 271 voci, 8 sono complete, 200 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 270 voci, 8 sono complete, 199 funzionano solo in QEMU e 63 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 67 | 6 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 68 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -395,9 +395,9 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate.*
 
 - Ognuno sceglie le proprie scorciatoie da tastiera, o ne toglie una. Una combinazione già in uso non si perde per errore: le Impostazioni dicono chi la usa.
-- La tastiera è italiana, americana, britannica, francese, spagnola, tedesca, polacca, greca, russa o ucraina, a scelta di ogni utente, con gli accenti che si scrivono in due tasti. Con un altro alfabeto una scorciatoia, o un pulsante nella barra, passa alle lettere latine e torna indietro. La schermata di accesso mostra quella in uso e permette di cambiarla, perché una password non si vede mentre si scrive.
+- La tastiera è italiana, americana, britannica, francese, spagnola, tedesca, polacca, greca, russa, ucraina, ebraica o araba, a scelta di ogni utente, con gli accenti che si scrivono in due tasti. Ebraico e arabo si scrivono da destra a sinistra, e cursore e selezione li seguono. Con un altro alfabeto una scorciatoia, o un pulsante nella barra, passa alle lettere latine e torna indietro. La schermata di accesso mostra quella in uso e permette di cambiarla, perché una password non si vede mentre si scrive.
 
-![Pagina Tastiera di NOVA OS con dieci disposizioni e quella greca scelta: una parola greca nel campo di ricerca e il pulsante «Greca» nella barra](docs/design/prototipo/nova-os-greco.jpg)
+![Pagina Tastiera di NOVA OS, due volte: con la tastiera ebraica e con quella araba una parola comincia dal bordo destro del campo di ricerca, e il cursore è alla sua sinistra](docs/design/prototipo/nova-os-ebraico-arabo.jpg)
 
 *Schermata reale in QEMU.*
 

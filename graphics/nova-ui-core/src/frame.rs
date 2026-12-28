@@ -2,6 +2,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use nova_theme::{QuickTile, ResolvedTheme, TextStyle, base};
 
@@ -24,6 +25,15 @@ const TILE_CIRCLE: f32 = 40.0;
 /// Righe al massimo per il nome di un elemento della griglia.
 const GRID_LINES: usize = 2;
 
+/// Distanze dal bordo sinistro del testo di un campo.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FieldPlaces {
+    pub(crate) caret: f32,
+    pub(crate) selected: Vec<Range<f32>>,
+    /// Larghezza di un testo che si scrive da destra a sinistra.
+    pub(crate) rtl_width: Option<f32>,
+}
+
 /// Componente già collocato.
 #[derive(Clone, Debug)]
 pub(crate) struct Element {
@@ -35,10 +45,8 @@ pub(crate) struct Element {
     pub(crate) lines: Vec<String>,
     /// Testo di stato o di errore sotto a quello principale.
     pub(crate) status: Vec<String>,
-    /// Distanza del cursore dall'inizio del testo, per i campi.
-    pub(crate) caret: f32,
-    /// Altro estremo della selezione di un campo.
-    pub(crate) anchor: f32,
+    /// Dove cadono cursore e selezione, per i campi.
+    pub(crate) field: FieldPlaces,
     pub(crate) disabled: bool,
     pub(crate) availability: Availability,
     pub(crate) parent: Option<usize>,
@@ -276,22 +284,7 @@ impl Frame {
         let FieldText { visible, scroll } = field_text(&self.theme, element, element.rect);
         let place = point.x - visible.x + scroll;
         let style = style(&self.theme, TextRole::Body);
-        let ends: Vec<usize> = text
-            .char_indices()
-            .map(|(index, character)| index + character.len_utf8())
-            .collect();
-        // Primo carattere che finisce dopo il punto: il cursore va dal lato più vicino.
-        let index = ends.partition_point(|end| measurer.width(&text[..*end], style) <= place);
-        let start = index.checked_sub(1).map_or(0, |previous| ends[previous]);
-        let position = ends.get(index).map_or(start, |end| {
-            let left = measurer.width(&text[..start], style);
-            let right = measurer.width(&text[..*end], style);
-            if place - left > right - place {
-                *end
-            } else {
-                start
-            }
-        });
+        let position = measurer.position(&text, place, style);
         Some(edit.actual_position(position))
     }
 
@@ -692,7 +685,7 @@ impl Metrics<'_> {
             // Il contenuto può essersi accorciato, o la zona allungata.
             *offset = offset.clamp(0.0, (extent - rect.height).max(0.0));
         }
-        let (lines, status, [caret, anchor]) = self.texts(node, rect.width);
+        let (lines, status, field) = self.texts(node, rect.width);
         elements.push(Element {
             id: node.id,
             kind,
@@ -700,8 +693,7 @@ impl Metrics<'_> {
             rect,
             lines,
             status,
-            caret,
-            anchor,
+            field,
             disabled: node.disabled,
             availability: node.availability.clone(),
             parent: place.parent,
@@ -802,13 +794,13 @@ impl Metrics<'_> {
             .fold(0.0, f32::max)
     }
 
-    /// Righe principali, righe di stato e posizione del cursore.
-    fn texts(&self, node: &Node, width: f32) -> (Vec<String>, Vec<String>, [f32; 2]) {
+    /// Righe principali, righe di stato e posizioni in un campo.
+    fn texts(&self, node: &Node, width: f32) -> (Vec<String>, Vec<String>, FieldPlaces) {
         let one = |text: &str, role: TextRole, maximum: f32| {
             vec![fit(self.measurer, text, self.style(role), maximum.max(0.0))]
         };
         let icon = self.icon();
-        let mut caret = [0.0; 2];
+        let mut field = FieldPlaces::default();
         let mut status_width = width;
         let lines = match &node.kind {
             Kind::Text {
@@ -886,14 +878,19 @@ impl Metrics<'_> {
                 edit, placeholder, ..
             } => {
                 let style = self.style(TextRole::Body);
-                caret = edit
-                    .shown_before()
-                    .map(|text| self.measurer.width(&text, style));
+                let shown = edit.shown();
+                let [caret, anchor] = edit.shown_ends();
+                let selected = caret.min(anchor)..caret.max(anchor);
+                field = FieldPlaces {
+                    caret: self.measurer.caret(&shown, caret, style),
+                    selected: self.measurer.spans(&shown, selected, style),
+                    rtl_width: edit.is_rtl().then(|| self.measurer.width(&shown, style)),
+                };
                 if edit.text().is_empty() {
                     one(placeholder, TextRole::Body, width - 2.0 * base::SPACE_3)
                 } else {
                     // Il testo lungo scorre sotto al cursore: lo ritaglia il disegno.
-                    vec![edit.shown()]
+                    vec![shown]
                 }
             }
             Kind::NavItem { label, .. } => one(
@@ -910,7 +907,7 @@ impl Metrics<'_> {
                 lines
             }
         };
-        (lines, self.status_lines(node, status_width), caret)
+        (lines, self.status_lines(node, status_width), field)
     }
 }
 

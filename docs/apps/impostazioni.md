@@ -16,7 +16,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Scrivania | Posizione e dimensione del dock, blocco automatico dello schermo |
 | Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
-| [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra dieci, e scorciatoie delle operazioni del sistema |
+| [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra dodici, e scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
 | Applicazioni e permessi | Per ogni applicazione installata, la versione, i permessi che chiede, il motivo e un interruttore. Un amministratore [ne installa e ne rimuove](#installare-applicazioni) |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
@@ -251,5 +251,5 @@ Il disco del sistema non si può revocare. Le prese Thunderbolt non sono ancora 
 - Gli indirizzi si vedono ma non si scelgono: li assegna il router. Manca il Wi-Fi.
 - La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.
-- Le disposizioni della tastiera sono dieci: mancano, tra le altre, quelle svizzera, portoghese, araba ed ebraica, e la scrittura di cinese, giapponese e coreano.
+- Le disposizioni della tastiera sono dodici: mancano, tra le altre, quelle svizzera, portoghese e persiana, e la scrittura di cinese, giapponese e coreano.
 - I permessi di un'applicazione aperta cambiano solo al suo prossimo avvio.
