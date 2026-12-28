@@ -1,0 +1,679 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml	2026-12-28 20:25:54.909048169 +0000
++++ b/Cargo.toml	2026-12-28 20:25:54.924626513 +0000
+@@ -47,10 +47,6 @@
+ test = false
+ doctest = false
+ 
+-[[test]]
+-name = "main"
+-path = "tests/main.rs"
+-
+ [dependencies.async-compression]
+ version = "0.4.12"
+ features = [
+@@ -371,44 +367,6 @@
+ [dependencies.webrender_api]
+ version = "0.70"
+ 
+-[dev-dependencies.flate2]
+-version = "1.1"
+-
+-[dev-dependencies.fonts]
+-version = "=0.9.0"
+-features = ["harfrust"]
+-package = "servo-fonts"
+-
+-[dev-dependencies.fst]
+-version = "0.4"
+-
+-[dev-dependencies.hyper]
+-version = "1.10"
+-features = ["full"]
+-
+-[dev-dependencies.hyper-util]
+-version = "0.1"
+-features = [
+-    "client-legacy",
+-    "client-proxy",
+-    "http2",
+-    "tokio",
+-    "server-graceful",
+-]
+-
+-[dev-dependencies.rustls]
+-version = "0.23"
+-features = [
+-    "logging",
+-    "std",
+-    "tls12",
+-    "aws-lc-rs",
+-]
+-default-features = false
+-
+-[dev-dependencies.servo-default-resources]
+-version = "=0.9.0"
+-
+ [lints.clippy]
+ manual_string_new = "warn"
+ 
+diff -ruN a/connector.rs b/connector.rs
+--- a/connector.rs	2026-12-28 20:25:54.909410467 +0000
++++ b/connector.rs	2026-12-28 20:25:54.924666428 +0000
+@@ -665,16 +665,10 @@
+     }
+ }
+ 
+-pub type ServoClient = Client<InstrumentedConnector<ProxyConnector>, BoxedBody>;
+-
+-pub fn create_http_client(tls_config: TlsConfig) -> ServoClient {
+-    let connector = hyper_rustls::HttpsConnectorBuilder::new()
+-        .with_tls_config(tls_config)
+-        .https_or_http()
+-        .enable_http1()
+-        .enable_http2()
+-        .wrap_connector(ProxyConnector::new());
++// NOVA OS: le connessioni le apre chi usa Servo, che le cifra e controlla i certificati.
++pub type ServoClient = Client<crate::nova::Connector, BoxedBody>;
+ 
++pub fn create_http_client(_: TlsConfig) -> ServoClient {
+     Client::builder(TokioExecutor {})
+         .http1_title_case_headers(true)
+         // The default 16 KiB size is insufficient for certain sites like YouTube
+@@ -688,5 +682,5 @@
+         // limit controls the maximum idle connections per host, which we still don't want to grow
+         // without bound.
+         .pool_max_idle_per_host(6)
+-        .build(InstrumentedConnector::from(connector))
++        .build(crate::nova::Connector)
+ }
+diff -ruN a/cookie_storage.rs b/cookie_storage.rs
+--- a/cookie_storage.rs	2026-12-28 20:25:54.909572782 +0000
++++ b/cookie_storage.rs	2026-12-28 20:25:54.924719588 +0000
+@@ -11,7 +11,7 @@
+ use std::net::IpAddr;
+ use std::time::SystemTime;
+ 
+-use cookie::Cookie;
++use cookie::{Cookie, SameSite};
+ use hyper_serde::Serde;
+ use itertools::Itertools;
+ use log::{info, warn};
+@@ -26,6 +26,7 @@
+ use servo_url::ServoUrl;
+ 
+ use crate::cookie::ServoCookie;
++use crate::nova::Allowed;
+ 
+ #[derive(Clone, Debug, Deserialize, Serialize, MallocSizeOf)]
+ pub struct CookieStorage {
+@@ -353,7 +354,23 @@
+     pub fn cookies_for_url(&mut self, url: &ServoUrl, source: CookieSource) -> Option<String> {
+         // Let cookie-list be the set of cookies from the cookie store
+         let cookie_list = self.cookies_data_for_url(url, source);
++        Self::serialize(cookie_list)
++    }
++
++    /// NOVA OS: i cookie che questa richiesta può mandare.
++    pub fn allowed_cookies(&mut self, url: &ServoUrl, allowed: Allowed) -> Option<String> {
++        if allowed == Allowed::Nothing {
++            return None;
++        }
++        let cookies = self.cookies_data_for_url(url, CookieSource::HTTP);
++        Self::serialize(cookies.filter(|cookie| match (allowed, cookie.same_site()) {
++            (Allowed::All, _) | (_, Some(SameSite::None)) => true,
++            (Allowed::FromElsewhere { is_safe }, Some(SameSite::Lax) | None) => is_safe,
++            _ => false,
++        }))
++    }
+ 
++    fn serialize(cookie_list: impl Iterator<Item = Cookie<'static>>) -> Option<String> {
+         let reducer = |acc: String, cookie: Cookie<'static>| -> String {
+             // Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
+             // If the cookies' name is not empty, output the cookie's name followed by the %x3D ("=") character.
+diff -ruN a/fetch/methods.rs b/fetch/methods.rs
+--- a/fetch/methods.rs	2026-12-28 20:25:54.910739366 +0000
++++ b/fetch/methods.rs	2026-12-28 20:25:54.924944839 +0000
+@@ -284,6 +284,7 @@
+ 
+     // Step 17: Run main fetch given fetchParams.
+     let response = main_fetch(&mut fetch_params, false, target, &mut None, context).await;
++    crate::nova::check(&fetch_params.request, &response);
+ 
+     if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
+         request_body_stream_closer.disarm();
+diff -ruN a/http_loader.rs b/http_loader.rs
+--- a/http_loader.rs	2026-12-28 20:25:54.913700245 +0000
++++ b/http_loader.rs	2026-12-28 20:25:54.925124237 +0000
+@@ -79,7 +79,7 @@
+ 
+ use crate::async_runtime::spawn_task;
+ use crate::connector::{
+-    CertificateErrorOverrideManager, ServoClient, TlsHandshakeInfo, create_tls_config,
++    CertificateErrorOverrideManager, ServoClient, TlsHandshakeInfo,
+ };
+ use crate::cookie::ServoCookie;
+ use crate::cookie_storage::CookieStorage;
+@@ -98,6 +98,7 @@
+ use crate::fetch::headers::{SecFetchDest, SecFetchMode, SecFetchSite, SecFetchUser};
+ use crate::fetch::methods::{Data, DoneChannel, FetchContext, Target, fetch, main_fetch};
+ use crate::hsts::HstsList;
++use crate::nova::{self, Allowed};
+ use crate::http_cache::{
+     CacheKey, CachedResourcesOrGuard, HttpCache, ValidationStatus, construct_response,
+     invalidate_cached_resources, refresh,
+@@ -362,10 +363,11 @@
+     url: &ServoUrl,
+     headers: &mut HeaderMap,
+     cookie_jar: &RwLock<CookieStorage>,
++    allowed: Allowed,
+ ) {
+     let mut cookie_jar = cookie_jar.write();
+     cookie_jar.remove_expired_cookies_for_url(url);
+-    if let Some(cookie_list) = cookie_jar.cookies_for_url(url, CookieSource::HTTP) &&
++    if let Some(cookie_list) = cookie_jar.allowed_cookies(url, allowed) &&
+         let Ok(cookie_list_header_value) = HeaderValue::from_bytes(cookie_list.as_bytes())
+     {
+         headers.insert(header::COOKIE, cookie_list_header_value);
+@@ -1579,10 +1581,12 @@
+         // Substep 1
+         // TODO http://mxr.mozilla.org/servo/source/components/net/http_loader.rs#504
+         // XXXManishearth http_loader has block_cookies: support content blocking here too
++        let allowed = nova::allowed(http_request);
+         set_request_cookies(
+             &current_url,
+             &mut http_request.headers,
+             &context.state.cookie_jar,
++            allowed,
+         );
+         // Substep 2
+         if !http_request.headers.contains_key(header::AUTHORIZATION) {
+@@ -2244,19 +2248,11 @@
+                 )
+             };
+ 
+-            let mut tls_config = create_tls_config(
+-                context.ca_certificates.clone(),
+-                context.ignore_certificate_errors,
+-                context.state.override_manager.clone(),
+-            );
+-            tls_config.alpn_protocols = vec!["http/1.1".into()];
+-
+             let response = match start_websocket(
+                 context.state.clone(),
+                 resource_event_sender,
+                 protocols,
+                 request,
+-                tls_config,
+                 dom_action_receiver,
+             )
+             .await
+@@ -2506,7 +2502,7 @@
+ 
+     // TODO this step isn't possible yet
+     // Step 15
+-    if credentials_flag {
++    if credentials_flag && nova::allowed(&fetch_params.request) != Allowed::Nothing {
+         set_cookies_from_headers(&url, &response.headers, &context.state.cookie_jar);
+     }
+     context
+diff -ruN a/lib.rs b/lib.rs
+--- a/lib.rs	2026-12-28 20:25:54.915411264 +0000
++++ b/lib.rs	2026-12-28 20:25:54.925222319 +0000
+@@ -19,6 +19,7 @@
+ pub mod http_loader;
+ pub mod image_cache;
+ pub mod local_directory_listing;
++pub mod nova;
+ pub mod protocols;
+ pub mod request_interceptor;
+ pub mod resource_thread;
+diff -ruN a/nova.rs b/nova.rs
+--- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/nova.rs	2026-12-28 20:25:54.925491692 +0000
+@@ -0,0 +1,219 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! Aggiunta di NOVA OS: vedere `third_party/README.md`, `servo-net-0001`.
++//!
++//! Le connessioni le apre chi usa Servo, già cifrate, e i cookie valgono solo per il sito mostrato.
++
++use std::io;
++use std::pin::Pin;
++use std::sync::OnceLock;
++use std::task::{Context, Poll};
++
++use futures::Future;
++use http::uri::Uri;
++use hyper_util::client::legacy::connect::{Connected, Connection};
++use hyper_util::rt::TokioIo;
++use net_traits::NetworkError;
++use net_traits::pub_domains::is_same_site;
++use net_traits::request::{Destination, Origin, Request};
++use net_traits::response::Response;
++use parking_lot::Mutex;
++use servo_url::{ImmutableOrigin, ServoUrl};
++use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
++use tower::Service;
++
++/// Con chi collegarsi.
++#[derive(Clone, Debug)]
++pub struct Target {
++    /// Un nome o un indirizzo, senza parentesi.
++    pub host: String,
++    pub port: u16,
++    /// La connessione va cifrata, e il server deve dimostrare di essere `host`.
++    pub is_encrypted: bool,
++    /// Si può scegliere HTTP/2.
++    pub can_multiplex: bool,
++}
++
++pub trait Channel: AsyncRead + AsyncWrite + Send + Unpin {}
++
++impl<C: AsyncRead + AsyncWrite + Send + Unpin> Channel for C {}
++
++/// Una connessione pronta: ciò che vi passa è in chiaro.
++pub struct Stream {
++    pub channel: Box<dyn Channel>,
++    /// Il server ha scelto HTTP/2.
++    pub is_multiplexed: bool,
++}
++
++pub type Opening = Pin<Box<dyn Future<Output = io::Result<Stream>> + Send>>;
++
++pub type Open = Box<dyn Fn(Target) -> Opening + Send + Sync>;
++
++static OPEN: OnceLock<Open> = OnceLock::new();
++
++/// Indica chi apre le connessioni, una volta sola e prima di avviare Servo. Senza, nessuna si apre.
++pub fn set_open(open: Open) -> bool {
++    OPEN.set(open).is_ok()
++}
++
++pub(crate) fn open(target: Target) -> Opening {
++    match OPEN.get() {
++        Some(open) => open(target),
++        None => Box::pin(async { Err(io::ErrorKind::Unsupported.into()) }),
++    }
++}
++
++pub type Failed = Box<dyn Fn(&ServoUrl) + Send + Sync>;
++
++static FAILED: OnceLock<Failed> = OnceLock::new();
++
++/// Indica chi vuole sapere che una pagina intera non è arrivata, una volta sola e prima di avviare Servo.
++pub fn set_failed(failed: Failed) -> bool {
++    FAILED.set(failed).is_ok()
++}
++
++/// Avvisa se una pagina intera non è arrivata, anche dopo un reindirizzamento.
++pub(crate) fn check(request: &Request, response: &Response) {
++    if request.destination == Destination::Document &&
++        matches!(response.get_network_error(), Some(error) if *error != NetworkError::LoadCancelled) &&
++        let Some(failed) = FAILED.get()
++    {
++        failed(&request.current_url());
++    }
++}
++
++impl AsyncRead for Stream {
++    fn poll_read(
++        mut self: Pin<&mut Self>,
++        context: &mut Context<'_>,
++        target: &mut ReadBuf<'_>,
++    ) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.channel).poll_read(context, target)
++    }
++}
++
++impl AsyncWrite for Stream {
++    fn poll_write(
++        mut self: Pin<&mut Self>,
++        context: &mut Context<'_>,
++        data: &[u8],
++    ) -> Poll<io::Result<usize>> {
++        Pin::new(&mut self.channel).poll_write(context, data)
++    }
++
++    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.channel).poll_flush(context)
++    }
++
++    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.channel).poll_shutdown(context)
++    }
++}
++
++impl Connection for Stream {
++    fn connected(&self) -> Connected {
++        if self.is_multiplexed {
++            Connected::new().negotiated_h2()
++        } else {
++            Connected::new()
++        }
++    }
++}
++
++/// Ciò che `hyper` usa al posto della rete.
++#[derive(Clone)]
++pub struct Connector;
++
++impl Service<Uri> for Connector {
++    type Response = TokioIo<Stream>;
++    type Error = io::Error;
++    type Future = Pin<Box<dyn Future<Output = io::Result<TokioIo<Stream>>> + Send>>;
++
++    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Poll::Ready(Ok(()))
++    }
++
++    fn call(&mut self, address: Uri) -> Self::Future {
++        let is_encrypted = match address.scheme_str() {
++            Some("https") => true,
++            Some("http") => false,
++            _ => return Box::pin(async { Err(io::ErrorKind::InvalidInput.into()) }),
++        };
++        let host = address.host().unwrap_or_default();
++        let target = Target {
++            host: host.trim_start_matches('[').trim_end_matches(']').into(),
++            port: address
++                .port_u16()
++                .unwrap_or(if is_encrypted { 443 } else { 80 }),
++            is_encrypted,
++            can_multiplex: is_encrypted,
++        };
++        Box::pin(async move { open(target).await.map(TokioIo::new) })
++    }
++}
++
++/// Pagine intere: quella mostrata, e quella che si sta aprendo, le cui risorse partono prima che chi usa Servo lo sappia.
++static SHOWN: Mutex<[Option<ServoUrl>; 2]> = Mutex::new([None, None]);
++
++/// Indica la pagina mostrata.
++pub fn set_shown(address: ServoUrl) {
++    SHOWN.lock()[0] = Some(address);
++}
++
++fn is_shown_site(address: &ServoUrl) -> bool {
++    let origin = address.origin();
++    let shown = SHOWN.lock();
++    shown
++        .iter()
++        .flatten()
++        .any(|shown| is_same_site(&shown.origin(), &origin))
++}
++
++/// Quali cookie di un sito può usare una richiesta.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Allowed {
++    /// Nessuno: il sito non è quello che si sta guardando.
++    Nothing,
++    /// Un altro sito apre una pagina di questo: solo quelli che lo permettono con `SameSite`, che se manca vale `Lax`.
++    FromElsewhere { is_safe: bool },
++    All,
++}
++
++/// Cookie che `request` può mandare e ricevere.
++pub(crate) fn allowed(request: &Request) -> Allowed {
++    let address = request.current_url();
++    if request.destination == Destination::Document {
++        SHOWN.lock()[1] = Some(address.clone());
++        let is_safe = request.method.is_safe();
++        return match &request.origin {
++            Origin::Origin(origin @ ImmutableOrigin::Tuple(..)) => {
++                if is_same_site(origin, &address.origin()) {
++                    Allowed::All
++                } else {
++                    Allowed::FromElsewhere { is_safe }
++                }
++            },
++            // Un indirizzo scelto da chi usa il browser, che non invia nulla, oppure una pagina senza un sito.
++            _ if is_safe => Allowed::All,
++            _ => Allowed::FromElsewhere { is_safe },
++        };
++    }
++    from_page(&request.origin, &address)
++}
++
++/// Lo stesso, per una parte di una pagina con questa origine.
++pub(crate) fn from_page(origin: &Origin, address: &ServoUrl) -> Allowed {
++    let is_own = matches!(origin, Origin::Origin(origin) if is_same_site(origin, &address.origin()));
++    if is_own && is_shown_site(address) {
++        Allowed::All
++    } else {
++        Allowed::Nothing
++    }
++}
++
++/// Un documento può usare i propri cookie con JavaScript: non se è dentro alla pagina di un altro sito.
++pub(crate) fn can_script(document: &ServoUrl) -> bool {
++    is_shown_site(document)
++}
+diff -ruN a/request_interceptor.rs b/request_interceptor.rs
+--- a/request_interceptor.rs	2026-12-28 20:25:54.915847253 +0000
++++ b/request_interceptor.rs	2026-12-28 20:25:54.925355280 +0000
+@@ -32,7 +32,8 @@
+         let is_for_main_frame = matches!(request.destination, Destination::Document);
+         let web_resource_request = WebResourceRequest {
+             method: request.method.clone(),
+-            url: request.url(),
++            // L'indirizzo a cui si va adesso, e non quello da cui è partito un reindirizzamento.
++            url: request.current_url(),
+             headers: request.headers.clone(),
+             destination: request.destination,
+             referrer_url: request.referrer.to_url().cloned(),
+diff -ruN a/resource_thread.rs b/resource_thread.rs
+--- a/resource_thread.rs	2026-12-28 20:25:54.916025181 +0000
++++ b/resource_thread.rs	2026-12-28 20:25:54.925370357 +0000
+@@ -67,6 +67,7 @@
+ use crate::http_loader::{HttpState, http_redirect_fetch};
+ use crate::protocols::ProtocolRegistry;
+ use crate::request_interceptor::RequestInterceptor;
++use crate::nova;
+ use crate::websocket_loader::create_handshake_request;
+ 
+ /// Load a file with CA certificate and produce a RootCertStore with the results.
+@@ -516,13 +517,15 @@
+             CoreResourceMsg::GetCookieStringForUrl(url, consumer, source) => {
+                 let mut cookie_jar = http_state.cookie_jar.write();
+                 cookie_jar.remove_expired_cookies_for_url(&url);
+-                consumer.send_or_ignore(cookie_jar.cookies_for_url(&url, source));
++                let cookies = cookie_jar.cookies_for_url(&url, source);
++                consumer.send_or_ignore(cookies.filter(|_| nova::can_script(&url)));
+             },
+             CoreResourceMsg::GetCookiesForUrl(url, consumer, source) => {
+                 let mut cookie_jar = http_state.cookie_jar.write();
+                 cookie_jar.remove_expired_cookies_for_url(&url);
+                 let cookies = cookie_jar
+                     .cookies_data_for_url(&url, source)
++                    .filter(|_| nova::can_script(&url))
+                     .map(Serde)
+                     .collect();
+                 consumer.send_or_ignore(cookies);
+@@ -533,6 +536,7 @@
+                 let cookie = cookie_jar
+                     .query_cookies(&url, name)
+                     .into_iter()
++                    .filter(|_| nova::can_script(&url))
+                     .map(Serde)
+                     .next();
+                 cookie_jar.send_response(cookie_store_id, CookieData::Get(cookie));
+@@ -543,6 +547,7 @@
+                 let cookies = cookie_jar
+                     .query_cookies(&url, name)
+                     .into_iter()
++                    .filter(|_| nova::can_script(&url))
+                     .map(Serde)
+                     .collect();
+                 cookie_jar.send_response(cookie_store_id, CookieData::GetAll(cookies));
+@@ -773,6 +778,10 @@
+         source: CookieSource,
+         http_state: &Arc<HttpState>,
+     ) {
++        // NOVA OS: una pagina dentro a quella di un altro sito non ha cookie.
++        if !nova::can_script(request) {
++            return;
++        }
+         if let Some(cookie) = ServoCookie::new_wrapped(cookie, request, source) {
+             let mut cookie_jar = http_state.cookie_jar.write();
+             cookie_jar.push(cookie, request, source)
+@@ -873,6 +882,7 @@
+                         &context,
+                     )
+                     .await;
++                    crate::nova::check(&fetch_params.request, &response);
+                     if transfers_request_body_stream_to_later_manual_redirect(
+                         &fetch_params.request,
+                         &response,
+diff -ruN a/websocket_loader.rs b/websocket_loader.rs
+--- a/websocket_loader.rs	2026-12-28 20:25:54.919005542 +0000
++++ b/websocket_loader.rs	2026-12-28 20:25:54.925472213 +0000
+@@ -15,7 +15,7 @@
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use async_tungstenite::WebSocketStream;
+-use async_tungstenite::tokio::{ConnectStream, client_async_tls_with_connector_and_config};
++use async_tungstenite::tokio::{TokioAdapter, client_async};
+ use futures::stream::StreamExt;
+ use headers::{
+     Authorization, Connection, HeaderMapExt, SecWebsocketKey, SecWebsocketVersion, Upgrade,
+@@ -23,25 +23,23 @@
+ use http::HeaderMap;
+ use http::header::{self, HeaderName, HeaderValue};
+ use log::{debug, trace, warn};
+-use net_traits::request::{RequestBuilder, RequestMode};
++use net_traits::request::{Origin, RequestBuilder, RequestMode};
+ use net_traits::{CookieSource, MessageData, WebSocketDomAction, WebSocketNetworkEvent};
+ use profile_traits::generic_callback::GenericCallback as ProfileGenericCallback;
+ use servo_base::generic_channel::CallbackSetter;
+ use servo_url::ServoUrl;
+-use tokio::net::TcpStream;
+ use tokio::select;
+ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+-use tokio_rustls::TlsConnector;
+ use tungstenite::error::{Error, ProtocolError, UrlError};
+ use tungstenite::handshake::client::Response;
+ use tungstenite::protocol::CloseFrame;
+ use tungstenite::{ClientRequestBuilder, Message};
+ 
+ use crate::async_runtime::spawn_task;
+-use crate::connector::TlsConfig;
+ use crate::cookie::ServoCookie;
+ use crate::hosts::replace_host;
+ use crate::http_loader::HttpState;
++use crate::nova::{self, Allowed};
+ 
+ /// Create a Request object for the initial HTTP request.
+ /// This request contains `Origin`, `Sec-WebSocket-Protocol`, `Authorization`,
+@@ -57,7 +55,11 @@
+     let mut headers = HeaderMap::new();
+     headers.insert(
+         "Origin",
+-        HeaderValue::from_str(request.url.origin().ascii_serialization().as_ref())?,
++        // NOVA OS: chi chiede la connessione, non chi la riceve, che altrimenti non può rifiutare gli altri siti.
++        HeaderValue::from_str(&match &request.origin {
++            Origin::Origin(origin) => origin.ascii_serialization(),
++            Origin::Client => "null".into(),
++        })?,
+     );
+ 
+     let host = format!(
+@@ -103,7 +105,8 @@
+ 
+     let mut cookie_jar = http_state.cookie_jar.write();
+     cookie_jar.remove_expired_cookies_for_url(&request.url);
+-    if let Some(cookie_list) = cookie_jar.cookies_for_url(&request.url, CookieSource::HTTP) {
++    let allowed = nova::from_page(&request.origin, &request.url);
++    if let Some(cookie_list) = cookie_jar.allowed_cookies(&request.url, allowed) {
+         headers.insert("Cookie", HeaderValue::from_str(&cookie_list)?);
+     }
+ 
+@@ -125,6 +128,7 @@
+     response: &Response,
+     resource_url: &ServoUrl,
+     protocols: &[String],
++    allowed: Allowed,
+ ) -> Result<Option<String>, Error> {
+     trace!("processing websocket http response for {}", resource_url);
+     let mut protocol_in_use = None;
+@@ -141,6 +145,9 @@
+     let mut jar = http_state.cookie_jar.write();
+     // TODO(eijebong): Replace thise once typed headers settled on a cookie impl
+     for cookie in response.headers().get_all(header::SET_COOKIE) {
++        if allowed == Allowed::Nothing {
++            break;
++        }
+         let cookie_bytes = cookie.as_bytes();
+         if !ServoCookie::is_valid_name_or_value(cookie_bytes) {
+             continue;
+@@ -216,7 +223,7 @@
+ async fn run_ws_loop(
+     mut dom_receiver: UnboundedReceiver<DomMsg>,
+     resource_event_sender: ProfileGenericCallback<WebSocketNetworkEvent>,
+-    mut stream: WebSocketStream<ConnectStream>,
++    mut stream: WebSocketStream<TokioAdapter<nova::Stream>>,
+ ) {
+     loop {
+         select! {
+@@ -313,7 +320,6 @@
+     resource_event_sender: ProfileGenericCallback<WebSocketNetworkEvent>,
+     protocols: &[String],
+     client: &net_traits::request::Request,
+-    tls_config: TlsConfig,
+     dom_action_receiver: CallbackSetter<WebSocketDomAction>,
+ ) -> Result<Response, Error> {
+     trace!("starting WS connection to {}", client.url());
+@@ -330,7 +336,8 @@
+ 
+     let domain = net_url
+         .host()
+-        .ok_or_else(|| Error::Url(UrlError::NoHostName))?;
++        .ok_or_else(|| Error::Url(UrlError::NoHostName))?
++        .to_string();
+     let port = net_url
+         .port_or_known_default()
+         .ok_or_else(|| Error::Url(UrlError::UnableToConnect("Unknown port".into())))?;
+@@ -338,9 +345,14 @@
+     // Race the entire connection attempt (including DNS, TCP and TLS) against
+     // cancellation, so a stalled handshake cannot retain the DOM callback.
+     let connection = async {
+-        let try_socket = TcpStream::connect((&*domain.to_string(), port)).await;
+-        let socket = try_socket.map_err(Error::Io)?;
+-        let connector = TlsConnector::from(Arc::new(tls_config));
++        // NOVA OS: la connessione arriva già cifrata da chi usa Servo.
++        let socket = nova::open(nova::Target {
++            host: domain.trim_start_matches('[').trim_end_matches(']').into(),
++            port,
++            is_encrypted: url.scheme() == "https",
++            can_multiplex: false,
++        });
++        let socket = socket.await.map_err(Error::Io)?;
+ 
+         // TODO(pylbrecht): move request conversion to a separate function
+         let mut original_url = client.original_url();
+@@ -358,7 +370,7 @@
+             );
+         }
+ 
+-        client_async_tls_with_connector_and_config(builder, socket, Some(connector), None).await
++        client_async(builder, socket).await
+     };
+     let (stream, response) = select! {
+         biased;
+@@ -368,7 +380,13 @@
+         result = connection => result?,
+     };
+ 
+-    let protocol_in_use = process_ws_response(&http_state, &response, &url, protocols)?;
++    let protocol_in_use = process_ws_response(
++        &http_state,
++        &response,
++        &url,
++        protocols,
++        nova::from_page(&client.origin, &url),
++    )?;
+ 
+     if !initiated_close.load(Ordering::SeqCst) {
+         if resource_event_sender
