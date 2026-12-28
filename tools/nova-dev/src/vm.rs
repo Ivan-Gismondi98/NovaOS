@@ -64,6 +64,9 @@ pub(crate) fn boot(
         _ => {}
     }
 
+    if options.kvm {
+        volume::expect_transparency();
+    }
     let work_dir = WorkDir::create()?;
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks => disk::create(&work_dir.0)?,

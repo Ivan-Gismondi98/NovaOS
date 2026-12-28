@@ -13,7 +13,7 @@ use nova_ui::View;
 use nova_ui::core::{Point, Rect, WidgetId};
 
 use crate::choices::Choices;
-use crate::{SIZE, Shopping};
+use crate::{OPAQUE, SIZE, Shopping};
 
 pub type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -66,7 +66,9 @@ enum Device {
 impl Script {
     pub fn new() -> Outcome<Self> {
         let choices = Choices::default();
-        let app = Shopping::new(choices.ask())?;
+        let mut ask = choices.ask();
+        ask(OPAQUE);
+        let app = Shopping::new(ask)?;
         let size = Size::new(SIZE.0, SIZE.1).ok_or("dimensioni della finestra")?;
         let view = View::new(true)?;
         let (x, y) = ORIGIN;

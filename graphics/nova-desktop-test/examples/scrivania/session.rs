@@ -357,8 +357,10 @@ pub(crate) fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> O
     let quarters = nova_time_zone::utc_quarters(preferences.time_zone, now * 60);
     let minute = (now as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
     let time = MinuteOfDay::new((minute / 60) as u8, (minute % 60) as u8).ok_or("ora")?;
+    // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
+    let automatic = std::env::var_os("NOVA_TRASPARENZA").is_some();
     let (theme, mut appearance) = preferences
-        .at(time, false)
+        .at(time, automatic)
         .map_err(|error| format!("{error:?}"))?;
     appearance.utc_quarters = quarters;
     desk.restyle(theme, appearance)

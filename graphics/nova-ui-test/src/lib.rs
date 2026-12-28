@@ -79,6 +79,10 @@ enum Open {
     Question,
 }
 
+/// Prima scelta dell'applicazione, nello scenario che ne confronta la sola finestra: con la trasparenza si vedrebbe
+/// anche ciò che c'è dietro.
+pub const OPAQUE: &str = "trasparenza = spenta\n";
+
 /// Riceve le scelte dell'utente sull'aspetto, nel formato del servizio delle preferenze.
 pub type Ask = Box<dyn FnMut(&str)>;
 

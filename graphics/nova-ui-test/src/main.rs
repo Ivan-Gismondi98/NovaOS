@@ -67,7 +67,7 @@ mod program {
     use nova_ui::Options;
     use nova_ui_test::script::Outcome;
     use nova_ui_test::settings::Connection;
-    use nova_ui_test::{MINIMUM, SIZE, Shopping, TITLE};
+    use nova_ui_test::{MINIMUM, OPAQUE, SIZE, Shopping, TITLE};
 
     pub(crate) fn run() -> Outcome {
         let service = take_service(SERVICE).and_then(Handle::from_raw);
@@ -80,6 +80,7 @@ mod program {
             portable: true,
         };
         let mut settings = Connection::open()?;
+        settings.change(OPAQUE);
         let mut app = Shopping::new(Box::new(move |text| settings.change(text)))?;
         // Come sessione riceve il canale di chi avvia i programmi, non quello di un'applicazione.
         let mut connect = || {
