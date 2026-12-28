@@ -2,7 +2,7 @@
 
 La finestra con cui si guardano i siti. È la terza tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md) e [0238](../decisions/0238-siti-veri.md), il programma che disegna le pagine in [Motore](motore.md).
 
-![NOVA Browser in NOVA OS: la un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
+![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 

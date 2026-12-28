@@ -987,7 +987,7 @@ fn visit(session: &mut Session, address: &str) -> Outcome {
 
 /// Le pagine del pacchetto non ne hanno bisogno.
 fn refuse_network(session: &mut Session) -> Outcome {
-    session.look("domanda")?;
+    session.look("permesso")?;
     session.read_question();
     session.click(Part::Menu, "Non consentire")
 }
@@ -996,7 +996,7 @@ fn refuse_network(session: &mut Session) -> Outcome {
 fn mario_browser(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "NOVA Browser")?;
-    session.look("domanda")?;
+    session.look("permesso")?;
     session.read_question();
     // Senza il permesso le pagine del pacchetto si aprono, e nessun sito.
     session.click(Part::Menu, "Non consentire")?;
@@ -1091,7 +1091,7 @@ fn mario_sites(session: &mut Session) -> Outcome {
     visit(session, "nova:prova/testo.html")?;
     session.browse("Testo e colori - ")?;
     session.look("scritta")?;
-    session.click_page((650, 558))?;
+    session.click_page((545, 558))?;
     session.browse("non può usare Internet")?;
     session.look("collegamento-esterno")?;
     session.click_in(Role::Button, "Torna indietro")?;
