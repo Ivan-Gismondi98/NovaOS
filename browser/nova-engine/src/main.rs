@@ -104,6 +104,8 @@ fn preferences() -> Preferences {
     preferences.thread_pool_workers_max = 2;
     preferences.thread_pool_async_runtime_workers_max = 2;
     preferences.thread_pool_webrender_workers_max = 2;
+    // Le pagine da cui si è passati tengono memoria e thread: le più lontane si ricaricano tornando indietro.
+    preferences.session_history_max_length = 2;
     // JavaScript senza codice generato durante l'esecuzione, che un attacco può sfruttare.
     preferences.js_disable_jit = true;
     // La lingua dei testi del motore, che i siti ricevono con ogni richiesta.
