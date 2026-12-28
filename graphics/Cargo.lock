@@ -887,6 +887,7 @@ dependencies = [
  "nova-theme",
  "nova-time-zone",
  "nova-ui",
+ "nova-update-protocol",
  "nova-vfs",
  "nova-vpn-client",
  "nova-vpn-protocol",
@@ -1457,6 +1458,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-update-client"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-rt",
+ "nova-update-protocol",
+]
+
+[[package]]
+name = "nova-update-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-boot-slots",
+ "nova-system-image",
+]
+
+[[package]]
 name = "nova-vfs"
 version = "0.0.0"
 
@@ -1835,10 +1853,13 @@ dependencies = [
  "nova-preferences-client",
  "nova-rt",
  "nova-sound",
+ "nova-system-image",
  "nova-system-sounds",
  "nova-system-sounds-client",
  "nova-time-zone",
  "nova-ui",
+ "nova-update-client",
+ "nova-update-protocol",
  "nova-vpn-client",
  "nova-vpn-protocol",
 ]

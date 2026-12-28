@@ -37,6 +37,14 @@ const SOUNDS: [(&str, &[u8]); 2] = [
 ];
 /// Per lo scenario `impostazioni-vpn`.
 pub(crate) const VPN: (&str, &[u8]) = ("Casa.conf", include_bytes!("Casa.conf"));
+/// Per lo scenario `impostazioni-aggiornamenti`: la firma del primo è alterata, il secondo non è una versione. I nomi sono
+/// anche in `tools/nova-dev`, `installed.rs`.
+pub(crate) const ALTERED: &str = "alterata.nova";
+pub(crate) const RUINED: &str = "rovinata.nova";
+pub(crate) const VERSION: &str = "sistema.nova";
+/// Byte del primo: l'inizio di una versione per due partizioni da 64 MiB.
+pub(crate) const ALTERED_LENGTH: u64 = 28 + 2 * 64 * 32 + 64;
+const RUINED_LENGTH: u64 = 17;
 /// Immagini dello scenario `rustyphotos`. L'ultima modificata è la prima.
 const PICTURES: [(&str, &[u8]); 3] = [
     (
@@ -102,6 +110,24 @@ pub(crate) fn create_with_sounds(place: &Path, user: &str) -> Outcome<PathBuf> {
 /// Lo stesso, nello scenario `impostazioni-vpn`.
 pub(crate) fn create_with_vpn(place: &Path, user: &str) -> Outcome<PathBuf> {
     create_with(place, user, &[VPN], &[])
+}
+
+/// Lo stesso, nello scenario `impostazioni-aggiornamenti`. Dei file conta solo la grandezza: quella della versione vera
+/// la scrive chi prepara la prova.
+pub(crate) fn create_with_versions(place: &Path, user: &str, output: &Path) -> Outcome<PathBuf> {
+    let length = fs::read_to_string(output.with_file_name("grandezza.txt"));
+    let length = length.map_or(Ok(48 << 20), |text| text.parse())?;
+    let documents = create_with(place, user, &[], &[])?;
+    for (name, length) in [
+        (ALTERED, ALTERED_LENGTH),
+        (RUINED, RUINED_LENGTH),
+        (VERSION, length),
+    ] {
+        let file = File::create(documents.join(name))?;
+        file.set_len(length)?;
+        file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+    }
+    Ok(documents)
 }
 
 fn create_with(

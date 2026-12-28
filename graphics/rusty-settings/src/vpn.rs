@@ -286,7 +286,7 @@ impl Settings {
         nodes
     }
 
-    fn is_administrator(&self) -> bool {
+    pub(crate) fn is_administrator(&self) -> bool {
         let user = self.account.user.as_ref();
         user.is_some_and(|user| user.role == Role::Administrator)
     }

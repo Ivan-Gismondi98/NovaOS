@@ -763,6 +763,77 @@ fn anna_vpn(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Installa una nuova versione da un file, dopo averne scelti due che non vanno bene, e riavvia.
+fn mario_updates(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    session.look("versione")?;
+    choose_version(session, files::RUINED, "rovinata")?;
+    choose_version(session, files::ALTERED, "alterata")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Button, "Installa")?;
+    session.refresh()?;
+    session.look("firma-errata")?;
+    choose_version(session, files::VERSION, "scelta")?;
+    session.click_in(Role::Button, "Installa")?;
+    // Mentre copia mostra quanto manca: si guarda solo la fine.
+    session.line("con-calma");
+    session.installed()?;
+    session.look("pronta")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli")?;
+    session.key(ESCAPE)?;
+    session.look("pronta-ancora")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Riavvia")?;
+    session.restarted();
+    Ok(())
+}
+
+fn choose_version(session: &mut Session, name: &str, label: &str) -> Outcome {
+    session.click_in(Role::Button, "Scegli il file")?;
+    session.look(&format!("finestra-{label}"))?;
+    session.click_in(Role::ListItem, name)?;
+    session.look(&format!("scelto-{label}"))?;
+    session.click_in(Role::Button, "Scegli")?;
+    session.look(label)
+}
+
+/// Dopo il riavvio la nuova versione è quella in uso.
+fn mario_updated(session: &mut Session) -> Outcome {
+    session.look("riavviato")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto-nuovo")?;
+    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    session.look("aggiornata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Chi non è amministratore vede la versione, ma non ne installa.
+fn anna_updates(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    // Con il testo grande l'elenco delle pagine scorre.
+    session.point_in(Role::NavigationItem, "Tastiera")?;
+    session.wheel(10)?;
+    session.look("elenco-in-fondo")?;
+    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    session.look("versione")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Password nuova di anna.
 const NEW_PASSWORD: &str = "notte di luna";
 
@@ -1745,6 +1816,12 @@ const LAUNCHER: [Turn; 3] = [
     ("anna", DEEP_BLUE, anna_launcher, End::ShutDown),
 ];
 
+const UPDATES: [Turn; 3] = [
+    ("mario", "", mario_updates, End::Restart),
+    ("mario", "", mario_updated, End::LogOut),
+    ("anna", DEEP_BLUE, anna_updates, End::ShutDown),
+];
+
 const SETTINGS: [Turn; 2] = [
     ("mario", "", mario_settings, End::LogOut),
     ("anna", GLASS, anna_settings, End::ShutDown),
@@ -2189,6 +2266,7 @@ fn main() -> Outcome {
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-vpn") => (VPNS.to_vec(), &[]),
+        Some("impostazioni-aggiornamenti") => (UPDATES.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
@@ -2224,7 +2302,10 @@ fn main() -> Outcome {
     } else {
         0
     };
-    let mut computer = session::Computer::new(correction);
+    let mut computer = match scenario.as_deref() {
+        Some("impostazioni-aggiornamenti") => session::Computer::with_versions(),
+        _ => session::Computer::new(correction),
+    };
     for (name, preferences, script, end) in turns {
         let applications = match last.take() {
             Some((user, applications)) if user == name => applications,

@@ -43,6 +43,8 @@ pub(crate) enum Script {
     Network,
     /// VPN aggiunta da un file, usata ed eliminata.
     Vpn,
+    /// Una nuova versione del sistema installata da un file, e provata dopo il riavvio.
+    Updates,
     /// File veri, con una chiavetta.
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
@@ -105,6 +107,7 @@ impl Script {
             Self::Settings => "impostazioni",
             Self::Network => "impostazioni-rete",
             Self::Vpn => "impostazioni-vpn",
+            Self::Updates => "impostazioni-aggiornamenti",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
             Self::Shot => "schermata",
@@ -165,6 +168,10 @@ pub(crate) fn check_network(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_vpn(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Vpn, directory, log, end)
+}
+
+pub(crate) fn check_updates(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Updates, directory, log, end)
 }
 
 pub(crate) fn check_copies(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::rc::Rc;
 
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
@@ -16,14 +17,17 @@ use nova_preferences::{Gestures, Preferences};
 use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
+use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary};
 use rusty_settings::{
-    BackupContents, Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role,
-    SavedVpn, Sounds, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
+    BackupContents, Connection, Entry, FirewallChange, Grant, Installation, Permission, Question,
+    Refusal, Role, SavedVpn, Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
+    WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
 
 use crate::copies::Copies;
+use crate::files;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
@@ -61,6 +65,17 @@ struct World {
     first: u64,
     copies: Copies,
     vpns: Vpns,
+    updates: Updates,
+}
+
+/// La versione che si sta scegliendo o installando.
+#[derive(Default)]
+struct Updates {
+    versions: Option<Versions>,
+    is_choosing: bool,
+    chosen: Option<Result<Option<UpdateFile>, UpdateError>>,
+    file: Option<UpdateFile>,
+    installation: Option<Installation>,
 }
 
 #[derive(Clone)]
@@ -131,6 +146,7 @@ impl Services {
             first,
             copies: Copies::default(),
             vpns: Vpns::default(),
+            updates: Updates::default(),
         })))
     }
 
@@ -193,6 +209,10 @@ impl Services {
         self.0.borrow_mut().copies.plug(is_used);
     }
 
+    pub(crate) fn set_versions(&self, versions: Versions) {
+        self.0.borrow_mut().updates.versions = Some(versions);
+    }
+
     /// Le stesse VPN, per i Controlli rapidi.
     pub(crate) fn quick_vpns(&self) -> nova_desktop::Vpns {
         let world = self.0.borrow();
@@ -218,6 +238,8 @@ impl Services {
         let mut world = self.0.borrow_mut();
         if is_saving {
             world.saved.get_or_insert(None);
+        } else if std::mem::take(&mut world.updates.is_choosing) {
+            world.updates.chosen.get_or_insert(Ok(None));
         } else {
             world.chosen.get_or_insert(None);
         }
@@ -228,7 +250,8 @@ impl Services {
     }
 
     pub(crate) fn has_chosen(&self) -> bool {
-        self.0.borrow().chosen.is_some()
+        let world = self.0.borrow();
+        world.chosen.is_some() || world.updates.chosen.is_some()
     }
 
     /// Preferenze, se loro o la data sono cambiate dall'ultima volta.
@@ -262,6 +285,22 @@ fn apply(firewall: &mut Firewall, change: FirewallChange) -> Result<(), Refusal>
 }
 
 impl Owner for Services {
+    /// Come `rusty-settings`, `installation.rs`.
+    fn offer(&mut self, name: &str, length: u64) -> Result<(), String> {
+        let updates = &mut self.0.borrow_mut().updates;
+        let file = UpdateFile {
+            name: name.into(),
+            length,
+            version: [1, 1, 0],
+        };
+        let is_version = name != files::RUINED;
+        updates.file = is_version.then(|| file.clone());
+        updates.chosen = Some(updates.file.clone().map(Some).ok_or(UpdateError::Format));
+        Ok(())
+    }
+
+    fn serve(&mut self, _: File) {}
+
     fn send(&mut self, name: &str, content: &[u8]) -> Result<(), String> {
         self.0.borrow_mut().chosen = Some(Some(Chosen {
             name: name.into(),
@@ -461,6 +500,49 @@ impl rusty_settings::Services for Services {
     fn user(&mut self) -> Result<User, String> {
         Ok(self.0.borrow().user.clone())
     }
+
+    fn versions(&mut self) -> Option<Versions> {
+        self.0.borrow().updates.versions
+    }
+
+    fn choose_update(&mut self) -> Result<(), String> {
+        let wanted = Wanted::new(&["nova"], 1).ok_or("richiesta errata")?;
+        let world = &mut *self.0.borrow_mut();
+        world.request = Some(("Impostazioni", FileRequest::OpenParts(wanted)));
+        world.updates.is_choosing = true;
+        Ok(())
+    }
+
+    fn chosen_update(&mut self) -> Option<Result<Option<UpdateFile>, UpdateError>> {
+        self.0.borrow_mut().updates.chosen.take()
+    }
+
+    fn forget_update(&mut self) {
+        self.0.borrow_mut().updates.file = None;
+    }
+
+    /// Finisce subito: quanto è già copiato cambia da una prova all'altra, e non si guarda.
+    fn install_update(&mut self) -> Result<(), UpdateError> {
+        let updates = &mut self.0.borrow_mut().updates;
+        let file = updates.file.take().ok_or(UpdateError::Unreadable)?;
+        let result = if file.name == files::ALTERED {
+            Err(UpdateError::Refused(UpdateRefusal::Signature))
+        } else {
+            if let Some(versions) = &mut updates.versions {
+                versions.ready = Some(file.version);
+            }
+            Ok(())
+        };
+        updates.installation = Some(Installation::Ended(result));
+        Ok(())
+    }
+
+    fn installation(&mut self) -> Installation {
+        let state = self.0.borrow_mut().updates.installation.take();
+        state.unwrap_or(Installation::Running(0))
+    }
+
+    fn stop_update(&mut self) {}
 
     fn ask(&mut self, question: &Question<'_>) {
         let mut world = self.0.borrow_mut();

@@ -50,6 +50,7 @@ nova-setup = { path = "../nova-setup" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-theme = { path = "../nova-theme" }
+nova-update-protocol = { path = "../../services/nova-update-protocol" }
 nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-window-manager = { path = "../nova-window-manager" }

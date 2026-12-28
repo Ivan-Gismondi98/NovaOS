@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use nova_app_protocol::{Controls, Network, Volume};
+use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{Command, DockLook, End, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
@@ -21,6 +21,7 @@ use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, ClipboardRequest, View};
+use nova_update_protocol::Versions;
 use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_disks::Repair;
 use rusty_files::Files;
@@ -217,8 +218,25 @@ impl Computer {
         }
     }
 
-    /// Dice alle Impostazioni il volume dei Controlli rapidi.
+    /// Un computer che può installare nuove versioni del sistema.
+    pub(crate) fn with_versions() -> Self {
+        let mut computer = Self::new(0);
+        computer.controls.system = Some(System {
+            version: [1, 0, 0],
+            ready: None,
+        });
+        computer
+    }
+
+    /// Dice alle Impostazioni ciò che mostrano anche i Controlli rapidi.
     fn tell(&self, services: &mut Services) {
+        if let Some(system) = self.controls.system {
+            services.set_versions(Versions {
+                active: system.version,
+                ready: system.ready,
+                failed: None,
+            });
+        }
         if let Some(volume) = self.controls.volume {
             let volume = nova_system_sounds::Volume::new(volume.level(), volume.is_muted);
             volume.map(|volume| services.set_volume(volume));
@@ -773,13 +791,18 @@ impl Session {
             return Ok(());
         };
         let title = match &request {
-            nova_file_choice::Request::Open(_) => nova_file_chooser::TITLE,
+            nova_file_choice::Request::Open(_) | nova_file_choice::Request::OpenParts(_) => {
+                nova_file_chooser::TITLE
+            }
             nova_file_choice::Request::Save(_) => nova_file_chooser::SAVE_TITLE,
         };
         let place = self.output.join("file");
         let documents = match &request {
             nova_file_choice::Request::Open(wanted) if wanted.accepts(files::VPN.0) => {
                 files::create_with_vpn(&place, self.name)?
+            }
+            nova_file_choice::Request::OpenParts(_) => {
+                files::create_with_versions(&place, self.name, &self.output)?
             }
             nova_file_choice::Request::Open(_) => files::create_with_sounds(&place, self.name)?,
             nova_file_choice::Request::Save(_) => {
@@ -1807,8 +1830,18 @@ impl Session {
 
     /// Disegna la parte con l'orologio per ogni minuto in cui la prova può trovarsi.
     fn write_clock(&mut self) -> Outcome {
-        let clock = format!("{}-{}", self.name, self.clocks);
-        self.clocks += 1;
+        // Lo stesso utente può essere già entrato prima, nella stessa prova.
+        let clock = loop {
+            let clock = format!("{}-{}", self.name, self.clocks);
+            self.clocks += 1;
+            if !self
+                .output
+                .join(format!("orologio-{clock}-0.bgrx"))
+                .exists()
+            {
+                break clock;
+            }
+        };
         let path = self.output.join("orologio.tmp");
         for minute in (0..MINUTES).rev() {
             self.state.set_time(self.computer.now + minute);
@@ -1844,6 +1877,22 @@ impl Session {
     }
 
     /// Il tempo con cui ogni finestra rilegge ciò che può cambiare da solo.
+    pub(crate) fn installed(&mut self) -> Outcome {
+        if let Some(system) = &mut self.computer.controls.system {
+            system.ready = Some([1, 1, 0]);
+        }
+        self.refresh()
+    }
+
+    /// Il computer si riavvia con la versione appena installata.
+    pub(crate) fn restarted(&mut self) {
+        if let Some(system) = &mut self.computer.controls.system {
+            system.version = system.ready.take().unwrap_or(system.version);
+        }
+        self.line("attendi Riavvio del computer");
+        self.line("puntatore-al-centro");
+    }
+
     pub(crate) fn refresh(&mut self) -> Outcome {
         std::thread::sleep(Duration::from_millis(2100));
         self.settle()

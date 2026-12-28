@@ -285,9 +285,10 @@ Peso 3, conclusa.
 - QEMU, `aggiornamento-rete`: ricerca e scaricamento delle nuove versioni del sistema
 - QEMU, `versione-errata`: ritorno automatico alla versione precedente
 - da fare: RustyStore
-- da fare: programma per l'utente degli aggiornamenti del sistema
 - QEMU, `kit`: applicazione creata, provata, compilata e firmata senza rete con il kit per gli sviluppatori, poi installata e usata
 - da fare: altre interfacce per gli sviluppatori: suono, appunti, schermo, servizi
+- QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
+- da fare: ricerca periodica delle nuove versioni in rete, con il server scelto
 - da fare: edizioni Light e Pro
 
 ## Fase 14B: Compatibilità con Linux

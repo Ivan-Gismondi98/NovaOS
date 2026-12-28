@@ -136,7 +136,7 @@ impl UpdateService {
         request: Request,
     ) -> Answer {
         match (*client, request) {
-            (Client::System, Request::OpenSession) => {
+            (Client::System, Request::OpenSession) | (Client::Session, Request::Share) => {
                 self.new_client = Some(Client::Session);
                 Ok(Ok(Reply::Shared))
             }

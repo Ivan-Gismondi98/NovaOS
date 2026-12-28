@@ -126,7 +126,12 @@ pub(crate) fn boot(
             components::prepare(&work_dir.0)?;
         }
         Devices::Desktop(script) => {
-            volume::create_desktop(&work_dir.0, &std_library::programs()?, script)?;
+            let programs = std_library::programs()?;
+            if script == Script::Updates {
+                installed::create(&work_dir.0, image, &programs, Second::Chosen)?;
+            } else {
+                volume::create_desktop(&work_dir.0, &programs, script)?;
+            }
             if script == Script::Repairs {
                 repairs::create(&work_dir.0)?;
             }
@@ -229,6 +234,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
+        Devices::Desktop(Script::Updates) => Some(desktop::check_updates),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
@@ -319,6 +325,7 @@ pub(crate) fn boot(
         Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
+        Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
         Devices::Desktop(Script::Vpn) => {
             network::check_vpn(&work_dir.0)?;
             volume::check_vpn_page(&work_dir.0)?;
@@ -1180,6 +1187,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 Script::Controls
                     | Script::Network
                     | Script::Vpn
+                    | Script::Updates
                     | Script::Heard
                     | Script::Quiet
                     | Script::Real
@@ -1306,6 +1314,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::Voice
                     | Script::Layout
                     | Script::Vpn
+                    | Script::Updates
                     | Script::FileChoice
             )
     )

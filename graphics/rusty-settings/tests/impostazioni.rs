@@ -33,11 +33,12 @@ use nova_ui::Application as _;
 use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
+use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, Summary};
 use rusty_settings::{
-    BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission,
-    Question, Refusal, SavedVpn, Services, Settings, Sounds, User, VpnChange, VpnError, Vpns,
-    WRONG_SOUND, heard, list_profiles, read_profile, save_profile,
+    BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Installation, Page,
+    Permission, Question, Refusal, SavedVpn, Services, Settings, Sounds, UpdateError, UpdateFile,
+    User, VpnChange, VpnError, Vpns, WRONG_SOUND, heard, list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -75,6 +76,17 @@ struct World {
     vpn_changes: Vec<VpnChange>,
     /// Perché il servizio della VPN rifiuta ogni modifica.
     vpn_error: Option<VpnError>,
+    /// Assenti se il disco non contiene due versioni.
+    versions: Option<Versions>,
+    /// La finestra per scegliere una versione è aperta.
+    is_choosing_update: bool,
+    chosen_update: Option<Result<Option<UpdateFile>, UpdateError>>,
+    /// File che si può installare.
+    update: Option<UpdateFile>,
+    /// Perché l'installazione non comincia.
+    update_error: Option<UpdateError>,
+    installation: Option<Installation>,
+    is_stopped: bool,
     /// Secondi dal 1970, con la correzione.
     date: u64,
     /// Assente se il servizio dell'orologio non risponde.
@@ -397,6 +409,44 @@ impl Services for Fake {
             name: name.into(),
         });
         Ok(())
+    }
+
+    fn versions(&mut self) -> Option<Versions> {
+        self.0.borrow().versions
+    }
+
+    fn choose_update(&mut self) -> Result<(), String> {
+        self.0.borrow_mut().is_choosing_update = true;
+        Ok(())
+    }
+
+    fn chosen_update(&mut self) -> Option<Result<Option<UpdateFile>, UpdateError>> {
+        let mut world = self.0.borrow_mut();
+        let chosen = world.chosen_update.take()?;
+        world.update = chosen.clone().ok().flatten();
+        Some(chosen)
+    }
+
+    fn forget_update(&mut self) {
+        self.0.borrow_mut().update = None;
+    }
+
+    fn install_update(&mut self) -> Result<(), UpdateError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = world.update_error {
+            return Err(error);
+        }
+        world.update.take().unwrap();
+        world.installation = Some(Installation::Running(0));
+        Ok(())
+    }
+
+    fn installation(&mut self) -> Installation {
+        self.0.borrow().installation.unwrap()
+    }
+
+    fn stop_update(&mut self) {
+        self.0.borrow_mut().is_stopped = true;
     }
 
     fn date(&mut self) -> u64 {
@@ -1797,6 +1847,128 @@ fn a_failed_vpn_says_why_and_a_guest_has_none() {
     window.world.borrow_mut().vpns = None;
     window.click(Role::NavigationItem, "VPN");
     assert!(window.has("Un ospite non può usare le VPN."));
+}
+
+/// Pagina "Aggiornamenti" di un computer con la versione 1.0.0.
+fn updating(role: rusty_settings::Role) -> Window {
+    let mut window = Window::new(World {
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        versions: Some(Versions {
+            active: [1, 0, 0],
+            ready: None,
+            failed: None,
+        }),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Aggiornamenti");
+    window
+}
+
+fn choose_update(window: &mut Window, chosen: Result<Option<UpdateFile>, UpdateError>) {
+    window.click(Role::Button, "Scegli il file");
+    assert!(window.world.borrow().is_choosing_update);
+    window.world.borrow_mut().chosen_update = Some(chosen);
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+fn update_file(version: [u32; 3]) -> UpdateFile {
+    UpdateFile {
+        name: "sistema.nova".into(),
+        length: 200,
+        version,
+    }
+}
+
+fn advance(window: &mut Window, installation: Installation) {
+    window.world.borrow_mut().installation = Some(installation);
+    std::thread::sleep(window.settings.pause().unwrap());
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+#[test]
+fn an_administrator_installs_a_version_from_a_file() {
+    let mut window = updating(rusty_settings::Role::Administrator);
+    assert!(window.has("1.0.0"));
+    choose_update(&mut window, Ok(None));
+    choose_update(&mut window, Err(UpdateError::Format));
+    let problem = "Questo file non va bene: non è una versione di NOVA OS, o è rovinato.";
+    assert!(window.has(problem));
+    choose_update(&mut window, Ok(Some(update_file([1, 0, 0]))));
+    assert!(window.has("Questa versione non è più recente della 1.0.0, già in uso."));
+    assert!(!window.has("La tua password"));
+    window.click(Role::Button, "Annulla");
+    // La finestra di sistema può lasciare il disco.
+    assert_eq!(window.world.borrow().update, None);
+
+    choose_update(&mut window, Ok(Some(update_file([1, 1, 0]))));
+    assert!(window.has("1.1.0"));
+    assert!(window.node(Role::Button, "Installa").disabled);
+    unlock(&mut window, Ok(()));
+    window.world.borrow_mut().update_error = Some(UpdateError::Expired);
+    window.click(Role::Button, "Installa");
+    assert!(window.node(Role::TextField, "La tua password").invalid);
+    window.world.borrow_mut().update_error = None;
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Installa");
+    assert!(window.has("Installo la 1.1.0: 0%"));
+    // Continua anche con un'altra pagina aperta.
+    window.click(Role::NavigationItem, "Informazioni");
+    advance(&mut window, Installation::Running(100));
+    window.click(Role::NavigationItem, "Aggiornamenti");
+    assert!(window.has("Installo la 1.1.0: 50%"));
+    window.world.borrow_mut().versions = Some(Versions {
+        active: [1, 0, 0],
+        ready: Some([1, 1, 0]),
+        failed: None,
+    });
+    advance(&mut window, Installation::Ended(Ok(())));
+    assert!(window.has("Pronta"));
+    assert!(window.has("Scegli il file"));
+}
+
+#[test]
+fn a_failed_installation_changes_nothing_and_says_why() {
+    let mut window = updating(rusty_settings::Role::Administrator);
+    for (error, problem) in [
+        (
+            UpdateError::Refused(UpdateRefusal::Signature),
+            "Questo file non va bene: non è firmato da chi prepara NOVA OS. Non è stato installato.",
+        ),
+        (
+            UpdateError::Unreadable,
+            "Il file non si legge più: il disco può essere stato tolto. L'installazione è annullata.",
+        ),
+        (
+            UpdateError::Stopped,
+            "Installazione annullata. Il computer continua con la versione in uso.",
+        ),
+    ] {
+        choose_update(&mut window, Ok(Some(update_file([2, 0, 0]))));
+        if window.has("La tua password") {
+            unlock(&mut window, Ok(()));
+        }
+        window.click(Role::Button, "Installa");
+        window.click(Role::Button, "Annulla");
+        assert!(window.world.borrow().is_stopped);
+        advance(&mut window, Installation::Ended(Err(error)));
+        assert!(window.has(problem), "{problem}");
+        assert!(window.has("Scegli il file"));
+    }
+}
+
+#[test]
+fn others_only_see_the_versions() {
+    let mut window = updating(rusty_settings::Role::Standard);
+    assert!(window.has("Solo un amministratore può installare una versione."));
+    assert!(!window.has("Scegli il file"));
+    window.world.borrow_mut().versions = None;
+    window.click(Role::NavigationItem, "Aggiornamenti");
+    assert!(!window.has("Versione di NOVA OS"));
 }
 
 /// Pagina "Tastiera", mentre si sceglie la scorciatoia di un'operazione.

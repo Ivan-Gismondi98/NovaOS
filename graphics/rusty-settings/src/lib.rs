@@ -10,6 +10,8 @@ mod backups;
 mod clock;
 mod copy_contents;
 mod gestures;
+#[cfg(target_os = "nova")]
+mod installation;
 mod network;
 mod own_gestures;
 mod pages;
@@ -22,6 +24,7 @@ mod sounds;
 #[cfg(target_os = "nova")]
 mod system;
 mod unlock;
+mod updates;
 mod users;
 mod vpn;
 mod zone;
@@ -58,6 +61,7 @@ use sounds::{COMPUTER_VOLUME, VOLUME};
 pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
+pub use updates::{Installation, UpdateError, UpdateFile, Version};
 pub use vpn::{SavedVpn, VPN_NAME, VpnChange, VpnError, Vpns};
 pub use zone::{PLACE, zone_id};
 
@@ -118,6 +122,7 @@ pub struct Settings {
     account: Account,
     network: Network,
     vpn: vpn::View,
+    updates: updates::View,
     clock: clock::Clock,
     backups: backups::Backups,
 }
@@ -154,6 +159,7 @@ impl Settings {
             account: Account::new(),
             network: Network::default(),
             vpn: vpn::View::default(),
+            updates: updates::View::default(),
             clock: clock::Clock::default(),
             backups: backups::Backups::default(),
         };
@@ -250,6 +256,7 @@ impl Settings {
     }
 
     fn open(&mut self, page: Page) {
+        self.leave_update();
         self.page = page;
         self.scroll = 0.0;
         self.assigning = None;
@@ -271,6 +278,7 @@ impl Settings {
             Page::Account => self.open_account(),
             Page::Network => self.open_network(),
             Page::Vpn => self.open_vpn(),
+            Page::Updates => self.open_updates(),
             Page::Time => self.open_clock(),
             Page::Backups => self.open_backups(),
             _ => {}
@@ -377,6 +385,7 @@ impl Application for Settings {
             || self.act_on_unlock(&action)
             || self.act_on_network(&action)
             || self.act_on_vpn(&action)
+            || self.act_on_updates(&action)
             || self.act_on_clock(&action)
             || self.act_on_backups(&action)
             || self.act_on_account(&action)
@@ -433,6 +442,7 @@ impl Application for Settings {
             self.account_pause(),
             self.network_pause(),
             self.vpn_pause(),
+            self.updates_pause(),
             self.backups_pause(),
             self.volume_pause(),
         ];
@@ -443,6 +453,7 @@ impl Application for Settings {
         // Vanno eseguite tutte.
         let is_new = self.work_on_network()
             | self.work_on_vpn()
+            | self.work_on_updates()
             | self.work_on_backups()
             | self.work_on_computer_audio()
             | self.work_on_replaced_sound();

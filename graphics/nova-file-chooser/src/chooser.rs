@@ -25,6 +25,12 @@ pub trait Owner {
     /// Le consegna una copia. L'errore è una frase per l'utente.
     fn send(&mut self, name: &str, content: &[u8]) -> Result<(), String>;
 
+    /// Le dice quale file riceverà a parti, con [`Self::serve`].
+    fn offer(&mut self, name: &str, length: u64) -> Result<(), String>;
+
+    /// Consegna le parti del file, a finestra chiusa, finché l'applicazione ne vuole.
+    fn serve(&mut self, file: File);
+
     /// Il file che voleva salvare lo è, con questo nome.
     fn saved(&mut self, name: &str);
 
@@ -55,6 +61,10 @@ pub struct Chooser {
     /// Assente quando l'applicazione vuole ricevere un file.
     pub(crate) draft: Option<Draft>,
     asker: Box<dyn Owner>,
+    /// L'applicazione riceve il file a parti.
+    is_in_parts: bool,
+    /// File da consegnare a parti.
+    offered: Option<File>,
     pub(crate) folder: PathBuf,
     /// Cartelle, e file che l'applicazione accetta.
     pub(crate) items: Vec<Item>,
@@ -82,8 +92,9 @@ impl Chooser {
         request: Request,
         asker: Box<dyn Owner>,
     ) -> Self {
+        let is_in_parts = matches!(request, Request::OpenParts(_));
         let (wanted, draft) = match request {
-            Request::Open(wanted) => (Some(wanted), None),
+            Request::Open(wanted) | Request::OpenParts(wanted) => (Some(wanted), None),
             Request::Save(file) => {
                 // Lo propone l'applicazione: uno che non va bene lascia il campo vuoto.
                 let proposed = Some(file.name).filter(|name| check_name(name).is_ok());
@@ -110,6 +121,8 @@ impl Chooser {
             wanted,
             draft,
             asker,
+            is_in_parts,
+            offered: None,
             items: Vec::new(),
             hidden: 0,
             chosen: None,
@@ -218,20 +231,43 @@ impl Chooser {
             return;
         };
         let name = rusty_files::name(path);
-        let sent = match read_file(path, self.wanted.max_length()) {
-            Ok(Some(content)) => self.asker.send(&name, &content),
-            Ok(None) => {
-                let limit = nova_ui::size(u64::from(self.wanted.max_length()));
-                Err(format!(
-                    "«{name}» è troppo grande: {} accetta al massimo {limit}.",
-                    self.owner
-                ))
+        let sent = if self.is_in_parts {
+            self.offer(&name)
+        } else {
+            match read_file(path, self.wanted.max_length()) {
+                Ok(Some(content)) => self.asker.send(&name, &content),
+                Ok(None) => {
+                    let limit = nova_ui::size(u64::from(self.wanted.max_length()));
+                    Err(format!(
+                        "«{name}» è troppo grande: {} accetta al massimo {limit}.",
+                        self.owner
+                    ))
+                }
+                Err(error) => Err(about(path, &error)),
             }
-            Err(error) => Err(about(path, &error)),
         };
         match sent {
             Ok(()) => self.is_finished = true,
             Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    /// Con la finestra ancora aperta: dopo un errore l'utente ne può scegliere un altro.
+    fn offer(&mut self, name: &str) -> Result<(), String> {
+        let Some(path) = &self.chosen else {
+            return Ok(());
+        };
+        let opened = File::open(path).and_then(|file| Ok((file.metadata()?.len(), file)));
+        let (length, file) = opened.map_err(|error| about(path, &error))?;
+        self.asker.offer(name, length)?;
+        self.offered = Some(file);
+        Ok(())
+    }
+
+    /// Da chiamare dopo la chiusura della finestra. Il disco del file resta in uso fino alla fine.
+    pub fn serve(&mut self) {
+        if let Some(file) = self.offered.take() {
+            self.asker.serve(file);
         }
     }
 

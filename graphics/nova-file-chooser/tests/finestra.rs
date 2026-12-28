@@ -6,7 +6,8 @@
 )]
 
 use std::cell::RefCell;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -26,6 +27,8 @@ const STICK: &str = "LE MIE FOTO";
 #[derive(Default)]
 struct World {
     received: Vec<(String, Vec<u8>)>,
+    /// Nome e lunghezza del file da ricevere a parti.
+    offered: Option<(String, u64)>,
     /// Nomi dei file salvati.
     saved: Vec<String>,
     is_full: bool,
@@ -47,6 +50,19 @@ impl Owner for Shared {
         }
         world.received.push((name.into(), content.into()));
         Ok(())
+    }
+
+    fn offer(&mut self, name: &str, length: u64) -> Result<(), String> {
+        self.0.borrow_mut().offered = Some((name.into(), length));
+        Ok(())
+    }
+
+    fn serve(&mut self, mut file: File) {
+        let mut content = Vec::new();
+        file.read_to_end(&mut content).unwrap();
+        let mut world = self.0.borrow_mut();
+        let (name, _) = world.offered.clone().unwrap();
+        world.received.push((name, content));
     }
 
     fn saved(&mut self, name: &str) {
@@ -276,6 +292,22 @@ fn a_second_click_chooses() {
         window.received(),
         [("lettera.txt".into(), b"ciao".to_vec())]
     );
+}
+
+#[test]
+fn a_big_file_is_given_in_parts_after_the_window_closes() {
+    let wanted = Wanted::new(&["txt"], 10).unwrap();
+    let mut window = Window::with("parti", Request::OpenParts(wanted), false);
+    window.click(Role::ListItem, "lettera.txt");
+    window.click(Role::Button, "Scegli");
+    assert!(window.chooser.is_finished());
+    let (name, length) = window.world.0.borrow().offered.clone().unwrap();
+    assert_eq!(name, "lettera.txt");
+    assert!(window.received().is_empty());
+    window.chooser.serve();
+    let received = window.received();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].1.len() as u64, length);
 }
 
 #[test]

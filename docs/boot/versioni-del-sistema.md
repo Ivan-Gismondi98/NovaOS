@@ -76,6 +76,8 @@ Il servizio riceve solo tre partizioni: lo stato e le due del posto libero. Non 
 
 Il riavvio lo può chiedere soltanto il programma di accesso, quando nessuna sessione è aperta. I servizi si chiudono prima, nell'ordine normale.
 
+L'utente la chiede dalla pagina [Aggiornamenti](../apps/impostazioni.md#aggiornamenti) delle Impostazioni, che legge il file scelto e lo passa al servizio.
+
 ## Prove
 
 Su Linux: annunci scaduti, alterati o interrotti e immagini diverse da quella annunciata; ogni passaggio tra versioni, la scrittura interrotta in ogni byte e ogni bit alterato; immagini alterate, incomplete, troppo grandi o meno recenti.
@@ -87,13 +89,14 @@ In QEMU, dal firmware in poi:
 - `versione-danneggiata`: il kernel della nuova versione è incompleto. Con il [caricatore di NOVA OS](protocollo-di-avvio.md#caricatore-in-prova) parte subito quella precedente, senza riavviare il computer. Limine invece si ferma;
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
+- `impostazioni-aggiornamenti`: la stessa installazione fatta da una persona nelle finestre, con un file scelto tra i documenti;
 - `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, poi installata e provata allo stesso modo.
 
 Alla fine Linux controlla stato, volumi e registro.
 
 ## Limiti attuali
 
-- Manca il programma per l'utente, con la ricerca periodica. L'indirizzo da cui scaricare non è ancora deciso.
+- Una nuova versione si installa solo da un file: manca la ricerca periodica in rete, perché l'indirizzo da cui scaricare non è ancora deciso.
 - Lo scaricamento non è cifrato: chi osserva la rete vede quale versione si scarica, ma non può alterarla. Se si interrompe, ricomincia da capo.
 - Immagini e annunci li preparano solo le prove, con una chiave pubblica. Chiave definitiva e strumento di pubblicazione arriveranno con l'installazione su computer.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.

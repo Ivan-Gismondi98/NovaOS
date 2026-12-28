@@ -66,6 +66,13 @@ pub fn head_length(prefix: &[u8; PREFIX]) -> Result<usize, ImageError> {
     Ok(PREFIX + blocks * 32 + SIGNATURE)
 }
 
+/// Versione dichiarata dall'intestazione che inizia con `prefix`, prima di controllarne la firma.
+pub fn declared_version(prefix: &[u8; PREFIX]) -> Result<Version, ImageError> {
+    read_prefix(prefix)
+        .map(|(version, _)| version)
+        .ok_or(ImageError::Format)
+}
+
 fn read_prefix(prefix: &[u8; PREFIX]) -> Option<(Version, [u32; 2])> {
     let numbers = prefix.strip_prefix(&MAGIC)?.as_chunks().0;
     let [major, minor, patch, boot, volume] = *numbers else {

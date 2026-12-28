@@ -5,7 +5,7 @@ use nova_ui::fold;
 use crate::Page;
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 40] = [
+const SETTINGS: [(&str, &str, Page); 42] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -128,6 +128,16 @@ const SETTINGS: [(&str, &str, Page); 40] = [
         "Bloccare la rete a un'applicazione",
         "sicurezza firewall internet",
         Page::Network,
+    ),
+    (
+        "Versione del sistema",
+        "aggiornamento aggiornamenti novità numero",
+        Page::Updates,
+    ),
+    (
+        "Installa una nuova versione",
+        "aggiornamento aggiorna sistema file chiavetta",
+        Page::Updates,
     ),
     (
         "VPN",

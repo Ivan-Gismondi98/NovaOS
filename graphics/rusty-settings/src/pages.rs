@@ -45,11 +45,12 @@ pub enum Page {
     Account,
     Time,
     Backups,
+    Updates,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Look,
         Self::Desktop,
         Self::Screens,
@@ -62,6 +63,7 @@ impl Page {
         Self::Account,
         Self::Time,
         Self::Backups,
+        Self::Updates,
         Self::About,
     ];
 
@@ -80,6 +82,7 @@ impl Page {
             Self::Account => "Account",
             Self::Time => "Data e ora",
             Self::Backups => "Copie di sicurezza",
+            Self::Updates => "Aggiornamenti",
             Self::About => "Informazioni",
         }
     }
@@ -98,6 +101,7 @@ impl Page {
             Self::Account => "user",
             Self::Time => "clock",
             Self::Backups => "drive",
+            Self::Updates => "refresh",
             Self::About => "info",
         }
     }
@@ -121,6 +125,7 @@ impl Page {
             | Self::Vpn
             | Self::Account
             | Self::Backups
+            | Self::Updates
             | Self::About => "",
         }
     }
@@ -510,6 +515,7 @@ impl Settings {
             (Page::Backups, _) => self.show_backups(theme),
             (Page::Network, _) => self.show_network(theme, width),
             (Page::Vpn, _) => self.show_vpn(theme),
+            (Page::Updates, _) => self.show_updates(theme),
             (Page::Account, _) => self.show_account(theme, width),
             (Page::About, _) => {
                 let facts = self.facts.iter().map(|(name, value)| fact(name, value));

@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     use nova_display_client::Door;
     use nova_file_choice::Asker;
-    use nova_file_chooser::Chooser;
+    use nova_file_chooser::{Chooser, Client};
     use nova_rt::ipc::{Channel, Handle};
     use rusty_files::System;
 
@@ -25,10 +25,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let disks = System::new(service(nova_external_disks::SERVICE), None);
     let documents = "/documenti".into();
     let options = nova_file_chooser::options(&request)?;
-    let asker = Box::new(asker);
+    let asker = Box::new(Client::new(asker));
     let mut chooser = Chooser::new(documents, Box::new(disks), &owner, request, asker);
     let door = Door(display);
     nova_ui::run(&mut || door.open(), &options, &mut chooser, &mut |_| {})?;
+    chooser.serve();
     Ok(())
 }
 

@@ -8,11 +8,13 @@ use nova_preferences::{Gestures, Preferences};
 use nova_sound::Direction;
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
+use nova_update_protocol::Versions;
 use nova_vpn_protocol::Summary;
 
 use crate::account::{Question, Refusal, User};
 use crate::backups::BackupContents;
 use crate::network::{Connection, FirewallChange};
+use crate::updates::{Installation, UpdateError, UpdateFile};
 use crate::vpn::{VpnChange, VpnError, Vpns};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
@@ -113,6 +115,29 @@ pub trait Services {
 
     /// Conserva l'ultima letta con [`Self::prepare_vpn`], dopo una risposta positiva a [`Question::Administer`].
     fn add_vpn(&mut self, name: &str) -> Result<(), VpnError>;
+
+    /// Versioni del sistema sul disco. Assenti se non se ne possono installare.
+    fn versions(&mut self) -> Option<Versions>;
+
+    /// Apre la finestra di sistema per scegliere una versione da installare. Che cosa ha deciso l'utente arriva con
+    /// [`Self::chosen_update`].
+    fn choose_update(&mut self) -> Result<(), String>;
+
+    /// Dopo [`Self::choose_update`], una volta sola: il file, o niente se l'utente ha rinunciato. Assente finché non ha
+    /// deciso.
+    fn chosen_update(&mut self) -> Option<Result<Option<UpdateFile>, UpdateError>>;
+
+    /// Lascia l'ultimo file scelto, e il suo disco.
+    fn forget_update(&mut self);
+
+    /// Comincia a installare l'ultimo file scelto, dopo una risposta positiva a [`Question::Administer`].
+    fn install_update(&mut self) -> Result<(), UpdateError>;
+
+    /// A che punto è, dopo [`Self::install_update`]. La fine arriva una volta sola.
+    fn installation(&mut self) -> Installation;
+
+    /// Chiede di fermarsi: l'installazione finisce poco dopo.
+    fn stop_update(&mut self);
 
     /// Secondi dal 1970.
     fn date(&mut self) -> u64;

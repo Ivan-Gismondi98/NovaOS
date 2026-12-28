@@ -24,7 +24,8 @@ const LAYOUT: [(Guid, u64, u128); 7] = [
     (LINUX_DATA, 64, 0xa2),
     (SYSTEM_BOOT, 64, 0xb1),
     (LINUX_DATA, 64, 0xb2),
-    (LINUX_DATA, 64, 0xd1),
+    // Contiene anche una versione completa, da installare.
+    (LINUX_DATA, 192, 0xd1),
 ];
 const SELECTOR: usize = 0;
 const STATE: usize = 1;
@@ -57,12 +58,16 @@ pub(crate) fn create(
     programs: &[(&str, PathBuf)],
     second: Second,
 ) -> Result<(), Error> {
-    let [system, data] = volume::separate_contents(directory, programs)?;
+    let [system, data] = if second == Second::Chosen {
+        volume::separate_desktop(directory, programs)?
+    } else {
+        volume::separate_contents(directory, programs)?
+    };
     let format = |index: usize, content: &Path| {
         volume::format(content, &file(directory, index), LAYOUT[index].1 * MIB)
     };
     let version_file = system.join("programmi/versione.txt");
-    if second.is_installed() {
+    if matches!(second, Second::Downloaded | Second::Published) {
         let test = volume::find(programs, "prova-pacchetti")?;
         for name in ["accesso", "sessione"] {
             volume::copy_program(test, &system.join("programmi").join(name))?;
@@ -76,7 +81,7 @@ pub(crate) fn create(
     }
     format(SYSTEMS[0][1], &system)?;
     match second {
-        Second::Works | Second::Damaged | Second::Failed => {}
+        Second::Works | Second::Damaged | Second::Failed | Second::Chosen => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
@@ -90,6 +95,8 @@ pub(crate) fn create(
             .map_err(|error| format!("immagine non creata: {error:?}"))?;
         if second == Second::Published {
             publish(&volume::repository_path(directory), &image)?;
+        } else if second == Second::Chosen {
+            choose(directory, &data, &image)?;
         } else {
             // Cartella del primo utente.
             let home = data.join("utenti/1000");
@@ -176,6 +183,27 @@ pub(crate) fn create(
     Ok(())
 }
 
+/// Mette tra i documenti la nuova versione e due file da rifiutare: uno che non ne contiene una, e l'inizio di una con
+/// la firma alterata.
+fn choose(directory: &Path, data: &Path, image: &[u8]) -> Result<(), Error> {
+    let prefix = image.first_chunk().ok_or("immagine troppo corta")?;
+    let length = nova_system_image::head_length(prefix)
+        .map_err(|error| format!("intestazione errata: {error:?}"))?;
+    let mut altered = image[..length].to_vec();
+    altered[length - 1] ^= 1;
+    volume::add_versions(
+        data,
+        &[
+            ("alterata.nova", &altered),
+            ("rovinata.nova", b"non una versione\n"),
+            ("sistema.nova", image),
+        ],
+    )?;
+    // La finestra per scegliere un file mostra quanto è grande: serve alle immagini attese.
+    fs::write(directory.join("grandezza.txt"), image.len().to_string())?;
+    Ok(())
+}
+
 /// Prepara la cartella da cui si scarica una nuova versione.
 fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
@@ -194,7 +222,9 @@ fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
 /// Controlla quale versione resta in uso, e il contenuto dei volumi.
 pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     let (expected, status) = match second {
-        Second::Works | Second::Downloaded | Second::Published => (Slot::B, Status::Confirmed),
+        Second::Works | Second::Downloaded | Second::Chosen | Second::Published => {
+            (Slot::B, Status::Confirmed)
+        }
         Second::Broken | Second::Failed => (Slot::A, Status::Failed),
         Second::Damaged => (Slot::A, Status::Trial(1)),
     };
@@ -235,6 +265,8 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         let administrator = "aggiornamenti amministrazione mario riuscita";
         if second == Second::Published {
             expected.extend([administrator, done]);
+        } else if second == Second::Chosen {
+            expected.extend([administrator, signature, administrator, done]);
         } else {
             expected.extend([stranger, administrator, stranger, signature, failure, done]);
         }
@@ -242,6 +274,13 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     }
     if status == Status::Confirmed {
         expected.push("NOVA versione-confermata sistema riuscita");
+    }
+    if second == Second::Chosen {
+        // Con la versione nuova entrano mario, che ne legge l'esito, e anna.
+        expected.extend([
+            "NOVA sessione-terminata mario riuscita",
+            "NOVA sessione-terminata anna riuscita",
+        ]);
     }
     if !second.is_installed() {
         expected.push("NOVA sessione-terminata ospite riuscita");
