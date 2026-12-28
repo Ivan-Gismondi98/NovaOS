@@ -28,7 +28,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
 | File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun blocco dei file. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
-| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi |
+| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture |
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |

@@ -556,11 +556,16 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 Non esiste ancora un programma da usare. Sono pronti:
 
 - la scelta di NOVA Browser, in Rust, con Servo come motore isolato;
+- una prima prova di Servo: senza modifiche, ha disegnato una pagina con JavaScript dentro NOVA OS, e sei siti veri su Linux;
 - le regole di RustyVault, il gestore delle password: proposta solo allo stesso sito, creazione di password casuali, avvisi e chiusura automatica.
 
-**Limiti:** mancano il motore, la cifratura del gestore e le due interfacce.
+![Pagina di prova disegnata da Servo dentro NOVA OS](docs/browser/servo-in-nova-os.jpg)
 
-**Approfondimenti:** [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
+*Immagine prodotta da Servo in NOVA OS, in QEMU, ancora senza una finestra.*
+
+**Limiti:** il motore non fa parte del sistema: [come portarlo](docs/decisions/0229-servo-in-nova-os.md) è una proposta da approvare. Mancano la cifratura del gestore e le due interfacce.
+
+**Approfondimenti:** [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->
 
 ## Direzione visiva
