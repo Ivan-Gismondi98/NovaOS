@@ -86,6 +86,8 @@ pub(crate) enum Script {
     Idle,
     /// Controllo e riparazione di un disco esterno, anche con il lettore dello schermo.
     Repairs,
+    /// Immagini in una finestra, aperte da RustyFiles e dal launcher.
+    Photos,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -120,6 +122,7 @@ impl Script {
             Self::Voice => "voce",
             Self::Idle => "inattivita",
             Self::Repairs => "rustydisks",
+            Self::Photos => "rustyphotos",
             Self::Real => "desktop-vero",
         }
     }
@@ -253,6 +256,10 @@ pub(crate) fn check_voice(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Idle, directory, log, end)
+}
+
+pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Photos, directory, log, end)
 }
 
 pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

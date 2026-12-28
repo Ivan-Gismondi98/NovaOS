@@ -357,6 +357,15 @@ impl Node {
         )
     }
 
+    /// Un'immagine con cui si può interagire: riceve il focus, si trascina con il mouse e sente la rotellina.
+    #[must_use]
+    pub fn interactive(mut self, id: WidgetId) -> Self {
+        if matches!(self.kind, Kind::Image { .. }) {
+            self.id = Some(id);
+        }
+        self
+    }
+
     /// Griglia di caratteri che riempie lo spazio disponibile. Riceve ogni tasto, anche quelli che altrove spostano il
     /// focus. `line` è il testo della riga in uso.
     pub fn grid(

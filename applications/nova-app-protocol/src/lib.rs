@@ -12,7 +12,7 @@ extern crate alloc;
 use alloc::string::String;
 
 use nova_abi::Usage;
-use nova_audio_protocol::{Device, MAX_ANSWER};
+use nova_audio_protocol::Device;
 use nova_net_protocol::Status;
 use nova_permissions::{Evaluation, Resource, Resources};
 use nova_sound::Direction;
@@ -23,8 +23,8 @@ pub const PROTOCOL: u32 = 0x4150_0002;
 pub const SERVICE: &str = "applicazioni";
 /// Numero della scrivania. Quelli delle applicazioni partono da uno.
 pub const DESKTOP: u32 = 0;
-/// Byte di un messaggio. Il più lungo descrive un dispositivo audio.
-pub const MAX_LENGTH: usize = MAX_ANSWER;
+/// Byte di un messaggio, che può contenere il percorso di un file.
+pub const MAX_LENGTH: usize = 1024;
 
 /// Le applicazioni si indicano con l'identificativo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +41,9 @@ pub enum Request<'a> {
     },
     /// Avvia l'applicazione con ciò che risulta concesso ora.
     Launch(&'a str),
+    /// Apre un'immagine dei documenti, di cui si indica il percorso a partire da quella cartella. Risposta:
+    /// [`Reply::Started`].
+    ShowPicture(&'a str),
     /// Applicazione avviata alla posizione indicata, in ordine di avvio.
     GetRunning(u32),
     /// Ferma subito l'applicazione avviata con questo numero, che può perdere ciò che non ha salvato.
@@ -295,6 +298,7 @@ impl<'a> Request<'a> {
             }
             Self::KeepRestored => (13, Some(0)),
             Self::GetUsage(id) => (10, write(buffer, &id.to_le_bytes(), "")),
+            Self::ShowPicture(path) => (14, write(buffer, &[], path)),
         };
         Some((kind, length?))
     }
@@ -336,6 +340,7 @@ impl<'a> Request<'a> {
                 Self::ChooseSoundDevice(Direction::decode(direction)?, number(device)?)
             }
             13 if data.is_empty() => Self::KeepRestored,
+            14 => Self::ShowPicture(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }
@@ -364,7 +369,9 @@ impl Reply {
             Self::Controls(controls) => (105, write(buffer, &controls.encode(), "")),
             Self::Network(Some(status)) => (106, write(buffer, &status.encode(), "")),
             Self::Network(None) => (106, Some(0)),
-            Self::SoundDevice(Some(device)) => (108, Some(device.encode(buffer))),
+            Self::SoundDevice(Some(device)) => {
+                (108, Some(device.encode(buffer.first_chunk_mut()?)))
+            }
             Self::SoundDevice(None) => (108, Some(0)),
             Self::Usage(usage) => (107, write(buffer, &usage.encode(), "")),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
@@ -484,6 +491,7 @@ mod tests {
             Request::GetNetwork,
             Request::GetMachineUsage,
             Request::GetUsage(7),
+            Request::ShowPicture("Viaggi/Città/foto 1.jpg"),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -502,7 +510,7 @@ mod tests {
             (7, b"\x65\x00"),
             (7, b"\x01\x02"),
             (8, b"\x00"),
-            (11, b""),
+            (14, b"foto\xff"),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }

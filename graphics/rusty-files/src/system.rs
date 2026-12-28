@@ -185,6 +185,25 @@ fn folder(id: &Id) -> PathBuf {
     PathBuf::from("/dischi").join(name)
 }
 
+impl System {
+    /// Chiede al gestore delle applicazioni di aprire un programma. `title` è il suo nome per l'utente.
+    fn launch(
+        &mut self,
+        title: &str,
+        ask: impl FnOnce(&mut Applications) -> Result<u32, nova_app_client::Error>,
+    ) -> Result<(), String> {
+        let failed = || format!("{title} non si è aperto. Chiudi qualche applicazione e riprova.");
+        let launched = ask(self.manager.as_mut().ok_or_else(failed)?);
+        launched.map(drop).map_err(|error| {
+            if !matches!(error, nova_app_client::Error::Refused(_)) {
+                // Una risposta in ritardo si confonderebbe con la prossima.
+                self.manager = None;
+            }
+            failed()
+        })
+    }
+}
+
 impl Disks for System {
     fn look(&mut self) -> Vec<Disk> {
         // Prima dei volumi: un disco pronto tra le due letture compare in entrambe, invece che in nessuna.
@@ -321,16 +340,11 @@ impl Disks for System {
     }
 
     fn repair(&mut self) -> Result<(), String> {
-        let failed = "RustyDisks non si è aperto. Chiudi qualche applicazione e riprova.";
-        let manager = self.manager.as_mut().ok_or(failed)?;
-        let launched = manager.launch(DISKS, TIMEOUT);
-        launched.map(drop).map_err(|error| {
-            if !matches!(error, nova_app_client::Error::Refused(_)) {
-                // Una risposta in ritardo si confonderebbe con la prossima.
-                self.manager = None;
-            }
-            failed.into()
-        })
+        self.launch("RustyDisks", |manager| manager.launch(DISKS, TIMEOUT))
+    }
+
+    fn show_picture(&mut self, path: &str) -> Result<(), String> {
+        self.launch("RustyPhotos", |manager| manager.show_picture(path, TIMEOUT))
     }
 
     fn has_lost_changes(&mut self) -> bool {

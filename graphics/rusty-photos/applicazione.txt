@@ -1,0 +1,5 @@
+identificativo = rustyphotos
+nome = RustyPhotos
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Fotografie e immagini

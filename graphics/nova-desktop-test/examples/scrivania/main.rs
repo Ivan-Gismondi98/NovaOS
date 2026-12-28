@@ -23,7 +23,7 @@ use nova_display_protocol::Shortcut;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
-use session::{APPLICATIONS, DISKS, FILES, GUEST, MONITOR, SHOT, Session, TOOLS};
+use session::{APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SHOT, Session, TOOLS};
 
 const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
@@ -36,6 +36,7 @@ const HOME: (u16, &str) = (0x4a, "home");
 const C: (u16, &str) = (0x06, "c");
 const V: (u16, &str) = (0x19, "v");
 const RIGHT: (u16, &str) = (0x4f, "right");
+const LEFT: (u16, &str) = (0x50, "left");
 const END: (u16, &str) = (0x4d, "end");
 const F2: (u16, &str) = (0x3b, "f2");
 const BACKSPACE: (u16, &str) = (0x2a, "backspace");
@@ -492,6 +493,65 @@ fn anna_repairs(session: &mut Session) -> Outcome {
 const REPAIRS: [Turn; 2] = [
     ("mario", "", mario_repairs, End::LogOut),
     ("anna", READER, anna_repairs, End::ShutDown),
+];
+
+/// Dai documenti alla finestra delle immagini, con il mouse.
+fn mario_pictures(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyFiles")?;
+    session.look("documenti")?;
+    session.click_in(Role::ListItem, "Immagini")?;
+    session.look("cartella")?;
+    session.click_in(Role::ListItem, "Immagini")?;
+    session.look("immagini")?;
+    session.click_in(Role::ListItem, "Fiordo.jpg")?;
+    session.look("anteprima")?;
+    session.click_in(Role::Button, "Apri")?;
+    session.look("fiordo")?;
+    for step in 1..=3 {
+        session.click_in(Role::Button, "Ingrandisci")?;
+        session.look(&format!("ingrandita-{step}"))?;
+    }
+    session.drag_picture((-160, 90), "Immagine Fiordo.jpg", "spostata")?;
+    session.look("lasciata")?;
+    session.wheel(1)?;
+    session.look("rotellina")?;
+    session.click_in(Role::Button, "Immagine successiva")?;
+    session.look("notte")?;
+    session.click_in(Role::Button, "Ruota")?;
+    session.look("ruotata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Dal launcher, con la sola tastiera e il testo grande: l'ultima immagine, poi le altre.
+fn anna_pictures(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.write("rustyph")?;
+    session.look("cercata")?;
+    session.key(ENTER)?;
+    session.look("fiordo")?;
+    session.reach(Role::Button, "Ingrandisci")?;
+    session.key(ENTER)?;
+    session.look("ingrandita")?;
+    session.key(RIGHT)?;
+    session.look("a-destra")?;
+    session.reach(Role::Button, "Adatta")?;
+    session.key(ENTER)?;
+    session.look("adattata")?;
+    session.key(LEFT)?;
+    session.look("piccola")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const PICTURES: [Turn; 2] = [
+    ("mario", "", mario_pictures, End::LogOut),
+    ("anna", DEEP_BLUE, anna_pictures, End::ShutDown),
 ];
 
 /// L'immagine comprende il menu aperto, e non la finestra di RustyShot.
@@ -2023,6 +2083,7 @@ fn main() -> Outcome {
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
+        Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.
         Some("confronta") => {

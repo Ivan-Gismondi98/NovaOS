@@ -155,6 +155,12 @@ pub trait Application {
     /// Un trascinamento prosegue o finisce. Ciò che si vede accanto al puntatore è un livello di [`Self::layers`].
     fn drag(&mut self, _drag: Drag) {}
 
+    /// La rotellina si è mossa sopra a questo componente: verso il basso se `amount` è positivo. Falso se deve
+    /// scorrere la zona che lo contiene.
+    fn wheel(&mut self, _id: WidgetId, _amount: f32) -> bool {
+        false
+    }
+
     /// Componente che deve ricevere la tastiera, con un numero che cambia a ogni richiesta. Vale una volta sola: poi il
     /// focus segue l'utente.
     fn wanted_focus(&self) -> Option<(u32, WidgetId)> {
@@ -517,7 +523,13 @@ impl View {
                 }
             }
             EventKind::Scrolled { amount, .. } => {
-                self.scroll(app, self.pointer, point(amount).y);
+                let amount = point(amount).y;
+                let under = self.under(app, self.pointer);
+                if under.is_some_and(|id| app.wheel(id, amount)) {
+                    self.frame = None;
+                } else {
+                    self.scroll(app, self.pointer, amount);
+                }
             }
             EventKind::Touch {
                 finger,

@@ -8,6 +8,7 @@ use nova_preferences::TimeZone;
 use rusty_files::{Content, Disk, Disks};
 
 use crate::comune::Outcome;
+use crate::disks::{Asked, Opener};
 
 /// Li crea anche `tools/nova-dev`, `volume.rs`.
 const DOCUMENTS: [(&str, &str); 5] = [
@@ -22,7 +23,7 @@ const DOCUMENTS: [(&str, &str); 5] = [
 ];
 const PHOTO: (&str, &[u8]) = (
     "Viaggi/Lisbona/panorama.jpg",
-    include_bytes!("../../../rusty-files/tests/immagini/panorama.jpg"),
+    include_bytes!("../../../nova-pictures/tests/immagini/panorama.jpg"),
 );
 /// Per lo scenario `scelta-file`: un suono, e un file che ha solo il nome di un suono.
 const SOUNDS: [(&str, &[u8]); 2] = [
@@ -31,6 +32,21 @@ const SOUNDS: [(&str, &[u8]); 2] = [
         include_bytes!("../../../../assets/audio/system/notifications/NOVA_Chime.wav"),
     ),
     ("Suoni/rovinato.wav", b"non un suono\n"),
+];
+/// Immagini dello scenario `rustyphotos`. L'ultima modificata è la prima.
+const PICTURES: [(&str, &[u8]); 3] = [
+    (
+        "Immagini/Fiordo.jpg",
+        include_bytes!("../../../../docs/design/wallpapers/pure.jpg"),
+    ),
+    (
+        "Immagini/Notte.jpg",
+        include_bytes!("../../../../docs/design/wallpapers/cosmic.jpg"),
+    ),
+    (
+        "Immagini/Schermo 1.png",
+        include_bytes!("../../../nova-pictures/tests/immagini/colori.png"),
+    ),
 ];
 /// Il 20 dicembre 2026.
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
@@ -96,22 +112,41 @@ pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
     Ok((documents, stick))
 }
 
+/// Aggiunge le immagini ai documenti.
+pub(crate) fn add_pictures(documents: &Path) -> Outcome {
+    let folder = documents.join("Immagini");
+    fs::create_dir_all(&folder)?;
+    for (index, (path, data)) in (0..).zip(PICTURES) {
+        let path = documents.join(path);
+        fs::write(&path, data)?;
+        let time = DOCUMENTS_TIME - Duration::from_secs(60 * index);
+        File::open(path)?.set_modified(UNIX_EPOCH + time)?;
+    }
+    File::open(folder)?.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+    Ok(())
+}
+
 /// La chiavetta e un disco illeggibile, se sono collegati.
 pub(crate) struct Sticks {
     /// Cartella della chiavetta.
     stick: Option<PathBuf>,
     unknown: Option<Disk>,
+    opener: Opener,
 }
 
 impl Sticks {
-    pub(crate) fn new(stick: Option<PathBuf>) -> Self {
+    pub(crate) fn new(stick: Option<PathBuf>, opener: Opener) -> Self {
         let unknown = stick.is_some().then(|| Disk {
             name: UNKNOWN.into(),
             path: "/dischi/sconosciuto".into(),
             is_writable: false,
             content: Content::Unknown,
         });
-        Self { stick, unknown }
+        Self {
+            stick,
+            unknown,
+            opener,
+        }
     }
 }
 
@@ -164,6 +199,11 @@ impl Disks for Sticks {
         if let Some(unknown) = &mut self.unknown {
             unknown.content = Content::Preparing;
         }
+        Ok(())
+    }
+
+    fn show_picture(&mut self, path: &str) -> Result<(), String> {
+        self.opener.ask(Asked::Picture(path.into()));
         Ok(())
     }
 

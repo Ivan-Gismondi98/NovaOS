@@ -844,6 +844,8 @@ const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n
 
 /// Manifesto delle impostazioni, come nel volume del sistema.
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
+/// Manifesto di RustyPhotos.
+const PHOTOS: &str = include_str!("../../../graphics/rusty-photos/applicazione.txt");
 /// Manifesto di RustyDisks.
 const DISKS: &str = include_str!("../../../graphics/rusty-disks/applicazione.txt");
 /// Manifesto di RustyFiles.
@@ -866,7 +868,7 @@ pub(crate) const DOCUMENTS: [(&str, &str); 5] = [
 /// Fotografia che si aggiunge ai documenti.
 const PHOTO: (&str, &[u8]) = (
     "Viaggi/Lisbona/panorama.jpg",
-    include_bytes!("../../../graphics/rusty-files/tests/immagini/panorama.jpg"),
+    include_bytes!("../../../graphics/nova-pictures/tests/immagini/panorama.jpg"),
 );
 /// Per lo scenario `scelta-file`: un suono, e un file che ha solo il nome di un suono.
 const CHOICES: [(&str, &[u8]); 2] = [
@@ -875,6 +877,21 @@ const CHOICES: [(&str, &[u8]); 2] = [
         include_bytes!("../../../assets/audio/system/notifications/NOVA_Chime.wav"),
     ),
     ("Suoni/rovinato.wav", b"non un suono\n"),
+];
+/// Immagini dello scenario `rustyphotos`. L'ultima modificata è la prima.
+const PICTURES: [(&str, &[u8]); 3] = [
+    (
+        "Immagini/Fiordo.jpg",
+        include_bytes!("../../../docs/design/wallpapers/pure.jpg"),
+    ),
+    (
+        "Immagini/Notte.jpg",
+        include_bytes!("../../../docs/design/wallpapers/cosmic.jpg"),
+    ),
+    (
+        "Immagini/Schermo 1.png",
+        include_bytes!("../../../graphics/nova-pictures/tests/immagini/colori.png"),
+    ),
 ];
 /// Data dei documenti: il 20 dicembre 2026.
 const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
@@ -942,6 +959,13 @@ pub(crate) fn create_desktop(
             add_reader(&content)?;
             let favorites = "preferita = rustyfiles\npreferita = rustydisks\n";
             (&[(1001, READER)][..], favorites)
+        }
+        Script::Photos => {
+            install_files(&content, programs)?;
+            install_system(&content, programs, "rustyphotos", PHOTOS)?;
+            add_pictures(&content)?;
+            let favorites = "preferita = rustyfiles\npreferita = rustyphotos\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
         }
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
@@ -1117,6 +1141,7 @@ fn prepare_real<'a>(
         ("impostazioni", SETTINGS),
         ("rustyfiles", FILES),
         ("rustymonitor", MONITOR),
+        ("rustyphotos", PHOTOS),
         ("rustyshot", SHOT),
     ];
     for (name, manifest) in applications {
@@ -1214,6 +1239,23 @@ fn install_documents(content: &Path, more: &[(&str, &[u8])]) -> Result<(), Error
             let file = File::open(root.join(path))?;
             file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
         }
+    }
+    Ok(())
+}
+
+/// Aggiunge le immagini ai documenti dei due utenti.
+fn add_pictures(content: &Path) -> Result<(), Error> {
+    for user in ["1000", "1001"] {
+        let root = content.join("utenti").join(user).join("documenti");
+        let folder = root.join("Immagini");
+        fs::create_dir_all(&folder)?;
+        for (index, (path, data)) in (0..).zip(PICTURES) {
+            let path = root.join(path);
+            fs::write(&path, data)?;
+            let time = DOCUMENTS_TIME - Duration::from_secs(60 * index);
+            File::open(path)?.set_modified(UNIX_EPOCH + time)?;
+        }
+        File::open(folder)?.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
     }
     Ok(())
 }

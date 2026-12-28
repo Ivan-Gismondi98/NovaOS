@@ -12,9 +12,9 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 |---|---|
 | Colonna a sinistra | Documenti, dischi esterni collegati e Cestino |
 | Schede | Fino a sei cartelle aperte insieme |
-| Elenco | Il primo clic sceglie, il secondo apre. «Scegli più elementi» serve anche con il tocco. Le fotografie JPEG e PNG hanno una miniatura, preparata quando non c'è altro da fare |
+| Elenco | Il primo clic sceglie, il secondo apre: una cartella qui, un'immagine in [RustyPhotos](rustyphotos.md). «Scegli più elementi» serve anche con il tocco. Le fotografie JPEG e PNG hanno una miniatura, preparata quando non c'è altro da fare |
 | Cerca qui | Trova per nome nella cartella e in quelle che contiene, senza badare a maiuscole e accenti |
-| Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG, contenuto degli archivi. Anche «Comprimi» ed «Estrai» |
+| Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG, contenuto degli archivi. Anche «Apri», «Comprimi» ed «Estrai» |
 
 | Tasti | Azione |
 |---|---|
@@ -109,7 +109,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 ## Limiti attuali
 
-- Nessuna applicazione apre ancora i file: RustyFiles ne mostra soltanto i dettagli e l'anteprima.
+- Si aprono soltanto le immagini dei documenti. Degli altri file, e di quelli sui dischi esterni, RustyFiles mostra i dettagli e l'anteprima.
 - Gli archivi con password e i formati diversi da ZIP non si aprono. Un archivio non si apre come una cartella.
 - Si trascina solo con il mouse e dentro alla stessa finestra. Con le dita l'elenco scorre: per spostare si usano Taglia e Incolla.
 - I risultati di una ricerca hanno l'icona al posto della miniatura.

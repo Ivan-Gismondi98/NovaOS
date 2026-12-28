@@ -44,6 +44,11 @@ pub trait Disks {
     /// Vero, una volta sola, dopo che un disco è stato tolto prima di aver salvato tutto.
     fn has_lost_changes(&mut self) -> bool;
 
+    /// Apre in una finestra l'immagine a questo percorso, che parte dai documenti.
+    fn show_picture(&mut self, _path: &str) -> Result<(), String> {
+        Err("Le immagini non si possono aprire in questo momento.".into())
+    }
+
     /// Vero se è collegato un disco che RustyDisks sa controllare, anche se qui non si riesce a leggere.
     fn can_repair(&self) -> bool {
         false

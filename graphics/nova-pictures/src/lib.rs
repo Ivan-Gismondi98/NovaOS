@@ -1,10 +1,13 @@
-//! Anteprime delle immagini JPEG e PNG, poche righe alla volta: la finestra continua a rispondere e la memoria non
-//! dipende dalla grandezza della foto.
+//! Immagini JPEG e PNG ridotte alla dimensione richiesta, poche righe alla volta: la finestra continua a rispondere e la
+//! memoria non dipende dalla grandezza della foto.
 //!
 //! Un'immagine può venire da chiunque. Tutto ciò che dichiara passa dai limiti qui sotto prima di riservare memoria.
 
+#![forbid(unsafe_code)]
+
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::mem;
 use std::path::Path;
 
 use nova_ui::core::Bitmap;
@@ -14,10 +17,6 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_jpeg::{JpegDecoder, ScanlineReadStatus};
 
-/// Lato più lungo di un'anteprima, in pixel.
-const SIDE: usize = 512;
-/// Lo stesso per una miniatura: il doppio di un'icona, per gli schermi ad alta densità.
-const THUMBNAIL: usize = 64;
 /// Lato massimo di un'immagine.
 const MAX_SIDE: usize = 1 << 15;
 /// Byte di un file JPEG, che si legge per intero.
@@ -30,16 +29,44 @@ const MAX_EXTRA: usize = 1 << 20;
 const STEP: usize = 1 << 18;
 
 const DAMAGED: &str = "L'immagine è danneggiata o di un tipo non previsto.";
-const LARGE: &str = "L'immagine è troppo grande per l'anteprima.";
+const LARGE: &str = "L'immagine è troppo grande per mostrarla.";
 
-/// Anteprima in preparazione.
-pub(crate) struct Loading {
+/// Quanto può essere grande l'immagine ridotta, che non viene mai ingrandita.
+#[derive(Clone, Copy, Debug)]
+pub enum Limit {
+    /// Pixel del lato più lungo.
+    Side(usize),
+    /// Pixel in tutto.
+    Pixels(usize),
+}
+
+impl Limit {
+    fn fit(self, width: usize, height: usize) -> (usize, usize) {
+        let longest = width.max(height);
+        let side = match self {
+            Self::Side(side) => side,
+            Self::Pixels(pixels) => {
+                let factor = (pixels as f64 / (width * height) as f64).sqrt();
+                (longest as f64 * factor) as usize
+            }
+        };
+        let reduce = |length: usize| {
+            if longest <= side {
+                length
+            } else {
+                (length * side / longest).max(1)
+            }
+        };
+        (reduce(width), reduce(height))
+    }
+}
+
+/// Immagine in preparazione.
+pub struct Loading {
     source: Source,
     reduced: Reduced,
     /// Righe di origine ancora da leggere.
     rows: usize,
-    /// Come va girata, secondo la fotocamera: da 1 a 8.
-    orientation: u8,
 }
 
 enum Source {
@@ -52,39 +79,35 @@ enum Source {
     Whole(Vec<u8>),
 }
 
-/// Media dei pixel di origine che finiscono in ognuno di quelli dell'anteprima.
+/// Media dei pixel di origine che finiscono in ognuno di quelli mostrati, una riga alla volta.
 struct Reduced {
     from: (usize, usize),
     to: (usize, usize),
-    /// Somme dei colori premoltiplicati e dell'opacità, poi numero dei pixel.
+    /// Come va girata, secondo la fotocamera: da 1 a 8.
+    orientation: u8,
+    /// Somme dei colori premoltiplicati e dell'opacità della riga in corso, poi numero dei pixel.
     sums: Vec<[u32; 5]>,
+    /// Righe di origine già lette.
     next: usize,
+    /// Pixel dell'immagine, già girata.
+    data: Vec<u8>,
 }
 
 impl Reduced {
-    fn new(width: usize, height: usize, limit: usize) -> Self {
-        let longest = width.max(height);
-        let reduce = |side: usize| {
-            if longest <= limit {
-                side
-            } else {
-                (side * limit / longest).max(1)
-            }
-        };
-        let to = (reduce(width), reduce(height));
+    fn new((width, height): (usize, usize), limit: Limit, orientation: u8) -> Self {
+        let to = limit.fit(width, height);
         Self {
             from: (width, height),
             to,
-            sums: vec![[0; 5]; to.0 * to.1],
+            orientation,
+            sums: vec![[0; 5]; to.0],
             next: 0,
+            data: vec![0; to.0 * to.1 * 4],
         }
     }
 
     /// Aggiunge la riga successiva, con `size` byte per pixel: grigio, grigio e opacità, colori, colori e opacità.
     fn add(&mut self, row: &[u8], size: usize) {
-        let y = self.next * self.to.1 / self.from.1;
-        self.next += 1;
-        let line = &mut self.sums[y * self.to.0..][..self.to.0];
         for (x, pixel) in row.chunks_exact(size).take(self.from.0).enumerate() {
             let (color, alpha) = match *pixel {
                 [gray] => ([gray; 3], 255),
@@ -93,7 +116,7 @@ impl Reduced {
                 [r, g, b, alpha, ..] => ([r, g, b], alpha),
                 [] => continue,
             };
-            let sum = &mut line[x * self.to.0 / self.from.0];
+            let sum = &mut self.sums[x * self.to.0 / self.from.0];
             for (sum, value) in sum.iter_mut().zip(color) {
                 // Al massimo 255 * 255 * 64 * 64, che entra in 32 bit.
                 *sum += u32::from(value) * u32::from(alpha);
@@ -101,64 +124,78 @@ impl Reduced {
             sum[3] += u32::from(alpha);
             sum[4] += 1;
         }
+        let y = self.next * self.to.1 / self.from.1;
+        self.next += 1;
+        if self.next == self.from.1 || self.next * self.to.1 / self.from.1 > y {
+            self.finish_row(y);
+        }
     }
 
-    /// Pixel dell'anteprima, girata come vuole `orientation`.
-    fn finish(self, orientation: u8) -> Option<Bitmap> {
+    /// Scrive la riga `y`, girata.
+    fn finish_row(&mut self, y: usize) {
         let (width, height) = self.to;
-        let pixels: Vec<[u8; 4]> = self
-            .sums
-            .iter()
-            .map(|&[r, g, b, alpha, count]| {
-                let count = count.max(1);
-                let color = |sum: u32| (sum / (count * 255)) as u8;
-                [color(r), color(g), color(b), (alpha / count) as u8]
-            })
-            .collect();
-        let is_turned = orientation >= 5;
-        let (new_width, new_height) = if is_turned {
-            (height, width)
-        } else {
-            (width, height)
-        };
-        let mut data = Vec::with_capacity(pixels.len() * 4);
-        for y in 0..new_height {
-            for x in 0..new_width {
-                let (x, y) = if is_turned { (y, x) } else { (x, y) };
-                let (right, bottom) = (width - 1 - x, height - 1 - y);
-                // Posizione, nell'immagine salvata, di ciò che va mostrato qui.
-                let (x, y) = match orientation {
-                    2 | 8 => (right, y),
-                    3 | 7 => (right, bottom),
-                    4 | 6 => (x, bottom),
-                    _ => (x, y),
-                };
-                data.extend(pixels[y * width + x]);
-            }
+        let stride = turned(self.to, self.orientation).0;
+        for (x, sum) in self.sums.iter_mut().enumerate() {
+            let [r, g, b, alpha, count] = mem::take(sum);
+            let count = count.max(1);
+            let color = |sum: u32| (sum / (count * 255)) as u8;
+            let pixel = [color(r), color(g), color(b), (alpha / count) as u8];
+            let (right, bottom) = (width - 1 - x, height - 1 - y);
+            // Dove va mostrato, nell'immagine girata.
+            let (x, y) = match self.orientation {
+                2 => (right, y),
+                3 => (right, bottom),
+                4 => (x, bottom),
+                5 => (y, x),
+                6 => (bottom, x),
+                7 => (bottom, right),
+                8 => (y, right),
+                _ => (x, y),
+            };
+            self.data[(y * stride + x) * 4..][..4].copy_from_slice(&pixel);
         }
-        Bitmap::new(new_width as u16, new_height as u16, data)
+    }
+
+    fn finish(self) -> Option<Bitmap> {
+        let (width, height) = turned(self.to, self.orientation);
+        Bitmap::new(width as u16, height as u16, self.data)
     }
 }
 
-/// Miniatura di un'anteprima.
-pub(crate) fn shrink(picture: &Bitmap) -> Option<Bitmap> {
+/// Larghezza e altezza dopo aver girato l'immagine.
+fn turned((width, height): (usize, usize), orientation: u8) -> (usize, usize) {
+    if orientation >= 5 {
+        (height, width)
+    } else {
+        (width, height)
+    }
+}
+
+/// Riduce un'immagine già letta.
+#[must_use]
+pub fn shrink(picture: &Bitmap, limit: Limit) -> Option<Bitmap> {
     let (width, height) = (usize::from(picture.width()), usize::from(picture.height()));
-    let mut reduced = Reduced::new(width, height, THUMBNAIL);
+    let mut reduced = Reduced::new((width, height), limit, 1);
     for row in picture.pixels().chunks_exact(width * 4) {
         reduced.add(row, 4);
     }
-    reduced.finish(1)
+    reduced.finish()
 }
 
-/// Il file inizia come un'immagine di un tipo noto.
-pub(crate) fn open(path: &Path) -> Option<Result<Loading, &'static str>> {
+/// Comincia a leggere un'immagine. `None` se il file non inizia come una di un tipo noto.
+///
+/// # Errors
+///
+/// Il motivo, da mostrare a chi usa il computer.
+#[must_use]
+pub fn open(path: &Path, limit: Limit) -> Option<Result<Loading, &'static str>> {
     let mut file = File::open(path).ok()?;
     let mut start = Vec::new();
     (&mut file).take(8).read_to_end(&mut start).ok()?;
     file.seek(SeekFrom::Start(0)).ok()?;
     match &start[..] {
-        b"\x89PNG\r\n\x1a\n" => Some(Loading::png(file)),
-        [0xff, 0xd8, 0xff, ..] => Some(Loading::jpeg(file)),
+        b"\x89PNG\r\n\x1a\n" => Some(Loading::png(file, limit)),
+        [0xff, 0xd8, 0xff, ..] => Some(Loading::jpeg(file, limit)),
         _ => None,
     }
 }
@@ -174,16 +211,21 @@ fn check(width: usize, height: usize) -> Result<(), &'static str> {
 }
 
 impl Loading {
-    fn new(source: Source, (width, height): (usize, usize), orientation: u8) -> Self {
+    fn new(source: Source, size: (usize, usize), limit: Limit, orientation: u8) -> Self {
         Self {
             source,
-            reduced: Reduced::new(width, height, SIDE),
-            rows: height,
-            orientation,
+            reduced: Reduced::new(size, limit, orientation),
+            rows: size.1,
         }
     }
 
-    fn jpeg(file: File) -> Result<Self, &'static str> {
+    /// Larghezza e altezza dell'immagine nel file, dopo averla girata.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        turned(self.reduced.from, self.reduced.orientation)
+    }
+
+    fn jpeg(file: File, limit: Limit) -> Result<Self, &'static str> {
         let mut data = Vec::new();
         let read = file.take(MAX_FILE + 1).read_to_end(&mut data);
         read.map_err(|_| "Il file non si può leggere.")?;
@@ -207,11 +249,12 @@ impl Loading {
         Ok(Self::new(
             Source::Jpeg { decoder, rows },
             (width, height),
+            limit,
             orientation,
         ))
     }
 
-    fn png(file: File) -> Result<Self, &'static str> {
+    fn png(file: File, limit: Limit) -> Result<Self, &'static str> {
         let limits = png::Limits { bytes: MAX_EXTRA };
         let mut decoder = png::Decoder::new_with_limits(BufReader::new(file), limits);
         decoder.set_transformations(Transformations::normalize_to_color8());
@@ -220,7 +263,12 @@ impl Loading {
         let (width, height) = (width as usize, height as usize);
         check(width, height)?;
         if !reader.info().interlaced {
-            return Ok(Self::new(Source::Png(Box::new(reader)), (width, height), 1));
+            return Ok(Self::new(
+                Source::Png(Box::new(reader)),
+                (width, height),
+                limit,
+                1,
+            ));
         }
         // Le righe arrivano in più passaggi.
         if width * height > MAX_WHOLE {
@@ -233,11 +281,15 @@ impl Loading {
         if size != 4 {
             data = data.chunks_exact(size).flat_map(widen).collect();
         }
-        Ok(Self::new(Source::Whole(data), (width, height), 1))
+        Ok(Self::new(Source::Whole(data), (width, height), limit, 1))
     }
 
-    /// Legge altre righe. Restituisce l'anteprima quando è completa.
-    pub(crate) fn step(mut self) -> Result<Step, &'static str> {
+    /// Legge altre righe. Restituisce l'immagine quando è completa.
+    ///
+    /// # Errors
+    ///
+    /// Il motivo per cui non si può mostrare.
+    pub fn step(mut self) -> Result<Step, &'static str> {
         let width = self.reduced.from.0;
         let count = (STEP / width).clamp(1, self.rows);
         match &mut self.source {
@@ -269,12 +321,12 @@ impl Loading {
         if self.rows > 0 {
             return Ok(Step::More(self));
         }
-        let bitmap = self.reduced.finish(self.orientation);
+        let bitmap = self.reduced.finish();
         bitmap.map(Step::Done).ok_or(DAMAGED)
     }
 }
 
-pub(crate) enum Step {
+pub enum Step {
     More(Loading),
     Done(Bitmap),
 }
@@ -358,7 +410,7 @@ mod tests {
     }
 
     fn load(path: &Path) -> Result<Bitmap, &'static str> {
-        let mut loading = open(path).unwrap()?;
+        let mut loading = open(path, Limit::Side(512)).unwrap()?;
         loop {
             match loading.step()? {
                 Step::More(next) => loading = next,
@@ -465,7 +517,7 @@ mod tests {
         fs::write(&path, huge).unwrap();
         assert!(load(&path).is_err());
         fs::write(&path, "\u{feff}testo").unwrap();
-        assert!(open(&path).is_none());
+        assert!(open(&path, Limit::Side(512)).is_none());
         fs::remove_file(path).unwrap();
     }
 

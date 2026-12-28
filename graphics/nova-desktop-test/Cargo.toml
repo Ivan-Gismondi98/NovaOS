@@ -49,6 +49,7 @@ nova-vfs = { path = "../../storage/nova-vfs" }
 nova-window-manager = { path = "../nova-window-manager" }
 png = "=0.18.1"
 rusty-disks = { path = "../rusty-disks" }
+rusty-photos = { path = "../rusty-photos" }
 rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
 rusty-shot = { path = "../rusty-shot" }

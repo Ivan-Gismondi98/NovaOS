@@ -65,6 +65,14 @@ impl Applications {
         }
     }
 
+    /// Apre un'immagine dei documenti. `path` parte da quella cartella.
+    pub fn show_picture(&mut self, path: &str, timeout: Option<Duration>) -> Result<u32, Error> {
+        match self.ask(&Request::ShowPicture(path), timeout)? {
+            Reply::Started(id) => Ok(id),
+            _ => Err(Error::Protocol),
+        }
+    }
+
     /// Applicazione avviata alla posizione indicata, con il suo numero.
     pub fn running(
         &mut self,

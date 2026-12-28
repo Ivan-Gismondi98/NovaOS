@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use nova_pictures::Step;
 use nova_ui::core::{Action, Layer, Point, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Drag, Shortcut};
@@ -13,7 +14,6 @@ use nova_ui::{Application, Drag, Shortcut};
 use crate::archive::{Pack, Unpack, is_archive};
 use crate::disks::{Content, Disk, Disks};
 use crate::folder::{self, Finder, Item, Preview};
-use crate::picture::Step;
 use crate::text;
 use crate::thumbnails::Thumbnails;
 use crate::transfer::{Done, Failure, Kind, Transfer, clean, free_name, remove, save_folder};
@@ -580,7 +580,7 @@ impl Files {
             if item.is_folder && item.trashed.is_none() {
                 self.open(Place::Folder(item.path));
             } else if item.trashed.is_none() {
-                self.say("Nessuna applicazione installata apre questo file.");
+                self.show_file(&item);
             }
             return;
         } else {
@@ -597,22 +597,25 @@ impl Files {
         self.show_preview();
     }
 
-    /// Che cosa si può fare con ciò che è scelto: estrarlo se è un archivio, altrimenti metterlo in uno.
-    pub(crate) fn archive_command(&self) -> Option<(Command, bool)> {
+    /// Che cosa si può fare con ciò che è scelto: aprirlo se è un'immagine dei documenti, estrarlo se è un archivio,
+    /// altrimenti metterlo in uno.
+    pub(crate) fn file_commands(&self) -> Vec<(Command, bool)> {
         if self.tab().place == Place::Trash || self.tab().selected.is_empty() {
-            return None;
+            return Vec::new();
         }
         let mut selected = self.selected();
-        let is_archive = match (selected.next(), selected.next()) {
-            (Some(item), None) => !item.is_folder && is_archive(&item.path),
-            _ => false,
-        };
+        let one = selected.next().filter(|_| selected.next().is_none());
+        let is_archive = one.is_some_and(|item| !item.is_folder && is_archive(&item.path));
+        let is_picture =
+            one.is_some_and(|item| item.is_readable_picture() && item.path.starts_with(&self.root));
         let command = if is_archive {
             Command::Extract
         } else {
             Command::Compress
         };
-        Some((command, self.job.is_none() && self.is_writable()))
+        let can_change = self.job.is_none() && self.is_writable();
+        let show = is_picture.then_some((Command::Show, true));
+        show.into_iter().chain([(command, can_change)]).collect()
     }
 
     /// Azioni possibili adesso, nell'ordine in cui si mostrano.
@@ -641,8 +644,9 @@ impl Files {
     }
 
     fn perform(&mut self, command: Command) {
-        let archive = self.archive_command();
-        if !self.commands().contains(&(command, true)) && archive != Some((command, true)) {
+        let mut commands = self.commands();
+        commands.extend(self.file_commands());
+        if !commands.contains(&(command, true)) {
             return;
         }
         match command {
@@ -661,6 +665,12 @@ impl Files {
                 self.say(format!("{count}: apri una cartella e scegli Incolla."));
             }
             Command::Paste => self.paste(),
+            Command::Show => {
+                let item = self.selected().next().cloned();
+                if let Some(item) = item {
+                    self.show_file(&item);
+                }
+            }
             Command::Compress | Command::Extract => self.start_archive(command),
             Command::Rename => {
                 if let Some(path) = self.paths().pop() {
@@ -1173,6 +1183,27 @@ impl Files {
             if !used.iter().any(|path| path.starts_with(&disk.path)) {
                 self.disks.close(disk);
             }
+        }
+    }
+
+    /// Apre un file con il suo programma.
+    fn show_file(&mut self, item: &Item) {
+        let result = match item.path.strip_prefix(&self.root) {
+            _ if !item.is_readable_picture() => {
+                return self.say("Nessuna applicazione installata apre questo file.");
+            }
+            // Chi la apre vede solo i documenti.
+            Err(_) => {
+                return self.say("Per aprire questa immagine, copiala prima nei Documenti.");
+            }
+            Ok(path) => path
+                .to_str()
+                .ok_or_else(|| "Il nome di questo file non si può leggere.".into())
+                .and_then(|path| self.disks.show_picture(path)),
+        };
+        match result {
+            Ok(()) => self.message = None,
+            Err(reason) => self.fail(reason),
         }
     }
 

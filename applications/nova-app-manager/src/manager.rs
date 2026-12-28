@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::mem::{self, ManuallyDrop};
 use std::os::nova::CommandExt;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,10 @@ const SETTINGS_SERVICES: [&str; 3] = [
 ];
 /// Servizi della sessione che la scrivania non riceve.
 const WITHOUT_DESKTOP: [&str; 1] = [nova_backup_control::SERVICE];
+/// Il programma che mostra le immagini.
+const PHOTOS: &str = "rustyphotos";
+/// Cartella in cui RustyShot conserva le proprie, dentro ai documenti.
+const PICTURES: &str = "Immagini";
 /// Applicazioni avviate nello stesso momento.
 const MAX_RUNNING: usize = 23;
 const PAGE: u64 = 4096;
@@ -131,7 +135,7 @@ enum Asker {
 impl Asker {
     /// Le impostazioni cambiano anche volume e scheda audio, ma non avviano né fermano le applicazioni. RustyMonitor può
     /// fermarle, ma non sa altro di loro.
-    /// RustyFiles può soltanto aprire RustyDisks.
+    /// RustyFiles può soltanto aprire RustyDisks e un'immagine.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -152,7 +156,9 @@ impl Asker {
                     | Request::GetMachineUsage
                     | Request::Stop(_)
             ),
-            Self::Files => matches!(request, Request::Launch(DISKS)),
+            Self::Files => {
+                matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
+            }
         }
     }
 }
@@ -524,7 +530,11 @@ impl Manager {
                 let result = self.channels.permissions.perform(&request, TIMEOUT);
                 result.map(|()| Reply::Done).map_err(permission_error)
             }
-            Request::Launch(name) => self.launch(name).map(Reply::Started),
+            Request::Launch(name) => self.launch(name, None).map(Reply::Started),
+            Request::ShowPicture(path) => {
+                let picture = find_picture(path).ok_or(Refusal::NotFound)?;
+                self.launch(PHOTOS, Some(picture)).map(Reply::Started)
+            }
             Request::GetRunning(index) => {
                 let running = self.running.get(index as usize).ok_or(Refusal::NotFound)?;
                 Ok(Reply::Running {
@@ -581,13 +591,15 @@ impl Manager {
         }
     }
 
-    fn launch(&mut self, name: &str) -> Result<u32, Refusal> {
+    /// `picture` è l'immagine da mostrare: ha effetto solo per il programma che le apre.
+    fn launch(&mut self, name: &str, picture: Option<PathBuf>) -> Result<u32, Refusal> {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;
         let is_files = application.is_system && name == FILES;
         let is_monitor = application.is_system && name == MONITOR;
         let is_shot = application.is_system && name == SHOT;
         let is_disks = application.is_system && name == DISKS;
+        let is_photos = application.is_system && name == PHOTOS;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
         let is_single = is_settings || is_files || is_monitor || is_disks;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
@@ -654,9 +666,11 @@ impl Manager {
                 self.give_repairs(&mut command);
             } else if is_shot {
                 // Degli altri documenti non ha bisogno.
-                let pictures = Path::new(DOCUMENTS).join("Immagini");
+                let pictures = Path::new(DOCUMENTS).join(PICTURES);
                 fs::create_dir_all(&pictures)?;
                 command.folder("/immagini", pictures, true);
+            } else if is_photos {
+                give_pictures(&mut command, picture.as_deref())?;
             }
             Ok(command)
         });
@@ -789,6 +803,35 @@ fn keep_restored() -> io::Result<()> {
         fs::create_dir_all(&target)?;
         fs::rename(entry.path(), free_name(&target, name)?)?;
     }
+    Ok(())
+}
+
+/// Percorso di un'immagine che un'applicazione chiede di aprire. Assente se non è un file dei documenti: il percorso
+/// arriva da un'applicazione, e potrebbe indicarne altri.
+fn find_picture(path: &str) -> Option<PathBuf> {
+    let path = Path::new(path);
+    let is_inside = path
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    let picture = Path::new(DOCUMENTS).join(path);
+    (is_inside && fs::symlink_metadata(&picture).ok()?.is_file()).then_some(picture)
+}
+
+/// Consegna la cartella dell'immagine da mostrare, senza poterla cambiare: così si passa alle altre che contiene. Degli
+/// altri documenti non ha bisogno. Senza un'immagine è la cartella di quelle dello schermo.
+fn give_pictures(command: &mut Command, picture: Option<&Path>) -> io::Result<()> {
+    let folder = match picture.and_then(Path::parent) {
+        Some(folder) => folder.to_path_buf(),
+        None => {
+            let folder = Path::new(DOCUMENTS).join(PICTURES);
+            fs::create_dir_all(&folder)?;
+            folder
+        }
+    };
+    if let Some(name) = picture.and_then(Path::file_name) {
+        command.arg(name);
+    }
+    command.folder("/immagini", folder, false);
     Ok(())
 }
 

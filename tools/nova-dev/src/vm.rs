@@ -221,6 +221,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
+        Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
