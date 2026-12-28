@@ -33,7 +33,7 @@ mod tests;
 
 pub use bitmap::Bitmap;
 pub use edit::{EditCommand, Motion, TextEdit};
-pub use frame::{Frame, Hit, Problem, icon_factor, preview_area};
+pub use frame::{Frame, Hit, Problem, dock_window_area, icon_factor, preview_area};
 pub use geometry::{Point, Rect};
 pub use grid::{Cell, Grid, GridCursor, GridCursorShape, GridRun};
 pub use input::{Action, Interaction, Key, UiEvent};

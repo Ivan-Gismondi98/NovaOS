@@ -34,6 +34,7 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 | Scegliere | Registra la risposta dell'utente, solo per le risorse che il manifesto dichiara |
 | Avviare | Numero dell'applicazione avviata, con ciò che risulta concesso in quel momento |
 | Elencare | Applicazioni avviate |
+| Aprire il Cestino | Avvia [RustyFiles](rustyfiles.md) sul Cestino, o glielo indica se è già aperto |
 | Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
 
 Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita, l'indicazione che si è interrotta oppure che l'ha fermata chi usa il computer. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.

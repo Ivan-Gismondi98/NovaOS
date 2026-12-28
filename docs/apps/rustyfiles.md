@@ -48,7 +48,7 @@ Gli elementi scelti si trascinano su una cartella dell'elenco, una scheda, Docum
 - **Elimina sposta nel Cestino.** Solo l'eliminazione definitiva chiede conferma, e Invio da solo sceglie di non eliminare.
 - **Si annullano** copie, spostamenti, nuovi nomi, cartelle create ed eliminazioni, fino alle ultime 50 azioni e finché la finestra resta aperta. Ciò che si annulla dopo una copia finisce nel Cestino.
 
-Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conserva il proprio posto di prima.
+Il Cestino si apre anche dal [dock](scrivania.md), e la sua icona mostra se contiene qualcosa. È la cartella nascosta `.cestino` nei documenti. Ogni elemento conserva il proprio posto di prima.
 
 ## Dischi esterni
 

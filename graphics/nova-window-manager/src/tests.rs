@@ -1926,11 +1926,12 @@ fn previews_beside_the_dock_leave_windows_and_keyboard_alone() {
         y: 10,
         width: 90,
         height: 90,
+        corner: 0,
     };
     let previews = Previews::new([slot]);
     // Anche di una finestra che non si vede.
     manager.minimize(window);
-    for (panel, count) in [(key.window, 1), (WindowId(BAR), 0)] {
+    for (panel, count) in [(key.window, 1), (WindowId(DOCK), 1), (WindowId(BAR), 0)] {
         desktop.ask(&mut manager, &Request::ShowPreviews(panel, previews));
         assert_eq!(manager.previews(desktop.key(panel.0)).count(), count);
     }

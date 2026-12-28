@@ -1167,6 +1167,9 @@ const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumen
 const STILL: &str = "movimento = ridotto\n";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
 
+/// Come in `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
+const SIDE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ndock = lato\ntesto = 150%\n";
+
 /// Manifesto delle impostazioni, come nel volume del sistema.
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
 /// Manifesto di RustyPhotos.
@@ -1313,6 +1316,13 @@ fn prepare_desktop<'a>(
             &[(1001, COSMIC)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::Dock => {
+            install_files(&content, programs)?;
+            (
+                &[(1001, SIDE)][..],
+                "preferita = rustyfiles\npreferita = appunti\n",
+            )
+        }
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Finder => (
             &[(1001, COSMIC), (1002, DEEP_BLUE)][..],

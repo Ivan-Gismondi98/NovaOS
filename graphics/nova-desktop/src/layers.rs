@@ -1,21 +1,22 @@
 //! Aspetto e posto delle parti della scrivania.
 
-use nova_display_protocol::{Desktops, Margins, Panel, Place, Point, Size};
+use nova_display_protocol::{Desktops, Margins, Panel, Place, Size};
 use nova_interaction::Operation;
 use nova_preferences::{Component, Group, Movable};
 use nova_ui::View;
 use nova_ui::core::{
-    Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId, Zoom,
-    icon_factor,
+    ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId, icon_factor,
 };
-use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
+use nova_ui::theme::{DockPlacement, ResolvedTheme, base};
 
 use crate::controls::{self, CONTROLS};
-use crate::edit::{self, DockLook, EDIT};
+use crate::dock::{dock, sized};
+use crate::edit::{self, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
 use crate::{
-    End, Installed, Menu, State, find, launcher, notifications, peek, permissions, updates, zoom,
+    End, Installed, Menu, State, applications, find, launcher, notifications, peek, permissions,
+    updates, zoom,
 };
 
 pub const BAR: WidgetId = WidgetId::new("barra");
@@ -23,11 +24,10 @@ pub const DOCK: WidgetId = WidgetId::new("dock");
 pub const MENU: WidgetId = WidgetId::new("menu");
 /// Nome di un elemento del dock.
 pub const NOTE: WidgetId = WidgetId::new("nome");
-/// Pulsante che apre il launcher, nella barra e nel dock.
+/// Pulsante che apre il launcher, nella barra.
 pub(crate) const APPLICATIONS: WidgetId = WidgetId::new("applicazioni");
 /// Pulsante della barra che apre la ricerca.
 pub(crate) const FIND: WidgetId = WidgetId::new("apri-la-ricerca");
-pub(crate) const LAUNCHER: WidgetId = WidgetId::new("launcher");
 /// Pulsante con l'elenco delle finestre.
 /// Disposizione dei tasti in uso.
 pub(crate) const KEYBOARD: WidgetId = WidgetId::new("disposizione-dei-tasti");
@@ -54,8 +54,6 @@ pub(crate) const CLOSE: WidgetId = WidgetId::new("chiudi");
 
 /// Punti attorno a dock e menu, per ombra e bagliore.
 pub(crate) const BORDER: f32 = 24.0;
-/// Applicazioni nel dock laterale: l'altezza dello schermo non si conosce. Vale per la dimensione normale.
-const MAX_SIDE: f32 = 8.0;
 /// Finestre elencate nel menu.
 const MAX_WINDOWS: usize = 12;
 const MENU_WIDTH: f32 = 280.0;
@@ -128,6 +126,21 @@ impl State {
                 // Lo spazio libero lo conosce il servizio.
                 (Place::Free, BORDER, base::SPACE_3, (1.0, 1.0))
             }
+            Part::Menu if self.menu == Some(Menu::Applications) => {
+                let size = bar.measure(applications::layer(self, &theme));
+                let place = match theme.dock {
+                    DockPlacement::Bottom => {
+                        // Comincia dove comincia il dock, sopra alle icone ingrandite.
+                        let (x, y) = self.above_dock(bar, &theme, BORDER, self.zooms());
+                        Place::MenuAbove { x, y }
+                    }
+                    DockPlacement::Side => {
+                        let (x, y) = self.beside_dock(&theme, BORDER, 0.0);
+                        Place::Menu { x, y }
+                    }
+                };
+                (place, BORDER, 0.0, size)
+            }
             Part::Menu => {
                 let layer = match self.menu()? {
                     Menu::Launcher => launcher::layer(self, &theme),
@@ -150,7 +163,8 @@ impl State {
                     Menu::User => Some(USER),
                     Menu::Notifications => Some(NOTIFICATIONS),
                     Menu::Controls => Some(CONTROLS),
-                    Menu::Editing
+                    Menu::Applications
+                    | Menu::Editing
                     | Menu::Overview
                     | Menu::Search
                     | Menu::Confirm(_)
@@ -428,130 +442,12 @@ fn user(state: &State) -> Node {
     }
 }
 
-/// Applicazioni che entrano nel dock: le preferite, poi le altre aperte. Se sono troppe restano prima quelle aperte.
-fn shown(state: &State, limit: usize) -> Vec<usize> {
-    let favorites = state.favorites().iter();
-    let running = state.running.iter().map(|(_, name)| name);
-    let mut indices = Vec::new();
-    for name in favorites.chain(running) {
-        if let Some(index) = state.find(name)
-            && !indices.contains(&index)
-        {
-            indices.push(index);
-        }
-    }
-    let is_running = |index: &usize| state.is_running(&state.installed[*index].name);
-    while indices.len() > limit {
-        let last = indices.iter().rposition(|index| !is_running(index));
-        indices.remove(last.unwrap_or(indices.len() - 1));
-    }
-    indices
-}
-
 /// Le applicazioni senza un'icona propria si riconoscono dall'iniziale.
 pub(crate) fn with_icon(installed: &Installed, item: impl FnOnce(&'static str) -> Node) -> Node {
     match installed.icon {
         Some(icon) => item(icon),
         None => item("application").with_initial(),
     }
-}
-
-/// Misura del dock, secondo la dimensione scelta dall'utente. Un numero intero dà bordi netti.
-fn sized(length: f32, size: DockSize) -> f32 {
-    (length * size.factor()).round()
-}
-
-/// Elemento del dock in un punto della sua superficie: lo zero apre il launcher. Prima del primo e dopo l'ultimo continua
-/// a contare.
-pub(crate) fn dock_item_at(look: DockLook, position: Point) -> i32 {
-    let pitch = sized(base::SIZE_DOCK_PITCH, look.size);
-    let length = match look.placement {
-        DockPlacement::Bottom => position.x,
-        DockPlacement::Side => position.y,
-    };
-    let length = length as f32 / Point::UNIT as f32;
-    ((length - dock_start(look)) / pitch).floor() as i32
-}
-
-/// Dove comincia il primo posto del dock nella sua superficie: ogni icona sta al centro del proprio.
-fn dock_start(look: DockLook) -> f32 {
-    let space = sized(base::SIZE_DOCK_PITCH, look.size) - sized(base::SIZE_DOCK_ICON, look.size);
-    BORDER
-        + match look.placement {
-            DockPlacement::Bottom => base::SPACE_2 / 2.0,
-            DockPlacement::Side => base::SPACE_4 - space / 2.0,
-        }
-}
-
-pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
-    let [height, side, icon_size, pitch] = [
-        base::SIZE_DOCK,
-        base::SIZE_DOCK_SIDE,
-        base::SIZE_DOCK_ICON,
-        base::SIZE_DOCK_PITCH,
-    ]
-    .map(|length| sized(length, theme.dock_size));
-    let space = pitch - icon_size;
-    let limit = match theme.dock {
-        DockPlacement::Side => (MAX_SIDE / theme.dock_size.factor()) as usize,
-        DockPlacement::Bottom => {
-            let free = state.width - 2.0 * base::SPACE_4;
-            ((free / pitch) as usize).max(2)
-        }
-    };
-    let applications = shown(state, limit - 1).into_iter().map(|index| {
-        let installed = &state.installed[index];
-        let id = APPLICATION.item(index as u32);
-        let is_running = state.is_running(&installed.name);
-        with_icon(installed, |icon| {
-            Node::dock_item(id, icon, icon_size, installed.title.as_str(), is_running)
-        })
-    });
-    let launcher = Node::dock_item(
-        LAUNCHER,
-        "simbolo-semplificato",
-        icon_size,
-        "Applicazioni",
-        false,
-    );
-    let start = dock_start(DockLook {
-        placement: theme.dock,
-        size: theme.dock_size,
-    });
-    let (growth, from) = zoom::growth(theme.dock);
-    let zoomed = |(index, item): (usize, Node)| {
-        if !state.zooms() {
-            return item;
-        }
-        let center = start + (index as f32 + 0.5) * pitch;
-        item.zoomed(Zoom {
-            factor: state.zoom_at(theme.dock, center, pitch),
-            largest: 1.0 + growth,
-            from,
-            reach: space / 2.0,
-        })
-    };
-    let items = [launcher].into_iter().chain(applications).enumerate();
-    let items: Vec<Node> = items.map(zoomed).collect();
-    let count = items.len() as f32;
-    let (size, root) = match theme.dock {
-        DockPlacement::Bottom => (
-            (count * pitch + base::SPACE_2, height),
-            Node::row([Node::spacer(), Node::row(items).gap(space), Node::spacer()])
-                .padding((height - icon_size) / 2.0)
-                .surface(Surface::Dock),
-        ),
-        DockPlacement::Side => (
-            (side, 0.0),
-            Node::column(items)
-                .align(Align::Center)
-                .gap(space)
-                .padding(base::SPACE_4)
-                .surface(Surface::Panel),
-        ),
-    };
-    let area = Rect::new(BORDER, BORDER, size.0, size.1);
-    Layer::new(DOCK, "Dock", area, root)
 }
 
 pub(crate) fn desktop_name(index: u8) -> String {
@@ -618,7 +514,8 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     };
     let (name, items) = match state.menu()? {
         // Hanno una forma propria.
-        Menu::Launcher
+        Menu::Applications
+        | Menu::Launcher
         | Menu::Search
         | Menu::Notifications
         | Menu::Controls

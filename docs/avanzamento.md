@@ -221,6 +221,9 @@ Peso 8, in corso.
 - QEMU, `scrivania`: barra, dock, menu e ripartenza della scrivania dopo un guasto
 - QEMU, `scrivania`: icone del dock che crescono al passaggio del puntatore
 - QEMU, `anteprime`: anteprime delle finestre di un'applicazione fermandosi sulla sua icona nel dock
+- QEMU, `dock`: dock in tre parti, con l'elenco delle applicazioni, le finestre ridotte a icona in miniatura e il Cestino
+- da fare: applicazioni aggiunte al dock trascinandole
+- da fare: trascinamento nel dock dalle finestre
 - da fare: chiusura di una finestra dalla sua anteprima nel dock, e anteprime aperte dalla tastiera
 - QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania
 - QEMU, `launcher`: ricerca delle singole impostazioni dal launcher, che apre la pagina giusta

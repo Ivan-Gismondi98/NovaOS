@@ -599,8 +599,8 @@ impl Manager {
         }
     }
 
-    /// Apre le impostazioni su una pagina. A quelle già aperte lo comunica: se il nome è sbagliato lo ignorano.
-    /// Apre su una pagina un'applicazione del sistema che ne ha più d'una, o ce la porta.
+    /// Apre su una pagina un'applicazione del sistema che ne ha più d'una. A quella già aperta lo comunica: se il nome è
+    /// sbagliato lo ignora.
     fn open_page(&mut self, name: &str, page: &str) -> Result<u32, Refusal> {
         let open = |running: &&Running| running.is_single && running.name == name;
         let Some(running) = self.running.iter().find(open) else {
@@ -611,7 +611,8 @@ impl Manager {
         Ok(running.id)
     }
 
-    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni o di RustyFiles: ha effetto solo per il programma che lo apre.
+    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni o di RustyFiles: ha effetto solo per il programma
+    /// che lo apre.
     fn launch(&mut self, name: &str, subject: Option<PathBuf>) -> Result<u32, Refusal> {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;

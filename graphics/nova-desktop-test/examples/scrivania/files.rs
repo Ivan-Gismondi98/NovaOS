@@ -1,8 +1,10 @@
 //! File di una sessione finta, uguali a quelli dello scenario `rustyfiles`.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nova_backup_control::{Item, ItemKind};
@@ -241,10 +243,11 @@ pub(crate) struct Sticks {
     /// Nome scelto per il disco da preparare.
     label: Label,
     opener: Opener,
+    wants_trash: Rc<Cell<bool>>,
 }
 
 impl Sticks {
-    pub(crate) fn new(stick: Option<PathBuf>, opener: Opener) -> Self {
+    pub(crate) fn new(stick: Option<PathBuf>, opener: Opener, wants_trash: Rc<Cell<bool>>) -> Self {
         let unknown = stick.is_some().then(|| Disk {
             name: UNKNOWN.into(),
             path: "/dischi/sconosciuto".into(),
@@ -256,6 +259,7 @@ impl Sticks {
             unknown,
             label: Label::default(),
             opener,
+            wants_trash,
         }
     }
 }
@@ -319,6 +323,10 @@ impl Disks for Sticks {
     fn show_picture(&mut self, path: &str) -> Result<(), String> {
         self.opener.ask(Asked::Picture(path.into()));
         Ok(())
+    }
+
+    fn wants_trash(&mut self) -> bool {
+        self.wants_trash.take()
     }
 
     fn has_lost_changes(&mut self) -> bool {
