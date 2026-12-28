@@ -1028,6 +1028,8 @@ impl Session {
             self.desk.windows.news_sent(client, &news);
             self.state.apply(news);
         }
+        // La macchina virtuale si guarda quando le icone del dock sono ferme.
+        self.state.end_zoom();
         if let Some((part, event)) = self.state.check_hold()
             && let Some((picture, ..)) = &mut shell.parts[part as usize]
         {
@@ -1350,6 +1352,9 @@ impl Session {
                     _ => {
                         self.desk.request(client, &Request::Close(picture.window))?;
                         *slot = None;
+                        if part == Part::Dock {
+                            self.state.forget_zoom();
+                        }
                         configurations[part as usize] = None;
                     }
                 }
@@ -1546,6 +1551,12 @@ impl Session {
     pub(crate) fn click_secondary_inside(&mut self, place: (i32, i32)) -> Outcome {
         let (x, y) = self.inside(place)?;
         self.click_secondary_at(x, y)
+    }
+
+    /// Porta il puntatore su un componente, senza premere.
+    pub(crate) fn point_to(&mut self, part: Part, label: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        self.point_at(x, y)
     }
 
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {

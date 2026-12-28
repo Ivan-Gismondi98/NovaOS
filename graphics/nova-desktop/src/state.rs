@@ -33,6 +33,7 @@ use crate::overview::{self, OPEN_OVERVIEW};
 use crate::permissions::{self, Asking};
 use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
+use crate::zoom::Zoom;
 use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
@@ -199,6 +200,7 @@ pub struct State {
     /// Presente finché è aperto [`Menu::Editing`].
     pub(crate) editing: Option<Editing>,
     pub(crate) hold: Option<Hold>,
+    pub(crate) zoom: Zoom,
     pub(crate) pointing: Pointing,
     /// Ultima posizione del puntatore nel dock.
     pub(crate) pointer: Point,

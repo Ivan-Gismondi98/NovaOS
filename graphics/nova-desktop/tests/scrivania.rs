@@ -1762,3 +1762,156 @@ fn a_version_found_from_the_settings_makes_no_noise() {
     assert_eq!(desk.state.entries().len(), 1);
     assert_eq!(desk.state.take_sounds(), [""; 0]);
 }
+
+fn move_to(desk: &mut Desk, dock: &mut View, x: f32, y: f32) {
+    let unit = Point::UNIT as f32;
+    let event = EventKind::PointerMoved {
+        time: Duration::ZERO,
+        position: Point {
+            x: (x * unit) as i32,
+            y: (y * unit) as i32,
+        },
+    };
+    send(desk, dock, event);
+}
+
+/// Come `program.rs`.
+fn send(desk: &mut Desk, dock: &mut View, event: EventKind) {
+    desk.state.pressed(Part::Dock, event);
+    dock.handle(&mut desk.state.face(Part::Dock), event);
+    desk.state.observe(Part::Dock, dock);
+}
+
+/// Lato e bordo inferiore delle icone, nell'ordine del dock.
+fn icons(desk: &mut Desk, dock: &mut View) -> Vec<(f32, f32)> {
+    dock.invalidate();
+    let face = desk.state.face(Part::Dock);
+    let (frame, interaction) = dock.state(&face).unwrap();
+    let commands = frame.paint(interaction).commands;
+    let icon = |command: &Drawing| match command {
+        Drawing::Icon { rect, .. } | Drawing::ScaledIcon { rect, .. } => {
+            Some((rect.width, rect.bottom()))
+        }
+        _ => None,
+    };
+    commands.iter().filter_map(icon).collect()
+}
+
+#[test]
+fn icons_near_the_pointer_grow_and_go_back() {
+    let names = ["Agenda", "Banca", "Conti", "Diario", "Elenco"];
+    let mut desk = Desk::new("dock = basso", &names);
+    let mut dock = desk.view(Part::Dock);
+    let rest = icons(&mut desk, &mut dock);
+    assert!(rest.iter().all(|icon| *icon == rest[0]));
+    let size = desk.state.place(Part::Dock, &mut desk.bar);
+
+    // Il centro della terza icona.
+    move_to(&mut desk, &mut dock, 24.0 + 4.0 + 2.5 * 60.0, 55.0);
+    assert_eq!(icons(&mut desk, &mut dock), rest);
+    let frame = desk.state.next_change().unwrap();
+    assert!(frame <= Duration::from_millis(16));
+    let mut last = rest[2].0;
+    for time in [40, 80, 120, 160, 200] {
+        desk.state.set_now(Duration::from_millis(time));
+        let icons = icons(&mut desk, &mut dock);
+        assert!(icons[2].0 > last, "{time} ms: {icons:?}");
+        last = icons[2].0;
+    }
+    let grown = icons(&mut desk, &mut dock);
+    assert!((grown[2].0 - 68.0).abs() < 0.1);
+    // Le vicine crescono meno, allo stesso modo dai due lati, e le lontane restano com'erano.
+    assert_eq!(grown[1].0, grown[3].0);
+    assert!(grown[2].0 > grown[3].0 && grown[3].0 > grown[4].0 && grown[4].0 > rest[4].0);
+    assert_eq!(grown[5], rest[5]);
+    // Poggiano tutte sulla stessa linea e il dock resta com'era. Il disegno occupa meno di nove decimi dell'icona, e
+    // quelli vicini non si toccano.
+    assert!(grown.iter().all(|icon| (icon.1 - rest[0].1).abs() < 0.01));
+    let is_apart = |pair: &[(f32, f32)]| 0.9 * pair[0].0.midpoint(pair[1].0) < 60.0;
+    assert!(grown.windows(2).all(is_apart), "{grown:?}");
+    assert_eq!(desk.state.place(Part::Dock, &mut desk.bar), size);
+    // Ferme, non serve disegnarle ancora.
+    assert_eq!(desk.state.next_change(), None);
+
+    // Il puntatore esce a metà strada e poi rientra: nessun salto.
+    send(&mut desk, &mut dock, EventKind::PointerLeft);
+    desk.state.set_now(Duration::from_millis(230));
+    let leaving = icons(&mut desk, &mut dock)[2].0;
+    assert!(leaving < 68.0 && leaving > 40.0);
+    move_to(&mut desk, &mut dock, 24.0 + 4.0 + 2.5 * 60.0, 55.0);
+    let again = icons(&mut desk, &mut dock)[2].0;
+    assert!((again - leaving).abs() < 0.1, "{leaving} {again}");
+    send(&mut desk, &mut dock, EventKind::PointerLeft);
+    desk.state.set_now(Duration::from_millis(500));
+    assert_eq!(icons(&mut desk, &mut dock), rest);
+}
+
+#[test]
+fn a_grown_icon_leaves_the_dock_without_being_cut() {
+    let mut desk = Desk::new("dock = basso", &["Agenda", "Banca"]);
+    let mut dock = desk.view(Part::Dock);
+    let mut above = |desk: &mut Desk| {
+        dock.invalidate();
+        dock.draw(&desk.state.face(Part::Dock)).unwrap();
+        // Una riga tra il dock, che comincia a 24 punti, e la cima dell'icona, che sta a metà del secondo posto.
+        dock.image().unwrap().row(24 + 4 + 60 + 25, 18, 10).to_vec()
+    };
+    let rest = above(&mut desk);
+    assert!(rest.as_chunks::<4>().0.iter().all(|pixel| pixel[3] < 128));
+    let position = Point {
+        x: (24 + 4 + 90) * Point::UNIT,
+        y: 55 * Point::UNIT,
+    };
+    let time = Duration::ZERO;
+    desk.state
+        .pressed(Part::Dock, EventKind::PointerMoved { time, position });
+    desk.state.set_now(Duration::from_secs(1));
+    let grown = above(&mut desk);
+    assert!(grown.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+}
+
+#[test]
+fn a_grown_icon_can_be_pressed_everywhere() {
+    let mut desk = Desk::new("dock = basso", &["Agenda", "Banca"]);
+    let mut dock = desk.view(Part::Dock);
+    // Fuori dalla seconda icona a riposo, dentro a quella ingrandita.
+    let x = 24.0 + 4.0 + 1.5 * 60.0 + 27.0;
+    move_to(&mut desk, &mut dock, x, 55.0);
+    desk.state.set_now(Duration::from_secs(1));
+    for is_pressed in [true, false] {
+        send(&mut desk, &mut dock, button(Button::Primary, is_pressed));
+    }
+    let commands = desk.state.take_commands();
+    assert!(
+        matches!(&commands[..], [.., Command::Launch(name)] if name == "agenda"),
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn icons_stay_still_for_those_who_want_it_and_under_a_finger() {
+    let grows = |preferences: &str, touches: bool| {
+        let mut desk = Desk::new(preferences, &["Agenda"]);
+        let mut dock = desk.view(Part::Dock);
+        let rest = icons(&mut desk, &mut dock);
+        if touches {
+            let event = EventKind::Touch {
+                finger: 1,
+                phase: Phase::Down,
+                position: Point {
+                    x: 60 * Point::UNIT,
+                    y: 55 * Point::UNIT,
+                },
+            };
+            send(&mut desk, &mut dock, event);
+        }
+        move_to(&mut desk, &mut dock, 60.0, 55.0);
+        desk.state.set_now(Duration::from_secs(1));
+        icons(&mut desk, &mut dock) != rest
+    };
+    assert!(grows("dock = basso", false));
+    assert!(grows("dock = lato", false));
+    assert!(!grows("dock = basso", true));
+    assert!(!grows("movimento = ridotto", false));
+    assert!(!grows("movimento = spento", false));
+}

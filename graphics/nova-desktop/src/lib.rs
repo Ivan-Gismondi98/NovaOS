@@ -27,6 +27,7 @@ mod updates_link;
 mod vpn;
 #[cfg(target_os = "nova")]
 mod vpn_link;
+mod zoom;
 
 /// Perché un'applicazione con il motore delle pagine non si apre.
 pub const NO_ENGINE_MEMORY: &str =
