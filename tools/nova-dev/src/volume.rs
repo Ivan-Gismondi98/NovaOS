@@ -1520,7 +1520,9 @@ fn prepare_desktop<'a>(
         _ => None,
     };
     if script == Script::Voice || limits.is_some() {
-        write("1000.txt".into(), READER)?;
+        // In emulazione la voce naturale prepara una frase in più tempo di quello dopo cui lo schermo si blocca.
+        let preferences = format!("{READER}blocco-automatico = mai\nspegni-schermo = mai\n");
+        write("1000.txt".into(), &preferences)?;
         add_voice(&content)?;
     }
     if limits.is_some() {
@@ -1551,7 +1553,7 @@ fn add_reader(content: &Path) -> Result<(), Error> {
 }
 
 /// Usa la voce naturale anche in emulazione: comincia quando la frase è pronta per intero.
-const EVERY_SPEED: &str = "velocita = 0\nattesa = 600000\nanticipo = 600000\n";
+const EVERY_SPEED: &str = "velocita = 0\nattesa = 1500000\nanticipo = 1500000\n";
 /// Chiede ogni frase alla voce naturale, che non arriva mai in tempo.
 const NO_PATIENCE: &str = "velocita = 0\nattesa = 0\n";
 

@@ -3126,7 +3126,7 @@ fn voce_naturale(output: &Path) -> Outcome<String> {
 
     session.enter("mario", Some(MARIO), READER, applications())?;
     session.look("vuota")?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.write("app")?;
     session.key(ENTER)?;
