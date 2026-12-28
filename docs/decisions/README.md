@@ -413,3 +413,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0236](0236-motore-di-nova-browser.md) | Motore di NOVA Browser in un processo isolato | Approvata; dettagli da rivedere |
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |
 | [0254](0254-ingrandimento-del-dock.md) | Le icone del dock crescono al passaggio del puntatore | Approvata; dettagli da rivedere |
+| [0270](0270-pulsanti-delle-finestre.md) | I pulsanti delle finestre sono sfere di vetro, a sinistra o a destra | Approvata; dettagli da rivedere |

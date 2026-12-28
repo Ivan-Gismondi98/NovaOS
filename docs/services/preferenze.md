@@ -27,6 +27,7 @@ Il servizio `preferenze` conserva le scelte di ogni utente e le fa arrivare a fi
 | `trasparenza` | `auto`, `accesa`, `spenta` | `auto`, che accende la [trasparenza](../decisions/0105-trasparenza-delle-superfici.md) se il computer è abbastanza veloce |
 | `dock` | `tema`, `basso`, `lato` | `tema` |
 | `dimensione-dock` | Da `80%` a `140%` | `100%` |
+| `pulsanti-finestre` | `sinistra`, `destra` | `sinistra` |
 | `lettore-schermo` | `spento`, `acceso`. Ctrl+Sistema+Invio lo cambia fino alla scelta successiva, senza salvare: vedere [Lettore schermo](../design/componenti.md#lettore-schermo) | `spento` |
 | `ingrandimento` | `100%`, `125%`, `150%`, `200%`: quanto [ingrandire tutto](../decisions/0170-ingrandimento.md) oltre al valore del sistema | `100%` |
 | `fuso-orario` | Nome IANA di uno dei 46 luoghi proposti dalle [Impostazioni](../apps/impostazioni.md#data-e-ora), per esempio `Asia/Tokyo` | `Europe/Rome` |

@@ -139,6 +139,17 @@ Curva di entrata `cubic-bezier(0.2, 0, 0, 1)`, di uscita `cubic-bezier(0.4, 0, 1
 
 I controlli legati a un servizio hanno inoltre: **attivo**, **inattivo**, **in corso**, **errore**, **non disponibile**. L'ultimo spiega il motivo e non mostra mai un valore inventato.
 
+### Pulsanti delle finestre
+
+| Misura | Valore |
+|---|---|
+| Sfera | 16 px; 19 sotto al puntatore |
+| Zona da premere | 28 × 38 px ciascuna, con 7 px prima della prima e dopo l'ultima |
+| Colori | `color.window-button.close`, `.minimize` e `.maximize`: `top`, `bottom`, `edge`, `symbol`, uguali nei tre temi |
+| Finestra non in uso | Contorno e riempimento leggero in `text-secondary` |
+
+Stati e motivi sono nella [decisione 0270](../decisions/0270-pulsanti-delle-finestre.md).
+
 ### Scelte fatte nel codice
 
 Sono valori di partenza: con il [NOVA Interaction Engine](NOVA_INTERACTION_ENGINE.md) l'utente potrà cambiare quelli su clic, pressioni e tasti.
