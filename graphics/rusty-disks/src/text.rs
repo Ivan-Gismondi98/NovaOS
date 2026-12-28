@@ -3,6 +3,8 @@
 use nova_disk_repair::protocol::{Effect, Entry, Failure, Kept, Kind};
 use nova_ui::size;
 
+use crate::split::Contents;
+
 /// Caratteri di un percorso da mostrare. Di uno più lungo si vede la fine, che contiene il nome.
 const LONGEST: usize = 160;
 
@@ -96,6 +98,44 @@ pub(crate) fn extension(reason: Failure) -> &'static str {
             "Il volume non si riconosce più. Conviene copiare altrove i file prima di ogni altra cosa."
         }
         other => failure(other),
+    }
+}
+
+/// Che cosa contiene un volume da eliminare.
+pub(crate) fn contents(contents: &Contents) -> String {
+    let (names, total) = match contents {
+        Contents::Files { count: 0, .. } => return "È vuoto.".into(),
+        Contents::Files { names, count, .. } => (names, *count),
+        Contents::Unreadable | Contents::Busy => {
+            return "Il suo contenuto non si può leggere: può contenere dei file.".into();
+        }
+    };
+    let shown: Vec<_> = names
+        .iter()
+        .map(|name| path(name.as_bytes(), true))
+        .collect();
+    let mut text = format!("Contiene: {}", shown.join(", "));
+    let others = total.saturating_sub(shown.len() as u64);
+    if others > 0 {
+        text.push_str(&format!(" e altri {others}"));
+    }
+    text.push('.');
+    text
+}
+
+/// Perché un volume non è stato creato o eliminato.
+pub(crate) fn division(reason: Failure) -> &'static str {
+    match reason {
+        Failure::Busy => {
+            "Un volume di questo disco è in uso. Chiudi ciò che lo usa, per esempio la sua cartella in RustyFiles, e riprova."
+        }
+        Failure::Missing => {
+            "Il disco è stato tolto o è cambiato. Nulla è stato modificato: scegli di nuovo."
+        }
+        Failure::Unsupported => {
+            "Questo disco non si può modificare: è protetto dalla scrittura, oppure lo spazio è troppo piccolo."
+        }
+        _ => "Il disco non risponde. Ricollegalo e riprova.",
     }
 }
 

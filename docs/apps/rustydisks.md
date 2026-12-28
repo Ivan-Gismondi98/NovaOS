@@ -1,6 +1,6 @@
 # RustyDisks
 
-Controlla e ripara i dischi esterni in formato ext4, e ne allunga i volumi. Le scelte e i motivi sono nelle decisioni [0211](../decisions/0211-rustydisks.md) e [0244](../decisions/0244-finestra-per-allungare.md); il lavoro sul disco lo fa un [servizio separato](../storage/riparazione-dischi.md). Il nome è provvisorio.
+Controlla e ripara i dischi esterni in formato ext4, ne allunga i volumi e divide i dischi in più volumi. Le scelte e i motivi sono nelle decisioni [0211](../decisions/0211-rustydisks.md), [0244](../decisions/0244-finestra-per-allungare.md) e [0245](../decisions/0245-finestra-per-dividere.md); la riparazione la fa un [servizio separato](../storage/riparazione-dischi.md). Il nome è provvisorio.
 
 ![RustyDisks in NOVA OS: la domanda su una parte irrecuperabile di un file in NOVA Pure, con «Non eliminare» già scelto, e l'esito della riparazione con testo grande in NOVA Deep Blue](../design/prototipo/nova-os-dischi.jpg)
 
@@ -35,22 +35,35 @@ I file restano dove sono. Un volume allungato non si può più accorciare. Se il
 
 Non si propone per i dischi senza una tabella GPT e per meno di 8 MiB liberi.
 
+## Dividere un disco
+
+Scegli **Dividi in volumi** in alto. Ogni disco esterno compare con i suoi volumi e il suo spazio libero.
+
+- **Crea un volume…** usa lo spazio libero scelto. Il formato è exFAT, per i file da leggere anche con altri sistemi, oppure ext4, per le copie di sicurezza di NOVA OS. La dimensione si sceglie con il cursore: all'inizio comprende tutto lo spazio.
+- **Elimina…** mostra prima che cosa contiene il volume: i primi cinque nomi, quanti sono in tutto e se ci sono copie di sicurezza. «Non eliminare» è già scelto.
+
+Gli altri volumi non cambiano. Un volume in uso non si elimina: prima si chiude il programma che lo sta usando.
+
+Non si può dividere un disco senza una tabella GPT: la finestra lo dice. Per prepararlo da capo, perdendo ciò che contiene, c'è [RustyFiles](rustyfiles.md).
+
 ## Permessi
 
-- Vede i nomi e le dimensioni dei dischi esterni, non i loro file.
-- Non può leggere né scrivere un disco, né i documenti: chiede al servizio, che lavora solo sul disco scelto.
+- Vede i nomi e le dimensioni dei dischi esterni. Il suo permesso comprende anche i file, ma ne legge solo i nomi nella cartella principale, e solo quando chiedi di eliminare un volume.
+- Per la riparazione non scrive sul disco né nei documenti: chiede al servizio, che lavora solo sul disco scelto.
 - La aprono soltanto l'utente e RustyFiles.
 - Durante il lavoro nessun'altra applicazione può usare quel disco. Se qualcuno lo sta già usando, RustyDisks chiede di chiudere quel programma.
 
 ## Prove
 
-- **Su Linux:** la finestra con mouse e tastiera e un servizio simulato: conferme ripetute, disco cambiato dopo l'anteprima, copia incompleta, interruzioni, servizio che si ferma, volumi allungati, completati o rifiutati, testo al 200% nella finestra più piccola.
+- **Su Linux:** la finestra con mouse e tastiera e un servizio simulato: conferme ripetute, disco cambiato dopo l'anteprima, copia incompleta, interruzioni, servizio che si ferma, volumi allungati, completati o rifiutati, volumi creati ed eliminati, testo al 200% nella finestra più piccola.
 - **Su Linux, con la scrivania e il servizio veri:** lo stesso percorso della prova in QEMU, su copie degli stessi dischi.
-- **In QEMU, scenario `rustydisks`:** `mario` parte da RustyFiles, copia i file nei Documenti, conferma una perdita su tre e lascia il disco. Poi allunga il volume di un altro disco. `anna`, con testo grande, sola tastiera e lettore dello schermo, conferma le altre due e corregge. Dopo lo spegnimento `nova-dev` controlla il disco con `e2fsck`, confronta i file rimasti e quelli copiati con gli originali, e controlla che il volume allungato occupi tutta la sua partizione e conservi il suo file.
+- **In QEMU, scenario `rustydisks`:** `mario` parte da RustyFiles, copia i file nei Documenti, conferma una perdita su tre e lascia il disco. Poi allunga il volume di un altro disco, e nello spazio che resta ne crea uno, lo elimina e lo crea di nuovo. `anna`, con testo grande, sola tastiera e lettore dello schermo, conferma le altre due e corregge. Dopo lo spegnimento `nova-dev` controlla il disco con `e2fsck`, confronta i file rimasti e quelli copiati con gli originali, e controlla che il volume allungato occupi tutta la sua partizione e conservi il suo file, e verifica il volume nuovo con `fsck.exfat`, se è installato.
 
 ## Limiti attuali
 
-- Solo dischi esterni con volumi ext4: gli altri compaiono, ma non si possono scegliere.
+- Si controllano e si riparano solo i volumi ext4 dei dischi esterni: gli altri compaiono, ma non si possono scegliere.
+- Un volume nuovo non ha un nome: compare con la sua dimensione.
+- Un volume eliminato non si recupera.
 - Una copia interrotta ricomincia da capo.
 - La durata su dischi grandi non è stata misurata.
 - Provato soltanto con dischi simulati in QEMU, mai con un disco fisico.

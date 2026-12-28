@@ -15,4 +15,4 @@ mod folder;
 pub mod protocol;
 mod service;
 
-pub use service::{Places, Service};
+pub use service::{BACKUPS, Places, Service};

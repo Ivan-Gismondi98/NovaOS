@@ -9,10 +9,13 @@ use nova_ui::core::{Action, Layer, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, size};
 
+use nova_volumes::external::{Area, Disk, Format};
+
+use crate::split::{Contents, Drive, Split, Step};
 use crate::text;
 use crate::view::{
-    ANYWAY, BACK, CHECK, CLOSE, CONFIRM, COPY, DETAILS, DISK, END, EXTEND, FIX, KEEP, LENGTH, LIST,
-    LONGER, NEXT, RESCUE, REVIEW, STOP, TARGET,
+    ANYWAY, BACK, CANCEL, CHECK, CLOSE, CONFIRM, COPY, DETAILS, DISK, END, EXTEND, FIX, KEEP,
+    LENGTH, LIST, LONGER, NEXT, RESCUE, REVIEW, SECTION, STOP, TARGET,
 };
 
 pub const TITLE: &str = "RustyDisks";
@@ -49,6 +52,18 @@ pub struct Volume {
 /// Dischi esterni, e servizio che li ripara.
 pub trait Disks {
     fn volumes(&mut self) -> Vec<Volume>;
+
+    /// Dischi esterni, anche vuoti.
+    fn drives(&mut self) -> Vec<Drive>;
+
+    /// Crea un volume vuoto. Il disco si sta preparando finché non è pronto.
+    fn create(&mut self, disk: &Disk, area: &Area, format: Format) -> Result<(), Failure>;
+
+    /// **Elimina un volume e i suoi file.**
+    fn delete(&mut self, target: &Target) -> Result<(), Failure>;
+
+    /// Che cosa contiene un volume. Poi nessuno lo usa.
+    fn contents(&mut self, target: &Target) -> Contents;
 
     /// Byte a cui si può portare un volume nello spazio libero che lo segue. `None` se non si può allungare.
     fn room(&mut self, target: &Target) -> Option<u64>;
@@ -107,7 +122,22 @@ pub(crate) enum Screen {
     Length(u64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+    Repair,
+    Split,
+}
+
+impl Section {
+    pub(crate) const ALL: [(Self, &'static str); 2] = [
+        (Self::Repair, "Controlla e ripara"),
+        (Self::Split, "Dividi in volumi"),
+    ];
+}
+
 pub struct Repair {
+    pub(crate) section: Section,
+    pub(crate) split: Split,
     disks: Box<dyn Disks>,
     pub(crate) volumes: Vec<Volume>,
     pub(crate) chosen: Option<Target>,
@@ -140,6 +170,8 @@ impl Repair {
     pub fn new(mut disks: Box<dyn Disks>) -> Self {
         let volumes = disks.volumes();
         let mut repair = Self {
+            section: Section::Repair,
+            split: Split::new(),
             disks,
             volumes,
             chosen: None,
@@ -531,7 +563,31 @@ impl Repair {
         others.max(self.state.is_pending.into())
     }
 
+    /// Vero se una domanda copre la scelta della sezione.
+    fn is_asking(&self) -> bool {
+        self.screen != Screen::Disks || self.split.step != Step::List
+    }
+
+    fn open_section(&mut self, section: Section) {
+        self.section = section;
+        self.scroll = 0.0;
+        self.message = None;
+        self.split.message = None;
+        self.look();
+        self.split.look(&mut *self.disks);
+    }
+
     fn activate(&mut self, id: WidgetId) {
+        let mut sections = (0..).zip(Section::ALL);
+        if let Some((_, (section, _))) = sections.find(|(index, _)| SECTION.item(*index) == id) {
+            if !self.is_asking() {
+                self.open_section(section);
+            }
+            return;
+        }
+        if self.section == Section::Split {
+            return self.split.activate(id, &mut *self.disks);
+        }
         if self.is_lost {
             return;
         }
@@ -618,9 +674,13 @@ impl Application for Repair {
     fn act(&mut self, action: Action) {
         match action {
             Action::Activate(id) => self.activate(id),
-            Action::SetValue(LENGTH, position) => self.set_length(position),
+            Action::SetValue(LENGTH, position) => match &mut self.split.step {
+                Step::Create(new) => new.set_length(position),
+                _ => self.set_length(position),
+            },
             Action::Scroll(LIST | DETAILS, offset) => self.scroll = offset,
             // Uscire da una domanda non conferma nulla.
+            Action::Dismiss(_) if self.section == Section::Split => self.activate(CANCEL),
             Action::Dismiss(_) => match self.screen {
                 Screen::Outcome => self.activate(CLOSE),
                 Screen::Loss(_) => self.activate(END),
@@ -634,11 +694,15 @@ impl Application for Repair {
     fn pause(&self) -> Option<Duration> {
         Some(match self.screen {
             Screen::Working(_) => FOLLOW,
+            _ if self.split.is_working() => FOLLOW,
             _ => LOOK,
         })
     }
 
     fn work(&mut self) -> bool {
+        if self.section == Section::Split {
+            return self.split.work(&mut *self.disks);
+        }
         let Screen::Working(work) = self.screen else {
             return self.look();
         };

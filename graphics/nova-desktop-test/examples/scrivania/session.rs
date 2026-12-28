@@ -731,7 +731,16 @@ impl Session {
             refresh: REFRESH,
             scale: screen.scale,
         };
+        let has_new_disks = self.opener.has_new_disks();
+        if has_new_disks {
+            // RustyFiles guarda i dischi ogni due secondi.
+            std::thread::sleep(Duration::from_secs(2));
+        }
         for (index, running) in self.applications.iter_mut().enumerate() {
+            if has_new_disks && running.name == FILES {
+                running.app.work();
+                running.picture.view.invalidate();
+            }
             if running.app.shows_screens() && running.screen != Some(screen) {
                 running.screen = Some(screen);
                 running.app.screens_changed(&[screen], COST);
@@ -1028,7 +1037,11 @@ impl Session {
                             let folder = disks::copy(&self.output)?;
                             let documents = self.output.join("riparazioni").join(self.name);
                             fs::create_dir_all(&documents)?;
-                            Box::new(Repair::new(Box::new(Images::new(folder, documents)?)))
+                            Box::new(Repair::new(Box::new(Images::new(
+                                folder,
+                                documents,
+                                self.opener.clone(),
+                            )?)))
                         }
                         PHOTOS => {
                             let place = self.output.join("file");

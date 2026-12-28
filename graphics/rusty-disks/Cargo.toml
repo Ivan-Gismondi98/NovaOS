@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 nova-disk-repair = { path = "../../storage/nova-disk-repair" }
 nova-ui = { path = "../nova-ui" }
+nova-volumes = { path = "../../storage/nova-volumes" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }

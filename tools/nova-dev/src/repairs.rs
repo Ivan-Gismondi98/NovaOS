@@ -12,7 +12,7 @@ use std::time::Instant;
 use nova_partition::{Guid, LINUX_DATA, Partition, Size};
 
 use crate::check::{POLL_INTERVAL, wait_for};
-use crate::external::{path, write_table};
+use crate::external::{check_volume, path, write_table};
 use crate::qmp::{self, Qmp};
 use crate::usb::{plug, unplug};
 use crate::{Error, image, volume};
@@ -254,7 +254,31 @@ pub(crate) fn check_window(directory: &Path) -> Result<(), Error> {
     if done != [1, 2] {
         return Err(format!("eliminazioni nei rapporti: {done:?}").into());
     }
-    check_chosen_length(directory)
+    check_chosen_length(directory)?;
+    check_new_volume(directory)
+}
+
+/// Il volume che mario ha creato, eliminato e creato di nuovo comincia dopo quello allungato, è uno solo ed è sano per Linux.
+fn check_new_volume(directory: &Path) -> Result<(), Error> {
+    let disk = fs::read(path(directory, 1))?;
+    let number = |place: usize| {
+        disk[place..]
+            .first_chunk()
+            .copied()
+            .map_or(0, u64::from_le_bytes)
+    };
+    // Dalla seconda voce: primo settore, o zero dove non c'è nulla.
+    let [before, first, next] = [0, 1, 2].map(|index| number(2 * SECTOR + index * 128 + 32));
+    let end = number(2 * SECTOR + 40);
+    let last = number(2 * SECTOR + 128 + 40);
+    // Meno di un MiB può restare libero per l'allineamento.
+    let is_expected = before != 0 && first > end && next == 0 && last > first;
+    if !is_expected || (last + 1 - first) * (SECTOR as u64) < 30 << 20 {
+        let text = format!("volume nuovo: settori {first}-{last} dopo {end}, poi {next}");
+        return Err(text.into());
+    }
+    let first = u32::try_from(first)?;
+    check_volume(directory, 1, first, "fsck.exfat").map(drop)
 }
 
 /// Il volume che mario ha allungato con la finestra è sano per Linux, conserva il suo file e occupa tutta la partizione.

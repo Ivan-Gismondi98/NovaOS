@@ -478,6 +478,28 @@ fn mario_repairs(session: &mut Session) -> Outcome {
     session.look("allungato")?;
     session.click_in(Role::Button, "Lascia il disco")?;
     session.look("lasciato-copie")?;
+
+    // Nello spazio che resta mario crea un volume, lo elimina e lo crea di nuovo.
+    session.click_in(Role::Radio, "Dividi in volumi")?;
+    session.look("volumi")?;
+    for name in ["creato", "di-nuovo"] {
+        session.click_in(Role::ListItem, "Spazio libero")?;
+        session.look(&format!("{name}-spazio"))?;
+        session.click_in(Role::Button, "Crea un volume…")?;
+        session.look(&format!("{name}-domanda"))?;
+        session.click_in(Role::Button, "Crea")?;
+        session.expect_work();
+        session.look(name)?;
+        if name == "di-nuovo" {
+            break;
+        }
+        session.click_in(Role::Button, "Elimina…")?;
+        session.look("eliminare")?;
+        session.click_in(Role::Radio, "Elimina il volume e ciò che contiene")?;
+        session.look("eliminare-scelto")?;
+        session.click_in(Role::Button, "Continua")?;
+        session.look("eliminato")?;
+    }
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")

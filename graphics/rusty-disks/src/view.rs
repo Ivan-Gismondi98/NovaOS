@@ -4,13 +4,16 @@ use nova_disk_repair::protocol::{Backups, Destination, Rescue};
 use nova_ui::core::{Align, ButtonStyle, Layer, Length, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::size;
 use nova_ui::theme::{ResolvedTheme, base};
+use nova_volumes::external::{DiskState, Format};
 
-use crate::repair::{Repair, Screen, Shown, TITLE, Work};
+use crate::repair::{Repair, Screen, Section, Shown, TITLE, Work};
+use crate::split::{Contents, Part, Split, Step};
 use crate::text::{self, count};
 
 const WINDOW: WidgetId = WidgetId::new("finestra");
 /// Ogni domanda ha un numero proprio: così un lettore dello schermo le legge tutte.
 const DIALOG: WidgetId = WidgetId::new("domanda");
+pub(crate) const SECTION: WidgetId = WidgetId::new("sezione");
 pub(crate) const LIST: WidgetId = WidgetId::new("elenco");
 pub(crate) const DETAILS: WidgetId = WidgetId::new("dettagli");
 pub(crate) const DISK: WidgetId = WidgetId::new("disco");
@@ -33,6 +36,22 @@ pub(crate) const KEEP: WidgetId = WidgetId::new("conserva");
 pub(crate) const CONFIRM: WidgetId = WidgetId::new("elimina");
 pub(crate) const NEXT: WidgetId = WidgetId::new("continua");
 pub(crate) const END: WidgetId = WidgetId::new("interrompi");
+
+/// Volume, o spazio libero, da scegliere per dividere un disco.
+pub(crate) const PART: WidgetId = WidgetId::new("volume");
+pub(crate) const FREE: WidgetId = WidgetId::new("spazio-libero");
+pub(crate) const CREATE: WidgetId = WidgetId::new("crea");
+pub(crate) const DELETE: WidgetId = WidgetId::new("elimina-volume");
+/// Che cosa creare.
+pub(crate) const KIND: WidgetId = WidgetId::new("tipo");
+pub(crate) const MAKE: WidgetId = WidgetId::new("crea-adesso");
+pub(crate) const ERASE: WidgetId = WidgetId::new("elimina-i-file");
+pub(crate) const PROCEED: WidgetId = WidgetId::new("prosegui");
+pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
+
+/// Settori di un MiB.
+pub(crate) const MIB: u64 = (1 << 20) / SECTOR;
+const SECTOR: u64 = 512;
 
 /// Larghezza di una domanda, con il testo al 100%.
 const DIALOG_WIDTH: f32 = 560.0;
@@ -63,38 +82,46 @@ fn secondary(id: WidgetId, label: &str) -> Node {
 impl Repair {
     pub(crate) fn show(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         let area = Rect::new(0.0, 0.0, width, height);
-        let mut layers = vec![Layer::new(WINDOW, TITLE, area, self.show_disks())];
+        let factor = theme.text_scale.factor();
+        let is_comfortable = width >= COMFORTABLE.0 * factor && height >= COMFORTABLE.1 * factor;
+        let sections = (0..).zip(Section::ALL).map(|(index, (section, name))| {
+            Node::radio(SECTION.item(index), name, self.section == section).width(Length::Fill)
+        });
+        let sections = Node::row(sections.collect::<Vec<_>>())
+            .gap(base::SPACE_2)
+            .width(Length::Fill);
+        let content = match self.section {
+            Section::Repair => self.show_disks(),
+            Section::Split => self.show_parts(is_comfortable),
+        };
+        let root = Node::column([sections, content])
+            .gap(base::SPACE_3)
+            .padding(base::SPACE_4)
+            .align(Align::Stretch);
+        let mut layers = vec![Layer::new(WINDOW, TITLE, area, root)];
         let question = match &self.screen {
-            Screen::Disks => return layers,
+            Screen::Disks => match self.show_step(factor) {
+                Some(question) => question,
+                None => return layers,
+            },
             Screen::Working(work) => self.show_work(*work),
             Screen::Outcome => self.show_outcome(),
             Screen::Rescue => self.show_destinations(),
             Screen::Warning => self.show_warning(),
             Screen::Loss(shown) => self.show_loss(shown),
-            Screen::Length(length) => self.show_length(*length, theme.text_scale.factor()),
+            Screen::Length(length) => self.show_length(*length, factor),
         };
-        let factor = theme.text_scale.factor();
-        let is_comfortable = width >= COMFORTABLE.0 * factor && height >= COMFORTABLE.1 * factor;
         layers.push(self.show_question(question, (width, height), factor, is_comfortable));
         layers
     }
 
     fn show_disks(&self) -> Node {
-        let mut nodes = vec![
-            Node::paragraph("Controlla e ripara un disco", TextRole::Title),
-            Node::paragraph(
-                "Il controllo legge soltanto: non cambia nulla sul disco. Prima chiudi i programmi che lo usano.",
-                TextRole::Body,
-            ),
-        ];
+        let mut nodes = vec![Node::paragraph(
+            "Il controllo legge soltanto: non cambia nulla sul disco. Prima chiudi i programmi che lo usano.",
+            TextRole::Body,
+        )];
         if let (Some(message), Screen::Disks) = (&self.message, &self.screen) {
-            let message = Node::paragraph(message.as_str(), TextRole::Body);
-            nodes.push(
-                Node::column([message])
-                    .padding(base::SPACE_3)
-                    .width(Length::Fill)
-                    .surface(Surface::Card),
-            );
+            nodes.push(show_message(message));
         }
         if self.volumes.is_empty() {
             let text = "Nessun disco esterno. Collegane uno: comparirà qui.";
@@ -125,9 +152,161 @@ impl Repair {
         } else {
             0.0
         };
-        Node::column([Node::scroll(LIST, "Dischi esterni", scroll, all)])
-            .padding(base::SPACE_4)
-            .align(Align::Stretch)
+        show_list("Dischi esterni", scroll, all)
+    }
+
+    fn show_parts(&self, is_comfortable: bool) -> Node {
+        let split = &self.split;
+        let mut nodes = vec![Node::paragraph(
+            "Scegli uno spazio libero per creare un volume, o un volume da eliminare. Gli altri non cambiano.",
+            TextRole::Body,
+        )];
+        if let (Some(message), Step::List) = (&split.message, &split.step) {
+            nodes.push(show_message(message));
+        }
+        if split.drives.is_empty() {
+            let text = "Nessun disco esterno. Collegane uno: comparirà qui.";
+            nodes.push(Node::paragraph(text, TextRole::Body).secondary());
+        }
+        let row = |id, name: String, detail: String, part| {
+            Node::list_item(id, "disks", name, detail).selected(split.chosen == Some(part))
+        };
+        let mut count = 0;
+        for drive in &split.drives {
+            let title = format!("Disco da {}", size(drive.disk.sectors * SECTOR));
+            nodes.push(Node::paragraph(title, TextRole::Heading));
+            for (index, volume) in (0..).zip(&split.volumes) {
+                if volume.disk == drive.disk.number {
+                    let part = Part::Volume(volume.target);
+                    let detail = format!("Volume, {}", size(volume.size));
+                    let item = row(PART.item(index), volume.name.clone(), detail, part);
+                    nodes.push(item.disabled(drive.free.is_none()));
+                }
+            }
+            for area in Split::free(drive) {
+                let disk = drive.disk.number;
+                let part = Part::Free { disk, area };
+                let detail = size(area.sectors * SECTOR);
+                nodes.push(row(FREE.item(count), "Spazio libero".into(), detail, part));
+                count += 1;
+            }
+            let note = if drive.disk.state == DiskState::Preparing {
+                "In preparazione."
+            } else if drive.free.is_none() {
+                "Questo disco non si può dividere: la sua tabella è di un formato più vecchio, oppure è danneggiata."
+            } else {
+                continue;
+            };
+            nodes.push(Node::paragraph(note, TextRole::Caption).secondary());
+        }
+        let is_volume = matches!(split.chosen, Some(Part::Volume(_)));
+        let is_free = matches!(split.chosen, Some(Part::Free { .. }));
+        let buttons = [
+            secondary(DELETE, "Elimina…").disabled(!is_volume),
+            primary(CREATE, "Crea un volume…").disabled(!is_free),
+        ];
+        let mut below = None;
+        if is_comfortable {
+            // Restano in vista anche con molti dischi.
+            let mut row = vec![Node::spacer().height(Length::Content)];
+            row.extend(buttons);
+            below = Some(Node::row(row).gap(base::SPACE_2).width(Length::Fill));
+        } else {
+            nodes.extend(buttons.map(|button| button.width(Length::Fill)));
+        }
+        let all = Node::column(nodes).gap(base::SPACE_3).width(Length::Fill);
+        let scroll = if split.step == Step::List {
+            self.scroll
+        } else {
+            0.0
+        };
+        let mut content = vec![show_list("Dischi e volumi", scroll, all)];
+        content.extend(below);
+        Node::column(content)
+            .gap(base::SPACE_3)
+            .width(Length::Fill)
+            .height(Length::Fill)
+    }
+
+    /// Domanda aperta mentre si divide un disco.
+    fn show_step(&self, factor: f32) -> Option<Question> {
+        let question = |title: String, texts, choices, buttons| {
+            Some(Question {
+                // Ognuna è una domanda diversa.
+                number: self.split.questions,
+                title,
+                texts,
+                choices,
+                buttons,
+            })
+        };
+        let cancel = secondary(CANCEL, "Indietro");
+        match &self.split.step {
+            Step::List => None,
+            Step::Creating { .. } => question(
+                "Creazione del volume".into(),
+                vec!["Non togliere il disco. Gli altri volumi non cambiano.".into()],
+                Vec::new(),
+                Vec::new(),
+            ),
+            Step::Create(new) => {
+                let kinds = [
+                    (Format::ExFat, "Per i file, anche con altri sistemi (exFAT)"),
+                    (Format::Ext4, "Per le copie di sicurezza di NOVA OS (ext4)"),
+                ];
+                let mut choices: Vec<_> = kinds
+                    .into_iter()
+                    .map(|(format, name)| {
+                        Node::radio(KIND.item(format as u32), name, new.format == format)
+                            .disabled(!new.allows(format))
+                    })
+                    .collect();
+                let (least, most) = new.range();
+                let (least, most, chosen) = (least / MIB, most / MIB, new.sectors / MIB);
+                choices.extend(show_slider("Dimensione", (least, most, chosen), factor));
+                question(
+                    "Crea un volume".into(),
+                    vec![format!(
+                        "Usa lo spazio libero di {}. Il volume sarà vuoto.",
+                        size(new.area.sectors * SECTOR)
+                    )],
+                    choices,
+                    vec![cancel, primary(MAKE, "Crea")],
+                )
+            }
+            Step::Delete(removal) => {
+                let volume = &removal.volume;
+                let mut texts = vec![
+                    format!(
+                        "Volume di {}. {}",
+                        size(volume.size),
+                        text::contents(&removal.contents)
+                    ),
+                    "Eliminandolo si perde tutto ciò che contiene, e NOVA OS non può recuperarlo. Gli altri volumi non cambiano."
+                        .into(),
+                ];
+                if let Contents::Files {
+                    has_backups: true, ..
+                } = removal.contents
+                {
+                    texts.push("Attenzione: contiene copie di sicurezza di NOVA OS.".into());
+                }
+                let choices = vec![
+                    Node::radio(KEEP, "Non eliminare", !removal.is_confirmed),
+                    Node::radio(
+                        ERASE,
+                        "Elimina il volume e ciò che contiene",
+                        removal.is_confirmed,
+                    ),
+                ];
+                question(
+                    format!("Eliminare «{}»?", volume.name),
+                    texts,
+                    choices,
+                    vec![cancel, primary(PROCEED, "Continua")],
+                )
+            }
+        }
     }
 
     fn show_question(
@@ -368,19 +547,9 @@ impl Repair {
                 size(current),
                 size(most)
             ));
-            let steps = (most - least) >> 20;
-            let position = ((length - least) >> 20) as f32 / steps.max(1) as f32;
-            if steps > 0 {
-                let slider = Node::slider(LENGTH, "Lunghezza nuova", position)
-                    .steps(steps.min(20) as u16)
-                    .value_text(size(length));
-                // Una lunghezza occupa più posto di una percentuale.
-                let rest = Node::spacer()
-                    .width(Length::Fixed(VALUE_WIDTH * factor))
-                    .height(Length::Content);
-                choices.push(Node::paragraph("Lunghezza nuova", TextRole::Body));
-                choices.push(Node::row([slider, rest]).width(Length::Fill));
-            }
+            let mib = |bytes: u64| bytes >> 20;
+            let range = (mib(least), mib(most), mib(length));
+            choices = show_slider("Lunghezza nuova", range, factor);
         } else {
             texts.push(format!(
                 "Il volume resta di {}, e userà anche lo spazio che adesso manca.",
@@ -455,6 +624,39 @@ impl Repair {
             buttons: vec![secondary(END, "Smetti"), primary(NEXT, "Continua")],
         }
     }
+}
+
+fn show_message(message: &str) -> Node {
+    Node::column([Node::paragraph(message, TextRole::Body)])
+        .padding(base::SPACE_3)
+        .width(Length::Fill)
+        .surface(Surface::Card)
+}
+
+fn show_list(name: &str, scroll: f32, all: Node) -> Node {
+    Node::column([Node::scroll(LIST, name, scroll, all)])
+        .width(Length::Fill)
+        .height(Length::Fill)
+}
+
+/// Scelta di una lunghezza in MiB, tra la minima e la massima. Assente se è una sola.
+fn show_slider(label: &str, (least, most, chosen): (u64, u64, u64), factor: f32) -> Vec<Node> {
+    let steps = most.saturating_sub(least);
+    if steps == 0 {
+        return Vec::new();
+    }
+    let position = chosen.saturating_sub(least) as f32 / steps as f32;
+    let slider = Node::slider(LENGTH, label, position)
+        .steps(steps.min(20) as u16)
+        .value_text(size(chosen << 20));
+    // Una lunghezza occupa più posto di una percentuale.
+    let rest = Node::spacer()
+        .width(Length::Fixed(VALUE_WIDTH * factor))
+        .height(Length::Content);
+    vec![
+        Node::paragraph(label, TextRole::Body),
+        Node::row([slider, rest]).width(Length::Fill),
+    ]
 }
 
 fn show_rescue(rescue: &Rescue, place: &str) -> String {
