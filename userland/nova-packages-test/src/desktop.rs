@@ -15,8 +15,9 @@ use nova_rt::ipc::{Channel, Handle, wait};
 
 use crate::session::{TIMEOUT, administer, install, service};
 
-/// Applicazione creata con il kit.
-const KIT: &str = "contatore";
+/// Applicazioni create con il kit.
+const COUNTER: &str = "contatore";
+const RECORDER: &str = "registratore";
 /// Codice con cui finisce l'applicazione `breve`.
 const CODE: i32 = 3;
 
@@ -137,18 +138,28 @@ fn wait_ended(applications: &mut Applications, timeout: Option<Duration>) -> End
     }
 }
 
-/// Installa il pacchetto creato con il kit per gli sviluppatori e lo usa la persona simulata da `tools/nova-dev`, `kit.rs`.
+/// Installa i pacchetti creati con il kit per gli sviluppatori. Li usa la persona simulata da `tools/nova-dev`, `sdk.rs`.
 fn run_kit() {
     let identity = Identity(service("identita"));
     let packages = Packages(service(nova_package_client::SERVICE));
     let administrator = administer(&identity, &packages);
     let installer = administrator.installer(TIMEOUT).unwrap();
-    install(&administrator, &installer, KIT).unwrap();
-    println!("Pacchetto del kit installato");
+    for name in [COUNTER, RECORDER] {
+        install(&administrator, &installer, name).unwrap();
+    }
+    println!("Pacchetti del kit installati");
     let mut applications = Applications::new(service(SERVICE));
-    // Due avvii: il secondo ritrova ciò che ha scritto il primo.
-    for _ in 0..2 {
-        let id = applications.launch(KIT, TIMEOUT).unwrap();
+    // Due avvii: il secondo ritrova ciò che ha scritto il primo. Il registratore parte prima senza il permesso.
+    for (name, permission) in [
+        (COUNTER, None),
+        (COUNTER, None),
+        (RECORDER, None),
+        (RECORDER, Some(Resource::Microphone)),
+    ] {
+        if let Some(permission) = permission {
+            allow(&mut applications, name, permission);
+        }
+        let id = applications.launch(name, TIMEOUT).unwrap();
         println!("Applicazione del kit avviata");
         let outcome = Outcome::Exited(0);
         assert_eq!(wait_ended(&mut applications, None), Ended { id, outcome });
@@ -158,7 +169,7 @@ fn run_kit() {
 
 pub(crate) fn run() {
     if Path::new("/programmi/pacchetti")
-        .join(format!("{KIT}.nova"))
+        .join(format!("{COUNTER}.nova"))
         .exists()
     {
         return run_kit();

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 262 voci, 8 sono complete, 191 funzionano solo in QEMU e 63 sono da fare.
+Su 263 voci, 8 sono complete, 192 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 262 voci, 8 sono complete, 191 funzionano solo in QEMU e 63 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 64 | 6 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 33% | 0 | 8 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 34% | 0 | 9 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
@@ -457,11 +457,16 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
+- Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.
 - I programmi Rust ordinari usano la libreria standard per file, thread, processi e rete. Il primo di terze parti è `hexyl`.
 
 ![Finestra «Contatore» su NOVA OS, con i pulsanti Aggiungi e Azzera](docs/development/kit-contatore.jpg)
 
 *Schermata reale in QEMU: il modello `finestra` del kit, creato, firmato e installato dallo scenario `kit`. Al secondo avvio ritrova il conto.*
+
+![Finestra «Registratore» su NOVA OS, prima senza il permesso e poi con una registrazione di 4,4 secondi](docs/development/kit-registratore.jpg)
+
+*Schermata reale in QEMU: il modello `suono` del kit. A sinistra senza il permesso per il microfono, a destra dopo aver registrato e riprodotto.*
 
 **Limiti:** manca il programma con cui cercare le applicazioni in rete. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
 

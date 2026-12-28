@@ -415,11 +415,11 @@ pub(crate) fn create_applications(
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
-/// Come [`create_applications`], con il solo pacchetto di un'applicazione creata con il kit.
+/// Come [`create_applications`], con i soli pacchetti delle applicazioni create con il kit.
 pub(crate) fn create_kit(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let packages = content_path(directory).join("programmi/pacchetti");
     fs::create_dir_all(&packages)?;
-    sdk::create_package(directory, &packages.join(format!("{}.nova", sdk::EXAMPLE)))?;
+    sdk::create_packages(directory, &packages)?;
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
@@ -2301,11 +2301,14 @@ pub(crate) fn check_applications(directory: &Path) -> Result<(), Error> {
     expect_file(&volume, "/permessi/scelte.txt", choices)
 }
 
-/// Come [`check`], per ciò che ha salvato l'applicazione creata con il kit.
-pub(crate) fn check_kit(directory: &Path) -> Result<(), Error> {
+/// Come [`check`], per ciò che hanno salvato le applicazioni create con il kit. Restituisce la registrazione.
+pub(crate) fn check_kit(directory: &Path) -> Result<Vec<u8>, Error> {
     let private = "/utenti/1000/applicazioni/standard";
-    let path = format!("{private}/{}/conto.txt", sdk::EXAMPLE);
-    expect_file(&extract(directory)?, &path, b"3")
+    let volume = extract(directory)?;
+    let path = format!("{private}/{}/conto.txt", sdk::COUNTER);
+    expect_file(&volume, &path, b"3")?;
+    let path = format!("{private}/{}/registrazione.wav", sdk::RECORDER);
+    read_file(&volume, &path)
 }
 
 /// Come [`check`], per ciò che hanno scritto le applicazioni per Linux.

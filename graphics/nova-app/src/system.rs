@@ -4,18 +4,21 @@ use std::os::nova::take_service;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use nova_audio_client::{Audio, Error as AudioError, Playback, Refusal as AudioRefusal};
 use nova_display_client::{Door, Error as DisplayError, Size};
 use nova_file_choice::{Pending, Wanted};
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::{Error as SecretsError, Refusal, Request, Secrets};
 use nova_ui::Options;
 
+use crate::sound::{Frame, PERIOD};
 use crate::{Application, Error, Window};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 // Ogni servizio si consegna una volta sola.
 static DOOR: OnceLock<Option<Mutex<Door>>> = OnceLock::new();
+static AUDIO: OnceLock<Option<Mutex<Audio>>> = OnceLock::new();
 static SECRETS: OnceLock<Option<Mutex<Secrets>>> = OnceLock::new();
 
 /// Usa un servizio. Le richieste di più thread aspettano il proprio turno: ogni risposta va a chi ha chiesto.
@@ -100,4 +103,51 @@ pub(crate) fn remove_secret(name: &str) -> Result<(), Error> {
             result => result,
         },
     )
+}
+
+fn with_audio<T>(perform: impl FnOnce(&Audio) -> Result<T, AudioError>) -> Result<T, Error> {
+    with(&AUDIO, nova_audio_client::SERVICE, Audio, |audio| {
+        perform(audio).map_err(from_audio)
+    })
+}
+
+fn from_audio(error: AudioError) -> Error {
+    match error {
+        AudioError::Refused(AudioRefusal::Denied) => Error::Denied,
+        AudioError::Refused(AudioRefusal::Full) => Error::Busy,
+        _ => Error::Unavailable,
+    }
+}
+
+pub(crate) struct Speaker(Playback);
+
+impl Speaker {
+    pub(crate) fn open() -> Result<Self, Error> {
+        with_audio(Audio::play).map(Self)
+    }
+
+    pub(crate) fn write(&mut self, period: &[Frame; PERIOD]) -> Result<(), Error> {
+        self.0.write(period, TIMEOUT).map_err(from_audio)
+    }
+
+    pub(crate) fn drain(&self) -> Result<(), Error> {
+        self.0.drain(TIMEOUT).map_err(from_audio)
+    }
+}
+
+pub(crate) struct Microphone(nova_audio_client::Recording);
+
+impl Microphone {
+    pub(crate) fn open() -> Result<Self, Error> {
+        with_audio(Audio::record).map(Self)
+    }
+
+    pub(crate) fn read(&mut self, timeout: Duration) -> Result<Option<Vec<Frame>>, Error> {
+        match self.0.read(Some(timeout)) {
+            Ok(period) => Ok(Some(period.to_vec())),
+            Err(AudioError::TimedOut) => Ok(None),
+            // La porta si chiude anche quando l'utente toglie il permesso.
+            Err(error) => Err(from_audio(error)),
+        }
+    }
 }

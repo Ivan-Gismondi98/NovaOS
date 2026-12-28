@@ -116,7 +116,7 @@ pub(crate) enum Devices {
     Preferences,
     /// Come [`Self::Interaction`], con la vera sessione, la scrivania e due applicazioni installate.
     Desktop(Script),
-    /// Come [`Self::Applications`], con schermo e tastiera e un pacchetto creato con il kit per gli sviluppatori.
+    /// Come [`Self::Applications`], con schermo, tastiera e audio e i pacchetti creati con il kit per gli sviluppatori.
     Kit,
     /// Come [`Self::Interaction`], con la vera sessione, un'applicazione installata e driver che si guastano a
     /// comando. Con zero schermi la scheda grafica non ha un driver proprio, e si usa quello del firmware. Con
@@ -1592,7 +1592,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "kit",
-        description: "applicazione creata, compilata e firmata con il solo kit, installata e usata",
+        description: "applicazioni create, compilate e firmate con il solo kit, installate e usate",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -1602,8 +1602,13 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
-            "Pacchetto del kit installato",
+            "Pacchetti del kit installati",
             "Applicazione del kit avviata",
+            "Applicazione del kit chiusa",
+            "Applicazione del kit avviata",
+            "Applicazione del kit chiusa",
+            "Applicazione del kit avviata",
+            "Consenti il microfono nelle Impostazioni: manca il permesso",
             "Applicazione del kit chiusa",
             "Applicazione del kit avviata",
             "Applicazione del kit chiusa",

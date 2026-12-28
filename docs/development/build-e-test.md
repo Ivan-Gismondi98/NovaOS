@@ -217,7 +217,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `suoni-guasto` | Il servizio audio si interrompe durante un [suono di sistema](../audio/suoni-di-sistema.md), poi i suoni riprendono |
 | `pacchetti` | [Applicazioni installate](../apps/pacchetti.md), aggiornate e rimosse da un amministratore |
 | `applicazioni` | [Applicazioni firmate](../apps/gestore-delle-applicazioni.md) avviate e fermate per conto della scrivania |
-| `kit` | Un'applicazione creata, provata, compilata e firmata senza rete con il solo [kit](kit-applicazioni.md), poi installata, usata con la tastiera e riaperta |
+| `kit` | Due applicazioni create, provate, compilate e firmate senza rete con il solo [kit](kit-applicazioni.md), poi installate e usate con la tastiera: un contatore, riaperto, e un registratore, senza e con il microfono |
 | `archivio` | Applicazioni e aggiornamenti scaricati da un [archivio](../apps/archivi.md) firmato |
 | `installazione` | Avvio da un disco su cui NOVA OS è stato [installato](../boot/installazione.md) accanto a un altro sistema |
 | `installazione-nvme` | Lo stesso avvio da un disco NVMe |

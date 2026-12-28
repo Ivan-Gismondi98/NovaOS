@@ -6,7 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nova_sdk::kit::{self, Kit};
 use nova_sdk::project::{self, TEMPLATES, copy_folder};
@@ -161,12 +162,15 @@ fn vendor(kit: &Kit) -> Result<(), Error> {
     Ok(())
 }
 
-/// Applicazione dello scenario `kit`.
-pub(crate) const EXAMPLE: &str = "contatore";
+/// Applicazioni dello scenario `kit`, ognuna con il proprio modello. I nomi sono anche in userland/nova-packages-test,
+/// `desktop.rs`.
+pub(crate) const COUNTER: &str = "contatore";
+pub(crate) const RECORDER: &str = "registratore";
+const EXAMPLES: [(&str, &str); 2] = [(COUNTER, "finestra"), (RECORDER, "suono")];
 
-/// Fa ciò che farebbe chi riceve il kit: crea un progetto da un modello, ne esegue le prove e lo impacchetta, senza rete.
-/// Usa soltanto il programma e i file del kit.
-pub(crate) fn create_package(directory: &Path, output: &Path) -> Result<(), Error> {
+/// Fa ciò che farebbe chi riceve il kit: crea dei progetti dai modelli, ne esegue le prove e li impacchetta in `output`,
+/// senza rete. Usa soltanto il programma e i file del kit.
+pub(crate) fn create_packages(directory: &Path, output: &Path) -> Result<(), Error> {
     let root = progress::root().canonicalize()?;
     // La cartella ha il nome della libreria standard: se cambia, Cargo non riusa ciò che dipendeva dalla precedente.
     let library = std_library::library(&root)?;
@@ -178,7 +182,6 @@ pub(crate) fn create_package(directory: &Path, output: &Path) -> Result<(), Erro
     }
     fs::create_dir_all(&shared)?;
     create(&folder)?;
-    let project = directory.join(EXAMPLE);
     let key = directory.join("firma");
     let tool = |arguments: &[&Path]| {
         image::execute(
@@ -189,42 +192,91 @@ pub(crate) fn create_package(directory: &Path, output: &Path) -> Result<(), Erro
                 .args(arguments),
         )
     };
-    tool(&["new".as_ref(), &project])?;
     tool(&["key".as_ref(), &key])?;
-    tool(&["test".as_ref(), &project])?;
-    let [key_option, output_option] = ["--key", "--output"].map(Path::new);
-    tool(&[
-        "package".as_ref(),
-        &project,
-        key_option,
-        &key,
-        output_option,
-        output,
-    ])
+    let [template_option, key_option, output_option] =
+        ["--template", "--key", "--output"].map(Path::new);
+    for (name, template) in EXAMPLES {
+        let project = directory.join(name);
+        let package = output.join(format!("{name}.nova"));
+        tool(&["new".as_ref(), &project, template_option, template.as_ref()])?;
+        tool(&["test".as_ref(), &project])?;
+        tool(&[
+            "package".as_ref(),
+            &project,
+            key_option,
+            &key,
+            output_option,
+            &package,
+        ])?;
+    }
+    Ok(())
 }
 
-/// Usa la finestra con la tastiera: due pressioni al primo avvio, una al secondo.
+/// Usa le finestre con la tastiera.
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     // Prima QEMU può non essere ancora pronto.
-    wait_for(log, "Pacchetto del kit installato", end)?;
+    wait_for(log, "Pacchetti del kit installati", end)?;
     let mut user = User::connect("kit", directory, log, end)?;
+    // Il contatore: due pressioni al primo avvio, una al secondo.
     for (number, presses) in [(1, 2), (2, 1)] {
-        user.wait_count("Applicazione del kit avviata", number)?;
-        user.see_window()?;
-        user.keys(&["tab"])?;
+        open(&mut user, number)?;
         for _ in 0..presses {
             user.keys(&["spc"])?;
         }
-        user.see_window()?;
-        save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
-        let closed = user.keys(&["alt", "f4"]);
-        // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
-        if number == 1 {
-            closed?;
-        }
-        user.wait_count("Applicazione del kit chiusa", number)?;
+        close(&mut user, number)?;
     }
-    Ok(())
+    // Il registratore, prima senza il permesso.
+    open(&mut user, 3)?;
+    change(&mut user, "spc")?;
+    user.wait("Consenti il microfono nelle Impostazioni: manca il permesso")?;
+    close(&mut user, 3)?;
+    open(&mut user, 4)?;
+    user.keys(&["spc"])?;
+    // Il microfono di QEMU è più veloce di uno vero: bastano pochi decimi per alcuni secondi di suono.
+    thread::sleep(Duration::from_millis(500));
+    change(&mut user, "spc")?;
+    change(&mut user, "tab")?;
+    let before = user.photo()?;
+    change(&mut user, "spc")?;
+    // Alla fine del suono i pulsanti tornano com'erano.
+    while user.photo()? != before {
+        if Instant::now() >= end {
+            return Err("il suono non finisce".into());
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    close(&mut user, 4)
+}
+
+/// Attende una finestra e ne sceglie il primo pulsante.
+fn open(user: &mut User<'_>, number: usize) -> Result<(), Error> {
+    user.wait_count("Applicazione del kit avviata", number)?;
+    user.see_window()?;
+    change(user, "tab")
+}
+
+/// Preme un tasto e attende che la finestra cambi.
+fn change(user: &mut User<'_>, key: &str) -> Result<(), Error> {
+    let before = user.photo()?;
+    user.keys(&[key])?;
+    while user.photo()? == before {
+        if Instant::now() >= user.limit() {
+            return Err(format!("la finestra non reagisce al tasto {key}").into());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    user.see_window()
+}
+
+fn close(user: &mut User<'_>, number: usize) -> Result<(), Error> {
+    user.see_window()?;
+    save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
+    let closed = user.keys(&["alt", "f4"]);
+    // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
+    if number < 4 {
+        closed?;
+    }
+    user.wait_count("Applicazione del kit chiusa", number)
 }
 
 #[cfg(test)]
