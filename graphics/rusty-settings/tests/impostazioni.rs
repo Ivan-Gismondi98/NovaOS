@@ -33,10 +33,11 @@ use nova_ui::Application as _;
 use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
+use nova_vpn_protocol::{Failure as VpnFailure, Phase, Summary};
 use rusty_settings::{
     BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Page, Permission,
-    Question, Refusal, Services, Settings, Sounds, User, WRONG_SOUND, heard, list_profiles,
-    read_profile, save_profile,
+    Question, Refusal, SavedVpn, Services, Settings, Sounds, User, VpnChange, VpnError, Vpns,
+    WRONG_SOUND, heard, list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -69,6 +70,11 @@ struct World {
     asked: Option<(String, String)>,
     answer: Option<Result<(), Refusal>>,
     connection: Connection,
+    /// Assenti se la sessione non le può usare.
+    vpns: Option<Vpns>,
+    vpn_changes: Vec<VpnChange>,
+    /// Perché il servizio della VPN rifiuta ogni modifica.
+    vpn_error: Option<VpnError>,
     /// Secondi dal 1970, con la correzione.
     date: u64,
     /// Assente se il servizio dell'orologio non risponde.
@@ -339,6 +345,57 @@ impl Services for Fake {
             FirewallChange::Remove(rule) => firewall.remove(&rule),
         }
         .unwrap();
+        Ok(())
+    }
+
+    fn vpns(&mut self) -> Option<Vpns> {
+        self.0.borrow().vpns.clone()
+    }
+
+    fn describe_vpn(&mut self, id: u32) -> Option<Summary> {
+        (id == 1).then(summary)
+    }
+
+    fn change_vpn(&mut self, change: VpnChange) -> Result<(), VpnError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = world.vpn_error {
+            return Err(error);
+        }
+        world.vpn_changes.push(change);
+        let vpns = world.vpns.as_mut().unwrap();
+        match change {
+            VpnChange::Connect(id) => {
+                vpns.state.phase = Phase::Connected;
+                vpns.state.active = Some(id);
+                vpns.state.is_exclusive = true;
+            }
+            VpnChange::Disconnect => vpns.state = nova_vpn_protocol::State::default(),
+            VpnChange::Remove(id) => vpns.entries.retain(|vpn| vpn.id != id),
+        }
+        Ok(())
+    }
+
+    fn prepare_vpn(&mut self, content: &[u8]) -> Result<Summary, VpnError> {
+        if content == b"[Interface]" {
+            Ok(summary())
+        } else {
+            Err(VpnError::Invalid(Some(3)))
+        }
+    }
+
+    fn add_vpn(&mut self, name: &str) -> Result<(), VpnError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = world.vpn_error {
+            return Err(error);
+        }
+        let entries = &mut world.vpns.as_mut().unwrap().entries;
+        if entries.iter().any(|vpn| vpn.name == name) {
+            return Err(VpnError::Refused(VpnFailure::Name));
+        }
+        entries.push(SavedVpn {
+            id: entries.len() as u32 + 1,
+            name: name.into(),
+        });
         Ok(())
     }
 
@@ -914,6 +971,7 @@ fn large_text_fits_in_the_smallest_window() {
         "Interazione e gesti",
         "Tastiera",
         "Rete",
+        "VPN",
         "Account",
         "Data e ora",
         "Informazioni",
@@ -1583,6 +1641,162 @@ fn an_open_page_follows_the_cable() {
     window.click(Role::NavigationItem, "Rete");
     assert!(window.has("Non c'è una scheda di rete utilizzabile"));
     assert!(window.has("Il servizio che protegge la rete non risponde."));
+}
+
+/// Una configurazione che NOVA OS non applica per intero.
+fn summary() -> Summary {
+    Summary {
+        server: "vpn.example:51820".into(),
+        addresses: vec!["10.9.0.2/32".into()],
+        networks: (0..6).map(|index| format!("10.{index}.0.0/16")).collect(),
+        name_servers: vec!["10.9.0.1".into()],
+        is_exclusive: false,
+        keepalive: Some(25),
+        ignored: vec!["PostUp".into()],
+    }
+}
+
+fn private(role: rusty_settings::Role, names: &[&str]) -> Window {
+    let entries = (1..).zip(names).map(|(id, name)| SavedVpn {
+        id,
+        name: (*name).into(),
+    });
+    let mut window = Window::new(World {
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        vpns: Some(Vpns {
+            entries: entries.collect(),
+            ..Vpns::default()
+        }),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "VPN");
+    window
+}
+
+/// L'utente sceglie un file, o rinuncia.
+fn give(window: &mut Window, content: Option<&[u8]>) {
+    window.click(Role::Button, "Scegli il file");
+    let wanted = window.world.borrow().wanted.clone().unwrap();
+    assert!(wanted.accepts("casa.conf") && !wanted.accepts("casa.txt"));
+    window.world.borrow_mut().chosen = Some(content.map(|content| Chosen {
+        name: "Casa.conf".into(),
+        content: content.into(),
+    }));
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+#[test]
+fn an_administrator_adds_a_vpn() {
+    let mut window = private(rusty_settings::Role::Administrator, &[]);
+    assert!(window.has("Nessuna in uso"));
+    assert!(!window.has("Le tue VPN"));
+    give(&mut window, None);
+    assert!(window.has("Aggiungi una VPN"));
+    give(&mut window, Some(b"altro"));
+    assert!(window.has("Questo file non va bene: c'è un errore alla riga 3."));
+    give(&mut window, Some(b"[Interface]"));
+    for text in [
+        "vpn.example:51820",
+        "10.9.0.2/32",
+        "10.0.0.0/16, 10.1.0.0/16, 10.2.0.0/16, 10.3.0.0/16 e altri 2",
+        "10.9.0.1",
+        "Uno ogni 25 secondi",
+        "Il file contiene voci che NOVA OS non applica: PostUp. Nessun comando viene eseguito.",
+    ] {
+        assert!(window.has(text), "{text}");
+    }
+    // Il nome viene dal file. Senza password non si aggiunge nulla.
+    assert!(window.node(Role::Button, "Aggiungi").disabled);
+    unlock(&mut window, Ok(()));
+    window.world.borrow_mut().vpn_error = Some(VpnError::Expired);
+    window.click(Role::Button, "Aggiungi");
+    assert!(window.node(Role::TextField, "La tua password").invalid);
+    window.world.borrow_mut().vpn_error = None;
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Aggiungi");
+    let vpns = window.world.borrow().vpns.clone().unwrap();
+    assert_eq!(vpns.entries[0].name, "Casa");
+    // Aggiungere non collega.
+    assert_eq!(window.world.borrow().vpn_changes, []);
+    assert!(window.has("Le tue VPN"));
+
+    // Lo stesso nome due volte non va bene.
+    give(&mut window, Some(b"[Interface]"));
+    window.click(Role::Button, "Aggiungi");
+    let field = window.node(Role::TextField, "Nome");
+    let problem = "Questo nome è già usato, o non è valido";
+    assert_eq!(field.description.as_deref(), Some(problem));
+    // Il servizio è ripartito e non ricorda più il file.
+    window.world.borrow_mut().vpn_error = Some(VpnError::Refused(VpnFailure::Request));
+    window.click(Role::Button, "Aggiungi");
+    assert!(window.has("La VPN non è stata aggiunta. Scegli di nuovo il file."));
+    assert!(window.has("Scegli il file"));
+}
+
+#[test]
+fn a_vpn_connects_and_is_removed_only_after_confirmation() {
+    let mut window = private(rusty_settings::Role::Standard, &["Casa", "Ufficio"]);
+    assert!(window.has("Solo un amministratore può aggiungere una VPN."));
+    assert!(!window.has("Scegli il file"));
+    window.click(Role::Button, "Collega");
+    assert!(window.has("Casa: collegata"));
+    assert!(window.has("Tutto il traffico passa dalla VPN. Se si interrompe, la rete si ferma."));
+    // Quella in uso non si elimina, e un'altra deve attendere.
+    assert!(window.node(Role::Button, "Elimina").disabled);
+    assert!(window.node(Role::Button, "Collega").disabled);
+
+    window.world.borrow_mut().vpns.as_mut().unwrap().state.phase = Phase::Silent;
+    std::thread::sleep(window.settings.pause().unwrap());
+    assert!(window.settings.work());
+    window.view.invalidate();
+    assert!(window.has("Casa: il server non risponde"));
+    window.click(Role::Button, "Scollega");
+    assert!(window.has("Nessuna in uso"));
+
+    window.click(Role::Button, "Elimina");
+    window.click(Role::Button, "Annulla");
+    assert_eq!(
+        window.world.borrow().vpns.as_ref().unwrap().entries.len(),
+        2
+    );
+    window.click(Role::Button, "Elimina");
+    window.click(Role::Button, "Elimina la VPN");
+    assert_eq!(
+        window.world.borrow().vpn_changes,
+        [
+            VpnChange::Connect(1),
+            VpnChange::Disconnect,
+            VpnChange::Remove(1)
+        ]
+    );
+    assert!(!window.has("Casa"));
+
+    window.world.borrow_mut().vpn_error = Some(VpnError::Refused(VpnFailure::NoNetwork));
+    window.click(Role::Button, "Collega");
+    assert!(window.has("La rete non permette di raggiungere il server."));
+}
+
+#[test]
+fn a_failed_vpn_says_why_and_a_guest_has_none() {
+    let mut window = private(rusty_settings::Role::Standard, &["Casa"]);
+    {
+        let mut world = window.world.borrow_mut();
+        let state = &mut world.vpns.as_mut().unwrap().state;
+        state.active = Some(1);
+        state.failure = Some(VpnFailure::ServerName);
+    }
+    window.click(Role::NavigationItem, "VPN");
+    assert!(window.has(
+        "Casa non si è collegata. Il nome del server non si trova. Controlla la rete e riprova."
+    ));
+    let mut window = private(rusty_settings::Role::Guest, &[]);
+    window.world.borrow_mut().vpns = None;
+    window.click(Role::NavigationItem, "VPN");
+    assert!(window.has("Un ospite non può usare le VPN."));
 }
 
 /// Pagina "Tastiera", mentre si sceglie la scorciatoia di un'operazione.

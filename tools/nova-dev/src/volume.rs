@@ -878,6 +878,11 @@ const CHOICES: [(&str, &[u8]); 2] = [
     ),
     ("Suoni/rovinato.wav", b"non un suono\n"),
 ];
+/// Per lo scenario `impostazioni-vpn`.
+const VPN: (&str, &[u8]) = (
+    "Casa.conf",
+    include_bytes!("../../../graphics/nova-desktop-test/examples/scrivania/Casa.conf"),
+);
 /// Immagini dello scenario `rustyphotos`. L'ultima modificata è la prima.
 const PICTURES: [(&str, &[u8]); 3] = [
     (
@@ -1024,6 +1029,11 @@ pub(crate) fn create_desktop(
         }
         Script::Copies => {
             install_documents(&content, &[])?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
+        Script::Vpn => {
+            install_documents(&content, &[VPN])?;
+            install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
@@ -1921,6 +1931,27 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// La VPN usata da mario dalle Impostazioni. Il file che ha scelto resta tra i suoi documenti.
+pub(crate) fn check_vpn_page(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("vpn "))
+        .collect();
+    let expected = [
+        "vpn-aggiunta mario riuscita",
+        "vpn-collegata mario riuscita",
+        "vpn-scollegata mario riuscita",
+        "vpn-rimossa mario riuscita",
+    ];
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    expect_file(&volume, "/utenti/1000/documenti/Casa.conf", VPN.1)?;
+    check_hidden_vpn(&volume, &operations)
+}
+
 /// Come [`check`], per il registro delle operazioni della VPN, che non deve dire dove si collega l'utente.
 pub(crate) fn check_vpn(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
@@ -1961,7 +1992,12 @@ pub(crate) fn check_vpn(directory: &Path) -> Result<(), Error> {
     if found != expected {
         return Err(format!("operazioni inattese: {found:#?}").into());
     }
-    let secrets = read_file(&volume, "/segreti/1000.txt")?;
+    check_hidden_vpn(&volume, &operations)
+}
+
+/// Nome, server e chiavi non devono comparire nel registro né, leggibili, tra i segreti.
+fn check_hidden_vpn(volume: &Path, operations: &[String]) -> Result<(), Error> {
+    let secrets = read_file(volume, "/segreti/1000.txt")?;
     let log = operations.join("\n");
     for text in ["10.9.0", "vpn.prova", "PrivateKey", "Casa"] {
         let is_in_secrets = secrets

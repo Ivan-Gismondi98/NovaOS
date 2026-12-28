@@ -29,6 +29,7 @@ use crate::notifications::{
 };
 use crate::overview::{self, OPEN_OVERVIEW};
 use crate::permissions::{self, Asking};
+use crate::vpn::{self, VpnChange};
 use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
@@ -119,6 +120,10 @@ pub enum Command {
     ReadControls,
     /// Cambia il volume del computer. Risponde [`State::volume_set`].
     SetVolume(Volume),
+    /// Chiede le VPN e il loro stato. Risponde [`State::vpns_read`].
+    ReadVpns,
+    /// Si collega a una VPN o si scollega. Risponde [`State::vpns_read`], dopo [`State::vpn_refused`] se non riesce.
+    ChangeVpn(VpnChange),
     /// Mostra il dock con questo aspetto, senza salvarlo. `None` torna a quello delle preferenze.
     ShowDock(Option<DockLook>),
     /// Conserva la modifica delle preferenze contenuta nel testo. Fino al nuovo aspetto resta l'ultimo dock mostrato.
@@ -152,6 +157,7 @@ pub struct State {
     are_gestures_old: bool,
     pub(crate) received: Received,
     pub(crate) quick: Quick,
+    pub(crate) vpn: vpn::Quick,
     /// Tempo trascorso dall'avvio della scrivania.
     pub(crate) now: Duration,
     /// Applicazioni avviate: numero e nome, in ordine di avvio.
@@ -667,7 +673,7 @@ impl State {
             }
             _ => return,
         };
-        if self.edit(id) || self.answer(id) {
+        if self.edit(id) || self.answer(id) || self.switch_vpn(id) {
             return;
         }
         if id == OPEN_OVERVIEW {

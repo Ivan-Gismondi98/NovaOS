@@ -51,12 +51,13 @@ const MONITOR: &str = "rustymonitor";
 const SHOT: &str = "rustyshot";
 /// Il programma che ripara i dischi esterni.
 const DISKS: &str = "rustydisks";
-/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza
+/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN
 /// e, per la password di chi le usa, identità.
-const SETTINGS_SERVICES: [&str; 3] = [
+const SETTINGS_SERVICES: [&str; 4] = [
     nova_preferences_client::SERVICE,
     "identita",
     nova_backup_control::SERVICE,
+    nova_vpn_client::SERVICE,
 ];
 /// Servizi della sessione che la scrivania non riceve.
 const WITHOUT_DESKTOP: [&str; 1] = [nova_backup_control::SERVICE];
@@ -65,18 +66,18 @@ const PHOTOS: &str = "rustyphotos";
 /// Cartella in cui RustyShot conserva le proprie, dentro ai documenti.
 const PICTURES: &str = "Immagini";
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 23;
+const MAX_RUNNING: usize = 22;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
 const FREE_MEMORY: u64 = 32 << 20;
 /// Servizi della sessione, al massimo.
-const MAX_SERVICES: usize = 5;
-// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i quattro delle
+const MAX_SERVICES: usize = 6;
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
 // impostazioni, i due di RustyFiles,
 // quello di RustyMonitor e quello di RustyDisks. La finestra per scegliere un file ne aggiunge tre.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 8 + 3 <= nova_rt::MAX_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 9 + 3 <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);

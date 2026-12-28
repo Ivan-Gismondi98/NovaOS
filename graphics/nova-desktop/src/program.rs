@@ -20,8 +20,10 @@ use nova_rt::CallError;
 use nova_rt::ipc::wait;
 use nova_system_sounds_client::{Notifier, SystemSounds};
 use nova_ui::{Problem, Surface, View};
+use nova_vpn_client::Door as VpnDoor;
 
-use crate::{Command, DockLook, End, Installed, Part, State, read_installed};
+use crate::vpn_link::VpnLink;
+use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, read_installed};
 
 const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -48,6 +50,8 @@ pub struct Options<'a> {
     pub portable: bool,
     /// Assente se i suoni di sistema non funzionano.
     pub sounds: Option<SystemSounds>,
+    /// Assente se la sessione non può usare le VPN.
+    pub vpn: Option<VpnDoor>,
     /// Riceve lo stato dopo ogni cambiamento: serve alle prove.
     pub changed: &'a mut dyn FnMut(&State),
 }
@@ -116,6 +120,7 @@ struct Desktop<'a> {
     deadline: Option<Instant>,
     portable: bool,
     sounds: Option<Notifier>,
+    vpn: Option<VpnLink>,
     changed: &'a mut dyn FnMut(&State),
 }
 
@@ -148,9 +153,13 @@ pub fn run(
         deadline: None,
         portable: options.portable,
         sounds: options.sounds.map(Notifier::new),
+        vpn: options.vpn.and_then(|door| VpnLink::start(door).ok()),
         changed: options.changed,
     };
     desktop.state.set_can_lock(options.can_lock);
+    if desktop.vpn.is_some() {
+        desktop.state.offer_vpns();
+    }
     // Dopo un'interruzione le applicazioni di prima sono ancora aperte.
     for index in 0.. {
         match desktop.applications.running(index, TIMEOUT) {
@@ -195,6 +204,7 @@ impl Desktop<'_> {
             self.state.set_now(self.started.elapsed());
             self.receive()?;
             self.collect()?;
+            self.collect_vpn();
             self.tick()?;
             self.check_deadline();
             for event in self.state.take_sounds() {
@@ -223,7 +233,8 @@ impl Desktop<'_> {
         if let Some(end) = self.state.next_change() {
             next = next.min(end.saturating_sub(self.started.elapsed()));
         }
-        let handles = [&self.display.0.0, self.applications.handle()];
+        let mut handles = vec![&self.display.0.0, self.applications.handle()];
+        handles.extend(self.vpn.as_ref().map(VpnLink::handle));
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(Problem::Drawing(format!("attesa fallita: {error:?}"))),
@@ -416,6 +427,21 @@ impl Desktop<'_> {
         Ok(())
     }
 
+    fn collect_vpn(&mut self) {
+        while let Some(answer) = self.vpn.as_ref().and_then(VpnLink::answer) {
+            if let Some(failure) = answer.failure {
+                self.state.vpn_refused(failure);
+            }
+            self.state.vpns_read(answer.vpns);
+        }
+    }
+
+    fn ask_vpn(&self, change: Option<VpnChange>) {
+        if let Some(vpn) = &self.vpn {
+            vpn.ask(change);
+        }
+    }
+
     fn save_applications(&mut self) {
         let text = self.state.applications().to_string();
         self.save(
@@ -527,6 +553,8 @@ impl Desktop<'_> {
             Command::SetVolume(volume) => {
                 self.ask(&Question::SetVolume(volume), Asked::Volume)?;
             }
+            Command::ReadVpns => self.ask_vpn(None),
+            Command::ChangeVpn(change) => self.ask_vpn(Some(change)),
             Command::AskToClose(number) => {
                 self.display.send(&Request::AskToClose(number), None)?;
             }

@@ -45,7 +45,7 @@ impl Settings {
 
     /// Falso se l'azione non riguarda questa password.
     pub(crate) fn act_on_unlock(&mut self, action: &Action) -> bool {
-        if !matches!(self.page, Page::Network | Page::Time) {
+        if !matches!(self.page, Page::Network | Page::Vpn | Page::Time) {
             return false;
         }
         match *action {

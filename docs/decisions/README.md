@@ -46,7 +46,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
 | Schede di rete fisiche | Prima Intel 82574L e 82576, che QEMU simula, con lo stesso driver di quella virtuale. Approvata per delega, da rivedere | [0181](0181-schede-di-rete-intel.md) |
-| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026. Pronti protocollo, servizio, chiavi e conferme; manca la finestra | [0195](0195-vpn-wireguard.md), [0197](0197-protocollo-wireguard.md), [0198](0198-servizio-vpn.md), [0199](0199-chiavi-e-conferme-vpn.md) |
+| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026. Realizzata | [0195](0195-vpn-wireguard.md), [0197](0197-protocollo-wireguard.md), [0198](0198-servizio-vpn.md), [0199](0199-chiavi-e-conferme-vpn.md) |
 | Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
 | Dispositivo audio | Uno per tutto il computer, scelto da chi ne controlla il volume, con il nome dato dal dispositivo. Approvata per delega, da rivedere | [0187](0187-scelta-del-dispositivo-audio.md) |
@@ -350,6 +350,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0214](0214-un-file-dalle-copie.md) | Un solo file dalle copie di sicurezza | Presa per delega, da rivedere |
 | [0215](0215-installazione-guidata.md) | Programma grafico di installazione | Presa per delega, da rivedere |
 | [0216](0216-riparazione-guidata.md) | Programma grafico di riparazione | Presa per delega, da rivedere |
+| [0217](0217-pagina-vpn.md) | Le VPN nelle Impostazioni e nei Controlli rapidi | Presa per delega, da rivedere |
 | [0240](0240-documenti-copiati-dal-supporto.md) | Documenti copiati dal supporto di installazione | Presa per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |

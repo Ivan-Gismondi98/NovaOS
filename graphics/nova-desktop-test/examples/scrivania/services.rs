@@ -16,9 +16,10 @@ use nova_preferences::{Gestures, Preferences};
 use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
+use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary};
 use rusty_settings::{
     BackupContents, Connection, Entry, FirewallChange, Grant, Permission, Question, Refusal, Role,
-    Sounds, User, WRONG_SOUND, facts, heard,
+    SavedVpn, Sounds, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
 
@@ -59,6 +60,7 @@ struct World {
     now: u64,
     first: u64,
     copies: Copies,
+    vpns: Vpns,
 }
 
 #[derive(Clone)]
@@ -128,6 +130,7 @@ impl Services {
             now,
             first,
             copies: Copies::default(),
+            vpns: Vpns::default(),
         })))
     }
 
@@ -188,6 +191,16 @@ impl Services {
     /// Collega il disco delle copie, che può contenere quelle di un altro utente.
     pub(crate) fn plug_copies(&self, is_used: bool) {
         self.0.borrow_mut().copies.plug(is_used);
+    }
+
+    /// Le stesse VPN, per i Controlli rapidi.
+    pub(crate) fn quick_vpns(&self) -> nova_desktop::Vpns {
+        let world = self.0.borrow();
+        let entries = world.vpns.entries.iter();
+        nova_desktop::Vpns {
+            entries: entries.map(|vpn| (vpn.id, vpn.name.clone())).collect(),
+            state: world.vpns.state,
+        }
     }
 
     /// Minuti dal 1970.
@@ -489,6 +502,54 @@ impl rusty_settings::Services for Services {
 
     fn answer(&mut self) -> Option<Result<(), Refusal>> {
         self.0.borrow_mut().answer.take()
+    }
+
+    fn vpns(&mut self) -> Option<Vpns> {
+        let world = self.0.borrow();
+        (world.user.role != Role::Guest).then(|| world.vpns.clone())
+    }
+
+    /// Il contenuto di `Casa.conf`.
+    fn describe_vpn(&mut self, _: u32) -> Option<Summary> {
+        Some(Summary {
+            server: "vpn.prova:51820".into(),
+            addresses: vec!["10.9.0.2/32".into(), "fd00:9::2/128".into()],
+            networks: vec!["0.0.0.0/0".into(), "::/0".into()],
+            name_servers: vec!["10.9.0.1".into()],
+            is_exclusive: true,
+            ..Summary::default()
+        })
+    }
+
+    fn change_vpn(&mut self, change: VpnChange) -> Result<(), VpnError> {
+        let vpns = &mut self.0.borrow_mut().vpns;
+        match change {
+            VpnChange::Connect(id) => {
+                vpns.state = VpnState {
+                    phase: Phase::Connected,
+                    active: Some(id),
+                    is_exclusive: true,
+                    ..VpnState::default()
+                };
+            }
+            VpnChange::Disconnect => vpns.state = VpnState::default(),
+            VpnChange::Remove(id) => vpns.entries.retain(|vpn| vpn.id != id),
+        }
+        Ok(())
+    }
+
+    fn prepare_vpn(&mut self, _: &[u8]) -> Result<Summary, VpnError> {
+        self.describe_vpn(0)
+            .ok_or(VpnError::Refused(VpnFailure::Request))
+    }
+
+    fn add_vpn(&mut self, name: &str) -> Result<(), VpnError> {
+        let entries = &mut self.0.borrow_mut().vpns.entries;
+        entries.push(SavedVpn {
+            id: entries.len() as u32 + 1,
+            name: name.into(),
+        });
+        Ok(())
     }
 
     fn network(&mut self) -> Connection {

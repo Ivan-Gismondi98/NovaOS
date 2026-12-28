@@ -16,6 +16,7 @@ nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-ui = { path = "../nova-ui" }
+nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
@@ -24,6 +25,7 @@ nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
+nova-vpn-client = { path = "../../network/nova-vpn-client" }
 
 [dev-dependencies]
 nova-window-manager = { path = "../nova-window-manager" }

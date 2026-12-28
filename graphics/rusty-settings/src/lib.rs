@@ -23,6 +23,7 @@ mod sounds;
 mod system;
 mod unlock;
 mod users;
+mod vpn;
 mod zone;
 
 use std::time::Duration;
@@ -57,6 +58,7 @@ use sounds::{COMPUTER_VOLUME, VOLUME};
 pub use sounds::{EVENTS, Event, Group};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
+pub use vpn::{SavedVpn, VPN_NAME, VpnChange, VpnError, Vpns};
 pub use zone::{PLACE, zone_id};
 
 pub const TITLE: &str = "Impostazioni";
@@ -115,6 +117,7 @@ pub struct Settings {
     list_scroll: f32,
     account: Account,
     network: Network,
+    vpn: vpn::View,
     clock: clock::Clock,
     backups: backups::Backups,
 }
@@ -150,6 +153,7 @@ impl Settings {
             list_scroll: 0.0,
             account: Account::new(),
             network: Network::default(),
+            vpn: vpn::View::default(),
             clock: clock::Clock::default(),
             backups: backups::Backups::default(),
         };
@@ -266,6 +270,7 @@ impl Settings {
             }
             Page::Account => self.open_account(),
             Page::Network => self.open_network(),
+            Page::Vpn => self.open_vpn(),
             Page::Time => self.open_clock(),
             Page::Backups => self.open_backups(),
             _ => {}
@@ -371,6 +376,7 @@ impl Application for Settings {
             || self.act_on_gestures(&action)
             || self.act_on_unlock(&action)
             || self.act_on_network(&action)
+            || self.act_on_vpn(&action)
             || self.act_on_clock(&action)
             || self.act_on_backups(&action)
             || self.act_on_account(&action)
@@ -426,6 +432,7 @@ impl Application for Settings {
         let pauses = [
             self.account_pause(),
             self.network_pause(),
+            self.vpn_pause(),
             self.backups_pause(),
             self.volume_pause(),
         ];
@@ -435,6 +442,7 @@ impl Application for Settings {
     fn work(&mut self) -> bool {
         // Vanno eseguite tutte.
         let is_new = self.work_on_network()
+            | self.work_on_vpn()
             | self.work_on_backups()
             | self.work_on_computer_audio()
             | self.work_on_replaced_sound();

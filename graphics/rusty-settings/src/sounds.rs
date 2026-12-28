@@ -304,6 +304,10 @@ impl Settings {
 
     /// Usa il file appena scelto dall'utente. Restituisce vero se ha deciso.
     pub(crate) fn work_on_replaced_sound(&mut self) -> bool {
+        // Quello scelto per una VPN non è un suono.
+        if self.vpn.is_choosing {
+            return false;
+        }
         let Some(chosen) = self.services.chosen_file() else {
             return false;
         };

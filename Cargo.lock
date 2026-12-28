@@ -784,6 +784,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
+ "nova-vpn-client",
 ]
 
 [[package]]
@@ -2041,6 +2042,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
+ "nova-vpn-client",
 ]
 
 [[package]]

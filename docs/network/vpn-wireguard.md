@@ -1,6 +1,6 @@
 # VPN WireGuard
 
-**Il sistema sa usare una VPN, ma l'utente non ha ancora modo di attivarla.** Manca la finestra. I motivi delle scelte sono nelle decisioni [0197](../decisions/0197-protocollo-wireguard.md), [0198](../decisions/0198-servizio-vpn.md) e [0199](../decisions/0199-chiavi-e-conferme-vpn.md).
+Le VPN si aggiungono e si usano dalle [Impostazioni](../apps/impostazioni.md#vpn), e si accendono dai [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). I motivi delle scelte sono nelle decisioni [0197](../decisions/0197-protocollo-wireguard.md), [0198](../decisions/0198-servizio-vpn.md), [0199](../decisions/0199-chiavi-e-conferme-vpn.md) e [0217](../decisions/0217-pagina-vpn.md).
 
 | Componente | Compito |
 |---|---|
@@ -108,11 +108,12 @@ Nel [registro delle operazioni](../services/registro-delle-operazioni.md) finisc
   - servizio della VPN interrotto: traffico fermo finché non si decide; servizio di rete interrotto: la VPN riprende;
   - alla fine Linux controlla le operazioni registrate, e che non rivelino nome, server o indirizzi;
   - velocità, contando i dati nelle due direzioni: 12 Mbit/s con la VPN e 27 senza, in una macchina simulata.
+- **In QEMU,** scenario `impostazioni-vpn`: la stessa VPN aggiunta, usata ed eliminata dalle finestre.
 - **In QEMU,** scenario `permessi`: scambio delle chiavi e 2000 pacchetti dentro un'applicazione, con la velocità nel registro: 37 Mbit/s nella macchina virtuale simulata, che non dice nulla di un computer vero.
 
 ## Limiti
 
-- Manca la finestra: è la tappa successiva.
+- La barra non mostra che una VPN è in uso: si vede aprendo i Controlli rapidi.
 - Una VPN appartiene a un solo utente e si chiude con la sua sessione.
 - La velocità su un computer vero non è stata misurata.
 - Un solo server per configurazione.

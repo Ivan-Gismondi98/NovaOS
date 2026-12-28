@@ -27,6 +27,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         can_lock: user.role != Role::Guest,
         portable: false,
         sounds: service(SERVICE).ok().map(SystemSounds),
+        vpn: service(nova_vpn_client::SERVICE)
+            .ok()
+            .map(nova_vpn_client::Door),
         changed: &mut |_| {},
     };
     let applications = Applications::new(service(nova_app_client::SERVICE)?);

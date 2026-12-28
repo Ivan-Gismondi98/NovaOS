@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 251 voci, 8 sono complete, 177 funzionano solo in QEMU e 66 sono da fare.
+Su 251 voci, 8 sono complete, 178 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 251 voci, 8 sono complete, 177 funzionano solo in QEMU e 66 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 45% | 0 | 21 | 2 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 41% | 0 | 10 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 30% | 0 | 9 | 6 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 61 | 7 | 8 | in corso |
@@ -151,7 +151,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**Limiti:** la VPN non si può ancora attivare dalle finestre. Nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
+**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe, le applicazioni aperte devono ripartire per usare di nuovo la rete. Mancano multicast, nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
 <!-- fine area: rete -->
@@ -238,6 +238,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Se nessuno usa il computer lo schermo si spegne, dopo il tempo che si sceglie nelle Impostazioni. Il primo tasto o movimento lo riaccende e non fa altro, così non si preme nulla alla cieca.
 - Barra, dock e menu si usano con mouse, tocco o sola tastiera.
 - I Controlli rapidi mostrano lo stato vero della rete e cambiano il volume del computer, che si trova anche nelle Impostazioni. Ciò che manca risulta non disponibile.
+- Una VPN si aggiunge dalle Impostazioni con il file del fornitore, dopo aver letto che cosa farà, e si accende dai Controlli rapidi. Aggiungerla non la collega.
 - Le applicazioni con il permesso inviano notifiche, che compaiono nell'angolo senza interrompere chi scrive. Si possono silenziare una per una o tutte. Non restano sul disco.
 - I desktop virtuali separano i lavori: se ne apre uno nuovo quando serve, da tasti, gesti o menu, e quelli vuoti si chiudono da soli.
 - La panoramica mostra insieme tutte le finestre. Le anteprime le disegna il servizio grafico: la scrivania non può leggere il contenuto delle applicazioni.
@@ -251,6 +252,10 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![NOVA OS con la barra in basso: il dock le sta sopra e il launcher si apre verso l'alto](docs/design/prototipo/nova-os-barra-in-basso.jpg)
 
 *La barra in basso, in QEMU.*
+
+![Le VPN in NOVA OS: a sinistra il riassunto di un file prima di aggiungerlo, a destra la VPN accesa dai Controlli rapidi](docs/design/prototipo/nova-os-vpn.jpg)
+
+*Schermate reali in QEMU, affiancate: una VPN da aggiungere e la stessa accesa dai Controlli rapidi.*
 
 ![Edit Mode di NOVA OS: dock spostato a sinistra in NOVA Pure e ingrandito in NOVA Deep Blue, con il pannello delle modifiche](docs/design/prototipo/nova-os-disposizione.jpg)
 

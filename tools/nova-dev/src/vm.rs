@@ -140,6 +140,9 @@ pub(crate) fn boot(
             if script == Script::Network {
                 network::start(&work_dir.0, false)?;
             }
+            if script == Script::Vpn {
+                network::start_vpn(&work_dir.0)?;
+            }
             if has_sound(scenario.devices) {
                 sound::create(&work_dir.0)?;
             }
@@ -225,6 +228,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
+        Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
@@ -315,6 +319,10 @@ pub(crate) fn boot(
         Devices::Preferences => volume::check_preferences(&work_dir.0)?,
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
+        Devices::Desktop(Script::Vpn) => {
+            network::check_vpn(&work_dir.0)?;
+            volume::check_vpn_page(&work_dir.0)?;
+        }
         Devices::Desktop(Script::Notifications) => volume::check_notifications(&work_dir.0)?,
         Devices::Desktop(Script::Permissions) => volume::check_first_start(&work_dir.0)?,
         Devices::Desktop(Script::Shortcuts) => volume::check_shortcuts(&work_dir.0)?,
@@ -1171,6 +1179,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Desktop(
                 Script::Controls
                     | Script::Network
+                    | Script::Vpn
                     | Script::Heard
                     | Script::Quiet
                     | Script::Real
@@ -1198,7 +1207,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             // Chi lo usa deve poter provare la rete.
             "user,id=rete0".into()
         } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
-            && devices != Devices::Desktop(Script::Network)
+            && !matches!(devices, Devices::Desktop(Script::Network | Script::Vpn))
         {
             // Basta un indirizzo, che assegna QEMU.
             "user,id=rete0,restrict=on".into()
@@ -1296,6 +1305,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::Quiet
                     | Script::Voice
                     | Script::Layout
+                    | Script::Vpn
                     | Script::FileChoice
             )
     )

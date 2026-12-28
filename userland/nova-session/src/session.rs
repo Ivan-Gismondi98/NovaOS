@@ -79,6 +79,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     for name in [
         nova_package_client::SERVICE,
         nova_preferences_client::SERVICE,
+        nova_vpn_client::SERVICE,
     ] {
         services.extend(service(name).map(|channel| (name, channel)));
     }

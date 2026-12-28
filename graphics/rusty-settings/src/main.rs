@@ -14,16 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let service = |name: &str| take_service(name).and_then(Handle::from_raw).map(Channel);
     let display = service(nova_display_client::SERVICE).ok_or("nessuno schermo")?;
     let door = Rc::new(Door(display));
-    let system = System::new(
-        service(nova_preferences_client::SERVICE),
-        service(nova_app_client::SERVICE),
-        service(nova_system_sounds_client::SERVICE),
-        service(nova_identity_client::SERVICE),
-        service(nova_permissions_client::SERVICE),
-        service(nova_clock_client::SERVICE),
-        service(nova_backup_control::SERVICE),
-        door.clone(),
-    );
+    let system = System::new(service, door.clone());
     let mut settings = Settings::new(Box::new(system));
     let options = rusty_settings::options()?;
     nova_ui::run(&mut || door.open(), &options, &mut settings, &mut |_| {})?;
