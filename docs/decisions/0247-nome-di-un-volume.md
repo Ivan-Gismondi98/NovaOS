@@ -15,6 +15,7 @@ Un volume creato da NOVA OS non aveva un nome. Con due volumi della stessa dimen
 |---|---|---|
 | Quando | **Alla creazione** | Il volume è vuoto e nessuno lo sta usando: il nome si scrive insieme al resto |
 | | Anche dopo | Serve un'operazione nuova su un volume che contiene dei file. Si può aggiungere |
+| Disco preparato da RustyFiles | **Un campo nella domanda di conferma. Invio non conferma** | Il nome si scrive dove si decide, ma un disco si cancella solo con il suo pulsante |
 | Obbligatorio | **No** | Chi ha un solo volume non ne ha bisogno |
 | Lunghezza | **La stessa per ogni formato: 11 unità di UTF-16 e 16 byte di UTF-8** | exFAT ammette 11 unità, ext4 16 byte. Così il formato si può cambiare anche dopo aver scritto il nome |
 | | Il massimo di ogni formato | Cambiando formato un nome già scritto smetterebbe di andare bene |
@@ -33,4 +34,5 @@ Il nome è `nova_volumes::Label`: un valore che esiste solo se rispetta le regol
 
 - Su Linux: volumi exFAT ed ext4 con un nome, riletti dal codice di NOVA OS e controllati con `fsck.exfat` ed `e2fsck`. Nomi troppo lunghi o con altri segni rifiutati.
 - Scenario `dischi-esterni` in QEMU: volumi creati con un nome, e nomi non validi rifiutati dal gestore.
+- Scenario `rustyfiles` in QEMU: `anna` dà un nome a un disco mentre lo prepara.
 - Scenario `rustydisks` in QEMU: `mario` scrive il nome di un volume, che poi compare in RustyDisks e in RustyFiles.

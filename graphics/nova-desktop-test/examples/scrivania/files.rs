@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nova_backup_control::{Item, ItemKind};
 use nova_preferences::TimeZone;
-use rusty_files::{Content, Disk, Disks};
+use rusty_files::{Content, Disk, Disks, Label};
 
 use crate::comune::Outcome;
 use crate::disks::{Asked, Opener};
@@ -234,6 +234,8 @@ pub(crate) struct Sticks {
     /// Cartella della chiavetta.
     stick: Option<PathBuf>,
     unknown: Option<Disk>,
+    /// Nome scelto per il disco da preparare.
+    label: Label,
     opener: Opener,
 }
 
@@ -248,6 +250,7 @@ impl Sticks {
         Self {
             stick,
             unknown,
+            label: Label::default(),
             opener,
         }
     }
@@ -273,7 +276,10 @@ impl Disks for Sticks {
                 Err(_) => Content::Unknown,
             };
             *unknown = Disk {
-                name: PREPARED.into(),
+                name: match self.label.as_str() {
+                    "" => PREPARED.into(),
+                    name => name.into(),
+                },
                 path,
                 is_writable: true,
                 content,
@@ -298,9 +304,10 @@ impl Disks for Sticks {
         result.map_err(|error| error.to_string())
     }
 
-    fn prepare(&mut self, _disk: &Disk) -> Result<(), String> {
+    fn prepare(&mut self, _disk: &Disk, label: &Label) -> Result<(), String> {
         if let Some(unknown) = &mut self.unknown {
             unknown.content = Content::Preparing;
+            self.label = *label;
         }
         Ok(())
     }

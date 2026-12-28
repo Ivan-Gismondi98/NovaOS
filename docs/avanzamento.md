@@ -245,7 +245,7 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, con schede, ricerca, copie verificate, annullamento e Cestino
 - QEMU, `rustyfiles`: RustyFiles, scrittura sui dischi esterni
 - QEMU, `rustyfiles`: RustyFiles, anteprime delle immagini
-- QEMU, `rustyfiles`: RustyFiles, preparazione di un disco vuoto o danneggiato
+- QEMU, `rustyfiles`: RustyFiles, preparazione di un disco vuoto o danneggiato, con un nome
 - QEMU, `rustyfiles`: RustyFiles, archivi ZIP creati ed estratti
 - QEMU, `rustyfiles`: RustyFiles, file trascinati con il mouse
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco

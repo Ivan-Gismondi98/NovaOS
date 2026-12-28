@@ -12,6 +12,7 @@ crc32fast = "=1.5.6"
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 nova-pictures = { path = "../nova-pictures" }
 nova-ui = { path = "../nova-ui" }
+nova-volumes = { path = "../../storage/nova-volumes" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }

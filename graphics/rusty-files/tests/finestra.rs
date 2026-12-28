@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
-use rusty_files::{Content, Disk, Disks, Files, Place};
+use rusty_files::{Content, Disk, Disks, Files, Label, Place};
 
 const DELETE: u16 = 0x4c;
 const ENTER: u16 = 0x28;
@@ -28,6 +28,8 @@ struct Fake(Rc<RefCell<State>>);
 
 #[derive(Default)]
 struct State {
+    /// Nome dell'ultimo disco preparato.
+    label: String,
     disks: Vec<Disk>,
     open: Vec<PathBuf>,
     changing: Vec<PathBuf>,
@@ -77,8 +79,10 @@ impl Disks for Fake {
         Ok(())
     }
 
-    fn prepare(&mut self, disk: &Disk) -> Result<(), String> {
-        let disks = &mut self.0.borrow_mut().disks;
+    fn prepare(&mut self, disk: &Disk, label: &Label) -> Result<(), String> {
+        let mut state = self.0.borrow_mut();
+        state.label = label.as_str().into();
+        let disks = &mut state.disks;
         let disk = disks.iter_mut().find(|other| *other == disk).unwrap();
         disk.content = Content::Preparing;
         Ok(())
@@ -716,14 +720,24 @@ fn an_unknown_disk_can_be_prepared() {
     assert!(window.find(Role::Button, "Incolla").is_none());
     window.resize(640, 440);
     window.press("Prepara il disco…");
-    // Invio, da solo, sceglie di non cancellare.
+    // Invio, da solo, non cancella.
     window.key(ENTER, false);
     assert_eq!(
         window.disks.0.borrow().disks,
         std::slice::from_ref(&unknown)
     );
+    window.write("foto/video");
+    assert!(
+        window
+            .find(Role::Button, "Cancella e prepara")
+            .unwrap()
+            .disabled
+    );
+    window.press("Annulla");
     window.press("Prepara il disco…");
+    window.write("foto 26");
     window.press("Cancella e prepara");
+    assert_eq!(window.disks.0.borrow().label, "foto 26");
     assert!(window.find(Role::Button, "Prepara il disco…").is_none());
 
     // Non riesce, e si può ripetere.
