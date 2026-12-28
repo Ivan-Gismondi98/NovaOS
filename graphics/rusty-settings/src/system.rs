@@ -37,11 +37,12 @@ use nova_system_sounds_client::{
     Request as SoundRequest, SystemSounds, Volume,
 };
 use nova_ui::Options;
+use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
 
 use crate::{
     BackupContents, Connection, Entry, FirewallChange, Grant, MINIMUM, Permission, Question,
-    Refusal as UserRefusal, Role, SIZE, Services, Sounds, TITLE, User, WRONG_SOUND, facts, heard,
-    list_profiles, read_profile, save_profile,
+    Refusal as UserRefusal, Role, SIZE, SavedVpn, Services, Sounds, TITLE, User, VpnChange,
+    VpnError, Vpns, WRONG_SOUND, facts, heard, list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -94,6 +95,9 @@ pub struct System {
     adjustment: Option<Clock>,
     /// Assente dopo un'interruzione del servizio.
     backups: Option<Backups>,
+    vpn_door: Option<VpnDoor>,
+    /// Assente prima dell'uso, e dopo un'interruzione del servizio.
+    vpn: Option<Vpn>,
     /// Apre la finestra per scegliere un file.
     display: Rc<DisplayDoor>,
     /// File che l'utente sta scegliendo.
@@ -101,30 +105,24 @@ pub struct System {
 }
 
 impl System {
+    /// `service` restituisce il canale di un servizio, se il programma lo ha ricevuto.
     #[must_use]
-    pub fn new(
-        preferences: Option<ipc::Channel>,
-        applications: Option<ipc::Channel>,
-        sounds: Option<ipc::Channel>,
-        identity: Option<ipc::Channel>,
-        firewall: Option<ipc::Channel>,
-        clock: Option<ipc::Channel>,
-        backups: Option<ipc::Channel>,
-        display: Rc<DisplayDoor>,
-    ) -> Self {
+    pub fn new(service: impl Fn(&str) -> Option<ipc::Channel>, display: Rc<DisplayDoor>) -> Self {
         Self {
-            door: preferences.map(Door),
+            door: service(nova_preferences_client::SERVICE).map(Door),
             preferences: None,
-            applications: applications.map(Applications::new),
-            sounds: sounds.map(SystemSounds),
-            identity: identity.map(Identity),
+            applications: service(nova_app_client::SERVICE).map(Applications::new),
+            sounds: service(nova_system_sounds_client::SERVICE).map(SystemSounds),
+            identity: service(nova_identity_client::SERVICE).map(Identity),
             administration: None,
             is_administering: false,
-            firewall: firewall.map(Permissions),
+            firewall: service(nova_permissions_client::SERVICE).map(Permissions),
             protection: None,
-            clock: clock.map(Clock),
+            clock: service(nova_clock_client::SERVICE).map(Clock),
             adjustment: None,
-            backups: backups.map(Backups),
+            backups: service(nova_backup_control::SERVICE).map(Backups),
+            vpn_door: service(nova_vpn_client::SERVICE).map(VpnDoor),
+            vpn: None,
             display,
             file: None,
         }
@@ -146,6 +144,26 @@ impl System {
         let result = operation(&channel).map_err(preferences_reason);
         self.preferences = Some(channel);
         result
+    }
+
+    /// Una richiesta al servizio della VPN, ripetuta su un canale nuovo se nel frattempo è ripartito.
+    fn ask_vpn<T>(
+        &mut self,
+        operation: impl Fn(&Vpn) -> Result<T, VpnFailure>,
+    ) -> Result<T, VpnError> {
+        if let Some(vpn) = &self.vpn {
+            match operation(vpn) {
+                Err(VpnFailure::Unavailable) => self.vpn = None,
+                result => return result.map_err(vpn_error),
+            }
+        }
+        let door = self.vpn_door.as_ref().ok_or(VpnError::Unavailable)?;
+        let vpn = door.open().map_err(vpn_error)?;
+        let result = operation(&vpn);
+        if !matches!(result, Err(VpnFailure::Unavailable)) {
+            self.vpn = Some(vpn);
+        }
+        result.map_err(vpn_error)
     }
 
     fn evaluate(&mut self, name: &str) -> Option<Evaluation> {
@@ -232,6 +250,14 @@ impl System {
             name: manifest.name,
             title: manifest.title,
         })
+    }
+}
+
+fn vpn_error(error: VpnFailure) -> VpnError {
+    match error {
+        VpnFailure::Refused(failure) => VpnError::Refused(failure),
+        VpnFailure::Invalid(line) => VpnError::Invalid(line),
+        VpnFailure::Unavailable => VpnError::Unavailable,
     }
 }
 
@@ -574,6 +600,51 @@ impl Services for System {
         let applications = self.applications.as_mut();
         let answer = applications.map(|service| service.ask(&request, TIMEOUT));
         matches!(answer, Some(Ok(Reply::Done)))
+    }
+
+    fn vpns(&mut self) -> Option<Vpns> {
+        self.vpn_door.as_ref()?;
+        let vpns = self.ask_vpn(|vpn| {
+            let mut entries = Vec::new();
+            while let Some(entry) = vpn.entry(entries.len() as u32)? {
+                entries.push(SavedVpn {
+                    id: entry.id,
+                    name: entry.name,
+                });
+            }
+            Ok(Vpns {
+                entries,
+                state: vpn.state()?,
+            })
+        });
+        vpns.ok()
+    }
+
+    fn describe_vpn(&mut self, id: u32) -> Option<Summary> {
+        self.ask_vpn(|vpn| vpn.describe(id)).ok()
+    }
+
+    fn change_vpn(&mut self, change: VpnChange) -> Result<(), VpnError> {
+        self.ask_vpn(|vpn| match change {
+            VpnChange::Connect(id) => vpn.connect(id),
+            VpnChange::Disconnect => vpn.disconnect(),
+            VpnChange::Remove(id) => vpn.remove(id),
+        })
+    }
+
+    fn prepare_vpn(&mut self, content: &[u8]) -> Result<Summary, VpnError> {
+        self.ask_vpn(|vpn| vpn.prepare(content))
+    }
+
+    fn add_vpn(&mut self, name: &str) -> Result<(), VpnError> {
+        let administration = self.administration.as_ref().ok_or(VpnError::Expired)?;
+        let answer = administration.ask(&IdentityRequest::AuthorizeVpn, TIMEOUT);
+        let Ok((IdentityReply::Ticket(ticket), _)) = answer else {
+            return Err(VpnError::Expired);
+        };
+        // Il servizio conserva ciò che ha letto su questo canale: un altro non lo ha.
+        let vpn = self.vpn.as_ref().ok_or(VpnError::Unavailable)?;
+        vpn.add(ticket.0, name).map(|_| ()).map_err(vpn_error)
     }
 
     fn network(&mut self) -> Connection {

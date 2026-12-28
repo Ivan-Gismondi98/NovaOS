@@ -18,6 +18,9 @@ mod permissions;
 mod program;
 mod search;
 mod state;
+mod vpn;
+#[cfg(target_os = "nova")]
+mod vpn_link;
 
 pub use edit::DockLook;
 pub use installed::{Installed, read_installed};
@@ -27,3 +30,4 @@ pub use notifications::{BANNER, Entry, Source};
 pub use program::{Options, run};
 pub use search::search;
 pub use state::{Command, End, Face, Menu, State};
+pub use vpn::{VpnChange, Vpns};

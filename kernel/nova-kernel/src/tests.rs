@@ -163,7 +163,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "linux-audio"
         | "linux-strumenti"
         | "sistema-usb" => check_sessions(info),
-        "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete"
+        "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete" | "impostazioni-vpn"
         | "impostazioni-copie" | "impostazioni-suoni" | "scelta-file" | "suoni-scrivania"
         | "suoni-spenti" | "rustyfiles" | "monitor" | "schermata" | "rustydisks"
         | "rustyphotos" | "terminale" | "primo-avvio" | "scorciatoie" | "fuso-orario"

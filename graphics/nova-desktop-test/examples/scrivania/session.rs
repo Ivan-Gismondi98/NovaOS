@@ -26,7 +26,7 @@ use rusty_disks::Repair;
 use rusty_files::Files;
 use rusty_monitor::Monitor;
 use rusty_photos::Photos;
-use rusty_settings::{Services as _, Settings};
+use rusty_settings::{Services as _, Settings, VpnChange};
 use rusty_terminal::Terminal;
 
 use crate::comune::{self, Desk, Outcome};
@@ -279,6 +279,9 @@ fn state(
 ) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
+    if name != GUEST {
+        state.offer_vpns();
+    }
     state.set_applications(applications);
     state.set_time(now);
     let installed = |name: &str, icon| Installed {
@@ -775,6 +778,9 @@ impl Session {
         };
         let place = self.output.join("file");
         let documents = match &request {
+            nova_file_choice::Request::Open(wanted) if wanted.accepts(files::VPN.0) => {
+                files::create_with_vpn(&place, self.name)?
+            }
             nova_file_choice::Request::Open(_) => files::create_with_sounds(&place, self.name)?,
             nova_file_choice::Request::Save(_) => {
                 let (documents, _) = files::create(&place, self.name)?;
@@ -1053,6 +1059,16 @@ impl Session {
                     self.state.hold_read(self.services.gestures().presses());
                 }
                 Command::ReadControls => self.state.controls_read(Some(self.computer.controls)),
+                Command::ReadVpns => self.state.vpns_read(Some(self.services.quick_vpns())),
+                Command::ChangeVpn(change) => {
+                    let change = match change {
+                        nova_desktop::VpnChange::Connect(id) => VpnChange::Connect(id),
+                        nova_desktop::VpnChange::Disconnect => VpnChange::Disconnect,
+                    };
+                    let result = self.services.change_vpn(change);
+                    result.map_err(|error| format!("{error:?}"))?;
+                    self.state.vpns_read(Some(self.services.quick_vpns()));
+                }
                 Command::SetVolume(volume) => {
                     self.computer.controls.volume = Some(volume);
                     self.computer.tell(&mut self.services);
@@ -1825,6 +1841,12 @@ impl Session {
     /// Collega il disco delle copie, che può contenere quelle di un altro utente.
     pub(crate) fn plug_copies(&self, is_used: bool) {
         self.services.plug_copies(is_used);
+    }
+
+    /// Il tempo con cui ogni finestra rilegge ciò che può cambiare da solo.
+    pub(crate) fn refresh(&mut self) -> Outcome {
+        std::thread::sleep(Duration::from_millis(2100));
+        self.settle()
     }
 
     /// La rete è già protetta come nella sessione precedente.

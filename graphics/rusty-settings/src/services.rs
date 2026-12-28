@@ -8,10 +8,12 @@ use nova_preferences::{Gestures, Preferences};
 use nova_sound::Direction;
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
+use nova_vpn_protocol::Summary;
 
 use crate::account::{Question, Refusal, User};
 use crate::backups::BackupContents;
 use crate::network::{Connection, FirewallChange};
+use crate::vpn::{VpnChange, VpnError, Vpns};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
 pub trait Services {
@@ -97,6 +99,20 @@ pub trait Services {
 
     /// Cambia le protezioni, dopo una risposta positiva a [`Question::Administer`].
     fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal>;
+
+    /// Le VPN conservate e quella in uso. Assenti se la sessione non le può usare.
+    fn vpns(&mut self) -> Option<Vpns>;
+
+    /// Che cosa fa una VPN conservata, senza le chiavi.
+    fn describe_vpn(&mut self, id: u32) -> Option<Summary>;
+
+    fn change_vpn(&mut self, change: VpnChange) -> Result<(), VpnError>;
+
+    /// Legge una configurazione senza conservarla.
+    fn prepare_vpn(&mut self, content: &[u8]) -> Result<Summary, VpnError>;
+
+    /// Conserva l'ultima letta con [`Self::prepare_vpn`], dopo una risposta positiva a [`Question::Administer`].
+    fn add_vpn(&mut self, name: &str) -> Result<(), VpnError>;
 
     /// Secondi dal 1970.
     fn date(&mut self) -> u64;

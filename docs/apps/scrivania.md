@@ -62,6 +62,7 @@ Se un'applicazione dichiara dei [permessi](../services/permessi.md) che l'utente
 | Voce | Che cosa mostra o cambia |
 |---|---|
 | Rete | Collegata, in attesa di un indirizzo, cavo scollegato |
+| VPN | Le [VPN](impostazioni.md#vpn) dell'utente, con un interruttore. Con una in uso si vede solo quella, e se il server non risponde il traffico risulta fermo |
 | Volume | Quello di tutto il computer, con Silenzioso |
 | Non disturbare | Come nell'elenco delle [notifiche](#notifiche) |
 | NOVA OS | Versione in uso, e quella pronta per il prossimo riavvio |

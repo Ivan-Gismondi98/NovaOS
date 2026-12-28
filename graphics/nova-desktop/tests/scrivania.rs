@@ -8,7 +8,9 @@
 use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, System, Volume};
-use nova_desktop::{BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State};
+use nova_desktop::{
+    BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State, VpnChange, Vpns,
+};
 use nova_display_protocol::{
     Button, Configuration, Desktops, EventKind, Message, Modifiers, News, Notification, OpenWindow,
     Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
@@ -19,6 +21,7 @@ use nova_preferences::{Applications, Component, Preferences};
 use nova_ui::core::{Action, Command as Drawing, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
 use nova_ui::{Application as _, View};
+use nova_vpn_protocol::{Failure, Phase as VpnPhase};
 
 /// Barra di uno schermo largo 1280 punti, con il tema indicato.
 struct Desk {
@@ -604,6 +607,77 @@ fn quick_controls_show_only_what_is_known() {
     desk.state.called(Shortcut::Controls);
     assert_eq!(desk.state.menu(), None);
     assert_eq!(desk.state.next_change(), None);
+}
+
+#[test]
+fn a_vpn_is_switched_from_the_quick_controls() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    desk.state.offer_vpns();
+    desk.state.called(Shortcut::Controls);
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::ReadControls, Command::ReadVpns]
+    );
+    desk.state.controls_read(Some(Controls::default()));
+    // Senza VPN conservate non c'è nulla da mostrare.
+    desk.state.vpns_read(Some(Vpns::default()));
+    let has = |desk: &mut Desk, text: &str| {
+        let shown = texts(desk, Part::Menu);
+        shown.iter().any(|other| other == text)
+    };
+    let mut menu = desk.view(Part::Menu);
+    let switches = |menu: &mut View, desk: &mut Desk| {
+        let nodes = menu.semantics(&desk.state.face(Part::Menu));
+        let switches = nodes.iter().filter(|node| node.role == Role::Switch);
+        let vpns = switches.filter(|node| node.name.starts_with("VPN"));
+        vpns.map(|node| node.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(switches(&mut menu, &mut desk), [""; 0]);
+    let names = ["Casa", "Ufficio", "Scuola", "Altra"];
+    let mut vpns = Vpns {
+        entries: (1..).zip(names.map(String::from)).collect(),
+        ..Vpns::default()
+    };
+    desk.state.vpns_read(Some(vpns.clone()));
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(
+        switches(&mut menu, &mut desk),
+        ["VPN Casa", "VPN Ufficio", "VPN Scuola"]
+    );
+    assert!(has(&mut desk, "Le altre VPN sono nelle Impostazioni."));
+
+    // Una richiesta alla volta.
+    let commands = desk.click(Part::Menu, Some(&mut menu), "VPN Ufficio");
+    assert_eq!(commands, [Command::ChangeVpn(VpnChange::Connect(2))]);
+    assert_eq!(desk.click(Part::Menu, Some(&mut menu), "VPN Casa"), []);
+    vpns.state.phase = VpnPhase::Connecting;
+    vpns.state.active = Some(2);
+    desk.state.vpns_read(Some(vpns.clone()));
+    assert!(has(&mut desk, "Collegamento in corso…"));
+    vpns.state.phase = VpnPhase::Silent;
+    desk.state.vpns_read(Some(vpns.clone()));
+    let stopped =
+        "La VPN non risponde e il suo traffico è fermo. Per usare la rete normale spegnila.";
+    assert!(has(&mut desk, stopped));
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(switches(&mut menu, &mut desk), ["VPN Ufficio"]);
+    let commands = desk.click(Part::Menu, Some(&mut menu), "VPN Ufficio");
+    assert_eq!(commands, [Command::ChangeVpn(VpnChange::Disconnect)]);
+
+    vpns.state = Default::default();
+    vpns.state.active = Some(2);
+    vpns.state.failure = Some(Failure::ServerName);
+    desk.state.vpns_read(Some(vpns.clone()));
+    let failed = "La VPN non si è collegata: nelle Impostazioni c'è il motivo.";
+    assert!(has(&mut desk, failed));
+    desk.state.vpn_refused(Failure::Locked);
+    desk.state.vpns_read(Some(vpns));
+    let refused = "La VPN non ha accettato la richiesta. Riprova dalle Impostazioni.";
+    assert!(has(&mut desk, refused));
+    // Il servizio non c'è più.
+    desk.state.vpns_read(None);
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(switches(&mut menu, &mut desk), [""; 0]);
 }
 
 #[test]

@@ -72,6 +72,17 @@ Mostra lo stato del collegamento e gli indirizzi, che si aggiornano da soli. Le 
 
 Un amministratore riscrive la propria password prima di cambiarle, di nuovo dopo 5 minuti o cambiando pagina. Gli altri le vedono soltanto. Le scelte sono nella [decisione 0152](../decisions/0152-pagina-della-rete.md).
 
+## VPN
+
+Serve il file di configurazione WireGuard dato dal fornitore della VPN o da chi gestisce la rete. Si sceglie nella finestra di sistema, quindi le Impostazioni ricevono solo quello.
+
+1. La pagina mostra server, indirizzi, che cosa passa dalla VPN e le voci del file che NOVA OS non applica. Mai le chiavi.
+2. Un amministratore sceglie il nome e riscrive la propria password. Aggiungere una VPN non la collega.
+3. «Collega» inizia il collegamento, uno alla volta. Se il server non risponde il traffico della VPN resta fermo, e la pagina dice come tornare alla rete normale.
+4. «Elimina» toglie anche le chiavi, dopo una conferma.
+
+Ogni utente vede solo le proprie. Un ospite non ne ha. Come funziona: [VPN WireGuard](../network/vpn-wireguard.md). Le scelte sono nella [decisione 0217](../decisions/0217-pagina-vpn.md).
+
 ## Account
 
 ![Pagina Account delle Impostazioni: la password attuale è errata, poi il cambio riesce](../design/prototipo/nova-os-account.jpg)
@@ -94,6 +105,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - un canale verso il gestore delle applicazioni, che accetta solo di valutare e scegliere i permessi, di dire gli indirizzi del computer e di cambiare volume e dispositivi audio;
 - un canale verso il servizio dei permessi, che legge le sole regole del firewall e le cambia con il biglietto di un amministratore;
 - un canale verso il servizio dell'orologio, che dice se la data è stata regolata e la cambia con il biglietto di un amministratore;
+- un ingresso al servizio della VPN, che ne aggiunge una solo con il biglietto di un amministratore e non restituisce mai le chiavi;
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - la cartella `Documenti/Profili`, per i profili di interazione salvati, e nessun altro documento;
@@ -127,6 +139,12 @@ Nello scenario `impostazioni-rete`, con una scheda di rete virtuale:
 - `mario` riscrive la password, rende privata la rete e blocca un'applicazione;
 - `anna`, utente standard, vede le stesse scelte e prova a cambiarle senza riuscirci;
 - sul disco ci sono le regole e, nel registro, le operazioni di `mario`.
+
+Nello scenario `impostazioni-vpn`, con un server WireGuard simulato:
+
+- `mario` sceglie il file, legge il riassunto, riscrive la password, si collega, spegne la VPN dai Controlli rapidi e la elimina;
+- `anna`, utente standard, non può aggiungerne e non vede quella di `mario`;
+- nel registro ci sono le quattro operazioni, senza nome né server, e tra i segreti non si legge nulla della VPN.
 
 Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
@@ -169,7 +187,7 @@ Servono dischi ext4, che si preparano da [RustyFiles](rustyfiles.md#dischi-ester
 ## Limiti attuali
 
 - Non si può ancora scegliere da quale altoparlante esce il suono, né da quale microfono entra.
-- Gli indirizzi si vedono ma non si scelgono: li assegna il router. Mancano Wi-Fi e VPN.
+- Gli indirizzi si vedono ma non si scelgono: li assegna il router. Manca il Wi-Fi.
 - La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.
 - Le disposizioni della tastiera sono sei: mancano, tra le altre, quelle svizzera, portoghese e per gli alfabeti non latini.

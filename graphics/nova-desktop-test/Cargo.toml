@@ -26,6 +26,7 @@ nova-rt = { path = "../../userland/nova-rt" }
 nova-setup = { path = "../nova-setup" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
+nova-vpn-client = { path = "../../network/nova-vpn-client" }
 
 [dev-dependencies]
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }
@@ -49,6 +50,7 @@ nova-setup = { path = "../nova-setup" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-theme = { path = "../nova-theme" }
+nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-window-manager = { path = "../nova-window-manager" }
 png = "=0.18.1"

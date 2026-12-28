@@ -332,6 +332,10 @@ fn anna_copies(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("aspetto")?;
+    // Con il testo grande l'elenco delle pagine scorre.
+    session.point_in(Role::NavigationItem, "Tastiera")?;
+    session.wheel(10)?;
+    session.look("elenco-in-fondo")?;
     session.click_in(Role::NavigationItem, COPIES_PAGE)?;
     session.look("disco")?;
     session.click_in(Role::Button, "Riapri le copie")?;
@@ -704,6 +708,56 @@ fn anna_network(session: &mut Session) -> Outcome {
     session.click_in(Role::Radio, "Pubblica")?;
     session.click_in(Role::Switch, "Blocca Ricette")?;
     session.look("invariata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Aggiunge una VPN da un file, la usa, la spegne dai Controlli rapidi e la elimina.
+fn mario_vpn(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "VPN")?;
+    session.look("nessuna")?;
+    session.click_in(Role::Button, "Scegli il file")?;
+    session.look("finestra")?;
+    session.click_in(Role::ListItem, files::VPN.0)?;
+    session.look("scelto")?;
+    session.click_in(Role::Button, "Scegli")?;
+    session.look("riassunto")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Button, "Aggiungi")?;
+    session.look("aggiunta")?;
+    session.click_in(Role::Button, "Collega")?;
+    session.look("collegata")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli")?;
+    session.click(Part::Menu, "VPN Casa")?;
+    session.refresh()?;
+    session.look("spenta")?;
+    session.key(ESCAPE)?;
+    session.look("scollegata")?;
+    session.click_in(Role::Button, "Elimina")?;
+    session.look("conferma")?;
+    session.click_in(Role::Button, "Elimina la VPN")?;
+    session.look("eliminata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Chi non è amministratore non aggiunge VPN, e non vede quelle degli altri.
+fn anna_vpn(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "VPN")?;
+    session.look("nessuna")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -1701,6 +1755,11 @@ const NETWORK: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_network, End::ShutDown),
 ];
 
+const VPNS: [Turn; 2] = [
+    ("mario", "", mario_vpn, End::LogOut),
+    ("anna", DEEP_BLUE, anna_vpn, End::ShutDown),
+];
+
 const COPIES: [Turn; 2] = [
     ("mario", "", mario_copies, End::LogOut),
     ("anna", DEEP_BLUE, anna_copies, End::ShutDown),
@@ -2129,6 +2188,7 @@ fn main() -> Outcome {
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
+        Some("impostazioni-vpn") => (VPNS.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),

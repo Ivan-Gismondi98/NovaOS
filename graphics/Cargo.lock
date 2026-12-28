@@ -847,6 +847,8 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-ui",
+ "nova-vpn-client",
+ "nova-vpn-protocol",
  "nova-window-manager",
 ]
 
@@ -886,6 +888,8 @@ dependencies = [
  "nova-time-zone",
  "nova-ui",
  "nova-vfs",
+ "nova-vpn-client",
+ "nova-vpn-protocol",
  "nova-window-manager",
  "png",
  "rusty-disks",
@@ -1476,6 +1480,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-vpn-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-vpn-protocol",
+]
+
+[[package]]
+name = "nova-vpn-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-wallpaper"
 version = "0.0.0"
 
@@ -1823,6 +1839,8 @@ dependencies = [
  "nova-system-sounds-client",
  "nova-time-zone",
  "nova-ui",
+ "nova-vpn-client",
+ "nova-vpn-protocol",
 ]
 
 [[package]]

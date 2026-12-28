@@ -135,6 +135,9 @@ pub(crate) fn show_desktop() -> u32 {
         sounds: take_service(nova_system_sounds_client::SERVICE)
             .and_then(Handle::from_raw)
             .map(|handle| SystemSounds(Channel(handle))),
+        vpn: take_service(nova_vpn_client::SERVICE)
+            .and_then(Handle::from_raw)
+            .map(|handle| nova_vpn_client::Door(Channel(handle))),
         changed: &mut fail,
     };
     println!("Scrivania di {}", user.name);

@@ -11,7 +11,7 @@ use nova_ui::theme::{ResolvedTheme, base};
 use crate::edit::Section;
 use crate::layers::{BORDER, MENU};
 use crate::notifications::{QUIET, free_width};
-use crate::{Command, Menu, State};
+use crate::{Command, Menu, State, vpn};
 
 /// Pulsante della barra che apre i controlli.
 pub(crate) const CONTROLS: WidgetId = WidgetId::new("controlli");
@@ -51,6 +51,7 @@ impl State {
     /// I controlli si sono aperti.
     pub(crate) fn show_controls(&mut self) {
         self.quick.has_failed = false;
+        self.forget_vpn_refusal();
         self.quick.next_reading = self.now;
         self.read_controls();
     }
@@ -65,6 +66,7 @@ impl State {
         if self.shows_controls() && !self.quick.is_reading && self.quick.next_reading <= self.now {
             self.quick.is_reading = true;
             self.commands.push(Command::ReadControls);
+            self.read_vpns();
         }
     }
 
@@ -201,7 +203,11 @@ fn network(state: &State) -> Vec<Node> {
         return Vec::new();
     };
     if !state.shows(Component::Network) {
-        return Vec::new();
+        return if state.has_stopped_vpn() {
+            vpn::rows(state)
+        } else {
+            Vec::new()
+        };
     }
     let text = match controls.network {
         Some(Network::Connected) => "Collegata",
@@ -209,7 +215,9 @@ fn network(state: &State) -> Vec<Node> {
         Some(Network::Unplugged) => "Cavo scollegato",
         None => "Non disponibile",
     };
-    vec![row("network", "Rete", text)]
+    let mut rows = vec![row("network", "Rete", text)];
+    rows.extend(vpn::rows(state));
+    rows
 }
 
 fn volume(state: &State) -> Vec<Node> {

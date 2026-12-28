@@ -19,6 +19,7 @@ nova-time-zone = { path = "../../services/nova-time-zone" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-ui = { path = "../nova-ui" }
+nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
@@ -30,6 +31,7 @@ nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
+nova-vpn-client = { path = "../../network/nova-vpn-client" }
 
 [dev-dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }

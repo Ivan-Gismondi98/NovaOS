@@ -35,6 +35,8 @@ const SOUNDS: [(&str, &[u8]); 2] = [
     ),
     ("Suoni/rovinato.wav", b"non un suono\n"),
 ];
+/// Per lo scenario `impostazioni-vpn`.
+pub(crate) const VPN: (&str, &[u8]) = ("Casa.conf", include_bytes!("Casa.conf"));
 /// Immagini dello scenario `rustyphotos`. L'ultima modificata è la prima.
 const PICTURES: [(&str, &[u8]); 3] = [
     (
@@ -94,12 +96,28 @@ pub(crate) fn items(folder: &str) -> Vec<Item> {
 
 /// La cartella con i documenti di un utente nello scenario `scelta-file`.
 pub(crate) fn create_with_sounds(place: &Path, user: &str) -> Outcome<PathBuf> {
+    create_with(place, user, &SOUNDS, &["Suoni"])
+}
+
+/// Lo stesso, nello scenario `impostazioni-vpn`.
+pub(crate) fn create_with_vpn(place: &Path, user: &str) -> Outcome<PathBuf> {
+    create_with(place, user, &[VPN], &[])
+}
+
+fn create_with(
+    place: &Path,
+    user: &str,
+    files: &[(&str, &[u8])],
+    folders: &[&str],
+) -> Outcome<PathBuf> {
     let (documents, _) = create(place, user)?;
-    fs::create_dir_all(documents.join("Suoni"))?;
-    for (path, data) in SOUNDS {
+    for folder in folders {
+        fs::create_dir_all(documents.join(folder))?;
+    }
+    for (path, data) in files {
         fs::write(documents.join(path), data)?;
     }
-    for path in SOUNDS.map(|(path, _)| path).into_iter().chain(["Suoni"]) {
+    for path in files.iter().map(|(path, _)| path).chain(folders) {
         let file = File::open(documents.join(path))?;
         file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
     }

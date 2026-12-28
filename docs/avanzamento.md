@@ -159,7 +159,7 @@ Peso 4, conclusa.
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
 - QEMU, `vpn`: chiavi della VPN conservate cifrate, con la conferma di un amministratore e il registro
-- da fare: VPN con WireGuard: finestra
+- QEMU, `impostazioni-vpn`: VPN aggiunta da un file nelle Impostazioni e accesa dai Controlli rapidi
 - QEMU, `permessi`: firewall con regole e reti pubbliche o private
 - QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
 - da fare: nomi DNS cifrati e altre protezioni della riservatezza

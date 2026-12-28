@@ -41,6 +41,7 @@ pub enum Page {
     Sounds,
     Applications,
     Network,
+    Vpn,
     Account,
     Time,
     Backups,
@@ -48,7 +49,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Look,
         Self::Desktop,
         Self::Screens,
@@ -57,6 +58,7 @@ impl Page {
         Self::Sounds,
         Self::Applications,
         Self::Network,
+        Self::Vpn,
         Self::Account,
         Self::Time,
         Self::Backups,
@@ -74,6 +76,7 @@ impl Page {
             Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
             Self::Network => "Rete",
+            Self::Vpn => "VPN",
             Self::Account => "Account",
             Self::Time => "Data e ora",
             Self::Backups => "Copie di sicurezza",
@@ -91,6 +94,7 @@ impl Page {
             Self::Sounds => "volume",
             Self::Applications => "shield",
             Self::Network => "network",
+            Self::Vpn => "vpn",
             Self::Account => "user",
             Self::Time => "clock",
             Self::Backups => "drive",
@@ -114,6 +118,7 @@ impl Page {
             | Self::Sounds
             | Self::Applications
             | Self::Network
+            | Self::Vpn
             | Self::Account
             | Self::Backups
             | Self::About => "",
@@ -504,6 +509,7 @@ impl Settings {
             }
             (Page::Backups, _) => self.show_backups(theme),
             (Page::Network, _) => self.show_network(theme, width),
+            (Page::Vpn, _) => self.show_vpn(theme),
             (Page::Account, _) => self.show_account(theme, width),
             (Page::About, _) => {
                 let facts = self.facts.iter().map(|(name, value)| fact(name, value));
