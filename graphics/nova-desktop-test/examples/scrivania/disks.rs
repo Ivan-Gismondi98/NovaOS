@@ -1,7 +1,7 @@
 //! Dischi esterni per RustyDisks: le stesse immagini della macchina virtuale, che qui un altro esemplare del vero servizio
 //! esamina e ripara. Così ciò che si vede non va scritto due volte.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use nova_disk_repair::protocol::{Destination, Failure, Reply, Request, Target};
 use nova_disk_repair::{Places, Service};
-use nova_vfs::{Disk, DiskError};
-use rusty_disks::{Disks, Volume};
+use nova_vfs::DiskError;
+use rusty_disks::{Area, Contents, Disk, DiskState, Disks, Drive, Format, Volume};
 
 use crate::Outcome;
 
@@ -25,6 +25,11 @@ const SHORT: u64 = 48 << 20;
 const LONGEST: u64 = 126 << 20;
 /// File con la lunghezza che ha preso, assente finché non cambia. Vale anche per chi entra dopo.
 const LENGTH: &str = "lunghezza.txt";
+/// File con la lunghezza del volume creato dopo, sullo stesso disco. Non ha un nome, e per RustyDisks non è riparabile.
+const SECOND: &str = "secondo.txt";
+const SECOND_ID: [u8; 16] = [9; 16];
+/// Il disco intero, che finisce con la seconda copia della tabella.
+const WHOLE: u64 = 128 << 20;
 
 fn path(folder: &Path, index: usize) -> PathBuf {
     folder.join(format!("esterno{index}.img"))
@@ -55,9 +60,28 @@ fn volume(folder: &Path, index: usize) -> Outcome<Volume> {
 }
 
 fn volumes(folder: &Path) -> Outcome<Vec<Volume>> {
-    (0..NAMES.len())
+    let mut volumes: Vec<_> = (0..NAMES.len())
         .map(|index| volume(folder, index))
-        .collect()
+        .collect::<Outcome<_>>()?;
+    if let Some(size) = second(folder) {
+        // Per il gestore dei dischi è arrivato dopo gli altri.
+        volumes.push(Volume {
+            name: format!("Disco da {}", nova_ui::size(size)),
+            target: Target {
+                id: SECOND_ID,
+                connection: 1,
+            },
+            disk: ROOMY as u32,
+            size,
+            is_supported: false,
+        });
+    }
+    Ok(volumes)
+}
+
+fn second(folder: &Path) -> Option<u64> {
+    let size = fs::read_to_string(folder.join(SECOND)).ok()?;
+    size.parse().ok()
 }
 
 /// Copia le immagini della macchina virtuale, che da allora qui cambiano per conto loro.
@@ -77,20 +101,84 @@ pub(crate) fn copy(output: &Path) -> Outcome<PathBuf> {
 pub(crate) struct Images {
     folder: PathBuf,
     service: Service,
+    /// Ciò che anche RustyFiles deve vedere.
+    opener: Opener,
 }
 
 impl Images {
     /// In `documents` finiscono i rapporti e ciò che si recupera.
-    pub(crate) fn new(folder: PathBuf, documents: PathBuf) -> Outcome<Self> {
+    pub(crate) fn new(folder: PathBuf, documents: PathBuf, opener: Opener) -> Outcome<Self> {
         let service = Service::new(Folders {
             folder: folder.clone(),
             documents,
         })?;
-        Ok(Self { folder, service })
+        let images = Self {
+            folder,
+            service,
+            opener,
+        };
+        images.tell();
+        Ok(images)
+    }
+}
+
+impl Images {
+    fn tell(&self) {
+        let second = second(&self.folder);
+        let is_new = self.opener.second.replace(second) != second;
+        self.opener.is_new.set(is_new);
     }
 }
 
 impl Disks for Images {
+    fn drives(&mut self) -> Vec<Drive> {
+        let drive = |index| -> Outcome<Drive> {
+            let whole = fs::metadata(path(&self.folder, index))?.len();
+            let is_roomy = index == ROOMY;
+            let taken = length(&self.folder, index)? + second(&self.folder).unwrap_or(0);
+            let area = Area {
+                first: (FIRST + taken) / SECTOR,
+                sectors: LONGEST.saturating_sub(taken) / SECTOR,
+            };
+            Ok(Drive {
+                disk: Disk {
+                    number: index as u32,
+                    connection: 1,
+                    sectors: if is_roomy { WHOLE } else { whole } / SECTOR,
+                    state: DiskState::Readable,
+                },
+                free: is_roomy.then(|| vec![area]),
+            })
+        };
+        let drives = (0..NAMES.len()).map(drive).collect::<Outcome<_>>();
+        drives.unwrap_or_default()
+    }
+
+    /// È pronto subito, e ne basta uno.
+    fn create(&mut self, _: &Disk, area: &Area, _: Format) -> Result<(), Failure> {
+        let size = (area.sectors * SECTOR).to_string();
+        fs::write(self.folder.join(SECOND), size).map_err(|_| Failure::Disk)?;
+        self.tell();
+        Ok(())
+    }
+
+    fn delete(&mut self, target: &Target) -> Result<(), Failure> {
+        if target.id != SECOND_ID {
+            return Err(Failure::Unsupported);
+        }
+        fs::remove_file(self.folder.join(SECOND)).map_err(|_| Failure::Disk)?;
+        self.tell();
+        Ok(())
+    }
+
+    fn contents(&mut self, _: &Target) -> Contents {
+        Contents::Files {
+            names: Vec::new(),
+            count: 0,
+            has_backups: false,
+        }
+    }
+
     fn volumes(&mut self) -> Vec<Volume> {
         volumes(&self.folder).unwrap_or_default()
     }
@@ -157,7 +245,7 @@ struct Partition {
     length: u64,
 }
 
-impl Disk for Partition {
+impl nova_vfs::Disk for Partition {
     fn sectors(&self) -> u64 {
         self.length / SECTOR
     }
@@ -197,28 +285,43 @@ pub(crate) enum Asked {
 
 /// RustyFiles vede gli stessi dischi, che in questa prova non apre, e chiede di aprire RustyDisks.
 #[derive(Clone, Default)]
-pub(crate) struct Opener(Rc<RefCell<Option<Asked>>>);
+pub(crate) struct Opener {
+    asked: Rc<RefCell<Option<Asked>>>,
+    /// Dimensione del volume creato con RustyDisks.
+    second: Rc<Cell<Option<u64>>>,
+    is_new: Rc<Cell<bool>>,
+}
 
 impl Opener {
     pub(crate) fn ask(&self, asked: Asked) {
-        *self.0.borrow_mut() = Some(asked);
+        *self.asked.borrow_mut() = Some(asked);
     }
 
     /// L'ultima richiesta di RustyFiles, una volta sola.
     pub(crate) fn take(&self) -> Option<Asked> {
-        self.0.take()
+        self.asked.take()
+    }
+
+    /// Vero, una sola volta, se i dischi sono cambiati.
+    pub(crate) fn has_new_disks(&self) -> bool {
+        self.is_new.take()
     }
 }
 
 impl rusty_files::Disks for Opener {
     fn look(&mut self) -> Vec<rusty_files::Disk> {
-        let disks = NAMES.map(|name| rusty_files::Disk {
-            name: name.into(),
-            path: Path::new("/dischi").join(name),
+        let mut names: Vec<String> = NAMES.map(Into::into).into();
+        if let Some(size) = self.second.get() {
+            let name = format!("Disco da {}", nova_ui::size(size));
+            names.push(name);
+        }
+        let disks = names.into_iter().map(|name| rusty_files::Disk {
+            path: Path::new("/dischi").join(&name),
+            name,
             is_writable: true,
             content: rusty_files::Content::Files,
         });
-        disks.into()
+        disks.collect()
     }
 
     fn open(&mut self, _disk: &rusty_files::Disk) -> Result<(), String> {

@@ -20,8 +20,8 @@ use crate::protocol::{
     Target,
 };
 
-/// Cartella delle copie di sicurezza, come in `nova-backup-agent`.
-const BACKUPS: &[u8] = b"Copie NOVA OS";
+/// Cartella delle copie di sicurezza di NOVA OS, come in `nova-backup-agent`.
+pub const BACKUPS: &str = "Copie NOVA OS";
 /// Cartelle o rapporti con lo stesso nome, tra cui se ne cerca uno libero.
 const MAX_NAMES: u32 = 10_000;
 
@@ -601,7 +601,7 @@ impl<P: Places> Worker<P> {
 /// Cerca le copie di sicurezza nella cartella principale. Il disco non cambia.
 fn find_backups(disk: &mut impl Disk) -> Backups {
     let mounted = Ext4FileSystem::mount(Overlay::new(disk), now);
-    let (Ok(mut filesystem), Ok(name)) = (mounted, Name::new(BACKUPS)) else {
+    let (Ok(mut filesystem), Ok(name)) = (mounted, Name::new(BACKUPS.as_bytes())) else {
         return Backups::Unknown;
     };
     let root = filesystem.root();

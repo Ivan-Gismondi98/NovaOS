@@ -17,7 +17,7 @@ use rusty_disks::protocol::{
     Backups, Destination, Effect, Entry, Failure, Kept, Kind, PathList, Phase, Preview, Reply,
     Request, Rescue, State, Target,
 };
-use rusty_disks::{Disks, Repair, Volume};
+use rusty_disks::{Area, Contents, Disk, DiskState, Disks, Drive, Format, Repair, Volume};
 
 const ENTER: u16 = 0x28;
 const ESCAPE: u16 = 0x29;
@@ -52,6 +52,13 @@ struct World {
     is_idle: bool,
     /// Byte a cui si può portare il primo volume.
     room: Option<u64>,
+    drives: Vec<Drive>,
+    /// Volume che si sta preparando, e se riuscirà.
+    creating: Option<Volume>,
+    is_creation_good: bool,
+    created: Vec<(Area, Format)>,
+    deleted: Vec<Target>,
+    contents: Contents,
 }
 
 impl World {
@@ -116,7 +123,59 @@ impl World {
     }
 }
 
+impl World {
+    fn drive(&mut self, number: u32) -> Option<&mut Drive> {
+        let mut drives = self.drives.iter_mut();
+        drives.find(|drive| drive.disk.number == number)
+    }
+}
+
 impl Disks for Fake {
+    fn drives(&mut self) -> Vec<Drive> {
+        let world = &mut *self.0.borrow_mut();
+        let drives = world.drives.clone();
+        // Il volume nuovo è pronto dopo che la finestra ha visto prepararlo.
+        if let Some(volume) = world.creating.take() {
+            let drive = world.drive(volume.disk).unwrap();
+            drive.disk.state = DiskState::Readable;
+            if world.is_creation_good {
+                world.volumes.push(volume);
+            }
+        }
+        drives
+    }
+
+    fn create(&mut self, disk: &Disk, area: &Area, format: Format) -> Result<(), Failure> {
+        let world = &mut *self.0.borrow_mut();
+        if let Some(failure) = world.failure.take() {
+            return Err(failure);
+        }
+        world.created.push((*area, format));
+        let drive = world.drive(disk.number).unwrap();
+        assert_eq!(drive.disk, *disk);
+        drive.disk.state = DiskState::Preparing;
+        drive.disk.connection += 1;
+        let mut new = volume("NUOVO", disk.number, format == Format::Ext4);
+        new.target.id = [77; 16];
+        new.size = area.sectors * 512;
+        world.creating = Some(new);
+        Ok(())
+    }
+
+    fn delete(&mut self, target: &Target) -> Result<(), Failure> {
+        let world = &mut *self.0.borrow_mut();
+        if let Some(failure) = world.failure.take() {
+            return Err(failure);
+        }
+        world.deleted.push(*target);
+        world.volumes.retain(|volume| volume.target != *target);
+        Ok(())
+    }
+
+    fn contents(&mut self, _: &Target) -> Contents {
+        self.0.borrow().contents.clone()
+    }
+
     fn volumes(&mut self) -> Vec<Volume> {
         self.0.borrow().volumes.clone()
     }
@@ -239,6 +298,16 @@ impl Window {
             is_gone: false,
             is_idle: false,
             room: None,
+            drives: Vec::new(),
+            creating: None,
+            is_creation_good: true,
+            created: Vec::new(),
+            deleted: Vec::new(),
+            contents: Contents::Files {
+                names: vec!["mare.jpg".into(), "nota.txt".into()],
+                count: 7,
+                has_backups: false,
+            },
         };
         world.state.backups = Backups::Absent;
         change(&mut world);
@@ -331,7 +400,7 @@ impl Window {
     }
 
     fn examine(&mut self) {
-        self.click("Controlla");
+        self.reach("Controlla");
         self.wait();
         assert!(self.has_text("Esito del controllo di «FOTO»"));
     }
@@ -427,7 +496,12 @@ fn the_keyboard_is_enough() {
     let focus = |window: &mut Window, name: &str| {
         for _ in 0..12 {
             let mut nodes = window.nodes().into_iter();
-            if nodes.any(|node| node.focused && node.name.starts_with(name)) {
+            let is_right = |node: &SemanticNode| match name {
+                // Non la sezione «Controlla e ripara».
+                "Controlla" => node.name == name,
+                name => node.name.starts_with(name),
+            };
+            if nodes.any(|node| node.focused && is_right(&node)) {
                 return;
             }
             window.key(TAB);
@@ -613,6 +687,23 @@ fn everything_fits_in_a_small_window_with_large_text() {
         window.reach("Allunga");
         window.wait();
         assert_eq!(extensions(&window), [4_000_000 * MIB]);
+
+        let mut window = dividing(150);
+        window.world().contents = Contents::Files {
+            names: vec!["x".repeat(150); 5],
+            count: 1000,
+            has_backups: true,
+        };
+        window.send(EventKind::Styled(preferences.at(noon, false).unwrap().1));
+        window.resize(width, height);
+        for name in ["Spazio libero", "Crea un volume…", "Crea"] {
+            window.reach(name);
+        }
+        window.wait();
+        for name in ["FOTO", "Elimina…", "Elimina il volume", "Continua"] {
+            window.reach(name);
+        }
+        assert_eq!(window.world().deleted.len(), 1);
     }
 }
 
@@ -621,7 +712,12 @@ impl Window {
     fn reach(&mut self, name: &str) {
         for _ in 0..12 {
             let mut nodes = self.nodes().into_iter();
-            if nodes.any(|node| node.focused && node.name.starts_with(name)) {
+            let is_right = |node: &SemanticNode| match name {
+                // Non la sezione «Controlla e ripara».
+                "Controlla" => node.name == name,
+                name => node.name.starts_with(name),
+            };
+            if nodes.any(|node| node.focused && is_right(&node)) {
                 self.key(ENTER);
                 return;
             }
@@ -748,11 +844,133 @@ fn a_failed_extension_says_what_changed() {
     window.world().is_idle = true;
     window.wait();
     assert!(window.has_text("Un altro volume dello stesso disco è in uso."));
-    assert!(window.has_text("Controlla e ripara un disco"));
+    assert!(window.has_text("Il controllo legge soltanto: non cambia nulla"));
 
     // Il disco è stato tolto.
     let mut window = fail(Failure::Missing);
     window.world().volumes.remove(0);
     window.wait();
     assert!(window.has_text("dopo il controllo potrai completarlo"));
+}
+
+const SECTORS: u64 = MIB / 512;
+
+/// Il primo disco con un volume e dello spazio libero, il secondo con una tabella vecchia.
+fn dividing(free: u64) -> Window {
+    let drive = |number, free| Drive {
+        disk: Disk {
+            number,
+            connection: 1,
+            sectors: 200 * SECTORS,
+            state: DiskState::Readable,
+        },
+        free,
+    };
+    let mut window = Window::new(|world| {
+        let area = Area {
+            first: 49 * SECTORS,
+            sectors: free * SECTORS,
+        };
+        world.drives = vec![drive(1, Some(vec![area])), drive(2, None)];
+    });
+    window.click("Dividi in volumi");
+    window
+}
+
+#[test]
+fn a_volume_is_created_in_the_free_space() {
+    let mut window = dividing(150);
+    assert!(window.has_text("Questo disco non si può dividere"));
+    window.click("Spazio libero");
+    window.click("Crea un volume…");
+    assert!(window.has_text("Usa lo spazio libero di 157,2 MB."));
+    window.key(ESCAPE);
+    assert!(window.world().created.is_empty());
+
+    window.click("Crea un volume…");
+    window.click("Per le copie di sicurezza");
+    window.click("Crea");
+    assert!(window.has_text("Creazione del volume"));
+    // Durante il lavoro non si passa ad altro.
+    window.key(ESCAPE);
+    assert!(window.has_text("Creazione del volume"));
+    window.wait();
+    assert!(window.has_text("Fatto: il volume nuovo è di 157,2 MB."));
+    let whole = Area {
+        first: 49 * SECTORS,
+        sectors: 150 * SECTORS,
+    };
+    assert_eq!(window.world().created, [(whole, Format::Ext4)]);
+
+    // Se non riesce, il disco torna senza il volume.
+    let mut window = dividing(150);
+    window.world().is_creation_good = false;
+    window.click("Spazio libero");
+    window.click("Crea un volume…");
+    window.click("Crea");
+    window.wait();
+    assert!(window.has_text("Il volume non è stato creato."));
+}
+
+#[test]
+fn small_spaces_are_not_offered() {
+    let mut window = dividing(13);
+    assert!(!window.has_text("Spazio libero"));
+    // Ci stanno dei file, ma non le copie.
+    let mut window = dividing(40);
+    window.click("Spazio libero");
+    window.click("Crea un volume…");
+    let nodes = window.nodes();
+    let copies = nodes
+        .iter()
+        .find(|node| node.name.starts_with("Per le copie"));
+    assert!(copies.unwrap().disabled);
+}
+
+#[test]
+fn a_volume_is_deleted_only_after_a_choice() {
+    let mut window = dividing(150);
+    window.click("FOTO");
+    window.click("Elimina…");
+    assert!(window.has_text("Eliminare «FOTO»?"));
+    assert!(window.has_text("Contiene: mare.jpg, nota.txt e altri 5."));
+    // «Non eliminare» è già scelto.
+    window.click("Continua");
+    assert!(window.world().deleted.is_empty());
+    window.click("Elimina…");
+    // Uscire non conferma nulla, e la scelta non resta.
+    window.click("Elimina il volume e ciò che contiene");
+    window.key(ESCAPE);
+    window.click("Elimina…");
+    window.click("Continua");
+    assert!(window.world().deleted.is_empty());
+
+    window.click("Elimina…");
+    window.click("Elimina il volume e ciò che contiene");
+    window.click("Continua");
+    let target = volume("FOTO", 1, true).target;
+    assert_eq!(window.world().deleted, [target]);
+    assert!(window.has_text("Il volume non c'è più"));
+    assert!(!window.has_text("FOTO"));
+}
+
+#[test]
+fn a_volume_in_use_or_changed_is_not_deleted() {
+    let mut window = dividing(150);
+    window.click("FOTO");
+    window.world().contents = Contents::Busy;
+    window.click("Elimina…");
+    assert!(window.has_text("Un volume di questo disco è in uso."));
+
+    window.world().contents = Contents::Unreadable;
+    window.click("Elimina…");
+    assert!(window.has_text("può contenere dei file"));
+    window.click("Elimina il volume");
+    // Il disco viene tolto e ricollegato prima della conferma.
+    window.world().volumes[0].target.connection += 1;
+    window.repair.work();
+    window.check();
+    assert!(!window.has_text("Eliminare «FOTO»?"));
+    assert!(window.has_text("Il disco è stato tolto o è cambiato."));
+    assert!(window.world().deleted.is_empty());
 }

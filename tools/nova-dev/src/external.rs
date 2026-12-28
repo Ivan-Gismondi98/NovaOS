@@ -319,7 +319,7 @@ fn check_table(directory: &Path) -> Result<(), Error> {
 }
 
 /// Apre il volume di un disco, copiato in `volume`, dopo averlo fatto controllare dallo strumento di Linux.
-fn check_volume(
+pub(crate) fn check_volume(
     directory: &Path,
     index: u32,
     first: u32,
@@ -347,7 +347,7 @@ fn read(files: &mut FatFileSystem<Image>, path: &str) -> Result<Vec<u8>, Error> 
     Ok(data)
 }
 
-struct Image(Vec<u8>);
+pub(crate) struct Image(Vec<u8>);
 
 impl Disk for Image {
     fn sectors(&self) -> u64 {

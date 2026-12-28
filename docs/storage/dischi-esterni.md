@@ -119,7 +119,7 @@ Alla fine `nova-dev` controlla il contenuto dei tre dischi modificati, anche con
 
 - Un volume NTFS o ext4 non chiuso correttamente si apre senza completare le modifiche in sospeso: può mostrare file non aggiornati.
 - L'utente apre i file con [RustyFiles](../apps/rustyfiles.md). Le altre [applicazioni](../services/permessi.md) non raggiungono ancora i dischi esterni, nemmeno con il permesso.
-- Nessun programma per l'utente crea o elimina ancora i volumi: [RustyFiles](../apps/rustyfiles.md) prepara il disco intero.
+- [RustyFiles](../apps/rustyfiles.md) prepara il disco intero; i volumi si creano e si eliminano con [RustyDisks](../apps/rustydisks.md#dividere-un-disco).
 - Con FAT le lettere accentate del nome compaiono come `_`. Un volume appena preparato non ha un nome.
 - Si possono usare al massimo due volumi esterni insieme.
 - Un disco interno aggiunto che non risponde entro un secondo si ignora, finché non viene ricollegato.
