@@ -1329,6 +1329,8 @@ fn anna_files(session: &mut Session) -> Outcome {
     session.look("disco-sconosciuto")?;
     session.click_in(Role::Button, "Prepara il disco…")?;
     session.look("conferma")?;
+    session.write("archivio")?;
+    session.look("nome-del-disco")?;
     session.click_in(Role::Button, "Cancella e prepara")?;
     session.look("disco-pronto")?;
     session.click_in(Role::Button, "Crea cartella")?;

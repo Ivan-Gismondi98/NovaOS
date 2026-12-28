@@ -9,14 +9,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_app_client::Applications;
-use nova_external_disks::{
-    DiskState, Error, ExternalDisks, Format, Id, Label, Refusal, State, Volume,
-};
+use nova_external_disks::{DiskState, Error, ExternalDisks, Format, Id, Refusal, State, Volume};
 use nova_partition::LINUX_DATA;
 use nova_rt::ipc::Channel;
 use nova_ui::Options;
 
-use crate::{Content, Disk, Disks, MINIMUM, SIZE, TITLE};
+use crate::{Content, Disk, Disks, Label, MINIMUM, SIZE, TITLE};
 
 const NO_ANSWER: &str = "Il disco non risponde.";
 const IN_USE: &str =
@@ -322,13 +320,13 @@ impl Disks for System {
         saved.map_err(Into::into)
     }
 
-    fn prepare(&mut self, disk: &Disk) -> Result<(), String> {
+    fn prepare(&mut self, disk: &Disk, label: &Label) -> Result<(), String> {
         // Solo un disco che risulta ancora illeggibile, e solo quello mostrato: la richiesta ne indica il collegamento.
         let mut found = self.unknown().filter(|other| place(other) == disk.path);
         let found = found.next().ok_or(NO_ANSWER)?;
         let service = self.service.as_ref().ok_or(NO_ANSWER)?;
         service
-            .prepare(&found, Format::ExFat, &Label::default())
+            .prepare(&found, Format::ExFat, label)
             .map_err(|error| match error {
                 Error::Refused(Refusal::Unsupported) => {
                     "Il disco è protetto dalla scrittura, o troppo piccolo.".into()

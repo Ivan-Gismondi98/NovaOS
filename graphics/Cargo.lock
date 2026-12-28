@@ -2383,6 +2383,7 @@ dependencies = [
  "nova-rt",
  "nova-system-sounds-client",
  "nova-ui",
+ "nova-volumes",
 ]
 
 [[package]]

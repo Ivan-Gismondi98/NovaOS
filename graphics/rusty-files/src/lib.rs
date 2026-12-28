@@ -24,6 +24,7 @@ pub use archive::{Pack, Unpack};
 pub use disks::{Content, Disk, Disks, NoDisks};
 pub use files::{Files, MINIMUM, Place, SIZE, TITLE};
 pub use folder::{Finder, Item, read as read_folder};
+pub use nova_volumes::Label;
 #[cfg(target_os = "nova")]
 pub use system::{System, options};
 pub use text::{about, check_name, count, date, name};

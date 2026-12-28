@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use nova_volumes::Label;
+
 /// Disco collegato.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disk {
@@ -39,7 +41,7 @@ pub trait Disks {
     /// **Cancella** un disco dal contenuto sconosciuto e lo rende usabile, un poco alla volta: quando ha finito
     /// [`Self::look`] non lo restituisce più, e al suo posto c'è un disco con i suoi file. Va chiamata dopo la
     /// conferma dell'utente.
-    fn prepare(&mut self, disk: &Disk) -> Result<(), String>;
+    fn prepare(&mut self, disk: &Disk, label: &Label) -> Result<(), String>;
 
     /// Vero, una volta sola, dopo che un disco è stato tolto prima di aver salvato tutto.
     fn has_lost_changes(&mut self) -> bool;
@@ -85,7 +87,7 @@ impl Disks for NoDisks {
         Ok(())
     }
 
-    fn prepare(&mut self, _disk: &Disk) -> Result<(), String> {
+    fn prepare(&mut self, _disk: &Disk, _label: &Label) -> Result<(), String> {
         Ok(())
     }
 

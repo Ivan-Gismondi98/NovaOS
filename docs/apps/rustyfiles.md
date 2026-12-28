@@ -62,7 +62,7 @@ Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conse
 - **Non hanno un Cestino:** ciò che si elimina è perso, e RustyFiles lo chiede prima.
 - Si annullano solo i nuovi nomi e gli spostamenti dentro lo stesso disco.
 - Una copia interrotta perché il disco è stato tolto resta nascosta, con un nome che inizia con `.rustyfiles-incompleto-`. La copia successiva nella stessa cartella la elimina.
-- **Un disco vuoto o danneggiato si può preparare.** RustyFiles spiega che cosa può contenere, chiede conferma e lo cancella. Poi lo apre, pronto per i file, in formato exFAT. Il comando non compare per i dischi che il sistema sa leggere.
+- **Un disco vuoto o danneggiato si può preparare.** RustyFiles spiega che cosa può contenere, chiede conferma e lo cancella. Nella stessa domanda si può scegliere un nome, e Invio dopo averlo scritto non cancella: serve il pulsante. Poi lo apre, pronto per i file, in formato exFAT. Il comando non compare per i dischi che il sistema sa leggere.
 - **Controlla un disco…** apre [RustyDisks](rustydisks.md), che cerca di recuperare i file prima di rinunciarvi. RustyFiles lascia prima i dischi che sta mostrando, e non può riparare.
 
 ## Archivi
@@ -100,7 +100,7 @@ Su Linux:
 In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confrontando ogni punto dello schermo con l'immagine attesa, tranne le date di oggi:
 
 - `mario`, con il mouse: anteprima di un testo e di una fotografia, due schede, copia dalla chiavetta, ricerca, una cartella compressa ed estratta, eliminazione definitiva; poi sulla chiavetta sposta una lettera, crea una cartella ed elimina un file;
-- `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, trascina una lettera in una cartella, crea e rinomina una cartella; prepara un disco illeggibile e vi crea una cartella;
+- `anna`, con testo grande: apre con uno schermo tattile virtuale, elimina e annulla con i tasti, trascina una lettera in una cartella, crea e rinomina una cartella; prepara un disco illeggibile, gli dà un nome e vi crea una cartella;
 - dopo lo spegnimento, `nova-dev` controlla i file sul disco e quelli sulla chiavetta, compresi quelli non toccati, anche con `fsck.fat` e `fsck.exfat` se sono installati.
 
 **Non provato in QEMU:** uno spegnimento durante una copia, l'avviso per un disco tolto troppo presto, quello per un disco in sola lettura e una preparazione non riuscita, provati solo su Linux.
@@ -115,7 +115,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 - I risultati di una ricerca hanno l'icona al posto della miniatura.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
-- Un disco che il sistema sa leggere non si può svuotare con un solo comando, e il nome si sceglie solo creando un volume con [RustyDisks](rustydisks.md#dividere-un-disco).
+- Un disco che il sistema sa leggere non si può svuotare con un solo comando. Il nome si sceglie solo quando si prepara, non dopo. I volumi si creano con [RustyDisks](rustydisks.md#dividere-un-disco).
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.
 - La data segue il [fuso orario](impostazioni.md#data-e-ora) con la differenza da UTC di oggi. Per un file scritto a cavallo della mezzanotte nell'altra stagione può essere quella del giorno accanto.
 - I file con un nome che inizia con un punto non si vedono.

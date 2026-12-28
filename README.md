@@ -341,7 +341,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Una cartella diventa un archivio ZIP con un pulsante, e un archivio mostra il proprio contenuto prima di essere estratto. Quelli danneggiati, o con nomi che porterebbero un file altrove, si rifiutano interi.
 - I file si trascinano con il mouse su una cartella, una chiavetta o il Cestino, e accanto al puntatore si legge che cosa succederà.
 - Sulle chiavette si copia e si sposta allo stesso modo. Dopo ogni azione RustyFiles salva tutto e dice che il disco si può togliere, senza doverlo espellere.
-- Un disco vuoto o danneggiato si prepara da RustyFiles, dopo una conferma che dice quale disco si cancella.
+- Un disco vuoto o danneggiato si prepara da RustyFiles, dopo una conferma che dice quale disco si cancella. Nella stessa finestra gli si può dare un nome.
 
 ![RustyDisks in NOVA OS: la domanda su una parte irrecuperabile di un file in NOVA Pure, con «Non eliminare» già scelto, e l'esito della riparazione con testo grande in NOVA Deep Blue](docs/design/prototipo/nova-os-dischi.jpg)
 

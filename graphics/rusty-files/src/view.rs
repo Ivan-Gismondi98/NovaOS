@@ -6,7 +6,7 @@ use nova_ui::core::{
 use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::disks::{Content, Disk};
-use crate::files::{Dialog, Dragged, Files, MAX_TABS, Place, TITLE, Tab, Target};
+use crate::files::{Dialog, Dragged, Files, MAX_TABS, Place, TITLE, Tab, Target, label};
 use crate::folder::Preview;
 use crate::text;
 use crate::transfer::Kind;
@@ -541,12 +541,20 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
             let text = Node::paragraph(text, TextRole::Body);
             (title, text, "Elimina per sempre", "Annulla")
         }
-        Dialog::Prepare(disk) => {
+        Dialog::Prepare(disk, name) => {
             let title = format!("Cancellare tutto su «{}»?", disk.name);
             let text = "Diventerà un disco vuoto, che si usa anche con altri computer (exFAT). Ciò che contiene \
                         adesso non si potrà più recuperare.";
-            let text = Node::paragraph(text, TextRole::Body);
-            (title, text, "Cancella e prepara", "Annulla")
+            let problem =
+                "Al massimo 11 lettere, cifre, spazi, punti o trattini, 8 in greco e cirillico.";
+            let body = Node::column([
+                Node::paragraph(text, TextRole::Body),
+                Node::field(NAME, "Nome", "Nome, se vuoi", name)
+                    .error(label(name).is_none().then(|| problem.into())),
+            ])
+            .gap(base::SPACE_3)
+            .width(Length::Fill);
+            (title, body, "Cancella e prepara", "Annulla")
         }
         Dialog::Leave => {
             let text = "Se interrompi, gli originali restano intatti e la copia incompleta viene eliminata. \
@@ -562,7 +570,7 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
     };
     let confirm_style = match dialog {
         // La scelta che non si può annullare non è quella in evidenza.
-        Dialog::Destroy(_) | Dialog::Erase(_) | Dialog::Prepare(_) | Dialog::Leave => {
+        Dialog::Destroy(_) | Dialog::Erase(_) | Dialog::Prepare(..) | Dialog::Leave => {
             ButtonStyle::Secondary
         }
         _ => ButtonStyle::Primary,
@@ -573,7 +581,8 @@ fn show_dialog(dialog: &Dialog, width: f32) -> Layer {
     };
     let is_question = confirm_style == ButtonStyle::Secondary;
     let cancel = Node::button(CANCEL, cancel, cancel_style);
-    let confirm = Node::button(CONFIRM, confirm, confirm_style);
+    let is_wrong = matches!(dialog, Dialog::Prepare(_, name) if label(name).is_none());
+    let confirm = Node::button(CONFIRM, confirm, confirm_style).disabled(is_wrong);
     // La prima riceve il focus: Invio non deve eliminare.
     let buttons = if is_question {
         [cancel, confirm]

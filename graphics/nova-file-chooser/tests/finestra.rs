@@ -102,7 +102,7 @@ impl Disks for Shared {
         Ok(())
     }
 
-    fn prepare(&mut self, _: &Disk) -> Result<(), String> {
+    fn prepare(&mut self, _: &Disk, _: &rusty_files::Label) -> Result<(), String> {
         panic!("la finestra non prepara dischi")
     }
 

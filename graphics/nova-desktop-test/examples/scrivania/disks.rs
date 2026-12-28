@@ -345,7 +345,7 @@ impl rusty_files::Disks for Opener {
         Ok(())
     }
 
-    fn prepare(&mut self, _disk: &rusty_files::Disk) -> Result<(), String> {
+    fn prepare(&mut self, _disk: &rusty_files::Disk, _label: &Label) -> Result<(), String> {
         Ok(())
     }
 

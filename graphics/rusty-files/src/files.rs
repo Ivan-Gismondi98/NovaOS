@@ -10,6 +10,7 @@ use nova_pictures::Step;
 use nova_ui::core::{Action, Layer, Point, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Drag, Shortcut};
+use nova_volumes::Label;
 
 use crate::archive::{Pack, Unpack, is_archive};
 use crate::disks::{Content, Disk, Disks};
@@ -78,6 +79,11 @@ impl Tab {
     }
 }
 
+/// Nome di un volume nuovo, anche vuoto. `None` se non è valido.
+pub(crate) fn label(name: &TextEdit) -> Option<Label> {
+    Label::new(name.text().trim())
+}
+
 /// Domanda aperta sopra alla finestra.
 #[derive(Debug)]
 pub(crate) enum Dialog {
@@ -87,8 +93,8 @@ pub(crate) enum Dialog {
     Destroy(Vec<Trashed>),
     /// Lo stesso, su un disco esterno.
     Erase(Vec<PathBuf>),
-    /// Il disco verrà cancellato.
-    Prepare(Disk),
+    /// Il disco verrà cancellato, e il volume nuovo avrà questo nome.
+    Prepare(Disk, TextEdit),
     /// Si chiude la finestra durante una copia.
     Leave,
 }
@@ -964,8 +970,12 @@ impl Files {
             }
             Some(Dialog::Destroy(items)) => self.destroy(items),
             Some(Dialog::Erase(paths)) => self.erase(paths),
-            Some(Dialog::Prepare(disk)) => {
-                let result = self.disks.prepare(&disk);
+            Some(Dialog::Prepare(disk, name)) => {
+                let Some(label) = label(&name) else {
+                    self.dialog = Some(Dialog::Prepare(disk, name));
+                    return;
+                };
+                let result = self.disks.prepare(&disk, &label);
                 self.look();
                 if let Err(problem) = result {
                     self.fail(problem);
@@ -1279,7 +1289,7 @@ impl Files {
                 }
                 PREPARE => {
                     if let Some(disk) = self.unknown_disk().cloned() {
-                        self.ask(Dialog::Prepare(disk));
+                        self.ask(Dialog::Prepare(disk, TextEdit::default()));
                     }
                 }
                 REPAIR => self.repair(),
@@ -1353,8 +1363,12 @@ impl Application for Files {
                 {
                     name.apply(command);
                     *problem = None;
+                } else if let Some(Dialog::Prepare(_, name)) = &mut self.dialog {
+                    name.apply(command);
                 }
             }
+            // Cancellare un disco richiede il suo pulsante.
+            Action::Submit(NAME) if matches!(self.dialog, Some(Dialog::Prepare(..))) => {}
             Action::Submit(NAME) => self.confirm(),
             Action::Dismiss(DIALOG) => self.dialog = None,
             Action::Scroll(LIST, offset) => self.tab_mut().scroll = offset,
