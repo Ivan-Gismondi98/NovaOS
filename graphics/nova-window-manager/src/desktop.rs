@@ -1,11 +1,13 @@
 //! Superfici della scrivania, spazio che riservano ed elenco delle finestre per chi la mostra.
 
+use alloc::vec::Vec;
+
 use nova_display_protocol::{
     Desktops, EventKind, Margins, Message, News, Notification, OpenWindow, Panel, Place, Shortcut,
     Size, WindowId,
 };
 
-use crate::geometry::{Screen, sides};
+use crate::geometry::{Screen, sides, whole};
 use crate::{Bounds, ClientId, Window, WindowKey, WindowManager};
 
 /// Ogni lato può riservare al massimo questa parte dello schermo: alle finestre deve restare posto.
@@ -89,6 +91,10 @@ impl WindowManager {
                 let left = free.right() - gap - width;
                 Bounds::new(left, free.bottom() - gap - height, width, height)
             }
+            Place::Carried => {
+                let (x, y) = whole(self.hand);
+                Bounds::new(x - width / 2, y - height / 2, width, height)
+            }
             Place::Center => Bounds::new(
                 area.x + (area.width - width) / 2,
                 area.y + (area.height - height) / 2,
@@ -143,6 +149,48 @@ impl WindowManager {
             window.target = target;
         }
         self.configure(key);
+    }
+
+    /// Ciò che l'utente trascina segue il puntatore o il dito, e dock e barra sanno dove si trova.
+    pub(crate) fn follow_hand(&mut self) {
+        let is_carried = |window: &Window| {
+            let panel = window.panel();
+            panel.is_some_and(|panel| panel.place == Place::Carried)
+        };
+        let carried: Vec<WindowKey> = (self.windows.iter())
+            .filter(|window| is_carried(window))
+            .map(Window::key)
+            .collect();
+        let Some(first) = carried.first().copied() else {
+            self.carried.clear();
+            return;
+        };
+        for key in carried {
+            let place = self.window(key).and_then(|window| window.panel);
+            let Some(target) = place.map(|(panel, size)| self.panel_place(panel, size)) else {
+                continue;
+            };
+            if let Some(window) = self.window_mut(key) {
+                window.target = target;
+            }
+        }
+        let is_edge = |window: &Window| {
+            let panel = window.panel();
+            panel.is_some_and(|panel| {
+                matches!(panel.place, Place::Top | Place::Bottom | Place::Left)
+            })
+        };
+        let edges = self.windows.iter().filter(|window| is_edge(window));
+        let edges = edges.map(Window::key);
+        let edges: Vec<WindowKey> = edges.filter(|key| key.client == first.client).collect();
+        for key in edges {
+            let Some(position) = self.inside(key, self.hand) else {
+                continue;
+            };
+            if self.carried.insert(key, position) != Some(position) {
+                self.send_input(key, EventKind::CarriedMoved(position));
+            }
+        }
     }
 
     /// Finestra in uso. Una superficie della scrivania non lo è, anche quando ha la tastiera.
