@@ -26,8 +26,9 @@ pub struct Installed {
 }
 
 /// Applicazioni del sistema e loro icone.
-const ICONS: [(&str, &str); 4] = [
+const ICONS: [(&str, &str); 5] = [
     (SETTINGS, "settings"),
+    ("rustydisks", "disks"),
     ("rustyfiles", "files"),
     ("rustymonitor", "system-monitor"),
     (SHOT, "photos"),

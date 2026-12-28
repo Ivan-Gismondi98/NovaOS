@@ -29,7 +29,7 @@ La decisione 0193 chiede una finestra per esaminare, recuperare, eliminare e rip
 
 - Il servizio non può sapere se l'utente ha davvero confermato: spetta alla finestra, l'unica ad avere il canale.
 - Mentre si ripara un volume, nessun altro lo può aprire e il suo disco non si può preparare né dividere.
-- La finestra si realizza in una parte successiva. Fino ad allora il servizio lo usano solo le prove.
+- La finestra è RustyDisks, decisione [0211](0211-rustydisks.md).
 
 ## Verifica
 

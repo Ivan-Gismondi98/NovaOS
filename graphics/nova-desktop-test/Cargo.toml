@@ -32,6 +32,7 @@ nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
+nova-disk-repair = { path = "../../storage/nova-disk-repair" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-input-manager = { path = "../nova-input-manager" }
 nova-interaction = { path = "../nova-interaction" }
@@ -44,8 +45,10 @@ nova-renderer = { path = "../nova-renderer" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-theme = { path = "../nova-theme" }
+nova-vfs = { path = "../../storage/nova-vfs" }
 nova-window-manager = { path = "../nova-window-manager" }
 png = "=0.18.1"
+rusty-disks = { path = "../rusty-disks" }
 rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
 rusty-shot = { path = "../rusty-shot" }

@@ -15,7 +15,7 @@ use crate::protocol::{MAX_LENGTH, PROTOCOL, Reply, Request, SERVICE};
 
 /// Il programma sul disco.
 const PROGRAM: &str = "/programmi/riparazione-dischi";
-/// Basta per un disco di alcuni TiB: l'esame tiene in memoria le mappe dell'intero volume.
+/// Limite, che basta per un disco di alcuni TiB: l'esame tiene in memoria le mappe dell'intero volume.
 const MEMORY: u64 = 512 << 20;
 /// Le risposte non attendono mai il disco.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));

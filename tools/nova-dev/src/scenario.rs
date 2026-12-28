@@ -2623,6 +2623,28 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "rustydisks",
+        description: "un disco USB danneggiato, controllato e riparato con il mouse e poi con tastiera e lettore dello schermo",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Repairs),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Voce: «Esito del controllo di «FOTO», finestra di dialogo",
+            "Voce: ««perso 1.txt», 1 di 2, finestra di dialogo",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "schermata",
         description: "immagini dello schermo con il tasto Stamp, confrontate con ciò che si vedeva",
         program: Program::Kernel,

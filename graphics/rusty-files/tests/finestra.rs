@@ -34,6 +34,9 @@ struct State {
     /// Dischi che risulteranno in sola lettura.
     is_read_only: bool,
     has_lost_changes: bool,
+    can_repair: bool,
+    /// Quante volte è stato chiesto RustyDisks.
+    repairs: u32,
 }
 
 impl Disks for Fake {
@@ -76,6 +79,17 @@ impl Disks for Fake {
         let disks = &mut self.0.borrow_mut().disks;
         let disk = disks.iter_mut().find(|other| *other == disk).unwrap();
         disk.content = Content::Preparing;
+        Ok(())
+    }
+
+    fn can_repair(&self) -> bool {
+        self.0.borrow().can_repair
+    }
+
+    fn repair(&mut self) -> Result<(), String> {
+        let mut state = self.0.borrow_mut();
+        assert!(state.open.is_empty(), "un disco è ancora aperto");
+        state.repairs += 1;
         Ok(())
     }
 
@@ -553,6 +567,27 @@ fn a_removed_disk_closes_its_tabs() {
     window.look();
     assert_eq!(*window.files.place(), Place::Folder(window.root.clone()));
     assert_eq!(window.message(), "Il disco è stato tolto.");
+}
+
+#[test]
+fn the_repair_window_finds_the_disks_closed() {
+    let mut window = Window::new();
+    window.plug();
+    assert!(
+        window
+            .find(Role::NavigationItem, "Controlla un disco…")
+            .is_none()
+    );
+    // Anche un disco che qui non compare, perché non si legge più, si può controllare.
+    window.disks.0.borrow_mut().can_repair = true;
+    window.look();
+    window.go(STICK);
+    window.item("foto.jpg");
+    window.press("Copia");
+    window.go("Controlla un disco…");
+    assert_eq!(window.disks.0.borrow().repairs, 1);
+    assert_eq!(*window.files.place(), Place::Folder(window.root.clone()));
+    assert_eq!(window.message(), "RustyDisks è aperto.");
 }
 
 #[test]

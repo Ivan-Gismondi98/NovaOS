@@ -844,6 +844,8 @@ const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n
 
 /// Manifesto delle impostazioni, come nel volume del sistema.
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
+/// Manifesto di RustyDisks.
+const DISKS: &str = include_str!("../../../graphics/rusty-disks/applicazione.txt");
 /// Manifesto di RustyFiles.
 const FILES: &str = include_str!("../../../graphics/rusty-files/applicazione.txt");
 /// Manifesto di RustyShot.
@@ -933,6 +935,13 @@ pub(crate) fn create_desktop(
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
+        }
+        Script::Repairs => {
+            install_files(&content, programs)?;
+            install_repairs(&content, programs)?;
+            add_reader(&content)?;
+            let favorites = "preferita = rustyfiles\npreferita = rustydisks\n";
+            (&[(1001, READER)][..], favorites)
         }
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
@@ -1113,6 +1122,7 @@ fn prepare_real<'a>(
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
     }
+    install_repairs(&content, programs)?;
     add_services(directory)?;
     add_voice(&content)?;
     let content = [
@@ -1156,6 +1166,15 @@ fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), E
     add_translator(directory, &linux::translator()?)?;
     let terminal = content.join("programmi/compatibilita/terminale");
     fs::copy(find(programs, "terminale")?, terminal)?;
+    Ok(())
+}
+
+/// RustyDisks, e il servizio che ripara per suo conto.
+fn install_repairs(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    install_system(content, programs, "rustydisks", DISKS)?;
+    let service = "riparazione-dischi";
+    let path = content.join("programmi").join(service);
+    fs::copy(find(programs, service)?, path)?;
     Ok(())
 }
 
@@ -1267,6 +1286,16 @@ pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
     fs::write(&path, saved)?;
     crate::desktop::compare_shot(directory, &path, "mario-chiusa")?;
     Ok(())
+}
+
+/// Copia i documenti di un utente in una cartella nuova.
+pub(crate) fn documents(directory: &Path, user: &str) -> Result<PathBuf, Error> {
+    let volume = extract(directory)?;
+    let target = directory.join(format!("documenti-{user}"));
+    fs::create_dir_all(&target)?;
+    let request = format!("rdump /utenti/{user}/documenti {}", target.display());
+    image::execute(Command::new("debugfs").args(["-R", &request]).arg(&volume))?;
+    Ok(target.join("documenti"))
 }
 
 /// I gesti scelti da ognuno sono sul disco: tornare al profilo Standard con la tastiera non li cancella.

@@ -44,6 +44,16 @@ pub trait Disks {
     /// Vero, una volta sola, dopo che un disco è stato tolto prima di aver salvato tutto.
     fn has_lost_changes(&mut self) -> bool;
 
+    /// Vero se è collegato un disco che RustyDisks sa controllare, anche se qui non si riesce a leggere.
+    fn can_repair(&self) -> bool {
+        false
+    }
+
+    /// Apre RustyDisks. I dischi devono essere già chiusi.
+    fn repair(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// La cartella non serve più. Finché resta aperta altri programmi non possono modificare il disco, per esempio per
     /// una copia di sicurezza.
     fn close(&mut self, disk: &Disk);

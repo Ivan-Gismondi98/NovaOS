@@ -122,7 +122,10 @@ impl Desk {
             };
             view.handle(&mut self.state.face(part), event);
         }
-        self.state.take_commands()
+        let mut commands = self.state.take_commands();
+        // Qui le finestre possono essere di applicazioni mai avviate.
+        commands.retain(|command| !matches!(command, Command::Identify(_)));
+        commands
     }
 }
 
@@ -207,6 +210,7 @@ fn menus_open_below_their_button() {
 fn a_menu_closes_when_it_loses_the_keyboard() {
     let mut desk = Desk::new("", &[]);
     desk.click(Part::Bar, None, "Finestre");
+    desk.state.started(1, "lettere");
     desk.state.apply(open(1, 1, "Lettera", true));
     // Aperto con il mouse: nessun contorno finché non si usa un tasto.
     assert!(!desk.state.focused(Part::Menu, true));
@@ -472,6 +476,17 @@ fn at(seconds: u64) -> Duration {
 fn titles(state: &State) -> Vec<&str> {
     let entries = state.entries().iter();
     entries.map(|entry| entry.title.as_str()).collect()
+}
+
+#[test]
+fn an_application_opened_by_another_one_is_recognized() {
+    let mut desk = Desk::new("", &["Agenda", "Lettere"]);
+    desk.state.apply(open(9, 7, "Agenda", true));
+    assert_eq!(desk.state.take_commands(), [Command::Identify(7)]);
+    desk.state.started(7, "agenda");
+    desk.state.started(7, "agenda");
+    desk.state.apply(open(10, 7, "Agenda", false));
+    assert!(desk.state.take_commands().is_empty());
 }
 
 #[test]

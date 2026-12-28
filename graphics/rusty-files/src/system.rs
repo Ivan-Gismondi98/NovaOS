@@ -8,13 +8,20 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nova_app_client::Applications;
 use nova_external_disks::{DiskState, Error, ExternalDisks, Format, Id, Refusal, State, Volume};
+use nova_partition::LINUX_DATA;
 use nova_rt::ipc::Channel;
 use nova_ui::Options;
 
 use crate::{Content, Disk, Disks, MINIMUM, SIZE, TITLE};
 
 const NO_ANSWER: &str = "Il disco non risponde.";
+const IN_USE: &str =
+    "Un altro programma sta usando il disco. Se è RustyDisks, attendi che finisca.";
+/// Identificativo di RustyDisks.
+const DISKS: &str = "rustydisks";
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const READ_ONLY: &str = "Questo disco si può soltanto leggere.";
 /// Attesa massima perché un disco finisca di salvare.
 const SAVING: Duration = Duration::from_secs(20);
@@ -55,16 +62,22 @@ struct Known {
 pub struct System {
     service: Option<ExternalDisks>,
     known: BTreeMap<PathBuf, Known>,
+    /// Gestore delle applicazioni, a cui si può chiedere soltanto di aprire RustyDisks.
+    manager: Option<Applications>,
+    /// È collegato un volume di Linux, anche danneggiato.
+    has_linux: bool,
     /// Perdite di modifiche di cui si è già detto.
     losses: u32,
 }
 
 impl System {
     #[must_use]
-    pub fn new(service: Option<Channel>) -> Self {
+    pub fn new(service: Option<Channel>, manager: Option<Channel>) -> Self {
         let mut system = Self {
             service: service.map(ExternalDisks),
             known: BTreeMap::new(),
+            manager: manager.map(Applications::new),
+            has_linux: false,
             losses: 0,
         };
         // Quelle di prima non riguardano questa finestra.
@@ -177,6 +190,7 @@ impl Disks for System {
         // Prima dei volumi: un disco pronto tra le due letture compare in entrambe, invece che in nessuna.
         let mut unknown: Vec<_> = self.unknown().collect();
         let mut volumes = self.volumes();
+        self.has_linux = volumes.iter().any(|volume| volume.kind == LINUX_DATA.0);
         volumes.retain(|volume| !matches!(volume.state, State::Failed | State::Unsupported));
         self.known.retain(|path, known| {
             let is_same =
@@ -234,7 +248,10 @@ impl Disks for System {
         let is_shared = is_shared && matches!(known.usage, Use::Closed | Use::Shared);
         let _ = detach_folder(path);
         self.set(path, Use::Closed);
-        self.attach(path, false).map_err(|_| NO_ANSWER)?;
+        self.attach(path, false).map_err(|error| match error {
+            Error::Refused(Refusal::Busy) => IN_USE,
+            _ => NO_ANSWER,
+        })?;
         let usage = if is_shared { Use::Shared } else { Use::Reading };
         self.set(path, usage);
         Ok(())
@@ -297,6 +314,23 @@ impl Disks for System {
                 }
                 _ => NO_ANSWER.into(),
             })
+    }
+
+    fn can_repair(&self) -> bool {
+        self.has_linux && self.manager.is_some()
+    }
+
+    fn repair(&mut self) -> Result<(), String> {
+        let failed = "RustyDisks non si è aperto. Chiudi qualche applicazione e riprova.";
+        let manager = self.manager.as_mut().ok_or(failed)?;
+        let launched = manager.launch(DISKS, TIMEOUT);
+        launched.map(drop).map_err(|error| {
+            if !matches!(error, nova_app_client::Error::Refused(_)) {
+                // Una risposta in ritardo si confonderebbe con la prossima.
+                self.manager = None;
+            }
+            failed.into()
+        })
     }
 
     fn has_lost_changes(&mut self) -> bool {

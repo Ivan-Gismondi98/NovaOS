@@ -344,6 +344,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0208](0208-posizione-della-barra.md) | Posizione della barra | Presa durante la delega del 27 dicembre, da rivedere |
 | [0209](0209-pagina-delle-copie.md) | Pagina delle copie di sicurezza | Da approvare |
 | [0210](0210-memoria-delle-applicazioni.md) | Memoria delle applicazioni occupata solo quando serve | Da approvare |
+| [0211](0211-rustydisks.md) | RustyDisks, la finestra che ripara i dischi esterni | Piano approvato, dettagli da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

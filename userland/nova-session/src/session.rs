@@ -72,6 +72,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         updates: service(nova_update_client::SERVICE).map(Updates),
         clock: service(nova_clock_client::SERVICE).map(Clock),
         display: service(nova_display_client::SERVICE).map(Door),
+        repairs: disks.as_ref().and_then(|disks| disks.share_repair().ok()),
         machine: take_service(MACHINE).and_then(Handle::from_raw),
     };
     let mut services = vec![("identita", identity)];

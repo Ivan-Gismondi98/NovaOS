@@ -15,8 +15,10 @@ png = "=0.18.1"
 zune-jpeg = { version = "=0.5.19", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-client = { path = "../../applications/nova-app-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
+nova-partition = { path = "../../storage/nova-partition" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 

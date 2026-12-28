@@ -110,7 +110,7 @@ Peso 4, conclusa.
 - QEMU, `dischi-esterni`: file creati, rinominati ed eliminati su chiavette FAT ed exFAT
 - QEMU, `dischi-esterni`: disco cancellato e preparato da capo, in exFAT o in ext4
 - QEMU, `dischi-esterni`: nome dei dischi e avviso se uno viene tolto durante una scrittura
-- da fare: scrittura di file sui dischi esterni e rimozione sicura per l'utente
+- QEMU, `rustyfiles`: dischi esterni aperti in scrittura solo per il tempo di un'azione, così si possono togliere senza un comando
 - QEMU, `audio-usb`: cuffie e casse USB
 - da fare: altri dispositivi USB, come telecamere e stampanti
 - QEMU, `disco-sata`: dischi SATA
@@ -131,7 +131,7 @@ Peso 3, conclusa.
 - QEMU, `recupero`: copia su un altro disco dei file ancora leggibili, con un rapporto
 - QEMU, `recupero`: eliminazione delle parti irrecuperabili, con una conferma per ogni file
 - QEMU, `riparazione-esterna`: servizio che esamina, recupera e ripara un disco esterno per conto di una finestra
-- da fare: finestra per esaminare, recuperare e riparare un disco
+- QEMU, `rustydisks`: RustyDisks, finestra che controlla e ripara un disco esterno con una conferma per ogni parte irrecuperabile
 - QEMU, `dischi-esterni`: volumi creati ed eliminati su un disco esterno
 - da fare: volumi ridimensionati, e programma per dividere un disco
 

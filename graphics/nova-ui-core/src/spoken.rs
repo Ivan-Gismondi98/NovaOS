@@ -161,6 +161,9 @@ fn typed(value: &str, old: &str) -> String {
     }
 }
 
+/// Byte che il servizio grafico accetta per una descrizione.
+const LENGTH: usize = 256;
+
 /// Segue una schermata per conto di un lettore.
 #[derive(Clone, Debug, Default)]
 pub struct Narrator {
@@ -198,7 +201,19 @@ impl Narrator {
         self.layer = layer.id;
         self.node = node.cloned();
         parts.retain(|part| !part.is_empty());
-        (!parts.is_empty()).then(|| parts.join(". "))
+        let last = parts.pop()?;
+        let mut text = parts.join(". ");
+        // Di una domanda lunga si accorcia il testo: il componente che risponderebbe a Invio va detto sempre.
+        let room = LENGTH.saturating_sub(last.len() + 2);
+        if text.len() > room {
+            text.truncate(text.floor_char_boundary(room.saturating_sub('…'.len_utf8())));
+            text.push('…');
+        }
+        if !text.is_empty() {
+            text.push_str(". ");
+        }
+        text.push_str(&last);
+        Some(text)
     }
 }
 
