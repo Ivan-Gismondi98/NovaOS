@@ -19,7 +19,9 @@ use crate::*;
 
 const STYLE: Style = Style {
     title_height: 40,
-    button_width: 40,
+    button_width: 30,
+    button_margin: 5,
+    has_buttons_on_right: false,
     grip: 6,
 };
 const LEFT: Bounds = Bounds::new(0, 0, 1920, 1080);
@@ -447,9 +449,9 @@ fn windows_move_but_stay_reachable() {
     // Alla fine il puntatore è ancora sulla barra: il programma non riceve nulla.
     assert_eq!(program.take(&mut manager, 1), []);
 
-    let title = (bounds(&manager).x + 470, bounds(&manager).y - 20);
+    let title = (bounds(&manager).x + 590, bounds(&manager).y - 20);
     drag(&mut manager, title, (10, 10));
-    assert_eq!(bounds(&manager), Bounds::new(48 + 120 - 600, 40, 600, 400));
+    assert_eq!(bounds(&manager), Bounds::new(48 - 600, 40, 600, 400));
     let title = (10, 20);
     drag(&mut manager, title, (900, 1070));
     assert_eq!(bounds(&manager).y, 1080);
@@ -538,8 +540,8 @@ fn windows_opened_before_the_desktop_find_the_same_place() {
             let window = manager.window(program.key(2)).unwrap().content_bounds();
             drag(
                 &mut manager,
-                (window.x + 5, window.y - 5),
-                (window.x + 105, window.y + 95),
+                (window.x + 205, window.y - 5),
+                (window.x + 305, window.y + 95),
             );
         }
         if !is_desktop_first {
@@ -617,7 +619,7 @@ fn a_maximized_window_fills_the_screen_and_returns() {
     let mut manager = manager();
     let mut program = Program::new(&mut manager);
     let start = program.show(&mut manager, 1);
-    let button = at(start.right() - 60, start.y - 20);
+    let button = at(start.x + 80, start.y - 20);
     click(&mut manager, button);
     assert_eq!(program.draw(&mut manager, 1).0.size, size(1920, 1040));
     manager.compose(NOW);
@@ -661,9 +663,9 @@ fn a_minimized_window_disappears_until_it_is_called_back() {
             .count()
     };
 
-    // Il terzo pulsante da destra. La tastiera passa all'altra finestra.
+    // Il secondo pulsante. La tastiera passa all'altra finestra.
     let bounds = manager.window(second).unwrap().content_bounds();
-    let button = at(bounds.right() - 100, bounds.y - 20);
+    let button = at(bounds.x + 50, bounds.y - 20);
     assert_eq!(
         manager.window(second).unwrap().part_at(STYLE, button),
         Some(Part::Minimize)
@@ -700,8 +702,8 @@ fn a_button_acts_only_when_released_over_it() {
     let mut manager = manager();
     let mut program = Program::new(&mut manager);
     let start = program.show(&mut manager, 1);
-    let close = (start.right() - 10, start.y - 10);
-    drag(&mut manager, close, (close.0 - 300, close.1));
+    let close = (start.x + 10, start.y - 10);
+    drag(&mut manager, close, (close.0 + 300, close.1));
     assert_eq!(program.take(&mut manager, 1), []);
     click(&mut manager, at(close.0, close.1));
     assert_eq!(
@@ -888,13 +890,13 @@ fn touches_follow_the_first_finger() {
         ]
     );
 
-    manager.touch(1, Phase::Down, at(bounds.x + 10, bounds.y - 10));
-    manager.touch(1, Phase::Moved, at(bounds.x + 60, bounds.y + 10));
-    manager.touch(1, Phase::Up, at(bounds.x + 60, bounds.y + 10));
+    manager.touch(1, Phase::Down, at(bounds.x + 210, bounds.y - 10));
+    manager.touch(1, Phase::Moved, at(bounds.x + 260, bounds.y + 10));
+    manager.touch(1, Phase::Up, at(bounds.x + 260, bounds.y + 10));
     manager.touch_frame(NOW);
     let moved = manager.windows().next().unwrap().content_bounds();
     assert_eq!((moved.x, moved.y), (bounds.x + 50, bounds.y + 20));
-    let close = at(moved.right() - 5, moved.y - 5);
+    let close = at(moved.x + 5, moved.y - 5);
     manager.touch(1, Phase::Down, close);
     manager.touch(1, Phase::Cancelled, close);
     assert_eq!(program.take(&mut manager, 1), []);
@@ -911,7 +913,7 @@ fn closing_during_a_drag_is_harmless() {
     other.show(&mut manager, 1);
     let bounds = program.show(&mut manager, 1);
     other.take(&mut manager, 1);
-    manager.pointer_moved(at(bounds.x + 9, bounds.y - 9), NOW);
+    manager.pointer_moved(at(bounds.x + 209, bounds.y - 9), NOW);
     manager.pointer_button(Button::Primary, true, NOW);
     manager.disconnect(program.client);
     manager.pointer_moved(at(bounds.x + 9, bounds.y + 90), NOW);
@@ -2435,4 +2437,156 @@ fn a_window_dragged_to_an_edge_lands_there() {
         let is_filled = manager.window(key).unwrap().fill().is_some();
         assert_eq!(is_filled, phase == Phase::Up);
     }
+}
+
+#[test]
+fn title_buttons_stand_on_the_side_the_user_chose() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let expected = [
+        (0, Part::Close),
+        (34, Part::Close),
+        (35, Part::Minimize),
+        (64, Part::Minimize),
+        (65, Part::Maximize),
+        (99, Part::Maximize),
+    ];
+    let part = |style, x| {
+        let window = manager.window(program.key(1)).unwrap();
+        window.part_at(style, at(x, start.y - 20)).unwrap()
+    };
+    let right = Style {
+        has_buttons_on_right: true,
+        ..STYLE
+    };
+    for (x, button) in expected {
+        assert_eq!(part(STYLE, start.x + x), button, "{x}");
+        assert_eq!(part(right, start.right() - 100 + x), button, "{x}");
+    }
+    assert_eq!(part(STYLE, start.x + 100), Part::Title);
+    assert_eq!(part(right, start.right() - 101), Part::Title);
+    assert_eq!(part(right, start.x), Part::Title);
+}
+
+#[test]
+fn a_part_of_the_title_stays_on_the_screen_beside_the_buttons() {
+    let mut manager = manager();
+    manager.set_screens(vec![Screen {
+        area: LEFT,
+        scale: scale(100),
+    }]);
+    let mut program = Program::new(&mut manager);
+    for has_buttons_on_right in [false, true] {
+        let style = Style {
+            has_buttons_on_right,
+            ..STYLE
+        };
+        manager.style = style;
+        for x in [-9000, 9000] {
+            let start = program.show(&mut manager, 1);
+            let from = (start.x + 200, start.y - 20);
+            drag(&mut manager, from, (from.0 + x, from.1 + 50));
+            let window = manager.window(program.key(1)).unwrap();
+            let bounds = window.bounds(style);
+            let title = (LEFT.x..LEFT.right())
+                .filter(|x| window.part_at(style, at(*x, bounds.y + 10)) == Some(Part::Title));
+            assert!(title.count() >= 48, "{has_buttons_on_right} {x}");
+            program.ask(&mut manager, &Request::Close(WindowId(1)));
+        }
+    }
+}
+
+#[test]
+fn title_buttons_follow_the_pointer_and_the_fingers() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let key = program.key(1);
+    let (close, title) = (
+        at(start.x + 10, start.y - 20),
+        at(start.x + 200, start.y - 20),
+    );
+    let pointed = |is_pressed| TitleButtons {
+        pointed: Some(Part::Close),
+        is_pressed,
+        has_symbols: true,
+    };
+    assert_eq!(manager.title_buttons(key), TitleButtons::default());
+    manager.pointer_moved(close, NOW);
+    assert_eq!(manager.title_buttons(key), pointed(false));
+    manager.pointer_button(Button::Primary, true, NOW);
+    assert_eq!(manager.title_buttons(key), pointed(true));
+    // Lontano dal pulsante il rilascio non farebbe nulla.
+    manager.pointer_moved(title, NOW);
+    assert_eq!(manager.title_buttons(key), TitleButtons::default());
+    manager.pointer_button(Button::Primary, false, NOW);
+
+    // Dopo un tocco i simboli restano, ma nessun pulsante è indicato.
+    manager.pointer_moved(close, NOW);
+    manager.touch(1, Phase::Down, title);
+    let named = TitleButtons {
+        has_symbols: true,
+        ..TitleButtons::default()
+    };
+    assert_eq!(manager.title_buttons(key), named);
+    manager.touch(1, Phase::Up, title);
+    manager.touch_frame(NOW);
+    assert_eq!(manager.title_buttons(key), named);
+    manager.touch(1, Phase::Down, close);
+    assert_eq!(manager.title_buttons(key), pointed(true));
+    manager.touch(1, Phase::Cancelled, close);
+    manager.touch_frame(NOW);
+    manager.pointer_moved(title, NOW);
+    assert_eq!(manager.title_buttons(key), TitleButtons::default());
+
+    // Senza più il mouse, nulla resta indicato.
+    manager.pointer_moved(close, NOW);
+    manager.cancel_pointer(NOW);
+    assert_eq!(manager.title_buttons(key), TitleButtons::default());
+}
+
+#[test]
+fn title_buttons_are_named_for_who_needs_it() {
+    let mut manager = manager();
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    let key = program.key(1);
+    let place = |x| at(start.x + x, start.y - 20);
+    let base = appearance("pure");
+    manager.set_style(STYLE, base);
+    manager.pointer_moved(place(10), NOW);
+    assert_eq!(manager.take_description(), None);
+    manager.pointer_moved(place(200), NOW);
+    let contrast = Appearance {
+        increased_contrast: true,
+        ..base
+    };
+    manager.set_style(STYLE, contrast);
+    assert!(manager.title_buttons(key).has_symbols);
+
+    let aloud = Appearance {
+        is_read_aloud: true,
+        ..base
+    };
+    manager.set_style(STYLE, aloud);
+    assert!(manager.title_buttons(key).has_symbols);
+    let said = |manager: &mut WindowManager, x| {
+        manager.pointer_moved(place(x), NOW);
+        manager.take_description()
+    };
+    let speech = |text| Some(Speech::new(text));
+    assert_eq!(said(&mut manager, 10), speech("Chiudi, pulsante"));
+    // Una volta sola, finché resta lì.
+    assert_eq!(said(&mut manager, 12), None);
+    assert_eq!(said(&mut manager, 50), speech("Riduci a icona, pulsante"));
+    assert_eq!(said(&mut manager, 80), speech("Ingrandisci, pulsante"));
+    assert_eq!(said(&mut manager, 200), None);
+    assert_eq!(said(&mut manager, 80), speech("Ingrandisci, pulsante"));
+    manager.toggle_maximized(key);
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    manager.pointer_moved(at(300, 20), NOW);
+    manager.pointer_moved(at(80, 20), NOW);
+    assert_eq!(manager.take_description(), speech("Ripristina, pulsante"));
 }

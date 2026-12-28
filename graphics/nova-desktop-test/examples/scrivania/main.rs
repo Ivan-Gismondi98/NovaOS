@@ -53,6 +53,8 @@ const BACKSPACE: (u16, &str) = (0x2a, "backspace");
 const Z: (u16, &str) = (0x1d, "z");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
+/// I pulsanti delle finestre stanno a destra del titolo.
+const RIGHT_BUTTONS: &str = "aspetto = scuro\ntema-scuro = cosmic\npulsanti-finestre = destra";
 /// Accesa, invece di lasciar decidere al computer: le immagini attese non dipendono dalla sua velocità.
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa";
 /// Come in `tools/nova-dev`, `volume.rs`.
@@ -2259,6 +2261,15 @@ fn mario_desktops(session: &mut Session) -> Outcome {
     session.look("appunti")?;
     session.click(Part::Dock, "Ricette")?;
     session.look("insieme")?;
+    // I pulsanti della finestra rispondono al puntatore. Lasciati altrove, non fanno nulla.
+    session.point_title_button(1)?;
+    session.look("riduci-indicato")?;
+    session.point_title_button(0)?;
+    session.hold_button(true)?;
+    session.look("chiudi-premuto")?;
+    session.point_at(640, 500)?;
+    session.look("chiudi-lasciato")?;
+    session.hold_button(false)?;
     session.click(Part::Bar, "Finestre")?;
     session.look("un-desktop")?;
     session.click(Part::Menu, "Sposta nel desktop seguente")?;
@@ -2472,7 +2483,7 @@ const LAYOUTS: [Turn; 2] = [
 const VIRTUAL_DESKTOPS: [Turn; 3] = [
     ("mario", "", mario_desktops, End::LogOut),
     ("anna", DEEP_BLUE, anna_desktops, End::LogOut),
-    ("luca", COSMIC, luca_desktops, End::ShutDown),
+    ("luca", RIGHT_BUTTONS, luca_desktops, End::ShutDown),
 ];
 
 /// Inizio del cursore della dimensione.
@@ -2659,6 +2670,9 @@ fn lettore(output: &Path) -> Outcome<String> {
     session.write("spesa")?;
     session.key(BACKSPACE)?;
     session.look("scritto")?;
+    // I pulsanti della finestra hanno solo il mouse e le dita, quindi il loro nome si sente puntandoli.
+    session.point_title_button(1)?;
+    session.look("riduci")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("impostazioni")?;
     for _ in 0..4 {

@@ -1096,6 +1096,7 @@ pub(crate) fn create_preferences(
 }
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
+const RIGHT_BUTTONS: &str = "aspetto = scuro\ntema-scuro = cosmic\npulsanti-finestre = destra\n";
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
                       lettore-schermo = acceso\n";
@@ -1331,7 +1332,7 @@ fn prepare_desktop<'a>(
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::VirtualDesktops => (
-            &[(1001, DEEP_BLUE), (1002, COSMIC)][..],
+            &[(1001, DEEP_BLUE), (1002, RIGHT_BUTTONS)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::Heard => {

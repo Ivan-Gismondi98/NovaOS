@@ -64,7 +64,7 @@ pub struct WindowManager {
     pub(crate) style: Style,
     pub(crate) screens: Vec<Screen>,
     /// Aspetto comunicato ai programmi.
-    appearance: Option<Appearance>,
+    pub(crate) appearance: Option<Appearance>,
     clients: BTreeMap<ClientId, Client>,
     /// Dalla più lontana alla più vicina.
     pub(crate) windows: Vec<Window>,
@@ -102,7 +102,7 @@ pub struct WindowManager {
     /// Lo ha chiesto e chi avvia il sistema non lo sa ancora.
     pub(crate) has_asked_lock: bool,
     /// Da dire, se un lettore dello schermo è acceso. Conta solo l'ultima.
-    description: Option<Speech>,
+    pub(crate) description: Option<Speech>,
     pub(crate) desktops: Desktops,
     /// Desktop come li conosce la scrivania.
     pub(crate) known_desktops: Desktops,
@@ -246,7 +246,7 @@ impl WindowManager {
                     return Ok(());
                 }
                 // Barra e pulsanti devono restare utilizzabili.
-                let least = REACHABLE + 3 * self.style.button_width;
+                let least = REACHABLE + self.style.buttons_width();
                 let (width, height) = sides(minimum);
                 let minimum = crate::geometry::size(width.max(least), height);
                 let target = self.first_place(size, minimum);
@@ -1104,8 +1104,14 @@ impl WindowManager {
 
 /// Posizione più vicina a quella del contenuto `bounds` in cui la barra del titolo si può afferrare.
 fn reachable(area: Bounds, bounds: Bounds, style: Style) -> (i32, i32) {
-    let least = area.x + REACHABLE + 3 * style.button_width - bounds.width;
-    let most = area.right() - REACHABLE;
+    // I pulsanti non bastano: per spostarla serve un tratto di titolo.
+    let (before, after) = if style.has_buttons_on_right {
+        (0, style.buttons_width())
+    } else {
+        (style.buttons_width(), 0)
+    };
+    let least = area.x + REACHABLE + after - bounds.width;
+    let most = area.right() - REACHABLE - before;
     let top = area.y + style.title_height;
     (
         bounds.x.clamp(least.min(most), most.max(least)),

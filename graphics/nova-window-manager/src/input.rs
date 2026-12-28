@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Point};
+use nova_display_protocol::{Button, Cursor, EventKind, Modifiers, Phase, Point, Speech};
 
 use crate::geometry::{screen_near, whole};
 use crate::manager::filled;
@@ -99,9 +99,24 @@ impl Default for TitleClicks {
     }
 }
 
+/// Come si mostrano i pulsanti della barra del titolo di una finestra.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TitleButtons {
+    /// Quello sotto al puntatore o al dito.
+    pub pointed: Option<Part>,
+    /// Rilasciandolo adesso agirebbe.
+    pub is_pressed: bool,
+    /// I simboli si vedono: la funzione non si affida soltanto a colore e posizione.
+    pub has_symbols: bool,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Pointer {
     position: Point,
+    /// È stato usato per ultimo, invece delle dita: solo allora indica qualcosa.
+    is_used: bool,
+    /// Ultimo pulsante della barra del titolo indicato.
+    pointed: Option<(WindowKey, Part)>,
     /// Finestra che ha ricevuto l'ultimo movimento.
     inside: Option<WindowKey>,
     pressed: Vec<Button>,
@@ -113,6 +128,8 @@ pub(crate) struct Pointer {
 #[derive(Debug, Default)]
 pub(crate) struct Touch {
     fingers: Vec<(u16, Point)>,
+    /// Le dita sono state usate per ultime.
+    is_used: bool,
     /// Vale per tutte le dita, finché l'ultima non si alza.
     grab: Option<Grab>,
 }
@@ -132,16 +149,23 @@ impl Window {
         let bounds = self.bounds(style);
         if bounds.contains(point) {
             let (x, y) = whole(point);
-            return Some(if y >= bounds.y + style.title_height {
-                Part::Content
-            } else if x >= bounds.right() - style.button_width {
+            if y >= bounds.y + style.title_height {
+                return Some(Part::Content);
+            }
+            let start = if style.has_buttons_on_right {
+                bounds.right() - style.buttons_width()
+            } else {
+                bounds.x
+            };
+            let (x, first) = (x - start, style.button_margin + style.button_width);
+            return Some(if x < 0 || x >= style.buttons_width() {
+                Part::Title
+            } else if x < first {
                 Part::Close
-            } else if x >= bounds.right() - 2 * style.button_width {
-                Part::Maximize
-            } else if x >= bounds.right() - 3 * style.button_width {
+            } else if x < first + style.button_width {
                 Part::Minimize
             } else {
-                Part::Title
+                Part::Maximize
             });
         }
         if self.is_maximized() || !bounds.grown(style.grip).contains(point) {
@@ -167,6 +191,65 @@ impl WindowManager {
             .rev()
             .filter(|window| self.is_here(window))
             .find_map(|window| Some((window.key, window.part_at(self.style, point)?)))
+    }
+
+    /// Pulsante di una barra del titolo sotto al puntatore o al primo dito, e se è premuto.
+    fn pointed_button(&self) -> Option<(WindowKey, Part, bool)> {
+        let finger = self.touch.fingers.first().map(|(_, position)| *position);
+        let (grab, position) = match finger {
+            Some(finger) => (Some(self.touch.grab?), finger),
+            None if self.pointer.is_used => (self.pointer.grab, self.pointer.position),
+            None => return None,
+        };
+        let hit = self.hit(position);
+        match grab {
+            Some(Grab::Button(window, part)) => {
+                (hit == Some((window, part))).then_some((window, part, true))
+            }
+            Some(_) => None,
+            None => hit
+                .filter(|(_, part)| matches!(part, Part::Close | Part::Minimize | Part::Maximize))
+                .map(|(window, part)| (window, part, false)),
+        }
+    }
+
+    pub fn title_buttons(&self, window: WindowKey) -> TitleButtons {
+        let pointed = self.pointed_button().filter(|(key, ..)| *key == window);
+        let is_helped = self
+            .appearance
+            .is_some_and(|appearance| appearance.increased_contrast || appearance.is_read_aloud);
+        TitleButtons {
+            pointed: pointed.map(|(_, part, _)| part),
+            is_pressed: pointed.is_some_and(|(.., is_pressed)| is_pressed),
+            has_symbols: pointed.is_some() || is_helped || self.touch.is_used,
+        }
+    }
+
+    /// Dice al lettore dello schermo il pulsante appena raggiunto: con la tastiera non ci si arriva.
+    fn name_button(&mut self) {
+        let pointed = self
+            .pointed_button()
+            .map(|(window, part, _)| (window, part));
+        if self.pointer.pointed == pointed {
+            return;
+        }
+        self.pointer.pointed = pointed;
+        let Some((window, part)) = pointed else {
+            return;
+        };
+        if !self
+            .appearance
+            .is_some_and(|appearance| appearance.is_read_aloud)
+        {
+            return;
+        }
+        let is_maximized = self.window(window).is_some_and(Window::is_maximized);
+        self.description = Some(Speech::new(match part {
+            Part::Close => "Chiudi, pulsante",
+            Part::Minimize => "Riduci a icona, pulsante",
+            _ if is_maximized => "Ripristina, pulsante",
+            _ => "Ingrandisci, pulsante",
+        }));
     }
 
     pub fn pointer_position(&self) -> Point {
@@ -205,11 +288,14 @@ impl WindowManager {
     pub fn pointer_moved(&mut self, position: Point, time: Duration) {
         self.now = time;
         self.pointer.position = position;
+        self.pointer.is_used = true;
+        self.touch.is_used = false;
         match self.pointer.grab {
             Some(Grab::Content(window)) => self.send_pointer(window),
             Some(grab) => self.pointer.grab = Some(self.drag(grab, position)),
             None => self.hover(),
         }
+        self.name_button();
     }
 
     pub fn pointer_button(&mut self, button: Button, is_pressed: bool, time: Duration) {
@@ -311,6 +397,7 @@ impl WindowManager {
     pub fn cancel_pointer(&mut self, time: Duration) {
         self.now = time;
         self.pointer.pressed.clear();
+        self.pointer.is_used = false;
         self.pointer.title_click = None;
         if let Some(grab) = self.pointer.grab.take()
             && let Grab::Content(window) = grab
@@ -340,6 +427,8 @@ impl WindowManager {
         match (phase, known) {
             (Phase::Down, None) => {
                 if self.touch.fingers.is_empty() {
+                    self.pointer.is_used = false;
+                    self.touch.is_used = true;
                     self.pointer.title_click = None;
                     self.touch.grab = Some(self.press(position, true));
                 }
@@ -381,6 +470,7 @@ impl WindowManager {
                 self.touch.grab = None;
             }
         }
+        self.name_button();
     }
 
     pub fn touch_frame(&mut self, time: Duration) {
