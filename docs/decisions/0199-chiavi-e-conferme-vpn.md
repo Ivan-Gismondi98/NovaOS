@@ -1,6 +1,6 @@
 # 0199 — Chiavi della VPN e conferma dell'amministratore
 
-- **Stato:** Approvata; i dettagli indicati sotto sono scelti per delega, da rivedere
+- **Stato:** Approvata; i dettagli indicati sotto sono scelti per delega, da rivedere. Collegarsi ed eliminare la propria VPN senza essere amministratore è confermato da Il Señor il 28 dicembre 2026
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Il Señor, responsabile del progetto, con il piano della VPN
 - **Riferimenti:** decisioni [0031](0031-segreti.md), [0195](0195-vpn-wireguard.md) e [0198](0198-servizio-vpn.md); [VPN WireGuard](../network/vpn-wireguard.md)

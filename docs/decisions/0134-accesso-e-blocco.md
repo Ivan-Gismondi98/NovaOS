@@ -1,6 +1,6 @@
 # 0134 — Accesso e blocco dello schermo
 
-- **Stato:** Piano approvato; piano operativo e dettagli scelti dall'autore durante la delega della notte, da rivedere
+- **Stato:** Piano approvato; piano operativo e dettagli scelti dall'autore durante la delega della notte, da rivedere. I 10 minuti del blocco automatico sono confermati da Il Señor il 28 dicembre 2026
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Responsabile del progetto, con il piano della Fase 13
 - **Riferimenti:** decisioni [0025](0025-programma-iniziale.md), [0102](0102-barra-dock-e-ripartenza.md) e [0133](0133-panoramica.md)

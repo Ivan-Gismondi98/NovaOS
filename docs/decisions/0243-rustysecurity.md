@@ -1,8 +1,8 @@
 # 0243 — RustySecurity e lettura del registro delle operazioni
 
-- **Stato:** Scelte prese durante la delega della notte del 27 dicembre, da rivedere
+- **Stato:** Scelte prese durante la delega della notte del 27 dicembre, da rivedere. «Chi legge» è confermato
 - **Data:** 28 dicembre 2026
-- **Approvata da:** Da approvare
+- **Approvata da:** Il Señor il 28 dicembre 2026, solo per «Chi legge»
 - **Riferimenti:** specifica, cap. 19 e REV15 (nome); decisioni [0028](0028-registro-delle-operazioni.md) e [0209](0209-pagina-delle-copie-di-sicurezza.md)
 
 ## Contesto

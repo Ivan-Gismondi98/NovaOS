@@ -1,8 +1,8 @@
 # 0171 — Spegnimento dello schermo
 
-- **Stato:** Presa dall'autore durante la delega della notte, da rivedere
+- **Stato:** Presa dall'autore durante la delega della notte. I 15 minuti sono confermati; il resto è da rivedere
 - **Data:** 27 dicembre 2026
-- **Approvata da:** Da approvare
+- **Approvata da:** Il Señor il 28 dicembre 2026, solo per i 15 minuti iniziali
 - **Riferimenti:** specifica, Fase 13; aggiorna la decisione [0134](0134-accesso-e-blocco.md)
 
 ## Contesto
