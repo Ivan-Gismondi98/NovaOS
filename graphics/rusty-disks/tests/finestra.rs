@@ -22,6 +22,8 @@ use rusty_disks::{Disks, Repair, Volume};
 const ENTER: u16 = 0x28;
 const ESCAPE: u16 = 0x29;
 const TAB: u16 = 0x2b;
+const HOME: u16 = 0x4a;
+const RIGHT: u16 = 0x4f;
 
 #[derive(Clone)]
 struct Fake(Rc<RefCell<World>>);
@@ -46,6 +48,10 @@ struct World {
     asked: Vec<Request>,
     is_stuck: bool,
     is_gone: bool,
+    /// Il lavoro che non riesce fa lasciare il volume.
+    is_idle: bool,
+    /// Byte a cui si può portare il primo volume.
+    room: Option<u64>,
 }
 
 impl World {
@@ -67,7 +73,7 @@ impl World {
         self.state.phase = Phase::Ready;
         self.state.failure = self.failure.take();
         if self.state.failure.is_some() {
-            if matches!(request, Request::Examine(_)) {
+            if matches!(request, Request::Examine(_)) || self.is_idle {
                 self.state.phase = Phase::Idle;
             }
             if self.state.failure == Some(Failure::Changed) {
@@ -98,6 +104,13 @@ impl World {
                 self.state.eliminated += 1;
                 self.examine();
             }
+            Request::Extend { sectors } => {
+                let volume = &mut self.volumes[0];
+                volume.size = sectors * 512;
+                volume.target.connection += 10;
+                self.state.is_short = false;
+                self.examine();
+            }
             _ => unreachable!(),
         }
     }
@@ -106,6 +119,12 @@ impl World {
 impl Disks for Fake {
     fn volumes(&mut self) -> Vec<Volume> {
         self.0.borrow().volumes.clone()
+    }
+
+    fn room(&mut self, target: &Target) -> Option<u64> {
+        let world = self.0.borrow();
+        assert_eq!(*target, world.volumes[0].target);
+        world.room
     }
 
     fn ask(&mut self, request: &Request) -> Option<Reply> {
@@ -156,6 +175,7 @@ impl Disks for Fake {
                     Request::Rescue(_) => Phase::Rescuing,
                     Request::Repair => Phase::Repairing,
                     Request::Preview { .. } => Phase::Previewing,
+                    Request::Extend { .. } => Phase::Extending,
                     _ => Phase::Eliminating,
                 };
                 if !matches!(request, Request::Eliminate { .. }) {
@@ -217,6 +237,8 @@ impl Window {
             asked: Vec::new(),
             is_stuck: false,
             is_gone: false,
+            is_idle: false,
+            room: None,
         };
         world.state.backups = Backups::Absent;
         change(&mut world);
@@ -583,6 +605,14 @@ fn everything_fits_in_a_small_window_with_large_text() {
             window.wait();
         }
         window.reach("Non eliminare");
+
+        let mut window = healthy(Some(4_000_000 * MIB), |world| world.state.is_short = true);
+        window.send(EventKind::Styled(preferences.at(noon, false).unwrap().1));
+        window.resize(width, height);
+        window.reach("Allunga…");
+        window.reach("Allunga");
+        window.wait();
+        assert_eq!(extensions(&window), [4_000_000 * MIB]);
     }
 }
 
@@ -599,4 +629,130 @@ impl Window {
         }
         panic!("{name} non si raggiunge");
     }
+}
+
+const MIB: u64 = 1 << 20;
+
+/// Volume integro da 48 MiB, che si può allungare fino a `room`.
+fn healthy(room: Option<u64>, change: impl FnOnce(&mut World)) -> Window {
+    let mut window = Window::new(|world| {
+        world.losses.clear();
+        world.fixable = 0;
+        world.volumes[0].size = 48 * MIB;
+        world.room = room;
+        change(world);
+    });
+    window.examine();
+    window
+}
+
+fn extensions(window: &Window) -> Vec<u64> {
+    let world = window.world();
+    let requests = world.asked.iter();
+    let lengths = requests.filter_map(|request| match request {
+        Request::Extend { sectors } => Some(sectors * 512),
+        _ => None,
+    });
+    lengths.collect()
+}
+
+#[test]
+fn an_intact_volume_can_be_extended() {
+    let mut window = healthy(Some(126 * MIB + 512), |_| {});
+    window.click("Allunga…");
+    assert!(window.has_text("Adesso è di 50,3 MB."));
+    assert!(window.has_text("fino a 132,1 MB."));
+    assert!(window.has_text("non si può più accorciare"));
+    // Uscire non cambia nulla.
+    window.key(ESCAPE);
+    assert!(window.has_text("Esito del controllo"));
+    window.click("Allunga…");
+    // All'inizio usa tutto lo spazio. Con la tastiera se ne sceglie meno.
+    window.key(TAB);
+    while !window
+        .nodes()
+        .iter()
+        .any(|node| node.focused && node.role == Role::Slider)
+    {
+        window.key(TAB);
+    }
+    window.key(HOME);
+    let slider = window
+        .nodes()
+        .into_iter()
+        .find(|node| node.role == Role::Slider);
+    assert_eq!(slider.unwrap().value.as_deref(), Some("58,7 MB"));
+    window.key(RIGHT);
+    assert!(extensions(&window).is_empty());
+    window.click("Allunga");
+    window.wait();
+    // Un ventesimo dei 70 MiB tra 56 e 126, arrotondato a un MiB intero.
+    let [length] = extensions(&window)[..] else {
+        panic!("richieste inattese");
+    };
+    assert!(length == 59 * MIB || length == 60 * MIB, "{length}");
+    assert!(window.has_text("Fatto: il volume adesso è di"));
+    // Il collegamento nuovo è quello che si può allungare ancora.
+    window.click("Allunga…");
+    window.click("Allunga");
+    window.wait();
+    assert_eq!(extensions(&window)[1], 126 * MIB);
+    let nodes = window.nodes();
+    assert!(!nodes.iter().any(|node| node.name.starts_with("Allunga")));
+    // Lasciandolo resta scelto.
+    window.click("Lascia il disco");
+    window.examine();
+}
+
+#[test]
+fn only_an_intact_volume_with_room_is_extended() {
+    // Troppo poco spazio, oppure un disco che non lo permette.
+    for room in [None, Some(48 * MIB), Some(55 * MIB)] {
+        let mut window = healthy(room, |_| {});
+        assert!(!window.has_text("Allunga"), "{room:?}");
+    }
+    let mut window = healthy(Some(126 * MIB), |world| world.fixable = 1);
+    assert!(!window.has_text("Allunga"));
+    window.click("Correggi");
+    window.wait();
+    assert!(window.has_text("Allunga…"));
+}
+
+#[test]
+fn an_interrupted_extension_is_completed() {
+    let mut window = healthy(None, |world| world.state.is_short = true);
+    assert!(window.has_text("Una parte dello spazio del volume non si usa ancora"));
+    window.click("Completa…");
+    window.click("Completa");
+    window.wait();
+    assert_eq!(extensions(&window), [48 * MIB]);
+    assert!(!window.has_text("Completa"));
+}
+
+#[test]
+fn a_failed_extension_says_what_changed() {
+    let fail = |failure| {
+        let mut window = healthy(Some(126 * MIB), |_| {});
+        window.click("Allunga…");
+        window.world().failure = Some(failure);
+        window.click("Allunga");
+        window
+    };
+    let mut window = fail(Failure::Full);
+    window.wait();
+    assert!(window.has_text("ci sono dei file. Nulla è cambiato."));
+    assert!(window.has_text("Esito del controllo"));
+
+    // Il servizio non ha più il volume.
+    let mut window = fail(Failure::Busy);
+    window.world().is_idle = true;
+    window.wait();
+    assert!(window.has_text("Un altro volume dello stesso disco è in uso."));
+    assert!(window.has_text("Controlla e ripara un disco"));
+
+    // Il disco è stato tolto.
+    let mut window = fail(Failure::Missing);
+    window.world().volumes.remove(0);
+    window.wait();
+    assert!(window.has_text("dopo il controllo potrai completarlo"));
 }

@@ -334,10 +334,69 @@ pub fn change<E>(
     expected: &Table,
     removed: &[usize],
     added: &[Partition],
+    read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+    write: impl FnMut(u64, &Sector) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    let choose = |slots: &mut Slots, is_inside: &dyn Fn(&Partition) -> bool| {
+        let mut edits = [Edit::Keep; MAX_PARTITIONS];
+        for index in removed {
+            slots.get_mut(*index)?.take()?;
+            edits[*index] = Edit::Replace;
+        }
+        for partition in added {
+            let index = slots.iter().position(Option::is_none)?;
+            if !is_inside(partition) {
+                return None;
+            }
+            slots[index] = Some(*partition);
+            edits[index] = Edit::Replace;
+        }
+        Some(edits)
+    };
+    rewrite(size.into(), expected, choose, read, write)
+}
+
+/// Cambia la lunghezza della partizione nella posizione `index`, che conserva inizio, nome e attributi. Per il resto vale
+/// ciò che dice [`change`].
+pub fn resize<E>(
+    size: impl Into<Size>,
+    expected: &Table,
+    index: usize,
+    sectors: u64,
+    read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
+    write: impl FnMut(u64, &Sector) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    let choose = |slots: &mut Slots, is_inside: &dyn Fn(&Partition) -> bool| {
+        let partition = slots.get_mut(index)?.as_mut()?;
+        partition.sectors = sectors;
+        let mut edits = [Edit::Keep; MAX_PARTITIONS];
+        edits[index] = Edit::Resize;
+        is_inside(partition).then_some(edits)
+    };
+    rewrite(size.into(), expected, choose, read, write)
+}
+
+type Slots = [Option<Partition>; MAX_PARTITIONS];
+
+/// Che cosa cambia in una posizione della tabella.
+#[derive(Clone, Copy)]
+enum Edit {
+    /// Conserva ogni byte.
+    Keep,
+    Replace,
+    /// Cambia solo la fine.
+    Resize,
+}
+
+/// Scrive la tabella con le modifiche scelte da `choose`, che le applica alle partizioni e può sapere se una sta
+/// nello spazio permesso.
+fn rewrite<E>(
+    size: Size,
+    expected: &Table,
+    choose: impl FnOnce(&mut Slots, &dyn Fn(&Partition) -> bool) -> Option<[Edit; MAX_PARTITIONS]>,
     mut read: impl FnMut(u64, &mut Sector) -> Result<(), E>,
     mut write: impl FnMut(u64, &Sector) -> Result<(), E>,
 ) -> Result<(), Error<E>> {
-    let size = size.into();
     let table = self::read(size, &mut read)?;
     // Con la prima copia danneggiata un'interruzione potrebbe rovinare anche la seconda.
     if table.from_backup || table != *expected {
@@ -360,25 +419,15 @@ pub fn change<E>(
     }
 
     let mut slots = table.partitions;
-    // Le posizioni da riscrivere: le altre conservano ogni byte.
-    let mut is_changed = [false; MAX_PARTITIONS];
-    for index in removed {
-        let slot = slots.get_mut(*index).and_then(Option::take);
-        slot.ok_or(Error::Layout)?;
-        is_changed[*index] = true;
-    }
-    for partition in added {
-        let own = partition.in_units(block).filter(|own| {
-            own.first >= start
-                && end
-                    .checked_sub(own.first)
-                    .is_some_and(|room| own.sectors - 1 <= room)
-        });
-        let index = slots.iter().position(Option::is_none);
-        let index = index.filter(|_| own.is_some()).ok_or(Error::Layout)?;
-        slots[index] = Some(*partition);
-        is_changed[index] = true;
-    }
+    let is_inside = |partition: &Partition| {
+        partition.in_units(block).is_some_and(|own| {
+            let room = end.checked_sub(own.first);
+            own.sectors > 0
+                && own.first >= start
+                && room.is_some_and(|room| own.sectors - 1 <= room)
+        })
+    };
+    let edits = choose(&mut slots, &is_inside).ok_or(Error::Layout)?;
     if overlap(&slots) {
         return Err(Error::Layout);
     }
@@ -392,11 +441,15 @@ pub fn change<E>(
             for (number, entry) in
                 (index as usize * ENTRIES_PER_SECTOR..).zip(sector.as_chunks_mut::<ENTRY>().0)
             {
-                if is_changed[number] {
-                    entry.fill(0);
-                    let own = slots[number].and_then(|partition| partition.in_units(block));
-                    if let Some(own) = own {
-                        write_entry(entry, &own);
+                let own = slots[number].and_then(|partition| partition.in_units(block));
+                match (edits[number], own) {
+                    (Edit::Keep, _) => {}
+                    (Edit::Resize, Some(own)) => write_end(entry, &own),
+                    (_, own) => {
+                        entry.fill(0);
+                        if let Some(own) = own {
+                            write_entry(entry, &own);
+                        }
                     }
                 }
             }
@@ -508,6 +561,10 @@ fn write_entry(entry: &mut [u8; ENTRY], partition: &Partition) {
     entry[..16].copy_from_slice(&partition.kind.0);
     entry[16..32].copy_from_slice(&partition.id.0);
     entry[32..40].copy_from_slice(&partition.first.to_le_bytes());
+    entry[40..48].copy_from_slice(&partition.last().to_le_bytes());
+}
+
+fn write_end(entry: &mut [u8; ENTRY], partition: &Partition) {
     entry[40..48].copy_from_slice(&partition.last().to_le_bytes());
 }
 

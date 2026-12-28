@@ -34,6 +34,8 @@ La sessione riceve il servizio `dischi-esterni`:
 | `free_area` | Descrive uno spazio libero di un disco |
 | `create_volume` | Crea un volume vuoto in uno spazio libero |
 | `delete_volume` | **Elimina un volume** e i suoi file |
+| `room` | Dice quanto può diventare lungo un volume ext4, senza toccare gli altri |
+| `extend` | Allunga la partizione di un volume ext4. Serve il diritto di riparare: il filesystem lo ingrandisce poi il [servizio che ripara](riparazione-dischi.md#allungare-un-volume) |
 | `losses` | Dice quante volte si sono perse modifiche, e su quale volume l'ultima |
 | `repair` | Affida un volume ext4 a chi lo [ripara](riparazione-dischi.md): intanto nessun altro lo può usare. Serve un diritto a parte |
 | `share` | Crea un altro collegamento per un programma fidato, senza il diritto di riparare |
@@ -75,7 +77,7 @@ Il nome l'ha scelto chi ha preparato il disco: aiuta a riconoscerlo, ma non gara
 - Un volume nuovo inizia e finisce a un multiplo di 1 MiB. Il più piccolo occupa 14 MiB in exFAT e 62 MiB in ext4.
 - Il volume nuovo si scrive prima di aggiungerlo alla tabella: dopo un'interruzione il disco è come prima.
 - Della tabella esistono due copie, cambiate una dopo l'altra: almeno una resta sempre valida.
-- I volumi non si ridimensionano e non si spostano.
+- Un volume ext4 si può [allungare](riparazione-dischi.md#allungare-un-volume) nello spazio libero che lo segue. Nessun volume si accorcia o si sposta.
 
 ## Che cosa si può leggere
 

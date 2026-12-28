@@ -79,6 +79,26 @@ pub(crate) fn failure(failure: Failure) -> &'static str {
     }
 }
 
+/// Perché un volume non è stato allungato.
+pub(crate) fn extension(reason: Failure) -> &'static str {
+    match reason {
+        Failure::Busy => {
+            "Un altro volume dello stesso disco è in uso. Chiudi ciò che lo usa, per esempio la sua cartella in RustyFiles, e riprova."
+        }
+        Failure::Request => {
+            "Il volume non si può allungare fin lì. Nulla è cambiato: controlla di nuovo il disco e scegli un'altra lunghezza."
+        }
+        Failure::Full => {
+            "Il volume non si può allungare: nel posto che serve per descrivere lo spazio nuovo ci sono dei file. Nulla è cambiato."
+        }
+        Failure::Changed => "Il disco è cambiato dopo il controllo. Controllalo di nuovo.",
+        Failure::Damaged => {
+            "Il volume non si riconosce più. Conviene copiare altrove i file prima di ogni altra cosa."
+        }
+        other => failure(other),
+    }
+}
+
 /// Che cosa manca.
 pub(crate) fn damage(entry: &Entry) -> String {
     let is_folder = entry.kind == Some(Kind::Directory);

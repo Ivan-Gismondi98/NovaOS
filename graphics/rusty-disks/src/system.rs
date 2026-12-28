@@ -83,6 +83,14 @@ impl Disks for System {
         volumes
     }
 
+    fn room(&mut self, target: &Target) -> Option<u64> {
+        let disks = self.disks.as_ref()?;
+        let mut volumes = (0..).map_while(|index| disks.volume(index).ok()?);
+        let volume = volumes.find(|volume| volume.id == target.id)?;
+        let sectors = disks.room(&volume).ok()?;
+        sectors.checked_mul(512)
+    }
+
     fn ask(&mut self, request: &Request) -> Option<Reply> {
         let reply = self.repairs.as_ref()?.ask(request);
         if reply.is_none() {

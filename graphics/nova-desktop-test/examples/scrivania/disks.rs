@@ -19,16 +19,45 @@ const NAMES: [&str; 3] = ["FOTO", "COPIE", "PICCOLO"];
 /// Primo byte delle partizioni.
 const FIRST: u64 = 1 << 20;
 const SECTOR: u64 = 512;
+/// Il secondo volume si può allungare: lunghezza all'inizio e massima.
+const ROOMY: usize = 1;
+const SHORT: u64 = 48 << 20;
+const LONGEST: u64 = 126 << 20;
+/// File con la lunghezza che ha preso, assente finché non cambia. Vale anche per chi entra dopo.
+const LENGTH: &str = "lunghezza.txt";
 
 fn path(folder: &Path, index: usize) -> PathBuf {
     folder.join(format!("esterno{index}.img"))
 }
 
-fn target(index: usize) -> Target {
-    Target {
-        id: [index as u8 + 1; 16],
-        connection: 1,
+fn length(folder: &Path, index: usize) -> Outcome<u64> {
+    if index != ROOMY {
+        return Ok(fs::metadata(path(folder, index))?.len() - FIRST);
     }
+    let changed = fs::read_to_string(folder.join(LENGTH));
+    changed.map_or(Ok(SHORT), |text| Ok(text.parse()?))
+}
+
+fn volume(folder: &Path, index: usize) -> Outcome<Volume> {
+    let size = length(folder, index)?;
+    let is_longer = index == ROOMY && size != SHORT;
+    Ok(Volume {
+        name: NAMES[index].into(),
+        target: Target {
+            id: [index as u8 + 1; 16],
+            // Allungandolo si ricollega.
+            connection: 1 + u32::from(is_longer),
+        },
+        disk: index as u32,
+        size,
+        is_supported: true,
+    })
+}
+
+fn volumes(folder: &Path) -> Outcome<Vec<Volume>> {
+    (0..NAMES.len())
+        .map(|index| volume(folder, index))
+        .collect()
 }
 
 /// Copia le immagini della macchina virtuale, che da allora qui cambiano per conto loro.
@@ -46,31 +75,29 @@ pub(crate) fn copy(output: &Path) -> Outcome<PathBuf> {
 
 /// Dischi e servizio per la finestra.
 pub(crate) struct Images {
-    volumes: Vec<Volume>,
+    folder: PathBuf,
     service: Service,
 }
 
 impl Images {
     /// In `documents` finiscono i rapporti e ciò che si recupera.
     pub(crate) fn new(folder: PathBuf, documents: PathBuf) -> Outcome<Self> {
-        let mut volumes = Vec::new();
-        for (index, name) in NAMES.into_iter().enumerate() {
-            volumes.push(Volume {
-                name: name.into(),
-                target: target(index),
-                disk: index as u32,
-                size: fs::metadata(path(&folder, index))?.len() - FIRST,
-                is_supported: true,
-            });
-        }
-        let service = Service::new(Folders { folder, documents })?;
-        Ok(Self { volumes, service })
+        let service = Service::new(Folders {
+            folder: folder.clone(),
+            documents,
+        })?;
+        Ok(Self { folder, service })
     }
 }
 
 impl Disks for Images {
     fn volumes(&mut self) -> Vec<Volume> {
-        self.volumes.clone()
+        volumes(&self.folder).unwrap_or_default()
+    }
+
+    fn room(&mut self, target: &Target) -> Option<u64> {
+        // Gli altri dischi hanno una tabella di un formato più vecchio, che non lo permette.
+        (target.id[0] as usize == ROOMY + 1).then_some(LONGEST)
     }
 
     fn ask(&mut self, request: &Request) -> Option<Reply> {
@@ -87,11 +114,24 @@ impl Places for Folders {
     type Disk = Partition;
 
     fn take(&mut self, wanted: &Target) -> Result<Partition, Failure> {
-        let mut indices = 0..NAMES.len();
-        let index = indices.find(|index| target(*index) == *wanted);
-        let path = path(&self.folder, index.ok_or(Failure::Missing)?);
+        let volumes = volumes(&self.folder).map_err(|_| Failure::Missing)?;
+        let index = volumes.iter().position(|volume| volume.target == *wanted);
+        let index = index.ok_or(Failure::Missing)?;
+        let path = path(&self.folder, index);
         let file = OpenOptions::new().read(true).write(true).open(path);
-        file.map(Partition).map_err(|_| Failure::Missing)
+        Ok(Partition {
+            file: file.map_err(|_| Failure::Missing)?,
+            length: volumes[index].size,
+        })
+    }
+
+    fn extend(&mut self, disk: Partition, sectors: u64) -> Result<Partition, Failure> {
+        let length = sectors * SECTOR;
+        if length > LONGEST {
+            return Err(Failure::Request);
+        }
+        fs::write(self.folder.join(LENGTH), length.to_string()).map_err(|_| Failure::Disk)?;
+        Ok(Partition { length, ..disk })
     }
 
     fn release(&mut self) {}
@@ -112,12 +152,14 @@ impl Places for Folders {
     }
 }
 
-struct Partition(File);
+struct Partition {
+    file: File,
+    length: u64,
+}
 
 impl Disk for Partition {
     fn sectors(&self) -> u64 {
-        let length = self.0.metadata().map_or(0, |data| data.len());
-        length.saturating_sub(FIRST) / SECTOR
+        self.length / SECTOR
     }
 
     fn is_read_only(&self) -> bool {
@@ -130,16 +172,18 @@ impl Disk for Partition {
 
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
         let place = FIRST + sector * SECTOR;
-        self.0.read_exact_at(target, place).map_err(|_| DiskError)
+        self.file
+            .read_exact_at(target, place)
+            .map_err(|_| DiskError)
     }
 
     fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
         let place = FIRST + sector * SECTOR;
-        self.0.write_all_at(source, place).map_err(|_| DiskError)
+        self.file.write_all_at(source, place).map_err(|_| DiskError)
     }
 
     fn flush(&mut self) -> Result<(), DiskError> {
-        self.0.sync_data().map_err(|_| DiskError)
+        self.file.sync_data().map_err(|_| DiskError)
     }
 }
 

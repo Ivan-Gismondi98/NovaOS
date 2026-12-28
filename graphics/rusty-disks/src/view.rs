@@ -17,6 +17,10 @@ pub(crate) const DISK: WidgetId = WidgetId::new("disco");
 pub(crate) const CHECK: WidgetId = WidgetId::new("controlla");
 pub(crate) const STOP: WidgetId = WidgetId::new("ferma");
 pub(crate) const FIX: WidgetId = WidgetId::new("correggi");
+/// Apre la scelta della lunghezza nuova.
+pub(crate) const LONGER: WidgetId = WidgetId::new("allunga");
+pub(crate) const LENGTH: WidgetId = WidgetId::new("lunghezza");
+pub(crate) const EXTEND: WidgetId = WidgetId::new("allunga-adesso");
 pub(crate) const RESCUE: WidgetId = WidgetId::new("recupera");
 pub(crate) const REVIEW: WidgetId = WidgetId::new("rivedi");
 pub(crate) const CLOSE: WidgetId = WidgetId::new("chiudi");
@@ -32,6 +36,8 @@ pub(crate) const END: WidgetId = WidgetId::new("interrompi");
 
 /// Larghezza di una domanda, con il testo al 100%.
 const DIALOG_WIDTH: f32 = 560.0;
+/// Spazio in più a destra di un cursore, con il testo al 100%.
+const VALUE_WIDTH: f32 = 20.0;
 /// Spazio con cui ogni domanda entra nella finestra, con il testo al 100%. Con meno, il suo contenuto scorre.
 const COMFORTABLE: (f32, f32) = (600.0, 560.0);
 
@@ -65,6 +71,7 @@ impl Repair {
             Screen::Rescue => self.show_destinations(),
             Screen::Warning => self.show_warning(),
             Screen::Loss(shown) => self.show_loss(shown),
+            Screen::Length(length) => self.show_length(*length, theme.text_scale.factor()),
         };
         let factor = theme.text_scale.factor();
         let is_comfortable = width >= COMFORTABLE.0 * factor && height >= COMFORTABLE.1 * factor;
@@ -195,6 +202,11 @@ impl Repair {
                 "Non togliere il disco. Riguarda solo ciò che hai appena confermato.",
                 false,
             ),
+            Work::Extend => (
+                "Allungamento del volume",
+                "Non togliere il disco. I file restano dove sono.",
+                false,
+            ),
         };
         let mut texts = vec![text.to_owned()];
         texts.extend(self.progress());
@@ -247,6 +259,9 @@ impl Repair {
                 ),
             });
         }
+        if self.is_healthy() && state.is_short {
+            texts.push("Una parte dello spazio del volume non si usa ancora, forse perché un allungamento è stato interrotto.".into());
+        }
         if state.is_pending && losses > 0 {
             texts.push("Il disco è stato tolto senza chiuderlo: prima di decidere sulle parti irrecuperabili va corretto.".into());
         }
@@ -278,6 +293,14 @@ impl Repair {
         }
         if self.can_review() {
             buttons.push(secondary(REVIEW, "Rivedi le parti…"));
+        }
+        if self.can_extend() {
+            let label = if self.lengths.is_some() {
+                "Allunga…"
+            } else {
+                "Completa…"
+            };
+            buttons.push(secondary(LONGER, label));
         }
         if fixable > 0 {
             buttons.push(primary(FIX, "Correggi"));
@@ -332,6 +355,54 @@ impl Repair {
                 secondary(ANYWAY, "Continua senza copia"),
                 primary(RESCUE, "Copia i file…"),
             ],
+        }
+    }
+
+    fn show_length(&self, length: u64, factor: f32) -> Question {
+        let current = self.current.as_ref().map_or(0, |volume| volume.size);
+        let mut texts = Vec::new();
+        let mut choices = Vec::new();
+        if let Some((least, most)) = self.lengths {
+            texts.push(format!(
+                "Adesso è di {}. Può usare lo spazio libero che lo segue, fino a {}.",
+                size(current),
+                size(most)
+            ));
+            let steps = (most - least) >> 20;
+            let position = ((length - least) >> 20) as f32 / steps.max(1) as f32;
+            if steps > 0 {
+                let slider = Node::slider(LENGTH, "Lunghezza nuova", position)
+                    .steps(steps.min(20) as u16)
+                    .value_text(size(length));
+                // Una lunghezza occupa più posto di una percentuale.
+                let rest = Node::spacer()
+                    .width(Length::Fixed(VALUE_WIDTH * factor))
+                    .height(Length::Content);
+                choices.push(Node::paragraph("Lunghezza nuova", TextRole::Body));
+                choices.push(Node::row([slider, rest]).width(Length::Fill));
+            }
+        } else {
+            texts.push(format!(
+                "Il volume resta di {}, e userà anche lo spazio che adesso manca.",
+                size(current)
+            ));
+        }
+        texts.push(
+            "I file restano dove sono. Prima di cominciare chiudi gli altri volumi dello stesso disco, e non toglierlo fino alla fine."
+                .into(),
+        );
+        let is_longer = self.lengths.is_some();
+        if is_longer {
+            texts.push("Un volume allungato non si può più accorciare.".into());
+        }
+        let label = if is_longer { "Allunga" } else { "Completa" };
+        Question {
+            // I numeri più grandi sono delle perdite.
+            number: 1,
+            title: format!("{label} «{}»", self.name()),
+            texts,
+            choices,
+            buttons: vec![secondary(BACK, "Indietro"), primary(EXTEND, label)],
         }
     }
 

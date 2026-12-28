@@ -50,6 +50,14 @@ pub const REPAIR: u32 = 14;
 /// Come [`SHARE`], ma il nuovo canale permette anche [`REPAIR`]. Va dato soltanto al programma che ripara.
 pub const SHARE_REPAIR: u32 = 15;
 
+/// Chiede fin dove si può allungare un volume ext4. Dati: come per [`DELETE`]. Risposta: [`FREE_AREA`], con l'inizio del
+/// volume e la sua lunghezza massima, uguale a quella attuale se dopo non c'è spazio libero, o [`REFUSED`].
+pub const ROOM: u32 = 16;
+/// Allunga la partizione di un volume ext4 nello spazio libero che la segue. **Il filesystem resta come prima**: spetta a chi
+/// chiede ingrandirlo, dopo averlo preso con [`REPAIR`]. Serve lo stesso diritto. Dati: come per [`DELETE`], poi la
+/// lunghezza nuova in settori, su 8 byte, multiplo di 1 MiB. Risposta: [`EXTENDED`] o [`REFUSED`].
+pub const EXTEND: u32 = 17;
+
 /// Handle: un evento, segnalato a ogni cambiamento.
 pub const WATCHING: u32 = 1;
 /// Dati: [`crate::Volume`].
@@ -73,6 +81,7 @@ pub const DELETED: u32 = 12;
 /// Handle: un canale verso la partizione, con il protocollo del disco, e uno da chiudere quando la riparazione è finita e
 /// il primo non si usa più. Il gestore lo chiude se il disco viene tolto.
 pub const REPAIRING: u32 = 13;
+pub const EXTENDED: u32 = 14;
 
 /// Basta per tutti i nomi previsti da FAT, exFAT ed ext4, e per i primi 32 caratteri di uno NTFS.
 pub const MAX_NAME: usize = 96;
@@ -124,7 +133,7 @@ impl Format {
     }
 }
 
-/// Parte di un disco, in settori da 512 byte. Quelle di [`FREE_AREA`] iniziano e finiscono a un multiplo di 1 MiB, e così
+/// Parte di un disco, in settori da 512 byte. Quelle di [`LIST_FREE`], con risposta [`FREE_AREA`] iniziano e finiscono a un multiplo di 1 MiB, e così
 /// devono fare quelle di [`CREATE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {

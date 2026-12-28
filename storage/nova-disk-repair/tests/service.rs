@@ -19,6 +19,8 @@ use nova_ext4_check::Effect;
 use nova_vfs::{Disk, DiskError, SECTOR};
 
 const MIB: usize = 1 << 20;
+/// Spazio in cui un volume si può allungare, in settori.
+const LONGEST: u64 = (200 * MIB / SECTOR) as u64;
 const TARGET: Target = Target {
     id: [1; 16],
     connection: 1,
@@ -163,6 +165,18 @@ impl Places for Fake {
             return Err(Failure::Missing);
         }
         Ok(self.disk.clone())
+    }
+
+    fn extend(&mut self, disk: Memory, sectors: u64) -> Result<Memory, Failure> {
+        disk.check().map_err(|_| Failure::Missing)?;
+        if sectors > LONGEST {
+            return Err(Failure::Request);
+        }
+        // Ciò che c'era prima nello spazio libero non deve contare.
+        let mut data = disk.data.lock().unwrap();
+        data.resize(sectors as usize * SECTOR, 0xa5);
+        drop(data);
+        Ok(disk)
     }
 
     fn release(&mut self) {}
@@ -595,4 +609,85 @@ fn files_with_common_parts_name_each_other() {
     window.work(Request::Repair);
     let (is_clean, text) = window.e2fsck();
     assert!(is_clean, "{text}");
+}
+
+#[test]
+fn an_intact_volume_grows() {
+    let window = Window::new(disk(20, ""));
+    let extend = |sectors| Request::Extend { sectors };
+    assert_eq!(window.ask(extend(LONGEST)), Reply::Failed(Failure::Request));
+    let first = window.work(Request::Examine(TARGET));
+    assert_eq!((first.failure, first.problems), (None, 0));
+
+    // Più corto, o con troppo poco spazio in più: il volume resta preso.
+    let length = window.disk.sectors();
+    for sectors in [0, length - 2048] {
+        let state = window.work(extend(sectors));
+        assert_eq!((state.phase, state.problems), (Phase::Ready, 0));
+        assert_eq!(state.failure, Some(Failure::Request), "{sectors}");
+        assert_eq!(window.disk.sectors(), length);
+    }
+    let state = window.work(extend(LONGEST));
+    assert_eq!((state.failure, state.problems), (None, 0));
+    assert!(state.examination > first.examination);
+    let (is_clean, text) = window.e2fsck();
+    assert!(is_clean, "{text}");
+    assert!(text.contains("/204800 blocks"), "{text}");
+    // Ripetere non cambia nulla.
+    let before = window.disk.copy();
+    let state = window.work(extend(LONGEST));
+    assert_eq!((state.failure, state.problems), (None, 0));
+    assert!(window.disk.copy() == before);
+    // Se la partizione non si può allungare il volume non è più preso.
+    let state = window.work(extend(LONGEST + 2048));
+    assert_eq!(
+        (state.failure, state.phase),
+        (Some(Failure::Request), Phase::Idle)
+    );
+}
+
+#[test]
+fn a_damaged_volume_does_not_grow() {
+    let window = Window::new(disk(20, &damage(3)));
+    window.work(Request::Examine(TARGET));
+    let extend = Request::Extend { sectors: LONGEST };
+    assert_eq!(window.ask(extend), Reply::Failed(Failure::Request));
+}
+
+#[test]
+fn an_interrupted_extension_can_be_repeated() {
+    let window = Window::new(disk(20, ""));
+    window.work(Request::Examine(TARGET));
+    window.disk.writes.store(12, Ordering::Relaxed);
+    let extend = Request::Extend { sectors: LONGEST };
+    assert_eq!(window.work(extend).failure, Some(Failure::Disk));
+    window.disk.is_removed.store(false, Ordering::Relaxed);
+    let state = window.work(Request::Examine(TARGET));
+    assert!(state.problems > 0 && state.losses == 0, "{state:?}");
+    assert!(!state.is_short);
+    let state = window.work(Request::Repair);
+    assert!(state.problems == 0 && state.is_short, "{state:?}");
+    let state = window.work(extend);
+    assert_eq!((state.failure, state.problems), (None, 0));
+    assert!(!state.is_short);
+    let (is_clean, text) = window.e2fsck();
+    assert!(is_clean, "{text}");
+}
+
+#[test]
+fn a_filesystem_shorter_than_its_volume_is_completed() {
+    let window = Window::new(disk(20, ""));
+    assert!(!window.work(Request::Examine(TARGET)).is_short);
+    // La partizione è già lunga, il filesystem no.
+    let mut data = window.disk.data.lock().unwrap();
+    data.resize(LONGEST as usize * SECTOR, 0xa5);
+    drop(data);
+    let state = window.work(Request::Examine(TARGET));
+    assert!(state.problems == 0 && state.is_short, "{state:?}");
+    let state = window.work(Request::Extend { sectors: LONGEST });
+    assert_eq!((state.failure, state.problems), (None, 0));
+    assert!(!state.is_short);
+    let (is_clean, text) = window.e2fsck();
+    assert!(is_clean, "{text}");
+    assert!(text.contains("/204800 blocks"), "{text}");
 }

@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::ops::Range;
+use std::os::unix::fs::FileExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::rc::Rc;
@@ -230,4 +231,91 @@ pub(crate) fn block_of(data: &[u8], path: &str, index: usize) -> usize {
     let output = image.run("debugfs", &["-R", &format!("bmap {path} {index}")]);
     let text = String::from_utf8(output.stdout).unwrap();
     text.trim().parse().unwrap()
+}
+
+/// Disco grande in un file, che occupa solo ciò che contiene.
+pub(crate) struct Image(Temporary);
+
+pub(crate) struct Open {
+    file: fs::File,
+    pub(crate) writes: Rc<Cell<usize>>,
+    pub(crate) limit: usize,
+}
+
+impl Image {
+    pub(crate) fn new(length: u64) -> Self {
+        let image = Temporary::new("grande");
+        fs::File::create(&image.0).unwrap().set_len(length).unwrap();
+        Self(image)
+    }
+
+    pub(crate) fn resize(&self, length: u64) {
+        let file = fs::OpenOptions::new().write(true).open(&self.0.0).unwrap();
+        file.set_len(length).unwrap();
+    }
+
+    pub(crate) fn copy(&self) -> Self {
+        let copy = Temporary::new("copia");
+        let output = copy.run("cp", &["--sparse=always", self.0.0.to_str().unwrap()]);
+        assert!(output.status.success(), "{output:?}");
+        Self(copy)
+    }
+
+    /// Crea un filesystem vuoto con gli strumenti di Linux.
+    pub(crate) fn make(&self, options: &str) {
+        let output = self.0.run(
+            "mke2fs",
+            &["-q", "-F", "-t", "ext4", "-b", "4096", "-O", options],
+        );
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    pub(crate) fn disk(&self) -> Open {
+        let mut options = fs::OpenOptions::new();
+        Open {
+            file: options.read(true).write(true).open(&self.0.0).unwrap(),
+            writes: Rc::default(),
+            limit: usize::MAX,
+        }
+    }
+
+    pub(crate) fn contents(&self) -> Vec<(String, Vec<u8>)> {
+        let mut volume = Ext4FileSystem::mount(self.disk(), now).unwrap();
+        let found = contents_of(&mut volume);
+        volume.unmount().unwrap();
+        found
+    }
+
+    pub(crate) fn check(&self, name: &str) {
+        let output = self.0.run("e2fsck", &["-f", "-n"]);
+        assert!(output.status.success(), "{name}: {output:?}");
+    }
+}
+
+impl Disk for Open {
+    fn sectors(&self) -> u64 {
+        self.file.metadata().unwrap().len() / SECTOR as u64
+    }
+
+    fn is_read_only(&self) -> bool {
+        false
+    }
+
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
+        let read = self.file.read_exact_at(target, sector * SECTOR as u64);
+        read.map_err(|_| DiskError)
+    }
+
+    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
+        if self.writes.get() == self.limit {
+            return Err(DiskError);
+        }
+        self.writes.set(self.writes.get() + 1);
+        let written = self.file.write_all_at(source, sector * SECTOR as u64);
+        written.map_err(|_| DiskError)
+    }
+
+    fn flush(&mut self) -> Result<(), DiskError> {
+        Ok(())
+    }
 }
