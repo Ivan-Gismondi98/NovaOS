@@ -199,6 +199,8 @@ pub(crate) enum Kind {
         initial: Option<String>,
         /// Al posto dell'icona.
         picture: Option<Bitmap>,
+        /// L'icona è un simbolo, con il colore del testo.
+        is_symbol: bool,
         /// Assente se le righe si usano e basta, senza sceglierle.
         selected: Option<bool>,
     },
@@ -566,10 +568,20 @@ impl Node {
                 icon,
                 initial: None,
                 picture: None,
+                is_symbol: false,
                 selected: None,
             },
         )
         .width(Length::Fill)
+    }
+
+    /// L'icona di una riga è uno dei simboli del sistema, e non quella a colori di un'applicazione o di un luogo.
+    #[must_use]
+    pub fn symbol(mut self) -> Self {
+        if let Kind::ListItem { is_symbol, .. } = &mut self.kind {
+            *is_symbol = true;
+        }
+        self
     }
 
     /// Un'immagine al posto dell'icona di una riga. Mantiene le proporzioni.

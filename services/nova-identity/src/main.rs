@@ -17,6 +17,7 @@ use core::arch::naked_asm;
 
 use identity::{Client, Identity, Problem};
 use nova_identity_protocol::{PROTOCOL, Refusal, Reply as Answer, Request as Question};
+use nova_rt::MAX_HANDLES;
 use nova_rt::heap::Heap;
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
 use zeroize::Zeroize;
@@ -63,8 +64,16 @@ impl Service for Identity {
         request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply<Client>, Problem> {
+        let mut handles = [const { None }; MAX_HANDLES];
         let (mut answer, mut share) =
             match Question::decode(request.kind, &buffer[..request.length]) {
+                Some(Question::OpenLog) => match self.open_log(manager, client) {
+                    Ok(log) => {
+                        handles[0] = Some(log.0);
+                        (Answer::Shared, None)
+                    }
+                    Err(refusal) => (Answer::Refused(refusal), None),
+                },
                 Some(question) => self.answer(manager, client, question)?,
                 None => (Answer::Refused(Refusal::Request), None),
             };
@@ -81,7 +90,7 @@ impl Service for Identity {
             kind,
             length,
             share,
-            handles: Default::default(),
+            handles,
         })
     }
 }

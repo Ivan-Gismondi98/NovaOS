@@ -247,7 +247,7 @@ Peso 8, in corso.
 - QEMU, `schermata`: molte applicazioni aperte insieme, con la memoria occupata solo quando serve
 - QEMU, `rustyphotos`: RustyPhotos, finestra che mostra le immagini dei documenti, aperta anche da RustyFiles
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
-- da fare: RustySecurity
+- QEMU, `rustysecurity`: RustySecurity, con le protezioni del computer e il registro delle operazioni letto da un amministratore
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire
 - QEMU, `gesti`: profili e gesti scelti da ogni utente nelle Impostazioni
 - QEMU, `gesti`: tempo del doppio clic e movimento tollerato in ogni applicazione, a scelta dell'utente

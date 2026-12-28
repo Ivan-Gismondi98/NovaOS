@@ -31,6 +31,7 @@ nova-vpn-client = { path = "../../network/nova-vpn-client" }
 [dev-dependencies]
 nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
+nova-audit-log = { path = "../../services/nova-audit-log" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
@@ -62,6 +63,7 @@ rusty-disks = { path = "../rusty-disks" }
 rusty-photos = { path = "../rusty-photos" }
 rusty-files = { path = "../rusty-files" }
 rusty-monitor = { path = "../rusty-monitor" }
+rusty-security = { path = "../rusty-security" }
 rusty-shot = { path = "../rusty-shot" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-file-chooser = { path = "../nova-file-chooser" }

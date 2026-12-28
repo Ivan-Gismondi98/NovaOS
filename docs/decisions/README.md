@@ -355,6 +355,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0240](0240-documenti-copiati-dal-supporto.md) | Documenti copiati dal supporto di installazione | Presa per delega, da rivedere |
 | [0241](0241-applicazioni-da-un-file.md) | Applicazioni installate, aggiornate e rimosse dalle Impostazioni | Presa per delega, da rivedere |
 | [0242](0242-voce-sul-supporto.md) | Voce del lettore dello schermo sul supporto di installazione | Presa per delega, da rivedere |
+| [0243](0243-rustysecurity.md) | RustySecurity e lettura del registro delle operazioni | Presa per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |
 | [0162](0162-interruzione-dei-programmi.md) | Interruzione di un programma tradotto che calcola | Approvata per delega, da rivedere |

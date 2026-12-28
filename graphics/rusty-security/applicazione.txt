@@ -1,0 +1,5 @@
+identificativo = rustysecurity
+nome = RustySecurity
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Protezioni del computer e registro delle operazioni

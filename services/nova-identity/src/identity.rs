@@ -9,7 +9,7 @@ use nova_identity_protocol::{
     ADMINISTRATION, GUEST, GUEST_NAME, Refusal, Reply, Request, Role, Ticket, User,
 };
 use nova_program::files;
-use nova_rt::ipc::Handle;
+use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::Request as Secret;
 use nova_service::{Audit, Manager};
 
@@ -132,10 +132,7 @@ impl Identity {
             Client::Login => self.answer_login(manager, request)?,
             Client::Session(user) => self.answer_session(manager, user, request)?,
             Client::Administrator(user, until) => {
-                // I diritti si controllano a ogni richiesta: può non essere più amministratore.
-                let account = self.accounts.get(user);
-                let role = account.map(|account| account.user.role);
-                if role == Some(Role::Administrator) && nova_rt::now() < until {
+                if self.is_administrator(user, until) {
                     let reply = self.administer(manager, user, request)?;
                     reply.map(|reply| (reply, None))
                 } else {
@@ -144,6 +141,37 @@ impl Identity {
             }
         };
         Ok(result.unwrap_or_else(|refusal| (Reply::Refused(refusal), None)))
+    }
+
+    /// I diritti si controllano a ogni richiesta: può non essere più amministratore.
+    fn is_administrator(&self, user: u32, until: Duration) -> bool {
+        let account = self.accounts.get(user);
+        account.is_some_and(|account| account.user.role == Role::Administrator)
+            && nova_rt::now() < until
+    }
+
+    /// Canale da cui leggere il registro delle operazioni. Resta anche ciò che un amministratore ha letto.
+    pub(crate) fn open_log(
+        &mut self,
+        manager: &mut Manager,
+        client: &Client,
+    ) -> Result<Channel, Refusal> {
+        let Client::Administrator(user, until) = *client else {
+            return Err(Refusal::Denied);
+        };
+        if !self.is_administrator(user, until) {
+            return Err(Refusal::Denied);
+        }
+        let account = self.accounts.get(user).ok_or(Refusal::Denied)?;
+        let name = account.user.name.clone();
+        let log = self.audit.open(manager);
+        let result = if log.is_some() {
+            Outcome::Success
+        } else {
+            Outcome::Failure
+        };
+        self.audit.record(manager, "registro-letto", &name, result);
+        log.ok_or(Refusal::Unavailable)
     }
 
     fn answer_system(

@@ -92,6 +92,8 @@ pub(crate) enum Script {
     Idle,
     /// Controllo e riparazione di un disco esterno, anche con il lettore dello schermo.
     Repairs,
+    /// Protezioni e registro delle operazioni.
+    Security,
     /// Immagini in una finestra, aperte da RustyFiles e dal launcher.
     Photos,
     /// Installazione dal supporto.
@@ -136,6 +138,7 @@ impl Script {
             Self::Voice => "voce",
             Self::Idle => "inattivita",
             Self::Repairs => "rustydisks",
+            Self::Security => "rustysecurity",
             Self::Photos => "rustyphotos",
             Self::Setup => "installazione-guidata",
             Self::SpokenSetup => "installazione-voce",
@@ -289,6 +292,10 @@ pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(
 
 pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Photos, directory, log, end)
+}
+
+pub(crate) fn check_security(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Security, directory, log, end)
 }
 
 pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

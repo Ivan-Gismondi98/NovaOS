@@ -27,6 +27,7 @@ use rusty_disks::Repair;
 use rusty_files::Files;
 use rusty_monitor::Monitor;
 use rusty_photos::Photos;
+use rusty_security::Security;
 use rusty_settings::{Services as _, Settings, VpnChange};
 use rusty_terminal::Terminal;
 
@@ -36,6 +37,7 @@ use crate::disks::{self, Asked, Images, Opener};
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
+use crate::security::Protections;
 use crate::services::Services;
 use crate::shot;
 use crate::terminal::Shell as Tools;
@@ -63,6 +65,8 @@ pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
 pub(crate) const PHOTOS: &str = "rustyphotos";
 const PHOTOS_DESCRIPTION: &str = "Fotografie e immagini";
+pub(crate) const SECURITY: &str = "rustysecurity";
+const SECURITY_DESCRIPTION: &str = "Protezioni del computer e registro delle operazioni";
 pub(crate) const SHOT: &str = "rustyshot";
 const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
 /// Finestra di sistema per scegliere un file, che non è un'applicazione.
@@ -332,6 +336,12 @@ fn state(
             "system-monitor",
         ),
         (PHOTOS, rusty_photos::TITLE, PHOTOS_DESCRIPTION, "photos"),
+        (
+            SECURITY,
+            rusty_security::TITLE,
+            SECURITY_DESCRIPTION,
+            "security",
+        ),
         (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "screenshot"),
     ] {
         let mut favorites = state.applications().favorites().iter();
@@ -969,6 +979,10 @@ impl Session {
                             let minimum = rusty_photos::MINIMUM;
                             (rusty_photos::TITLE, rusty_photos::SIZE, minimum)
                         }
+                        SECURITY => {
+                            let minimum = rusty_security::MINIMUM;
+                            (rusty_security::TITLE, rusty_security::SIZE, minimum)
+                        }
                         SHOT => (rusty_shot::TITLE, rusty_shot::SIZE, rusty_shot::MINIMUM),
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
@@ -1035,6 +1049,7 @@ impl Session {
                             Box::new(Photos::new(folder, name.and_then(|name| name.to_str())))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
+                        SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),
                         SHOT => {
                             let places = Box::new(self.services.clone());
                             Box::new(shot::open(&mut self.desk, &self.output, self.name, places)?)
@@ -1053,7 +1068,7 @@ impl Session {
                         picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
-                        title: if [DISKS, MONITOR, PHOTOS, SHOT].contains(&&*name) {
+                        title: if [DISKS, MONITOR, PHOTOS, SECURITY, SHOT].contains(&&*name) {
                             title.into()
                         } else {
                             shown

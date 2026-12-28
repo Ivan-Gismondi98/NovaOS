@@ -180,6 +180,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "monitor"
         | "schermata"
         | "rustydisks"
+        | "rustysecurity"
         | "rustyphotos"
         | "terminale"
         | "primo-avvio"
