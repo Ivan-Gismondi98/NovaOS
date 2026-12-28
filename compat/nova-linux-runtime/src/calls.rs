@@ -1058,7 +1058,10 @@ impl Linux {
                 Ok(count as u64)
             }
             number::LSEEK => self.files.seek(first, second.cast_signed(), third),
-            number::CLOSE => self.files.close(first).map(|()| 0),
+            number::CLOSE => {
+                self.files.close(first)?;
+                self.memory.forget_closed().map(|()| 0)
+            }
             number::DUP => self.files.duplicate(first, 0, false),
             number::DUP2 if first == second => self.files.get(first).map(|_| first),
             number::DUP2 => self.files.duplicate_to(first, second, false),
@@ -1167,7 +1170,7 @@ impl Linux {
             }
             number::FTRUNCATE => {
                 if let Source::Memory(file, _) = &self.files.get(first)?.source {
-                    return file.set_length(&self.memory, second).map(|()| 0);
+                    return file.set_length(&mut self.memory, second).map(|()| 0);
                 }
                 self.files.set_length(first, second).map(|()| 0)
             }
@@ -1452,7 +1455,7 @@ impl Linux {
         }
         let end = start.checked_add(length).ok_or(Errno::TooLarge)?;
         if end > file.length() {
-            file.set_length(&self.memory, end)?;
+            file.set_length(&mut self.memory, end)?;
         }
         Ok(0)
     }

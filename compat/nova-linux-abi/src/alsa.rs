@@ -182,6 +182,9 @@ fn code(samples: Samples) -> u32 {
         Samples::Byte => 1,
         Samples::Short => 2,
         Samples::Long => 10,
+        Samples::Padded => 6,
+        Samples::Float => 14,
+        Samples::Packed => 32,
     }
 }
 

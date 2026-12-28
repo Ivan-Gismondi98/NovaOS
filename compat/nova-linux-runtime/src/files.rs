@@ -20,6 +20,7 @@ use nova_rt::pipe::{self, Reader, Writer};
 use nova_terminal_client::Terminal;
 
 use crate::calls::USER;
+use crate::local::Local;
 use crate::polls::Poll;
 use crate::shared::MemoryFile;
 use crate::sockets::{Socket, Waited};
@@ -27,7 +28,6 @@ use crate::sound::Sound;
 use crate::sound::pcm::{Device, Pcm};
 use crate::startup::Inherited;
 use crate::threads::{Event, Pause};
-use crate::wayland::Screen;
 
 /// Memoria per i contenuti dei file, per ogni cartella concessa.
 const TRANSFER: usize = 256 * 1024;
@@ -73,7 +73,7 @@ pub(crate) enum Source {
     Pair(Reader, Writer),
     Socket(Socket),
     /// Presa verso altri programmi di questo computer. Si collega solo a quella delle finestre.
-    Local(OnceCell<Screen>),
+    Local(OnceCell<Local>),
     /// Memoria senza nome, e posizione.
     Memory(Rc<MemoryFile>, Cell<u64>),
     Terminal(Rc<Terminal>),
@@ -592,10 +592,10 @@ impl Files {
             Source::Pcm(pcm) => pcm.read(target),
             Source::SoundCard => Err(Errno::BadState),
             Source::Socket(socket) => socket.receive(self.network()?, target, false, &self.changed),
-            Source::Local(screen) => {
-                let screen = screen.get().ok_or(Errno::NotConnected)?;
+            Source::Local(local) => {
+                let local = local.get().ok_or(Errno::NotConnected)?;
                 // I file che li accompagnano si perdono, come su Linux.
-                let (data, _) = screen.receive(target.len(), &self.changed)?;
+                let (data, _) = local.receive(target.len(), &self.changed)?;
                 target[..data.len()].copy_from_slice(&data);
                 Ok(data.len())
             }
@@ -687,8 +687,8 @@ impl Files {
                 Some(network) => socket.events(network, &self.changed),
                 None => BROKEN,
             },
-            Source::Local(screen) => match screen.get() {
-                Some(screen) => screen.events(&self.changed),
+            Source::Local(local) => match local.get() {
+                Some(local) => local.events(&self.changed),
                 None => OUTPUT | HUNG_UP,
             },
             Source::Poll(poll) if poll.collect(self, 1, true).is_empty() => 0,
@@ -716,9 +716,9 @@ impl Files {
             for (open, wanted) in list {
                 match &open.source {
                     Source::Socket(socket) => socket.waited(others),
-                    Source::Local(screen) => {
-                        if let Some(screen) = screen.get() {
-                            screen.waited(others);
+                    Source::Local(local) => {
+                        if let Some(local) = local.get() {
+                            local.waited(others);
                         }
                     }
                     Source::Sound(sound) => sound.waited(others),
@@ -748,8 +748,8 @@ impl Files {
         self.services.network.as_ref().ok_or(Errno::Access)
     }
 
-    pub(crate) fn display(&self) -> Option<&Door> {
-        self.services.display.as_ref()
+    pub(crate) fn services(&self) -> &Services {
+        &self.services
     }
 
     /// Un canale verso il servizio di rete per un altro processo, se può averlo.

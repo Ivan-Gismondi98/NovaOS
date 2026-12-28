@@ -11,7 +11,7 @@ use core::ops::Range;
 
 use nova_linux_abi::{Errno, PAGE, round_up};
 
-use crate::memory::{Memory, READ_WRITE};
+use crate::memory::{DISCARD, Memory, READ_WRITE};
 
 #[derive(Default)]
 pub(crate) struct MemoryFile {
@@ -26,7 +26,8 @@ pub(crate) struct MemoryFile {
 pub(crate) struct View {
     file: Weak<MemoryFile>,
     whole: Range<u64>,
-    /// Parti che il programma ha chiesto e non ha ancora tolto.
+    /// Parti che il programma ha chiesto e non ha ancora tolto. Senza, il contenuto resta qui finché il file è aperto:
+    /// spostarlo occuperebbe anche le pagine mai usate, e certi programmi riservano molto più di ciò che usano.
     used: Vec<Range<u64>>,
 }
 
@@ -55,12 +56,22 @@ impl MemoryFile {
     }
 
     /// Ciò che si aggiunge vale zero.
-    pub(crate) fn set_length(&self, memory: &Memory, length: u64) -> Result<(), Errno> {
+    pub(crate) fn set_length(&self, memory: &mut Memory, length: u64) -> Result<(), Errno> {
         if length > i64::MAX as u64 {
             return Err(Errno::Invalid);
         }
-        if length < self.length.get() {
-            self.refresh(memory)?;
+        let old = self.length.get();
+        if let Some((start, end)) = self.place.get() {
+            // Se poi si allunga, il programma deve rivedere zeri. Le pagine intere si restituiscono al sistema.
+            let old = old.min(end - start);
+            let edge = round_up(length).map_or(old, |edge| edge.min(old));
+            if length < edge {
+                memory.write(start + length, edge - length)?.fill(0);
+            }
+            if edge < old {
+                memory.advise(start + edge, old - edge, DISCARD)?;
+            }
+        } else if length < old {
             let mut content = self.content.borrow_mut();
             content.truncate(usize::try_from(length).unwrap_or(usize::MAX));
         }
@@ -206,10 +217,10 @@ impl Memory {
     /// Il programma non vuole più vedere questi indirizzi. Restituisce quelli che non riguardano alcun file.
     pub(crate) fn hide(&mut self, range: &Range<u64>) -> Result<Vec<Range<u64>>, Errno> {
         let mut rest = vec![range.clone()];
-        let mut unused = Vec::new();
-        self.views.retain_mut(|view| {
+        let mut hidden = Vec::new();
+        for view in &mut self.views {
             if !overlap(&view.whole, range) {
-                return true;
+                continue;
             }
             rest = (rest.iter())
                 .flat_map(|part| outside(part, &view.whole))
@@ -218,21 +229,46 @@ impl Memory {
                 .flat_map(|part| outside(part, range))
                 .collect();
             if view.used.is_empty() {
-                unused.push((view.file.upgrade(), view.whole.clone()));
+                hidden.push(view.whole.clone());
             }
-            !view.used.is_empty()
-        });
-        for (file, whole) in unused {
-            if let Some(file) = file
+        }
+        for whole in hidden {
+            // Il programma può aver tolto i permessi, che servono a chi leggerà il file.
+            self.protect(&whole, READ_WRITE)?;
+        }
+        self.forget_closed()?;
+        Ok(rest)
+    }
+
+    /// Libera gli indirizzi dei file che nessuno vede né tiene più aperti.
+    pub(crate) fn forget_closed(&mut self) -> Result<(), Errno> {
+        self.forget(|view| {
+            let place = view.file.upgrade().and_then(|file| file.place.get());
+            place != Some((view.whole.start, view.whole.end))
+        })
+    }
+
+    /// Libera anche quelli dei file aperti che il programma non vede, se vuole usare proprio `range`.
+    pub(crate) fn vacate(&mut self, range: &Range<u64>) -> Result<(), Errno> {
+        self.forget(|view| overlap(&view.whole, range))
+    }
+
+    /// Toglie le parti scelte da `is_chosen`, tra quelle che il programma non vede.
+    fn forget(&mut self, is_chosen: impl Fn(&View) -> bool) -> Result<(), Errno> {
+        while let Some(index) =
+            (self.views.iter()).position(|view| view.used.is_empty() && is_chosen(view))
+        {
+            let whole = self.views[index].whole.clone();
+            if let Some(file) = self.views[index].file.upgrade()
                 && file.place.get() == Some((whole.start, whole.end))
             {
-                // Il programma può aver tolto i permessi: allora il contenuto è perso.
-                let _ = file.refresh(self);
+                file.refresh(self)?;
                 file.place.set(None);
             }
+            self.views.swap_remove(index);
             self.remove(&whole)?;
         }
-        Ok(rest)
+        Ok(())
     }
 
     /// Il file che si vede a un indirizzo, e la posizione al suo interno.

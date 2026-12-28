@@ -54,7 +54,7 @@ fn open(options: c_int) -> io::Result<File> {
 }
 
 /// Primo brano: 48000 campioni al secondo su due canali.
-fn first() -> impl Iterator<Item = u8> {
+pub(crate) fn first() -> impl Iterator<Item = u8> {
     (0..9600).flat_map(|index: i32| {
         let value = (index * 73 + 5) as i16 | 1;
         [value, value.wrapping_neg()]

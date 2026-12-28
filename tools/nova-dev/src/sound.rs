@@ -273,7 +273,10 @@ pub(crate) fn check_linux(directory: &Path) -> Result<(), Error> {
         ("terzo", third.clone()),
         // Gli stessi con l'interfaccia ALSA.
         ("quarto", third),
-        ("quinto", first),
+        ("quinto", first.clone()),
+        // Con il protocollo di PulseAudio, su 16 bit e con la virgola.
+        ("sesto", first.clone()),
+        ("settimo", first),
     ] {
         let found = find(rest, &audible(piece))
             .map_err(|found| format!("{name} brano di Linux incompleto: {found}"))?;

@@ -12,8 +12,8 @@ use nova_linux_abi::{Errno, IPV4, IPV6, MAX_ADDRESS, address_family, read_addres
 use super::signals::PIPE;
 use super::{Linux, MAX_PARTS};
 use crate::files::{Files, INPUT, OUTPUT, Open, Source, flags};
+use crate::local::Local;
 use crate::sockets::Socket;
-use crate::wayland::{self, Screen};
 
 const LOCAL: u64 = 1;
 const STREAM: u64 = 1;
@@ -30,6 +30,8 @@ const CLOSE_ON_EXEC: u64 = 0x4000_0000;
 
 /// Livello e tipo dei dati di controllo che consegnano file.
 const FILES: u64 = 1 << 32 | 1;
+/// Processo e utente di chi invia.
+const CREDENTIALS: u64 = 2 << 32 | 1;
 
 /// Livelli delle opzioni.
 const SOCKET: u64 = 1;
@@ -134,8 +136,8 @@ impl Linux {
     pub(super) fn connect(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
         /// Al posto di un indirizzo annulla il collegamento.
         const NONE: u16 = 0;
-        if let Source::Local(screen) = &self.files.get(file)?.source {
-            return self.connect_local(screen, address, length);
+        if let Source::Local(local) = &self.files.get(file)?.source {
+            return self.connect_local(local, address, length);
         }
         let family = address_family(self.memory.read(address, length.min(2))?);
         let remote = match family {
@@ -153,10 +155,10 @@ impl Linux {
         }
     }
 
-    /// L'unica presa che esiste è quella delle finestre.
+    /// Esistono solo le prese di finestre e suono.
     fn connect_local(
         &self,
-        screen: &OnceCell<Screen>,
+        local: &OnceCell<Local>,
         address: u64,
         length: u64,
     ) -> Result<u64, Errno> {
@@ -168,30 +170,27 @@ impl Linux {
             return Err(Errno::NoFamily);
         }
         let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
-        if path != wayland::SOCKET {
-            return Err(Errno::NotFound);
-        }
-        if screen.get().is_some() {
+        if local.get().is_some() {
             return Err(Errno::AlreadyConnected);
         }
-        let new = Screen::open(self.files.display().ok_or(Errno::NotFound)?)?;
-        screen.get_or_init(|| new);
+        let new = Local::open(path, self.files.services())?;
+        local.get_or_init(|| new);
         Ok(0)
     }
 
-    /// Invia byte e file alla presa delle finestre, che prende sempre tutto.
+    /// Invia byte e file a una presa locale, che prende sempre tutto.
     pub(super) fn send_local(
         &self,
         open: &Open,
         data: &[u8],
         files: Vec<Rc<Open>>,
     ) -> Result<u64, Errno> {
-        let Source::Local(screen) = &open.source else {
+        let Source::Local(local) = &open.source else {
             return Err(Errno::NotSocket);
         };
         self.files.count(open, 1);
-        let screen = screen.get().ok_or(Errno::NotConnected)?;
-        let count = screen.send(&self.memory, data, files)?;
+        let local = local.get().ok_or(Errno::NotConnected)?;
+        let count = local.send(&self.memory, data, files)?;
         // Un altro thread può attendere la risposta.
         self.files.count(open, 0);
         self.files.changed.set(true);
@@ -213,8 +212,14 @@ impl Linux {
             let [size, kind] = [words[0], words[1]].map(u64::from_le_bytes);
             let size = usize::try_from(size).map_err(|_| Errno::Invalid)?;
             let part = rest.get(HEAD..size).ok_or(Errno::Invalid)?;
-            if kind != FILES {
-                return Err(Errno::Invalid);
+            match kind {
+                FILES => {}
+                // Chi invia lo si conosce già.
+                CREDENTIALS => {
+                    rest = rest.get(size.next_multiple_of(8)..).unwrap_or_default();
+                    continue;
+                }
+                _ => return Err(Errno::Invalid),
             }
             for number in part.as_chunks().0 {
                 let open = self.files.get(u32::from_le_bytes(*number).into())?;
@@ -242,7 +247,7 @@ impl Linux {
         /// Mancava lo spazio per alcuni file.
         const LOST_FILES: u64 = 8;
         let open = self.files.get(file)?;
-        let Source::Local(screen) = &open.source else {
+        let Source::Local(local) = &open.source else {
             return Err(Errno::NotSocket);
         };
         let [_, _, list, count, control, room, _] = header;
@@ -253,8 +258,8 @@ impl Linux {
             limit += *length as usize;
         }
         self.files.count(&open, 0);
-        let screen = screen.get().ok_or(Errno::NotConnected)?;
-        let (data, files) = match screen.receive(limit, &self.files.changed) {
+        let local = local.get().ok_or(Errno::NotConnected)?;
+        let (data, files) = match local.receive(limit, &self.files.changed) {
             Err(Errno::TryAgain) if options & NO_WAIT == 0 && open.waits() => {
                 return self.pause_for(file, INPUT, None);
             }

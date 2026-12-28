@@ -17,6 +17,8 @@ pub(crate) const ANONYMOUS: u64 = 0x20;
 pub(crate) const FIXED_NO_REPLACE: u64 = 0x10_0000;
 pub(crate) const SHARING: u64 = 3;
 
+/// Richiesta di `madvise`: il contenuto non serve più, e torna a zero.
+pub(crate) const DISCARD: u64 = 4;
 pub(crate) const READ_WRITE: Access = Access {
     read: true,
     write: true,
@@ -255,6 +257,7 @@ impl Memory {
             if !self.areas.contains(&wanted) {
                 return Err(Errno::NoMemory);
             }
+            self.vacate(&wanted)?;
             if flags & FIXED_NO_REPLACE != 0 && !self.areas.is_free(&wanted) {
                 return Err(Errno::Exists);
             }
@@ -305,6 +308,7 @@ impl Memory {
     pub(crate) fn clear(&mut self) -> Result<(), Errno> {
         let all = PLACED_START..PLACED_END;
         self.hide(&all)?;
+        self.vacate(&all)?;
         self.remove(&all)
     }
 
@@ -391,7 +395,6 @@ impl Memory {
 
     /// Le indicazioni sull'uso della memoria si possono ignorare, tranne quella che ne perde il contenuto.
     pub(crate) fn advise(&mut self, address: u64, length: u64, advice: u64) -> Result<u64, Errno> {
-        const DISCARD: u64 = 4;
         let range = pages(address, length)?;
         if range.is_empty() {
             return Ok(0);

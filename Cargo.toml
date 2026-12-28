@@ -98,6 +98,7 @@ members = [
     "network/nova-wireguard",
     "services/nova-accounts",
     "compat/nova-linux-abi",
+    "compat/nova-linux-pulse",
     "compat/nova-linux-runtime",
     "compat/nova-linux-signals",
     "compat/nova-linux-test",
