@@ -52,6 +52,8 @@ const SECURITY: &str = "rustysecurity";
 const IDENTITY: &str = "identita";
 /// Installa le applicazioni degli archivi.
 const STORE: &str = "rustystore";
+/// Conserva le password.
+const VAULT: &str = "rustyvault";
 /// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN
 /// e, per la password di chi le usa, identità.
 const SETTINGS_SERVICES: [&str; 4] = [
@@ -609,10 +611,16 @@ impl Manager {
         let is_disks = application.is_system && name == DISKS;
         let is_security = application.is_system && name == SECURITY;
         let is_store = application.is_system && name == STORE;
+        let is_vault = application.is_system && name == VAULT;
         let is_photos = application.is_system && name == PHOTOS;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
-        let is_single =
-            is_settings || is_files || is_monitor || is_disks || is_security || is_store;
+        let is_single = is_settings
+            || is_files
+            || is_monitor
+            || is_disks
+            || is_security
+            || is_store
+            || is_vault;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);

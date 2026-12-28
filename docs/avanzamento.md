@@ -352,9 +352,10 @@ Peso 8, in corso.
 - da fare: schede isolate e permessi per sito
 - da fare: Web Shield
 - da fare: siti reali provati
-- da fare: archivio cifrato di RustyVault, con revisione esperta
-- da fare: interfaccia di RustyVault e uso nel browser
-- da fare: copia cifrata e chiave di recupero di RustyVault
+- QEMU, `rustyvault`: RustyVault, con archivio cifrato, password principale, chiave di recupero e blocco automatico
+- da fare: revisione esperta della cifratura di RustyVault
+- da fare: password di RustyVault proposte nel browser
+- da fare: archivio di RustyVault ripreso da una copia, provato solo su Linux
 
 ## Fase 17: AI facoltativa
 

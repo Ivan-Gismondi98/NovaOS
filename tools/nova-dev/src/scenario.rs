@@ -2950,6 +2950,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "rustyvault",
+        description: "password conservate in un archivio cifrato, riaperto e controllato anche su Linux",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Vault),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "rustydisks",
         description: "un disco USB danneggiato, controllato e riparato con il mouse e poi con tastiera e lettore dello schermo, e il volume di un altro allungato",
         program: Program::Kernel,

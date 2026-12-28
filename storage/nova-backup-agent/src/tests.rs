@@ -122,6 +122,32 @@ fn a_failure_is_reported_once_until_a_copy_succeeds() {
 }
 
 #[test]
+fn the_passwords_come_back_beside_the_documents() {
+    let folder = Folder::new("password");
+    let (key, _) = create(&folder.disk(), &mut numbers(1)).unwrap();
+    folder.back_up(&key, NOW);
+    let private = folder.home().join("applicazioni/standard");
+    fs::create_dir_all(private.join("rustyvault")).unwrap();
+    fs::write(private.join("rustyvault/password.vault"), "cifrate").unwrap();
+    fs::write(private.join("altro"), "resta nella copia").unwrap();
+    folder.back_up(&key, NOW + DAY);
+    let (_, copies) = look(&folder.disk(), Some(&key)).unwrap();
+
+    let target = folder.0.join("ripristinati");
+    fs::create_dir(&target).unwrap();
+    for (name, time, files) in [("Prima", NOW, 1), ("Dopo", NOW + DAY, 2)] {
+        let copy = copies.iter().find(|copy| copy.time == time).unwrap();
+        let copy = CopyId::from_bytes(copy.id);
+        let restored = restore(&folder.disk(), &key, copy, &target, name).unwrap();
+        assert_eq!(restored.files, files);
+        let found = fs::read_dir(target.join(name)).unwrap().count();
+        assert_eq!(found, files as usize);
+    }
+    let passwords = target.join("Dopo/Password dalla copia.vault");
+    assert_eq!(fs::read_to_string(passwords).unwrap(), "cifrate");
+}
+
+#[test]
 fn one_file_comes_back_alone() {
     let folder = Folder::new("uno");
     let documents = folder.home().join("documenti");

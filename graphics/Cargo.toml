@@ -2,7 +2,7 @@
 # Cargo.lock proprio e nessun altro componente del sistema le usa. La toolchain è la stessa.
 [workspace]
 resolver = "3"
-members = ["nova-app", "nova-compositor", "nova-desktop", "nova-desktop-test", "nova-file-chooser", "nova-gestures", "nova-graphics-server", "nova-icons", "nova-input-manager", "nova-interaction", "nova-login", "nova-pictures", "nova-renderer", "nova-settings-index", "nova-setup", "nova-theme", "nova-ui", "nova-ui-core", "nova-ui-test", "nova-window-manager", "prototype", "rusty-disks", "rusty-files", "rusty-monitor", "rusty-photos", "rusty-security", "rusty-settings", "rusty-shot", "rusty-store", "rusty-terminal", "tools/nova-wallpaper"]
+members = ["nova-app", "nova-compositor", "nova-desktop", "nova-desktop-test", "nova-file-chooser", "nova-gestures", "nova-graphics-server", "nova-icons", "nova-input-manager", "nova-interaction", "nova-login", "nova-pictures", "nova-renderer", "nova-settings-index", "nova-setup", "nova-theme", "nova-ui", "nova-ui-core", "nova-ui-test", "nova-window-manager", "prototype", "rusty-disks", "rusty-files", "rusty-monitor", "rusty-photos", "rusty-security", "rusty-settings", "rusty-shot", "rusty-store", "rusty-terminal", "rusty-vault", "tools/nova-wallpaper"]
 
 [workspace.package]
 version = "0.0.0"
@@ -37,3 +37,7 @@ opt-level = 2
 
 [profile.dev.package.nova-ui-prototype]
 opt-level = 1
+
+# La stessa correzione usata dal resto del sistema: vedere third_party/README.md.
+[patch.crates-io]
+argon2 = { path = "../third_party/argon2" }

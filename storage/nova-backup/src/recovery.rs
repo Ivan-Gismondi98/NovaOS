@@ -90,7 +90,13 @@ impl RecoveryKey {
     }
 
     pub(crate) fn key(&self) -> Key {
-        crypto::derive(&self.0, b"recupero")
+        self.derive(b"recupero")
+    }
+
+    /// Chiave per un altro uso. Da una non si ricava quella di un altro uso.
+    #[must_use]
+    pub fn derive(&self, purpose: &[u8]) -> Zeroizing<[u8; 32]> {
+        crypto::derive(&self.0, purpose)
     }
 }
 

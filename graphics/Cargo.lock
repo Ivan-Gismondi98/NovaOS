@@ -46,6 +46,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "argon2"
+version = "0.6.0"
+dependencies = [
+ "base64ct",
+ "blake2",
+ "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -80,6 +90,15 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
+name = "blake2"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f"
+dependencies = [
+ "digest",
+]
 
 [[package]]
 name = "block-buffer"
@@ -1075,6 +1094,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-backup"
+version = "0.0.0"
+dependencies = [
+ "blake2",
+ "chacha20poly1305",
+ "zeroize",
+]
+
+[[package]]
 name = "nova-backup-control"
 version = "0.0.0"
 dependencies = [
@@ -1211,6 +1239,7 @@ dependencies = [
  "rusty-shot",
  "rusty-store",
  "rusty-terminal",
+ "rusty-vault",
 ]
 
 [[package]]
@@ -1514,6 +1543,23 @@ dependencies = [
 [[package]]
 name = "nova-partition"
 version = "0.0.0"
+
+[[package]]
+name = "nova-password-archive"
+version = "0.0.0"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "nova-backup",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-passwords"
+version = "0.0.0"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "nova-permissions"
@@ -2513,6 +2559,20 @@ dependencies = [
  "nova-terminal-client",
  "nova-terminal-host",
  "nova-terminal-screen",
+ "nova-ui",
+]
+
+[[package]]
+name = "rusty-vault"
+version = "0.0.0"
+dependencies = [
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-file-choice",
+ "nova-password-archive",
+ "nova-passwords",
+ "nova-preferences",
+ "nova-rt",
  "nova-ui",
 ]
 

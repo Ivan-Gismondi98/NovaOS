@@ -270,6 +270,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Security) => Some(desktop::check_security),
         Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
         Devices::Desktop(Script::Store) => Some(desktop::check_store),
+        Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
@@ -363,6 +364,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
         Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
+        Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
         Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
         Devices::Desktop(Script::Vpn) => {
             network::check_vpn(&work_dir.0)?;

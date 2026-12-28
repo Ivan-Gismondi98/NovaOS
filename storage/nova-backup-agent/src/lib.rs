@@ -29,6 +29,13 @@ pub const HOME: &str = "dati";
 /// La parte della cartella personale che l'utente vede: il resto sono i dati delle applicazioni.
 const DOCUMENTS: &str = "documenti";
 
+/// Archivio cifrato delle password, tra i dati delle applicazioni, e nome che riceve quando si ripristina: `RustyVault` lo
+/// apre con la password principale di allora.
+const PASSWORDS: [&str; 2] = [
+    "applicazioni/standard/rustyvault/password.vault",
+    "Password dalla copia.vault",
+];
+
 /// Suoni dell'esito di una copia, dal catalogo di sistema.
 pub const COMPLETED: &str = "file.backup-completato";
 pub const FAILED: &str = "file.backup-fallito";
@@ -184,7 +191,8 @@ pub fn list(disk: &Path, key: &Key, copy: CopyId) -> Result<Listing, Error> {
     Ok(listing)
 }
 
-/// Ripristina i documenti di una copia in `target`, in una cartella nuova che compare solo quando è completa.
+/// Ripristina i documenti di una copia in `target`, in una cartella nuova che compare solo quando è completa. Accanto ai
+/// documenti mette l'archivio delle password, se c'era.
 pub fn restore(
     disk: &Path,
     key: &Key,
@@ -193,8 +201,16 @@ pub fn restore(
     folder: &str,
 ) -> Result<Restored, Error> {
     let documents = format!("{HOME}/{DOCUMENTS}");
-    restore_with(disk, key, copy, target, &documents, |partial| {
-        fs::rename(partial.join(&documents), free_name(target, folder)?)
+    let [source, name] = PASSWORDS;
+    let passwords = format!("{HOME}/{source}");
+    let paths = [&*documents, &passwords];
+    restore_with(disk, key, copy, target, &paths, |partial| {
+        let passwords = partial.join(&passwords);
+        let documents = partial.join(&documents);
+        if passwords.try_exists()? {
+            fs::rename(passwords, free_name(&documents, name)?)?;
+        }
+        fs::rename(documents, free_name(target, folder)?)
     })
 }
 
@@ -208,7 +224,7 @@ pub fn restore_item(
     path: &str,
 ) -> Result<Restored, Error> {
     let source = format!("{HOME}/{DOCUMENTS}/{path}");
-    let restored = restore_with(disk, key, copy, target, &source, |partial| {
+    let restored = restore_with(disk, key, copy, target, &[&source], |partial| {
         let restored = partial.join(&source);
         // Un file che la copia non contiene più per intero.
         if !restored.try_exists()? {
@@ -226,13 +242,13 @@ pub fn restore_item(
     Ok(restored)
 }
 
-/// Ripristina `path` in una cartella provvisoria, che `finish` porta al suo posto.
+/// Ripristina `paths` in una cartella provvisoria, che `finish` porta al suo posto. Il primo deve esserci.
 fn restore_with(
     disk: &Path,
     key: &Key,
     copy: CopyId,
     target: &Path,
-    path: &str,
+    paths: &[&str],
     finish: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<Restored, Error> {
     let archive = Archive::open_with(&archive_folder(disk), key)?;
@@ -242,7 +258,22 @@ fn restore_with(
         fs::remove_dir_all(&partial)?;
     }
     fs::create_dir(&partial)?;
-    let result = archive.restore(copy, Some(path), &partial, Existing::Keep);
+    let mut result = Ok(Restored::default());
+    for (number, path) in paths.iter().enumerate() {
+        result = result.and_then(|mut all| {
+            match archive.restore(copy, Some(path), &partial, Existing::Keep) {
+                Ok(restored) => {
+                    all.files += restored.files;
+                    all.bytes += restored.bytes;
+                    all.kept.extend(restored.kept);
+                    all.damaged.extend(restored.damaged);
+                }
+                Err(Error::NotFound) if number > 0 => {}
+                Err(error) => return Err(error),
+            }
+            Ok(all)
+        });
+    }
     let restored = result.and_then(|restored| {
         finish(&partial)?;
         Ok(restored)

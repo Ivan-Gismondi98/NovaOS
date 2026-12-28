@@ -359,6 +359,20 @@ impl Services {
         self.0.borrow().now
     }
 
+    /// Un'applicazione chiede dove salvare un file.
+    pub(crate) fn ask_place(&self, owner: &'static str, name: &str, file: &[u8]) {
+        let file = Chosen {
+            name: name.into(),
+            content: file.into(),
+        };
+        self.0.borrow_mut().request = Some((owner, FileRequest::Save(file)));
+    }
+
+    /// Con quale nome l'utente ha salvato il file, o niente se ha rinunciato.
+    pub(crate) fn take_saved(&self) -> Option<Option<String>> {
+        self.0.borrow_mut().saved.take()
+    }
+
     /// La finestra da aprire.
     pub(crate) fn take_request(&self) -> Option<(&'static str, FileRequest)> {
         self.0.borrow_mut().request.take()
@@ -492,16 +506,12 @@ impl Owner for Services {
 
 impl Places for Services {
     fn ask(&mut self, name: &str, file: &[u8]) -> Result<(), String> {
-        let file = Chosen {
-            name: name.into(),
-            content: file.into(),
-        };
-        self.0.borrow_mut().request = Some((rusty_shot::TITLE, FileRequest::Save(file)));
+        self.ask_place(rusty_shot::TITLE, name, file);
         Ok(())
     }
 
     fn answer(&mut self) -> Option<Option<String>> {
-        self.0.borrow_mut().saved.take()
+        self.take_saved()
     }
 }
 

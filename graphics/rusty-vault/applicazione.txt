@@ -1,0 +1,5 @@
+identificativo = rustyvault
+nome = RustyVault
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Conserva le tue password in un archivio cifrato

@@ -30,6 +30,7 @@ use rusty_security::Security;
 use rusty_settings::{Services as _, Settings, VpnChange};
 use rusty_store::Store;
 use rusty_terminal::Terminal;
+use rusty_vault::Vault;
 
 use crate::cards::Model;
 use crate::comune::{self, Desk, Outcome};
@@ -44,6 +45,7 @@ use crate::services::Services;
 use crate::shot;
 use crate::store::{self, Shop};
 use crate::terminal::Shell as Tools;
+use crate::vault::{self, Safe};
 
 const SCREEN: (u32, u32) = (1280, 800);
 /// Millesimi di immagine al secondo, come dichiara la scheda di QEMU.
@@ -71,6 +73,8 @@ const PHOTOS_DESCRIPTION: &str = "Fotografie e immagini";
 pub(crate) const SECURITY: &str = "rustysecurity";
 const SECURITY_DESCRIPTION: &str = "Protezioni del computer e registro delle operazioni";
 pub(crate) const STORE: &str = "rustystore";
+pub(crate) const VAULT: &str = "rustyvault";
+const VAULT_DESCRIPTION: &str = "Conserva le tue password in un archivio cifrato";
 const STORE_DESCRIPTION: &str = "Cerca, installa e aggiorna le applicazioni";
 pub(crate) const SHOT: &str = "rustyshot";
 const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
@@ -385,6 +389,7 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         ),
         (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "screenshot"),
         (STORE, rusty_store::TITLE, STORE_DESCRIPTION, "store"),
+        (VAULT, rusty_vault::TITLE, VAULT_DESCRIPTION, "vault"),
     ] {
         let mut favorites = state.applications().favorites().iter();
         if favorites.any(|favorite| favorite == name) {
@@ -807,7 +812,7 @@ impl Session {
             }
             let has_answer = match &*running.name {
                 SETTINGS => self.services.has_chosen() || self.services.are_cards_new(),
-                SHOT => self.services.has_saved(),
+                SHOT | VAULT => self.services.has_saved(),
                 _ => false,
             };
             if has_answer {
@@ -878,9 +883,11 @@ impl Session {
             nova_file_choice::Request::Save(_) => {
                 let (documents, _) = files::create(&place, self.name)?;
                 // Quella di RustyShot, creata durante la prova.
-                let pictures = documents.join("Immagini");
-                fs::create_dir(&pictures)?;
-                files::set_today(&pictures)?;
+                if owner == rusty_shot::TITLE {
+                    let pictures = documents.join("Immagini");
+                    fs::create_dir(&pictures)?;
+                    files::set_today(&pictures)?;
+                }
                 documents
             }
         };
@@ -1059,6 +1066,7 @@ impl Session {
                         }
                         SHOT => (rusty_shot::TITLE, rusty_shot::SIZE, rusty_shot::MINIMUM),
                         STORE => (rusty_store::TITLE, rusty_store::SIZE, rusty_store::MINIMUM),
+                        VAULT => (rusty_vault::TITLE, rusty_vault::SIZE, rusty_vault::MINIMUM),
                         WINDOWS => {
                             let size = |(width, height)| (width as u32, height as u32);
                             ("Finestre", size(linux::SIZE), size(linux::MINIMUM))
@@ -1148,6 +1156,10 @@ impl Session {
                             arriving: None,
                             installation: None,
                         }))),
+                        VAULT => Box::new(Vault::new(
+                            Box::new(Safe::new(self.services.clone())),
+                            vault::random,
+                        )),
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
@@ -1164,7 +1176,8 @@ impl Session {
                         picture,
                         app,
                         name: name.clone(),
-                        title: if [DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT].contains(&&*name)
+                        title: if [DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, VAULT]
+                            .contains(&&*name)
                         {
                             title.into()
                         } else {
@@ -1945,6 +1958,10 @@ impl Session {
                 }
                 if running.name == MONITOR {
                     hidden.extend(monitor::measured(&node).map(|bounds| (place, bounds)));
+                    continue;
+                }
+                if running.name == VAULT {
+                    hidden.extend(vault::random_text(&node).map(|bounds| (place, bounds)));
                     continue;
                 }
                 if running.name == SETTINGS

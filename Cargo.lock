@@ -1023,6 +1023,7 @@ dependencies = [
  "nova-ntfs-image",
  "nova-package",
  "nova-partition",
+ "nova-password-archive",
  "nova-recovery",
  "nova-repository",
  "nova-sdk",
@@ -1724,6 +1725,16 @@ dependencies = [
 [[package]]
 name = "nova-partition"
 version = "0.0.0"
+
+[[package]]
+name = "nova-password-archive"
+version = "0.0.0"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "nova-backup",
+ "zeroize",
+]
 
 [[package]]
 name = "nova-passwords"

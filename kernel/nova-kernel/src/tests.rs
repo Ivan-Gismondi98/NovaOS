@@ -187,6 +187,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustysecurity"
         | "rustyphotos"
         | "rustystore"
+        | "rustyvault"
         | "terminale"
         | "linux-finestre"
         | "primo-avvio"

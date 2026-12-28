@@ -929,6 +929,8 @@ const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazio
 const PHOTOS: &str = include_str!("../../../graphics/rusty-photos/applicazione.txt");
 /// Manifesto di RustyStore.
 const STORE: &str = include_str!("../../../graphics/rusty-store/applicazione.txt");
+/// Manifesto di RustyVault.
+const VAULT: &str = include_str!("../../../graphics/rusty-vault/applicazione.txt");
 /// Manifesto di RustyDisks.
 const DISKS: &str = include_str!("../../../graphics/rusty-disks/applicazione.txt");
 /// Manifesto di RustyFiles.
@@ -1094,6 +1096,12 @@ fn prepare_desktop<'a>(
             install_system(&content, programs, "rustystore", STORE)?;
             publish_packages(directory, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustystore\n")
+        }
+        Script::Vault => {
+            install_system(&content, programs, "rustyvault", VAULT)?;
+            install_documents(&content, &[])?;
+            install_chooser(&content, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = rustyvault\n")
         }
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
@@ -1301,6 +1309,7 @@ fn prepare_real<'a>(
         ("rustysecurity", SECURITY),
         ("rustyshot", SHOT),
         ("rustystore", STORE),
+        ("rustyvault", VAULT),
     ];
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
@@ -2370,6 +2379,37 @@ pub(crate) fn check_security(directory: &Path) -> Result<(), Error> {
         return Err(format!("operazioni inattese: {reading:#?}").into());
     }
     Ok(())
+}
+
+/// L'archivio delle password è cifrato, e si apre anche su Linux con ciò che ha scritto l'utente nella prova, vedere
+/// `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
+pub(crate) fn check_vault(directory: &Path) -> Result<(), Error> {
+    use nova_password_archive::{Archive, Opener};
+    const PATH: &str = "applicazioni/standard/rustyvault/password.vault";
+    let volume = extract(directory)?;
+    let file = read_file(&volume, &format!("/utenti/1000/{PATH}"))?;
+    let archive = Archive::open(&file, Opener::Password("cavallo batteria graffetta"))?;
+    let [entry] = archive.entries.as_slice() else {
+        return Err(format!("voci inattese: {}", archive.entries.len()).into());
+    };
+    let found = [&entry.title, &entry.user, &entry.password].map(|text| text.as_str());
+    if found != ["posta", "mario", "zattera verde fiume"] {
+        return Err("contenuto inatteso nell'archivio delle password".into());
+    }
+    if ["posta", "zattera"]
+        .iter()
+        .any(|text| file.windows(text.len()).any(|part| part == text.as_bytes()))
+    {
+        return Err("password in chiaro nel file".into());
+    }
+    // La copia è lo stesso file cifrato, dove l'utente ha scelto.
+    expect_file(
+        &volume,
+        "/utenti/1000/documenti/Password di RustyVault.vault",
+        &file,
+    )?;
+    // Chi lo ha solo aperto non ne ha uno.
+    expect_file(&volume, &format!("/utenti/1001/{PATH}"), b"")
 }
 
 /// Applicazioni installate da RustyStore, e l'archivio aggiunto, che resta di chi lo ha aggiunto.
