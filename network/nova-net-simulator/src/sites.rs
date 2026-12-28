@@ -251,8 +251,8 @@ enum Ending {
     Complete,
     /// Chiude prima di aver mandato tutto.
     Cut,
-    /// Non finisce mai.
-    Endless,
+    /// Non finisce mai: tante righe dieci volte al secondo.
+    Endless(usize),
     /// Non risponde affatto.
     Silent,
 }
@@ -339,11 +339,11 @@ fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result
         stream.flush()?;
         match response.ending {
             Ending::Complete => {}
-            Ending::Endless => {
-                // Riempie la finestra, poi va piano: la prova riguarda l'attesa, non la memoria.
+            Ending::Endless(lines) => {
+                // Prima riempie la finestra.
                 stream.write_all(&b"<p>ancora</p>\n".repeat(64))?;
                 loop {
-                    stream.write_all(b"<p>ancora</p>\n")?;
+                    stream.write_all(&b"<p>ancora</p>\n".repeat(lines))?;
                     thread::sleep(Duration::from_millis(100));
                 }
             }
@@ -390,7 +390,9 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/furbo") => page("Furbo", include_str!("../siti/furbo.html")),
         (SHOP, _, "/muto") => page("", "").ending(Ending::Silent),
         (SHOP, _, "/tagliato") => page("Tagliato", "").ending(Ending::Cut),
-        (SHOP, _, "/infinito") => page("Infinito", "").ending(Ending::Endless),
+        // Va piano: chi l'apre attende, senza finire la memoria.
+        (SHOP, _, "/infinito") => page("Infinito", "").ending(Ending::Endless(1)),
+        (SHOP, _, "/enorme") => page("Enorme", "").ending(Ending::Endless(4096)),
         (BANK, _, "/") => page("Banca", "<p>Sei entrato.</p>")
             .cookie("utente=Anna; Path=/; Secure; HttpOnly")
             .cookie("stretto=si; Path=/; SameSite=Strict")

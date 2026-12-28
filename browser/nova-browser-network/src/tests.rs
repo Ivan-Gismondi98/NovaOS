@@ -257,7 +257,7 @@ fn receives_only_what_the_motor_can_hold() {
     let mut motor = Motor::new(system);
     motor.connect(1, SHOP, 443);
     motor.expect(1, &PLAIN);
-    let text = b"GET /infinito HTTP/1.1\r\nHost: negozio.prova\r\n\r\n";
+    let text = b"GET /enorme HTTP/1.1\r\nHost: negozio.prova\r\n\r\n";
     motor.say(1, Request::Data(text.to_vec()));
     motor.expect(1, &Reply::Sent(text.len() as u32));
     let mut length = 0;

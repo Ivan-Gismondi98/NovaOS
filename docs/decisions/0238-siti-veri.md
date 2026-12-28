@@ -34,7 +34,7 @@ Il piano diceva che il permesso di usare Internet si chiede al primo sito. NOVA 
 
 - Il motore può essere controllato da chi scrive una pagina. Ogni sua richiesta ha limiti: 256 connessioni chieste, 256 KiB in attesa per direzione. Una richiesta sbagliata chiude quella connessione, non le altre.
 - Una connessione già aperta non si accorge del cavo staccato. Dopo due secondi senza risposta il browser controlla la rete.
-- Tornando indietro di più di due pagine il motore le chiede di nuovo al sito. Se una era la risposta a un modulo, il modulo viene inviato un'altra volta: gli altri browser prima lo chiedono, Servo no.
+- Tornando indietro di più di due pagine il motore le chiede di nuovo al sito. Se una era la risposta a un modulo, Servo può inviare di nuovo il modulo senza chiederlo.
 - Una pagina interrotta a metà resta visibile, come negli altri browser.
 - L'avviso sul motivo di un errore lo scrive il browser: la pagina di errore di Servo non si vede.
 

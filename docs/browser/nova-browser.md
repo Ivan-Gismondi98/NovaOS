@@ -106,7 +106,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Un motore per ogni sito arriva con le schede.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
 - Al massimo otto connessioni insieme: le altre attendono.
-- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo invia di nuovo il modulo, senza chiederlo.
+- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
