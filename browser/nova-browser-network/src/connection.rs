@@ -18,6 +18,8 @@ const ANSWER: Duration = Duration::from_secs(20);
 const ANSWER_WITH_OTHERS: Duration = Duration::from_secs(5);
 /// Attesa della cifratura.
 const SECURING: Duration = Duration::from_secs(20);
+/// Una connessione già aperta non dice se il cavo è stato staccato: dopo questo silenzio si guarda la rete.
+const SILENCE: Duration = Duration::from_secs(2);
 
 pub(crate) enum Stage<S: System> {
     /// Attende il proprio turno.
@@ -39,6 +41,8 @@ pub(crate) struct Connection<S: System> {
     pub(crate) since: Instant,
     /// Ultimo passaggio di dati, e se erano in arrivo.
     pub(crate) last: (Instant, bool),
+    /// Ultima volta in cui si è guardata la rete, da quando il server non risponde.
+    checked: Instant,
     /// Dati del motore non ancora partiti, e quanti byte del primo lo sono.
     outgoing: VecDeque<Vec<u8>>,
     start: usize,
@@ -89,6 +93,7 @@ impl<S: System> Connection<S> {
             stage: Stage::Queued,
             since: now,
             last: (now, false),
+            checked: now,
             outgoing: VecDeque::new(),
             start: 0,
             waiting: 0,
@@ -183,13 +188,25 @@ impl<S: System> Connection<S> {
     /// Quando la fase in corso è durata troppo.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         let limit = match &self.stage {
-            Stage::Queued | Stage::Open(..) => return None,
+            Stage::Queued => return None,
+            Stage::Open(..) if self.last.1 && self.outgoing.is_empty() => return None,
+            Stage::Open(..) => return Some(self.checked.max(self.last.0) + SILENCE),
             Stage::Resolving(_) => LOOKUP,
             Stage::Connecting(_, others) if others.is_empty() => ANSWER,
             Stage::Connecting(..) => ANSWER_WITH_OTHERS,
             Stage::Securing(..) => SECURING,
         };
         Some(self.since + limit)
+    }
+
+    /// Il server tace dopo che gli si è scritto. Vero di rado, finché dura.
+    pub(crate) fn is_doubtful(&mut self) -> bool {
+        let now = Instant::now();
+        let is_doubtful = self.is_open() && self.deadline().is_some_and(|end| now >= end);
+        if is_doubtful {
+            self.checked = now;
+        }
+        is_doubtful
     }
 
     /// Fa tutto ciò che si può senza attendere. Vero se qualcosa è cambiato.

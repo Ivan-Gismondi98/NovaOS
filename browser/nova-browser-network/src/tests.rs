@@ -324,6 +324,33 @@ fn survives_random_requests() {
     assert!(!sites.seen.all().iter().any(|line| line.contains(HOME)));
 }
 
+/// Una connessione già aperta non si accorge del cavo staccato: chi attende una risposta lo deve sapere.
+#[test]
+fn notices_a_missing_network() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut system = Local::default();
+    let address = listener.local_addr().unwrap();
+    system.servers.insert(("sito".into(), 80), address);
+    let obstacle = Arc::clone(&system.obstacle);
+    let mut motor = Motor::new(system);
+    for number in [1, 2] {
+        motor.connect(number, "sito", 80);
+        motor.expect(number, &PLAIN);
+    }
+    motor.say(1, Request::Data(b"GET".to_vec()));
+    motor.expect(1, &Reply::Sent(3));
+    // Finché la rete c'è, il silenzio non basta.
+    assert_eq!(motor.answer(1, Duration::from_secs(5)), None);
+    *obstacle.lock().unwrap() = Some(Reason::Offline);
+    motor.expect(1, &Reply::Broken);
+    assert_eq!(
+        motor.report(),
+        Report::Failed(server("sito", 80), Reason::Offline)
+    );
+    // Chi non ha chiesto nulla può attendere che ritorni.
+    assert_eq!(motor.answer(2, Duration::from_secs(1)), None);
+}
+
 #[test]
 fn stops_everything_in_progress() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

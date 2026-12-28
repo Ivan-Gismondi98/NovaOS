@@ -164,6 +164,10 @@ impl Services {
             permission(Resource::Network, "Cerca ricette nuove."),
             permission(Resource::Microphone, "Scrive le ricette sotto dettatura."),
         ];
+        let internet = vec![permission(
+            Resource::Network,
+            "Aprire i siti e cercare con DuckDuckGo.",
+        )];
         Self(Rc::new(RefCell::new(World {
             preferences,
             is_changed: false,
@@ -173,6 +177,7 @@ impl Services {
             applications: vec![
                 entry("appunti", "Appunti", Vec::new()),
                 entry("ricette", "Ricette", recipes),
+                entry(crate::session::BROWSER, nova_browser::TITLE, internet),
             ],
             volume: None,
             speakers: AUTOMATIC,

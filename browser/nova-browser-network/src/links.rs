@@ -229,6 +229,12 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         let mut ended = Vec::new();
         let [multiplexed, plain] = &self.clients;
         for (number, connection) in &mut self.connections {
+            if connection.is_doubtful()
+                && let Err(reason) = self.system.check()
+            {
+                ended.push((*number, reason.into()));
+                continue;
+            }
             let report = &mut self.report;
             let replies = &self.replies;
             let result = connection.step(

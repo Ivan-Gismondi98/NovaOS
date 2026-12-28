@@ -280,6 +280,11 @@ fn install_browser(
     } else {
         copy_fake_engine(&target)?;
     }
+    // Soltanto qui: con questa autorità chiunque potrebbe mettersi al posto di un sito.
+    fs::write(
+        folder.join("autorita-di-prova.der"),
+        nova_net_simulator::tls::AUTHORITY,
+    )?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, &linux::translator()?)
 }
@@ -1250,7 +1255,10 @@ pub(crate) fn create_desktop(
     script: Script,
 ) -> Result<(), Error> {
     let programs = prepare_desktop(directory, programs, script)?;
-    let extra = if script == Script::Browser { ENGINE } else { 0 };
+    let extra = match script {
+        Script::Browser | Script::BrowserSites => ENGINE,
+        _ => 0,
+    };
     create_larger(directory, &programs, extra)
 }
 
@@ -1362,8 +1370,8 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
-        Script::Browser | Script::BrowserFaults | Script::BrowserMemory => {
-            let is_real = script == Script::Browser;
+        Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::BrowserMemory => {
+            let is_real = matches!(script, Script::Browser | Script::BrowserSites);
             install_browser(directory, programs, is_real)?;
             if is_real {
                 (&[(1001, LARGER)][..], "preferita = nova-browser\n")

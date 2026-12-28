@@ -348,10 +348,10 @@ fn respond(request: &Request) -> Response {
     let method = request.method.as_str();
     match (request.host.as_str(), method, path) {
         (_, _, "/stile.css") => file("text/css", include_bytes!("../siti/stile.css")),
-        (SHOP, _, "/programma.js") => {
+        (SHOP | OLD, _, "/programma.js") => {
             file("text/javascript", include_bytes!("../siti/programma.js"))
         }
-        (SHOP, _, "/logo.png") => file("image/png", include_bytes!("../siti/logo.png")),
+        (SHOP | OLD, _, "/logo.png") => file("image/png", include_bytes!("../siti/logo.png")),
         (SHOP, _, "/") if !request.is_encrypted => page(
             "Negozio in chiaro",
             "<p>Chiunque può leggere questa pagina.</p>",

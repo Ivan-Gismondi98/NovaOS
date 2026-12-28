@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -15,8 +16,47 @@ const LIMIT: Duration = Duration::from_secs(20);
 pub struct Local {
     pub servers: HashMap<(String, u16), SocketAddr>,
     pub proxy: Option<SocketAddr>,
+    /// Perché ora non si può usare: il cavo è staccato, o manca il permesso.
+    pub obstacle: Obstacle,
     /// Nomi tradotti finora. Ognuno ha un indirizzo inventato, tra quelli riservati agli esempi.
     names: Vec<String>,
+}
+
+/// Una connessione, muta finché la rete non si può usare.
+pub struct Line {
+    stream: TcpStream,
+    obstacle: Obstacle,
+}
+
+impl Line {
+    fn check(&self) -> io::Result<()> {
+        look(&self.obstacle).map_err(|_| ErrorKind::WouldBlock.into())
+    }
+}
+
+impl Read for Line {
+    fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        self.stream.read(target)
+    }
+}
+
+impl Write for Line {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.check()?;
+        self.stream.write(data)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+type Obstacle = Arc<Mutex<Option<Reason>>>;
+
+fn look(obstacle: &Obstacle) -> Result<(), Reason> {
+    let obstacle = *obstacle.lock().unwrap_or_else(PoisonError::into_inner);
+    obstacle.map_or(Ok(()), Err)
 }
 
 impl Local {
@@ -45,13 +85,18 @@ impl Local {
 
 impl System for Local {
     type Lookup = IpAddr;
-    type Channel = TcpStream;
+    type Channel = Line;
 
     fn waker(&self) -> Box<dyn Fn() + Send> {
         Box::new(|| {})
     }
 
+    fn check(&self) -> Result<(), Reason> {
+        look(&self.obstacle)
+    }
+
     fn resolve(&mut self, host: &str) -> Result<IpAddr, Reason> {
+        self.check()?;
         let is_known = self.servers.keys().any(|(name, _)| name == host);
         if !is_known && self.proxy.is_none() {
             return Err(Reason::Unknown);
@@ -72,7 +117,8 @@ impl System for Local {
         Some(Ok(vec![*lookup]))
     }
 
-    fn connect(&mut self, address: SocketAddr) -> Result<TcpStream, Reason> {
+    fn connect(&mut self, address: SocketAddr) -> Result<Line, Reason> {
+        self.check()?;
         let IpAddr::V4(ip) = address.ip() else {
             return Err(Reason::Silent);
         };
@@ -86,19 +132,22 @@ impl System for Local {
             }
         })?;
         stream.set_nonblocking(true).map_err(|_| Reason::Silent)?;
-        Ok(stream)
+        Ok(Line {
+            stream,
+            obstacle: Arc::clone(&self.obstacle),
+        })
     }
 
-    fn is_open(&mut self, _: &mut TcpStream) -> Result<bool, Reason> {
+    fn is_open(&mut self, _: &mut Line) -> Result<bool, Reason> {
         Ok(true)
     }
 
-    fn finish(&mut self, channel: &mut TcpStream) {
+    fn finish(&mut self, line: &mut Line) {
         // L'altra parte può averla già chiusa.
-        let _ = channel.shutdown(std::net::Shutdown::Write);
+        let _ = line.stream.shutdown(std::net::Shutdown::Write);
     }
 
-    fn wait(&mut self, _: &[&IpAddr], _: &[&TcpStream], timeout: Option<Duration>) {
+    fn wait(&mut self, _: &[&IpAddr], _: &[&Line], timeout: Option<Duration>) {
         let pause = Duration::from_millis(2);
         thread::sleep(timeout.map_or(pause, |timeout| timeout.min(pause)));
     }

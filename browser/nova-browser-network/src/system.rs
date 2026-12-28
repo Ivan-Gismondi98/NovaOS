@@ -51,16 +51,8 @@ impl Internet {
     }
 
     fn reason(&self, error: Error) -> Reason {
-        match self.network.as_ref().map(Network::status) {
-            Err(reason) => return *reason,
-            Ok(Err(_)) => return Reason::Stopped,
-            Ok(Ok(status)) => {
-                let has_address =
-                    status.address.is_some() || status.addresses_v6.iter().any(Option::is_some);
-                if !status.is_connected || !has_address {
-                    return Reason::Offline;
-                }
-            }
+        if let Err(reason) = self.check() {
+            return reason;
         }
         match error {
             Error::Refused(Refusal::NoAddress) => Reason::Offline,
@@ -109,6 +101,18 @@ impl System for Internet {
                 let _ = called.signal();
             }
         })
+    }
+
+    fn check(&self) -> Result<(), Reason> {
+        let network = self.network.as_ref().map_err(|reason| *reason)?;
+        let status = network.status().map_err(|_| Reason::Stopped)?;
+        let has_address =
+            status.address.is_some() || status.addresses_v6.iter().any(Option::is_some);
+        if status.is_connected && has_address {
+            Ok(())
+        } else {
+            Err(Reason::Offline)
+        }
     }
 
     fn resolve(&mut self, host: &str) -> Result<Lookup, Reason> {

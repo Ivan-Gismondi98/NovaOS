@@ -28,6 +28,8 @@ use comune::Outcome;
 use nova_desktop::{End, Part};
 use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
+use nova_net_simulator::sites::{ANCIENT, HOME as HOUSE};
+use nova_net_simulator::tls::REFUSED;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
@@ -868,6 +870,10 @@ const BROWSING: [Turn; 2] = [
     ("mario", "", mario_browser, End::LogOut),
     ("anna", LARGER, anna_browser, End::ShutDown),
 ];
+const SITES: [Turn; 2] = [
+    ("mario", "", mario_visits, End::LogOut),
+    ("anna", LARGER, anna_visits, End::ShutDown),
+];
 const BROKEN_PAGES: [Turn; 2] = [
     ("mario", "", mario_faults, End::LogOut),
     ("anna", DEEP_BLUE, anna_faults, End::ShutDown),
@@ -881,10 +887,21 @@ fn visit(session: &mut Session, address: &str) -> Outcome {
     session.key(ENTER)
 }
 
+/// Le pagine del pacchetto non ne hanno bisogno.
+fn refuse_network(session: &mut Session) -> Outcome {
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Non consentire")
+}
+
 /// Le pagine di NOVA Browser con il motore vero, mouse e tastiera. I punti sono quelli di `browser/nova-browser/pagine`.
 fn mario_browser(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    // Senza il permesso le pagine del pacchetto si aprono, e nessun sito.
+    session.click(Part::Menu, "Non consentire")?;
     session.look("preparazione")?;
     session.browse("Pronto.")?;
     session.look("inizio")?;
@@ -966,16 +983,18 @@ fn mario_browser(session: &mut Session) -> Outcome {
 /// Nessun sito si apre, e nulla di ciò che si scrive esce dal computer.
 fn mario_sites(session: &mut Session) -> Outcome {
     visit(session, "esempio.it")?;
+    session.browse("non può usare Internet")?;
     session.look("sito")?;
     session.click_in(Role::Button, "Torna indietro")?;
     session.browse("Moduli - ")?;
     visit(session, "che tempo fa")?;
+    session.browse("non può usare Internet")?;
     session.look("parole")?;
     visit(session, "nova:prova/testo.html")?;
     session.browse("Testo e colori - ")?;
     session.look("scritta")?;
     session.click_page((650, 558))?;
-    session.browse("https://example.com/")?;
+    session.browse("non può usare Internet")?;
     session.look("collegamento-esterno")?;
     session.click_in(Role::Button, "Torna indietro")?;
     session.browse("Testo e colori - ")?;
@@ -986,6 +1005,7 @@ fn mario_sites(session: &mut Session) -> Outcome {
 fn anna_browser(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.touch(Part::Dock, "NOVA Browser")?;
+    refuse_network(session)?;
     session.browse("Pronto.")?;
     session.look("inizio")?;
     session.click_in(Role::ListItem, "Moduli")?;
@@ -999,12 +1019,134 @@ fn anna_browser(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Visita un indirizzo, e aspetta un testo della finestra o del suo titolo.
+fn open_site(session: &mut Session, address: &str, text: &str, name: &str) -> Outcome {
+    visit(session, address)?;
+    session.browse(text)?;
+    session.look(name)
+}
+
+/// I siti di `network/nova-net-simulator`, `sites.rs`: gli stessi provati da `browser/nova-browser`, `examples/siti.rs`.
+fn mario_visits(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    for (address, title, name) in [
+        ("negozio.prova", "Negozio - ", "negozio"),
+        ("negozio.prova/sposta", "Arrivato - ", "spostato"),
+        ("vecchio.prova", "Negozio - ", "vecchio"),
+        ("http://negozio.prova", "Negozio in chiaro - ", "in-chiaro"),
+        ("negozio.prova/entra", "Entra - ", "modulo"),
+    ] {
+        open_site(session, address, title, name)?;
+    }
+    session.click_page((120, 88))?;
+    session.write("Anna")?;
+    session.browse("Entra - ")?;
+    session.look("nome")?;
+    session.key(ENTER)?;
+    session.browse("Ciao Anna - ")?;
+    session.look("accesso")?;
+    // Che cosa un sito può fare con un altro.
+    for (address, title, name) in [
+        ("http://negozio.prova/qui", "Arrivato - ", "senza-cookie"),
+        ("banca.prova", "Banca - ", "banca"),
+        ("negozio.prova/curioso", "Rifiutato - ", "curioso"),
+        ("negozio.prova/furbo", "Pagamento - ", "furbo"),
+        ("negozio.prova/annunci", "Annunci mostrati - ", "annunci"),
+        ("negozio.prova/router", "Raggiunti: 0 - ", "router"),
+    ] {
+        open_site(session, address, title, name)?;
+    }
+    for (address, text, name) in [
+        (HOUSE, "nella tua rete", "casa"),
+        ("http://192.168.1.1", "nella tua rete", "indirizzo-di-casa"),
+        ("inventato.prova", "non esiste", "inesistente"),
+        ("negozio.prova/perso", "non esiste", "perso"),
+        (ANCIENT, "cifrature vecchie", "cifratura-vecchia"),
+    ] {
+        open_site(session, address, text, name)?;
+    }
+    for name in REFUSED {
+        open_site(session, name, "La connessione non è sicura", name)?;
+    }
+    mario_troubles(session)?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    // I dati dei siti sono finiti con la finestra, il permesso no.
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.browse("Pronto.")?;
+    session.look("riaperto")?;
+    open_site(
+        session,
+        "negozio.prova/conto",
+        "Non sei entrato - ",
+        "dimenticato",
+    )?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Siti che rispondono male, e la rete che manca.
+fn mario_troubles(session: &mut Session) -> Outcome {
+    open_site(session, "negozio.prova/tagliato", "Tagliato - ", "tagliato")?;
+    visit(session, "negozio.prova/infinito")?;
+    session.browse("Infinito - ")?;
+    session.click_in(Role::Button, "Interrompi")?;
+    session.browse("Ricarica")?;
+    session.look("infinito")?;
+    visit(session, "negozio.prova/muto")?;
+    session.browse("Interrompi")?;
+    session.look("muto")?;
+    session.click_in(Role::Button, "Interrompi")?;
+    session.browse("Hai interrotto")?;
+    session.look("interrotto")?;
+    session.plug_browser(false);
+    open_site(
+        session,
+        "negozio.prova/conto",
+        "non è collegato",
+        "senza-rete",
+    )?;
+    session.plug_browser(true);
+    session.click_in(Role::Button, "Riprova")?;
+    session.browse("Ciao Anna - ")?;
+    session.look("rete-tornata")
+}
+
+/// Un altro utente non trova ciò che i siti hanno salvato per mario.
+fn anna_visits(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.touch(Part::Menu, "Consenti fino all'uscita")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    open_site(
+        session,
+        "negozio.prova/conto",
+        "Non sei entrato - ",
+        "conto",
+    )?;
+    open_site(session, "negozio.prova", "Negozio - ", "negozio")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Un motore che si comporta male, accanto a un'altra applicazione che non deve accorgersene.
 fn mario_faults(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "Appunti")?;
     session.look("appunti")?;
     session.click(Part::Dock, "NOVA Browser")?;
+    refuse_network(session)?;
     session.browse("Pronto.")?;
     session.look("pronto")?;
     visit(session, "nova:prova/immagine")?;
@@ -1037,6 +1179,7 @@ fn mario_faults(session: &mut Session) -> Outcome {
 fn anna_faults(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "NOVA Browser")?;
+    refuse_network(session)?;
     session.browse("Pronto.")?;
     session.look("pronto")?;
     visit(session, "nova:prova/silenzio")?;
@@ -1058,6 +1201,7 @@ fn mario_memory(session: &mut Session) -> Outcome {
     session.click(Part::Dock, "Appunti")?;
     session.look("appunti")?;
     session.click(Part::Dock, "NOVA Browser")?;
+    refuse_network(session)?;
     session.look("rifiutata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
@@ -3058,6 +3202,10 @@ fn main() -> Outcome {
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
         Some("browser") => (BROWSING.to_vec(), &[BROWSER]),
+        Some("browser-siti") => {
+            browser::start_sites()?;
+            (SITES.to_vec(), &[BROWSER])
+        }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
@@ -3122,5 +3270,5 @@ fn main() -> Outcome {
         computer = after;
     }
     fs::write(output.join("azioni.txt"), actions)?;
-    Ok(())
+    browser::write_visits(&output)
 }

@@ -35,6 +35,7 @@ nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-audit-log = { path = "../../services/nova-audit-log" }
 nova-browser = { path = "../../browser/nova-browser" }
+nova-browser-network = { path = "../../browser/nova-browser-network" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
@@ -46,6 +47,7 @@ nova-install-plan = { path = "../../boot/nova-install-plan" }
 nova-interaction = { path = "../nova-interaction" }
 nova-login = { path = "../nova-login" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
+nova-net-simulator = { path = "../../network/nova-net-simulator" }
 nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-package = { path = "../../applications/nova-package" }
 nova-package-protocol = { path = "../../applications/nova-package-protocol" }

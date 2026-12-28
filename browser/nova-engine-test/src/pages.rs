@@ -109,7 +109,12 @@ impl<M: Motor> Browser<M> {
             Event::Withdraw(_) => self.question = None,
             Event::Crashed(reason) => self.crashed = Some(reason),
             Event::Cancel(_) => self.waits = false,
-            Event::Ready | Event::Alive(_) | Event::Loading => {}
+            Event::Ready
+            | Event::Alive(_)
+            | Event::Loading
+            | Event::Visit(_)
+            | Event::Failed(_)
+            | Event::Link(..) => {}
         }
         true
     }

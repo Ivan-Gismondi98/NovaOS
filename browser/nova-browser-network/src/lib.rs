@@ -85,6 +85,8 @@ pub trait System: Send + 'static {
 
     /// Prima di cominciare: sveglia [`System::wait`] da un altro thread.
     fn waker(&self) -> Box<dyn Fn() + Send>;
+    /// La rete si può usare: il cavo è collegato, e il permesso c'è.
+    fn check(&self) -> Result<(), Reason>;
     /// Inizia a cercare gli indirizzi di un nome.
     fn resolve(&mut self, host: &str) -> Result<Self::Lookup, Reason>;
     /// Gli indirizzi, appena ci sono.
