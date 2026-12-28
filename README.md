@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 275 voci, 8 sono complete, 201 funzionano solo in QEMU e 66 sono da fare.
+Su 276 voci, 8 sono complete, 202 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 275 voci, 8 sono complete, 201 funzionano solo in QEMU e 66 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 68 | 8 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 34% | 0 | 11 | 5 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 35% | 0 | 12 | 5 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 8 | in corso |
@@ -519,6 +519,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Si può installare anche senza vedere lo schermo: Ctrl+Sistema+Invio accende una voce italiana, che legge tutto ciò che verrà cancellato prima della conferma. Bastano i tasti.
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.
+- La ricerca può ripetersi ogni giorno, ma solo se l'utente accetta: prima non contatta nessun server. Il programma è provato in QEMU; mancano ancora la domanda al primo avvio e la scelta nelle Impostazioni.
 - Un comando prepara i file di una nuova versione, con le licenze di tutte le librerie. Non pubblica nulla: il server sarà un repository pubblico e gratuito su GitHub, non ancora aperto.
 - Un amministratore installa una nuova versione dalle Impostazioni, da un file: si copia accanto a quella in uso mentre il computer resta utilizzabile, e si prova al riavvio. Se non parte, il computer torna a quella precedente.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.

@@ -26,8 +26,10 @@ nova-repository-client = { path = "../../applications/nova-repository-client" }
 nova-rt = { path = "../nova-rt" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-image = { path = "../../boot/nova-system-image" }
+nova-net-client = { path = "../../network/nova-net-client" }
+nova-update-search = { path = "../../services/nova-update-search" }
+nova-update-search-control = { path = "../../services/nova-update-search-control" }
 nova-update-client = { path = "../../services/nova-update-client" }
-nova-update-downloader = { path = "../../services/nova-update-downloader" }
 
 [lints]
 workspace = true

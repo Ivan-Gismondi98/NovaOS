@@ -295,6 +295,7 @@ impl Manager {
         given.push((SERVICE, far));
         given.extend(self.share_sounds(SystemSounds::share_service));
         given.extend(self.share_cards());
+        given.extend(self.share_search());
         given.extend(channel.map(|channel| (nova_display_client::SERVICE, channel)));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
@@ -817,6 +818,12 @@ impl Manager {
         Some((nova_device_access_client::SERVICE, cards.0))
     }
 
+    /// La ricerca delle nuove versioni si comanda dalle impostazioni; la scrivania chiede la prima volta e avvisa.
+    fn share_search(&self) -> Option<(&'static str, Channel)> {
+        let search = self.channels.search.as_ref()?.share().ok()?;
+        Some((nova_update_search_control::SERVICE, search.0))
+    }
+
     /// Consegna ciò che serve solo alle impostazioni, e restituisce il canale da cui arriveranno le loro richieste.
     fn give_settings(&mut self, command: &mut Command, id: u32) -> io::Result<Channel> {
         let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
@@ -847,6 +854,7 @@ impl Manager {
         let updates = updates.and_then(|updates| updates.share(TIMEOUT).ok());
         given.extend(updates.map(|updates| (nova_update_client::SERVICE, updates.0)));
         given.extend(self.share_cards());
+        given.extend(self.share_search());
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

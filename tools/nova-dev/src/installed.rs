@@ -76,6 +76,11 @@ pub(crate) fn create(
     }
     let source = system.join("programmi/aggiornamenti.txt");
     if second == Second::Published {
+        let search = "ricerca-aggiornamenti";
+        fs::copy(
+            volume::find(programs, search)?,
+            system.join("programmi").join(search),
+        )?;
         let key = volume::system_key().public();
         fs::write(&source, format!("http://10.0.2.100/archivio {key}\n"))?;
     }
@@ -272,7 +277,8 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         let done = "aggiornamenti versione-installata sistema riuscita";
         let administrator = "aggiornamenti amministrazione mario riuscita";
         if second == Second::Published {
-            expected.extend([administrator, done]);
+            // Un biglietto falso, uno scaricamento interrotto dall'utente e uno riuscito.
+            expected.extend([stranger, administrator, administrator, done]);
         } else if second == Second::Chosen {
             expected.extend([administrator, signature, administrator, done]);
         } else {

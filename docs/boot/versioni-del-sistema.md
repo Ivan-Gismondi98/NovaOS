@@ -13,6 +13,8 @@ Il disco contiene due posti per il sistema, A e B. Una nuova versione va nel pos
 | `services/nova-update-service` | Servizio `aggiornamenti`, che scrive la nuova versione nel posto libero |
 | `services/nova-update-client` | Accesso al servizio per la sessione |
 | `services/nova-update-downloader` | Ricerca e scaricamento delle nuove versioni, provati su Linux |
+| `services/nova-update-search` | Programma della sessione che cerca una volta al giorno, se l'utente lo vuole |
+| `services/nova-update-search-control` | Messaggi con cui Impostazioni e scrivania lo comandano |
 
 ## Disco
 
@@ -67,6 +69,14 @@ Il programma non ha alcun potere sul sistema: il servizio ripete tutti i control
 
 La scadenza serve contro chi controlla la rete e ripropone un vecchio annuncio per nascondere una correzione: dopo quella data la ricerca segnala un errore, invece di dire che il sistema è aggiornato.
 
+### Ogni giorno
+
+`ricerca-aggiornamenti` lavora in secondo piano mentre la sessione è aperta. Finché l'utente non accetta non contatta nessuno. Poi cerca un giorno dopo l'ultima ricerca riuscita; dopo un errore riprova da sola, con attese da un minuto a un'ora.
+
+Le Impostazioni e la scrivania ne leggono lo stato: scelta, ultima ricerca, versione trovata, byte scaricati ed esito. Possono anche cercare subito, installare con il biglietto di un amministratore e interrompere. Scelta e versione trovata restano in `aggiornamenti/ricerca.txt`, tra i dati dell'utente che i suoi programmi non vedono.
+
+Indirizzo e chiave stanno in `programmi/aggiornamenti.txt`, nel volume del sistema: `https://… chiave`. Oggi il file manca, quindi la ricerca è spenta per tutti. Scelte e motivi: decisione [0235](../decisions/0235-ricerca-giornaliera.md).
+
 ## Preparare una versione
 
 ```bash
@@ -109,14 +119,14 @@ In QEMU, dal firmware in poi:
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
 - `impostazioni-aggiornamenti`: la stessa installazione fatta da una persona nelle finestre, con un file scelto tra i documenti;
-- `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, che interrompe la connessione a metà; lo scaricamento riprende da lì. Poi la versione viene installata e provata allo stesso modo.
+- `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, che interrompe la connessione a metà; lo scaricamento riprende da lì. Comprende il consenso alla ricerca giornaliera, la scelta conservata e lo scaricamento interrotto dall'utente. Poi la versione viene installata e provata allo stesso modo.
 
 Alla fine Linux controlla stato, volumi e registro.
 
 ## Limiti attuali
 
-- Una nuova versione si installa solo da un file: manca la ricerca periodica in rete. Il server sarà [GitHub Releases](../decisions/0234-scaricamento-da-github.md), non ancora aperto.
-- Spegnendo il computer durante uno scaricamento si ricomincia da capo.
+- La ricerca giornaliera non si può ancora accendere: mancano la domanda al primo avvio, la scelta nelle Impostazioni e il server, che sarà [GitHub Releases](../decisions/0234-scaricamento-da-github.md). Intanto una nuova versione si installa da un file.
+- Uscendo o spegnendo il computer durante uno scaricamento si ricomincia da capo.
 - Mancano la chiave definitiva e la licenza: finora esistono solo versioni di prova.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.
 - La firma non viene controllata all'avvio: chi può scrivere sul disco può sostituire il sistema. Serve Secure Boot.

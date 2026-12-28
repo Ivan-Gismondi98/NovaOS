@@ -16,7 +16,7 @@ use nova_device_access_client::Cards;
 use nova_display_client::Door;
 use nova_external_disks::ExternalDisks;
 use nova_identity_client::{Identity, Reply, Request, Role};
-use nova_net_client::Network;
+use nova_net_client::{Access, Network};
 use nova_package_client::Packages;
 use nova_permissions_client::Permissions;
 use nova_rt::ipc::{Channel, Handle};
@@ -25,6 +25,7 @@ use nova_session_door::Door as Services;
 use nova_supervision::session::MACHINE;
 use nova_system_sounds_client::SystemSounds;
 use nova_update_client::Updates;
+use nova_update_search_control::Search;
 
 /// Programma con cui l'utente usa il computer.
 const DESKTOP: &str = "/programmi/scrivania";
@@ -55,6 +56,18 @@ fn start_backups(
     }
 }
 
+/// Ricerca delle nuove versioni del sistema, in secondo piano. Non raggiunge la rete locale e nessuno la raggiunge.
+fn start_search(network: &Network, updates: &Updates) -> Option<(Child, Search)> {
+    let access = Access {
+        can_listen: false,
+        has_local: false,
+    };
+    let (network, updates) = (network.share(access).ok()?, updates.share(TIMEOUT).ok()?);
+    nova_update_search::command::start(network, updates)
+        .inspect_err(|error| println!("Ricerca di nuove versioni non avviata: {error}"))
+        .ok()
+}
+
 /// Restituisce il codice con cui finire.
 fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     let permissions = service(nova_permissions_client::SERVICE);
@@ -67,13 +80,21 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
         .and_then(|disks| start_backups(disks, &secrets, sounds.as_ref()));
     let (backups, control) = backups.unzip();
     let packages = service(nova_package_client::SERVICE).map(Packages);
+    let network = service(nova_net_client::SERVICE).map(Network);
+    let updates = service(nova_update_client::SERVICE).map(Updates);
+    let search = network
+        .as_ref()
+        .zip(updates.as_ref())
+        .and_then(|(network, updates)| start_search(network, updates));
+    let (searcher, search) = search.unzip();
     let channels = Channels {
         permissions: Permissions(permissions.ok_or("servizio dei permessi assente")?),
         secrets,
-        network: service(nova_net_client::SERVICE).map(Network),
+        network,
         audio: service(nova_audio_client::SERVICE).map(Audio),
         sounds,
-        updates: service(nova_update_client::SERVICE).map(Updates),
+        updates,
+        search,
         packages: packages
             .as_ref()
             .and_then(|packages| packages.share(TIMEOUT).ok()),
@@ -98,10 +119,11 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
             .map(|channel| (nova_backup_control::SERVICE, channel)),
     );
     let status = nova_app_manager::run(Path::new(DESKTOP), channels, services);
-    if let Some(mut backups) = backups {
-        // Una copia interrotta non compare tra le altre, e la prossima ne riusa le parti.
-        let _ = backups.kill();
-        let _ = backups.wait();
+    // Una copia interrotta non compare tra le altre, e la prossima ne riusa le parti. Una versione scaricata a metà non si
+    // prova.
+    for mut child in backups.into_iter().chain(searcher) {
+        let _ = child.kill();
+        let _ = child.wait();
     }
     let status = status?;
     println!("Scrivania terminata: {status}");
