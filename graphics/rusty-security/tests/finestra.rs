@@ -272,6 +272,27 @@ fn filters_and_updates_start_from_the_last_operation() {
 }
 
 #[test]
+fn words_are_searched_in_the_whole_log() {
+    let mut window = Window::new(Some(Viewer::Administrator), 2000);
+    window.open_log();
+    window.click_field();
+    // La data dell'operazione numero 2, la più vecchia con questo nome.
+    window.write("acceso 00:02 26/12/2026");
+    assert!(window.rows().is_empty() && window.has_text("più indietro"));
+    window.press("Mostra altre");
+    window.press("Mostra altre");
+    let rows = window.rows();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].starts_with("Computer acceso"));
+    assert!(window.has_text("Non ce ne sono di più vecchie."));
+    // Il filtro si aggiunge alle parole.
+    window.press("Accessi e utenti");
+    window.press("Mostra altre");
+    window.press("Mostra altre");
+    assert!(window.rows().is_empty() && window.has_text("Niente da mostrare."));
+}
+
+#[test]
 fn a_log_that_closes_asks_for_the_password_again() {
     let mut window = Window::new(Some(Viewer::Administrator), 20);
     window.open_log();

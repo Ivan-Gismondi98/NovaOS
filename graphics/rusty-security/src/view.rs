@@ -14,10 +14,12 @@ pub(crate) const CONTENT: WidgetId = WidgetId::new("contenuto");
 pub(crate) const PASSWORD: WidgetId = WidgetId::new("password");
 pub(crate) const UNLOCK: WidgetId = WidgetId::new("apri");
 pub(crate) const FILTER: WidgetId = WidgetId::new("filtro");
+pub(crate) const SEARCH: WidgetId = WidgetId::new("cerca");
 pub(crate) const REFRESH: WidgetId = WidgetId::new("aggiorna");
 pub(crate) const MORE: WidgetId = WidgetId::new("altre");
 pub(crate) const ROW: WidgetId = WidgetId::new("riga");
 
+const SEARCH_LABEL: &str = "Cerca nel registro, poi Invio";
 /// Larghezza del campo della password, con il testo al 100%.
 const FIELD: f32 = 320.0;
 
@@ -105,16 +107,18 @@ impl Security {
                 .gap(base::SPACE_2)
                 .width(Length::Fill),
             Node::row([
-                Node::paragraph(
-                    "Dalla più recente. Scegli un'operazione per sapere com'è scritta.",
-                    TextRole::Caption,
-                )
-                .width(Length::Fill),
+                Node::field(SEARCH, SEARCH_LABEL, SEARCH_LABEL, &log.search)
+                    .leading_icon("search")
+                    .width(Length::Fill),
                 Node::button(REFRESH, "Aggiorna", ButtonStyle::Secondary),
             ])
             .gap(base::SPACE_3)
             .align(Align::Center)
             .width(Length::Fill),
+            Node::paragraph(
+                "Dalla più recente. Scegli un'operazione per sapere com'è scritta.",
+                TextRole::Caption,
+            ),
         ];
         let rows = (0..).zip(&log.entries).map(|(index, entry)| {
             let is_selected = log.selected == Some(entry.number);
@@ -136,6 +140,10 @@ impl Security {
                 .width(Length::Fill),
         );
         if !log.is_complete {
+            if log.entries.is_empty() {
+                let text = "Niente tra le operazioni più recenti. Si può cercare più indietro.";
+                nodes.push(Node::paragraph(text, TextRole::Body));
+            }
             nodes.push(Node::row([
                 Node::button(MORE, "Mostra altre", ButtonStyle::Secondary),
                 Node::spacer().height(Length::Content),

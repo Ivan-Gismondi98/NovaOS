@@ -597,6 +597,13 @@ fn mario_security(session: &mut Session) -> Outcome {
     session.look("in-fondo")?;
     session.click_in(Role::Button, "Mostra altre")?;
     session.look("altre")?;
+    session.wheel(-80)?;
+    session.look("in-cima")?;
+    session.click_in(Role::TextField, "Cerca nel registro, poi Invio")?;
+    session.look("cerca")?;
+    session.write("accesso anna")?;
+    session.key(ENTER)?;
+    session.look("trovate")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")

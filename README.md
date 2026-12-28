@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 269 voci, 8 sono complete, 198 funzionano solo in QEMU e 63 sono da fare.
+Su 270 voci, 8 sono complete, 199 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 269 voci, 8 sono complete, 198 funzionano solo in QEMU e 63 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 66 | 6 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 67 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -540,7 +540,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Schermate reali in QEMU, affiancate. Le operazioni dei giorni precedenti sono di prova.*
 
-- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca: oggi il disco non è cifrato e l'avvio non è protetto. Un amministratore vi legge il registro dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
+- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca: oggi il disco non è cifrato e l'avvio non è protetto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
 
 - Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sette errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
