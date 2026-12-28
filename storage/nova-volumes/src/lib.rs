@@ -10,8 +10,10 @@ extern crate alloc;
 
 mod catalog;
 pub mod external;
+mod label;
 
 pub use catalog::{Catalog, Ended, Entry, Phase};
+pub use label::Label;
 use nova_file_protocol::{Access, MAX_PATH};
 
 /// Protocollo tra il gestore e chi lo avvia; i 16 bit bassi sono la versione.

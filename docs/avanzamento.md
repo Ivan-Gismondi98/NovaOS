@@ -136,6 +136,7 @@ Peso 3, conclusa.
 - QEMU, `riparazione-esterna`: volume ext4 allungato nello spazio libero che lo segue
 - QEMU, `rustydisks`: finestra per allungare un volume, con la scelta della lunghezza
 - QEMU, `rustydisks`: finestra per dividere un disco esterno in volumi, con il contenuto mostrato prima di eliminarne uno
+- QEMU, `rustydisks`: nome di un volume nuovo
 
 ## Fase 9: Servizi di base, identità e sicurezza
 

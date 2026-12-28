@@ -9,13 +9,14 @@ use nova_ui::core::{Action, Layer, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, size};
 
+use nova_volumes::Label;
 use nova_volumes::external::{Area, Disk, Format};
 
 use crate::split::{Contents, Drive, Split, Step};
 use crate::text;
 use crate::view::{
     ANYWAY, BACK, CANCEL, CHECK, CLOSE, CONFIRM, COPY, DETAILS, DISK, END, EXTEND, FIX, KEEP,
-    LENGTH, LIST, LONGER, NEXT, RESCUE, REVIEW, SECTION, STOP, TARGET,
+    LENGTH, LIST, LONGER, MAKE, NAME, NEXT, RESCUE, REVIEW, SECTION, STOP, TARGET,
 };
 
 pub const TITLE: &str = "RustyDisks";
@@ -57,7 +58,13 @@ pub trait Disks {
     fn drives(&mut self) -> Vec<Drive>;
 
     /// Crea un volume vuoto. Il disco si sta preparando finché non è pronto.
-    fn create(&mut self, disk: &Disk, area: &Area, format: Format) -> Result<(), Failure>;
+    fn create(
+        &mut self,
+        disk: &Disk,
+        area: &Area,
+        format: Format,
+        label: &Label,
+    ) -> Result<(), Failure>;
 
     /// **Elimina un volume e i suoi file.**
     fn delete(&mut self, target: &Target) -> Result<(), Failure>;
@@ -678,6 +685,12 @@ impl Application for Repair {
                 Step::Create(new) => new.set_length(position),
                 _ => self.set_length(position),
             },
+            Action::Edit(NAME, command) => {
+                if let Step::Create(new) = &mut self.split.step {
+                    new.name.apply(command);
+                }
+            }
+            Action::Submit(NAME) => self.activate(MAKE),
             Action::Scroll(LIST | DETAILS, offset) => self.scroll = offset,
             // Uscire da una domanda non conferma nulla.
             Action::Dismiss(_) if self.section == Section::Split => self.activate(CANCEL),

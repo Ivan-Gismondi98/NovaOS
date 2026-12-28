@@ -487,6 +487,13 @@ fn mario_repairs(session: &mut Session) -> Outcome {
         session.look(&format!("{name}-spazio"))?;
         session.click_in(Role::Button, "Crea un volume…")?;
         session.look(&format!("{name}-domanda"))?;
+        if name == "di-nuovo" {
+            // Questa volta con un nome.
+            session.click_in(Role::TextField, "Nome")?;
+            session.look("nome")?;
+            session.write("viaggi 26")?;
+            session.look("nome-scritto")?;
+        }
         session.click_in(Role::Button, "Crea")?;
         session.expect_work();
         session.look(name)?;

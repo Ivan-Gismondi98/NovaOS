@@ -209,7 +209,7 @@ fn resolve_losses(
     let path = String::from_utf8_lossy(&path.bytes);
     log!("Si perderebbe solo {path}: {:?}", loss.damage);
 
-    let target = nova_fat::format_exfat(target, 1).map_err(Problem::Target)?;
+    let target = nova_fat::format_exfat(target, 1, "").map_err(Problem::Target)?;
     let mut target = FatFileSystem::mount_to_change(target, now).map_err(Problem::Target)?;
     let folder = target.root();
     let place: (&mut dyn FileSystem, _) = (&mut target, folder);

@@ -13,6 +13,7 @@ use alloc::vec;
 use nova_filesystem::Now;
 use nova_partition::{Guid, LINUX_DATA, Partition, Size, WINDOWS_DATA};
 use nova_vfs::{Disk, DiskError, Error, SECTOR};
+pub use nova_volumes::Label;
 pub use nova_volumes::external::Format;
 
 /// Byte imprevedibili da cui dipendono gli identificatori di disco, partizione e volume.
@@ -26,7 +27,13 @@ const MARGIN: u64 = (1 << 20) / SECTOR as u64;
 ///
 /// La tabella delle partizioni si scrive per ultima: se ci si interrompe prima il disco risulta vuoto, e si può
 /// ripetere tutto.
-pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> Result<(), Error> {
+pub fn prepare<D: Disk>(
+    disk: &mut D,
+    format: Format,
+    label: &Label,
+    seed: &Seed,
+    now: Now,
+) -> Result<(), Error> {
     if disk.is_read_only() {
         return Err(Error::ReadOnly);
     }
@@ -51,7 +58,7 @@ pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> 
     }
     disk.flush().map_err(|_| Error::Device)?;
 
-    self::format(&mut Area::new(disk, partition), format, seed, now)?;
+    self::format(&mut Area::new(disk, partition), format, label, seed, now)?;
 
     let write = |sector, data: &[u8; SECTOR]| disk.write(sector, data);
     let table = nova_partition::create(Size { sectors, block }, guid(seed, 0), &[partition], write);
@@ -63,7 +70,13 @@ pub fn prepare<D: Disk>(disk: &mut D, format: Format, seed: &Seed, now: Now) -> 
 }
 
 /// Crea un volume vuoto in una partizione, usata come un disco a sé. La tabella spetta a chi chiama, dopo.
-pub fn format(mut disk: impl Disk, format: Format, seed: &Seed, now: Now) -> Result<(), Error> {
+pub fn format(
+    mut disk: impl Disk,
+    format: Format,
+    label: &Label,
+    seed: &Seed,
+    now: Now,
+) -> Result<(), Error> {
     if disk.is_read_only() {
         return Err(Error::ReadOnly);
     }
@@ -77,9 +90,9 @@ pub fn format(mut disk: impl Disk, format: Format, seed: &Seed, now: Now) -> Res
     match format {
         Format::ExFat => {
             let [.., a, b, c, d] = *seed;
-            nova_fat::format_exfat(disk, u32::from_le_bytes([a, b, c, d]))?.flush()
+            nova_fat::format_exfat(disk, u32::from_le_bytes([a, b, c, d]), label.as_str())?.flush()
         }
-        Format::Ext4 => nova_filesystem::format(disk, now)?.flush(),
+        Format::Ext4 => nova_filesystem::format_named(disk, label.as_str(), now)?.flush(),
     }
     .map_err(|_| Error::Device)
 }

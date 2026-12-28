@@ -15,6 +15,7 @@ mod text;
 mod view;
 
 pub use nova_disk_repair::protocol;
+pub use nova_volumes::Label;
 pub use nova_volumes::external::{Area, Disk, DiskState, Format};
 pub use repair::{Disks, MINIMUM, Repair, SIZE, TITLE, Volume};
 pub use split::{Contents, Drive};

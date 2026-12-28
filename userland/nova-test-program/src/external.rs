@@ -45,6 +45,9 @@ struct Answer {
     second: Option<Handle>,
 }
 
+/// Nome dei volumi creati durante la prova.
+const NEW_NAME: &str = "Città 1";
+
 fn request(channel: &Channel, kind: u32, data: &[u8]) -> Answer {
     let mut message = Message {
         protocol: external::PROTOCOL,
@@ -305,8 +308,9 @@ fn prepare_disk(manager: &Manager, user: &User) {
     let [disk, used, ..] = disks;
     assert!(disk.state == DiskState::Unreadable && used.state == DiskState::Readable);
     let data = |disk: &Disk, format| {
-        let mut data = [format; 17];
+        let mut data = [format; 17 + NEW_NAME.len()];
         data[..16].copy_from_slice(&disk.key());
+        data[17..].copy_from_slice(NEW_NAME.as_bytes());
         data
     };
     let refuse = |disk: &Disk, format, reason| {
@@ -317,6 +321,9 @@ fn prepare_disk(manager: &Manager, user: &User) {
     // Troppo piccolo per questo formato.
     refuse(&disks[2], 2, Refusal::Unsupported);
     user.expect_refusal(external::PREPARE, &disk.key(), Refusal::Request);
+    let mut strange = data(&disk, 1);
+    strange[17] = b'/';
+    user.expect_refusal(external::PREPARE, &strange, Refusal::Request);
     // Un disco collegato in un altro momento, o di un'altra dimensione.
     for (connection, sectors) in [(1, 0), (0, 1)] {
         let other = Disk {
@@ -343,6 +350,7 @@ fn prepare_disk(manager: &Manager, user: &User) {
             panic!("volume nuovo assente");
         };
         assert!((volume.disk, volume.state) == (0, State::Idle));
+        user.expect_name(&volume.id, NEW_NAME);
         fill(user, 3, &volume.id);
         if format == 2 {
             let Some(other) = user.volume(1) else {
@@ -447,9 +455,10 @@ fn split_disk(manager: &Manager, user: &User) {
         data
     };
     let create = |area: Area, format: u8| {
-        let mut data = [format; 33];
+        let mut data = [format; 33 + NEW_NAME.len()];
         data[..16].copy_from_slice(&disk().key());
         data[16..32].copy_from_slice(&area.encode());
+        data[33..].copy_from_slice(NEW_NAME.as_bytes());
         data
     };
     let remove = |volume: &Volume, count: u8| {
@@ -512,6 +521,7 @@ fn split_disk(manager: &Manager, user: &User) {
         let index = 2 + u32::from(count);
         let volume = last(index);
         assert!((volume.disk, volume.sectors) == (0, PART));
+        user.expect_name(&volume.id, NEW_NAME);
         fill(user, index, &volume.id);
     }
     remove(&last(4), 2);

@@ -27,8 +27,8 @@ pub const SHARE: u32 = 6;
 /// Chiede un disco, anche se non contiene volumi. Dati: posizione nell'elenco, su 4 byte. Risposta: [`DISK`] o
 /// [`END`].
 pub const LIST_DISKS: u32 = 7;
-/// **Cancella un disco** e vi crea un volume vuoto. Dati: [`Disk::key`] e il formato, su un byte. Risposta:
-/// [`PREPARING`] o [`REFUSED`]. Quando ha finito lo stato del disco cambia, e l'evento di [`WATCH`] viene segnalato.
+/// **Cancella un disco** e vi crea un volume vuoto. Dati: [`Disk::key`], il formato, su un byte, e il nome, un
+/// [`crate::Label`] in UTF-8 che può mancare. Risposta: [`PREPARING`] o [`REFUSED`]. Quando ha finito lo stato del disco cambia, e l'evento di [`WATCH`] viene segnalato.
 pub const PREPARE: u32 = 8;
 /// Chiede il nome di un volume. Dati: identificatore. Risposta: [`NAMED`] o [`REFUSED`].
 pub const NAME: u32 = 9;
@@ -38,8 +38,8 @@ pub const LOSSES: u32 = 10;
 /// Chiede uno spazio libero di un disco con una tabella GPT. Dati: [`Disk::key`] e la posizione nell'elenco, su 4 byte.
 /// Risposta: [`FREE_AREA`], [`END`] o [`REFUSED`].
 pub const LIST_FREE: u32 = 11;
-/// Crea un volume vuoto in uno spazio libero, senza toccare gli altri. Dati: [`Disk::key`], [`Area`] e il formato, su un
-/// byte. Risposta: come per [`PREPARE`], e come allora i volumi del disco risultano assenti finché non ha finito.
+/// Crea un volume vuoto in uno spazio libero, senza toccare gli altri. Dati: [`Disk::key`], [`Area`], il formato, su un
+/// byte, e il nome, come per [`PREPARE`]. Risposta: come per [`PREPARE`], e come allora i volumi del disco risultano assenti finché non ha finito.
 pub const CREATE: u32 = 12;
 /// **Elimina un volume** dalla tabella del suo disco, e con lui i suoi file. Dati: identificatore e
 /// [`crate::Volume::connection`], su 4 byte. Risposta: [`DELETED`] o [`REFUSED`].

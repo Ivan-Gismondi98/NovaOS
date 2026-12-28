@@ -44,6 +44,8 @@ pub(crate) const CREATE: WidgetId = WidgetId::new("crea");
 pub(crate) const DELETE: WidgetId = WidgetId::new("elimina-volume");
 /// Che cosa creare.
 pub(crate) const KIND: WidgetId = WidgetId::new("tipo");
+/// Nome del volume da creare.
+pub(crate) const NAME: WidgetId = WidgetId::new("nome");
 pub(crate) const MAKE: WidgetId = WidgetId::new("crea-adesso");
 pub(crate) const ERASE: WidgetId = WidgetId::new("elimina-i-file");
 pub(crate) const PROCEED: WidgetId = WidgetId::new("prosegui");
@@ -264,6 +266,12 @@ impl Repair {
                 let (least, most) = new.range();
                 let (least, most, chosen) = (least / MIB, most / MIB, new.sectors / MIB);
                 choices.extend(show_slider("Dimensione", (least, most, chosen), factor));
+                let is_valid = new.label().is_some();
+                let problem = "Al massimo 11 lettere, cifre, spazi, punti o trattini, 8 in greco e cirillico.";
+                choices.push(
+                    Node::field(NAME, "Nome", "Nome, se vuoi", &new.name)
+                        .error((!is_valid).then(|| problem.into())),
+                );
                 question(
                     "Crea un volume".into(),
                     vec![format!(
@@ -271,7 +279,7 @@ impl Repair {
                         size(new.area.sectors * SECTOR)
                     )],
                     choices,
-                    vec![cancel, primary(MAKE, "Crea")],
+                    vec![cancel, primary(MAKE, "Crea").disabled(!is_valid)],
                 )
             }
             Step::Delete(removal) => {

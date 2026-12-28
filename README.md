@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 256 voci, 8 sono complete, 186 funzionano solo in QEMU e 62 sono da fare.
+Su 257 voci, 8 sono complete, 187 funzionano solo in QEMU e 62 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 256 voci, 8 sono complete, 186 funzionano solo in QEMU e 62 sono da fare.
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 45% | 0 | 21 | 2 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
@@ -339,7 +339,11 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate, con un disco danneggiato apposta.*
 
-- RustyDisks controlla un disco esterno ext4, ne copia altrove i file che si leggono e lo corregge. Una parte irrecuperabile si elimina solo dopo aver visto dove si trova e che cosa resterebbe, con una conferma ogni volta. Allunga anche un volume integro nello spazio libero che lo segue, e divide un disco in più volumi: prima di eliminarne uno mostra che cosa contiene. Mai provato su un disco fisico.
+- RustyDisks controlla un disco esterno ext4, ne copia altrove i file che si leggono e lo corregge. Una parte irrecuperabile si elimina solo dopo aver visto dove si trova e che cosa resterebbe, con una conferma ogni volta. Allunga anche un volume integro nello spazio libero che lo segue, e divide un disco in più volumi, ognuno con un nome se serve: prima di eliminarne uno mostra che cosa contiene. Mai provato su un disco fisico.
+
+![Un disco diviso in volumi con RustyDisks in NOVA OS: la scelta di formato, dimensione e nome, e il volume «viaggi 26» subito presente anche in RustyFiles](docs/design/prototipo/nova-os-volumi.jpg)
+
+*Schermate reali in QEMU, affiancate, con dischi virtuali.*
 
 ![RustyPhotos in NOVA OS: una fotografia aperta da RustyFiles in NOVA Pure, e un'immagine con testo grande in NOVA Deep Blue](docs/design/prototipo/nova-os-immagini.jpg)
 

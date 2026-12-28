@@ -115,7 +115,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 - I risultati di una ricerca hanno l'icona al posto della miniatura.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.
-- Un disco che il sistema sa leggere non si può svuotare con un solo comando, e a un disco non si può dare un nome.
+- Un disco che il sistema sa leggere non si può svuotare con un solo comando, e il nome si sceglie solo creando un volume con [RustyDisks](rustydisks.md#dividere-un-disco).
 - L'elenco mostra 1000 elementi, e la ricerca ne trova al massimo 500.
 - La data segue il [fuso orario](impostazioni.md#data-e-ora) con la differenza da UTC di oggi. Per un file scritto a cavallo della mezzanotte nell'altra stagione può essere quella del giorno accanto.
 - I file con un nome che inizia con un punto non si vedono.

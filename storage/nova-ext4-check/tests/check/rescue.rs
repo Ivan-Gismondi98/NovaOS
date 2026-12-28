@@ -15,7 +15,7 @@ use crate::{MIB, disks, lost};
 type Files = BTreeMap<String, Vec<u8>>;
 
 fn exfat(length: usize) -> FatFileSystem<Memory> {
-    let disk = nova_fat::format_exfat(Memory::new(vec![0; length]), 1).unwrap();
+    let disk = nova_fat::format_exfat(Memory::new(vec![0; length]), 1, "").unwrap();
     FatFileSystem::mount_to_change(disk, now).unwrap()
 }
 
@@ -280,7 +280,7 @@ fn a_full_target_is_reported() {
 #[test]
 fn a_target_that_stops_is_an_error() {
     let data = nova(140 * MIB);
-    let mut disk = nova_fat::format_exfat(Memory::new(vec![0; 16 * MIB]), 1).unwrap();
+    let mut disk = nova_fat::format_exfat(Memory::new(vec![0; 16 * MIB]), 1, "").unwrap();
     disk.limit = disk.writes.get() + 200;
     let mut target = FatFileSystem::mount_to_change(disk, now).unwrap();
     let folder = target.root();

@@ -7,6 +7,7 @@
 
 pub use nova_vfs::{Disk, DiskError, SECTOR};
 use nova_vfs::{Error, FileSystem, Info, Kind, Name, Node, Position, Space};
+use rsext4::crc32c::{crc32c_append, crc32c_init};
 use rsext4::{
     BlockIo, Clock, DeviceCapabilities, DeviceGeometry, DirectoryCursor, DirectoryEntryType, Ext4,
     Ext4Error, Ext4ErrorKind, Ext4Result, Ext4Timestamp, FileName, FilePermissions, InodeInfo,
@@ -94,6 +95,27 @@ pub struct Ext4FileSystem<D: Disk>(Mounted<D>);
 pub fn format<D: Disk>(disk: D, now: Now) -> Result<D, Error> {
     let device = rsext4::format(Device(disk), Time(now), MkfsOptions::default());
     device.map(|device| device.0).map_err(error)
+}
+
+/// Come [`format`], con un nome di al massimo 16 byte, che può essere vuoto.
+pub fn format_named<D: Disk>(disk: D, name: &str, now: Now) -> Result<D, Error> {
+    let mut label = [0; VOLUME_NAME];
+    let place = label.get_mut(..name.len()).ok_or(Error::Invalid)?;
+    place.copy_from_slice(name.as_bytes());
+    let mut disk = format(disk, now)?;
+    if name.is_empty() {
+        return Ok(disk);
+    }
+    // Nella descrizione principale: le copie servono solo se questa si danneggia, e il nome non è indispensabile.
+    let mut data = [0; 2 * SECTOR];
+    disk.read(2, &mut data).map_err(|_| Error::Device)?;
+    data[120..][..VOLUME_NAME].copy_from_slice(&label);
+    // Il volume appena creato usa le somme di controllo.
+    let sum = crc32c_append(crc32c_init(), &data[..1020]);
+    data[1020..].copy_from_slice(&sum.to_le_bytes());
+    disk.write(2, &data).map_err(|_| Error::Device)?;
+    disk.flush().map_err(|_| Error::Device)?;
+    Ok(disk)
 }
 
 impl<D: Disk> Ext4FileSystem<D> {

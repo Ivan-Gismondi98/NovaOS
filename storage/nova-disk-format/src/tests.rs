@@ -148,7 +148,14 @@ fn volumes_can_be_used_at_once() {
         4 << 31,
     ] {
         let disk = &mut Memory::new(sectors);
-        prepare(&mut &mut *disk, Format::ExFat, &SEED, || 1).unwrap();
+        prepare(
+            &mut &mut *disk,
+            Format::ExFat,
+            &Label::default(),
+            &SEED,
+            || 1,
+        )
+        .unwrap();
         let partition = table(disk).unwrap();
         assert_eq!((partition.kind, partition.first), (WINDOWS_DATA, MIB));
         assert!(partition.sectors.is_multiple_of(MIB) && partition.sectors > sectors - 3 * MIB);
@@ -172,10 +179,49 @@ fn volumes_can_be_used_at_once() {
 }
 
 #[test]
+fn volumes_keep_their_name() {
+    let label = Label::new("Città 2026").unwrap();
+    for (format, program, options) in [
+        (Format::ExFat, "fsck.exfat", &["-n"][..]),
+        (Format::Ext4, "e2fsck", &["-f", "-n"]),
+    ] {
+        let disk = &mut Memory::new(64 * MIB);
+        prepare(&mut &mut *disk, format, &label, &SEED, || 1).unwrap();
+        let partition = table(disk).unwrap();
+        check(disk, partition, program, options);
+        let mut whole = &mut *disk;
+        let mut area = &mut Area::new(&mut whole, partition);
+        match format {
+            Format::ExFat => {
+                assert_eq!(nova_fat::volume_name(&mut *area).unwrap(), label.as_str());
+                let mut files = FatFileSystem::mount_to_change(area, || 1).unwrap();
+                write_file(&mut files);
+                files.unmount().unwrap();
+            }
+            Format::Ext4 => {
+                let mut files = Ext4FileSystem::mount(&mut *area, || 1).unwrap();
+                write_file(&mut files);
+                files.unmount().unwrap();
+                let name = nova_filesystem::volume_name(&mut area).unwrap().unwrap();
+                assert!(name.starts_with(label.as_str().as_bytes()));
+            }
+        }
+        check(disk, partition, program, options);
+    }
+}
+
+#[test]
 fn linux_volumes_can_be_used_at_once() {
     for sectors in [Format::Ext4.minimum(), 300 * MIB + 5] {
         let disk = &mut Memory::new(sectors);
-        prepare(&mut &mut *disk, Format::Ext4, &SEED, || 1).unwrap();
+        prepare(
+            &mut &mut *disk,
+            Format::Ext4,
+            &Label::default(),
+            &SEED,
+            || 1,
+        )
+        .unwrap();
         let partition = table(disk).unwrap();
         assert_eq!(partition.kind, LINUX_DATA);
         let mut whole = &mut *disk;
@@ -196,7 +242,7 @@ fn disks_with_large_sectors_can_be_prepared() {
                 block: 8,
                 ..Memory::new(sectors)
             };
-            prepare(&mut &mut *disk, format, &SEED, || 1).unwrap();
+            prepare(&mut &mut *disk, format, &Label::default(), &SEED, || 1).unwrap();
             assert_eq!(disk.data[&8][..8], *b"EFI PART");
             assert_eq!(disk.data[&8][40..48], 6_u64.to_le_bytes());
             let partition = table(disk).unwrap();
@@ -225,14 +271,20 @@ fn disks_with_large_sectors_can_be_prepared() {
 #[test]
 fn an_interrupted_disk_can_be_prepared_again() {
     let mut old = Memory::new(16 * MIB);
-    prepare(&mut &mut old, Format::ExFat, &SEED, || 1).unwrap();
+    prepare(&mut &mut old, Format::ExFat, &Label::default(), &SEED, || 1).unwrap();
     let mut other = SEED;
     other[20] = 1;
     let mut disk = old.clone();
     for count in 0.. {
         disk.data.clone_from(&old.data);
         disk.left = Some(count);
-        let result = prepare(&mut &mut disk, Format::ExFat, &other, || 1);
+        let result = prepare(
+            &mut &mut disk,
+            Format::ExFat,
+            &Label::default(),
+            &other,
+            || 1,
+        );
         disk.left = None;
         if result.is_ok() {
             assert!(count > 80, "la tabella richiede più scritture");
@@ -258,7 +310,7 @@ fn unsuitable_disks_do_not_change() {
         (Memory::new(16 * MIB - 1), Error::Unsupported),
     ] {
         for format in [Format::ExFat, Format::Ext4] {
-            let result = prepare(&mut &mut disk, format, &SEED, || 1);
+            let result = prepare(&mut &mut disk, format, &Label::default(), &SEED, || 1);
             assert_eq!(result, Err(error));
             assert!(disk.data.is_empty());
         }
