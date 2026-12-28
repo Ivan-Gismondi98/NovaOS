@@ -146,6 +146,8 @@ pub(crate) fn boot(
             let programs = std_library::programs()?;
             if script == Script::Updates {
                 installed::create(&work_dir.0, image, &programs, Second::Chosen)?;
+            } else if script == Script::Search {
+                installed::create(&work_dir.0, image, &programs, Second::Announced)?;
             } else {
                 volume::create_desktop(&work_dir.0, &programs, script)?;
             }
@@ -162,7 +164,7 @@ pub(crate) fn boot(
             if script == Script::Network {
                 network::start(&work_dir.0, false)?;
             }
-            if script == Script::Store {
+            if matches!(script, Script::Store | Script::Search) {
                 network::start_repository(&work_dir.0)?;
             }
             if script == Script::Vpn {
@@ -262,6 +264,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
         Devices::Desktop(Script::Updates) => Some(desktop::check_updates),
+        Devices::Desktop(Script::Search) => Some(desktop::check_search),
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
@@ -363,6 +366,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
+        Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
         Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
         Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
@@ -1278,6 +1282,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Network
                     | Script::Vpn
                     | Script::Updates
+                    | Script::Search
                     | Script::Store
                     | Script::Heard
                     | Script::Quiet
@@ -1308,7 +1313,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
             && !matches!(
                 devices,
-                Devices::Desktop(Script::Network | Script::Store | Script::Vpn)
+                Devices::Desktop(Script::Network | Script::Store | Script::Search | Script::Vpn)
             )
         {
             // Basta un indirizzo, che assegna QEMU.
@@ -1412,6 +1417,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::Layout
                     | Script::Vpn
                     | Script::Updates
+                    | Script::Search
                     | Script::FileChoice
             )
     )

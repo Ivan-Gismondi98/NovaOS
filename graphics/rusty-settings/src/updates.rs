@@ -65,7 +65,7 @@ pub(crate) struct View {
     read_at: Option<Instant>,
 }
 
-fn number([major, minor, patch]: Version) -> String {
+pub(crate) fn number([major, minor, patch]: Version) -> String {
     format!("{major}.{minor}.{patch}")
 }
 
@@ -127,9 +127,14 @@ fn show_versions(versions: &Versions) -> Node {
 
 impl Settings {
     pub(crate) fn open_updates(&mut self) {
-        self.updates.versions = self.services.versions();
+        self.read_versions();
+        self.read_search();
         // Serve a sapere se è un amministratore, e toglie le password scritte altrove.
         self.open_account();
+    }
+
+    pub(crate) fn read_versions(&mut self) {
+        self.updates.versions = self.services.versions();
     }
 
     /// Lascia il file scelto. Un'installazione in corso continua anche a pagina chiusa.
@@ -153,7 +158,12 @@ impl Settings {
                 nodes.push(show_installation(&name, copied, file.length, STOP));
             }
             (Some(file), None) => nodes.extend(self.show_file(file, versions, theme)),
-            (None, _) => nodes.push(self.show_source()),
+            (None, _) => {
+                nodes.extend(self.show_search(theme));
+                if !self.is_downloading() {
+                    nodes.push(self.show_source());
+                }
+            }
         }
         nodes
     }
@@ -163,7 +173,7 @@ impl Settings {
             heading("Installa una versione da un file"),
             caption(
                 "Il file ha un nome che finisce in .nova e può stare su una chiavetta. Si accetta solo se è firmato da \
-                 chi prepara NOVA OS. Per ora il computer non cerca da solo le nuove versioni in rete.",
+                 chi prepara NOVA OS.",
             ),
         ];
         if self.is_administrator() {
@@ -257,7 +267,7 @@ impl Settings {
     fn end_update(&mut self, result: Result<(), UpdateError>) {
         self.updates.copied = None;
         self.leave_update();
-        self.updates.versions = self.services.versions();
+        self.read_versions();
         self.problem = result.err().map(explain);
     }
 

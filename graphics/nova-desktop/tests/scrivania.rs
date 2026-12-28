@@ -23,6 +23,7 @@ use nova_settings_index::Page;
 use nova_ui::core::{Action, Command as Drawing, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
 use nova_ui::{Application as _, View};
+use nova_update_search_control::{Choice, Found, State as SearchState};
 use nova_vpn_protocol::{Failure, Phase as VpnPhase};
 
 /// Barra di uno schermo largo 1280 punti, con il tema indicato.
@@ -1663,4 +1664,101 @@ fn a_new_card_is_announced_until_someone_decides() {
     let mut banner = desk.view(Part::Banner);
     let commands = desk.click(Part::Banner, Some(&mut banner), "Apri");
     assert_eq!(commands, [Command::OpenSettings(Page::Cards)]);
+}
+
+/// Ricerca delle nuove versioni di un computer che sa dove cercarle.
+fn search_state(choice: Choice, found: Option<[u32; 3]>) -> SearchState {
+    SearchState {
+        choice,
+        is_configured: true,
+        found: found.map(|version| Found {
+            version,
+            length: 1 << 20,
+        }),
+        ..SearchState::default()
+    }
+}
+
+#[test]
+fn the_daily_search_is_asked_once() {
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    desk.state.search_read(SearchState::default());
+    assert_eq!(desk.state.menu(), None);
+
+    let unasked = search_state(Choice::Unasked, None);
+    desk.state.search_read(unasked);
+    assert_eq!(desk.state.menu(), Some(&Menu::Updates));
+    let daily = "Cerca una volta al giorno";
+    // Chi stava scrivendo non risponde a una domanda che non ha letto.
+    let mut menu = desk.view(Part::Menu);
+    assert_eq!(desk.click(Part::Menu, Some(&mut menu), daily), []);
+    desk.state.set_now(Duration::from_secs(1));
+    let commands = desk.click(Part::Menu, Some(&mut menu), daily);
+    let expected = [Command::ReturnKeyboard, Command::SearchDaily(true)];
+    assert_eq!(commands, expected);
+    // Prima della risposta lo stato può arrivare ancora com'era.
+    desk.state.search_read(unasked);
+    assert_eq!(desk.state.menu(), None);
+
+    // Con un menu aperto attende.
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    desk.state.called(Shortcut::Launcher);
+    desk.state.search_read(unasked);
+    assert_eq!(desk.state.menu(), Some(&Menu::Launcher));
+    desk.state.called(Shortcut::Launcher);
+    desk.state.take_commands();
+    desk.state.set_now(Duration::from_secs(1));
+    assert_eq!(desk.state.menu(), Some(&Menu::Updates));
+    desk.state.set_now(Duration::from_secs(2));
+    let mut menu = desk.view(Part::Menu);
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Decidi più tardi");
+    assert_eq!(commands, [Command::ReturnKeyboard]);
+    desk.state.set_now(Duration::from_secs(3));
+    assert_eq!(desk.state.menu(), None);
+}
+
+#[test]
+fn a_new_version_is_announced_once() {
+    let version = Some([1, 2, 0]);
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    // Chi cerca solo a mano la vede nelle Impostazioni.
+    desk.state.search_read(search_state(Choice::Off, version));
+    assert!(desk.state.entries().is_empty());
+    let found = search_state(Choice::Daily, version);
+    desk.state.search_read(found);
+    assert_eq!(desk.state.banner().unwrap().title, "C'è NOVA OS 1.2.0");
+    assert_eq!(desk.state.take_sounds(), ["aggiornamenti.disponibile"]);
+    assert_eq!(desk.state.take_commands(), [Command::SaveNotifications]);
+    desk.state.search_read(found);
+    assert_eq!(desk.state.entries().len(), 1);
+    assert_eq!(desk.state.take_sounds(), [""; 0]);
+    let mut banner = desk.view(Part::Banner);
+    let commands = desk.click(Part::Banner, Some(&mut banner), "Apri");
+    assert_eq!(commands, [Command::OpenSettings(Page::Updates)]);
+
+    // Neanche all'accesso successivo.
+    let saved = desk.state.notifications().clone();
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    desk.state.set_notifications(saved);
+    desk.state.search_read(found);
+    assert!(desk.state.entries().is_empty());
+    let newer = search_state(Choice::Daily, Some([1, 3, 0]));
+    desk.state.search_read(newer);
+    assert_eq!(titles(&desk.state), ["C'è NOVA OS 1.3.0"]);
+    // Una volta installata l'avviso non serve più.
+    desk.state.search_read(search_state(Choice::Daily, None));
+    assert!(desk.state.entries().is_empty() && desk.state.banner().is_none());
+}
+
+#[test]
+fn a_version_found_from_the_settings_makes_no_noise() {
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    desk.state.started(7, "impostazioni");
+    desk.state.apply(open(3, 7, "Impostazioni", true));
+    desk.state.take_sounds();
+    desk.state
+        .search_read(search_state(Choice::Daily, Some([1, 2, 0])));
+    assert!(desk.state.banner().is_none());
+    assert_eq!(desk.state.entries().len(), 1);
+    assert_eq!(desk.state.take_sounds(), [""; 0]);
 }

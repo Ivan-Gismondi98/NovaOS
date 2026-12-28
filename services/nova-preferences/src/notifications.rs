@@ -14,6 +14,7 @@ pub const MAX_MUTED: usize = 20;
 
 const QUIET: &str = "non-disturbare";
 const MUTED: &str = "silenziata";
+const ANNOUNCED: &str = "vista";
 
 /// Ciò che non compare subito sullo schermo resta comunque nell'elenco delle notifiche.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,6 +23,8 @@ pub struct Notifications {
     pub is_quiet: bool,
     /// Identificativi delle applicazioni di cui non compaiono. Possono non essere più installate.
     muted: Vec<String>,
+    /// Ultima versione del sistema di cui l'utente è stato avvisato: non si ripete a ogni accesso.
+    pub announced: Option<[u32; 3]>,
 }
 
 impl Notifications {
@@ -75,11 +78,25 @@ impl Notifications {
                     }
                     notifications.muted.push(name.into());
                 }
+                (ANNOUNCED, _) if notifications.announced.is_some() => return Err(Error::Line),
+                (ANNOUNCED, value) => {
+                    notifications.announced = Some(version(value).ok_or(Error::Value)?);
+                }
                 _ => {}
             }
         }
         Ok(notifications)
     }
+}
+
+/// Per esempio `1.2.0`.
+fn version(text: &str) -> Option<[u32; 3]> {
+    let mut parts = text.split('.');
+    let mut version = [0; 3];
+    for number in &mut version {
+        *number = parts.next()?.parse().ok()?;
+    }
+    parts.next().is_none().then_some(version)
 }
 
 /// Il testo di un file.
@@ -88,6 +105,9 @@ impl fmt::Display for Notifications {
         writeln!(formatter, "{} = {}", VERSION.0, VERSION.1)?;
         let quiet = if self.is_quiet { "attivo" } else { "spento" };
         writeln!(formatter, "{QUIET} = {quiet}")?;
+        if let Some([major, minor, patch]) = self.announced {
+            writeln!(formatter, "{ANNOUNCED} = {major}.{minor}.{patch}")?;
+        }
         for name in &self.muted {
             writeln!(formatter, "{MUTED} = {name}")?;
         }

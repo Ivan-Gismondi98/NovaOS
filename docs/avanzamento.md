@@ -196,7 +196,7 @@ Peso 2, conclusa.
 - QEMU, `suoni-scrivania`: volumi dei suoni pareggiati
 - QEMU, `suoni-spenti`: riavvio e spegnimento senza attese quando i suoni sono spenti o il computer è in silenzio
 - QEMU, `accesso`: suoni richiesti quando lo schermo si blocca e si sblocca
-- da fare: suoni degli altri 10 eventi
+- da fare: suoni degli altri 9 eventi
 
 ## Fase 12: Schermo, finestre e input
 
@@ -309,7 +309,7 @@ Peso 3, conclusa.
 - QEMU, `impostazioni-applicazioni`: applicazioni installate, aggiornate e rimosse dalle Impostazioni con un file
 - QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
 - QEMU, `aggiornamento-rete`: ricerca giornaliera delle nuove versioni, solo con il consenso dell'utente
-- da fare: domanda al primo avvio, scelta nelle Impostazioni e avviso per la ricerca giornaliera
+- QEMU, `impostazioni-ricerca`: domanda al primo avvio, scelta nelle Impostazioni e avviso per la ricerca giornaliera
 - da fare: prima versione pubblicata su GitHub Releases, con licenza e chiave definitive
 - da fare: edizioni Light e Pro
 

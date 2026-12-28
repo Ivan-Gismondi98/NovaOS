@@ -23,12 +23,16 @@ use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
 use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
+use nova_update_search_control::{
+    Activity, Choice, Found, Outcome as SearchOutcome, State as Search,
+};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary};
 use rusty_settings::Services as _;
 use rusty_settings::{
     BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
     Installation, PackageError, PackageFile, Page, Permission, Question, Refusal, Role, SavedVpn,
-    Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
+    SearchChange, SearchError, Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
+    WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
 
@@ -130,6 +134,8 @@ struct Updates {
     chosen: Option<Result<Option<UpdateFile>, UpdateError>>,
     file: Option<UpdateFile>,
     installation: Option<Installation>,
+    /// Assente se il computer non ha due versioni del sistema.
+    search: Option<Search>,
 }
 
 #[derive(Clone)]
@@ -293,6 +299,15 @@ impl Services {
 
     pub(crate) fn set_versions(&self, versions: Versions) {
         self.0.borrow_mut().updates.versions = Some(versions);
+    }
+
+    pub(crate) fn set_search(&self, search: Search) {
+        self.0.borrow_mut().updates.search = Some(search);
+    }
+
+    /// La stessa ricerca, per la scrivania.
+    pub(crate) fn update_search(&self) -> Option<Search> {
+        self.0.borrow().updates.search
     }
 
     /// Le stesse VPN, per i Controlli rapidi.
@@ -729,6 +744,46 @@ impl rusty_settings::Services for Services {
     }
 
     fn stop_update(&mut self) {}
+
+    /// Uno scaricamento finisce appena qualcuno l'ha visto cominciare, come [`Self::install_update`].
+    fn search(&mut self) -> Option<Search> {
+        let updates = &mut self.0.borrow_mut().updates;
+        let seen = updates.search;
+        if let (Some(search), Some(versions)) = (&mut updates.search, &mut updates.versions)
+            && search.activity != Activity::Idle
+            && let Some(found) = search.found.take()
+        {
+            versions.ready = Some(found.version);
+            search.activity = Activity::Idle;
+            search.outcome = Some(SearchOutcome::Installed(found.version));
+            search.revision += 1;
+        }
+        seen
+    }
+
+    /// Una ricerca finisce subito.
+    fn change_search(&mut self, change: SearchChange) -> Result<(), SearchError> {
+        let world = &mut *self.0.borrow_mut();
+        let output = &world.package.output;
+        let search = world.updates.search.as_mut();
+        let search = search.ok_or(SearchError::Unavailable)?;
+        match change {
+            SearchChange::SetDaily(false) => search.choice = Choice::Off,
+            SearchChange::SetDaily(true) => {
+                search.choice = Choice::Daily;
+                search.last_search = Some(world.now * 60);
+                search.found = Some(Found {
+                    version: [1, 1, 0],
+                    length: files::version_length(output).map_err(|_| SearchError::Refused)?,
+                });
+                search.outcome = Some(SearchOutcome::Found);
+            }
+            SearchChange::Install => search.activity = Activity::Installing { done: 0, total: 0 },
+            SearchChange::Search | SearchChange::Stop => return Err(SearchError::Unavailable),
+        }
+        search.revision += 1;
+        Ok(())
+    }
 
     fn packages(&mut self) -> Option<Vec<Application>> {
         Some(self.0.borrow().packages.clone())

@@ -141,6 +141,9 @@ pub(crate) fn show_desktop() -> u32 {
         cards: take_service(nova_device_access_client::SERVICE)
             .and_then(Handle::from_raw)
             .map(|handle| nova_device_access_client::Cards(Channel(handle))),
+        search: take_service(nova_update_search_control::SERVICE)
+            .and_then(Handle::from_raw)
+            .map(|handle| nova_update_search_control::Search(Channel(handle))),
         changed: &mut fail,
     };
     println!("Scrivania di {}", user.name);

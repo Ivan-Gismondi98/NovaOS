@@ -217,7 +217,7 @@ pub const EVENTS: &[Group] = &[
         title: "Aggiornamenti",
         note: None,
         events: &[
-            future("aggiornamenti.disponibile", "Aggiornamento disponibile"),
+            used("aggiornamenti.disponibile", "Aggiornamento disponibile"),
             used(
                 "aggiornamenti.completato",
                 "Aggiornamento di sistema completato",

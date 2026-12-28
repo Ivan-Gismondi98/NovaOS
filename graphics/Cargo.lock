@@ -1177,6 +1177,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-ui",
+ "nova-update-search-control",
  "nova-vpn-client",
  "nova-vpn-protocol",
  "nova-window-manager",
@@ -1225,6 +1226,7 @@ dependencies = [
  "nova-time-zone",
  "nova-ui",
  "nova-update-protocol",
+ "nova-update-search-control",
  "nova-vfs",
  "nova-vpn-client",
  "nova-vpn-protocol",
@@ -1912,6 +1914,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-update-search-control"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-vfs"
 version = "0.0.0"
 
@@ -2511,6 +2520,7 @@ dependencies = [
  "nova-ui",
  "nova-update-client",
  "nova-update-protocol",
+ "nova-update-search-control",
  "nova-vpn-client",
  "nova-vpn-protocol",
 ]

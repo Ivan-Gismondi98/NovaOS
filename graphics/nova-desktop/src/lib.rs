@@ -21,6 +21,9 @@ mod permissions;
 mod program;
 mod search;
 mod state;
+mod updates;
+#[cfg(target_os = "nova")]
+mod updates_link;
 mod vpn;
 #[cfg(target_os = "nova")]
 mod vpn_link;

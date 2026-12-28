@@ -18,6 +18,7 @@ nova-settings-index = { path = "../nova-settings-index" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-ui = { path = "../nova-ui" }
 nova-device-access-protocol = { path = "../../services/nova-device-access-protocol" }
+nova-update-search-control = { path = "../../services/nova-update-search-control" }
 nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]

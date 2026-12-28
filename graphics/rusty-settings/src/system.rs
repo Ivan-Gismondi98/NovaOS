@@ -43,15 +43,18 @@ use nova_system_sounds_client::{
 };
 use nova_ui::Options;
 use nova_update_client::{Refusal as UpdateRefusal, Updates, Versions};
+use nova_update_search_control::{
+    Error as SearchFailure, Request as SearchRequest, Search, State as SearchState,
+};
 use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
 
 use crate::installation::{PackageSource, Worker, describe, open_package};
 use crate::{
     BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
     InstallError, Installation, MINIMUM, PackageError, PackageFile, Page, Permission, Question,
-    Refusal as UserRefusal, Role, SIZE, SavedVpn, Services, Sounds, TITLE, UpdateError, UpdateFile,
-    User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard, list_profiles, read_profile,
-    save_profile,
+    Refusal as UserRefusal, Role, SIZE, SavedVpn, SearchChange, SearchError, Services, Sounds,
+    TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
+    list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -113,6 +116,8 @@ pub struct System {
     file: Option<Pending>,
     /// Assente dopo un'interruzione del servizio, e sui dischi che non contengono due versioni.
     updates: Option<Updates>,
+    /// Assente dopo un'interruzione del programma che cerca.
+    search: Option<Search>,
     /// Versione che l'utente ha scelto, da installare.
     update: Option<Parts>,
     installation: Option<Worker<UpdateRefusal>>,
@@ -147,6 +152,7 @@ impl System {
             display,
             file: None,
             updates: service(nova_update_client::SERVICE).map(Updates),
+            search: service(nova_update_search_control::SERVICE).map(Search),
             update: None,
             installation: None,
             packages: service(nova_package_client::SERVICE).map(Packages),
@@ -828,6 +834,36 @@ impl Services for System {
         if let Some(worker) = &self.installation {
             worker.stop();
         }
+    }
+
+    fn search(&mut self) -> Option<SearchState> {
+        let state = self.search.as_ref()?.state();
+        if state.is_err() {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.search = None;
+        }
+        state.ok()
+    }
+
+    fn change_search(&mut self, change: SearchChange) -> Result<(), SearchError> {
+        let request = match change {
+            SearchChange::SetDaily(is_daily) => SearchRequest::SetDaily(is_daily),
+            SearchChange::Search => SearchRequest::Search,
+            SearchChange::Install => {
+                let ticket = self.authorize_installation::<()>();
+                SearchRequest::Install(ticket.map_err(|_| SearchError::Expired)?)
+            }
+            SearchChange::Stop => SearchRequest::Cancel,
+        };
+        let search = self.search.as_ref().ok_or(SearchError::Unavailable)?;
+        search.perform(&request).map_err(|error| match error {
+            SearchFailure::Busy => SearchError::Busy,
+            SearchFailure::Refused => SearchError::Refused,
+            SearchFailure::Unavailable => {
+                self.search = None;
+                SearchError::Unavailable
+            }
+        })
     }
 
     fn packages(&mut self) -> Option<Vec<Application>> {

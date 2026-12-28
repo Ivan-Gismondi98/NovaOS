@@ -45,6 +45,8 @@ pub(crate) enum Script {
     Vpn,
     /// Una nuova versione del sistema installata da un file, e provata dopo il riavvio.
     Updates,
+    /// Una nuova versione cercata in rete, annunciata sulla scrivania e scaricata.
+    Search,
     /// Applicazioni installate da un file, aggiornate e rimosse.
     Packages,
     /// Schede collegate a computer acceso, da autorizzare.
@@ -122,6 +124,7 @@ impl Script {
             Self::Network => "impostazioni-rete",
             Self::Vpn => "impostazioni-vpn",
             Self::Updates => "impostazioni-aggiornamenti",
+            Self::Search => "impostazioni-ricerca",
             Self::Packages => "impostazioni-applicazioni",
             Self::Cards => "impostazioni-schede",
             Self::Files => "rustyfiles",
@@ -193,6 +196,10 @@ pub(crate) fn check_vpn(directory: &Path, log: &Path, end: Instant) -> Result<()
 
 pub(crate) fn check_updates(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Updates, directory, log, end)
+}
+
+pub(crate) fn check_search(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Search, directory, log, end)
 }
 
 pub(crate) fn check_packages(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

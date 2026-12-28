@@ -10,6 +10,7 @@ use nova_sound::Direction;
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Profile, Volume};
 use nova_update_protocol::Versions;
+use nova_update_search_control::State as SearchState;
 use nova_vpn_protocol::Summary;
 
 use crate::Page;
@@ -17,6 +18,7 @@ use crate::account::{Question, Refusal, User};
 use crate::backups::BackupContents;
 use crate::cards::{CardChange, CardError, CardList};
 use crate::network::{Connection, FirewallChange};
+use crate::online::{SearchChange, SearchError};
 use crate::packages::{PackageError, PackageFile};
 use crate::updates::{Installation, UpdateError, UpdateFile};
 use crate::vpn::{VpnChange, VpnError, Vpns};
@@ -145,6 +147,12 @@ pub trait Services {
 
     /// Chiede di fermarsi: l'installazione finisce poco dopo.
     fn stop_update(&mut self);
+
+    /// A che punto è la ricerca in rete delle nuove versioni. Assente se il programma che cerca non risponde.
+    fn search(&mut self) -> Option<SearchState>;
+
+    /// La risposta è immediata: ciò che richiede tempo si segue con [`Self::search`].
+    fn change_search(&mut self, change: SearchChange) -> Result<(), SearchError>;
 
     /// Applicazioni che si possono aggiornare e rimuovere. Assenti se il loro servizio non risponde.
     fn packages(&mut self) -> Option<Vec<Application>>;

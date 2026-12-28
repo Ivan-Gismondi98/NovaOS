@@ -88,6 +88,8 @@ Con un'applicazione silenziata, o con Non disturbare, gli avvisi non compaiono m
 
 Un'applicazione può inviarne solo con il permesso [`notifiche`](../services/permessi.md#profili). Titolo e testo sono suoi, il nome lo scrive il sistema. Se un'applicazione si interrompe, è la scrivania ad avvisare. Lo stesso vale per una [scheda nuova](impostazioni.md#schede-collegate), finché qualcuno decide.
 
+Al primo accesso la scrivania chiede se cercare le [nuove versioni](impostazioni.md#dalla-rete) una volta al giorno, tranne all'ospite e solo se il computer sa da dove scaricarle. Quando ne trova una avvisa una volta sola.
+
 ## Uscita
 
 Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di chiudersi, così un'applicazione può proporre di salvare. Se dopo cinque secondi qualcuna è ancora aperta, l'utente vede quali e sceglie se annullare o continuare comunque.

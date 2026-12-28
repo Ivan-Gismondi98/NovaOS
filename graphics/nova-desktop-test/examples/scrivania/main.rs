@@ -1143,6 +1143,48 @@ fn mario_updates(session: &mut Session) -> Outcome {
     Ok(())
 }
 
+/// Alla prima domanda sceglie la ricerca giornaliera. Quando arriva l'avviso di una nuova versione apre le Impostazioni, la
+/// scarica e riavvia.
+fn mario_search(session: &mut Session) -> Outcome {
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Cerca una volta al giorno")?;
+    session.look("avviso")?;
+    session.wait_banner()?;
+    session.look("nella-barra")?;
+    session.click(Part::Bar, "1 nuova")?;
+    session.look("elenco")?;
+    session.click(Part::Menu, "Apri")?;
+    session.look("trovata")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Button, "Scarica e installa")?;
+    // Quanto manca cambia da una prova all'altra: si guarda solo la fine.
+    session.line("con-calma");
+    session.installed()?;
+    session.look("pronta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Riavvia")?;
+    session.restarted();
+    Ok(())
+}
+
+/// La scelta resta, e la domanda non torna.
+fn mario_searched(session: &mut Session) -> Outcome {
+    session.look("riavviato")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto-nuovo")?;
+    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    session.look("aggiornata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Sceglie due file rovinati, poi installa un'applicazione, la usa, la aggiorna mentre è aperta e ne rimuove un'altra.
 fn mario_packages(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2331,6 +2373,11 @@ const UPDATES: [Turn; 3] = [
     ("anna", DEEP_BLUE, anna_updates, End::ShutDown),
 ];
 
+const SEARCHES: [Turn; 2] = [
+    ("mario", "", mario_search, End::Restart),
+    ("mario", "", mario_searched, End::ShutDown),
+];
+
 const PACKAGES: [Turn; 2] = [
     ("mario", "", mario_packages, End::LogOut),
     ("anna", DEEP_BLUE, anna_packages, End::ShutDown),
@@ -2790,6 +2837,7 @@ fn main() -> Outcome {
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-vpn") => (VPNS.to_vec(), &[]),
         Some("impostazioni-aggiornamenti") => (UPDATES.to_vec(), &[]),
+        Some("impostazioni-ricerca") => (SEARCHES.to_vec(), &[]),
         Some("impostazioni-applicazioni") => (PACKAGES.to_vec(), &[]),
         Some("impostazioni-schede") => (CARDS.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
@@ -2834,6 +2882,7 @@ fn main() -> Outcome {
     };
     let mut computer = match scenario.as_deref() {
         Some("impostazioni-aggiornamenti") => session::Computer::with_versions(),
+        Some("impostazioni-ricerca") => session::Computer::with_search(),
         _ => session::Computer::new(correction),
     };
     for (name, preferences, script, end) in turns {

@@ -121,7 +121,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - un canale verso i suoni di sistema, che cambia le preferenze e fa ascoltare un suono, ma non segnala eventi;
 - il canale della sessione verso il servizio delle identità, con cui cambia la password di chi la usa;
 - la cartella `Documenti/Profili`, per i profili di interazione salvati, e nessun altro documento;
-- se il disco contiene due versioni, un canale verso il servizio degli aggiornamenti, che ne installa una solo con il biglietto di un amministratore;
+- se il disco contiene due versioni, un canale verso il servizio degli aggiornamenti, che ne installa una solo con il biglietto di un amministratore, e uno verso il programma che le cerca in rete;
 - un canale verso il servizio dei pacchetti, che installa e rimuove un'applicazione solo con il biglietto di un amministratore;
 - un canale verso l'elenco delle schede, che ne autorizza o revoca una solo con il biglietto di un amministratore;
 - in sola lettura, le applicazioni installate.
@@ -172,6 +172,12 @@ Nello scenario `impostazioni-aggiornamenti`, su un disco con due versioni:
 - `mario` sceglie un file rovinato e uno con la firma alterata, che vengono rifiutati, poi installa la 1.1.0 e riavvia;
 - la nuova versione parte, viene confermata e la pagina la mostra in uso;
 - `anna`, utente standard, la vede ma non può installarne.
+
+Nello scenario `impostazioni-ricerca`, con un server fuori dalla rete locale:
+
+- `mario` accetta la ricerca giornaliera appena entra, riceve l'avviso della 1.1.0 e da lì apre la pagina;
+- riscrive la password e la installa. Il server interrompe la connessione a metà, e lo scaricamento riprende;
+- dopo il riavvio la nuova versione è in uso, la scelta è conservata e la domanda non torna.
 
 Nello scenario `impostazioni-schede`, con una scheda di rete e un disco NVMe collegati a computer acceso:
 
@@ -225,6 +231,18 @@ Servono dischi ext4, che si preparano da [RustyFiles](rustyfiles.md#dischi-ester
 *Schermate reali in QEMU, affiancate, prima e dopo il riavvio.*
 
 Mostra la versione in uso, quella pronta per il prossimo riavvio e quella che non si è avviata.
+
+### Dalla rete
+
+![Impostazioni, pagina Aggiornamenti: la versione 1.1.0 trovata in rete, con il pulsante per scaricarla e l'interruttore della ricerca giornaliera](../design/prototipo/nova-os-ricerca-versioni.jpg)
+
+*Domanda, avviso e pagina, schermate reali in QEMU con un server di prova.*
+
+Chi vuole fa cercare le nuove versioni una volta al giorno; la scelta vale solo per lui. «Cerca adesso» funziona anche con la ricerca giornaliera spenta. Della versione trovata si legge quanto è grande. Un amministratore, con la password, la scarica e la installa mentre il computer resta utilizzabile, anche chiudendo le Impostazioni.
+
+Oggi la pagina dice che il computer non sa da dove scaricare: manca il [server pubblico](../boot/versioni-del-sistema.md#ogni-giorno). Le scelte sono nella [decisione 0253](../decisions/0253-domanda-e-avviso-sulle-nuove-versioni.md).
+
+### Da un file
 
 Un amministratore può installarne una da un file `.nova`, anche su una chiavetta. La pagina mostra che cosa il file dichiara, chiede la password e copia la nuova versione accanto a quella in uso, mentre il computer resta utilizzabile. Firma e contenuto li controlla il [servizio degli aggiornamenti](../boot/versioni-del-sistema.md#installazione). Chiudere le Impostazioni o premere «Annulla» interrompe la copia, senza conseguenze.
 

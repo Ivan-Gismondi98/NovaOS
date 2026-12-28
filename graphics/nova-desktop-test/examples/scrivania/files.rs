@@ -112,11 +112,15 @@ pub(crate) fn create_with_vpn(place: &Path, user: &str) -> Outcome<PathBuf> {
     create_with(place, user, &[VPN], &[])
 }
 
-/// Lo stesso, nello scenario `impostazioni-aggiornamenti`. Dei file conta solo la grandezza: quella della versione vera
-/// la scrive chi prepara la prova.
-pub(crate) fn create_with_versions(place: &Path, user: &str, output: &Path) -> Outcome<PathBuf> {
+/// Quanto è grande la versione vera: lo scrive chi prepara la prova.
+pub(crate) fn version_length(output: &Path) -> Outcome<u64> {
     let length = fs::read_to_string(output.with_file_name("grandezza.txt"));
-    let length = length.map_or(Ok(48 << 20), |text| text.parse())?;
+    Ok(length.map_or(Ok(48 << 20), |text| text.parse())?)
+}
+
+/// Lo stesso, nello scenario `impostazioni-aggiornamenti`. Dei file conta solo la grandezza.
+pub(crate) fn create_with_versions(place: &Path, user: &str, output: &Path) -> Outcome<PathBuf> {
+    let length = version_length(output)?;
     let documents = create_with(place, user, &[], &[])?;
     for (name, length) in [
         (ALTERED, ALTERED_LENGTH),

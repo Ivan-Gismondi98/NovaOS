@@ -204,12 +204,17 @@ pub(crate) enum Second {
     Chosen,
     /// Da scaricare da un server.
     Published,
+    /// Come [`Self::Published`], ma la installa una persona dalle Impostazioni.
+    Announced,
 }
 
 impl Second {
     /// Vero se la installa la prima versione, durante la prova.
     pub(crate) fn is_installed(self) -> bool {
-        matches!(self, Self::Downloaded | Self::Chosen | Self::Published)
+        matches!(
+            self,
+            Self::Downloaded | Self::Chosen | Self::Published | Self::Announced
+        )
     }
 }
 
@@ -266,7 +271,7 @@ impl Devices {
             || matches!(
                 self,
                 Self::Slots(_)
-                    | Self::Desktop(Script::Updates)
+                    | Self::Desktop(Script::Updates | Script::Search)
                     | Self::Installed(_)
                     | Self::Portable { .. }
                     | Self::Repaired
@@ -2715,6 +2720,29 @@ pub(crate) const ALL: &[Scenario] = &[
             "Versione confermata",
             "Scrivania di mario",
             "Scrivania di anna",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "impostazioni-ricerca",
+        description: "ricerca giornaliera scelta al primo accesso, e una nuova versione annunciata, scaricata e provata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Search),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Versione del sistema: 1.0.0",
+            "Scrivania di mario",
+            "Ricerca di nuove versioni: Found",
+            "Riavvio del computer",
+            "Versione del sistema: 1.1.0, in prova",
+            "Versione confermata",
+            "Scrivania di mario",
             "Sistema chiuso",
             "Spegnimento del computer",
         ],

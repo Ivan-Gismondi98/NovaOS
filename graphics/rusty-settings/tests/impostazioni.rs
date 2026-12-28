@@ -40,12 +40,17 @@ use nova_ui::View;
 use nova_ui::core::{Role, SemanticNode, Toggled};
 use nova_ui::theme::MinuteOfDay;
 use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
+use nova_update_search_control::{
+    Activity as SearchActivity, Choice, Failure as SearchFailure, Found, Outcome as SearchOutcome,
+    State as SearchState,
+};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, Summary};
 use rusty_settings::{
     BackupContents, CardChange, CardError, CardList, Connection, EVENTS, Entry, Event,
     FirewallChange, Grant, Installation, PackageError, PackageFile, Page, Permission, Question,
-    Refusal, SavedVpn, Services, Settings, Sounds, UpdateError, UpdateFile, User, VpnChange,
-    VpnError, Vpns, WRONG_SOUND, heard, list_profiles, read_profile, save_profile,
+    Refusal, SavedVpn, SearchChange, SearchError, Services, Settings, Sounds, UpdateError,
+    UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, heard, list_profiles, read_profile,
+    save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -102,6 +107,11 @@ struct World {
     update_error: Option<UpdateError>,
     installation: Option<Installation>,
     is_stopped: bool,
+    /// Assente se il programma che cerca le nuove versioni non risponde.
+    search: Option<SearchState>,
+    search_changes: Vec<SearchChange>,
+    /// Perché rifiuta ogni richiesta.
+    search_error: Option<SearchError>,
     /// Assenti se il servizio dei pacchetti non risponde.
     packages: Option<Vec<Application>>,
     is_choosing_package: bool,
@@ -496,6 +506,29 @@ impl Services for Fake {
 
     fn installation(&mut self) -> Installation {
         self.0.borrow().installation.unwrap()
+    }
+
+    fn search(&mut self) -> Option<SearchState> {
+        self.0.borrow().search
+    }
+
+    fn change_search(&mut self, change: SearchChange) -> Result<(), SearchError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = world.search_error {
+            return Err(error);
+        }
+        world.search_changes.push(change);
+        let state = world.search.as_mut().unwrap();
+        match change {
+            SearchChange::SetDaily(true) => state.choice = Choice::Daily,
+            SearchChange::SetDaily(false) => state.choice = Choice::Off,
+            SearchChange::Search => state.activity = SearchActivity::Searching,
+            SearchChange::Install => {
+                state.activity = SearchActivity::Installing { done: 0, total: 0 };
+            }
+            SearchChange::Stop => {}
+        }
+        Ok(())
     }
 
     fn stop_update(&mut self) {
@@ -2246,6 +2279,122 @@ fn others_only_see_the_versions() {
     window.world.borrow_mut().versions = None;
     window.click(Role::NavigationItem, "Aggiornamenti");
     assert!(!window.has("Versione di NOVA OS"));
+}
+
+/// Come cambia la ricerca mentre la pagina è aperta.
+fn follow_search(window: &mut Window, change: impl FnOnce(&mut SearchState)) {
+    change(window.world.borrow_mut().search.as_mut().unwrap());
+    std::thread::sleep(window.settings.pause().unwrap());
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+/// Pagina "Aggiornamenti" di un computer che sa dove cercare.
+fn searching(role: rusty_settings::Role, found: Option<Found>) -> Window {
+    let mut window = updating(role);
+    window.world.borrow_mut().search = Some(SearchState {
+        is_configured: true,
+        found,
+        ..SearchState::default()
+    });
+    window.click(Role::NavigationItem, "Aggiornamenti");
+    window
+}
+
+const FOUND: Found = Found {
+    version: [1, 2, 0],
+    length: 3 << 20,
+};
+
+#[test]
+fn the_search_waits_for_the_user_s_choice() {
+    let mut window = updating(rusty_settings::Role::Standard);
+    assert!(window.has("La ricerca delle nuove versioni non risponde."));
+    window.world.borrow_mut().search = Some(SearchState::default());
+    window.click(Role::NavigationItem, "Aggiornamenti");
+    assert!(window.has("Questa copia di NOVA OS non sa ancora da dove scaricare"));
+    assert!(!window.has("Cerca adesso"));
+
+    let mut window = searching(rusty_settings::Role::Standard, None);
+    let daily = "Cerca una volta al giorno";
+    assert_eq!(window.node(Role::Switch, daily).toggled, Some(Toggled::Off));
+    window.click(Role::Switch, daily);
+    assert_eq!(window.node(Role::Switch, daily).toggled, Some(Toggled::On));
+    window.click(Role::Switch, daily);
+    window.click(Role::Button, "Cerca adesso");
+    assert!(window.node(Role::Button, "Sto cercando").disabled);
+    follow_search(&mut window, |state| {
+        state.activity = SearchActivity::Idle;
+        state.outcome = Some(SearchOutcome::Latest);
+        state.last_search = Some(1_798_243_200);
+    });
+    assert!(window.has("Il computer ha già la versione più recente."));
+    assert!(window.has("sab 26 dic 2026"));
+    let expected = [
+        SearchChange::SetDaily(true),
+        SearchChange::SetDaily(false),
+        SearchChange::Search,
+    ];
+    assert_eq!(window.world.borrow().search_changes, expected);
+
+    window.world.borrow_mut().search_error = Some(SearchError::Refused);
+    window.click(Role::Switch, daily);
+    assert_eq!(window.node(Role::Switch, daily).toggled, Some(Toggled::Off));
+    assert!(window.has("La scelta non si può conservare, quindi non è cambiata."));
+}
+
+#[test]
+fn an_administrator_installs_the_version_found() {
+    let mut window = searching(rusty_settings::Role::Administrator, Some(FOUND));
+    assert!(window.has("1.2.0"));
+    let install = "Scarica e installa";
+    assert!(window.node(Role::Button, install).disabled);
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, install);
+    assert!(window.has("Scarico e installo la nuova versione: 0%"));
+    assert!(!window.has("Scegli il file"));
+    let half = SearchActivity::Installing {
+        done: 1 << 20,
+        total: 2 << 20,
+    };
+    follow_search(&mut window, |state| state.activity = half);
+    assert!(window.has("Scarico e installo la nuova versione: 50%"));
+    window.click(Role::Button, "Annulla");
+    follow_search(&mut window, |state| {
+        state.activity = SearchActivity::Idle;
+        state.outcome = Some(SearchOutcome::Failed(SearchFailure::Cancelled));
+    });
+    assert!(window.has("Scaricamento annullato. Il computer continua con la versione in uso."));
+
+    window.click(Role::Button, install);
+    follow_search(&mut window, |state| {
+        state.activity = SearchActivity::Idle;
+        state.outcome = Some(SearchOutcome::Failed(SearchFailure::Denied));
+    });
+    assert!(window.node(Role::TextField, "La tua password").invalid);
+
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, install);
+    window.world.borrow_mut().versions = Some(Versions {
+        active: [1, 0, 0],
+        ready: Some(FOUND.version),
+        failed: None,
+    });
+    follow_search(&mut window, |state| {
+        state.activity = SearchActivity::Idle;
+        state.outcome = Some(SearchOutcome::Installed(FOUND.version));
+        state.found = None;
+    });
+    assert!(window.has("Pronta"));
+    assert!(!window.has(install));
+}
+
+#[test]
+fn others_cannot_install_the_version_found() {
+    let mut window = searching(rusty_settings::Role::Standard, Some(FOUND));
+    assert!(window.has("C'è una nuova versione"));
+    assert!(window.has("Solo un amministratore può installare la nuova versione."));
+    assert!(!window.has("Scarica e installa"));
 }
 
 const OWNER: [u8; 32] = [1; 32];

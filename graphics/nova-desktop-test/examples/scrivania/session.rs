@@ -21,13 +21,14 @@ use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
 use nova_ui::{Application, ClipboardRequest, View};
 use nova_update_protocol::Versions;
+use nova_update_search_control::{Activity, Choice, State as Search};
 use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_disks::Repair;
 use rusty_files::Files;
 use rusty_monitor::Monitor;
 use rusty_photos::Photos;
 use rusty_security::Security;
-use rusty_settings::{Services as _, Settings, VpnChange};
+use rusty_settings::{SearchChange, Services as _, Settings, VpnChange};
 use rusty_store::Store;
 use rusty_terminal::Terminal;
 use rusty_vault::Vault;
@@ -232,6 +233,7 @@ struct Strip {
 pub(crate) struct Computer {
     /// Rete, volume e versione, come li dicono i servizi.
     controls: Controls,
+    search: Option<Search>,
     /// Minuti dal 1970, regolati da un amministratore o da [`START`].
     now: u64,
 }
@@ -247,6 +249,7 @@ impl Computer {
                 // Il disco di prova non ha due versioni del sistema.
                 system: None,
             },
+            search: None,
             now: START + correction,
         }
     }
@@ -258,6 +261,25 @@ impl Computer {
             version: [1, 0, 0],
             ready: None,
         });
+        // Nessuno ha detto da dove scaricarle.
+        computer.search = Some(Search {
+            choice: Choice::Unasked,
+            is_configured: false,
+            activity: Activity::Idle,
+            outcome: None,
+            last_search: None,
+            found: None,
+            revision: 0,
+        });
+        computer
+    }
+
+    /// Come [`Self::with_versions`], con un server da cui scaricarle.
+    pub(crate) fn with_search() -> Self {
+        let mut computer = Self::with_versions();
+        if let Some(search) = &mut computer.search {
+            search.is_configured = true;
+        }
         computer
     }
 
@@ -269,6 +291,9 @@ impl Computer {
                 ready: system.ready,
                 failed: None,
             });
+        }
+        if let Some(search) = self.search {
+            services.set_search(search);
         }
         if let Some(volume) = self.controls.volume {
             let volume = nova_system_sounds::Volume::new(volume.level(), volume.is_muted);
@@ -293,6 +318,8 @@ pub(crate) struct Session {
     services: Services,
     measures: Measures,
     computer: Computer,
+    /// La scrivania ha già letto lo stato della ricerca di nuove versioni.
+    is_search_known: bool,
     /// Quanto sono durate finora le pressioni prolungate.
     held: Duration,
     pub(crate) has_stick: bool,
@@ -495,6 +522,7 @@ impl Session {
             services,
             measures: Measures::default(),
             computer,
+            is_search_known: false,
             held: Duration::ZERO,
             has_stick: !has_pictures,
             has_disks,
@@ -707,6 +735,14 @@ impl Session {
                 self.enlarge(preferences.zoom);
             }
             self.state.cards_read(&self.services.connected_cards());
+            let search = self.services.update_search();
+            if search != self.computer.search || !self.is_search_known {
+                self.is_search_known = true;
+                self.computer.search = search;
+                if let Some(search) = search {
+                    self.state.search_read(search);
+                }
+            }
             self.run_shell()?;
             self.run_guard()?;
             // La schermata di accesso può cambiarla, solo per chi scrive la password.
@@ -1222,6 +1258,12 @@ impl Session {
                     let result = self.services.change_vpn(change);
                     result.map_err(|error| format!("{error:?}"))?;
                     self.state.vpns_read(Some(self.services.quick_vpns()));
+                }
+                Command::SearchDaily(is_daily) => {
+                    let result = self
+                        .services
+                        .change_search(SearchChange::SetDaily(is_daily));
+                    result.map_err(|error| format!("{error:?}"))?;
                 }
                 Command::SetVolume(volume) => {
                     self.computer.controls.volume = Some(volume);
@@ -2157,6 +2199,10 @@ impl Session {
     pub(crate) fn restarted(&mut self) {
         if let Some(system) = &mut self.computer.controls.system {
             system.version = system.ready.take().unwrap_or(system.version);
+        }
+        // L'esito di un'operazione non si conserva.
+        if let Some(search) = &mut self.computer.search {
+            search.outcome = None;
         }
         self.line("attendi Riavvio del computer");
         self.line("puntatore-al-centro");
