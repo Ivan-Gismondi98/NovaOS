@@ -75,6 +75,7 @@ Finora non sono stati trovati errori, anche con 400 programmi.
 | `ext4-lettura` | Un disco alterato fermava il servizio dei file alla lettura di un file | [`rsext4-0006`](../../third_party/README.md) |
 | `stato-versioni` | Un numero di sequenza massimo impediva di salvare lo stato successivo | Il valore è rifiutato |
 | `terminale` | Con il tasto Invio premuto a lungo e un programma che non legge, la memoria occupata cresceva senza limite | Oltre 4096 byte le righe si perdono, come in Linux |
+| `messaggi` | Il nome di una scheda audio che finisce con uno spazio risultava diverso da sé stesso, una volta trasmesso | Gli spazi finali si cancellano |
 
 ## Limiti
 

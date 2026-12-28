@@ -30,6 +30,8 @@ impl Name {
             name.length = end;
         }
         name.length = name.as_str().trim_end().len();
+        // Due nomi uguali devono avere gli stessi byte.
+        name.bytes[name.length..].fill(0);
         name
     }
 
@@ -83,5 +85,6 @@ mod tests {
         let name = Name::new("Casse è".chars());
         assert_eq!(Name::decode(name.as_str().as_bytes()), name);
         assert_eq!(Name::decode(&[0xff, b'a']), Name::EMPTY);
+        assert_eq!(Name::decode(b"Casse  "), Name::decode(b"Casse"));
     }
 }

@@ -131,6 +131,7 @@ members = [
     "services/nova-service-manager",
     "services/nova-service-registry",
     "services/nova-supervision",
+    "services/nova-session-door",
     "services/nova-startup",
     "services/nova-system",
     "services/nova-time-zone",

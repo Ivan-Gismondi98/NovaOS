@@ -53,7 +53,7 @@ use nova_secrets_client::{Request as Secret, Secrets};
 use nova_service_declaration::Device as Kind;
 use nova_startup::{DEVICE_PAGES, Resources};
 use nova_supervision::{Failures, session as session_codes, system};
-use nova_system_sounds_client::Request as Sound;
+use nova_system_sounds_client::{Request as Sound, SystemSounds};
 use nova_volumes::Refusal;
 use nova_vpn_client::Vpn;
 
@@ -324,6 +324,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         vpn_secrets: None,
         card_doors: Vec::new(),
         known_cards,
+        sounds_session: None,
     };
     if is_unreadable {
         let audit = &mut system.services.audit;
@@ -442,6 +443,8 @@ struct System<'a> {
     /// Schede in attesa. Un ospite non ha ingressi, perché non può decidere.
     card_doors: Vec<CardDoor>,
     known_cards: KnownCards,
+    /// Sessione nel servizio dei suoni di sistema.
+    sounds_session: Option<u32>,
 }
 
 /// Ingresso alle autorizzazioni delle schede, per un componente della sessione.
@@ -467,6 +470,8 @@ struct Desk {
     preferences: Option<Channel>,
     /// Ingresso al servizio della VPN, che senza richieste non occupa memoria.
     vpn: Option<Channel>,
+    /// Ingresso con cui la sessione ritrova i servizi che si sono interrotti.
+    services: Option<Channel>,
     user: User,
     look: Option<Look>,
     lock: Lock,
@@ -609,14 +614,8 @@ impl System<'_> {
         if has_cards {
             self.card_doors.push(CardDoor::new(cards_near));
         }
-        let sound = Sound::OpenSession(match user.role {
-            Role::Guest => None,
-            Role::Standard | Role::Administrator => Some(user.id),
-        });
-        let (sounds_id, sounds) = match self.services.ask_sounds(&self.base, &sound)? {
-            SoundAnswer::Session(id, sounds) => (Some(id), Some(sounds)),
-            _ => (None, None),
-        };
+        let sounds = self.open_sounds(user)?;
+        let [services_door, services] = Channel::pair()?;
         // Non è un canale, ma si consegna allo stesso modo: per il kernel sono entrambi handle.
         let machine = self.resources.machine.as_ref();
         let machine = machine.map(|machine| machine.duplicate(Rights::READ | Rights::TRANSFER));
@@ -643,6 +642,7 @@ impl System<'_> {
                 machine.map(|machine| (session_codes::MACHINE, Channel(machine))),
                 has_vpn.then_some((nova_vpn_client::SERVICE, vpn)),
                 has_cards.then_some((access::SERVICE, cards)),
+                Some((nova_session_door::SERVICE, services)),
             ],
         };
         let program = Session::start(&self.base.volumes, launch)?;
@@ -651,6 +651,7 @@ impl System<'_> {
             display: has_display.then_some(display_door),
             preferences: look.as_ref().map(|_| preferences_door),
             vpn: has_vpn.then_some(vpn_door),
+            services: Some(services_door),
             user: user.clone(),
             look,
             lock,
@@ -676,7 +677,7 @@ impl System<'_> {
         self.services.signals.send(signals::LOGGED_OUT);
         // Parte con le preferenze della sessione.
         self.services.check(&self.base)?;
-        if let Some(id) = sounds_id {
+        if let Some(id) = self.sounds_session.take() {
             let close = Sound::CloseSession(id);
             self.services.ask_sounds(&self.base, &close)?;
         }
@@ -704,6 +705,56 @@ impl System<'_> {
             }
         });
         problem.map_or(Ok(is_open), Err)
+    }
+
+    /// Apre una sessione nel servizio dei suoni di sistema, con le scelte dell'utente.
+    fn open_sounds(&mut self, user: &User) -> Result<Option<SystemSounds>, Problem> {
+        let sound = Sound::OpenSession(match user.role {
+            Role::Guest => None,
+            Role::Standard | Role::Administrator => Some(user.id),
+        });
+        Ok(match self.services.ask_sounds(&self.base, &sound)? {
+            SoundAnswer::Session(id, sounds) => {
+                self.sounds_session = Some(id);
+                Some(sounds)
+            }
+            _ => None,
+        })
+    }
+
+    /// Risponde alla sessione, se ha chiesto un altro canale verso un servizio che si è interrotto. Falso se non può più
+    /// farlo.
+    fn answer_services_door(&mut self, door: &Channel, user: &User) -> Result<bool, Problem> {
+        let mut problem = None;
+        let is_open = nova_session_door::answer_door(door, |name| {
+            self.reopen(name, user).unwrap_or_else(|error| {
+                problem = Some(error);
+                None
+            })
+        });
+        problem.map_or(Ok(is_open), Err)
+    }
+
+    /// Un altro canale verso un servizio, come all'inizio della sessione. Permessi, segreti e identità non ci sono:
+    /// conservano ciò che la sessione ha dimostrato con la password.
+    fn reopen(&mut self, name: &str, user: &User) -> Result<Option<Channel>, Problem> {
+        let (services, base) = (&mut self.services, &self.base);
+        let channel = match name {
+            nova_package_client::SERVICE => services.open_packages(base)?.map(|it| it.0),
+            nova_update_client::SERVICE => services.open_updates(base)?.map(|it| it.0),
+            nova_clock_client::SERVICE => services.open_clock(base)?.map(|it| it.0),
+            nova_net_client::SERVICE => services.open_network(base)?.map(|it| it.0),
+            nova_audio_client::SERVICE => services.open_audio(base)?.map(|it| it.0),
+            nova_system_sounds_client::SERVICE => self.open_sounds(user)?.map(|it| it.0),
+            _ => None,
+        };
+        let result = if channel.is_some() {
+            "ritrovato"
+        } else {
+            "non disponibile"
+        };
+        log!("Servizio della sessione {result}: {name}");
+        Ok(channel)
     }
 
     /// Come [`Self::answer_door`], per la VPN.
@@ -1161,6 +1212,11 @@ impl System<'_> {
                 desk.vpn = None;
             }
             self.answer_cards(&desk.user, desk.lock.is_locked())?;
+            if let Some(channel) = &desk.services
+                && !self.answer_services_door(channel, &desk.user)?
+            {
+                desk.services = None;
+            }
             if self.services.look_links() != links {
                 // È ripartito proprio per rispondere: non sa ancora se lo schermo è bloccato, e nasconde le finestre.
                 continue;
@@ -1177,7 +1233,7 @@ impl System<'_> {
             let changes = desk.look.as_ref().and_then(Look::changes);
             let date = desk.look.as_ref().and_then(Look::date);
             let signals = [changes, date, desk.lock.news()];
-            let doors = [&desk.display, &desk.preferences, &desk.vpn]
+            let doors = [&desk.display, &desk.preferences, &desk.vpn, &desk.services]
                 .into_iter()
                 .flatten();
             let handles = signals.into_iter().flatten();

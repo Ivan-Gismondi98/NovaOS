@@ -38,6 +38,16 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 
 Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita, l'indicazione che si è interrotta oppure che l'ha fermata chi usa il computer. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
 
+## Se un servizio si interrompe
+
+Rete, audio, suoni di sistema, orologio, pacchetti e aggiornamenti ripartono da soli, ma il canale che la sessione aveva si chiude. Il gestore se ne accorge alla richiesta successiva e ne chiede un altro al programma iniziale, che lo concede solo per questi servizi e con gli stessi diritti del primo. Le applicazioni avviate da quel momento, i Controlli rapidi e le Impostazioni ritrovano così il servizio, senza uscire dalla sessione. I motivi sono nella [decisione 0228](../decisions/0228-servizi-ritrovati.md).
+
+- Un'applicazione già aperta conserva il canale chiuso: per usare di nuovo quel servizio va riaperta.
+- Lo stesso vale per la scrivania, che può non installare più un pacchetto finché l'utente non esce e rientra.
+- Permessi, segreti e identità non si ritrovano: dipendono dalla password scritta all'ingresso. Il [servizio grafico](../display/finestre.md#collegamento), le preferenze e la VPN hanno già un ingresso proprio.
+
+Prova: scenario `servizi-ritrovati`. Un'applicazione usa la rete e la interrompe, un'altra la trova di nuovo; poi si interrompe l'audio, e il volume torna regolabile.
+
 ## Controlli a ogni avvio
 
 1. La firma del pacchetto è valida e il manifesto è quello firmato.

@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "nova")]
+mod channels;
+#[cfg(target_os = "nova")]
 mod controls;
 #[cfg(target_os = "nova")]
 mod display;
@@ -18,4 +20,6 @@ mod manager;
 mod relay;
 
 #[cfg(target_os = "nova")]
-pub use manager::{Channels, run};
+pub use channels::Channels;
+#[cfg(target_os = "nova")]
+pub use manager::run;

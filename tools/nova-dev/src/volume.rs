@@ -415,6 +415,39 @@ pub(crate) fn create_applications(
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
+/// La vera sessione, con un'applicazione che usa la rete, e i servizi di rete e audio che si interrompono a comando.
+pub(crate) fn create_restored(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    const NAME: &str = "collegata";
+    let desktop = with_desktop(directory, programs, "prova-pacchetti")?;
+    let content = content_path(directory);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (service, program) in [
+        ("rete", "nova-faulty-network-service"),
+        ("audio", "nova-faulty-audio-service"),
+    ] {
+        copy_program(
+            &root.join("target/x86_64-unknown-none/debug").join(program),
+            &content.join("servizi").join(service).join("programma"),
+        )?;
+    }
+    let folder = content.join("programmi/applicazioni").join(NAME);
+    fs::create_dir_all(folder.join("risorse"))?;
+    fs::write(
+        folder.join(nova_app_manifest::FILE),
+        format!(
+            "identificativo = {NAME}\nnome = Collegata\nversione = 1.0.0\neditore = Prova\n\
+             permesso = rete: Provare la rete\n"
+        ),
+    )?;
+    fs::write(folder.join("risorse/compito"), "collegarsi")?;
+    fs::copy(
+        find(programs, "prova-pacchetti")?,
+        folder.join(nova_app_manifest::PROGRAM),
+    )?;
+    package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    create(directory, &desktop)
+}
+
 /// Come [`create_applications`], con i soli pacchetti delle applicazioni create con il kit.
 pub(crate) fn create_kit(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let packages = content_path(directory).join("programmi/pacchetti");

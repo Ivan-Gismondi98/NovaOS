@@ -13,25 +13,19 @@ use nova_app_manifest::Platform;
 use nova_app_protocol::{
     DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE, SHOW_PAGE,
 };
-use nova_audio_client::Audio;
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
-use nova_clock_client::Clock;
 use nova_device_access_client::Cards;
-use nova_display_client::{Door, Error as DisplayError, Program, ProgramRights};
-use nova_external_disks::ExternalDisks;
+use nova_display_client::{Error as DisplayError, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
-use nova_net_client::Network;
-use nova_package_client::Packages;
 use nova_permissions_client::{
     Error as PermissionError, Permissions, Refusal as PermissionRefusal, Request as Permission,
 };
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::{CallError, Rights, process};
-use nova_secrets_client::Secrets;
 use nova_supervision::session::is_deliberate;
 use nova_system_sounds_client::{Error as SoundError, SystemSounds};
-use nova_update_client::Updates;
 
+use crate::channels::Channels;
 use crate::controls;
 use crate::display::{Display, Entrance};
 use crate::file_chooser::{CHOOSER, FileChooser};
@@ -97,30 +91,6 @@ const MAX_FAILURES: u32 = 6;
 const REPAIR_END: Duration = Duration::from_secs(60);
 /// Una scrivania rimasta attiva così a lungo non conta le interruzioni precedenti.
 const STABLE: Duration = Duration::from_secs(60);
-
-/// Canali dell'utente che la scrivania non riceve.
-pub struct Channels {
-    pub permissions: Permissions,
-    pub secrets: Secrets,
-    /// Assenti se il computer non ha una scheda adatta.
-    pub network: Option<Network>,
-    pub audio: Option<Audio>,
-    /// Assente se il servizio non funziona.
-    pub sounds: Option<SystemSounds>,
-    /// Assente se il computer si avvia da un supporto di installazione, o se il servizio non funziona.
-    pub updates: Option<Updates>,
-    /// Assenti se il servizio non funziona.
-    pub packages: Option<Packages>,
-    pub clock: Option<Clock>,
-    /// Schede che si possono togliere a computer acceso. Assente per un ospite.
-    pub cards: Option<Cards>,
-    /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
-    pub display: Option<Door>,
-    /// Dischi esterni con il diritto di ripararli, che va soltanto al servizio che ripara.
-    pub repairs: Option<ExternalDisks>,
-    /// Permette di sapere quante risorse del computer sono in uso.
-    pub machine: Option<Handle>,
-}
 
 struct Running {
     id: u32,
@@ -515,6 +485,18 @@ impl Manager {
     }
 
     fn execute(&mut self, request: Request<'_>) -> Result<Reply, Refusal> {
+        if matches!(
+            request,
+            Request::Launch(_)
+                | Request::ShowPicture(_)
+                | Request::GetNetwork
+                | Request::GetControls
+                | Request::SetVolume(_)
+                | Request::GetSoundDevice(_)
+                | Request::ChooseSoundDevice(..)
+        ) {
+            self.channels.renew();
+        }
         match request {
             Request::Evaluate(name) => {
                 let application = open(name)?;

@@ -1,12 +1,16 @@
 //! Scrivania che avvia le applicazioni preparate da `tools/nova-dev`, `volume.rs`, e il programma di
 //! queste ultime.
 
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::os::nova::take_service;
 use std::path::Path;
 use std::time::Duration;
 use std::{fs, process, thread};
 
-use nova_app_client::{Applications, Ended, Error, Outcome, Refusal, Reply, Request, SERVICE};
+use nova_app_client::{
+    Applications, Ended, Error, Outcome, Refusal, Reply, Request, SERVICE, Volume,
+};
 use nova_app_manifest::Platform;
 use nova_identity_client::Identity;
 use nova_package_client::Packages;
@@ -19,6 +23,8 @@ use crate::session::{TIMEOUT, administer, install, service};
 const COUNTER: &str = "contatore";
 const RECORDER: &str = "registratore";
 const COLORS: &str = "colori";
+/// Applicazione che usa la rete.
+const CONNECTED: &str = "collegata";
 /// Codice con cui finisce l'applicazione `breve`.
 const CODE: i32 = 3;
 
@@ -26,6 +32,10 @@ const CODE: i32 = 3;
 pub(crate) fn run_application() {
     let task = fs::read_to_string("/applicazione/risorse/compito").unwrap();
     println!("Applicazione avviata: {task}");
+    if task == "collegarsi" {
+        connect();
+        process::exit(CODE);
+    }
     if task == "attendere" {
         loop {
             thread::sleep(Duration::from_secs(60));
@@ -37,6 +47,55 @@ pub(crate) fn run_application() {
     fs::write("/documenti/lettera.txt", "").unwrap_err();
     assert_eq!(fs::read_dir("/documenti").unwrap().count(), 0);
     process::exit(CODE);
+}
+
+/// Usa la rete. La prima volta poi interrompe il servizio, che si guasta quando gli si chiede l'indirizzo di questo nome.
+/// Il computer è quello di `network/nova-net-simulator`.
+fn connect() {
+    let mut stream = TcpStream::connect("198.51.100.1:7").unwrap();
+    stream.set_read_timeout(TIMEOUT).unwrap();
+    stream.write_all(b"nova").unwrap();
+    let mut answer = [0; 4];
+    stream.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"nova");
+    println!("Rete usata");
+    if fs::File::create_new("/dati/interrotta").is_ok() {
+        "guasto.prova:7".to_socket_addrs().map(drop).unwrap_err();
+    }
+}
+
+/// Rete e audio si interrompono durante la sessione, che poi li ritrova.
+fn run_restored() {
+    let mut applications = Applications::new(service(SERVICE));
+    allow(&mut applications, CONNECTED, Resource::Network);
+    for _ in 0..2 {
+        let id = applications.launch(CONNECTED, TIMEOUT).unwrap();
+        let outcome = Outcome::Exited(CODE);
+        assert_eq!(next_ended(&mut applications), Ended { id, outcome });
+    }
+    println!("Rete ritrovata da un'altra applicazione");
+
+    let volume = |applications: &mut Applications| {
+        let reply = applications.ask(&Request::GetControls, TIMEOUT);
+        let Ok(Reply::Controls(controls)) = reply else {
+            panic!("risposta inattesa: {reply:?}");
+        };
+        assert!(controls.network.is_some());
+        controls.volume
+    };
+    assert!(volume(&mut applications).is_some());
+    // Con questo volume il servizio audio della prova si guasta.
+    let request = Request::SetVolume(Volume::new(13, false).unwrap());
+    check_refusal(
+        applications.perform(&request, TIMEOUT),
+        Refusal::Unavailable,
+    );
+    assert!(volume(&mut applications).is_some());
+    let request = Request::SetVolume(Volume::new(14, false).unwrap());
+    let reply = applications.ask(&request, TIMEOUT);
+    assert!(matches!(reply, Ok(Reply::Controls(_))), "{reply:?}");
+    assert_eq!(volume(&mut applications), Volume::new(14, false));
+    println!("Audio ritrovato");
 }
 
 /// Applicazioni per Linux, che non sanno di trovarsi su NOVA OS.
@@ -176,6 +235,12 @@ pub(crate) fn run() {
         .exists()
     {
         return run_kit();
+    }
+    if Path::new("/programmi/applicazioni")
+        .join(CONNECTED)
+        .exists()
+    {
+        return run_restored();
     }
     if Path::new("/programmi/compatibilita").exists() {
         return run_linux();

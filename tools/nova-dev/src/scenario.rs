@@ -87,6 +87,8 @@ pub(crate) enum Devices {
     Permissions,
     /// Come [`Self::System`], con le schede audio e un servizio audio che si guasta a comando.
     SoundFault,
+    /// Come [`Self::Applications`], con un'applicazione che usa la rete, e rete e audio che si guastano a comando.
+    Restored,
     /// Come [`Self::Identity`], con pacchetti da installare.
     Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
@@ -234,6 +236,7 @@ impl Devices {
                 | Self::Identity
                 | Self::Permissions
                 | Self::SoundFault
+                | Self::Restored
                 | Self::Packages
                 | Self::Applications
                 | Self::LinuxApplications
@@ -1498,6 +1501,31 @@ pub(crate) const ALL: &[Scenario] = &[
             "Suono alimentazione.avvio: Played",
             "guasto richiesto dalla prova",
             "Suoni ripresi dopo il riavvio dell'audio",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "servizi-ritrovati",
+        description: "rete e audio si interrompono, e la sessione li ritrova per le applicazioni successive",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Restored,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Rete usata",
+            "guasto richiesto dalla prova",
+            "Servizio della sessione ritrovato: rete",
+            "Rete usata",
+            "Rete ritrovata da un'altra applicazione",
+            "guasto richiesto dalla prova",
+            "Servizio della sessione ritrovato: audio",
+            "Audio ritrovato",
+            "Scrivania terminata: exit code: 0",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

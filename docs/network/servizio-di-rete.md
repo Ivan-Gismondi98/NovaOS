@@ -112,4 +112,4 @@ Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, 
 - Chi conosce l'indirizzo della scheda di un router può imitarlo. Le reti con il solo IPv6 restano pubbliche.
 - Le regole non riguardano la traduzione dei nomi, che il servizio di rete chiede per conto dei programmi.
 - Un servizio della rete di casa pubblicato su Internet si raggiunge anche dall'indirizzo pubblico, senza `rete-locale`: il computer non può riconoscerlo.
-- Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete.
+- Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete. Quelle avviate dopo la trovano subito: vedere [Se un servizio si interrompe](../apps/gestore-delle-applicazioni.md#se-un-servizio-si-interrompe).
