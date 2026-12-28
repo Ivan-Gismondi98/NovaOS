@@ -1,0 +1,68 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml	2026-12-27 21:00:15.253068432 +0000
++++ b/Cargo.toml	2026-12-27 21:00:15.254652959 +0000
+@@ -53,11 +53,6 @@
+     "docsrs",
+ ]
+ 
+-[features]
+-aws-lc-rs = ["gotatun-crypto/aws-lc-rs"]
+-default = []
+-ring = ["gotatun-crypto/ring"]
+-
+ [lib]
+ name = "gotatun_noise"
+ path = "src/lib.rs"
+@@ -110,22 +105,13 @@
+ [dev-dependencies.etherparse]
+ version = "0.13"
+ 
+-[target.'cfg(not(target_family = "wasm"))'.dependencies.gotatun-crypto]
++[dependencies.gotatun-crypto]
+ version = "0.1.0"
+-default-features = false
+ 
+ [target.'cfg(not(target_has_atomic = "64"))'.dependencies.portable-atomic]
+ version = "1"
+ features = ["fallback"]
+ 
+-[target.'cfg(target_family = "wasm")'.dependencies.gotatun-crypto]
+-version = "0.1.0"
+-features = ["ring"]
+-default-features = false
+-
+-[target.'cfg(target_family = "wasm")'.dependencies.web-time]
+-version = "1.1.0"
+-
+ [target."cfg(unix)".dependencies.nix]
+ version = "0.31"
+ features = [
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs	2026-12-27 21:00:15.253210495 +0000
++++ b/src/lib.rs	2026-12-27 21:00:15.254763652 +0000
+@@ -12,8 +12,7 @@
+ 
+ //! Noise protocol implementation for WireGuard cryptographic handshakes and sessions.
+ //!
+-//! Pick a crypto backend by enabling either the `aws-lc-rs` or `ring` feature. None is enabled by
+-//! default.
++//! NOVA OS always uses the backend in Rust of its `gotatun-crypto`.
+ #![forbid(unsafe_code)]
+ 
+ extern crate alloc;
+diff -ruN a/src/sleepyinstant/mod.rs b/src/sleepyinstant/mod.rs
+--- a/src/sleepyinstant/mod.rs	2026-12-27 21:00:15.253324360 +0000
++++ b/src/sleepyinstant/mod.rs	2026-12-27 21:00:15.254835788 +0000
+@@ -14,9 +14,10 @@
+ //! uses a timer which accounts for time when the system is asleep
+ use core::time::Duration;
+ 
+-#[cfg(target_os = "windows")]
++// On NOVA OS the monotonic clock is the one of the standard library, as on Windows.
++#[cfg(any(target_os = "windows", target_os = "nova"))]
+ mod windows;
+-#[cfg(target_os = "windows")]
++#[cfg(any(target_os = "windows", target_os = "nova"))]
+ use windows as inner;
+ 
+ #[cfg(unix)]

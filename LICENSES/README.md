@@ -93,6 +93,10 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 `nova-tls` usa `rustls`, `rustls-webpki`, `webpki-roots` e le librerie di RustCrypto e dalek: l'elenco completo è in [tls.md](tls.md). Lo usano anche `nova-net-simulator` e `nova-fuzz`, solo su Linux.
 
+### VPN
+
+`nova-wireguard` usa `gotatun-noise`, con licenza MPL-2.0, e le librerie di RustCrypto e dalek: l'elenco completo è in [vpn.md](vpn.md).
+
 ### Voce del lettore dello schermo
 
 `voice/nova-voice` usa eSpeak NG, con licenza **GPL-3.0-or-later**, in un programma separato: l'elenco completo e ciò che comporta sono in [voce.md](voce.md).

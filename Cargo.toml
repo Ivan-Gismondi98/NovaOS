@@ -92,6 +92,7 @@ members = [
     "network/nova-net-stack",
     "network/nova-network-service",
     "network/nova-tls",
+    "network/nova-wireguard",
     "services/nova-accounts",
     "compat/nova-linux-abi",
     "compat/nova-linux-runtime",
@@ -306,6 +307,8 @@ opt-level = "s"
 # Correzioni non ancora presenti nella versione pubblicata: vedere third_party/README.md.
 [patch.crates-io]
 argon2 = { path = "third_party/argon2" }
+gotatun-crypto = { path = "third_party/gotatun-crypto" }
+gotatun-noise = { path = "third_party/gotatun-noise" }
 rsext4 = { path = "third_party/rsext4" }
 smoltcp = { path = "third_party/smoltcp" }
 

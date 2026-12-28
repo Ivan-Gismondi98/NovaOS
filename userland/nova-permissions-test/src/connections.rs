@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::tls;
+use crate::{tls, vpn};
 
 /// Router simulato, che rimanda indietro ciò che riceve alla porta 7. Lo stesso valore è in
 /// tools/nova-dev, `network.rs`: vanno cambiati insieme.
@@ -95,6 +95,7 @@ pub(crate) fn check() {
     cable();
     names();
     tls::check();
+    vpn::check();
     messages();
     let error = UdpSocket::bind("0.0.0.0:8080").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);

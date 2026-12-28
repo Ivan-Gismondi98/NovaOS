@@ -18,6 +18,8 @@ mod session;
 mod sounds;
 #[cfg(target_os = "nova")]
 mod tls;
+#[cfg(target_os = "nova")]
+mod vpn;
 
 #[cfg(target_os = "nova")]
 fn main() {

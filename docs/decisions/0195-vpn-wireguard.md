@@ -1,6 +1,6 @@
 # 0195 — WireGuard come protocollo VPN iniziale
 
-- **Stato:** Approvata, non ancora realizzata
+- **Stato:** Approvata, realizzata in parte
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Il Señor, responsabile del progetto
 - **Riferimenti:** roadmap, Fase 10; [Servizio di rete](../network/servizio-di-rete.md)
@@ -18,6 +18,6 @@ La VPN manca, e il protocollo era una scelta aperta.
 
 ## Conseguenze
 
-- La libreria va ancora scelta: il piano ne confronterà provenienza, licenza, manutenzione e verifiche ricevute.
+- La libreria è scelta nella decisione [0197](0197-protocollo-wireguard.md).
 - Nessun servizio VPN è compreso o consigliato: l'utente indica il proprio.
-- La realizzazione richiede un piano approvato dal responsabile del progetto.
+- Il piano, in quattro tappe, è approvato dal responsabile del progetto il 27 dicembre 2026.

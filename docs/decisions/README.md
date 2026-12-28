@@ -46,7 +46,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Interrupt e tempo | APIC locale, orologio dal contatore ACPI, timer su richiesta, lavoro rinviato. Approvata per delega, da rivedere | [0006](0006-interrupt-e-tempo.md) |
 | Processori | Avvio con codice proprio, fino a 64, coordinati da messaggi. Approvata per delega, da rivedere | [0007](0007-piu-processori.md) |
 | Schede di rete fisiche | Prima Intel 82574L e 82576, che QEMU simula, con lo stesso driver di quella virtuale. Approvata per delega, da rivedere | [0181](0181-schede-di-rete-intel.md) |
-| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026, non ancora realizzata | [0195](0195-vpn-wireguard.md) |
+| VPN | WireGuard come primo protocollo, con librerie mature e nessuna trasmissione senza consenso. Approvata da Il Señor il 27 dicembre 2026. Pronto il protocollo, non ancora usato dal sistema | [0195](0195-vpn-wireguard.md), [0197](0197-protocollo-wireguard.md) |
 | Schede audio fisiche | Intel HDA, con lo stesso driver di quella virtuale e percorsi cercati in ogni codec. Approvata per delega, da rivedere | [0183](0183-schede-audio-hda.md) |
 | Cuffie e casse USB | Classe audio 1.0, nel driver del controller. Si usa l'ultimo dispositivo collegato. Approvata per delega, da rivedere | [0184](0184-cuffie-e-casse-usb.md) |
 | Dispositivo audio | Uno per tutto il computer, scelto da chi ne controlla il volume, con il nome dato dal dispositivo. Approvata per delega, da rivedere | [0187](0187-scelta-del-dispositivo-audio.md) |
@@ -99,7 +99,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Suoni di sistema | 40 suoni ufficiali, NOVA Sound Manager, cinque profili e tappe S1-S6 | [0059](0059-suoni-di-sistema.md); REV18 |
 | Edizioni | NOVA OS Light, Pro e AI Integrated, da un solo codice; sostituiscono l'edizione unica della REV7. Questioni aperte da E-01 a E-06 | REV19, cap. 2.1 e 7 |
 | Prestazioni | NOVA Adaptive Performance Engine e gestione progressiva della memoria; i valori di RAM e disco sono obiettivi da misurare | REV19, cap. 2.1 |
-| Statistica di avanzamento | Chiesta da Il Señor il 26 dicembre 2026. Voci, pesi delle fasi e valore di metà per ciò che funziona solo in QEMU sono scelti per delega, da rivedere | [Avanzamento](../avanzamento.md) |
+| Statistica di avanzamento | Chiesta da Il Señor il 26 dicembre 2026. Pesi delle fasi approvati da Il Señor il 27 dicembre 2026. Voci e valore di metà per ciò che funziona solo in QEMU sono scelti per delega, da rivedere | [Avanzamento](../avanzamento.md) |
 | Strumenti | Installazione autonoma se sicura e reversibile; autorizzazione negli altri casi | REV13 |
 
 ## Proposte
@@ -365,9 +365,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0192](0192-suono-linux-alsa.md) | Interfaccia ALSA per i programmi per Linux | Approvata per delega, da rivedere |
 | [0193](0193-riparazione-che-elimina.md) | Riparazione che elimina le parti irrecuperabili | Approvata, realizzata in parte |
 | [0194](0194-autorizzazione-thunderbolt.md) | Autorizzazione delle periferiche Thunderbolt | Approvata, non ancora realizzata |
-| [0195](0195-vpn-wireguard.md) | WireGuard come protocollo VPN iniziale | Approvata, non ancora realizzata |
+| [0195](0195-vpn-wireguard.md) | WireGuard come protocollo VPN iniziale | Approvata, realizzata in parte |
 | [0196](0196-servizio-di-riparazione.md) | Servizio che ripara i dischi esterni | Approvata |
-| [0185](0185-schede-a-computer-acceso.md) | Schede PCI Express collegate a computer acceso | Approvata per delega, da rivedere |
-| [0186](0186-memoria-vicina.md) | Memoria vicina al processore | Approvata per delega, da rivedere |
-| [0180](0180-topologia-dei-processori.md) | Topologia dei processori | Approvata per delega, da rivedere |
-| [0182](0182-caricatore-in-rust.md) | Caricatore di avvio in Rust | Proposta |
+| [0197](0197-protocollo-wireguard.md) | Libreria e protocollo per la VPN | Approvata; dettagli per delega, da rivedere |
