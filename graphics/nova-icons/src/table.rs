@@ -96,6 +96,7 @@ pub(crate) const SMALL_SYSTEM: Table = table! { "icons/sistema-16":
 };
 pub(crate) const APPLICATIONS: Table = table! { "icons/applicazioni":
     "application"
+    "applications"
     "browser"
     "computer"
     "disks"
@@ -110,6 +111,7 @@ pub(crate) const APPLICATIONS: Table = table! { "icons/applicazioni":
     "terminal"
     "text-editor"
     "trash"
+    "trash-full"
     "vault"
     "video"
 };

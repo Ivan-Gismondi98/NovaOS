@@ -9,9 +9,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_app_client::Applications;
+use nova_app_protocol::TRASH;
 use nova_external_disks::{DiskState, Error, ExternalDisks, Format, Id, Refusal, State, Volume};
 use nova_partition::LINUX_DATA;
-use nova_rt::ipc::Channel;
+use nova_rt::ipc::{Channel, Handle};
 use nova_ui::Options;
 
 use crate::{Content, Disk, Disks, Label, MINIMUM, SIZE, TITLE};
@@ -356,6 +357,22 @@ impl Disks for System {
         // Il gestore riparte da zero se si interrompe.
         self.losses = losses.count;
         is_new
+    }
+
+    fn wants_trash(&mut self) -> bool {
+        let page = self.manager.as_mut().map(Applications::page);
+        match page {
+            Some(Ok(page)) => page.as_deref() == Some(TRASH),
+            Some(Err(_)) => {
+                self.manager = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn handle(&self) -> Option<&Handle> {
+        self.manager.as_ref().map(Applications::handle)
     }
 
     fn close(&mut self, disk: &Disk) {

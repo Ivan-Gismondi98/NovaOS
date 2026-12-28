@@ -1,7 +1,9 @@
 //! Un computer finto con la vera scrivania e le vere regole delle finestre, che annota le azioni di chi lo usa.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -334,6 +336,8 @@ pub(crate) struct Session {
     has_pictures: bool,
     /// RustyFiles può chiedere di aprire RustyDisks.
     opener: Opener,
+    /// Il dock ha chiesto il Cestino, e RustyFiles non l'ha ancora mostrato.
+    wants_trash: Rc<Cell<bool>>,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
     /// La parte con l'orologio, com'era l'ultima volta.
@@ -540,6 +544,7 @@ impl Session {
             has_disks,
             has_pictures,
             opener: Opener::default(),
+            wants_trash: Rc::default(),
             clocks: 0,
             clock: Strip::default(),
             end: None,
@@ -945,7 +950,7 @@ impl Session {
             }
         };
         let services = self.services.clone();
-        let disks = Box::new(Sticks::new(None, Opener::default()));
+        let disks = Box::new(Sticks::new(None, Opener::default(), Rc::default()));
         let app = Chooser::new(documents, disks, owner, request, Box::new(services));
         let client = self.desk.windows.connect(Program::new("Scelta dei file"));
         let client = client.ok_or("programmi")?;
@@ -1082,7 +1087,18 @@ impl Session {
                     let running = running.ok_or("applicazione sconosciuta")?;
                     self.state.started(id, running.name.clone());
                 }
-                launch @ (Command::Launch(_) | Command::OpenSettings(_)) => {
+                launch @ (Command::Launch(_) | Command::OpenSettings(_) | Command::OpenTrash) => {
+                    let is_trash = launch == Command::OpenTrash;
+                    if is_trash {
+                        let mut applications = self.applications.iter_mut();
+                        if let Some(open) = applications.find(|running| running.name == FILES) {
+                            self.wants_trash.set(true);
+                            open.app.work();
+                            open.picture.view.invalidate();
+                            self.state.launched(open.number);
+                            continue;
+                        }
+                    }
                     if let Command::OpenSettings(page) = launch {
                         self.services.show_page(page);
                         let mut applications = self.applications.iter_mut();
@@ -1096,6 +1112,7 @@ impl Session {
                     }
                     let name = match launch {
                         Command::Launch(name) => name,
+                        Command::OpenTrash => FILES.into(),
                         _ => SETTINGS.into(),
                     };
                     if name == BROWSER && browser::engine().is_none() {
@@ -1174,10 +1191,15 @@ impl Session {
                             } else {
                                 {
                                     let stick = self.has_stick.then_some(stick);
-                                    Box::new(Sticks::new(stick, self.opener.clone()))
+                                    let trash = Rc::clone(&self.wants_trash);
+                                    Box::new(Sticks::new(stick, self.opener.clone(), trash))
                                 }
                             };
-                            Box::new(Files::new(documents, disks))
+                            let mut files = Files::new(documents, disks);
+                            if is_trash {
+                                files.open_trash();
+                            }
+                            Box::new(files)
                         }
                         DISKS => {
                             let folder = disks::copy(&self.output)?;
@@ -1384,10 +1406,20 @@ impl Session {
 
     /// Posto sullo schermo di un componente della scrivania.
     fn find(&mut self, part: Part, label: &str) -> Outcome<Rect> {
+        self.find_one(part, label, false)
+    }
+
+    /// Il primo o l'ultimo con questo nome.
+    fn find_one(&mut self, part: Part, label: &str, is_last: bool) -> Outcome<Rect> {
         let shell = self.shell.as_mut().ok_or("scrivania assente")?;
         let (picture, ..) = shell.parts[part as usize].as_mut().ok_or("parte assente")?;
         let nodes = picture.view.semantics(&self.state.face(part));
-        let node = nodes.iter().find(|node| node.name == label);
+        // Nel dock una finestra ridotta a icona può chiamarsi come la sua applicazione, che viene prima.
+        let node = if is_last {
+            nodes.iter().rfind(|node| node.name == label)
+        } else {
+            nodes.iter().find(|node| node.name == label)
+        };
         let bounds = node.ok_or_else(|| format!("{label} assente"))?.bounds;
         let key = WindowKey {
             client: shell.client,
@@ -1568,6 +1600,22 @@ impl Session {
         let next = self.state.next_change().ok_or("niente da attendere")?;
         self.state.set_now(next);
         self.settle()
+    }
+
+    /// Centro di una finestra ridotta a icona, nel dock.
+    fn minimized(&mut self, label: &str) -> Outcome<(i32, i32)> {
+        let center = self.find_one(Part::Dock, label, true)?.center();
+        Ok((center.x as i32, center.y as i32))
+    }
+
+    pub(crate) fn click_minimized(&mut self, label: &str) -> Outcome {
+        let (x, y) = self.minimized(label)?;
+        self.click_at(x, y)
+    }
+
+    pub(crate) fn point_to_minimized(&mut self, label: &str) -> Outcome {
+        let (x, y) = self.minimized(label)?;
+        self.point_at(x, y)
     }
 
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {
@@ -2106,6 +2154,12 @@ impl Session {
 
     /// Salva lo schermo.
     pub(crate) fn look(&mut self, name: &str) -> Outcome {
+        // La scrivania guarda nel Cestino ogni pochi secondi.
+        if self.state.can_change_trash() {
+            let documents = self.output.join("file").join(self.name);
+            self.state
+                .set_has_trash(nova_desktop::has_trash(&documents));
+        }
         self.settle()?;
         let name = format!("{}-{name}", self.name);
         let path = self.output.join(format!("{name}.bgrx"));

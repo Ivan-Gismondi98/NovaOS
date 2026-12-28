@@ -19,6 +19,7 @@ use rusty_files::{Content, Disk, Disks, Files, Label, Place};
 
 const DELETE: u16 = 0x4c;
 const ENTER: u16 = 0x28;
+const ESCAPE: u16 = 0x29;
 const F2: u16 = 0x3b;
 const STICK: &str = "LE MIE FOTO";
 
@@ -41,6 +42,8 @@ struct State {
     repairs: u32,
     /// Immagini che sono state aperte.
     shown: Vec<String>,
+    /// Il Cestino è stato chiesto altrove.
+    wants_trash: bool,
 }
 
 impl Disks for Fake {
@@ -102,6 +105,10 @@ impl Disks for Fake {
         assert!(state.open.is_empty(), "un disco è ancora aperto");
         state.repairs += 1;
         Ok(())
+    }
+
+    fn wants_trash(&mut self) -> bool {
+        std::mem::take(&mut self.0.borrow_mut().wants_trash)
     }
 
     fn has_lost_changes(&mut self) -> bool {
@@ -480,6 +487,43 @@ fn the_trash_asks_only_before_losing_something() {
     // L'annullamento non può restituire ciò che non c'è più, né altro al suo posto.
     window.press("Annulla");
     assert!(!window.root.join("lettera.txt").exists());
+}
+
+#[test]
+fn the_dock_brings_the_trash_without_losing_the_folder() {
+    let mut window = Window::new();
+    // Appena aperta non serve un'altra scheda.
+    window.files.open_trash();
+    window.view.invalidate();
+    assert!(window.find(Role::Heading, "Cestino").is_some());
+    assert!(window.find(Role::Button, "Chiudi questa scheda").is_none());
+
+    let ask = |window: &mut Window| {
+        window.disks.0.borrow_mut().wants_trash = true;
+        window.files.work();
+        window.view.invalidate();
+    };
+    window.go("Documenti");
+    window.item("Viaggi");
+    window.item("Viaggi");
+    ask(&mut window);
+    assert!(window.find(Role::Heading, "Cestino").is_some());
+    window.press("Chiudi questa scheda");
+    assert_eq!(window.names(), ["Lisbona", "spese.csv"]);
+
+    // Con il Cestino già in una scheda si usa quella. Una domanda aperta viene prima.
+    ask(&mut window);
+    window.go("Viaggi");
+    window.item("spese.csv");
+    window.key(F2, false);
+    ask(&mut window);
+    assert_eq!(window.names(), ["Lisbona", "spese.csv"]);
+    window.key(ESCAPE, false);
+    window.files.work();
+    window.view.invalidate();
+    assert!(window.find(Role::Heading, "Cestino").is_some());
+    window.press("Chiudi questa scheda");
+    assert!(window.find(Role::Button, "Chiudi questa scheda").is_none());
 }
 
 #[test]

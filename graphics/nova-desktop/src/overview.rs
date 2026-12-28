@@ -126,6 +126,7 @@ pub(crate) fn slots(
             y: area.y.ceil() as u16,
             width: area.width as u16,
             height: area.height as u16,
+            corner: 0,
         })
     });
     Some(Previews::new(slots))
@@ -134,8 +135,10 @@ pub(crate) fn slots(
 impl State {
     /// Dove il servizio deve disegnare le anteprime di una parte, se ne mostra. `view` è la sua schermata.
     pub fn previews(&mut self, part: Part, view: &mut View) -> Option<Previews> {
-        if part == Part::Peek {
-            return self.peek_previews(view);
+        match part {
+            Part::Peek => return self.peek_previews(view),
+            Part::Dock => return self.dock_previews(view),
+            _ => {}
         }
         if part != Part::Menu || self.menu != Some(Menu::Overview) {
             return None;

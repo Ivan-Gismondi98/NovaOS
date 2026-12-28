@@ -2324,3 +2324,179 @@ fn hidden_windows_say_where_they_are() {
         "{texts:?}"
     );
 }
+
+fn minimized(number: u64, application: u32, title: &str) -> News {
+    let News::Open(window) = open(number, application, title, false) else {
+        unreachable!()
+    };
+    News::Open(OpenWindow {
+        is_minimized: true,
+        ..window
+    })
+}
+
+/// Nomi nel dock, nell'ordine in cui si vedono.
+fn docked(desk: &mut Desk) -> Vec<String> {
+    let mut dock = desk.view(Part::Dock);
+    let nodes = dock.semantics(&desk.state.face(Part::Dock));
+    let items = (nodes.into_iter()).filter(|node| node.role == Role::DockItem);
+    items.map(|node| node.name).collect()
+}
+
+#[test]
+fn the_dock_has_three_parts() {
+    let mut desk = Desk::new("", &["Agenda", "Banca", "RustyFiles"]);
+    let mut applications = Applications::default();
+    applications.toggle_favorite("agenda");
+    desk.state.set_applications(applications);
+    assert_eq!(docked(&mut desk), ["Applicazioni", "Agenda", "Cestino"]);
+    let (_, closed) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+
+    desk.state.started(1, "agenda");
+    desk.state.started(2, "banca");
+    desk.state.apply(open(10, 1, "Oggi", false));
+    let (_, one) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+    // Un'icona e una linea in più.
+    assert_eq!(one.width() - closed.width(), 60 + 21);
+    // Nell'ordine di apertura, non in quello d'uso.
+    desk.state.apply(minimized(30, 1, "Domani"));
+    desk.state.apply(minimized(20, 2, ""));
+    let all = [
+        "Applicazioni",
+        "Agenda",
+        "Banca",
+        "Banca",
+        "Domani",
+        "Cestino",
+    ];
+    assert_eq!(docked(&mut desk), all);
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Domani");
+    assert_eq!(commands, [Command::Activate(30)]);
+    desk.state.set_has_trash(true);
+    assert_eq!(docked(&mut desk).last().unwrap(), "Cestino, non vuoto");
+
+    // Senza RustyFiles non c'è un cestino da aprire.
+    desk.state.set_installed(installed(&["Agenda", "Banca"]));
+    assert_eq!(docked(&mut desk)[4..], ["Domani"]);
+}
+
+#[test]
+fn minimized_windows_leave_a_corner_to_their_application() {
+    for preferences in [
+        "dock = basso",
+        "dock = lato",
+        "dock = basso\ndimensione-dock = 80%",
+        "dock = lato\ndimensione-dock = 140%",
+    ] {
+        let mut desk = Desk::new(preferences, &["Agenda", "RustyFiles"]);
+        desk.state.started(1, "agenda");
+        desk.state.apply(open(10, 1, "Aperta", false));
+        desk.state.apply(minimized(20, 1, "Ridotta"));
+        let mut dock = desk.view(Part::Dock);
+        let previews = desk.state.previews(Part::Dock, &mut dock).unwrap();
+        let slots: Vec<_> = previews.slots().collect();
+        assert_eq!(slots.len(), 1);
+        let nodes = dock.semantics(&desk.state.face(Part::Dock));
+        let node = nodes.iter().find(|node| node.name == "Ridotta").unwrap();
+        let (slot, bounds) = (slots[0], node.bounds);
+        assert_eq!(slot.number, 20);
+        assert_eq!(f32::from(slot.x), bounds.x + 1.0);
+        assert_eq!(f32::from(slot.width), bounds.width - 2.0);
+        assert!(slot.corner > slot.height / 3 && slot.corner < slot.height / 3 * 2);
+        // Dentro al dock.
+        let area = nodes[0].bounds;
+        assert!(
+            bounds.x > area.x && bounds.right() < area.right(),
+            "{nodes:?}"
+        );
+        assert!(bounds.y > area.y && bounds.bottom() < area.bottom());
+    }
+}
+
+#[test]
+fn a_full_dock_gives_up_previews_before_applications() {
+    for (preferences, length) in [("dock = basso", 1280 + 48), ("dock = lato", 640)] {
+        let mut desk = Desk::new(preferences, &["Agenda", "Banca", "Conti", "RustyFiles"]);
+        desk.state.started(1, "agenda");
+        for number in 0..30 {
+            desk.state
+                .apply(minimized(number, 1, &format!("F{number:02}")));
+        }
+        let (_, size) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        assert!(size.width().min(size.height()) < 160);
+        assert!(size.width().max(size.height()) <= length, "{size:?}");
+        let names = docked(&mut desk);
+        assert_eq!(names[..4], ["Applicazioni", "Agenda", "Banca", "Conti"]);
+        assert_eq!(names.last().unwrap(), "Cestino");
+        // Restano quelle usate per ultime.
+        assert_eq!(names[names.len() - 2], "F29");
+        assert!(names.len() < 20 && !names.contains(&"F00".into()));
+    }
+}
+
+#[test]
+fn the_dock_opens_all_the_applications() {
+    let every = [
+        "Agenda",
+        "Banca",
+        "Conti",
+        "Diario",
+        "Elenco",
+        "Fogli",
+        "RustyFiles",
+    ];
+    for (preferences, is_side) in [("dock = basso", false), ("dock = lato\ntesto = 200%", true)] {
+        let mut desk = Desk::new(preferences, &every);
+        let mut applications = Applications::default();
+        applications.toggle_favorite("banca");
+        desk.state.set_applications(applications);
+        let mut dock = desk.view(Part::Dock);
+        desk.click(Part::Dock, Some(&mut dock), "Applicazioni");
+        assert_eq!(desk.state.menu(), Some(&Menu::Applications));
+        let (panel, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert_eq!(matches!(panel.place, Place::Menu { .. }), is_side);
+        assert_eq!(matches!(panel.place, Place::MenuAbove { .. }), !is_side);
+        // Su uno schermo di 720 punti, con barra e dock.
+        assert!(size.height() < 48 + 600, "{size:?}");
+        let mut menu = desk.view(Part::Menu);
+        assert_eq!(names(&mut desk, &mut menu, Role::ListItem), every);
+        write(&mut desk, &mut menu, "dia");
+        assert_eq!(names(&mut desk, &mut menu, Role::ListItem), ["Diario"]);
+        assert_eq!(desk.state.place(Part::Menu, &mut desk.bar).unwrap().1, size);
+        let commands = desk.click(Part::Menu, Some(&mut menu), "Diario");
+        assert_eq!(
+            commands,
+            [Command::ReturnKeyboard, Command::Launch("diario".into())]
+        );
+        assert_eq!(desk.state.menu(), None);
+    }
+}
+
+#[test]
+fn the_trash_opens_in_rustyfiles() {
+    let mut desk = Desk::new("", &["RustyFiles"]);
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Cestino");
+    assert_eq!(commands, [Command::OpenTrash]);
+    // Finché non si apre un altro clic non serve.
+    assert_eq!(desk.click(Part::Dock, Some(&mut dock), "Cestino"), []);
+    desk.state.launched(1);
+    desk.state.take_commands();
+    desk.state.apply(open(10, 1, "RustyFiles", false));
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Cestino");
+    assert_eq!(commands, [Command::Activate(10), Command::OpenTrash]);
+}
+
+#[test]
+fn the_trash_is_full_only_with_something_to_restore() {
+    let folder = std::env::temp_dir().join(format!("nova-cestino-{}", std::process::id()));
+    let trash = folder.join(".cestino");
+    assert!(!nova_desktop::has_trash(&folder));
+    std::fs::create_dir_all(trash.join("3-eliminato")).unwrap();
+    assert!(!nova_desktop::has_trash(&folder));
+    std::fs::create_dir(trash.join("4")).unwrap();
+    assert!(nova_desktop::has_trash(&folder));
+    std::fs::remove_dir_all(folder).unwrap();
+}

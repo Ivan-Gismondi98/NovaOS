@@ -18,13 +18,14 @@ use nova_ui::{Application, Shortcut, View};
 
 use crate::cards::Warned;
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
+use crate::dock::{self, ALL, TRASH};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::find::{self, Found, QUERY};
 use crate::installed::{SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD,
-    LAUNCHER, LOCK, LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD, LOCK,
+    LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
@@ -36,17 +37,19 @@ use crate::permissions::{self, Asking};
 use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
 use crate::zoom::Zoom;
-use crate::{Installed, search};
+use crate::{Installed, applications, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
 const ESCAPE: u16 = 0x29;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Menu {
-    /// Tutte le applicazioni, con la ricerca.
+    /// Launcher: applicazioni e impostazioni, con la ricerca.
     Launcher,
     /// Ricerca di applicazioni, impostazioni e comandi, sopra a qualsiasi finestra.
     Search,
+    /// Tutte le applicazioni, dal dock.
+    Applications,
     Windows,
     /// Tutte le notifiche.
     Notifications,
@@ -103,6 +106,8 @@ pub enum Command {
     Launch(String),
     /// Apre le impostazioni su una pagina, o ce le porta se sono già aperte. Risposta come per [`Self::Launch`].
     OpenSettings(Page),
+    /// Apre RustyFiles sul Cestino, o ce lo porta se è già aperto. Risposta come per [`Self::Launch`].
+    OpenTrash,
     /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
     Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
@@ -210,6 +215,8 @@ pub struct State {
     pub(crate) hold: Option<Hold>,
     pub(crate) zoom: Zoom,
     pub(crate) peek: Peek,
+    /// Nel Cestino dell'utente c'è qualcosa.
+    pub(crate) has_trash: bool,
     pub(crate) pointing: Pointing,
     /// Ultima posizione del puntatore nel dock.
     pub(crate) pointer: Point,
@@ -358,6 +365,10 @@ impl State {
     pub fn apply(&mut self, news: News) {
         match news {
             News::Closed(number) => {
+                if self.is_minimized(number) {
+                    // Le icone del dock cambiano posto.
+                    self.close_peek();
+                }
                 let count = self.windows.len();
                 self.windows.retain(|window| window.number != number);
                 if self.windows.len() < count && self.leaving.is_none() {
@@ -381,6 +392,9 @@ impl State {
             }
             News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
+                if window.is_minimized != self.is_minimized(window.number) {
+                    self.close_peek();
+                }
                 if window.is_focused {
                     self.current = Some(window.number);
                 } else if self.current == Some(window.number)
@@ -423,6 +437,11 @@ impl State {
                 }
             }
         }
+    }
+
+    fn is_minimized(&self, number: u64) -> bool {
+        let mut windows = self.windows.iter();
+        windows.any(|window| window.number == number && window.is_minimized)
     }
 
     /// Il servizio grafico è ripartito: le finestre arrivano di nuovo, con altri numeri.
@@ -506,8 +525,12 @@ impl State {
         }
         let pointed = view.pointed(&self.face(part));
         let pointed = pointed.and_then(|(id, rect)| {
-            let (name, title) = if id == LAUNCHER {
+            let (name, title) = if id == ALL {
                 ("", "Applicazioni")
+            } else if id == TRASH {
+                ("", "Cestino")
+            } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
+                ("", self.window_name(index))
             } else {
                 let index = position(id, APPLICATION, self.installed.len())?;
                 let installed = &self.installed[index];
@@ -619,7 +642,7 @@ impl State {
         }
         match menu {
             Menu::Editing => self.start_editing(),
-            Menu::Launcher | Menu::Search => {
+            Menu::Launcher | Menu::Applications | Menu::Search => {
                 self.search = TextEdit::default();
                 self.chosen = None;
             }
@@ -711,6 +734,12 @@ impl State {
                 self.scroll = 0.0;
                 return;
             }
+            Action::Submit(SEARCH) if self.menu == Some(Menu::Applications) => {
+                if let Some(first) = applications::listed(self).first() {
+                    self.open_from_launcher(*first);
+                }
+                return;
+            }
             Action::Submit(SEARCH) => {
                 if let Some(first) = search(&self.installed, self.search.text()).first() {
                     self.open_from_launcher(*first);
@@ -776,8 +805,12 @@ impl State {
             if let Some(entry) = self.hide_banner() {
                 self.open_application(&entry);
             }
-        } else if id == APPLICATIONS || id == LAUNCHER {
+        } else if id == APPLICATIONS {
             self.toggle(Menu::Launcher);
+        } else if id == ALL {
+            self.toggle(Menu::Applications);
+        } else if id == TRASH {
+            self.open_trash();
         } else if id == CLOSE || id == CANCEL {
             self.close_menu();
         } else if id == SETTINGS_ITEM || id == ALL_SETTINGS {
@@ -887,17 +920,22 @@ impl State {
     pub(crate) fn open_setting(&mut self, page: Page) {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
-        if self.is_starting(SETTINGS) {
+        self.open_at(SETTINGS, Command::OpenSettings(page));
+    }
+
+    /// Avvia un'applicazione su una sua pagina con `command`, o ce la porta se è già aperta.
+    pub(crate) fn open_at(&mut self, name: &str, command: Command) {
+        if self.is_starting(name) {
             return;
         }
-        let ids = self.running.iter().filter(|(_, name)| name == SETTINGS);
+        let ids = self.running.iter().filter(|(_, running)| running == name);
         let ids: Vec<u32> = ids.map(|(id, _)| *id).collect();
         let mut windows = self.windows.iter();
         if let Some(window) = windows.find(|window| ids.contains(&window.application)) {
             self.commands.push(Command::Activate(window.number));
         }
-        self.starting.push(SETTINGS.into());
-        self.commands.push(Command::OpenSettings(page));
+        self.starting.push(name.into());
+        self.commands.push(command);
     }
 
     /// Avvia chi legge lo schermo. Lo fa prima di mostrare la propria finestra, quindi un menu aperto resta visibile.
@@ -945,7 +983,7 @@ pub struct Face<'a> {
 impl Application for Face<'_> {
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         if self.part == Part::Dock {
-            let dock = layers::dock(self.state, theme);
+            let dock = dock::dock(self.state, theme);
             return [dock]
                 .into_iter()
                 .chain(edit::handles(self.state))
@@ -959,6 +997,9 @@ impl Application for Face<'_> {
             }
             Part::Menu if self.state.menu == Some(Menu::Search) => {
                 Some(find::layer(self.state, theme, Some(height)))
+            }
+            Part::Menu if self.state.menu == Some(Menu::Applications) => {
+                Some(applications::layer(self.state, theme))
             }
             Part::Menu if self.state.menu == Some(Menu::Notifications) => {
                 Some(notifications::list(self.state, theme))

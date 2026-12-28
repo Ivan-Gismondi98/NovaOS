@@ -8,6 +8,8 @@ use nova_permissions::Resource;
 
 /// Impostazioni: il menu dell'utente e la tastiera le aprono per nome.
 pub(crate) const SETTINGS: &str = "impostazioni";
+/// Gestisce i file e il Cestino, che sta nel dock.
+pub(crate) const FILES: &str = "rustyfiles";
 /// Immagini dello schermo: si apre con un tasto.
 pub(crate) const SHOT: &str = "rustyshot";
 
@@ -31,7 +33,7 @@ const BROWSER: &str = "nova-browser";
 const ICONS: [(&str, &str); 9] = [
     (SETTINGS, "settings"),
     ("rustydisks", "disks"),
-    ("rustyfiles", "files"),
+    (FILES, "files"),
     ("rustymonitor", "system-monitor"),
     ("rustyphotos", "photos"),
     ("rustysecurity", "security"),
@@ -39,6 +41,18 @@ const ICONS: [(&str, &str); 9] = [
     ("rustystore", "store"),
     ("rustyvault", "vault"),
 ];
+
+/// Il Cestino di RustyFiles, in una cartella dell'utente, contiene qualcosa. Ogni elemento sta in una cartella con un
+/// numero; le altre sono già eliminate per sempre.
+#[must_use]
+pub fn has_trash(documents: &Path) -> bool {
+    let entries = fs::read_dir(documents.join(".cestino"));
+    entries.into_iter().flatten().flatten().any(|entry| {
+        let name = entry.file_name();
+        name.to_str()
+            .is_some_and(|name| name.parse::<u64>().is_ok())
+    })
+}
 
 /// Applicazioni con finestre, del sistema e installate, in ordine di nome. Quelle illeggibili si tralasciano: il
 /// gestore delle applicazioni, che ne controlla anche la firma, non le avvierebbe. Come fa lui, a parità di

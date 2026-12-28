@@ -18,6 +18,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         service(nova_app_client::SERVICE),
     );
     let mut files = Files::new("/documenti".into(), Box::new(system));
+    // Il Cestino si apre anche dal dock.
+    if std::env::args().nth(1).as_deref() == Some(nova_app_protocol::TRASH) {
+        files.open_trash();
+    }
     if let Some(sounds) = service(nova_system_sounds_client::SERVICE) {
         let mut notifier = Notifier::new(SystemSounds(sounds));
         files = files.with_sounds(move |event| notifier.play(event));

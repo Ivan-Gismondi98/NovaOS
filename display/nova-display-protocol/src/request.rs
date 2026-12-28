@@ -485,6 +485,7 @@ mod tests {
                     y: 2,
                     width: u16::MAX,
                     height: 300,
+                    corner: 400,
                 })),
             ),
         ]

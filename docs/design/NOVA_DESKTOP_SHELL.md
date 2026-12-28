@@ -8,7 +8,7 @@
 |---|---|---|
 | Barra | Logo, menu, stato, orologio, profilo | In alto, 40 px. L'utente può metterla [in basso](../decisions/0208-posizione-della-barra.md) |
 | Desktop | Icone, menu contestuale, selezione, widget facoltativi | Area libera |
-| Dock | Preferite, applicazioni aperte, cestino | Inferiore o laterale, mai entrambi |
+| Dock | Applicazioni e preferite, applicazioni aperte e finestre ridotte a icona, cestino | Inferiore o laterale, mai entrambi |
 | Selettore dei desktop | Panoramica e numeri | In basso a sinistra |
 | Launcher | Ricerca, categorie, preferite, recenti, arresto | Pannello da 488×424 |
 | Controlli Rapidi | Interruttori e cursori | In alto a destra |

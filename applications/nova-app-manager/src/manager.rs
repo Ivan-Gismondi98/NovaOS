@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use nova_app_manifest::Platform;
 use nova_app_protocol::{
     DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE, SHOW_PAGE,
+    TRASH,
 };
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_device_access_client::Cards;
@@ -540,7 +541,8 @@ impl Manager {
                 let picture = find_picture(path).ok_or(Refusal::NotFound)?;
                 self.launch(PHOTOS, Some(picture)).map(Reply::Started)
             }
-            Request::OpenSettings(page) => self.open_settings(page).map(Reply::Started),
+            Request::OpenSettings(page) => self.open_page(SETTINGS, page).map(Reply::Started),
+            Request::OpenTrash => self.open_page(FILES, TRASH).map(Reply::Started),
             Request::GetRunning(index) => {
                 let running = self.running.get(index as usize).ok_or(Refusal::NotFound)?;
                 Ok(Reply::Running {
@@ -597,18 +599,20 @@ impl Manager {
         }
     }
 
-    /// Apre le impostazioni su una pagina. A quelle già aperte lo comunica: se il nome è sbagliato lo ignorano.
-    fn open_settings(&mut self, page: &str) -> Result<u32, Refusal> {
-        let open = |running: &&Running| running.is_single && running.name == SETTINGS;
+    /// Apre su una pagina un'applicazione del sistema che ne ha più d'una. A quella già aperta lo comunica: se il nome è
+    /// sbagliato lo ignora.
+    fn open_page(&mut self, name: &str, page: &str) -> Result<u32, Refusal> {
+        let open = |running: &&Running| running.is_single && running.name == name;
         let Some(running) = self.running.iter().find(open) else {
-            return self.launch(SETTINGS, Some(page.into()));
+            return self.launch(name, Some(page.into()));
         };
         let (_, channel) = running.requests.as_ref().ok_or(Refusal::Unavailable)?;
         send(channel, SHOW_PAGE, page.as_bytes()).map_err(|_| Refusal::Unavailable)?;
         Ok(running.id)
     }
 
-    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni: ha effetto solo per il programma che lo apre.
+    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni o di RustyFiles: ha effetto solo per il programma
+    /// che lo apre.
     fn launch(&mut self, name: &str, subject: Option<PathBuf>) -> Result<u32, Refusal> {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;
@@ -696,6 +700,7 @@ impl Manager {
                     command.folder(folder, folder, false);
                 }
             } else if is_files {
+                command.args(&subject);
                 self.give_files(&mut command, id)?;
                 requests = Some((Asker::Files, give_requests(&mut command)?));
             } else if is_disks {
