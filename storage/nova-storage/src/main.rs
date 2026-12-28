@@ -19,7 +19,7 @@ use core::time::Duration;
 
 use disk::Partition;
 use nova_block_client::RemoteDisk;
-use nova_disk_format::{Format, Seed};
+use nova_disk_format::{Format, Label, Seed};
 use nova_fat::FatFileSystem;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
 use nova_file_server::{Client, Memory, Outcome, Server};
@@ -104,8 +104,11 @@ fn now() -> u64 {
     nova_rt::date().unwrap_or_else(nova_rt::now).as_secs()
 }
 
+/// Byte di una richiesta di creare un volume, senza il nome.
+const NEW: usize = 1 + size_of::<Seed>();
+
 fn mount(owner: &Channel) -> Result<Files, Error> {
-    let mut data = [0; 1 + size_of::<Seed>()];
+    let mut data = [0; NEW + Label::MAX_LENGTH];
     let received = owner.receive(&mut data, None);
     let received = received.map_err(|_| Error::Request)?;
     let (owner::PROTOCOL, kind, [Some(disk), ..]) =
@@ -116,13 +119,16 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let mut disk = Partition(disk);
     let is_new = matches!(kind, owner::PREPARE | owner::FORMAT);
-    let files = if is_new && received.length == data.len() {
-        let [format, seed @ ..] = &data;
+    let files = if is_new {
+        let data = &data[..received.length];
+        let (new, label) = data.split_first_chunk::<NEW>().ok_or(Error::Request)?;
+        let [format, seed @ ..] = new;
+        let label = Label::decode(label).ok_or(Error::Request)?;
         let format = Format::from_byte(*format).ok_or(Error::Request)?;
         if kind == owner::PREPARE {
-            nova_disk_format::prepare(&mut disk, format, seed, now)?;
+            nova_disk_format::prepare(&mut disk, format, &label, seed, now)?;
         } else {
-            nova_disk_format::format(disk, format, seed, now)?;
+            nova_disk_format::format(disk, format, &label, seed, now)?;
         }
         Files::Prepared
     } else if (kind, received.length) != (owner::MOUNT, 0) {

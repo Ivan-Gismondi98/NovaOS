@@ -7,7 +7,7 @@ use alloc::string::String;
 
 use nova_block::removable;
 use nova_block_client::RemoteDisk;
-use nova_disk_format::{Format, Seed, identifier, kind};
+use nova_disk_format::{Format, Label, Seed, identifier, kind};
 use nova_file_protocol::Access;
 use nova_partition::{ALIGNMENT, LINUX_DATA, Partition, Table, WINDOWS_DATA};
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
@@ -216,7 +216,7 @@ impl Manager {
             let Some(mut client) = self.clients[index].take() else {
                 continue;
             };
-            let mut data = [0; size_of::<Key>() + Area::LENGTH + 1];
+            let mut data = [0; size_of::<Key>() + Area::LENGTH + 1 + Label::MAX_LENGTH];
             let stays = match client.channel.receive(&mut data, NOW) {
                 Ok(received) => self.answer_client(&mut client, &received, &data),
                 Err(error) => error == CallError::TimedOut,
@@ -366,10 +366,8 @@ impl Manager {
 
     /// Inizia a cancellare un disco.
     fn prepare(&mut self, data: &[u8]) -> Result<(), Refusal> {
-        let Some((key, [format])) = data.split_first_chunk() else {
-            return Err(Refusal::Request);
-        };
-        let format = Format::from_byte(*format).ok_or(Refusal::Request)?;
+        let (key, rest) = data.split_first_chunk().ok_or(Refusal::Request)?;
+        let (format, label) = content(rest)?;
         let disk = self.find_disk(key)?;
         self.check_unused(disk.number)?;
         if disk.sectors < format.minimum() {
@@ -379,7 +377,9 @@ impl Manager {
             first: 0,
             sectors: disk.sectors,
         };
-        self.start_preparation(&disk, &area, |seed| (Task::Prepare(format, *seed), None))
+        self.start_preparation(&disk, &area, |seed| {
+            (Task::Prepare(format, label, *seed), None)
+        })
     }
 
     /// Avvia il processo che scrive in un'area del disco.
@@ -435,8 +435,10 @@ impl Manager {
     /// Inizia a creare un volume. Il processo che lo scrive raggiunge solo quella partizione, e la tabella cambia per ultima.
     fn create(&mut self, data: &[u8]) -> Result<(), Refusal> {
         let (key, rest) = data.split_first_chunk().ok_or(Refusal::Request)?;
-        let (format, area) = rest.split_last().ok_or(Refusal::Request)?;
-        let format = Format::from_byte(*format).ok_or(Refusal::Request)?;
+        let (area, rest) = rest
+            .split_at_checked(Area::LENGTH)
+            .ok_or(Refusal::Request)?;
+        let (format, label) = content(rest)?;
         let area = Area::decode(area).ok_or(Refusal::Request)?;
         let disk = self.find_disk(key)?;
         self.check_unused(disk.number)?;
@@ -462,7 +464,7 @@ impl Manager {
                 first: area.first,
                 sectors: area.sectors,
             };
-            (Task::Format(format, *seed), Some((table, partition)))
+            (Task::Format(format, label, *seed), Some((table, partition)))
         })
     }
 
@@ -640,4 +642,11 @@ fn watch(client: &mut Client) -> Result<Handle, Refusal> {
     let copy = event.0.duplicate(Rights::WAIT | Rights::TRANSFER);
     client.event = Some(event);
     copy.map_err(|_| Refusal::Limit)
+}
+
+/// Formato e nome di un volume da creare.
+fn content(data: &[u8]) -> Result<(Format, Label), Refusal> {
+    let (format, label) = data.split_first().ok_or(Refusal::Request)?;
+    let format = Format::from_byte(*format).ok_or(Refusal::Request)?;
+    Ok((format, Label::decode(label).ok_or(Refusal::Request)?))
 }

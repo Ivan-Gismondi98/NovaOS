@@ -18,7 +18,7 @@ use nova_volumes::external::{
 };
 
 pub use nova_volumes::external::{Area, Disk, DiskState, Format, Losses, SERVICE};
-pub use nova_volumes::{Id, Refusal, State, Volume};
+pub use nova_volumes::{Id, Label, Refusal, State, Volume};
 
 /// Supera il tempo che il driver concede a un disco lento.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -148,9 +148,10 @@ impl ExternalDisks {
     /// Il rifiuto è [`Refusal::Missing`] se intanto il disco è cambiato, [`Refusal::Busy`] se un suo volume è in uso e
     /// [`Refusal::Unsupported`] se è protetto o troppo piccolo. Ha finito quando lo stato non è più
     /// [`DiskState::Preparing`]: se è [`DiskState::Unreadable`] non è riuscito, e si può ripetere.
-    pub fn prepare(&self, disk: &Disk, format: Format) -> Result<(), Error> {
-        let mut data = [format as u8; 17];
-        data[..16].copy_from_slice(&disk.key());
+    pub fn prepare(&self, disk: &Disk, format: Format, label: &Label) -> Result<(), Error> {
+        let mut data = disk.key().to_vec();
+        data.push(format as u8);
+        data.extend(label.as_str().bytes());
         match self.ask(PREPARE, &data, &mut [0; Volume::LENGTH])? {
             (PREPARING, ..) => Ok(()),
             _ => Err(Error::Unavailable),
@@ -177,10 +178,16 @@ impl ExternalDisks {
     /// Crea un volume vuoto in uno spazio libero, o in una sua parte. Gli altri volumi non cambiano, ma devono essere
     /// chiusi. Rifiuti e conclusione sono quelli di [`Self::prepare`]: se il disco torna senza il volume nuovo, non è
     /// riuscito.
-    pub fn create_volume(&self, disk: &Disk, area: &Area, format: Format) -> Result<(), Error> {
-        let mut data = [format as u8; 33];
-        data[..16].copy_from_slice(&disk.key());
-        data[16..32].copy_from_slice(&area.encode());
+    pub fn create_volume(
+        &self,
+        disk: &Disk,
+        area: &Area,
+        format: Format,
+        label: &Label,
+    ) -> Result<(), Error> {
+        let mut data = [disk.key(), area.encode()].concat();
+        data.push(format as u8);
+        data.extend(label.as_str().bytes());
         match self.ask(CREATE, &data, &mut [0; Volume::LENGTH])? {
             (PREPARING, ..) => Ok(()),
             _ => Err(Error::Unavailable),

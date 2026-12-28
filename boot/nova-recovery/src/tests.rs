@@ -398,7 +398,7 @@ fn external(kind: Option<Guid>, format: impl Fn(&mut Area<'_, Device>)) -> Devic
 }
 
 fn exfat(area: &mut Area<'_, Device>) {
-    nova_fat::format_exfat(area, 7).unwrap();
+    nova_fat::format_exfat(area, 7, "").unwrap();
 }
 
 fn ext4(area: &mut Area<'_, Device>) {

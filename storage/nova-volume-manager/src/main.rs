@@ -26,7 +26,7 @@ use core::iter;
 use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
-use nova_disk_format::{Format, Seed};
+use nova_disk_format::{Format, Label, Seed};
 use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
 use nova_partition::{Partition, SECTOR, Size, Table};
 use nova_rt::CallError;
@@ -86,10 +86,13 @@ enum Task {
         can_change: bool,
     },
     /// Cancellare il disco e crearvi un volume vuoto.
-    Prepare(Format, Seed),
+    Prepare(Format, Label, Seed),
     /// Creare un volume vuoto nella partizione.
-    Format(Format, Seed),
+    Format(Format, Label, Seed),
 }
+
+/// Byte della richiesta di creare un volume, senza il nome.
+const NEW: usize = 1 + size_of::<Seed>();
 
 /// Servizio dei file in esecuzione.
 struct Service {
@@ -116,19 +119,21 @@ impl Service {
             ..Launch::ORDINARY
         };
         let process = program.start_with(&launch, Some(far.0))?;
-        let mut data = [0; 1 + size_of::<Seed>()];
+        let mut data = [0; NEW + Label::MAX_LENGTH];
         let (kind, length) = match task {
             Task::Mount { .. } => (owner::MOUNT, 0),
-            Task::Prepare(format, seed) | Task::Format(format, seed) => {
+            Task::Prepare(format, label, seed) | Task::Format(format, label, seed) => {
                 data[0] = format as u8;
-                data[1..].copy_from_slice(&seed);
+                data[1..NEW].copy_from_slice(&seed);
+                let label = label.as_str().as_bytes();
+                data[NEW..][..label.len()].copy_from_slice(label);
                 let is_whole = matches!(task, Task::Prepare(..));
                 let kind = if is_whole {
                     owner::PREPARE
                 } else {
                     owner::FORMAT
                 };
-                (kind, data.len())
+                (kind, NEW + label.len())
             }
         };
         let mut message = Message {

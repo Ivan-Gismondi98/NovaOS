@@ -17,10 +17,11 @@ use rusty_disks::protocol::{
     Backups, Destination, Effect, Entry, Failure, Kept, Kind, PathList, Phase, Preview, Reply,
     Request, Rescue, State, Target,
 };
-use rusty_disks::{Area, Contents, Disk, DiskState, Disks, Drive, Format, Repair, Volume};
+use rusty_disks::{Area, Contents, Disk, DiskState, Disks, Drive, Format, Label, Repair, Volume};
 
 const ENTER: u16 = 0x28;
 const ESCAPE: u16 = 0x29;
+const BACKSPACE: u16 = 0x2a;
 const TAB: u16 = 0x2b;
 const HOME: u16 = 0x4a;
 const RIGHT: u16 = 0x4f;
@@ -56,7 +57,7 @@ struct World {
     /// Volume che si sta preparando, e se riuscirà.
     creating: Option<Volume>,
     is_creation_good: bool,
-    created: Vec<(Area, Format)>,
+    created: Vec<(Area, Format, String)>,
     deleted: Vec<Target>,
     contents: Contents,
 }
@@ -145,12 +146,18 @@ impl Disks for Fake {
         drives
     }
 
-    fn create(&mut self, disk: &Disk, area: &Area, format: Format) -> Result<(), Failure> {
+    fn create(
+        &mut self,
+        disk: &Disk,
+        area: &Area,
+        format: Format,
+        label: &Label,
+    ) -> Result<(), Failure> {
         let world = &mut *self.0.borrow_mut();
         if let Some(failure) = world.failure.take() {
             return Err(failure);
         }
-        world.created.push((*area, format));
+        world.created.push((*area, format, label.as_str().into()));
         let drive = world.drive(disk.number).unwrap();
         assert_eq!(drive.disk, *disk);
         drive.disk.state = DiskState::Preparing;
@@ -360,12 +367,19 @@ impl Window {
         self.nodes().iter().any(|node| node.name.contains(text))
     }
 
+    fn has_problem(&mut self) -> bool {
+        self.nodes().iter().any(|node| node.invalid)
+    }
+
     fn click(&mut self, name: &str) {
         let node = self
             .nodes()
             .into_iter()
             .rfind(|node| {
-                let is_usable = matches!(node.role, Role::Button | Role::Radio | Role::ListItem);
+                let is_usable = matches!(
+                    node.role,
+                    Role::Button | Role::Radio | Role::ListItem | Role::TextField
+                );
                 is_usable && node.name.starts_with(name)
             })
             .unwrap_or_else(|| panic!("{name} assente"));
@@ -889,6 +903,16 @@ fn a_volume_is_created_in_the_free_space() {
 
     window.click("Crea un volume…");
     window.click("Per le copie di sicurezza");
+    window.click("Nome");
+    // Con un nome che non si può usare nulla comincia.
+    for letter in " a/".chars() {
+        window.send(EventKind::Text(letter));
+    }
+    assert!(window.has_problem());
+    window.key(ENTER);
+    assert!(window.world().created.is_empty());
+    window.key(BACKSPACE);
+    assert!(!window.has_problem());
     window.click("Crea");
     assert!(window.has_text("Creazione del volume"));
     // Durante il lavoro non si passa ad altro.
@@ -900,7 +924,7 @@ fn a_volume_is_created_in_the_free_space() {
         first: 49 * SECTORS,
         sectors: 150 * SECTORS,
     };
-    assert_eq!(window.world().created, [(whole, Format::Ext4)]);
+    assert_eq!(window.world().created, [(whole, Format::Ext4, "a".into())]);
 
     // Se non riesce, il disco torna senza il volume.
     let mut window = dividing(150);

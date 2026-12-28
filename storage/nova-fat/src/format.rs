@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use nova_vfs::{Disk, DiskError, Error, SECTOR};
 
-use crate::exfat::{BITMAP, UPPER_CASE, USED_BYTE};
+use crate::exfat::{BITMAP, UPPER_CASE, USED_BYTE, VOLUME_NAME};
 
 /// Con volumi più piccoli la mappa e le tabelle occuperebbero quasi tutto.
 const MINIMUM: u64 = (8 << 20) / SECTOR as u64;
@@ -14,19 +14,24 @@ const START: usize = 12;
 /// Primo blocco del volume.
 const FIRST: u32 = 2;
 const ENTRY: usize = 32;
+/// Unità di UTF-16 del nome più lungo.
+const NAME: usize = 11;
 /// Settori scritti insieme.
 const PART: usize = 128;
 
 /// Crea un volume vuoto che occupa tutto il disco. **Cancella tutto il contenuto del disco.**
 ///
-/// `serial` distingue il volume dagli altri. La descrizione si scrive per ultima: se ci si interrompe prima, il
+/// `serial` distingue il volume dagli altri. Il nome può essere vuoto, e ha al massimo 11 unità di UTF-16. La descrizione si scrive per ultima: se ci si interrompe prima, il
 /// disco non contiene alcun volume.
-pub fn format_exfat<D: Disk>(mut disk: D, serial: u32) -> Result<D, Error> {
+pub fn format_exfat<D: Disk>(mut disk: D, serial: u32, name: &str) -> Result<D, Error> {
+    if name.encode_utf16().count() > NAME {
+        return Err(Error::Invalid);
+    }
     if disk.is_read_only() {
         return Err(Error::ReadOnly);
     }
     let layout = Layout::new(disk.sectors(), disk.block()).ok_or(Error::Unsupported)?;
-    write(&mut disk, &layout, serial).map_err(|_| Error::Device)?;
+    write(&mut disk, &layout, serial, name).map_err(|_| Error::Device)?;
     Ok(disk)
 }
 
@@ -89,7 +94,7 @@ impl Layout {
     }
 }
 
-fn write<D: Disk>(disk: &mut D, layout: &Layout, serial: u32) -> Result<(), DiskError> {
+fn write<D: Disk>(disk: &mut D, layout: &Layout, serial: u32, name: &str) -> Result<(), DiskError> {
     let start_length = START as u64 * u64::from(layout.block);
     clear(disk, 0, 2 * start_length)?;
     disk.flush()?;
@@ -120,7 +125,7 @@ fn write<D: Disk>(disk: &mut D, layout: &Layout, serial: u32) -> Result<(), Disk
     put(disk, start, &map)?;
     put(disk, layout.sector(table), &upper)?;
 
-    let mut entries = [[0; ENTRY]; 2];
+    let mut entries = [[0; ENTRY]; 3];
     entries[0][0] = BITMAP;
     entries[1][0] = UPPER_CASE;
     entries[1][4..8].copy_from_slice(&sum(0, &upper).to_le_bytes());
@@ -128,6 +133,16 @@ fn write<D: Disk>(disk: &mut D, layout: &Layout, serial: u32) -> Result<(), Disk
         (bitmap, u64::from(bitmap_length)),
         (table, upper.len() as u64),
     ];
+    // Senza un nome resta la fine dell'elenco.
+    if !name.is_empty() {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        entries[2][0] = VOLUME_NAME;
+        entries[2][1] = units.len() as u8;
+        let places = entries[2][2..].as_chunks_mut().0;
+        for (place, unit) in places.iter_mut().zip(units) {
+            *place = unit.to_le_bytes();
+        }
+    }
     for (entry, (first, length)) in entries.iter_mut().zip(contents) {
         entry[20..24].copy_from_slice(&first.to_le_bytes());
         entry[24..].copy_from_slice(&length.to_le_bytes());

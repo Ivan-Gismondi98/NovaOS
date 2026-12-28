@@ -29,7 +29,7 @@ mod program {
         Destination, Failure, PROTOCOL, PathList, Phase, Reply, Request, State, Target,
     };
     use nova_external_disks::{
-        Area, Disk, DiskState, ExternalDisks, Format, Refusal, State as VolumeState, Volume,
+        Area, Disk, DiskState, ExternalDisks, Format, Label, Refusal, State as VolumeState, Volume,
     };
     use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 
@@ -249,7 +249,9 @@ mod program {
         let disks = &window.disks;
         let external = |error: nova_external_disks::Error| format!("{error:?}");
         let disk = wait_empty(window, DiskState::Unreadable)?;
-        disks.prepare(&disk, Format::ExFat).map_err(external)?;
+        disks
+            .prepare(&disk, Format::ExFat, &Label::default())
+            .map_err(external)?;
         let whole = window.volume(LONG)?;
         assert_eq!(
             disks.room(&whole),
@@ -261,7 +263,7 @@ mod program {
             sectors: SHORT,
         };
         let disk = wait_empty(window, DiskState::Unreadable)?;
-        let created = disks.create_volume(&disk, &area, Format::Ext4);
+        let created = disks.create_volume(&disk, &area, Format::Ext4, &Label::default());
         created.map_err(external)?;
         let volume = window.volume(SHORT)?;
         assert_eq!(disks.room(&volume), Ok(LONG));

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use nova_disk_repair::client::Repairs;
 use nova_disk_repair::protocol::{Failure, Reply, Request, Target};
-use nova_external_disks::{Area, Disk, Error, ExternalDisks, Format, Refusal, State};
+use nova_external_disks::{Area, Disk, Error, ExternalDisks, Format, Label, Refusal, State};
 use nova_partition::LINUX_DATA;
 use nova_rt::ipc::Channel;
 use nova_ui::Options;
@@ -169,9 +169,17 @@ impl Disks for System {
             .collect()
     }
 
-    fn create(&mut self, disk: &Disk, area: &Area, format: Format) -> Result<(), Failure> {
+    fn create(
+        &mut self,
+        disk: &Disk,
+        area: &Area,
+        format: Format,
+        label: &Label,
+    ) -> Result<(), Failure> {
         let disks = self.disks.as_ref().ok_or(Failure::Disk)?;
-        disks.create_volume(disk, area, format).map_err(failure)
+        disks
+            .create_volume(disk, area, format, label)
+            .map_err(failure)
     }
 
     fn delete(&mut self, target: &Target) -> Result<(), Failure> {

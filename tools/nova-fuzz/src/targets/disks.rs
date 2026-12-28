@@ -590,7 +590,7 @@ fn rescue_ext4(data: &[u8]) {
     let before = disk.content.clone();
     // Un disco da 16 MiB.
     let mut target = Memory::new(&(1_u32 << 15).to_le_bytes(), false);
-    let formatted = nova_fat::format_exfat(&mut target, 1);
+    let formatted = nova_fat::format_exfat(&mut target, 1, "");
     let opened = formatted.and_then(|disk| FatFileSystem::mount_to_change(disk, || 1));
     let Ok(mut volume) = opened else {
         panic!("disco di destinazione non preparato");

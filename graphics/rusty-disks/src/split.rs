@@ -3,8 +3,9 @@
 //! Gli altri volumi non cambiano mai. Un volume si elimina solo dopo aver mostrato che cosa contiene, con una conferma.
 
 use nova_disk_repair::protocol::{Failure, Target};
-use nova_ui::core::WidgetId;
+use nova_ui::core::{TextEdit, WidgetId};
 use nova_ui::size;
+use nova_volumes::Label;
 use nova_volumes::external::{Area, Disk, DiskState, Format};
 
 use crate::repair::{Disks, Volume};
@@ -62,9 +63,15 @@ pub(crate) struct New {
     pub(crate) area: Area,
     pub(crate) format: Format,
     pub(crate) sectors: u64,
+    pub(crate) name: TextEdit,
 }
 
 impl New {
+    /// `None` se il nome non si può usare. Vuoto se l'utente non ne vuole uno.
+    pub(crate) fn label(&self) -> Option<Label> {
+        Label::new(self.name.text().trim())
+    }
+
     pub(crate) fn range(&self) -> (u64, u64) {
         (self.format.smallest_volume(), self.area.sectors)
     }
@@ -217,6 +224,9 @@ impl Split {
             }
             (Step::Create(_) | Step::Delete(_), CANCEL) => self.finish(None),
             (Step::Create(new), MAKE) => {
+                let Some(label) = new.label() else {
+                    return;
+                };
                 let area = Area {
                     sectors: new.sectors,
                     ..new.area
@@ -225,7 +235,7 @@ impl Split {
                 let volumes = self.volumes.iter();
                 let volumes = volumes.filter(|volume| volume.disk == disk.number);
                 let before = volumes.map(|volume| volume.target).collect();
-                match disks.create(&disk, &area, format) {
+                match disks.create(&disk, &area, format, &label) {
                     Ok(()) => {
                         self.ask(Step::Creating {
                             disk: disk.number,
@@ -271,6 +281,7 @@ impl Split {
                 area,
                 format: Format::ExFat,
                 sectors: area.sectors,
+                name: TextEdit::default(),
             }));
         }
     }
