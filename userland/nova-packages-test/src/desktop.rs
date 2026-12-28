@@ -36,6 +36,9 @@ pub(crate) fn run_application() {
         connect();
         process::exit(CODE);
     }
+    if let "caratteri" | "conservare" = &*task {
+        crate::fonts::run_reader(task == "conservare");
+    }
     if task == "attendere" {
         loop {
             thread::sleep(Duration::from_secs(60));
@@ -185,7 +188,7 @@ fn check_refusal<T: std::fmt::Debug>(result: Result<T, Error>, expected: Refusal
 }
 
 /// Attende la fine della prossima applicazione.
-fn next_ended(applications: &mut Applications) -> Ended {
+pub(crate) fn next_ended(applications: &mut Applications) -> Ended {
     wait_ended(applications, TIMEOUT)
 }
 
@@ -235,6 +238,9 @@ pub(crate) fn run() {
         .exists()
     {
         return run_kit();
+    }
+    if Path::new("/programmi/pacchetti/caratteri-1.nova").exists() {
+        return crate::fonts::run();
     }
     if Path::new("/programmi/applicazioni")
         .join(CONNECTED)

@@ -89,6 +89,8 @@ pub(crate) enum Devices {
     SoundFault,
     /// Come [`Self::Applications`], con un'applicazione che usa la rete, e rete e audio che si guastano a comando.
     Restored,
+    /// Pacchetti di caratteri da installare, e applicazioni che li usano.
+    Fonts,
     /// Come [`Self::Identity`], con pacchetti da installare.
     Packages,
     /// Come [`Self::System`], con uno schermo e una sessione che apre finestre.
@@ -158,6 +160,8 @@ pub(crate) enum Devices {
     Damaged(Medium),
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
+    /// Come sopra, con la shell e gli script che esegue.
+    Shell,
     /// Come sopra, con programmi per Linux.
     Linux,
     /// Come sopra, con programmi interattivi.
@@ -249,6 +253,7 @@ impl Devices {
                 | Self::Restored
                 | Self::Packages
                 | Self::Applications
+                | Self::Fonts
                 | Self::LinuxApplications
                 | Self::LinuxTools(_)
                 | Self::LinuxSound(_)
@@ -1629,6 +1634,30 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "caratteri",
+        description: "pacchetti di caratteri installati, prestati alle applicazioni e rimossi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Fonts,
+        // Serve il generatore di numeri casuali del processore.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Caratteri «guasti» non utilizzabili",
+            "Caratteri guasti sul disco non prestati",
+            "Caratteri alterati, incompleti o di altri rifiutati",
+            "Caratteri conservati",
+            "Caratteri installati e prestati in sola lettura",
+            "Una sola copia per tutte le applicazioni",
+            "Caratteri aggiornati",
+            "Caratteri rimossi, ma non a chi li stava usando",
+            "Scrivania terminata: exit code: 0",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "kit",
         description: "applicazioni create, compilate e firmate con il solo kit, installate e usate",
         program: Program::Kernel,
@@ -2081,6 +2110,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Copie eseguite: 2",
             "Copie ripristinate",
             "Copie provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "shell",
+        description: "brush esegue script con gli stessi risultati di bash",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Shell,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Script eseguiti: 8",
+            "Programma tra i documenti rifiutato",
+            "Numero del processo rifiutato",
+            "| 75 6e 6f 0a 64 75 65 20 | 70 61 72 6f 6c 65 0a 70 |uno_due |parole_p|",
             KERNEL_FINISHED,
         ],
     },

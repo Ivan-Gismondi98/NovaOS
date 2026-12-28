@@ -26,8 +26,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use incoming::Incoming;
-use nova_app_manifest::{FILE, Manifest, SEAL, Version};
-use nova_package::{Author, Package, PublicKey, is_successor};
+use nova_app_manifest::{FILE, Kind, Manifest, SEAL, Version};
+use nova_package::{Author, FONT, Fingerprint, Package, PublicKey, is_successor};
 use publishers::Publishers;
 
 pub use storage::Storage;
@@ -48,7 +48,8 @@ pub enum Refusal {
     /// Richiede una versione più recente di NOVA OS.
     System(Version),
     /// È firmato da una chiave diversa da quella dell'applicazione con lo stesso identificativo, che non l'ha
-    /// autorizzata, oppure da quella accettata dall'utente.
+    /// autorizzata, oppure da quella accettata dall'utente. Un pacchetto di caratteri è firmato da chi non è il
+    /// progetto NOVA OS.
     Publisher,
     /// È già installata una versione successiva.
     Older(Version),
@@ -100,6 +101,8 @@ pub struct Packages<S> {
     storage: S,
     /// Versione di NOVA OS.
     system: Version,
+    /// Chiave del progetto NOVA OS, il solo che pubblica caratteri. Se manca non se ne installano.
+    project: Option<PublicKey>,
     /// In ordine di identificativo.
     installed: Vec<Installed>,
     publishers: Publishers,
@@ -109,7 +112,11 @@ pub struct Packages<S> {
 impl<S: Storage> Packages<S> {
     /// Completa o annulla ciò che un'interruzione ha lasciato a metà e legge le applicazioni installate.
     /// Quelle con un manifesto errato non compaiono.
-    pub fn open(mut storage: S, system: Version) -> Result<Self, S::Error> {
+    pub fn open(
+        mut storage: S,
+        system: Version,
+        project: Option<PublicKey>,
+    ) -> Result<Self, S::Error> {
         let name = storage.read(SWAP, nova_app_manifest::MAX_LENGTH)?;
         if let Some(name) = name.and_then(|name| String::from_utf8(name).ok())
             && storage.exists(NEW)?
@@ -144,6 +151,7 @@ impl<S: Storage> Packages<S> {
         Ok(Self {
             storage,
             system,
+            project,
             installed,
             publishers,
             incoming: None,
@@ -263,6 +271,49 @@ impl<S: Storage> Packages<S> {
         Ok(())
     }
 
+    /// Consegna a `fill` i caratteri di un pacchetto installato, un pezzo alla volta e in ordine, e ne restituisce la
+    /// lunghezza. Se il file non è più quello firmato lo dice solo alla fine: ciò che `fill` ha ricevuto va eliminato.
+    pub fn read_font(
+        &mut self,
+        name: &str,
+        limit: u64,
+        mut fill: impl FnMut(u64, &[u8]),
+    ) -> Result<u64, Error<S::Error>> {
+        let known = self.find(name);
+        let is_font = known.is_some_and(|known| {
+            known.manifest.kind == Kind::Fonts && known.key.is_some() && known.key == self.project
+        });
+        if !is_font {
+            return Err(Error::Refused(Refusal::NotFound));
+        }
+        // La firma si ricontrolla: dall'avvio il disco può essersi guastato.
+        let seal = self
+            .storage
+            .read(&join(name, SEAL), nova_package::MAX_HEAD)?;
+        let package = seal.and_then(|seal| Package::parse(&seal).ok());
+        let file = package
+            .filter(|package| Some(package.key) == self.project && package.manifest.name == name)
+            .and_then(|package| package.files.into_iter().find(|file| file.path == FONT));
+        let file = file.ok_or(Error::Refused(Refusal::Content))?;
+        if file.length > limit {
+            return Err(Error::Refused(Refusal::Limit));
+        }
+        let mut fingerprint = Fingerprint::default();
+        let mut length = 0;
+        self.storage.read_parts(&join(name, FONT), &mut |part| {
+            // Un file cresciuto non deve superare la memoria di chi lo riceve.
+            if length + part.len() as u64 <= file.length {
+                fingerprint.update(part);
+                fill(length, part);
+            }
+            length += part.len() as u64;
+        })?;
+        if length != file.length || fingerprint.finish() != file.fingerprint {
+            return Err(Error::Refused(Refusal::Content));
+        }
+        Ok(length)
+    }
+
     fn position(&self, name: &str) -> Result<usize, usize> {
         self.installed
             .binary_search_by(|application| application.manifest.name.as_str().cmp(name))
@@ -286,6 +337,10 @@ impl<S: Storage> Packages<S> {
         let new = &package.manifest;
         if new.system > self.system {
             return Err(Refusal::System(new.system));
+        }
+        // Ogni applicazione li interpreta, anche quelle del sistema: non basta che l'utente accetti chi li pubblica.
+        if new.kind == Kind::Fonts && self.project != Some(package.key) {
+            return Err(Refusal::Publisher);
         }
         match self.publishers.get(&new.name) {
             Some(key) if key != package.key && !is_successor(new, &package.key, &key) => {

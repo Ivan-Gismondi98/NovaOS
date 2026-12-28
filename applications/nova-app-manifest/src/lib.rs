@@ -53,6 +53,7 @@ pub struct Manifest {
     pub description: String,
     /// Versione minima di NOVA OS.
     pub system: Version,
+    pub kind: Kind,
     pub platform: Platform,
     /// Si usa da un terminale, e si apre nella sua finestra. Per ora riguarda solo le applicazioni per Linux.
     pub uses_terminal: bool,
@@ -71,6 +72,15 @@ pub struct Manifest {
 pub struct PreviousKey {
     pub key: [u8; 32],
     pub signature: [u8; 64],
+}
+
+/// Che cosa contiene il pacchetto.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Application,
+    /// Caratteri per ogni applicazione, senza programmi.
+    Fonts,
 }
 
 /// Sistema per cui è scritta l'applicazione.
@@ -105,6 +115,8 @@ pub enum Error {
     Missing(&'static str),
     /// Questa chiave non può stare con un'altra.
     Conflict(&'static str),
+    /// Un pacchetto di caratteri chiede ciò che serve solo a un programma.
+    Fonts,
     /// Il testo è troppo lungo.
     Length,
 }
@@ -120,6 +132,7 @@ impl Manifest {
         let mut publisher = None;
         let mut description = None;
         let mut system = None;
+        let mut kind = None;
         let mut platform = None;
         // Vero se si usa da un terminale, falso se apre finestre proprie: l'una o l'altra cosa.
         let mut terminal = None;
@@ -159,6 +172,10 @@ impl Manifest {
                 "sistema" => {
                     let value = Version::parse(value).ok_or(error)?;
                     system.replace(value).is_some()
+                }
+                "tipo" => {
+                    let value = (value == "caratteri").then_some(Kind::Fonts);
+                    kind.replace(value.ok_or(error)?).is_some()
                 }
                 "ambiente" => {
                     let value = (value == "linux").then_some(Platform::Linux);
@@ -209,6 +226,15 @@ impl Manifest {
         if engine.is_some() && platform.is_some() {
             return Err(Error::Conflict("motore"));
         }
+        // I caratteri non si avviano: ciò che riguarda un programma sarebbe un errore.
+        if kind == Some(Kind::Fonts)
+            && (platform.is_some()
+                || engine.is_some()
+                || !requirements.is_empty()
+                || !permissions.is_empty())
+        {
+            return Err(Error::Fonts);
+        }
         Ok(Self {
             name: name.ok_or(Error::Missing("identificativo"))?,
             title: title.ok_or(Error::Missing("nome"))?,
@@ -216,6 +242,7 @@ impl Manifest {
             publisher: publisher.ok_or(Error::Missing("editore"))?,
             description: description.unwrap_or_default(),
             system: system.unwrap_or_default(),
+            kind: kind.unwrap_or_default(),
             platform: platform.unwrap_or_default(),
             uses_terminal: terminal == Some(true),
             opens_windows: terminal == Some(false),
@@ -229,13 +256,15 @@ impl Manifest {
     /// Si può aprire dalla scrivania.
     #[must_use]
     pub fn has_window(&self) -> bool {
-        self.platform == Platform::Nova || self.uses_terminal || self.opens_windows
+        self.kind == Kind::Application
+            && (self.platform == Platform::Nova || self.uses_terminal || self.opens_windows)
     }
 
     /// Può soddisfare una richiesta di `other`: è adatta la versione, e il sistema è lo stesso.
     #[must_use]
     pub fn satisfies(&self, other: &Self, required: &Requirement) -> bool {
         self.name == required.name
+            && self.kind == Kind::Application
             && self.platform == other.platform
             && self.version.satisfies(required.version)
     }
@@ -315,6 +344,34 @@ mod tests {
     const BASE: &str = "identificativo = editor\nnome = Editor\nversione = 1.2.3\neditore = Anna\n";
 
     #[test]
+    fn fonts_are_not_a_program() {
+        let text = format!("{BASE}tipo = caratteri\n");
+        let manifest = Manifest::parse(&text).unwrap();
+        assert_eq!(manifest.kind, Kind::Fonts);
+        assert!(!manifest.has_window());
+        let required = Requirement {
+            name: "editor".into(),
+            version: manifest.version,
+        };
+        let other = Manifest::parse(BASE).unwrap();
+        assert!(other.satisfies(&other, &required) && !manifest.satisfies(&other, &required));
+        for more in [
+            "ambiente = linux",
+            "richiede = motore 1.0.0",
+            "permesso = rete: Aggiornarsi",
+        ] {
+            let text = format!("{text}{more}\n");
+            assert_eq!(Manifest::parse(&text), Err(Error::Fonts), "{more}");
+        }
+        for wrong in ["tipo = applicazione", "tipo ="] {
+            let text = format!("{BASE}{wrong}\n");
+            assert_eq!(Manifest::parse(&text), Err(Error::Line(5)), "{wrong}");
+        }
+        let repeated = format!("{text}tipo = caratteri\n");
+        assert_eq!(Manifest::parse(&repeated), Err(Error::Repeated(6)));
+    }
+
+    #[test]
     fn a_manifest_describes_the_application() {
         let text = "# Editor\n\nidentificativo = editor\nnome=Editor di testo\r\n\
                     versione = 1.2.3\neditore = Anna & Figli\ndescrizione = Scrive = bene\n\
@@ -338,6 +395,7 @@ mod tests {
             publisher: "Anna & Figli".into(),
             description: "Scrive = bene".into(),
             system: Version::parse("0.4.0").unwrap(),
+            kind: Kind::Application,
             platform: Platform::Linux,
             uses_terminal: false,
             opens_windows: false,

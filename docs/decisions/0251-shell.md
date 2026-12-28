@@ -1,8 +1,8 @@
 # 0251 — Shell di NOVA OS
 
-- **Stato:** Proposta. La compatibilità con bash e brush come candidato sono scelti; il piano aspetta l'approvazione
+- **Stato:** Piano approvato. Prima tappa realizzata, da rivedere; le altre aspettano il proprio via libera
 - **Data:** 28 dicembre 2026
-- **Approvata da:** Il Señor, il 28 dicembre 2026, per lo studio e il piano di brush. Nulla è inserito nel sistema
+- **Approvata da:** Il Señor, il 28 dicembre 2026, prima per lo studio e poi per il piano, «parti dalla prima tappa»
 - **Riferimenti:** decisioni [0022](0022-libreria-standard.md), [0159](0159-rustyterminal.md), [0161](0161-terminale.md) e [0163](0163-schermo-del-terminale.md)
 
 ## Contesto
@@ -46,8 +46,17 @@ Quattro tappe, una pull request ciascuna:
 
 ## Conseguenze
 
-La shell non dà privilegi in più, ma un comando sbagliato può eliminare i documenti. Restano fuori `fg`, `bg`, `kill`, l'avvio di applicazioni installate e i comandi di amministrazione. Finché nulla è inserito, la scelta è del tutto reversibile.
+La shell non dà privilegi in più, ma un comando sbagliato può eliminare i documenti. Restano fuori `fg`, `bg`, `kill`, l'avvio di applicazioni installate e i comandi di amministrazione. Finché la shell non è in RustyTerminal, la scelta è del tutto reversibile.
 
 ## Verifica
 
 Gli stessi script si eseguono con la `bash` di Ubuntu e in NOVA OS, e i risultati devono coincidere.
+
+## Prima tappa
+
+brush è `terminal/nova-brush`, con un proprio elenco di librerie. Le parti modificate sono in `third_party`. Scelte da rivedere:
+
+- `/dev/null` è un flusso dentro la shell, non un file del sistema: al sistema non si aggiunge nulla;
+- `$$` dà un errore invece di un numero inventato, che uno script potrebbe usare per scegliere un nome unico;
+- si avviano solo i programmi che si trovano direttamente in `/programmi`;
+- i difetti di brush che valgono ovunque non si correggono qui: sono [elencati](../apps/shell.md#differenze-da-bash) e controllati da una prova, così le modifiche restano piccole.

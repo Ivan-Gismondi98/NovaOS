@@ -5,7 +5,13 @@ use std::process::Command;
 use crate::{Error, progress};
 
 /// Progetti del sistema con un proprio elenco di librerie.
-pub(crate) const PROJECTS: [&str; 4] = [".", "graphics", "third_party/hexyl", "voice/nova-voice"];
+pub(crate) const PROJECTS: [&str; 5] = [
+    ".",
+    "graphics",
+    "terminal/nova-brush",
+    "third_party/hexyl",
+    "voice/nova-voice",
+];
 /// Il motore di NOVA Browser, che non fa parte del sistema e si installa a parte.
 pub(crate) const ENGINE: &str = "browser/nova-engine";
 const INSTALL: &str = "cargo install --locked cargo-deny --version 0.22.3";

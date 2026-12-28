@@ -15,7 +15,7 @@ use crate::{Error, cargo, image, volume};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 42] = [
+const PROGRAMS: [(&str, &str, &str); 43] = [
     ("browser/nova-browser", "nova-browser", "nova-browser"),
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
@@ -146,6 +146,7 @@ const PROGRAMS: [(&str, &str, &str); 42] = [
     ("graphics/rusty-terminal", "rusty-terminal", "terminale"),
     ("graphics/prototype", "nova-ui-prototype", "grafica"),
     ("third_party/hexyl", "hexyl", "hexyl"),
+    (volume::SHELL_DIRECTORY, "brush", "brush"),
 ];
 
 /// Servizi che ne hanno bisogno: cartella ed eseguibile. Quello grafico la richiede solo per essere compilato.

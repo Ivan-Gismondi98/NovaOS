@@ -18,11 +18,11 @@ use crate::std_library;
 use crate::{Error, cargo, disk, engine, image, known_cards, linux, package, repository, sdk};
 
 const MIB: u64 = 1 << 20;
-const DISK: u64 = 184 * MIB;
+const DISK: u64 = 200 * MIB;
 /// Partizione usata dalla prova.
-const VOLUME: std::ops::Range<u64> = MIB..177 * MIB;
+const VOLUME: std::ops::Range<u64> = MIB..193 * MIB;
 /// Partizione vicina, che non deve cambiare.
-const NEIGHBOR: std::ops::Range<u64> = 177 * MIB..178 * MIB;
+const NEIGHBOR: std::ops::Range<u64> = 193 * MIB..194 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 /// Spazio in più per il motore del browser.
@@ -561,6 +561,78 @@ pub(crate) fn create_kit(directory: &Path, programs: &[(&str, PathBuf)]) -> Resu
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
+/// Come [`create_applications`], con pacchetti di caratteri. Non sono caratteri veri: nessuno qui li interpreta. Li
+/// controlla userland/nova-packages-test, `fonts.rs`, che ha gli stessi valori.
+pub(crate) fn create_fonts(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    const LENGTH: usize = (12 << 20) + 5;
+    let content = content_path(directory);
+    let installed = content.join("programmi/applicazioni");
+    let manifest = |name: &str, version: u8, rest: &str| {
+        format!(
+            "identificativo = {name}\nnome = {name}\nversione = {version}.0.0\neditore = Prova\n{rest}"
+        )
+    };
+    let test = find(programs, "prova-pacchetti")?;
+    for (name, task) in [
+        ("lettrice", "caratteri"),
+        ("custode", "conservare"),
+        ("attesa", "attendere"),
+    ] {
+        let folder = installed.join(name);
+        fs::create_dir_all(folder.join("risorse"))?;
+        fs::write(folder.join(nova_app_manifest::FILE), manifest(name, 1, ""))?;
+        fs::write(folder.join("risorse/compito"), task)?;
+        fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
+        package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+    }
+    let write = |folder: &Path, name: &str, version: u8| -> Result<(), Error> {
+        let font: Vec<u8> = (0..LENGTH)
+            .map(|position| (position % 251) as u8 ^ version)
+            .collect();
+        fs::create_dir_all(folder)?;
+        let text = manifest(name, version, "tipo = caratteri\n");
+        fs::write(folder.join(nova_app_manifest::FILE), text)?;
+        fs::write(folder.join(nova_package::FONT), font)?;
+        fs::write(folder.join(nova_package::FONT_LICENSE), "Prova\n")?;
+        Ok(())
+    };
+    // Si guasta dopo l'installazione.
+    let damaged = installed.join("guasti");
+    write(&damaged, "guasti", 1)?;
+    package::seal(&damaged, &system_key())?;
+    let file = damaged.join(nova_package::FONT);
+    let mut font = fs::read(&file)?;
+    font[LENGTH / 2] ^= 1;
+    fs::write(file, font)?;
+
+    let packages = content.join("programmi/pacchetti");
+    fs::create_dir_all(&packages)?;
+    let stranger = SecretKey::new(&[1; 32]);
+    for (file, version, key) in [
+        ("caratteri-1", 1, &system_key()),
+        ("caratteri-2", 2, &system_key()),
+        ("caratteri-estranei", 1, &stranger),
+        ("caratteri-alterati", 1, &system_key()),
+        ("caratteri-incompleti", 1, &system_key()),
+    ] {
+        let folder = directory.join("pacchetti").join(file);
+        write(&folder, "coreano", version)?;
+        let output = packages.join(format!("{file}.nova"));
+        package::write(&folder, key, &output)?;
+        let mut data = fs::read(&output)?;
+        match file {
+            "caratteri-alterati" => {
+                let middle = data.len() / 2;
+                data[middle] ^= 1;
+            }
+            "caratteri-incompleti" => data.truncate(data.len() - 1000),
+            _ => continue,
+        }
+        fs::write(output, data)?;
+    }
+    create_with_desktop(directory, programs, "prova-pacchetti")
+}
+
 /// La vera sessione, con la scrivania di prova.
 fn create_with_desktop(
     directory: &Path,
@@ -933,6 +1005,72 @@ pub(crate) fn check_programs(directory: &Path) -> Result<(), Error> {
         expect_file(&volume, path, b"")?;
     }
     check_backup(directory, &volume)
+}
+
+pub(crate) const SHELL_DIRECTORY: &str = "terminal/nova-brush";
+
+/// Come [`create`], con la sola shell, i suoi script e un programma che non deve poter avviare.
+pub(crate) fn create_shell(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let data = content_path(directory).join("dati");
+    copy_scripts(&data)?;
+    fs::copy(find(programs, "hexyl")?, data.join("hexyl"))?;
+    let needed: Vec<_> = ["brush", "hexyl"]
+        .map(|name| find(programs, name).map(|program| (name, program.clone())))
+        .into_iter()
+        .collect::<Result<_, _>>()?;
+    create(directory, &needed)
+}
+
+fn copy_scripts(target: &Path) -> Result<(), Error> {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(SHELL_DIRECTORY)
+        .join("tests");
+    fs::create_dir_all(target.join("script"))?;
+    for name in ["tutti.sh", "differenze.sh", "differenze.txt"] {
+        fs::copy(tests.join(name), target.join(name))?;
+    }
+    for file in fs::read_dir(tests.join("script"))? {
+        let file = file?;
+        fs::copy(file.path(), target.join("script").join(file.file_name()))?;
+    }
+    Ok(())
+}
+
+/// Gli script danno gli stessi risultati con la `bash` di questo computer.
+pub(crate) fn check_shell(directory: &Path) -> Result<(), Error> {
+    const BASH: &str = "/usr/bin/bash";
+    let volume = extract(directory)?;
+    let reference = directory.join("bash");
+    copy_scripts(&reference)?;
+    let mut scripts: Vec<_> = fs::read_dir(reference.join("script"))?
+        .map(|file| Ok(file?.path()))
+        .collect::<Result<_, Error>>()?;
+    scripts.retain(|script| {
+        script
+            .extension()
+            .is_some_and(|extension| extension == "sh")
+    });
+    scripts.sort();
+    for script in scripts {
+        let name = script.file_stem().ok_or("script senza nome")?;
+        let name = name.to_str().ok_or("nome non valido")?;
+        let output = Command::new(BASH)
+            .arg(format!("script/{name}.sh"))
+            .current_dir(&reference)
+            .env_clear()
+            .envs([("PATH", "/usr/bin"), ("LC_ALL", "C.UTF-8")])
+            .env("SHELL_DI_PROVA", BASH)
+            .output()
+            .map_err(|error| format!("impossibile avviare bash: {error}"))?;
+        let code = output.status.code().ok_or("bash interrotta")?;
+        let mut expected = output.stdout;
+        expected.extend(format!("stato {code}\n").bytes());
+        expect_file(&volume, &format!("/dati/esiti-{name}.txt"), &expected)?;
+        println!("Come bash: {name}");
+    }
+    let differences = fs::read(reference.join("differenze.txt"))?;
+    expect_file(&volume, "/dati/esiti-differenze.txt", &differences)
 }
 
 /// Le copie fatte da NOVA OS si aprono anche su Linux, con la sola chiave di recupero.

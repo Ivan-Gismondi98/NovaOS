@@ -48,6 +48,10 @@ Rete, audio, suoni di sistema, orologio, pacchetti e aggiornamenti ripartono da 
 
 Prova: scenario `servizi-ritrovati`. Un'applicazione usa la rete e la interrompe, un'altra la trova di nuovo; poi si interrompe l'audio, e il volume torna regolabile.
 
+## Caratteri installati a parte
+
+Un'applicazione con finestre riceve i [caratteri installati](pacchetti.md#caratteri) in sola lettura. Il gestore ne conserva una copia per tutta la sessione e la controlla a ogni avvio: ne chiede una nuova quando la versione cambia e la lascia quando il pacchetto non c'è più. Se il servizio dei pacchetti non risponde, l'applicazione si apre con ciò che c'è già.
+
 ## Controlli a ogni avvio
 
 1. La firma del pacchetto è valida e il manifesto è quello firmato.

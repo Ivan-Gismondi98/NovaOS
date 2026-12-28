@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 277 voci, 8 sono complete, 206 funzionano solo in QEMU e 63 sono da fare.
+Su 279 voci, 8 sono complete, 208 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 277 voci, 8 sono complete, 206 funzionano solo in QEMU e 63 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 68 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 70 | 8 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -382,7 +382,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
 
-- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione. Una shell di NOVA OS non c'è ancora: la candidata è brush, compatibile con bash e scritta in Rust, [studiata in QEMU](docs/decisions/0251-shell.md).
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione. La [shell di NOVA OS](docs/apps/shell.md) è brush, compatibile con bash e scritta in Rust: per ora esegue script, e in QEMU otto danno gli stessi risultati di bash. Non è ancora in RustyTerminal.
 
 ![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
 
@@ -463,6 +463,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Un amministratore la installa dalle Impostazioni, da un file: prima vede versione, firma e permessi, poi conferma con la password. Nello stesso posto si aggiorna e si rimuove.
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
+- I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi delle finestre li useranno con la prossima tappa.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
 - Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.

@@ -15,6 +15,9 @@ pub trait Storage {
     /// Contenuto di un file. `None` se non esiste o supera `limit` byte.
     fn read(&mut self, path: &str, limit: usize) -> Result<Option<Vec<u8>>, Self::Error>;
 
+    /// Consegna a `take` il contenuto di un file, in ordine. Se il file non esiste non la chiama.
+    fn read_parts(&mut self, path: &str, take: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>;
+
     /// Nomi in una cartella, vuota per quella principale. Quelli che non sono testo si ignorano.
     fn list(&mut self, path: &str) -> Result<Vec<String>, Self::Error>;
 

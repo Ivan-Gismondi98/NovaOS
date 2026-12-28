@@ -107,8 +107,8 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Candidato | Fonte |
 |---|---|---|
 | Caricatore di avvio | Programma proprio in Rust, per ora in prova. Limine resta il loader del sistema | [0182](0182-caricatore-in-rust.md) |
-| Shell | `brush`, compatibile con bash e in Rust. Studio concluso, piano da approvare | [0251](0251-shell.md) |
-| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano da approvare | [0252](0252-caratteri-cjk.md) |
+| Shell | `brush`, compatibile con bash e in Rust. Piano approvato, prima tappa realizzata | [0251](0251-shell.md) |
+| Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano approvato, prima tappa realizzata | [0252](0252-caratteri-cjk.md) |
 | Rendering | `wgpu`, da validare | Cap. 17 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
 | Estensione dei pacchetti | `.nova`, provvisoria | Cap. 14 |
@@ -314,7 +314,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0139](0139-anteprime-delle-immagini.md) | Anteprime delle immagini | Piano approvato, dettagli da rivedere |
 | [0140](0140-pagina-dei-suoni.md) | Pagina dei suoni nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0141](0141-suoni-della-scrivania.md) | Suoni della scrivania e del Cestino | Piano approvato, dettagli da rivedere |
-| [0142](0142-volumi-dei-suoni.md) | Volumi dei suoni di sistema | Livelli approvati, realizzazione da rivedere |
+| [0142](0142-volumi-dei-suoni.md) | Volumi dei suoni di sistema | Approvata |
 | [0150](0150-pagina-dell-account.md) | Pagina dell'account nelle Impostazioni | Piano approvato, dettagli da rivedere |
 | [0151](0151-selezione-e-appunti-nei-campi.md) | Selezione del testo e appunti nei campi | Piano approvato, dettagli da rivedere |
 | [0152](0152-pagina-della-rete.md) | Pagina della rete nelle Impostazioni | Piano approvato, dettagli da rivedere |
@@ -365,8 +365,8 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0248](0248-impostazioni-nel-launcher.md) | Singole impostazioni nella ricerca del launcher | Presa per delega, da rivedere |
 | [0249](0249-una-parte-dello-schermo.md) | RustyShot conserva una parte dello schermo | Presa per delega, da rivedere |
 | [0250](0250-ebraico-e-arabo.md) | Ebraico, arabo e scrittura da destra a sinistra | Presa per delega, da rivedere |
-| [0251](0251-shell.md) | Shell di NOVA OS | **Proposta**, brush scelto per lo studio; decide Il Señor |
-| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | **Proposta**, installazione a parte scelta; decide Il Señor |
+| [0251](0251-shell.md) | Shell di NOVA OS | Piano approvato; prima tappa da rivedere |
+| [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | Piano approvato; prima tappa realizzata |
 | [0219](0219-pagina-delle-schede.md) | Finestre per autorizzare le schede | Approvata; dettagli per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
 | [0161](0161-terminale.md) | Terminale per i programmi da riga di comando | Approvata per delega, da rivedere |

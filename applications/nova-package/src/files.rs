@@ -7,6 +7,12 @@ use alloc::vec::Vec;
 pub const MAX_FILES: usize = 4096;
 /// Byte di tutti i contenuti: 16 GiB.
 const MAX_CONTENT: u64 = 16 << 30;
+/// Caratteri di un pacchetto di [`nova_app_manifest::Kind::Fonts`], in un solo file OpenType.
+pub const FONT: &str = "caratteri.ttf";
+/// La loro licenza. Il pacchetto non contiene altro.
+pub const FONT_LICENSE: &str = "licenza.txt";
+/// Byte di un file di caratteri: restano tutti in memoria.
+pub const MAX_FONT: u64 = 32 << 20;
 /// Byte di un percorso e di ogni suo nome.
 const MAX_PATH: usize = 1024;
 const MAX_NAME: usize = 255;
@@ -36,6 +42,12 @@ pub fn is_valid_path(path: &str) -> bool {
         && !path.split('/').next().is_some_and(|first| {
             [nova_app_manifest::FILE, nova_app_manifest::SEAL].contains(&first)
         })
+}
+
+/// Un pacchetto di caratteri contiene solo quelli e la licenza: niente che si possa eseguire.
+pub(crate) fn are_fonts(files: &[File]) -> bool {
+    let paths = files.iter().map(|file| &*file.path);
+    paths.eq([FONT, FONT_LICENSE]) && (1..=MAX_FONT).contains(&files[0].length)
 }
 
 /// Percorsi ammessi, in ordine e senza ripetizioni. Nessun file è anche una cartella.

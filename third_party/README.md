@@ -6,6 +6,8 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 |---|---|---|---|
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch) e [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
+| `brush-core` | 0.6.0 | [crates.io](https://crates.io/crates/brush-core/0.6.0), MIT | [`brush-core-0001`](patches/brush-core-0001-nova-os.patch); tolti esempi e prove |
+| `brush-builtins` | 0.3.0 | [crates.io](https://crates.io/crates/brush-builtins/0.3.0), MIT | [`brush-builtins-0001`](patches/brush-builtins-0001-nova-os.patch); tolte le prove |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | `gotatun-crypto` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-crypto/0.1.0), MPL-2.0 | [`gotatun-crypto-0001`](patches/gotatun-crypto-0001-motore-in-rust.patch); aggiunto il testo della licenza |
 | `gotatun-noise` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-noise/0.1.0), MPL-2.0 | [`gotatun-noise-0001`](patches/gotatun-noise-0001-nova-os.patch), [`gotatun-noise-0002`](patches/gotatun-noise-0002-orologio-indietro.patch); aggiunto il testo della licenza |
@@ -116,6 +118,20 @@ Toglie la scelta tra le due librerie di prima e le dipendenze per i browser. Su 
 ## `gotatun-noise-0002`: orologio riportato indietro
 
 Ogni richiesta di collegamento contiene l'ora, e il server rifiuta quelle meno recenti dell'ultima accettata. Se l'orologio del computer torna indietro non ci si può più collegare. La modifica permette di leggere l'ora della prossima richiesta e di farla avanzare fino a quella già usata. Non cambia la cifratura.
+
+## `brush-core-0001`: supporto di NOVA OS
+
+brush separa già il codice di ogni sistema: la modifica aggiunge quello di NOVA OS, quasi tutto ripreso dalle parti che il progetto usa per i sistemi senza segnali né terminale.
+
+- `/dev/null` esiste solo dentro la shell, come flusso che scarta tutto ed è sempre vuoto.
+- Il numero del processo, `$$`, dà un errore: un programma di NOVA OS non conosce il proprio. `BASHPID` non è definita.
+- I comandi li avvia `terminal/nova-brush`, con la sola libreria standard.
+
+Nulla è stato inviato agli autori: lo decide il responsabile del progetto. Le differenze rispetto a bash che non dipendono da NOVA OS non sono corrette qui, ma [elencate](../docs/apps/shell.md#differenze-da-bash).
+
+## `brush-builtins-0001`: supporto di NOVA OS
+
+Rende disponibile `printf` e sceglie le funzioni di `tokio` adatte.
 
 ## `hexyl-0001`: supporto di NOVA OS
 

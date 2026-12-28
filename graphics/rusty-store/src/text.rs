@@ -77,7 +77,9 @@ pub(crate) fn explain(failure: &Failure, title: &str) -> String {
         Refusal::Package => "Il pacchetto è rovinato o alterato.".into(),
         Refusal::System(version) => format!("Richiede NOVA OS {version} o successivo."),
         Refusal::Publisher => {
-            "Porta il nome di un'applicazione già usata su questo computer, ma l'ha firmata qualcun altro.".into()
+            "Porta il nome di un'applicazione già usata su questo computer, ma l'ha firmata qualcun altro. Oppure contiene \
+             caratteri, che pubblica solo il progetto NOVA OS."
+                .into()
         }
         Refusal::Older(version) => format!("È già installata la {version}, più recente."),
         Refusal::Missing(name) => format!("Le serve «{name}», in una versione adatta."),

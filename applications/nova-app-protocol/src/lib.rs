@@ -21,6 +21,18 @@ use nova_sound::Direction;
 pub const PROTOCOL: u32 = 0x4150_0002;
 /// Nome con cui la scrivania trova il gestore.
 pub const SERVICE: &str = "applicazioni";
+/// Nomi con cui un'applicazione con finestre trova i caratteri installati a parte. Ognuno è una memoria in sola lettura
+/// con un file OpenType, seguito da zeri fino alla fine della pagina. I primi sono presenti, gli altri no.
+pub const FONTS: [&str; 8] = [
+    "caratteri-1",
+    "caratteri-2",
+    "caratteri-3",
+    "caratteri-4",
+    "caratteri-5",
+    "caratteri-6",
+    "caratteri-7",
+    "caratteri-8",
+];
 /// Numero della scrivania. Quelli delle applicazioni partono da uno.
 pub const DESKTOP: u32 = 0;
 /// Byte di un messaggio, che può contenere il percorso di un file.
