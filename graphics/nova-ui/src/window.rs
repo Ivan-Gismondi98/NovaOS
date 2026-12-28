@@ -119,6 +119,9 @@ impl Surface {
             Some(ClipboardRequest::Copy(text)) => {
                 Clipboard::copy(display, &text)?;
             }
+            Some(ClipboardRequest::CopyBriefly(text)) => {
+                Clipboard::copy_briefly(display, &text)?;
+            }
             Some(ClipboardRequest::Paste) => self.clipboard = Some(Clipboard::request(display)?),
             None => {}
         }

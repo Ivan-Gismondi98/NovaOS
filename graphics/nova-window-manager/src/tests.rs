@@ -1222,13 +1222,13 @@ fn only_a_permitted_program_in_use_reads_the_clipboard() {
     };
 
     // Chi non è in uso non cambia gli appunti, e la sua memoria non si legge nemmeno.
-    let copied = manager.copy(writer.client, || panic!("memoria letta"));
+    let copied = manager.copy(writer.client, None, || panic!("memoria letta"));
     assert_eq!(copied, Ok(()));
     let expected = denied(Operation::Copy, Denial::Focus);
     assert_eq!(writer.take(&mut manager, 0), expected);
 
     manager.focus(writer.key(1));
-    manager.copy(writer.client, || "però".into()).unwrap();
+    manager.copy(writer.client, None, || "però".into()).unwrap();
     // Ciò che ha copiato da sé lo legge anche senza permesso.
     assert_eq!(paste(&mut manager, &writer), Some("però".into()));
     assert_eq!(writer.take(&mut manager, 0), [EventKind::Pasted(5)]);
@@ -1272,10 +1272,27 @@ fn only_a_permitted_program_in_use_reads_the_clipboard() {
     manager.focus(reader.key(1));
     assert_eq!(paste(&mut manager, &reader), Some("però".into()));
     assert_eq!(reader.take(&mut manager, 0), [EventKind::Pasted(5)]);
-    let wrong = manager.copy(reader.client, || vec![0xff]);
+    let wrong = manager.copy(reader.client, None, || vec![0xff]);
     assert_eq!(wrong, Err(Violation));
     manager.clear_clipboard();
     assert_eq!(paste(&mut manager, &reader), Some(Vec::new()));
+
+    // Una password sparisce da sola, a meno che nel frattempo l'utente non copi altro.
+    let end = Duration::from_secs(60);
+    let copy = |manager: &mut WindowManager, text: &str, until| {
+        let copied = manager.copy(reader.client, until, || text.into());
+        assert_eq!(copied, Ok(()));
+    };
+    copy(&mut manager, "segreta", Some(end));
+    let almost = end - Duration::from_millis(1);
+    assert_eq!(manager.next_clipboard_end(almost), Some(end));
+    assert_eq!(paste(&mut manager, &reader), Some("segreta".into()));
+    assert_eq!(manager.next_clipboard_end(end), None);
+    assert_eq!(paste(&mut manager, &reader), Some(Vec::new()));
+    copy(&mut manager, "segreta", Some(end));
+    copy(&mut manager, "ricetta", None);
+    assert_eq!(manager.next_clipboard_end(end), None);
+    assert_eq!(paste(&mut manager, &reader), Some("ricetta".into()));
 }
 
 #[test]
@@ -2152,7 +2169,10 @@ fn a_locked_screen_belongs_only_to_the_guard() {
     manager.pointer_moved(inside, NOW);
     manager.pointer_button(Button::Primary, true, NOW);
     assert_eq!(manager.request_capture(app.client, 0), Ok(true));
-    assert_eq!(manager.copy(app.client, || b"segreto".to_vec()), Ok(()));
+    assert_eq!(
+        manager.copy(app.client, None, || b"segreto".to_vec()),
+        Ok(())
+    );
     app.take(&mut manager, 1);
 
     // Senza il consenso di chi avvia il sistema non si può bloccare: poi non si potrebbe sbloccare.

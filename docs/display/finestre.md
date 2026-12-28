@@ -62,7 +62,7 @@ L'immagine è quella dell'intero schermo, senza puntatore. Per almeno 3 secondi 
 
 Il servizio vede Ctrl+V prima del programma: è l'utente a volere che legga gli appunti, e solo quella volta. Le scelte sono nella [decisione 0151](../decisions/0151-selezione-e-appunti-nei-campi.md).
 
-Gli appunti restano nella memoria del servizio e si perdono alla fine della sessione.
+Gli appunti restano nella memoria del servizio e si perdono alla fine della sessione. Un testo copiato con `CopyBriefly`, per esempio una password, sparisce dopo un minuto.
 
 ## Composizione
 

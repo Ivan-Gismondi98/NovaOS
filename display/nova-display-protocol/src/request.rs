@@ -105,6 +105,8 @@ pub enum Request {
     /// Mette negli appunti un testo UTF-8, lungo questi byte. Handle: la memoria condivisa che lo
     /// contiene, leggibile. Vale solo se l'utente sta usando una finestra del programma.
     Copy(u32),
+    /// Come [`Self::Copy`], per una password: dopo [`crate::BRIEF_COPY`] il testo sparisce dagli appunti.
+    CopyBriefly(u32),
     /// Legge gli appunti. Handle: la memoria condivisa in cui scriverli. Effetto:
     /// [`crate::EventKind::Pasted`]. Vale solo se l'utente sta usando una finestra del programma.
     Paste,
@@ -162,7 +164,11 @@ impl Request {
     pub fn handles(&self) -> usize {
         usize::from(matches!(
             self,
-            Self::Attach(..) | Self::Copy(_) | Self::Paste | Self::Capture(_)
+            Self::Attach(..)
+                | Self::Copy(_)
+                | Self::CopyBriefly(_)
+                | Self::Paste
+                | Self::Capture(_)
         ))
     }
 
@@ -222,6 +228,10 @@ impl Request {
             Self::Copy(length) => {
                 put(&length.to_le_bytes());
                 9
+            }
+            Self::CopyBriefly(length) => {
+                put(&length.to_le_bytes());
+                27
             }
             Self::Paste => 10,
             Self::Capture(screen) => {
@@ -291,6 +301,9 @@ impl Request {
         match (kind, data) {
             (8, []) => return Some(Self::Pong),
             (10, []) => return Some(Self::Paste),
+            (27, &[a, b, c, d]) => {
+                return Some(Self::CopyBriefly(u32::from_le_bytes([a, b, c, d])));
+            }
             (9, &[a, b, c, d]) => return Some(Self::Copy(u32::from_le_bytes([a, b, c, d]))),
             (11, &[a, b, c, d]) => return Some(Self::Capture(u32::from_le_bytes([a, b, c, d]))),
             (13, _) => return Margins::decode(data).map(Self::Reserve),
@@ -423,6 +436,7 @@ mod tests {
             Request::NextKeyboard,
             Request::SwitchKeyboard,
             Request::Copy(u32::MAX),
+            Request::CopyBriefly(7),
             Request::Paste,
             Request::Capture(1),
             Request::OpenPanel {

@@ -23,12 +23,21 @@ impl Clipboard {
     /// risultato è falso. Se l'utente non sta usando il programma arriva
     /// [`crate::EventKind::Denied`].
     pub fn copy(display: &Display, text: &str) -> Result<bool, Error> {
+        Self::send(display, text, Request::Copy)
+    }
+
+    /// Come [`Self::copy`], per una password: dopo un minuto sparisce dagli appunti.
+    pub fn copy_briefly(display: &Display, text: &str) -> Result<bool, Error> {
+        Self::send(display, text, Request::CopyBriefly)
+    }
+
+    fn send(display: &Display, text: &str, request: fn(u32) -> Request) -> Result<bool, Error> {
         if text.len() > MAX_CLIPBOARD {
             return Ok(false);
         }
         let (mapping, handle) = memory(text.len().max(1), Rights::READ)?;
         mapping.write(0, text.as_bytes());
-        display.send(&Request::Copy(text.len() as u32), Some(handle))?;
+        display.send(&request(text.len() as u32), Some(handle))?;
         Ok(true)
     }
 

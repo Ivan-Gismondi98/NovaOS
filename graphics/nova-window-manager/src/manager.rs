@@ -346,6 +346,7 @@ impl WindowManager {
             }
             Request::Attach(..)
             | Request::Copy(_)
+            | Request::CopyBriefly(_)
             | Request::Paste
             | Request::Capture(_)
             | Request::DescribeScreens => {

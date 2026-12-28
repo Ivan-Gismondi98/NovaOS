@@ -386,9 +386,9 @@ fn exchange(
     let failed = |_| "richiesta degli appunti rifiutata";
     let mut found = None;
     match request {
-        Some(ClipboardRequest::Copy(text)) => {
+        Some(ClipboardRequest::Copy(text) | ClipboardRequest::CopyBriefly(text)) => {
             desk.windows
-                .copy(client, || text.into_bytes())
+                .copy(client, None, || text.into_bytes())
                 .map_err(failed)?;
         }
         Some(ClipboardRequest::Paste) => {
