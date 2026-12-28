@@ -51,6 +51,8 @@ unsafe extern "C" {
     fn munmap(address: *mut c_void, length: usize) -> c_int;
     fn mprotect(address: *mut c_void, length: usize, protection: c_int) -> c_int;
     fn mremap(address: *mut c_void, old: usize, new: usize, flags: c_int, ...) -> *mut c_void;
+    fn getrusage(who: c_int, usage: *mut u64) -> c_int;
+    fn sysinfo(computer: *mut u64) -> c_int;
     fn madvise(address: *mut c_void, length: usize, advice: c_int) -> c_int;
 }
 
@@ -61,6 +63,7 @@ fn main() -> ExitCode {
             check_environment(&arguments);
             check_library();
             check_time();
+            check_computer();
             check_memory();
             files::check().unwrap();
             processes::check().unwrap();
@@ -164,6 +167,25 @@ fn check_time() {
     let date = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     assert!(date.as_secs() > 1_750_000_000, "{date:?}");
     println!("Tempo e attese provati");
+}
+
+/// Ciò che il programma sa del computer e di sé.
+fn check_computer() {
+    let processors = thread::available_parallelism().unwrap().get();
+    assert!(processors > 1, "{processors}");
+    let mut computer = [0_u64; 14];
+    // SAFETY: c'è posto per tutta la risposta.
+    done(unsafe { sysinfo(computer.as_mut_ptr()) }).unwrap();
+    let [total, free] = [computer[4], computer[5]];
+    assert!(
+        computer[13] == 1 && free > 0 && free < total,
+        "{computer:?}"
+    );
+    let mut usage = [0_u64; 18];
+    // SAFETY: come sopra.
+    done(unsafe { getrusage(0, usage.as_mut_ptr()) }).unwrap();
+    assert!(usage[0] + usage[1] > 0 && usage[4] > 0, "{usage:?}");
+    println!("Computer descritto: {processors} processori");
 }
 
 /// Memoria ottenuta dal sistema.

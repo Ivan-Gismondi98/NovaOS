@@ -1258,8 +1258,14 @@ impl Linux {
                 if second < 8 {
                     return Err(Errno::Invalid);
                 }
-                self.memory.write_words(third, &[1]).map(|()| 8)
+                let count = nova_rt::process::own_usage().map_or(1, |usage| usage.processors);
+                let mask = u64::MAX >> (64 - count.clamp(1, 64));
+                self.memory.write_words(third, &[mask]).map(|()| 8)
             }
+            number::GETRUSAGE => self.write_usage(first, second),
+            number::SYSINFO => self.describe_computer(first),
+            // Lo spazio non si può riservare. Le librerie C, con questo errore, lo occupano scrivendo.
+            number::FALLOCATE => self.files.get(first).and(Err(Errno::NotSupported)),
             number::UNAME => self.describe_system(first),
             number::GETRLIMIT => self.write_limit(first, second),
             number::PRLIMIT64 if third != 0 => Err(Errno::Access),
@@ -1722,6 +1728,49 @@ impl Linux {
             field[..text.len()].copy_from_slice(text.as_bytes());
         }
         Ok(0)
+    }
+
+    /// Tempo e memoria usati. Tutto il tempo risulta del programma: quello speso dal sistema non si distingue.
+    fn write_usage(&mut self, who: u64, address: u64) -> Result<u64, Errno> {
+        const ITSELF: i32 = 0;
+        const CHILDREN: i32 = -1;
+        const THREAD: i32 = 1;
+        let mut words = [0; 18];
+        match who as i32 {
+            // Quello dei processi avviati non si conosce, e del solo thread nemmeno.
+            CHILDREN | THREAD => {}
+            ITSELF => {
+                let usage = nova_rt::process::own_usage().map_err(|_| Errno::Io)?;
+                let time = Duration::from_nanos(usage.processor);
+                words[0] = time.as_secs();
+                words[1] = time.subsec_micros().into();
+                words[4] = usage.pages * PAGE / 1024;
+            }
+            _ => return Err(Errno::Invalid),
+        }
+        self.memory.write_words(address, &words).map(|()| 0)
+    }
+
+    /// Per il programma la memoria del computer è quella che può usare.
+    fn describe_computer(&mut self, address: u64) -> Result<u64, Errno> {
+        /// Più di ogni computer: vuol dire che non c'è un limite.
+        const UNKNOWN_LIMIT: u64 = 1 << 50;
+        const ASSUMED_FREE: u64 = 128 << 20;
+        let usage = nova_rt::process::own_usage().map_err(|_| Errno::Io)?;
+        let mut words = [0; 14];
+        words[0] = nova_rt::now().as_secs();
+        // Senza un limite proprio nessuno dice quanta memoria c'è: meglio una quantità prudente.
+        let limit = match usage.limit.checked_mul(PAGE) {
+            Some(limit) if limit < UNKNOWN_LIMIT => limit,
+            _ => (usage.pages * PAGE).saturating_add(ASSUMED_FREE),
+        };
+        words[4] = limit;
+        words[5] = limit.saturating_sub(usage.pages * PAGE);
+        // Thread del computer, di cui il programma conosce solo i propri.
+        words[10] = self.threads;
+        // Byte di ogni unità delle quantità sopra.
+        words[13] = 1;
+        self.memory.write_words(address, &words).map(|()| 0)
     }
 
     fn write_limit(&mut self, resource: u64, address: u64) -> Result<u64, Errno> {
