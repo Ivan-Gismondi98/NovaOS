@@ -111,6 +111,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "dischi-esterni" => check_external_disks(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
+        "shell" => check_files(info, Behavior::UseShell),
         "grafica" => check_files(info, Behavior::DrawInterface),
         "linux" => check_files(info, Behavior::RunLinux),
         "linux-dinamico" => check_files(info, Behavior::RunLinuxDynamic),
@@ -1681,6 +1682,7 @@ fn check_files(info: &BootInfo<'_>, behavior: Behavior) {
             Behavior::RunLinuxDynamic
             | Behavior::RunLinuxThreads
             | Behavior::RunLinuxShell
+            | Behavior::UseShell
             | Behavior::RunLinuxTerminal
             | Behavior::RunLinuxSignals => 96 * PROCESS_PAGES,
             _ => 48 * PROCESS_PAGES,

@@ -1,6 +1,6 @@
 # 0142 — Volumi dei suoni di sistema
 
-- **Stato:** Livelli approvati; realizzazione da rivedere, dopo l'ascolto
+- **Stato:** Approvata, volumi confermati dopo l'ascolto del 28 dicembre 2026
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Responsabile del progetto («approvo i volumi»)
 - **Riferimenti:** REV18; decisione [0059](0059-suoni-di-sistema.md)

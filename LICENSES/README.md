@@ -107,6 +107,8 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 [hexyl](hexyl.md) 0.17.0, MIT OR Apache-2.0, sul disco di prova dello scenario `std`.
 
+[brush](brush.md) 0.6.0, MIT, nella shell `terminal/nova-brush`, sul disco di prova dello scenario `shell`.
+
 ### Loader nelle immagini di prova
 
 Non è nel repository: `cargo nova` lo scarica e lo copia nelle immagini. Vedere la [decisione 0003](../docs/decisions/0003-limine.md).

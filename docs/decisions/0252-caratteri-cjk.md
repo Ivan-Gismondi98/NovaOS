@@ -1,8 +1,8 @@
 # 0252 — Caratteri cinesi, giapponesi e coreani
 
-- **Stato:** Proposta. L'installazione a parte è scelta; il piano aspetta l'approvazione
+- **Stato:** Piano approvato, da realizzare una tappa alla volta
 - **Data:** 28 dicembre 2026
-- **Approvata da:** Il Señor, il 28 dicembre 2026, solo per l'installazione a parte
+- **Approvata da:** Il Señor, il 28 dicembre 2026, prima per l'installazione a parte e poi per il piano, «parti dalla prima tappa»
 - **Riferimenti:** decisioni [0060](0060-formato-dei-pacchetti.md), [0241](0241-applicazioni-da-un-file.md), [0246](0246-greco-e-cirillico.md) e [0250](0250-ebraico-e-arabo.md)
 
 ## Contesto

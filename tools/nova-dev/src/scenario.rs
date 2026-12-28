@@ -158,6 +158,8 @@ pub(crate) enum Devices {
     Damaged(Medium),
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
+    /// Come sopra, con la shell e gli script che esegue.
+    Shell,
     /// Come sopra, con programmi per Linux.
     Linux,
     /// Come sopra, con programmi interattivi.
@@ -2081,6 +2083,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Copie eseguite: 2",
             "Copie ripristinate",
             "Copie provate",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "shell",
+        description: "brush esegue script con gli stessi risultati di bash",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Shell,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Script eseguiti: 8",
+            "Programma tra i documenti rifiutato",
+            "Numero del processo rifiutato",
+            "| 75 6e 6f 0a 64 75 65 20 | 70 61 72 6f 6c 65 0a 70 |uno_due |parole_p|",
             KERNEL_FINISHED,
         ],
     },

@@ -102,6 +102,7 @@ Dove è previsto un errore, il tipo è `Unsupported`.
 | Programma | Situazione |
 |---|---|
 | [`hexyl`](../../third_party/README.md) 0.17.0 | Funziona; una modifica al codice |
+| [`brush`](../apps/shell.md) 0.6.0 | Esegue script; [due modifiche](../../third_party/README.md) |
 
 Per aggiungerne uno: compilarlo con lo scenario `std`, indicandolo in `PROGRAMS` (`tools/nova-dev/src/std_library.rs`), poi registrarne versione, licenze e modifiche. Gli ostacoli più comuni sono `libc` e `std::os::unix`.
 

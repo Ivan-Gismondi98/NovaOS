@@ -1,0 +1,9 @@
+calcolo in declare -i: 0
+elemento di un dizionario con -v: 1
+elemento di un elenco con -v: 1
+trap RETURN in una funzione: 0
+esito con wait $!: 0
+anno con printf: assente
+globstar: 0
+dopo un errore di sintassi in eval: 1
+select: 2

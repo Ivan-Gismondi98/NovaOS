@@ -51,6 +51,15 @@ pub(crate) fn use_programs(handle: u64) {
     });
 }
 
+/// `tools/nova-dev` confronta poi i risultati con quelli di bash.
+pub(crate) fn use_shell(handle: u64) {
+    with_files(handle, |service| {
+        let program = load(service, b"brush");
+        let launch = launch(DYNAMIC_PAGES);
+        run(service, &program, &launch, &["brush", "tutti.sh"], DONE);
+    });
+}
+
 /// Lo stesso programma disegna le schermate anche su Linux: `tools/nova-dev` confronta i risultati.
 pub(crate) fn draw_interface(handle: u64) {
     with_files(handle, |service| {

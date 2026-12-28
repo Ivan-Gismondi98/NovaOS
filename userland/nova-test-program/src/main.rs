@@ -161,6 +161,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseVolumes => succeed(|| volumes::use_volumes(handle)),
         Behavior::FaultyStorage => volumes::fail_at_first_client(handle),
         Behavior::UsePrograms => succeed(|| programs::use_programs(handle)),
+        Behavior::UseShell => succeed(|| programs::use_shell(handle)),
         Behavior::DrawInterface => succeed(|| programs::draw_interface(handle)),
         Behavior::RunLinux => succeed(|| programs::run_linux(handle)),
         Behavior::RunLinuxSignals => succeed(|| programs::run_linux_signals(handle)),
