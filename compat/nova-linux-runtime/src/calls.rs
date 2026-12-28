@@ -17,9 +17,10 @@ use core::time::Duration;
 
 use nova_linux_abi::{Access, Errno, FileRecord, PAGE, WakeRule, encode, name, number};
 use nova_linux_signals::SIGNALS;
+use nova_program::files::{Bytes, Lock as FileLock, Scope};
 use nova_rt::{log_format, placed, thread};
 
-use crate::files::{Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
+use crate::files::{ALL_BYTES, Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
 use crate::load::{self, Entry, Refusal, STACK};
 use crate::memory::{ANONYMOUS, FIXED, FIXED_NO_REPLACE, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
@@ -1215,6 +1216,7 @@ impl Linux {
             number::EVENTFD2 => self.create_counter(first, second),
             number::IOCTL => self.control_device(first, second, third),
             number::FCNTL => self.control(first, second, third),
+            number::FLOCK => self.lock_whole(first, second),
 
             number::MMAP if fourth & ANONYMOUS == 0 => self.map_file(arguments),
             number::MMAP => self.memory.map(arguments),
@@ -1746,6 +1748,12 @@ impl Linux {
         const SET_DESCRIPTOR: u64 = 2;
         const GET_FLAGS: u64 = 3;
         const SET_FLAGS: u64 = 4;
+        const ASK_LOCK: u64 = 5;
+        const SET_LOCK: u64 = 6;
+        const WAIT_LOCK: u64 = 7;
+        const ASK_FILE_LOCK: u64 = 36;
+        const SET_FILE_LOCK: u64 = 37;
+        const WAIT_FILE_LOCK: u64 = 38;
         const DUPLICATE_AND_CLOSE: u64 = 1030;
         const ADD_SEALS: u64 = 1033;
         let open = self.files.get(file)?;
@@ -1766,7 +1774,99 @@ impl Linux {
                 open.set_flags(value);
                 Ok(0)
             }
+            ASK_LOCK | SET_LOCK | WAIT_LOCK => {
+                self.lock_part(file, command - ASK_LOCK, value, Scope::Client)
+            }
+            ASK_FILE_LOCK | SET_FILE_LOCK | WAIT_FILE_LOCK => {
+                self.lock_part(file, command - ASK_FILE_LOCK, value, Scope::File)
+            }
             _ => Err(Errno::Invalid),
+        }
+    }
+
+    /// `action`: zero per sapere se il blocco è possibile, uno per averlo, due per attenderlo.
+    fn lock_part(
+        &mut self,
+        file: u64,
+        action: u64,
+        address: u64,
+        scope: Scope,
+    ) -> Result<u64, Errno> {
+        const FREE: u16 = 2;
+        const LENGTH: u64 = 32;
+        let [head, start, length, _] = self.memory.read_words(address)?;
+        let [kind, base] = [head as u16, (head >> 16) as u16];
+        let lock = match kind {
+            0 => FileLock::Shared,
+            1 => FileLock::Exclusive,
+            FREE => FileLock::Free,
+            _ => return Err(Errno::Invalid),
+        };
+        let base = match base {
+            0 => 0,
+            1 => self.files.seek(file, 0, 1)?,
+            2 => self.files.describe(file)?.length,
+            _ => return Err(Errno::Invalid),
+        };
+        let start = base.checked_add_signed(start.cast_signed());
+        let start = start.ok_or(Errno::Invalid)?;
+        let length = length.cast_signed();
+        // Senza lunghezza arriva alla fine, comunque il file si allunghi; una negativa va all'indietro.
+        let other = start.checked_add_signed(length).ok_or(Errno::Invalid)?;
+        let range = match length {
+            0 => start..u64::MAX,
+            _ => start.min(other)..start.max(other),
+        };
+        let range = Bytes {
+            start: range.start,
+            end: range.end,
+        };
+        if action != 0 {
+            let result = self.files.lock(file, lock, range, scope, false);
+            return self.wait_for_lock(result, action == 2);
+        }
+        if lock == FileLock::Free {
+            return Err(Errno::Invalid);
+        }
+        let is_free = match self.files.lock(file, lock, range, scope, true) {
+            Ok(()) => true,
+            Err(Errno::TryAgain) => false,
+            Err(error) => return Err(error),
+        };
+        // Di chi lo occupa non si conosce il processo: su Linux capita con altri computer.
+        let target = self.memory.write(address, LENGTH)?;
+        if is_free {
+            target[..2].copy_from_slice(&FREE.to_le_bytes());
+        } else {
+            target[..2].copy_from_slice(&1_u16.to_le_bytes());
+            target[24..28].copy_from_slice(&(-1_i32).to_le_bytes());
+        }
+        Ok(0)
+    }
+
+    /// `flock`: appartiene al file aperto, non al processo.
+    fn lock_whole(&mut self, file: u64, options: u64) -> Result<u64, Errno> {
+        const NO_WAIT: u64 = 4;
+        let lock = match options & !NO_WAIT {
+            1 => FileLock::Shared,
+            2 => FileLock::Exclusive,
+            8 => FileLock::Free,
+            _ => return Err(Errno::Invalid),
+        };
+        let result = (self.files).lock(file, lock, ALL_BYTES, Scope::File, false);
+        self.wait_for_lock(result, options & NO_WAIT == 0)
+    }
+
+    /// Il servizio dei file non avvisa quando un blocco finisce: si riprova dopo poco.
+    fn wait_for_lock(&mut self, result: Result<(), Errno>, waits: bool) -> Result<u64, Errno> {
+        const PAUSE: Duration = Duration::from_millis(20);
+        match result {
+            Err(Errno::TryAgain) if waits => {
+                let deadline = nova_rt::now().checked_add(PAUSE);
+                self.pause = Some(Pause::new(Event::Nothing, deadline));
+                Ok(0)
+            }
+            result => result.map(|()| 0),
         }
     }
 

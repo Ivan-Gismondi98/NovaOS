@@ -7,11 +7,16 @@
 
 extern crate alloc;
 
+mod locks;
+
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use nova_file_protocol::{Access, Error, Options, Reply, Request, Transfer, entries};
+use locks::{Locks, Owner};
+use nova_file_protocol::{Access, Error, Options, Reply, Request, Scope, Transfer, entries};
 use nova_vfs::{Error as FileError, FileSystem, Info, Kind, Name, Node, Position};
+
+pub use locks::MAX_LOCKS;
 
 /// File e cartelle aperti da ogni client.
 pub const MAX_OPEN: usize = 64;
@@ -36,6 +41,8 @@ struct OpenFile {
 
 /// Collegamento di un client. Va restituito a [`Server::disconnect`].
 pub struct Client {
+    /// Diverso per ogni client, anche passato.
+    id: u64,
     root: Node,
     access: Access,
     files: Vec<Option<OpenFile>>,
@@ -57,6 +64,9 @@ pub enum Outcome {
 pub struct Server<F> {
     files: F,
     uses: BTreeMap<Node, Use>,
+    locks: Locks,
+    /// Client ricevuti finora.
+    clients: u64,
     /// Ci sono modifiche che uno spegnimento potrebbe annullare.
     changed: bool,
     failed: bool,
@@ -71,6 +81,8 @@ impl<F: FileSystem> Server<F> {
         Self {
             files,
             uses: BTreeMap::new(),
+            locks: Locks::default(),
+            clients: 0,
             changed: false,
             failed: false,
             buffer: alloc::vec![0; Self::BUFFER],
@@ -117,7 +129,9 @@ impl<F: FileSystem> Server<F> {
             return Err(FileError::NotDirectory.into());
         }
         self.hold(info.node);
+        self.clients += 1;
         Ok(Client {
+            id: self.clients,
             root: info.node,
             access,
             files: alloc::vec![None; MAX_OPEN],
@@ -125,6 +139,7 @@ impl<F: FileSystem> Server<F> {
     }
 
     pub fn disconnect(&mut self, client: Client) {
+        self.locks.disconnect(client.id);
         for file in client.files.into_iter().flatten() {
             let _ = self.let_go(file.node);
         }
@@ -190,8 +205,11 @@ impl<F: FileSystem> Server<F> {
             Request::Open { options, path } => return self.open(client, options, path),
             Request::Close { file } => {
                 let slot = client.files.get_mut(file as usize);
-                let file = slot.and_then(Option::take).ok_or(Error::Closed)?;
-                self.let_go(file.node)?;
+                let node = slot.and_then(Option::take).ok_or(Error::Closed)?.node;
+                let mut others = client.files.iter().flatten();
+                let is_last = others.all(|other| other.node != node);
+                self.locks.close(node, client.id, file, is_last);
+                self.let_go(node)?;
             }
             Request::Read(transfer) => return self.read(client, transfer, memory),
             Request::Write(transfer) => return self.write(client, transfer, memory),
@@ -249,6 +267,28 @@ impl<F: FileSystem> Server<F> {
                 self.discard(replaced)?;
             }
             Request::Sync => self.sync()?,
+            Request::Lock {
+                file: number,
+                lock,
+                range,
+                scope,
+                tries,
+            } => {
+                let file = opened(client, number)?;
+                if range.start >= range.end {
+                    return Err(Error::Request);
+                }
+                let owner = Owner {
+                    client: client.id,
+                    file: (scope == Scope::File).then_some(number),
+                };
+                let range = range.start..range.end;
+                if tries {
+                    self.locks.check(file.node, owner, lock, &range)?;
+                } else {
+                    self.locks.set(file.node, owner, lock, range)?;
+                }
+            }
         }
         Ok(Reply::Done)
     }

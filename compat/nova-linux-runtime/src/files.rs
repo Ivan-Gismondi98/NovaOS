@@ -12,7 +12,8 @@ use nova_display_client::Door;
 use nova_linux_abi::{Errno, FileKind, FileRecord, PAGE, Paths, Place, absolute, push_entry};
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
-    self, Access, FileError, Folder, Info, Kind, Options, Position, Refusal, entries,
+    self, Access, Bytes, FileError, Folder, Info, Kind, Lock, Options, Position, Refusal, Scope,
+    entries,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
@@ -33,6 +34,12 @@ use crate::threads::{Event, Pause};
 const TRANSFER: usize = 256 * 1024;
 /// Descrittori di un programma.
 pub(crate) const MAX_FILES: usize = 1024;
+
+/// Un file intero, comunque si allunghi.
+pub(crate) const ALL_BYTES: Bytes = Bytes {
+    start: 0,
+    end: u64::MAX,
+};
 
 /// Opzioni di apertura di Linux.
 pub(crate) mod flags {
@@ -111,6 +118,8 @@ pub(crate) struct Open {
     flags: Cell<u64>,
     /// Letture e scritture eseguite: distinguono le novità per [`Poll`].
     pub(crate) operations: [Cell<u64>; 2],
+    /// Aperto da chi ha avviato questo processo, e poi riaperto qui.
+    is_inherited: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -147,6 +156,8 @@ pub(crate) struct Files {
     /// La chiamata in corso ha letto o scritto un file che un'attesa su più file potrebbe osservare.
     pub(crate) used: Cell<bool>,
     has_polls: bool,
+    /// Il programma ha bloccato almeno un file.
+    has_locks: bool,
 }
 
 fn convert(error: files::Error) -> Errno {
@@ -158,6 +169,7 @@ fn convert(error: files::Error) -> Errno {
         Refusal::Denied => Errno::Access,
         Refusal::Limit => Errno::TooManyFiles,
         Refusal::Closed => Errno::BadFile,
+        Refusal::Busy => Errno::TryAgain,
         Refusal::Request => Errno::Io,
         Refusal::File(error) => match error {
             FileError::NotFound => Errno::NotFound,
@@ -173,6 +185,33 @@ fn convert(error: files::Error) -> Errno {
             FileError::Damaged | FileError::Device => Errno::Io,
         },
     }
+}
+
+/// Come [`convert`], per letture e scritture: su Linux un file aperto senza il diritto è un descrittore sbagliato.
+fn convert_use(error: files::Error) -> Errno {
+    match convert(error) {
+        Errno::Access => Errno::BadFile,
+        error => error,
+    }
+}
+
+/// Linux permette di creare un file e leggerlo soltanto, per esempio per bloccarlo. Per il servizio chi crea scrive.
+fn create_and_read(client: &mut Folder, path: &[u8], is_new: bool) -> Result<(u32, Info), Errno> {
+    if !is_new {
+        match client.open(Options::READ, path).map_err(convert) {
+            Err(Errno::NotFound) => {}
+            result => return result,
+        }
+    }
+    let options = Options {
+        access: Access::ALL,
+        create: true,
+        create_new: is_new,
+        ..Options::READ
+    };
+    let (number, _) = client.open(options, path).map_err(convert)?;
+    client.close(number).map_err(convert)?;
+    client.open(Options::READ, path).map_err(convert)
 }
 
 fn convert_kind(kind: Kind) -> FileKind {
@@ -216,6 +255,7 @@ impl Files {
                         path: TERMINAL.to_vec(),
                         flags: Cell::new(flags::READ_WRITE),
                         operations: Default::default(),
+                        is_inherited: Cell::new(false),
                     }),
                     closes_on_exec: false,
                 });
@@ -240,6 +280,7 @@ impl Files {
             changed: Cell::new(false),
             used: Cell::new(false),
             has_polls: false,
+            has_locks: false,
         })
     }
 
@@ -294,6 +335,12 @@ impl Files {
 
     /// Rinuncia a un riferimento. Dopo l'ultimo chiude il file.
     fn release(&mut self, open: Rc<Open>) {
+        // Chiudere un descrittore qualsiasi di un file ne libera tutti i blocchi del processo, come su Linux.
+        if let Source::File { folder, number, .. } = open.source
+            && self.has_locks
+        {
+            let _ = self.folders[folder].lock(number, Lock::Free, ALL_BYTES, Scope::Client);
+        }
         match Rc::into_inner(open).map(|open| open.source) {
             Some(Source::File { folder, number, .. }) => {
                 // Un errore non cambia nulla per il programma: il descrittore non esiste più.
@@ -323,6 +370,50 @@ impl Files {
             self.release(slot.open);
         }
         Ok(())
+    }
+
+    /// Blocca o libera una parte di un file. Con `only_asks` dice solo se riuscirebbe.
+    pub(crate) fn lock(
+        &mut self,
+        file: u64,
+        lock: Lock,
+        range: Bytes,
+        scope: Scope,
+        only_asks: bool,
+    ) -> Result<(), Errno> {
+        let open = self.get(file)?;
+        let access = open.flags() & flags::ACCESS;
+        // Solo i blocchi del file aperto si possono avere senza il diritto corrispondente.
+        let is_wrong = match lock {
+            _ if scope == Scope::File => false,
+            Lock::Free => false,
+            Lock::Shared => access == flags::WRITE_ONLY,
+            Lock::Exclusive => access == 0,
+        };
+        if is_wrong && !only_asks {
+            return Err(Errno::BadFile);
+        }
+        let (folder, number) = match open.source {
+            Source::File { folder, number, .. } => (folder, number),
+            // Nessun altro processo la può vedere.
+            Source::Memory(..) => return Ok(()),
+            _ => return Err(Errno::NoLock),
+        };
+        // Su Linux apparterrebbe anche a chi ha avviato questo processo, e gli resterebbe: qui sarebbe di uno solo.
+        if scope == Scope::File && open.is_inherited.get() {
+            return Err(Errno::NoLock);
+        }
+        self.has_locks |= scope == Scope::Client && !only_asks;
+        let folder = &mut self.folders[folder];
+        let result = if only_asks {
+            folder.can_lock(number, lock, range, scope)
+        } else {
+            folder.lock(number, lock, range, scope)
+        };
+        result.map_err(|error| match error {
+            files::Error::Refused(Refusal::Limit) => Errno::NoLock,
+            error => convert(error),
+        })
     }
 
     pub(crate) fn duplicate(&mut self, file: u64, first: u64, closes: bool) -> Result<u64, Errno> {
@@ -470,7 +561,11 @@ impl Files {
                         append: has(flags::APPEND) && writes,
                     };
                     let client = &mut self.folders[folder];
-                    let (number, info) = client.open(request, rest).map_err(convert)?;
+                    let (number, info) = if request.create && !writes {
+                        create_and_read(client, rest, request.create_new)?
+                    } else {
+                        client.open(request, rest).map_err(convert)?
+                    };
                     if info.kind == Kind::Directory {
                         client.close(number).map_err(convert)?;
                         directory()
@@ -489,6 +584,7 @@ impl Files {
             path,
             flags: Cell::new(access | options & (flags::APPEND | flags::NO_WAIT)),
             operations: Default::default(),
+            is_inherited: Cell::new(false),
         });
         if has(flags::DIRECTORY) && !matches!(open.source, Source::Directory { .. }) {
             self.release(open);
@@ -642,7 +738,7 @@ impl Files {
         while done < target.len() {
             let result =
                 self.folders[folder].read(number, start + done as u64, &mut target[done..]);
-            match result.map_err(convert) {
+            match result.map_err(convert_use) {
                 Ok(0) => break,
                 Ok(count) => done += count,
                 Err(_) if done > 0 => break,
@@ -876,7 +972,7 @@ impl Files {
         let mut done = 0;
         while done < source.len() {
             let result = self.folders[folder].write(number, start + done as u64, &source[done..]);
-            match result.map_err(convert) {
+            match result.map_err(convert_use) {
                 Ok(0) => break,
                 Ok(count) => done += count,
                 Err(_) if done > 0 => break,
@@ -1274,6 +1370,7 @@ impl Files {
                         self.seek(file, position as i64, 0).ok()?;
                     }
                     let open = self.get(file).ok()?;
+                    open.is_inherited.set(true);
                     if file != number as u64 {
                         self.close(file).ok()?;
                     }
@@ -1321,6 +1418,7 @@ impl Open {
             path: Vec::new(),
             flags: Cell::new(flags),
             operations: Default::default(),
+            is_inherited: Cell::new(false),
         })
     }
 

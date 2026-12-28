@@ -651,7 +651,9 @@ impl Linux {
             | number::WRITEV
             | number::SENDTO
             | number::RECVFROM
-            | number::WAIT4 => true,
+            | number::WAIT4
+            | number::FLOCK
+            | number::FCNTL => true,
             number::FUTEX => !has_deadline,
             _ => false,
         };
