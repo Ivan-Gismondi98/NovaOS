@@ -258,7 +258,8 @@ Peso 8, in corso.
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `scorciatoie`: tastiera italiana o americana, a scelta di ogni utente e alla schermata di accesso
 - QEMU, `scorciatoie`: tastiere britannica, francese, spagnola e tedesca, con i tasti morti
-- da fare: scrittura di lingue che non usano l'alfabeto latino
+- QEMU, `scorciatoie`: tastiera greca, con il passaggio alle lettere latine da tastiera o dalla barra, e lettere greche, cirilliche e dell'Europa centrale in ogni finestra
+- da fare: scrittura di arabo, ebraico, cinese, giapponese e coreano
 - QEMU, `gesti`: velocità del puntatore a scelta dell'utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - QEMU, `fuso-orario`: data e ora del computer regolate da un amministratore

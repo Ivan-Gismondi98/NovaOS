@@ -873,6 +873,10 @@ impl Session {
         let events = self.desk.windows.events(client);
         self.desk.windows.sent(client, events.len());
         for event in events {
+            if let EventKind::KeyboardSet { layout, other } = event.kind {
+                self.state.set_layout(layout, other);
+                continue;
+            }
             if let EventKind::Called(shortcut) = event.kind {
                 if let Some(part) = self.state.called(shortcut)
                     && let Some((picture, ..)) = &shell.parts[part as usize]
@@ -953,6 +957,7 @@ impl Session {
                             .request(client, &Request::TakeKeyboard(picture.window))?;
                     }
                 }
+                Command::SwitchKeyboard => self.desk.request(client, &Request::SwitchKeyboard)?,
                 Command::ReturnKeyboard => self.desk.request(client, &Request::ReturnKeyboard)?,
                 Command::Evaluate(name) => {
                     let evaluation = self.services.evaluate(&name);
@@ -1613,6 +1618,27 @@ impl Session {
         self.line("tasti apostrophe");
         self.line("tasti e");
         self.desk.windows.text('é');
+        self.settle()
+    }
+
+    /// «γειά», con i tasti della tastiera greca.
+    pub(crate) fn greek(&mut self) -> Outcome {
+        for key in ["g", "e", "i", "semicolon", "a"] {
+            self.line(&format!("tasti {key}"));
+        }
+        for letter in "γειά".chars() {
+            self.desk.windows.text(letter);
+            self.settle()?;
+        }
+        Ok(())
+    }
+
+    /// Ctrl+Sistema+Spazio: dalla disposizione scelta alle lettere latine, e viceversa.
+    pub(crate) fn switch_keyboard(&mut self) -> Outcome {
+        self.line("tasti ctrl meta_l spc");
+        if !self.desk.windows.switch_keyboard() {
+            return Err("la tastiera ha già le lettere latine".into());
+        }
         self.settle()
     }
 

@@ -2074,7 +2074,12 @@ fn only_the_guard_knows_and_changes_the_keyboard() {
     let mut manager = manager();
     let mut app = Program::new(&mut manager);
     let mut guard = guard(&mut manager);
-    let set = |layout| [EventKind::KeyboardSet(layout)];
+    let set = |layout| {
+        [EventKind::KeyboardSet {
+            layout,
+            other: None,
+        }]
+    };
     assert_eq!(guard.take(&mut manager, 0), set(KeyboardLayout::Italian));
     let refused = manager.request(app.client, &Request::NextKeyboard);
     assert_eq!(refused, Err(Violation));
@@ -2084,8 +2089,46 @@ fn only_the_guard_knows_and_changes_the_keyboard() {
     manager.set_keyboard(KeyboardLayout::American);
     assert_eq!(guard.take(&mut manager, 0), []);
     let told = app.take(&mut manager, 0);
-    let is_set = |kind: &EventKind| matches!(kind, EventKind::KeyboardSet(_));
+    let is_set = |kind: &EventKind| matches!(kind, EventKind::KeyboardSet { .. });
     assert!(!told.iter().any(is_set), "{told:?}");
+}
+
+#[test]
+fn a_keyboard_without_latin_letters_has_another() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    let told = |program: &mut Program, manager: &mut WindowManager| {
+        let events = program.take(manager, 0).into_iter();
+        let mut sets = events.filter(|kind| matches!(kind, EventKind::KeyboardSet { .. }));
+        let set = sets.next();
+        assert_eq!(sets.next(), None);
+        set
+    };
+    let set = |layout, other| Some(EventKind::KeyboardSet { layout, other });
+    let (greek, american) = (KeyboardLayout::Greek, KeyboardLayout::American);
+    assert_eq!(told(&mut desktop, &mut manager), None);
+    // Tra due latine alla scrivania non cambia nulla.
+    manager.set_keyboard(KeyboardLayout::German);
+    assert!(!manager.switch_keyboard());
+    assert_eq!(told(&mut desktop, &mut manager), None);
+
+    manager.set_keyboard(greek);
+    assert_eq!(told(&mut desktop, &mut manager), set(greek, Some(american)));
+    desktop.ask(&mut manager, &Request::SwitchKeyboard);
+    assert_eq!(manager.keyboard(), american);
+    assert_eq!(told(&mut desktop, &mut manager), set(american, Some(greek)));
+    // La stessa scelta, riletta, non annulla il passaggio.
+    manager.set_keyboard(greek);
+    assert_eq!(manager.keyboard(), american);
+    assert!(manager.switch_keyboard());
+    assert_eq!(manager.keyboard(), greek);
+
+    manager.set_keyboard(KeyboardLayout::Italian);
+    let italian = set(KeyboardLayout::Italian, None);
+    assert_eq!(told(&mut desktop, &mut manager), italian);
+    let app = Program::new(&mut manager);
+    let refused = manager.request(app.client, &Request::SwitchKeyboard);
+    assert_eq!(refused, Err(Violation));
 }
 
 const CENTER: Panel = Panel {

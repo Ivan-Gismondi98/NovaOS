@@ -380,7 +380,7 @@ fn show(
                     screens.clear();
                     surface.view().invalidate();
                 }
-                EventKind::KeyboardSet(layout) => {
+                EventKind::KeyboardSet { layout, .. } => {
                     app.keyboard_changed(layout);
                     surface.view().invalidate();
                 }

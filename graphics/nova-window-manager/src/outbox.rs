@@ -43,12 +43,12 @@ impl Outbox {
         });
     }
 
-    pub(crate) fn set_keyboard(&mut self, layout: KeyboardLayout) {
+    pub(crate) fn set_keyboard(&mut self, layout: KeyboardLayout, other: Option<KeyboardLayout>) {
         self.events
-            .retain(|event| !matches!(event.kind, EventKind::KeyboardSet(_)));
+            .retain(|event| !matches!(event.kind, EventKind::KeyboardSet { .. }));
         self.push(Event {
             window: WindowId(0),
-            kind: EventKind::KeyboardSet(layout),
+            kind: EventKind::KeyboardSet { layout, other },
         });
     }
 

@@ -151,6 +151,9 @@ pub enum Request {
     /// Passa alla disposizione di tastiera seguente, fino allo sblocco. Spetta solo alla schermata di accesso: chiunque
     /// altro perde il canale. Effetto: [`crate::EventKind::KeyboardSet`].
     NextKeyboard,
+    /// Passa dalla disposizione scelta a una con le lettere latine, e viceversa. Spetta alla scrivania. Non fa nulla se
+    /// quella scelta ha già le lettere latine. Effetto: [`crate::EventKind::KeyboardSet`].
+    SwitchKeyboard,
 }
 
 impl Request {
@@ -250,6 +253,7 @@ impl Request {
             Self::ReturnKeyboard => 16,
             Self::Lock => 23,
             Self::NextKeyboard => 25,
+            Self::SwitchKeyboard => 26,
             Self::Describe(window, text) => {
                 put(&window.0.to_le_bytes());
                 put(text.as_bytes());
@@ -300,6 +304,7 @@ impl Request {
             (16, []) => return Some(Self::ReturnKeyboard),
             (23, []) => return Some(Self::Lock),
             (25, []) => return Some(Self::NextKeyboard),
+            (26, []) => return Some(Self::SwitchKeyboard),
             (18, []) => return Some(Self::DescribeScreens),
             (20, &[index]) => return Some(Self::ShowDesktop(index)),
             (21, _) => {
@@ -416,6 +421,7 @@ mod tests {
             Request::SetCursor(WINDOW, Cursor::Hidden),
             Request::Pong,
             Request::NextKeyboard,
+            Request::SwitchKeyboard,
             Request::Copy(u32::MAX),
             Request::Paste,
             Request::Capture(1),

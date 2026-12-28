@@ -138,7 +138,7 @@ impl Guard {
             if let EventKind::Configured(new) = event {
                 configuration = Some(new);
             }
-            if let EventKind::KeyboardSet(layout) = event {
+            if let EventKind::KeyboardSet { layout, .. } = event {
                 self.login.keyboard_changed(layout);
                 self.picture.view.invalidate();
             }

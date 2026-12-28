@@ -25,6 +25,8 @@ pub const NOTE: WidgetId = WidgetId::new("nome");
 pub(crate) const APPLICATIONS: WidgetId = WidgetId::new("applicazioni");
 pub(crate) const LAUNCHER: WidgetId = WidgetId::new("launcher");
 /// Pulsante con l'elenco delle finestre.
+/// Disposizione dei tasti in uso.
+pub(crate) const KEYBOARD: WidgetId = WidgetId::new("disposizione-dei-tasti");
 pub(crate) const WINDOWS: WidgetId = WidgetId::new("finestre");
 pub(crate) const USER: WidgetId = WidgetId::new("utente");
 pub(crate) const WINDOW: WidgetId = WidgetId::new("finestra");
@@ -307,6 +309,12 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
         Node::text(desktop, TextRole::Body).secondary(),
         Node::spacer(),
     ];
+    // Chi scrive con due alfabeti deve sapere quale sta usando.
+    content.extend(
+        state
+            .layout
+            .map(|layout| Node::button(KEYBOARD, layout.label(), ButtonStyle::Plain)),
+    );
     for movable in state.order().of(Group::Bar) {
         match movable {
             Movable::Clock => {

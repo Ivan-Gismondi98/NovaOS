@@ -105,9 +105,14 @@ pub enum EventKind {
     PointingSet(Pointing),
     /// Uno schermo collegato, vedere [`crate::Request::DescribeScreens`]. Non riguarda una finestra.
     ScreenDescribed(ScreenInfo),
-    /// Disposizione in uso. Arriva solo alla schermata di accesso, per prima e a ogni cambiamento: chi scrive una
-    /// password senza vederla deve sapere che cosa producono i tasti. Non riguarda una finestra.
-    KeyboardSet(KeyboardLayout),
+    /// Disposizione in uso. Arriva alla schermata di accesso, per prima e a ogni cambiamento: chi scrive una password
+    /// senza vederla deve sapere che cosa producono i tasti. Alla scrivania arriva quando ce n'è un'altra con cui si
+    /// alterna, o quando smette di esserci. Non riguarda una finestra.
+    KeyboardSet {
+        layout: KeyboardLayout,
+        /// Quella a cui si passa con [`crate::Request::SwitchKeyboard`] o con la scorciatoia.
+        other: Option<KeyboardLayout>,
+    },
 }
 
 /// Disposizione della tastiera, uguale per tutte quelle collegate.
@@ -120,16 +125,24 @@ pub enum KeyboardLayout {
     French,
     Spanish,
     German,
+    Polish,
+    Greek,
+    Russian,
+    Ukrainian,
 }
 
 impl KeyboardLayout {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Italian,
         Self::American,
         Self::British,
         Self::French,
         Self::Spanish,
         Self::German,
+        Self::Polish,
+        Self::Greek,
+        Self::Russian,
+        Self::Ukrainian,
     ];
 
     /// Nome per l'utente.
@@ -142,7 +155,17 @@ impl KeyboardLayout {
             Self::French => "Francese",
             Self::Spanish => "Spagnola",
             Self::German => "Tedesca",
+            Self::Polish => "Polacca",
+            Self::Greek => "Greca",
+            Self::Russian => "Russa",
+            Self::Ukrainian => "Ucraina",
         }
+    }
+
+    /// Falso se con i suoi tasti non si scrivono indirizzi, comandi e molte password.
+    #[must_use]
+    pub fn is_latin(self) -> bool {
+        !matches!(self, Self::Greek | Self::Russian | Self::Ukrainian)
     }
 
     /// Quella dopo, in cerchio.
@@ -604,7 +627,10 @@ impl EventKind {
                 long: screen.refresh.into(),
                 ..plain(23, screen.index)
             },
-            Self::KeyboardSet(layout) => plain(24, layout as u8),
+            Self::KeyboardSet { layout, other } => {
+                let other = other.map_or(0, |other| other as u8 + 1);
+                plain(24, layout as u8 | other << 4)
+            }
         }
     }
 
@@ -679,7 +705,16 @@ impl EventKind {
                 refresh: record.long.try_into().ok()?,
                 scale: Scale::new(record.small)?,
             }),
-            24 => Self::KeyboardSet(*KeyboardLayout::ALL.get(usize::from(record.flag))?),
+            24 => {
+                let at = |index: u8| KeyboardLayout::ALL.get(usize::from(index)).copied();
+                Self::KeyboardSet {
+                    layout: at(record.flag & 0xf)?,
+                    other: match record.flag >> 4 {
+                        0 => None,
+                        other => Some(at(other - 1)?),
+                    },
+                }
+            }
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -722,7 +757,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 30] {
+    fn events() -> [Event; 31] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -821,7 +856,14 @@ mod tests {
                 double_click: Duration::from_millis(1500),
                 movement_percent: 300,
             }),
-            EventKind::KeyboardSet(KeyboardLayout::American),
+            EventKind::KeyboardSet {
+                layout: KeyboardLayout::American,
+                other: None,
+            },
+            EventKind::KeyboardSet {
+                layout: KeyboardLayout::Italian,
+                other: Some(KeyboardLayout::Ukrainian),
+            },
         ];
         let mut number = 0;
         kinds.map(|kind| {

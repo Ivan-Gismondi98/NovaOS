@@ -13,11 +13,11 @@ use nova_display_protocol::{
 };
 use nova_gestures::Recognizer;
 use nova_input::{Event, EventKind, MAX_POSITION, NOTCH};
-use nova_interaction::{Assistance, Engine, Operation, Preset};
+use nova_interaction::{Assistance, Engine, Key, Operation, Preset};
 use nova_preferences::Gestures;
 use nova_window_manager::{Bounds, ClientId, Screen, Style, WindowKey, WindowManager};
 
-use crate::layout::code;
+use crate::layout::{Layout, code};
 use crate::{DeviceId, InputManager};
 
 const KEYBOARD: DeviceId = DeviceId(0);
@@ -319,6 +319,97 @@ fn other_layouts_write_what_is_printed_on_the_keys() {
     // Con Bloc Maiusc i segni su AltGr restano quelli.
     let capital: [&[u16]; 3] = [&[code::CAPS_LOCK], &[alt_gr, 0x10], &[0x2d]];
     assert_eq!(write(KeyboardLayout::German, &capital), "µß");
+}
+
+/// Ciò che scrivono tutti i tasti delle lettere e dei segni, con Maiusc o senza.
+fn all_keys(layout: KeyboardLayout, held: &[u16]) -> String {
+    let mut desk = Desk::new(layout);
+    let codes = (0x04..=0x27).chain(0x2d..=0x31).chain(0x33..=0x38);
+    for code in codes.chain([0x64]) {
+        let mut keys = held.to_vec();
+        keys.push(code);
+        desk.keys(&keys);
+    }
+    desk.text()
+}
+
+/// Confrontato con le tabelle `xkeyboard-config` di Linux.
+#[test]
+fn other_alphabets_are_where_linux_puts_them() {
+    let shift = [code::SHIFT[0]];
+    for (layout, plain, shifted) in [
+        (
+            KeyboardLayout::Russian,
+            "фисвуапршолдьтщзйкыегмцчня1234567890-=хъ\\жэёбю./",
+            "ФИСВУАПРШОЛДЬТЩЗЙКЫЕГМЦЧНЯ!\"№;%:?*()_+ХЪ/ЖЭЁБЮ,|",
+        ),
+        (
+            KeyboardLayout::Ukrainian,
+            "фисвуапршолдьтщзйкіегмцчня1234567890-=хїґжє'бю./",
+            "ФИСВУАПРШОЛДЬТЩЗЙКІЕГМЦЧНЯ!\"№;%:?*()_+ХЇҐЖЄʼБЮ,|",
+        ),
+        (
+            KeyboardLayout::Greek,
+            // L'accento sta sul tasto dopo la lambda, e qui precede un apostrofo.
+            "αβψδεφγηιξκλμνοπ;ρστθωςχυζ1234567890-=[]\\´'`,./<",
+            "ΑΒΨΔΕΦΓΗΙΞΚΛΜΝΟΠ:ΡΣΤΘΩΣΧΥΖ!@#$%^&*()_+{}|¨\"~<>?>",
+        ),
+    ] {
+        assert_eq!(all_keys(layout, &[]), plain, "{layout:?}");
+        assert_eq!(all_keys(layout, &shift), shifted, "{layout:?}");
+    }
+    let mut desk = Desk::new(KeyboardLayout::Greek);
+    let keys: [&[u16]; 6] = [
+        &[0x33],
+        &[0x04],
+        &[shift[0], 0x33],
+        &[0x0c],
+        &[code::ALT_GR, 0x0c],
+        &[code::ALT_GR, 0x08],
+    ];
+    for keys in keys {
+        desk.keys(keys);
+    }
+    assert_eq!(desk.text(), "άϊΐ€");
+
+    let mut desk = Desk::new(KeyboardLayout::Polish);
+    for keys in [&[code::ALT_GR, 0x0f][..], &[code::ALT_GR, shift[0], 0x1d]] {
+        desk.keys(keys);
+    }
+    // Bloc Maiusc e Maiusc si annullano in ogni alfabeto.
+    assert_eq!(desk.text(), "łŻ");
+    let mut desk = Desk::new(KeyboardLayout::Russian);
+    desk.keys(&[code::CAPS_LOCK]);
+    desk.keys(&[0x04]);
+    desk.keys(&[shift[0], 0x04]);
+    desk.keys(&[0x2f]);
+    assert_eq!(desk.text(), "ФфХ");
+}
+
+#[test]
+fn a_shortcut_switches_to_latin_letters_and_back() {
+    let switch = [code::CONTROL[0], code::SYSTEM[0], 0x2c];
+    let mut desk = Desk::new(KeyboardLayout::Ukrainian);
+    desk.keys(&[0x04]);
+    desk.keys(&switch);
+    desk.keys(&[0x04]);
+    desk.keys(&switch);
+    desk.keys(&[0x04]);
+    assert_eq!(desk.text(), "фaф");
+    // Con le lettere latine non cambia nulla.
+    let mut desk = Desk::new(KeyboardLayout::German);
+    desk.keys(&switch);
+    desk.keys(&[0x33]);
+    assert_eq!(desk.text(), "ö");
+}
+
+#[test]
+fn shortcuts_keep_their_latin_letters() {
+    // Il primo tasto delle lettere, che in greco scrive un segno.
+    for layout in [KeyboardLayout::Greek, KeyboardLayout::Russian] {
+        let key = <&Layout>::from(layout).key(0x14);
+        assert_eq!(key, Some(Key::Character('q')));
+    }
 }
 
 #[test]

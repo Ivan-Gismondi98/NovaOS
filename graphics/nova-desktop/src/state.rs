@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use nova_app_protocol::Volume;
 use nova_display_protocol::{
-    Desktops, Margins, News, OpenWindow, Point, Pointing, Shortcut as Call,
+    Desktops, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing, Shortcut as Call,
 };
 use nova_interaction::Operation;
 use nova_permissions::Resource;
@@ -20,8 +20,8 @@ use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::installed::{SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, LAUNCHER, LOCK, LOG_OUT, Part,
-    RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, KEYBOARD, LAUNCHER, LOCK,
+    LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
@@ -110,6 +110,8 @@ pub enum Command {
     /// La tastiera torna alla finestra in uso.
     ReturnKeyboard,
     TakeKeyboard(Part),
+    /// Passa dalla disposizione dei tasti scelta alle lettere latine, o torna indietro.
+    SwitchKeyboard,
     /// Chiede alla finestra con questo numero di chiudersi.
     AskToClose(u64),
     /// Conserva applicazioni preferite e recenti.
@@ -191,6 +193,8 @@ pub struct State {
     pub(crate) pointed: Option<(String, Rect)>,
     /// Parte della scrivania che ha la tastiera.
     keyboard: Option<Part>,
+    /// Disposizione in uso, se si alterna con un'altra.
+    pub(crate) layout: Option<KeyboardLayout>,
     /// Larghezza dello schermo, in punti. Zero finché non si conosce.
     pub(crate) width: f32,
     pub(crate) commands: Vec<Command>,
@@ -266,6 +270,11 @@ impl State {
     #[must_use]
     pub fn applications(&self) -> &Applications {
         &self.applications
+    }
+
+    /// Disposizione dei tasti in uso, e quella con cui si alterna.
+    pub fn set_layout(&mut self, layout: KeyboardLayout, other: Option<KeyboardLayout>) {
+        self.layout = other.map(|_| layout);
     }
 
     pub fn set_width(&mut self, width: f32) {
@@ -682,6 +691,8 @@ impl State {
             self.toggle(Menu::Windows);
         } else if id == USER {
             self.toggle(Menu::User);
+        } else if id == KEYBOARD {
+            self.commands.push(Command::SwitchKeyboard);
         } else if id == NOTIFICATIONS {
             self.toggle(Menu::Notifications);
         } else if id == CONTROLS {

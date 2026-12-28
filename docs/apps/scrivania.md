@@ -102,6 +102,7 @@ Queste sono le scorciatoie iniziali: ognuno può [cambiarle](../design/NOVA_INTE
 | Sistema+I | Apre le Impostazioni |
 | Sistema+N | Apre le notifiche |
 | Sistema+A | Apre i Controlli rapidi |
+| Ctrl+Sistema+Spazio | Passa dalle lettere greche o cirilliche a quelle latine, e viceversa |
 | Tab, frecce | Cambia elemento |
 | Invio, Spazio | Usa l'elemento |
 | Esc | Chiude il menu, o torna alla finestra |

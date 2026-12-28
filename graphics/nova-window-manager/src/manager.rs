@@ -28,6 +28,8 @@ const CASCADE: i32 = 32;
 const MAX_BACKLOG: usize = 2 * MAX_WAITING;
 /// Tempo per rispondere a un controllo.
 const RESPONSE_LIMIT: Duration = Duration::from_secs(5);
+/// Disposizione che si alterna con quelle senza lettere latine: di queste ha la stessa forma dei tasti.
+const LATIN: KeyboardLayout = KeyboardLayout::American;
 
 /// Il programma non ha rispettato il protocollo: va chiamato [`WindowManager::disconnect`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +75,10 @@ pub struct WindowManager {
     /// Tempo massimo tra due clic sulla barra del titolo.
     pub(crate) pointing: Pointing,
     pub(crate) title_clicks: TitleClicks,
+    /// Quella scelta. Una senza lettere latine si alterna con [`LATIN`].
     keyboard: KeyboardLayout,
+    /// Per ora si usa [`LATIN`].
+    is_latin: bool,
     pub(crate) touch: Touch,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
@@ -119,6 +124,7 @@ impl WindowManager {
             pointing: Pointing::default(),
             title_clicks: TitleClicks::default(),
             keyboard: KeyboardLayout::default(),
+            is_latin: false,
             touch: Touch::default(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
@@ -165,7 +171,10 @@ impl WindowManager {
             outbox.set_pointing(self.pointing);
         }
         if is_guard(&program) {
-            outbox.set_keyboard(self.keyboard);
+            outbox.set_keyboard(self.keyboard(), self.other_keyboard());
+        }
+        if program.rights.is_desktop && self.other_keyboard().is_some() {
+            outbox.set_keyboard(self.keyboard(), self.other_keyboard());
         }
         let new = Client {
             program,
@@ -283,6 +292,7 @@ impl WindowManager {
             | Request::Activate(_)
             | Request::TakeKeyboard(_)
             | Request::ReturnKeyboard
+            | Request::SwitchKeyboard
             | Request::AskToClose(_)
             | Request::ShowDesktop(_)
             | Request::MoveToDesktop(..)
@@ -293,7 +303,12 @@ impl WindowManager {
                 return Err(Violation);
             }
             Request::NextKeyboard if !self.is_guard(client) => return Err(Violation),
-            Request::NextKeyboard => self.set_keyboard(self.keyboard.next()),
+            Request::NextKeyboard => {
+                let had_other = self.other_keyboard().is_some();
+                (self.keyboard, self.is_latin) = (self.keyboard().next(), false);
+                self.tell_keyboard(had_other);
+            }
+            Request::SwitchKeyboard => drop(self.switch_keyboard()),
             Request::Lock => drop(self.ask_lock()),
             Request::Reserve(margins) => self.reserve(margins),
             Request::Activate(number) => self.activate(number),
@@ -495,17 +510,42 @@ impl WindowManager {
     /// Disposizione che devono usare tutte le tastiere.
     #[must_use]
     pub fn keyboard(&self) -> KeyboardLayout {
-        self.keyboard
+        if self.is_latin { LATIN } else { self.keyboard }
     }
 
+    /// Quella con cui si alterna la disposizione in uso.
+    fn other_keyboard(&self) -> Option<KeyboardLayout> {
+        let other = if self.is_latin { self.keyboard } else { LATIN };
+        (!self.keyboard.is_latin()).then_some(other)
+    }
+
+    /// Sceglie la disposizione dell'utente.
     pub fn set_keyboard(&mut self, layout: KeyboardLayout) {
         if self.keyboard == layout {
             return;
         }
+        let had_other = self.other_keyboard().is_some();
         self.keyboard = layout;
+        self.is_latin = false;
+        self.tell_keyboard(had_other);
+    }
+
+    /// Passa alle lettere latine o torna alla disposizione scelta. Falso se quella scelta le ha già.
+    pub fn switch_keyboard(&mut self) -> bool {
+        if self.keyboard.is_latin() {
+            return false;
+        }
+        self.is_latin = !self.is_latin;
+        self.tell_keyboard(true);
+        true
+    }
+
+    fn tell_keyboard(&mut self, had_other: bool) {
+        let (layout, other) = (self.keyboard(), self.other_keyboard());
         for client in self.clients.values_mut() {
-            if client.program.rights.is_guard {
-                client.outbox.set_keyboard(layout);
+            let rights = client.program.rights;
+            if rights.is_guard || rights.is_desktop && (had_other || other.is_some()) {
+                client.outbox.set_keyboard(layout, other);
             }
         }
     }
