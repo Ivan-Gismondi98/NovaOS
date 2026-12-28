@@ -1,14 +1,16 @@
 use alloc::string::String;
 use core::ops::Range;
 
+use crate::text::is_rtl;
+
 /// Dove va il cursore.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
     Left,
     Right,
-    /// Inizio della parola a sinistra.
+    /// Inizio della parola a sinistra. In un testo da destra a sinistra, la fine di quella dopo.
     PreviousWord,
-    /// Fine della parola a destra.
+    /// Fine della parola a destra. In un testo da destra a sinistra, l'inizio di quella prima.
     NextWord,
     Start,
     End,
@@ -21,9 +23,9 @@ pub enum Motion {
 pub enum EditCommand {
     /// Sostituisce ciò che è selezionato.
     Insert(char),
-    /// Senza una selezione elimina il carattere a sinistra.
+    /// Senza una selezione elimina il carattere prima del cursore.
     Backspace,
-    /// Senza una selezione elimina il carattere a destra.
+    /// Senza una selezione elimina il carattere dopo il cursore.
     Delete,
     Move(Motion),
     /// Sposta solo il cursore: la selezione comincia dov'era.
@@ -87,9 +89,14 @@ impl TextEdit {
         self.show(&self.text)
     }
 
-    /// Ciò che si vede prima del cursore e prima dell'altro estremo della selezione.
-    pub(crate) fn shown_before(&self) -> [String; 2] {
-        [self.caret, self.anchor].map(|end| self.show(&self.text[..end]))
+    /// Dove cadono il cursore e l'altro estremo della selezione in ciò che si vede.
+    pub(crate) fn shown_ends(&self) -> [usize; 2] {
+        [self.caret, self.anchor].map(|end| self.show(&self.text[..end]).len())
+    }
+
+    /// Ciò che si vede si scrive da destra a sinistra.
+    pub(crate) fn is_rtl(&self) -> bool {
+        !self.is_secret && is_rtl(&self.text)
     }
 
     fn selection(&self) -> Range<usize> {
@@ -129,7 +136,20 @@ impl TextEdit {
         &self.text[..self.caret]
     }
 
+    /// Le frecce seguono ciò che si vede: in un testo da destra a sinistra quella a sinistra va avanti.
     fn target(&self, motion: Motion) -> usize {
+        self.logical(match motion {
+            _ if !self.is_rtl() => motion,
+            Motion::Left => Motion::Right,
+            Motion::Right => Motion::Left,
+            Motion::PreviousWord => Motion::NextWord,
+            Motion::NextWord => Motion::PreviousWord,
+            other => other,
+        })
+    }
+
+    /// Come [`Self::target`], ma sinistra vuol dire prima nel testo e destra dopo.
+    fn logical(&self, motion: Motion) -> usize {
         let (before, after) = self.text.split_at(self.caret);
         // In un campo segreto gli spazi non si vedono, e fermarsi lì li rivelerebbe.
         let is_word = |character: char| character.is_alphanumeric() || self.is_secret;
@@ -164,23 +184,29 @@ impl TextEdit {
                 let range = if !selection.is_empty() {
                     selection
                 } else if command == EditCommand::Backspace {
-                    self.target(Motion::Left)..self.caret
+                    self.logical(Motion::Left)..self.caret
                 } else {
-                    self.caret..self.target(Motion::Right)
+                    self.caret..self.logical(Motion::Right)
                 };
                 let start = range.start;
                 self.text.replace_range(range, "");
                 self.place(start);
             }
             // Con una selezione le frecce portano al suo estremo.
-            EditCommand::Move(Motion::Left) if !selection.is_empty() => self.place(selection.start),
-            EditCommand::Move(Motion::Right) if !selection.is_empty() => self.place(selection.end),
+            EditCommand::Move(motion @ (Motion::Left | Motion::Right)) if !selection.is_empty() => {
+                let is_start = (motion == Motion::Left) != self.is_rtl();
+                self.place(if is_start {
+                    selection.start
+                } else {
+                    selection.end
+                });
+            }
             EditCommand::Move(motion) => self.place(self.target(motion)),
             EditCommand::Select(motion) => self.caret = self.target(motion),
             EditCommand::SelectWord(position) => {
                 self.place(self.text.floor_char_boundary(position));
-                self.place(self.target(Motion::NextWord));
-                self.caret = self.target(Motion::PreviousWord);
+                self.place(self.logical(Motion::NextWord));
+                self.caret = self.logical(Motion::PreviousWord);
                 core::mem::swap(&mut self.caret, &mut self.anchor);
             }
             EditCommand::SelectAll => {

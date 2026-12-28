@@ -1644,7 +1644,7 @@ fn mario_shortcuts(session: &mut Session) -> Outcome {
     session.click_in(Role::Radio, "Greca")?;
     session.look("tastiera-greca")?;
     session.click_in(Role::TextField, "Cerca")?;
-    session.greek()?;
+    session.type_with(&["g", "e", "i", "semicolon", "a"], "γειά")?;
     session.look("greco")?;
     for _ in "γειά".chars() {
         session.key(BACKSPACE)?;
@@ -1658,6 +1658,30 @@ fn mario_shortcuts(session: &mut Session) -> Outcome {
     // Il pulsante della barra torna alla disposizione scelta.
     session.click(Part::Bar, "Americana")?;
     session.look("di-nuovo-greca")?;
+    session.click_in(Role::Radio, "Ebraica")?;
+    session.look("tastiera-ebraica")?;
+    session.click_in(Role::TextField, "Cerca")?;
+    session.type_with(&["a", "k", "u", "o"], "שלום")?;
+    session.look("ebraico")?;
+    // La freccia a destra torna verso l'inizio.
+    session.key(RIGHT)?;
+    session.look("ebraico-indietro")?;
+    session.key(LEFT)?;
+    session.look("ebraico-avanti")?;
+    for _ in "שלום".chars() {
+        session.key(BACKSPACE)?;
+    }
+    session.look("ebraico-cancellato")?;
+    session.click_in(Role::Radio, "Araba")?;
+    session.look("tastiera-araba")?;
+    session.click_in(Role::TextField, "Cerca")?;
+    // Il secondo tasto scrive due lettere.
+    session.type_with(&["s", "b", "l"], "سلام")?;
+    session.look("arabo")?;
+    for _ in "سلام".chars() {
+        session.key(BACKSPACE)?;
+    }
+    session.look("arabo-cancellato")?;
     session.click_in(Role::Radio, "Americana")?;
     session.look("di-nuovo-americana")?;
     session.click_in(Role::Button, "Applicazioni: Sistema+Spazio")?;

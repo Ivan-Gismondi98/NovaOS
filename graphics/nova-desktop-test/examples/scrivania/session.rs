@@ -1755,12 +1755,12 @@ impl Session {
         self.settle()
     }
 
-    /// «γειά», con i tasti della tastiera greca.
-    pub(crate) fn greek(&mut self) -> Outcome {
-        for key in ["g", "e", "i", "semicolon", "a"] {
+    /// Un testo in un altro alfabeto, con i tasti che lo scrivono nella disposizione scelta.
+    pub(crate) fn type_with(&mut self, keys: &[&str], text: &str) -> Outcome {
+        for key in keys {
             self.line(&format!("tasti {key}"));
         }
-        for letter in "γειά".chars() {
+        for letter in text.chars() {
             self.desk.windows.text(letter);
             self.settle()?;
         }

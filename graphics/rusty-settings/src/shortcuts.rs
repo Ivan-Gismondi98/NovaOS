@@ -96,7 +96,7 @@ fn line(operation: Operation, shortcut: Option<Interaction>) -> String {
     format!("tasti = {} {shortcut}\n", operation.name())
 }
 
-const LAYOUTS: [(KeyboardLayout, &str); 10] = [
+const LAYOUTS: [(KeyboardLayout, &str); 12] = [
     (KeyboardLayout::Italian, "italiana"),
     (KeyboardLayout::American, "americana"),
     (KeyboardLayout::British, "britannica"),
@@ -107,6 +107,8 @@ const LAYOUTS: [(KeyboardLayout, &str); 10] = [
     (KeyboardLayout::Greek, "greca"),
     (KeyboardLayout::Russian, "russa"),
     (KeyboardLayout::Ukrainian, "ucraina"),
+    (KeyboardLayout::Hebrew, "ebraica"),
+    (KeyboardLayout::Arabic, "araba"),
 ];
 
 /// Quali caratteri producono i tasti.
@@ -123,8 +125,8 @@ fn layouts(gestures: &Gestures, theme: &ResolvedTheme, width: f32) -> Node {
         arrange(layouts.collect(), theme, width),
         caption(
             "Vale per tutte le tastiere collegate, finché usi il computer. La schermata di accesso parte da quella \
-             italiana e ha un pulsante per cambiarla. Con la greca, la russa e l'ucraina Ctrl+Sistema+Spazio, o il \
-             pulsante nella barra, passa alle lettere latine e viceversa.",
+             italiana e ha un pulsante per cambiarla. Con quelle che non hanno le lettere latine Ctrl+Sistema+Spazio, \
+             o il pulsante nella barra, passa a queste e torna indietro.",
         ),
     ])
 }

@@ -58,10 +58,15 @@ pub(crate) fn slider_track(theme: &ResolvedTheme, rect: Rect) -> Rect {
     )
 }
 
+/// Spessore del cursore di un campo.
+const CARET: f32 = 1.5;
+/// Spazio per il cursore dopo l'ultimo carattere di un campo.
+const CARET_SPACE: f32 = 2.0;
+
 /// Testo di un campo.
 pub(crate) struct FieldText {
     pub(crate) visible: Rect,
-    /// Parte nascosta a sinistra.
+    /// Parte nascosta a sinistra. Negativa quando il testo comincia più a destra.
     pub(crate) scroll: f32,
 }
 
@@ -72,11 +77,14 @@ pub(crate) fn field_text(theme: &ResolvedTheme, element: &Element, rect: Rect) -
         x += ICON * icon_factor(theme) + base::SPACE_2;
     }
     let visible = Rect::new(x, rect.y, rect.right() - base::SPACE_3 - x, rect.height);
-    FieldText {
-        visible,
-        // Il testo scorre quanto basta per tenere visibile il cursore.
-        scroll: (element.caret + 2.0 - visible.width).max(0.0),
-    }
+    let caret = element.field.caret;
+    // Il testo scorre quanto basta per tenere visibile il cursore. Quello che si scrive da destra a sinistra
+    // comincia dal bordo destro.
+    let scroll = match element.field.rtl_width {
+        Some(width) => (width + CARET_SPACE - visible.width).min(caret - CARET_SPACE),
+        None => (caret + CARET_SPACE - visible.width).max(0.0),
+    };
+    FieldText { visible, scroll }
 }
 
 impl Element {
@@ -979,8 +987,7 @@ impl Painter<'_> {
             rect: visible,
             radius: 0.0,
         });
-        let selected = element.caret.min(element.anchor)..element.caret.max(element.anchor);
-        if focused && !selected.is_empty() {
+        for selected in element.field.selected.iter().filter(|_| focused) {
             let width = selected.end - selected.start;
             let area = Rect::new(x + selected.start - scroll, y, width, body);
             self.fill(area, 0.0, colors.selection);
@@ -998,8 +1005,13 @@ impl Painter<'_> {
             color.with_opacity(opacity),
         );
         if focused {
+            // Sta dopo la lettera scritta per ultima, dalla parte in cui si va avanti.
+            let caret = match element.field.rtl_width {
+                Some(_) => element.field.caret - CARET,
+                None => element.field.caret,
+            };
             self.fill(
-                Rect::new(x + element.caret - scroll, y + 1.0, 1.5, body - 2.0),
+                Rect::new(x + caret - scroll, y + 1.0, CARET, body - 2.0),
                 0.0,
                 colors.link,
             );

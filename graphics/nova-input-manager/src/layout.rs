@@ -80,6 +80,19 @@ pub(crate) fn compose(accent: char, character: char) -> [Option<char>; 2] {
     }
 }
 
+/// Le tastiere arabe scrivono con un solo tasto una lam seguita da un'alef. Nel testo vanno le due lettere: il segno
+/// unico serve solo a chi disegna, e cercando la parola non si troverebbe.
+pub(crate) fn ligature(character: char) -> Option<[char; 2]> {
+    let alef = match character {
+        '\u{fef5}' => 'آ',
+        '\u{fef7}' => 'أ',
+        '\u{fef9}' => 'إ',
+        '\u{fefb}' => 'ا',
+        _ => return None,
+    };
+    Some(['ل', alef])
+}
+
 /// Disposizione di tastiera.
 #[derive(Debug)]
 pub struct Layout {
@@ -113,6 +126,8 @@ impl From<KeyboardLayout> for &'static Layout {
             KeyboardLayout::Greek => &Layout::GREEK,
             KeyboardLayout::Russian => &Layout::RUSSIAN,
             KeyboardLayout::Ukrainian => &Layout::UKRAINIAN,
+            KeyboardLayout::Hebrew => &Layout::HEBREW,
+            KeyboardLayout::Arabic => &Layout::ARABIC,
         }
     }
 }
@@ -504,6 +519,126 @@ impl Layout {
             ('b', two('и', 'И')),
             ('n', two('т', 'Т')),
             ('m', two('ь', 'Ь')),
+        ],
+    };
+
+    /// Con Maiusc le lettere sono quelle latine.
+    pub const HEBREW: Self = Self {
+        digits: [
+            two('1', '!'),
+            two('2', '@'),
+            ['3', '#', '€', ' '],
+            ['4', '$', '₪', ' '],
+            two('5', '%'),
+            two('6', '^'),
+            two('7', '&'),
+            two('8', '*'),
+            two('9', ')'),
+            two('0', '('),
+        ],
+        symbols: [
+            two('-', '_'),
+            two('=', '+'),
+            two(']', '}'),
+            two('[', '{'),
+            two('\\', '|'),
+            two('\\', '|'),
+            two('ף', ':'),
+            two(',', '"'),
+            two(';', '~'),
+            two('ת', '>'),
+            two('ץ', '<'),
+            two('.', '?'),
+        ],
+        extra: two('<', '>'),
+        third: &[],
+        moved: &[
+            ('q', two('/', 'Q')),
+            ('w', two('\'', 'W')),
+            ('e', two('ק', 'E')),
+            ('r', two('ר', 'R')),
+            ('t', two('א', 'T')),
+            ('y', two('ט', 'Y')),
+            ('u', two('ו', 'U')),
+            ('i', two('ן', 'I')),
+            ('o', two('ם', 'O')),
+            ('p', two('פ', 'P')),
+            ('a', two('ש', 'A')),
+            ('s', two('ד', 'S')),
+            ('d', two('ג', 'D')),
+            ('f', two('כ', 'F')),
+            ('g', two('ע', 'G')),
+            ('h', two('י', 'H')),
+            ('j', two('ח', 'J')),
+            ('k', two('ל', 'K')),
+            ('l', two('ך', 'L')),
+            ('z', two('ז', 'Z')),
+            ('x', two('ס', 'X')),
+            ('c', two('ב', 'C')),
+            ('v', two('ה', 'V')),
+            ('b', two('נ', 'B')),
+            ('n', two('מ', 'N')),
+            ('m', two('צ', 'M')),
+        ],
+    };
+
+    /// Su AltGr le cifre arabe e le lettere di altre lingue. Alcuni tasti scrivono due lettere, vedere [`ligature`].
+    pub const ARABIC: Self = Self {
+        digits: [
+            ['1', '!', '١', ' '],
+            ['2', '@', '٢', ' '],
+            ['3', '#', '٣', ' '],
+            ['4', '$', '٤', ' '],
+            ['5', '%', '٥', ' '],
+            ['6', '^', '٦', ' '],
+            ['7', '&', '٧', ' '],
+            ['8', '*', '٨', ' '],
+            ['9', ')', '٩', ' '],
+            ['0', '(', '٠', ' '],
+        ],
+        symbols: [
+            two('-', '_'),
+            two('=', '+'),
+            ['ج', '<', 'چ', ' '],
+            two('د', '>'),
+            two('\\', '|'),
+            two('\\', '|'),
+            ['ك', ':', 'گ', ' '],
+            two('ط', '"'),
+            two('ذ', '\u{651}'),
+            two('و', ','),
+            ['ز', '.', 'ژ', ' '],
+            two('ظ', '؟'),
+        ],
+        extra: two('|', '…'),
+        third: &[],
+        moved: &[
+            ('q', two('ض', '\u{64e}')),
+            ('w', two('ص', '\u{64b}')),
+            ('e', two('ث', '\u{64f}')),
+            ('r', two('ق', '\u{64c}')),
+            ('t', ['ف', '\u{fef9}', 'ڤ', ' ']),
+            ('y', two('غ', 'إ')),
+            ('u', two('ع', '`')),
+            ('i', two('ه', '÷')),
+            ('o', two('خ', '×')),
+            ('p', two('ح', '؛')),
+            ('a', two('ش', '\u{650}')),
+            ('s', two('س', '\u{64d}')),
+            ('d', two('ي', ']')),
+            ('f', ['ب', '[', 'پ', ' ']),
+            ('g', two('ل', '\u{fef7}')),
+            ('h', ['ا', 'أ', 'ٱ', ' ']),
+            ('j', two('ت', 'ـ')),
+            ('k', two('ن', '،')),
+            ('l', two('م', '/')),
+            ('z', ['ئ', '~', '»', ' ']),
+            ('x', ['ء', '\u{652}', '«', ' ']),
+            ('c', two('ؤ', '}')),
+            ('v', two('ر', '{')),
+            ('b', two('\u{fefb}', '\u{fef5}')),
+            ('n', ['ى', 'آ', '\u{670}', ' ']),
+            ('m', two('ة', '\'')),
         ],
     };
 

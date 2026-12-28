@@ -9,14 +9,16 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::f64::consts::TAU;
+use core::ops::Range;
 use core::time::Duration;
 
 use nova_theme::{Color, TextStyle};
-use nova_ui_core::{Bitmap, Command, Paint, Point, Rect, Scene, TextMeasurer};
+use nova_ui_core::{Bitmap, Command, Paint, Point, Rect, Scene, TextMeasurer, has_rtl};
+use parley::editing::{Cursor, Selection};
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
 use parley::{
-    FontContext, FontFamily, FontFamilyName, FontWeight, FontWidth, Layout, LayoutContext,
-    LineHeight, PositionedLayoutItem, StyleProperty,
+    Affinity, FontContext, FontFamily, FontFamilyName, FontWeight, FontWidth, Layout,
+    LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty,
 };
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{Affine, Arc as Curve, BezPath, Cap, Line, RoundedRect, Shape, Stroke};
@@ -31,7 +33,7 @@ use crate::{Area, Target};
 const FONT: &[u8] = include_bytes!("../assets/NotoSans-latin.ttf");
 const FAMILY: &str = "Noto Sans";
 /// Altri caratteri dello stesso disegno, con la sola larghezza [`UI_WIDTH`]: si usano per ciò che manca nel primo.
-const OTHERS: [(&str, &[u8]); 3] = [
+const OTHERS: [(&str, &[u8]); 5] = [
     (
         "Noto Sans Latin Extended",
         include_bytes!("../assets/NotoSans-latin-ext.ttf"),
@@ -43,6 +45,14 @@ const OTHERS: [(&str, &[u8]); 3] = [
     (
         "Noto Sans Cyrillic",
         include_bytes!("../assets/NotoSans-cyrillic.ttf"),
+    ),
+    (
+        "Noto Sans Hebrew",
+        include_bytes!("../assets/NotoSans-hebrew.ttf"),
+    ),
+    (
+        "Noto Sans Arabic",
+        include_bytes!("../assets/NotoSans-arabic.ttf"),
     ),
 ];
 /// Asse larghezza approvato per l'interfaccia, in percentuale.
@@ -194,8 +204,10 @@ impl VelloEngine {
         }
         Rc::clone(cache.entry(key).or_insert_with(|| {
             let mut builder = layouts.ranged_builder(fonts, text, scale, false);
-            let [latin, greek, cyrillic] = OTHERS.map(|(name, _)| FontFamilyName::named(name));
-            let families = [FontFamilyName::named(family), latin, greek, cyrillic];
+            let [latin, greek, cyrillic, hebrew, arabic] =
+                OTHERS.map(|(name, _)| FontFamilyName::named(name));
+            let first = FontFamilyName::named(family);
+            let families = [first, latin, greek, cyrillic, hebrew, arabic];
             builder.push_default(StyleProperty::FontFamily(FontFamily::List(
                 families.as_slice().into(),
             )));
@@ -377,6 +389,47 @@ impl TextMeasurer for VelloEngine {
         // `full_width` comprende gli spazi finali, che contano per il cursore.
         self.layout(text, style.into(), 1.0).full_width()
     }
+
+    fn caret(&self, text: &str, index: usize, style: TextStyle) -> f32 {
+        if !has_rtl(text) {
+            return self.width(&text[..index], style);
+        }
+        let layout = self.layout(text, style.into(), 1.0);
+        cursor(&layout, index).geometry(&layout, 0.0).x0 as f32
+    }
+
+    fn position(&self, text: &str, place: f32, style: TextStyle) -> usize {
+        if !has_rtl(text) {
+            return LeftToRight(self).position(text, place, style);
+        }
+        let layout = self.layout(text, style.into(), 1.0);
+        Cursor::from_point(&layout, place, 0.0).index()
+    }
+
+    fn spans(&self, text: &str, part: Range<usize>, style: TextStyle) -> Vec<Range<f32>> {
+        if !has_rtl(text) {
+            return LeftToRight(self).spans(text, part, style);
+        }
+        let layout = self.layout(text, style.into(), 1.0);
+        let [start, end] = [part.start, part.end].map(|index| cursor(&layout, index));
+        let boxes = Selection::new(start, end).geometry(&layout).into_iter();
+        boxes
+            .map(|(area, _)| area.x0 as f32..area.x1 as f32)
+            .collect()
+    }
+}
+
+/// Le misure previste per i testi con una sola direzione.
+struct LeftToRight<'a>(&'a VelloEngine);
+
+impl TextMeasurer for LeftToRight<'_> {
+    fn width(&self, text: &str, style: TextStyle) -> f32 {
+        self.0.width(text, style)
+    }
+}
+
+fn cursor(layout: &Layout<()>, index: usize) -> Cursor {
+    Cursor::from_byte_index(layout, index, Affinity::Upstream)
 }
 
 /// Libreria che disegna le scene e ne misura i testi.
@@ -614,16 +667,17 @@ impl VelloEngine {
 mod tests {
     use super::*;
 
+    const STYLE: TextStyle = TextStyle {
+        family: nova_theme::base::FONT_UI,
+        size: 14.0,
+        line_height: 20.0,
+        weight: 400,
+    };
+
     /// Glifi mancanti in un testo.
     fn missing(text: &str) -> usize {
-        let style = TextStyle {
-            family: nova_theme::base::FONT_UI,
-            size: 14.0,
-            line_height: 20.0,
-            weight: 400,
-        };
         let face = Face {
-            style,
+            style: STYLE,
             is_grid: false,
         };
         let layout = VelloEngine::new(true).layout(text, face, 1.0);
@@ -639,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn european_languages_have_their_letters() {
+    fn languages_have_their_letters() {
         for text in [
             "Perché città È €",
             "Zażółć gęślą jaźń",
@@ -651,10 +705,63 @@ mod tests {
             "Съешь же ещё этих мягких булок",
             "Чуєш їх, доцю, ґанок",
             "Љубичица и њен џак",
+            "דג סקרן שט בים מאוכזב ולפתע מצא חברה",
+            "שָׁלוֹם ₪",
+            "صِف خَلقَ خَودٍ كَمِثلِ الشَمسِ إِذ بَزَغَت",
+            "پنجره ژاله گچ چای",
+            "٠١٢٣٤٥٦٧٨٩ ؟ ، ؛",
         ] {
             assert_eq!(missing(text), 0, "{text}");
         }
         // Ciò che manca davvero si vede.
         assert!(missing("漢字") > 0);
+    }
+
+    #[test]
+    fn right_to_left_text_is_edited_where_it_is_seen() {
+        let engine = VelloEngine::new(true);
+        let caret = |text: &str, index| engine.caret(text, index, STYLE);
+        let close = |a: f32, b: f32| (a - b).abs() < 0.1;
+
+        // Si comincia da destra e ogni lettera porta il cursore a sinistra.
+        let word = "שלום";
+        let width = engine.width(word, STYLE);
+        let places: Vec<f32> = (0..=4).map(|letter| caret(word, letter * 2)).collect();
+        assert!(
+            close(places[0], width) && close(places[4], 0.0),
+            "{places:?}"
+        );
+        assert!(
+            places.windows(2).all(|pair| pair[0] > pair[1]),
+            "{places:?}"
+        );
+        for (letter, place) in places.iter().enumerate() {
+            assert_eq!(engine.position(word, *place, STYLE), letter * 2);
+        }
+
+        // In un testo misto le parole latine e i numeri restano da sinistra a destra.
+        let mixed = "file שלום 12";
+        let start = "file ".len();
+        assert!(close(caret(mixed, 4), engine.width("file", STYLE)));
+        let word = engine.spans(mixed, start..start + 4, STYLE);
+        let rest = engine.spans(mixed, start + 4..start + 8, STYLE);
+        assert_eq!((word.len(), rest.len()), (1, 1), "{word:?} {rest:?}");
+        assert!(rest[0].end <= word[0].start + 0.1, "{word:?} {rest:?}");
+        // Una selezione che attraversa le due direzioni può avere più tratti.
+        assert!(engine.spans(mixed, 2..start + 4, STYLE).len() > 1);
+
+        // Senza lettere da destra a sinistra non cambia niente.
+        assert_eq!(caret("città", 4), engine.width("citt", STYLE));
+        assert_eq!(engine.spans("ab", 1..1, STYLE), []);
+    }
+
+    #[test]
+    fn arabic_letters_join() {
+        let engine = VelloEngine::new(true);
+        let separate: f32 = "سلام"
+            .chars()
+            .map(|letter| engine.width(&String::from(letter), STYLE))
+            .sum();
+        assert!(engine.width("سلام", STYLE) < separate - 4.0);
     }
 }

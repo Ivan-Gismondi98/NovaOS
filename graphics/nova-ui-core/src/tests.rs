@@ -958,3 +958,41 @@ fn a_long_question_never_hides_what_enter_would_do() {
     assert!(said.len() <= 750, "{}", said.len());
     assert!(said.starts_with("Domanda") && said.ends_with("è… Non eliminare, pulsante"));
 }
+
+#[test]
+fn arrows_follow_what_is_seen_in_right_to_left_text() {
+    let mut edit = TextEdit::with_text("שלום עולם");
+    let mut after = |command| {
+        edit.apply(command);
+        String::from(edit.before_caret())
+    };
+    assert_eq!(after(EditCommand::Move(Motion::Start)), "");
+    assert_eq!(after(EditCommand::Move(Motion::Left)), "ש");
+    assert_eq!(after(EditCommand::Move(Motion::PreviousWord)), "שלום");
+    assert_eq!(after(EditCommand::Move(Motion::Right)), "שלו");
+    // I tasti che eliminano seguono invece l'ordine di scrittura.
+    assert_eq!(after(EditCommand::Backspace), "של");
+    assert_eq!(after(EditCommand::Delete), "של");
+    assert_eq!(after(EditCommand::Select(Motion::NextWord)), "");
+    assert_eq!(edit.selected(), "של");
+    edit.apply(EditCommand::Move(Motion::Left));
+    assert_eq!(edit.before_caret(), "של");
+
+    // Decide la prima lettera. Cifre e segni non contano.
+    for (text, expected) in [
+        ("12. שלום", true),
+        ("٣ file", false),
+        ("سلام file", true),
+        ("file سلام", false),
+        ("", false),
+    ] {
+        assert_eq!(is_rtl(text), expected, "{text}");
+    }
+    // In un campo segreto si vedono solo punti, che vanno da sinistra a destra.
+    let mut secret = TextEdit::secret();
+    "שלום"
+        .chars()
+        .for_each(|letter| secret.apply(EditCommand::Insert(letter)));
+    secret.apply(EditCommand::Move(Motion::Left));
+    assert_eq!(secret.before_caret(), "שלו");
+}

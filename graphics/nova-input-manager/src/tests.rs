@@ -354,6 +354,20 @@ fn other_alphabets_are_where_linux_puts_them() {
             "αβψδεφγηιξκλμνοπ;ρστθωςχυζ1234567890-=[]\\´'`,./<",
             "ΑΒΨΔΕΦΓΗΙΞΚΛΜΝΟΠ:ΡΣΤΘΩΣΧΥΖ!@#$%^&*()_+{}|¨\"~<>?>",
         ),
+        (
+            KeyboardLayout::Hebrew,
+            "שנבגקכעיןחלךצמםפ/רדאוה'סטז1234567890-=][\\ף,;תץ.<",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*)(_+}{|:\"~><?>",
+        ),
+        (
+            KeyboardLayout::Arabic,
+            // Il tasto della B scrive due lettere.
+            "شلاؤيثبلاهتنمةىخحضقسفعرصءغئ1234567890-=جد\\كطذوزظ|",
+            concat!(
+                "\u{650}لآ}]\u{64f}[لأأ÷ـ،/'آ×؛\u{64e}\u{64c}\u{64d}لإ`{\u{64b}\u{652}إ~",
+                "!@#$%^&*)(_+<>|:\"\u{651},.؟…"
+            ),
+        ),
     ] {
         assert_eq!(all_keys(layout, &[]), plain, "{layout:?}");
         assert_eq!(all_keys(layout, &shift), shifted, "{layout:?}");

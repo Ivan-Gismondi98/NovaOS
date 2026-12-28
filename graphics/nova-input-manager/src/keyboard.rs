@@ -6,7 +6,7 @@ use nova_display_protocol::Shortcut;
 use nova_interaction::{Engine, Interaction, Key, Modifiers, Operation, Preset, Target};
 use nova_window_manager::{Bounds, Fill, WindowKey, WindowManager};
 
-use crate::layout::{Layout, State, code, compose, is_accent};
+use crate::layout::{Layout, State, code, compose, is_accent, ligature};
 
 /// Attesa prima di ripetere un tasto tenuto premuto, e tra una ripetizione e l'altra.
 const REPEAT_DELAY: Duration = Duration::from_millis(500);
@@ -317,7 +317,10 @@ impl Keyboard {
                     self.accent = Some((character, focus));
                 }
             }
-            None => windows.text(character),
+            None => match ligature(character) {
+                Some(letters) => letters.into_iter().for_each(|letter| windows.text(letter)),
+                None => windows.text(character),
+            },
         }
     }
 
