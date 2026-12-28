@@ -42,8 +42,8 @@ struct State {
     repairs: u32,
     /// Immagini che sono state aperte.
     shown: Vec<String>,
-    /// Il Cestino è stato chiesto altrove.
-    wants_trash: bool,
+    /// Pagina scelta altrove.
+    page: Option<String>,
 }
 
 impl Disks for Fake {
@@ -96,6 +96,10 @@ impl Disks for Fake {
         Ok(())
     }
 
+    fn wanted_page(&mut self) -> Option<String> {
+        self.0.borrow_mut().page.take()
+    }
+
     fn can_repair(&self) -> bool {
         self.0.borrow().can_repair
     }
@@ -105,10 +109,6 @@ impl Disks for Fake {
         assert!(state.open.is_empty(), "un disco è ancora aperto");
         state.repairs += 1;
         Ok(())
-    }
-
-    fn wants_trash(&mut self) -> bool {
-        std::mem::take(&mut self.0.borrow_mut().wants_trash)
     }
 
     fn has_lost_changes(&mut self) -> bool {
@@ -388,6 +388,55 @@ fn a_search_looks_inside_folders() {
 }
 
 #[test]
+fn a_document_chosen_elsewhere_is_shown() {
+    let mut window = Window::new();
+    window.files.show_page("mostra Ricette/pane.txt");
+    window.wait();
+    let title = window.find(Role::Heading, "Documenti / Ricette");
+    assert!(title.is_some());
+    assert!(window.find(Role::Text, "Farina\nAcqua\nLievito").is_some());
+    let item = window.find(Role::ListItem, "pane.txt").unwrap();
+    assert_eq!(window.files.wanted_focus(), item.id.map(|id| (1, id)));
+
+    // A finestra già in uso serve un'altra scheda. Una domanda aperta viene prima.
+    window.key(F2, false);
+    window.disks.0.borrow_mut().page = Some("mostra Viaggi/Lisbona".into());
+    window.wait();
+    window.files.work();
+    assert_eq!(window.names(), ["pane.txt"]);
+    window.key(ESCAPE, false);
+    window.files.work();
+    window.wait();
+    assert_eq!(window.names(), ["orari.txt"]);
+    window.press("Chiudi questa scheda");
+    assert_eq!(window.names(), ["pane.txt"]);
+
+    // Un file eliminato nel frattempo: resta la sua cartella.
+    window.files.show_page("mostra Viaggi/assente.txt");
+    window.wait();
+    assert_eq!(window.names(), ["Lisbona", "spese.csv"]);
+    window.files.show_page("sconosciuta Ricette");
+    window.wait();
+    assert_eq!(window.names(), ["Lisbona", "spese.csv"]);
+}
+
+#[test]
+fn a_search_started_elsewhere_looks_in_every_document() {
+    let mut window = Window::new();
+    window.item("Ricette");
+    window.item("Ricette");
+    window.files.show_page("cerca ari");
+    window.wait();
+    assert_eq!(window.names(), ["orari.txt"]);
+    // Si continua a scrivere da dove si era rimasti.
+    let field = window.find(Role::TextField, "Cerca qui").unwrap();
+    assert_eq!(window.files.wanted_focus(), field.id.map(|id| (1, id)));
+    window.click(Role::TextField, "Cerca qui");
+    window.write("x");
+    assert!(window.names().is_empty());
+}
+
+#[test]
 fn copies_and_moves_can_be_undone() {
     let mut window = Window::new();
     window.item("lettera.txt");
@@ -493,13 +542,13 @@ fn the_trash_asks_only_before_losing_something() {
 fn the_dock_brings_the_trash_without_losing_the_folder() {
     let mut window = Window::new();
     // Appena aperta non serve un'altra scheda.
-    window.files.open_trash();
+    window.files.show_page("cestino");
     window.view.invalidate();
     assert!(window.find(Role::Heading, "Cestino").is_some());
     assert!(window.find(Role::Button, "Chiudi questa scheda").is_none());
 
     let ask = |window: &mut Window| {
-        window.disks.0.borrow_mut().wants_trash = true;
+        window.disks.0.borrow_mut().page = Some("cestino".into());
         window.files.work();
         window.view.invalidate();
     };

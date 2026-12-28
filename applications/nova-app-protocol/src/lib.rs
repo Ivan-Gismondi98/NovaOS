@@ -10,6 +10,7 @@
 extern crate alloc;
 
 use alloc::string::String;
+use core::fmt;
 
 use nova_abi::Usage;
 use nova_audio_protocol::Device;
@@ -61,6 +62,11 @@ pub enum Request<'a> {
     OpenSettings(&'a str),
     /// Apre RustyFiles sul Cestino, o ce lo porta se è già aperto. Risposta: [`Reply::Started`].
     OpenTrash,
+    /// Mostra in RustyFiles una cartella, o un documento scelto nella propria. Il percorso parte dai documenti.
+    /// Risposta: [`Reply::Started`].
+    ShowDocument(&'a str),
+    /// Cerca un testo nei nomi dei documenti, in RustyFiles. Risposta: [`Reply::Started`].
+    SearchDocuments(&'a str),
     /// Applicazione avviata alla posizione indicata, in ordine di avvio.
     GetRunning(u32),
     /// Ferma subito l'applicazione avviata con questo numero, che può perdere ciò che non ha salvato.
@@ -321,6 +327,8 @@ impl<'a> Request<'a> {
             Self::ShowPicture(path) => (14, write(buffer, &[], path)),
             Self::OpenSettings(page) => (15, write(buffer, &[], page)),
             Self::OpenTrash => (16, Some(0)),
+            Self::ShowDocument(path) => (17, write(buffer, &[], path)),
+            Self::SearchDocuments(text) => (18, write(buffer, &[], text)),
         };
         Some((kind, length?))
     }
@@ -365,6 +373,8 @@ impl<'a> Request<'a> {
             14 => Self::ShowPicture(str::from_utf8(data).ok()?),
             15 => Self::OpenSettings(str::from_utf8(data).ok()?),
             16 if data.is_empty() => Self::OpenTrash,
+            17 => Self::ShowDocument(str::from_utf8(data).ok()?),
+            18 => Self::SearchDocuments(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }
@@ -486,18 +496,67 @@ impl Ended {
     }
 }
 
-/// Messaggio che il gestore invia alle impostazioni o a RustyFiles, già aperti: la pagina da mostrare, scelta dall'utente
-/// altrove.
+/// Messaggio che il gestore invia alle impostazioni o a RustyFiles, se sono già aperti: la pagina da mostrare, scelta
+/// dall'utente altrove. Quelle di RustyFiles sono [`FilesPage`]. Chi si apre per mostrarne una la riceve come argomento.
 pub const SHOW_PAGE: u32 = 201;
-/// Pagina di RustyFiles con il Cestino.
-pub const TRASH: &str = "cestino";
+
+/// Che cosa deve mostrare RustyFiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilesPage<'a> {
+    Trash,
+    /// Una cartella, o un documento nella propria. Il percorso parte dai documenti.
+    Document(&'a str),
+    /// Un testo cercato in tutti i documenti.
+    Search(&'a str),
+}
+
+const TRASH: &str = "cestino";
+
+impl fmt::Display for FilesPage<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Trash => formatter.write_str(TRASH),
+            Self::Document(path) => write!(formatter, "mostra {path}"),
+            Self::Search(text) => write!(formatter, "cerca {text}"),
+        }
+    }
+}
+
+impl<'a> FilesPage<'a> {
+    #[must_use]
+    pub fn parse(page: &'a str) -> Option<Self> {
+        if page == TRASH {
+            return Some(Self::Trash);
+        }
+        match page.split_once(' ')? {
+            ("mostra", path) => Some(Self::Document(path)),
+            ("cerca", text) => Some(Self::Search(text)),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::ToString as _;
+
     use nova_audio_protocol::Use;
     use nova_sound::Name;
 
     use super::*;
+
+    #[test]
+    fn pages_of_the_files_survive_the_round_trip() {
+        for page in [
+            FilesPage::Trash,
+            FilesPage::Document("Viaggi/orari di Lisbona.txt"),
+            FilesPage::Search("due parole"),
+        ] {
+            assert_eq!(FilesPage::parse(&page.to_string()), Some(page));
+        }
+        assert_eq!(FilesPage::parse("altro testo"), None);
+        assert_eq!(FilesPage::parse("cerca"), None);
+    }
 
     #[test]
     fn requests_survive_the_round_trip() {
@@ -524,6 +583,8 @@ mod tests {
             Request::ShowPicture("Viaggi/Città/foto 1.jpg"),
             Request::OpenSettings("copie"),
             Request::OpenTrash,
+            Request::ShowDocument("Viaggi/orari di Lisbona.txt"),
+            Request::SearchDocuments("due parole"),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];

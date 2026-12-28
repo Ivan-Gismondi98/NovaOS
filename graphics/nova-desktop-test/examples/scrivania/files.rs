@@ -221,8 +221,21 @@ pub(crate) fn create(place: &Path, user: &str) -> Outcome<(PathBuf, PathBuf)> {
     Ok((documents, stick))
 }
 
+/// Come [`create`], anche con le immagini se l'utente ha chi le apre.
+pub(crate) fn create_all(
+    place: &Path,
+    user: &str,
+    has_pictures: bool,
+) -> Outcome<(PathBuf, PathBuf)> {
+    let (documents, stick) = create(place, user)?;
+    if has_pictures {
+        add_pictures(&documents)?;
+    }
+    Ok((documents, stick))
+}
+
 /// Aggiunge le immagini ai documenti.
-pub(crate) fn add_pictures(documents: &Path) -> Outcome {
+fn add_pictures(documents: &Path) -> Outcome {
     let folder = documents.join("Immagini");
     fs::create_dir_all(&folder)?;
     for (index, (path, data)) in (0..).zip(PICTURES) {
@@ -235,6 +248,9 @@ pub(crate) fn add_pictures(documents: &Path) -> Outcome {
     Ok(())
 }
 
+/// Pagina chiesta dalla scrivania, che RustyFiles non ha ancora mostrato.
+pub(crate) type Wanted = Rc<Cell<Option<String>>>;
+
 /// La chiavetta e un disco illeggibile, se sono collegati.
 pub(crate) struct Sticks {
     /// Cartella della chiavetta.
@@ -243,11 +259,11 @@ pub(crate) struct Sticks {
     /// Nome scelto per il disco da preparare.
     label: Label,
     opener: Opener,
-    wants_trash: Rc<Cell<bool>>,
+    page: Wanted,
 }
 
 impl Sticks {
-    pub(crate) fn new(stick: Option<PathBuf>, opener: Opener, wants_trash: Rc<Cell<bool>>) -> Self {
+    pub(crate) fn new(stick: Option<PathBuf>, opener: Opener, page: Wanted) -> Self {
         let unknown = stick.is_some().then(|| Disk {
             name: UNKNOWN.into(),
             path: "/dischi/sconosciuto".into(),
@@ -259,7 +275,7 @@ impl Sticks {
             unknown,
             label: Label::default(),
             opener,
-            wants_trash,
+            page,
         }
     }
 }
@@ -325,8 +341,8 @@ impl Disks for Sticks {
         Ok(())
     }
 
-    fn wants_trash(&mut self) -> bool {
-        self.wants_trash.take()
+    fn wanted_page(&mut self) -> Option<String> {
+        self.page.take()
     }
 
     fn has_lost_changes(&mut self) -> bool {

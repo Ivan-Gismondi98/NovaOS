@@ -25,16 +25,18 @@ use nova_update_search_control::Search;
 use nova_vpn_client::Door as VpnDoor;
 
 use crate::cards_link::CardsLink;
+use crate::documents::Documents;
+use crate::documents_link::DocumentsLink;
 use crate::updates_link::{News, UpdatesLink};
 use crate::vpn_link::VpnLink;
 use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, has_trash, read_installed};
 
 const SYSTEM: &str = "/programmi/sistema";
 const INSTALLED: &str = "/programmi/applicazioni";
-const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
-const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Documenti dell'utente.
 const DOCUMENTS: &str = "/dati/documenti";
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+const NOW: Option<Duration> = Some(Duration::ZERO);
 const MINUTE: u64 = 60;
 /// Tempo tra due sguardi al Cestino mentre RustyFiles è aperto. Altrimenti basta uno al minuto.
 const TRASH_INTERVAL: Duration = Duration::from_secs(2);
@@ -98,6 +100,8 @@ impl Memory {
 #[derive(Clone, Debug)]
 enum Asked {
     Launch,
+    /// Un documento, che nel frattempo può non esserci più.
+    Document,
     /// Applicazione con questo numero, cercata a questa posizione tra quelle aperte.
     Identity(u32, u32),
     /// Permessi dell'applicazione con questo nome.
@@ -139,6 +143,7 @@ struct Desktop<'a> {
     vpn: Option<VpnLink>,
     cards: Option<CardsLink>,
     updates: Option<UpdatesLink>,
+    documents: Option<DocumentsLink>,
     changed: &'a mut dyn FnMut(&State),
 }
 
@@ -178,6 +183,7 @@ pub fn run(
         updates: options
             .search
             .and_then(|search| UpdatesLink::start(search).ok()),
+        documents: DocumentsLink::start(DOCUMENTS.into()).ok(),
         changed: options.changed,
     };
     desktop.state.set_can_lock(options.can_lock);
@@ -233,6 +239,9 @@ impl Desktop<'_> {
                 self.state.cards_read(&cards);
             }
             self.collect_updates();
+            if let Some(found) = self.documents.as_ref().and_then(DocumentsLink::found) {
+                self.state.documents_found(found);
+            }
             self.tick()?;
             self.check_deadline();
             for event in self.state.take_sounds() {
@@ -272,6 +281,7 @@ impl Desktop<'_> {
         handles.extend(self.vpn.as_ref().map(VpnLink::handle));
         handles.extend(self.cards.as_ref().map(CardsLink::handle));
         handles.extend(self.updates.as_ref().map(UpdatesLink::handle));
+        handles.extend(self.documents.as_ref().map(DocumentsLink::handle));
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(Problem::Drawing(format!("attesa fallita: {error:?}"))),
@@ -435,8 +445,14 @@ impl Desktop<'_> {
                 // Va solo alle impostazioni.
                 Answer::Page(_) => {}
                 Answer::Reply(reply) => match (self.asked.pop_front(), reply) {
-                    (Some(Asked::Launch), Reply::Started(id)) => self.state.launched(id),
-                    (Some(Asked::Launch), Reply::Refused(refusal)) => {
+                    (Some(Asked::Launch | Asked::Document), Reply::Started(id)) => {
+                        self.state.launched(id)
+                    }
+                    (Some(Asked::Document), Reply::Refused(Refusal::NotFound)) => {
+                        self.state
+                            .refused("Questo documento non c'è più, o è stato spostato.");
+                    }
+                    (Some(Asked::Launch | Asked::Document), Reply::Refused(refusal)) => {
                         self.refresh();
                         self.state.refused(reason(refusal));
                     }
@@ -607,6 +623,22 @@ impl Desktop<'_> {
                 self.ask(&Question::OpenSettings(page.name()), Asked::Launch)?;
             }
             Command::OpenTrash => self.ask(&Question::OpenTrash, Asked::Launch)?,
+            Command::FindDocuments(text) => match &self.documents {
+                Some(documents) => documents.find(text),
+                None => self.state.documents_found(Documents {
+                    text,
+                    ..Documents::default()
+                }),
+            },
+            Command::ShowDocument(path) => {
+                self.ask(&Question::ShowDocument(&path), Asked::Document)?;
+            }
+            Command::ShowPicture(path) => {
+                self.ask(&Question::ShowPicture(&path), Asked::Document)?;
+            }
+            Command::SearchDocuments(text) => {
+                self.ask(&Question::SearchDocuments(&text), Asked::Launch)?;
+            }
             Command::Identify(id) => {
                 self.ask(&Question::GetRunning(0), Asked::Identity(id, 0))?;
             }

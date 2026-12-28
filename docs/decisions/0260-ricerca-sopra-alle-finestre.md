@@ -15,7 +15,7 @@ Il launcher cercava già applicazioni e impostazioni, ma è un pannello grande, 
 |---|---|---|
 | Dove | Un pannello al centro, in alto, sopra a qualsiasi finestra. Resta in alto anche con la barra in basso* | Si trova sempre nello stesso posto, e cresce verso il basso con i risultati |
 | Come si apre | Sistema+Spazio, Sistema+F o la lente nella barra. Il launcher passa a Maiusc+Sistema+Spazio | Sono i tasti di macOS. Il launcher resta anche nella barra e nel dock |
-| Che cosa trova | Applicazioni, impostazioni e comandi: blocca lo schermo, cattura lo schermo, Non disturbare, esci, riavvia, spegni | I documenti arrivano con la seconda tappa |
+| Che cosa trova | Applicazioni, impostazioni e comandi: blocca lo schermo, cattura lo schermo, Non disturbare, esci, riavvia, spegni | I documenti sono arrivati con la [seconda tappa](0261-documenti-nella-ricerca.md) |
 | Risultato di Invio | Il primo della lista, già scelto. È quello con il nome uguale al testo, poi quello che inizia così, poi il primo dell'ordine abituale. Il suo gruppo sale in cima* | Ciò che Invio apre si deve sempre vedere |
 | Tastiera | Resta nel campo. Le frecce scelgono un altro risultato mentre si continua a scrivere | Non serve passare dal campo all'elenco |
 | Uscita, riavvio e spegnimento | Chiedono sempre conferma, con Annulla già scelto. Se il nome non è scritto per intero non passano davanti agli altri risultati* | Premere Invio due volte non spegne il computer |

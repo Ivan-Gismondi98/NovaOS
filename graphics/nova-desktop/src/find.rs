@@ -8,7 +8,8 @@ use nova_ui::core::{Layer, Modality, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::fold;
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::installed::SHOT;
+use crate::documents::Document;
+use crate::installed::{FILES, SHOT};
 use crate::launcher::LIST;
 use crate::layers::{BORDER, MENU, with_icon};
 use crate::{Command, End, Menu, State, search};
@@ -69,6 +70,9 @@ pub(crate) enum Found {
     Application(String),
     Setting(&'static str, Page),
     Act(Act),
+    Document(Document),
+    /// Tutti i documenti trovati, in RustyFiles.
+    AllDocuments,
 }
 
 impl Found {
@@ -77,13 +81,15 @@ impl Found {
             Self::Application(_) => "Applicazioni",
             Self::Setting(..) => "Impostazioni",
             Self::Act(_) => "Comandi",
+            Self::Document(_) | Self::AllDocuments => "Documenti",
         }
     }
 }
 
 impl State {
     /// Ciò che corrisponde al testo cercato, un gruppo dopo l'altro. Il risultato con il nome più vicino al testo è il
-    /// primo, con il suo gruppo: Invio usa quello, quindi si deve sempre vedere.
+    /// primo, con il suo gruppo: Invio usa quello, quindi si deve sempre vedere. I documenti arrivano dopo, perciò stanno
+    /// in fondo e non spostano gli altri.
     fn found(&self) -> Vec<Found> {
         let applications = search(&self.installed, self.search.text())
             .into_iter()
@@ -111,6 +117,11 @@ impl State {
             found.insert(0, best);
             found.sort_by_key(|found| found.group() != group);
         }
+        let documents = &self.documents;
+        found.extend(documents.first.iter().cloned().map(Found::Document));
+        if documents.count > documents.first.len() {
+            found.push(Found::AllDocuments);
+        }
         found
     }
 
@@ -124,6 +135,10 @@ impl State {
         } else {
             2
         }
+    }
+
+    pub(crate) fn has_files(&self) -> bool {
+        self.find(FILES).is_some()
     }
 
     fn offers(&self, act: Act) -> bool {
@@ -153,6 +168,8 @@ impl State {
                 .map_or(name, |index| &self.installed[index].title),
             Found::Setting(name, _) => name,
             Found::Act(act) => self.act_title(*act),
+            Found::Document(document) => document.name(),
+            Found::AllDocuments => "Mostra tutti",
         }
     }
 
@@ -193,6 +210,8 @@ impl State {
                 }
             }
             Found::Setting(_, page) => self.open_setting(page),
+            Found::Document(document) => self.open_document(document),
+            Found::AllDocuments => self.search_all_documents(),
             Found::Act(Act::End(end)) => self.open_menu(Menu::Confirm(end)),
             Found::Act(act) => {
                 self.close_menu();
@@ -230,6 +249,16 @@ impl State {
                 };
                 Node::list_item(id, act.icon(), title, detail).symbol()
             }
+            Found::Document(document) => {
+                Node::list_item(id, document.icon(), title, document.place())
+            }
+            Found::AllDocuments => {
+                let detail = format!(
+                    "{} documenti e cartelle, in RustyFiles",
+                    self.documents.count
+                );
+                Node::list_item(id, "search", title, detail).symbol()
+            }
         }
     }
 }
@@ -241,7 +270,11 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme, height: Option<f32>) -
     let mut field = Node::field(
         QUERY,
         "Cerca",
-        "Cerca applicazioni, impostazioni e comandi",
+        if state.has_files() {
+            "Cerca applicazioni, impostazioni, comandi e documenti"
+        } else {
+            "Cerca applicazioni, impostazioni e comandi"
+        },
         &state.search,
     )
     .leading_icon("search");
@@ -269,7 +302,11 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme, height: Option<f32>) -
     }
     let text = state.search.text().trim();
     if found.is_empty() && !text.is_empty() {
-        let text = format!("Nessun risultato per «{text}».");
+        let text = if state.is_finding {
+            "Cerco tra i documenti…".into()
+        } else {
+            format!("Nessun risultato per «{text}».")
+        };
         field = field.hint(text.as_str());
         rows.push(Node::paragraph(text, TextRole::Body));
     }

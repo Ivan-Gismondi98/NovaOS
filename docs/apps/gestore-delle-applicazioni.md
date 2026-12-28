@@ -35,6 +35,8 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 | Avviare | Numero dell'applicazione avviata, con ciò che risulta concesso in quel momento |
 | Elencare | Applicazioni avviate |
 | Aprire il Cestino | Avvia [RustyFiles](rustyfiles.md) sul Cestino, o glielo indica se è già aperto |
+| Mostrare un documento | Avvia RustyFiles su una cartella o su un file dei documenti, o glielo indica se è già aperto. Rifiuta ogni altro percorso |
+| Cercare tra i documenti | Come la precedente, con un testo da cercare |
 | Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
 
 Quando un'applicazione finisce la scrivania riceve un avviso, con il codice di uscita, l'indicazione che si è interrotta oppure che l'ha fermata chi usa il computer. Quando l'utente esce dalla scrivania il gestore ferma tutto e la sessione si chiude.
@@ -73,7 +75,7 @@ Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documen
 
 [RustyStore](rustystore.md) riceve i servizi `pacchetti` e `identita`: per installare serve comunque la password di un amministratore.
 
-[RustyPhotos](rustyphotos.md) riceve in `/immagini` la cartella dell'immagine da mostrare, in sola lettura. RustyFiles può chiedere di aprirne una indicandone il percorso: il gestore accetta soltanto un file dentro ai documenti. RustyFiles non può avviare altre applicazioni.
+[RustyPhotos](rustyphotos.md) riceve in `/immagini` la cartella dell'immagine da mostrare, in sola lettura. RustyFiles e la scrivania possono chiedere di aprirne una indicandone il percorso: il gestore accetta soltanto un file dentro ai documenti. RustyFiles non può avviare altre applicazioni.
 
 ## Che cosa vede un'applicazione
 

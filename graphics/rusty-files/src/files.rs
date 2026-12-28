@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use nova_app_protocol::FilesPage;
 use nova_pictures::Step;
 use nova_ui::core::{Action, Layer, Point, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
@@ -185,8 +186,8 @@ pub struct Files {
     /// Dischi che si stanno modificando.
     changing: Vec<Disk>,
     last_look: Instant,
-    /// L'utente ha chiesto il Cestino dal dock.
-    wants_trash: bool,
+    /// Ciò che l'utente ha chiesto altrove di vedere, finché non risponde a una domanda.
+    wanted: Option<String>,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) current: usize,
     pub(crate) thumbnails: Thumbnails,
@@ -205,6 +206,8 @@ pub struct Files {
     pub(crate) utc_quarters: i8,
     /// Evento da far sentire. Lo riceve chi può segnalarlo al sistema.
     sound: Option<Play>,
+    /// Componente su cui portare il focus, con un numero che cresce a ogni richiesta. Zero finché non ce ne sono.
+    focus: (u32, WidgetId),
 }
 
 impl Files {
@@ -217,7 +220,7 @@ impl Files {
             can_repair: false,
             changing: Vec::new(),
             last_look: Instant::now(),
-            wants_trash: false,
+            wanted: None,
             tabs: vec![Tab::new(Place::Folder(root.clone()))],
             current: 0,
             thumbnails: Thumbnails::default(),
@@ -231,6 +234,7 @@ impl Files {
             has_failed: false,
             utc_quarters: 0,
             sound: None,
+            focus: (0, SEARCH),
             root,
         };
         // Ciò che uno spegnimento ha interrotto. Se non riesce, l'elenco del Cestino lo tralascia.
@@ -251,6 +255,59 @@ impl Files {
     fn play(&mut self, event: &str) {
         if let Some(sound) = &mut self.sound {
             sound(event);
+        }
+    }
+
+    /// Mostra ciò che l'utente ha scelto altrove, come [`FilesPage`]. Una pagina sconosciuta si ignora.
+    pub fn show_page(&mut self, page: &str) {
+        match FilesPage::parse(page) {
+            Some(FilesPage::Trash) => self.bring(Place::Trash),
+            Some(FilesPage::Document(path)) => self.show_document(Path::new(path)),
+            Some(FilesPage::Search(text)) => {
+                self.start_tab();
+                self.open(Place::Folder(self.root.clone()));
+                self.tab_mut().search = TextEdit::with_text(text);
+                self.read();
+                self.focus = (self.focus.0 + 1, SEARCH);
+            }
+            None => {}
+        }
+    }
+
+    /// Una cartella si apre, un file si sceglie nella propria.
+    fn show_document(&mut self, path: &Path) {
+        let path = self.root.join(path);
+        let folder = match path.parent() {
+            Some(folder) if !path.is_dir() => folder.to_path_buf(),
+            _ => return self.bring(Place::Folder(path)),
+        };
+        self.bring(Place::Folder(folder));
+        let items = &self.tab().items;
+        let Some(index) = items.iter().position(|item| item.path == path) else {
+            return;
+        };
+        self.choose(path);
+        self.show_preview();
+        // Il focus lo porta anche in vista.
+        self.focus = (self.focus.0 + 1, ITEM.item(index as u32));
+    }
+
+    /// Porta davanti la scheda che mostra già questo posto, o ne apre una.
+    fn bring(&mut self, place: Place) {
+        let mut tabs = self.tabs.iter();
+        let tab = tabs.position(|tab| tab.place == place && tab.search.text().is_empty());
+        if let Some(index) = tab {
+            self.show_tab(index);
+        } else {
+            self.start_tab();
+            self.open(place);
+        }
+    }
+
+    /// Se la finestra è già in uso, la cartella che mostrava resta nella sua scheda.
+    fn start_tab(&mut self) {
+        if !self.is_untouched() {
+            self.add_tab();
         }
     }
 
@@ -556,19 +613,6 @@ impl Files {
             self.current = self.tabs.len() - 1;
             self.arrive();
         }
-    }
-
-    /// Mostra il Cestino. Se la finestra è già in uso, la cartella che mostrava resta nella sua scheda.
-    pub fn open_trash(&mut self) {
-        let trash = self.tabs.iter().position(|tab| tab.place == Place::Trash);
-        if let Some(index) = trash {
-            self.show_tab(index);
-            return;
-        }
-        if !self.is_untouched() {
-            self.add_tab();
-        }
-        self.open(Place::Trash);
     }
 
     /// Appena aperta: mostra i documenti e l'utente non ha ancora fatto nulla.
@@ -1374,6 +1418,10 @@ impl Application for Files {
         self.show(theme, width, height)
     }
 
+    fn wanted_focus(&self) -> Option<(u32, WidgetId)> {
+        (self.focus.0 > 0).then_some(self.focus)
+    }
+
     fn act(&mut self, action: Action) {
         match action {
             Action::Activate(id) => self.activate(id),
@@ -1491,11 +1539,12 @@ impl Application for Files {
 
     fn work(&mut self) -> bool {
         let mut has_changed = self.last_look.elapsed() >= self.look_every() && self.look();
-        self.wants_trash |= self.disks.wants_trash();
+        self.wanted = self.disks.wanted_page().or(self.wanted.take());
         // Una domanda riguarda ciò che si vede: prima la risposta.
-        if self.wants_trash && self.dialog.is_none() {
-            self.wants_trash = false;
-            self.open_trash();
+        if self.dialog.is_none()
+            && let Some(page) = self.wanted.take()
+        {
+            self.show_page(&page);
             has_changed = true;
         }
         if let Some(mut job) = self.job.take() {
