@@ -99,6 +99,7 @@ members = [
     "network/nova-wireguard",
     "services/nova-accounts",
     "browser/nova-fake-engine",
+    "browser/nova-browser-network",
     "browser/nova-engine-client",
     "browser/nova-engine-protocol",
     "browser/nova-engine-test",

@@ -2,14 +2,16 @@
 //!
 //! È un programma per Linux, che NOVA OS esegue con il proprio traduttore in un processo senza rete, documenti né
 //! servizi. Riceve i comandi del browser dall'ingresso e risponde sull'uscita, come descritto in
-//! `browser/nova-engine-protocol`. Le immagini vanno nella memoria condivisa, e tutto ciò che una pagina scarica passa dal
-//! browser.
+//! `browser/nova-engine-protocol`. Le immagini vanno nella memoria condivisa. Le connessioni le apre, le cifra e le controlla
+//! il browser: qui arriva solo ciò che vi passa.
 //!
 //! Servo e le sue librerie C e C++ possono contenere errori: qui dentro non c'è nulla di cui il browser si fidi.
 
 mod drawing;
 mod fonts;
 mod input;
+mod network;
+mod output;
 mod page;
 mod questions;
 mod resources;
@@ -29,6 +31,8 @@ use servo::{EventLoopWaker, Preferences, Servo, ServoBuilder, WebView, WebViewBu
 use url::Url;
 
 use drawing::Canvas;
+use network::Network;
+use output::Output;
 use page::{PAUSE, Page};
 
 /// Byte dello stack del thread che legge i comandi.
@@ -74,10 +78,12 @@ fn leave(code: i32) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-fn read_commands(sender: &Sender<Signal>) {
+fn read_commands(sender: &Sender<Signal>, network: &Network) {
     let mut input = io::stdin().lock();
     loop {
         match receive(&mut input) {
+            // Non passa dal thread principale, che può essere occupato con la pagina.
+            Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
             }
@@ -98,8 +104,12 @@ fn preferences() -> Preferences {
     preferences.thread_pool_workers_max = 2;
     preferences.thread_pool_async_runtime_workers_max = 2;
     preferences.thread_pool_webrender_workers_max = 2;
+    // Le pagine da cui si è passati tengono memoria e thread: le più lontane si ricaricano tornando indietro.
+    preferences.session_history_max_length = 2;
     // JavaScript senza codice generato durante l'esecuzione, che un attacco può sfruttare.
     preferences.js_disable_jit = true;
+    // La lingua dei testi del motore, che i siti ricevono con ogni richiesta.
+    preferences.intl_locale_override = "it-IT".into();
     preferences
 }
 
@@ -114,12 +124,13 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Su Linux, per le prove, la memoria delle immagini è un file qualsiasi.
     let memory = env::args_os().nth(1).unwrap_or_else(|| MEMORY.into());
-    let output = take_output()?;
+    let output = Output::new(take_output()?);
+    let network = Network::new(output.clone());
     let (sender, signals) = channel();
     let commands = sender.clone();
     thread::Builder::new()
         .stack_size(STACK)
-        .spawn(move || read_commands(&commands))?;
+        .spawn(move || read_commands(&commands, &network))?;
     // La prima dimensione arriva prima di tutto il resto.
     let Ok(Signal::Command(Command::Resize(size))) = signals.recv() else {
         return Err("manca la dimensione della pagina".into());
@@ -247,6 +258,8 @@ fn perform(command: Command, view: &WebView, page: &Page, canvas: &mut Canvas) {
         Command::Part(request, data) => page.resources().part(request, data),
         Command::Complete(request) => page.resources().complete(request),
         Command::Refuse(request) => page.resources().refuse(request),
+        // Vedere `read_commands`.
+        Command::Link(..) => {}
         Command::Move(_)
         | Command::Leave
         | Command::Copy

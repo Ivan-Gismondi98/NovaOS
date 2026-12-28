@@ -41,3 +41,7 @@ opt-level = 1
 # La stessa correzione usata dal resto del sistema: vedere third_party/README.md.
 [patch.crates-io]
 argon2 = { path = "../third_party/argon2" }
+# Solo per le prove di NOVA Browser, con la rete simulata.
+gotatun-crypto = { path = "../third_party/gotatun-crypto" }
+gotatun-noise = { path = "../third_party/gotatun-noise" }
+smoltcp = { path = "../third_party/smoltcp" }

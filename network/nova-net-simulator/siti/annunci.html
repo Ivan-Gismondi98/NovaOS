@@ -1,0 +1,10 @@
+<script>
+// Uno dopo l'altro: il secondo potrebbe portare il cookie del primo.
+const mostra = (numero) => new Promise((fatto) => {
+  const immagine = new Image();
+  immagine.onload = immagine.onerror = fatto;
+  immagine.src = "https://annunci.prova/punto.png?" + numero;
+  document.body.append(immagine);
+});
+mostra(1).then(() => mostra(2)).then(() => document.title = "Annunci mostrati");
+</script>

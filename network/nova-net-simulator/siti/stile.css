@@ -1,0 +1,5 @@
+:root { font-family: "DejaVu Sans", sans-serif; }
+body { margin: 24px; background: #f4f6fb; color: #1b2238; }
+h1 { font-size: 28px; color: #2440a8; }
+a, button, input { font-size: 18px; }
+.riga { display: flex; gap: 16px; align-items: center; }

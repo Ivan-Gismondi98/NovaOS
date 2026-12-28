@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 use std::{env, fs};
 
-use nova_engine_client::{Broken, Command, Event, Local, Size};
+use nova_engine_client::{Broken, Command, Event, Local, Size, no_network};
 
 use crate::pages::{Motor, check};
 
@@ -30,7 +30,8 @@ pub(crate) fn run() {
         panic!("uso: nova-engine-test <motore> <immagine>");
     };
     let size = Size::new(640, 480).unwrap();
-    let mut motor = Local::start(Path::new(&program), size).unwrap();
+    let mut motor =
+        Local::start(Path::new(&program), size, |replies| Ok(no_network(replies))).unwrap();
     assert_eq!(motor.next(LIMIT).unwrap(), Some(Event::Ready));
     let seen = check(motor);
     println!("Prima pagina in {:?}", seen.first);

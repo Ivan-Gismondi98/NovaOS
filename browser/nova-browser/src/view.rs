@@ -1,5 +1,6 @@
 //! Ciò che la finestra mostra. I testi della pagina portano sempre scritto da dove vengono.
 
+use nova_browser_network::{Reason, Refusal};
 use nova_engine_client::{Area, Question};
 use nova_ui::core::{
     Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
@@ -7,7 +8,8 @@ use nova_ui::core::{
 use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::TITLE;
-use crate::browser::{Asked, Browser, Notice, Shown, plain};
+use crate::address::shown;
+use crate::browser::{Asked, Browser, Cause, Notice, Safety, Shown, plain};
 use crate::pages;
 
 const WINDOW: WidgetId = WidgetId::new("browser");
@@ -20,6 +22,10 @@ pub const PAGE: WidgetId = WidgetId::new("browser.pagina");
 pub const LISTED: WidgetId = WidgetId::new("browser.proposta");
 /// Lascia un avviso.
 pub const RETURN: WidgetId = WidgetId::new("browser.torna");
+/// Chiede di nuovo la pagina di un sito.
+pub const RETRY: WidgetId = WidgetId::new("browser.riprova");
+/// Cancella i dati dei siti.
+pub const CLEAR: WidgetId = WidgetId::new("browser.cancella");
 pub const REOPEN: WidgetId = WidgetId::new("browser.riapri");
 pub(crate) const DIALOG: WidgetId = WidgetId::new("browser.domanda");
 pub const ANSWER: WidgetId = WidgetId::new("browser.risposta");
@@ -115,21 +121,31 @@ fn show_bar(browser: &Browser) -> Node {
     } else {
         Node::icon_button(RELOAD, "refresh", "Ricarica").disabled(!is_page)
     };
-    Node::row([
+    let mut nodes = vec![
         Node::icon_button(BACK, "arrow-left", "Indietro").disabled(!browser.can_go_back()),
         Node::icon_button(FORWARD, "arrow-right", "Avanti").disabled(!browser.can_go_forward()),
         reload,
-        Node::field(
-            ADDRESS,
-            "Indirizzo",
-            "Scrivi un indirizzo",
-            &browser.address,
-        ),
-    ])
-    .padding(base::SPACE_2)
-    .gap(base::SPACE_1)
-    .align(Align::Center)
-    .width(Length::Fill)
+    ];
+    // Lo dice il browser, accanto all'indirizzo: la pagina non può scrivere qui.
+    match browser.safety() {
+        Safety::Unknown => {}
+        Safety::Encrypted => {
+            nodes.push(Node::icon("lock", 16.0));
+            nodes.push(Node::text("Cifrata", TextRole::Label));
+        }
+        Safety::Plain => nodes.push(Node::text("Non sicura", TextRole::Label)),
+    }
+    nodes.push(Node::field(
+        ADDRESS,
+        "Indirizzo",
+        "Scrivi un indirizzo o che cosa cercare",
+        &browser.address,
+    ));
+    Node::row(nodes)
+        .padding(base::SPACE_2)
+        .gap(base::SPACE_1)
+        .align(Align::Center)
+        .width(Length::Fill)
 }
 
 /// Colonna al centro della finestra, dove non c'è una pagina.
@@ -157,7 +173,7 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
         Node::list_item(LISTED.item(index as u32), "document", *name, *detail).symbol()
     });
     let state = if browser.is_ready {
-        "Pronto. Nulla di ciò che fai qui viene conservato o inviato."
+        "Pronto. Cookie e dati dei siti spariscono quando chiudi la finestra."
     } else {
         "Il motore che disegna le pagine si sta preparando."
     };
@@ -165,10 +181,12 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
         vec![
             title,
             Node::paragraph(
-                "Questa versione apre le pagine di prova che contiene. I siti arrivano con la prossima tappa.",
+                "Scrivi in alto l'indirizzo di un sito, oppure che cosa cercare con DuckDuckGo: parte solo quando premi Invio.",
                 TextRole::Body,
             ),
+            Node::text("Pagine di prova, senza rete", TextRole::Caption),
             Node::column(pages.collect::<Vec<_>>()).width(Length::Fill),
+            Node::button(CLEAR, "Cancella i dati dei siti", ButtonStyle::Secondary),
             Node::text(state, TextRole::Caption),
         ],
         width,
@@ -178,32 +196,23 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
 
 fn show_notice(notice: &Notice, width: f32, scale: f32) -> Node {
     let (title, text) = match notice {
-        Notice::Site(address) => (
-            "I siti arrivano con la prossima tappa",
-            format!(
-                "Questa versione di NOVA Browser non usa la rete: «{}» non è stato aperto e nessuna richiesta è partita.",
-                cut(&plain(address))
-            ),
-        ),
-        Notice::Words(text) => (
-            "Non è un indirizzo",
-            format!(
-                "«{}» non sembra l'indirizzo di un sito, come esempio.it. NOVA Browser non cerca ciò che scrivi e non lo invia a nessuno.",
-                cut(&plain(text))
-            ),
-        ),
         Notice::Missing(address) => (
             "Questa pagina non esiste",
             format!(
                 "«{}» non è tra le pagine di NOVA Browser.",
-                cut(&plain(&crate::address::shown(address)))
+                cut(&plain(&shown(address)))
             ),
         ),
-        Notice::Sending => (
-            "La pagina voleva inviare dati",
-            "Questa versione di NOVA Browser non invia nulla: i dati sono rimasti sul computer."
-                .into(),
-        ),
+        Notice::Lost(address, cause) => {
+            let (title, text) = explain(*cause);
+            (
+                title,
+                format!(
+                    "«{}» non è stato aperto. {text}",
+                    cut(&plain(&shown(address)))
+                ),
+            )
+        }
         Notice::Broken(reason) => (
             "La pagina si è chiusa",
             format!("{reason} Le altre applicazioni non ne risentono."),
@@ -216,6 +225,9 @@ fn show_notice(notice: &Notice, width: f32, scale: f32) -> Node {
     let mut buttons = Vec::new();
     if matches!(notice, Notice::Broken(_) | Notice::Crashed) {
         buttons.push(Node::button(REOPEN, "Riapri", ButtonStyle::Primary));
+    }
+    if let Notice::Lost(..) = notice {
+        buttons.push(Node::button(RETRY, "Riprova", ButtonStyle::Primary));
     }
     buttons.push(Node::button(
         RETURN,
@@ -231,6 +243,81 @@ fn show_notice(notice: &Notice, width: f32, scale: f32) -> Node {
         width,
         scale,
     )
+}
+
+/// Titolo e spiegazione. Nessuno dei due offre di continuare comunque.
+fn explain(cause: Cause) -> (&'static str, &'static str) {
+    let reason = match cause {
+        Cause::Stopped => {
+            return (
+                "Hai interrotto la pagina",
+                "Puoi chiederla di nuovo quando vuoi.",
+            );
+        }
+        Cause::Broken => {
+            return (
+                "La risposta si è interrotta",
+                "Il sito ha chiuso la connessione prima di finire, o ha mandato una risposta che non si può leggere.",
+            );
+        }
+        Cause::Network(reason) => reason,
+    };
+    match reason {
+        Reason::Forbidden => (
+            "NOVA Browser non può usare Internet",
+            "Non ha il permesso, e nulla è stato inviato. Puoi darglielo nelle Impostazioni, in «Permessi delle applicazioni», e poi riaprirlo.",
+        ),
+        Reason::Offline => (
+            "Il computer non è collegato a Internet",
+            "Controlla il cavo o la rete, poi riprova.",
+        ),
+        Reason::Stopped => (
+            "La rete si è fermata",
+            "Chiudi e riapri NOVA Browser per usarla di nuovo.",
+        ),
+        Reason::Unknown => (
+            "Questo sito non esiste",
+            "Nessuno conosce questo nome. Controlla di averlo scritto bene.",
+        ),
+        Reason::Silent => (
+            "Il sito non risponde",
+            "Può essere spento o troppo occupato. Riprova tra qualche minuto.",
+        ),
+        Reason::Closed => (
+            "Il sito non accetta la connessione",
+            "Il server c'è, ma ha rifiutato. Riprova tra qualche minuto.",
+        ),
+        Reason::Local => (
+            "Questo indirizzo è nella tua rete",
+            "NOVA Browser non apre il router e gli altri dispositivi di casa, così nessuna pagina può raggiungerli.",
+        ),
+        Reason::Unsafe(refusal) => (
+            "La connessione non è sicura",
+            match refusal {
+                Refusal::Expired => {
+                    "Il certificato che dimostra chi è il sito è scaduto. Nulla di ciò che hai scritto è stato inviato."
+                }
+                Refusal::NotYetValid => {
+                    "Il certificato che dimostra chi è il sito non vale ancora. Controlla la data e l'ora del computer. Nulla di ciò che hai scritto è stato inviato."
+                }
+                Refusal::OtherName => {
+                    "Il server ha presentato il certificato di un altro sito: qualcuno potrebbe volersi mettere al suo posto. Nulla di ciò che hai scritto è stato inviato."
+                }
+                Refusal::UnknownAuthority => {
+                    "Nessuno di cui ci si può fidare garantisce per questo sito: qualcuno potrebbe volersi mettere al suo posto. Nulla di ciò che hai scritto è stato inviato."
+                }
+                Refusal::Forged => {
+                    "Il certificato del sito non è autentico: qualcuno potrebbe volersi mettere al suo posto. Nulla di ciò che hai scritto è stato inviato."
+                }
+                Refusal::TooOld => {
+                    "Il sito usa solo cifrature vecchie, che non proteggono più. Nulla di ciò che hai scritto è stato inviato."
+                }
+                Refusal::Protocol => {
+                    "La cifratura non è riuscita, o qualcuno ha alterato i dati lungo la strada. Nulla di ciò che hai scritto è stato inviato."
+                }
+            },
+        ),
+    }
 }
 
 /// Le prime lettere, se sono troppe.

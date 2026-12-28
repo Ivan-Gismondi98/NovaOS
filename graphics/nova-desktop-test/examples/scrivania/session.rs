@@ -18,6 +18,7 @@ use nova_file_chooser::Chooser;
 use nova_input_manager::title_clicks;
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
+use nova_permissions::Resource;
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
@@ -1280,7 +1281,12 @@ impl Session {
                             let folder = folder.map_or(own, Path::to_path_buf);
                             Box::new(Photos::new(folder, name.and_then(|name| name.to_str())))
                         }
-                        BROWSER => Box::new(browser::open(browser::engine().ok_or("motore")?)),
+                        BROWSER => {
+                            let allowed = self.services.evaluate(BROWSER).allowed;
+                            let engine = browser::engine().ok_or("motore")?;
+                            let is_allowed = allowed.contains(Resource::Network);
+                            Box::new(browser::open(engine, is_allowed))
+                        }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),
                         SHOT => {
@@ -2068,6 +2074,9 @@ impl Session {
             Some(Operation::Launcher) => {
                 self.desk.windows.call_desktop(Shortcut::Launcher);
             }
+            Some(Operation::Search) => {
+                self.desk.windows.call_desktop(Shortcut::Search);
+            }
             Some(operation) => return Err(format!("{operation:?} non è prevista").into()),
             None => {}
         }
@@ -2145,6 +2154,19 @@ impl Session {
         }
         self.expect_work();
         Ok(())
+    }
+
+    /// Stacca il cavo della rete, o lo ricollega, mentre si usa NOVA Browser.
+    pub(crate) fn plug_browser(&mut self, is_connected: bool) {
+        let state = if is_connected {
+            "collegato"
+        } else {
+            "scollegato"
+        };
+        self.line(&format!("cavo {state}"));
+        // Il sistema se ne accorge, e poi chiede di nuovo un indirizzo.
+        self.line("riposa 10");
+        browser::set_obstacle((!is_connected).then_some(nova_browser_network::Reason::Offline));
     }
 
     /// Un punto della pagina mostrata da NOVA Browser, sullo schermo.

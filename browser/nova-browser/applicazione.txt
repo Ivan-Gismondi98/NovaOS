@@ -4,3 +4,4 @@ versione = 0.1.0
 editore = NOVA OS
 descrizione = Pagine web con un motore isolato
 motore = sì
+permesso = rete: Aprire i siti e cercare con DuckDuckGo.

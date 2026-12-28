@@ -1,14 +1,18 @@
 # NOVA Browser
 
-La finestra con cui si guardano le pagine. È la seconda tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **apre solo le pagine di prova che contiene, non ancora i siti**. Le scelte sono nella [decisione 0237](../decisions/0237-finestra-di-nova-browser.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la terza tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md) e [0238](../decisions/0238-siti-veri.md), il programma che disegna le pagine in [Motore](motore.md).
 
-![NOVA Browser in NOVA OS: la un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
+![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
+![Un sito vero aperto in NOVA OS, e un sito con il certificato scaduto che non si apre](../design/prototipo/nova-os-siti.jpg)
+
+*A sinistra un sito vero, a destra uno simulato. In QEMU.*
+
 ## Uso
 
-La pagina iniziale si apre subito, mentre il motore si prepara. Da lì si sceglie una pagina di prova: testo e colori, moduli, disegno con JavaScript.
+Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina iniziale si apre subito, mentre il motore si prepara. Nel campo in alto si scrive un indirizzo, oppure che cosa cercare. Ci sono anche tre pagine di prova, che funzionano senza rete.
 
 | Azione | Con il mouse o le dita | Con la tastiera |
 |---|---|---|
@@ -18,15 +22,32 @@ La pagina iniziale si apre subito, mentre il motore si prepara. Da lì si scegli
 | Scorrere | Rotellina, o un dito sulla pagina | Frecce, Pag su e Pag giù |
 | Copiare e incollare | | Ctrl+C, Ctrl+X e Ctrl+V |
 
-- **Un sito vero** mostra l'avviso «I siti arrivano con la prossima tappa». Non parte alcuna richiesta.
-- **Un testo che non è un indirizzo** mostra un avviso. Non viene cercato né inviato.
+- **Un indirizzo** si apre in https. Accanto compare un lucchetto con «Cifrata».
+- **Con `http://`** la pagina si apre in chiaro, e al posto del lucchetto c'è «Non sicura»: chi sta lungo la strada può leggerla e cambiarla.
+- **Altre parole** si cercano con DuckDuckGo, che le riceve solo quando premi Invio.
+- **«Cancella i dati dei siti»**, nella pagina iniziale, toglie i cookie e riparte con un motore nuovo. Lo stesso accade chiudendo la finestra.
 - **Se il motore si interrompe** o non risponde, al posto della pagina c'è «Riapri», che ne avvia un altro. Le altre applicazioni non se ne accorgono.
 - **Se la memoria non basta** il browser non si apre e spiega perché: servono 700 MiB liberi per la sessione. Le prove usano un computer con 2 GB.
 
+### Quando un sito non si apre
+
+Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro.
+
+| Avviso | Perché |
+|---|---|
+| La connessione non è sicura | Il certificato è scaduto, di un altro sito, senza qualcuno che garantisca, o alterato; oppure il sito usa solo cifrature vecchie. **Non si può continuare lo stesso** |
+| Questo sito non esiste | Nessuno conosce il nome |
+| Il sito non risponde, Il sito non accetta la connessione | Il server è spento, troppo occupato o rifiuta |
+| Il computer non è collegato a Internet | Cavo staccato o rete senza indirizzo. Lo si scopre in pochi secondi, anche a pagina già richiesta |
+| NOVA Browser non può usare Internet | Manca il permesso, che si dà nelle Impostazioni |
+| Questo indirizzo è nella tua rete | È il router, un dispositivo di casa o questo computer |
+
 ## Che cosa può fare il programma
 
-Il browser non chiede permessi: non ha rete né documenti. Il motore ha ancora meno, solo i file del proprio pacchetto e una cartella temporanea.
+Il browser chiede solo di usare la rete, e non vede i documenti. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
 
+- Un sito non legge i dati di un altro, a meno che quello lo permetta.
+- I cookie valgono solo per il sito nella barra dell'indirizzo. Un inserzionista presente su più siti non li riceve e non ne può salvare.
 - La pagina riceve un riquadro sotto la barra e non può disegnare altrove.
 - Menu, avvisi e domande di una pagina li disegna il browser, che scrive sopra chi li chiede. Dal secondo in poi si possono fermare.
 - La pagina non legge gli appunti: riceve un testo solo quando lo incolli.
@@ -39,6 +60,7 @@ Un'applicazione può avviare un motore solo se il suo [manifesto](../apps/pacche
 ```sh
 cargo nova engine --test
 cargo nova run --scenario browser --timeout 420
+cargo nova run --scenario browser-siti --timeout 420
 ```
 
 Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Preparare il pacchetto](motore.md#preparare-il-pacchetto).
@@ -47,13 +69,47 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 |---|---|
 | Pagina iniziale prima del motore; collegamenti, testo, menu, domande, invio di un modulo, indietro, avanti, ricarica; copia e incolla; metà schermo, rotellina, dito, schermo intero | Scenario `browser`, utente `mario` |
 | Dito, tema scuro e ingrandimento al 150% | Scenario `browser`, utente `anna` |
-| Un sito, delle parole e un collegamento esterno: nei pacchetti usciti dalla scheda di rete non c'è alcun loro nome | Scenario `browser` |
+| Permesso di usare la rete negato, poi un sito, delle parole e un collegamento esterno: un avviso lo spiega, e nei pacchetti usciti dalla scheda di rete non c'è alcun loro nome | Scenario `browser` |
+| Siti cifrati, anche con TLS 1.2, con immagini, stili, programmi e reindirizzamenti; sito in chiaro | Scenario `browser-siti` |
+| Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
+| Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |
+| Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
+| Nome inesistente; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
+| Limiti delle connessioni, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
 | Motore interrotto, che risponde a caso, che usa troppa memoria o manda un'immagine troppo grande, due volte ciascuno; motore che non risponde | Scenario `browser-guasti` |
 | Un'altra applicazione non può avviare un motore | Scenario `browser-guasti` |
 | Memoria insufficiente, con un'altra applicazione aperta | Scenario `browser-memoria` |
 | Comportamento della finestra con un motore simulato | `browser/nova-browser/tests` |
 
-In ogni scenario la finestra si usa con mouse, tastiera e tocco virtuali, e ogni immagine si confronta con quella che lo stesso programma produce su Linux.
+In ogni scenario la finestra si usa con mouse, tastiera e tocco virtuali, e ogni immagine si confronta con quella che lo stesso programma produce su Linux. I siti di `browser-siti` sono in `network/nova-net-simulator`: rispondono da questo computer, e annotano ogni richiesta con i suoi cookie. **Alla fine l'elenco deve coincidere con quello ottenuto su Linux.** Il loro certificato è di un'autorità di prova, che solo il disco dello scenario contiene.
+
+La stessa prova si ripete su Linux in pochi secondi, e con altri indirizzi alla fine apre siti veri attraverso `HTTPS_PROXY`:
+
+```sh
+cd graphics
+cargo run -p nova-browser --example siti -- <percorso di nova-engine> <cartella per le immagini>
+```
+
+## Siti veri
+
+Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS dentro QEMU e su Linux. In QEMU una modifica temporanea, non conservata, faceva uscire le connessioni dalla rete simulata, e il computer aveva 4 GB di memoria. L'esito è di chi ha guardato le immagini.
+
+| Sito | In NOVA OS | Su Linux |
+|---|---|---|
+| hackage.haskell.org | Si vede bene | Si vede bene |
+| metacpan.org | Si vede bene | Si vede bene |
+| ubuntu.com | Si vede bene, con la domanda sui cookie | Si vede bene |
+| rubygems.org | Si vede bene | Si vede bene |
+| pub.dev | Si vede bene | Si vede bene |
+| archive.apache.org | Si vede bene, con HTTP/1.1 | Si vede bene |
+| nodejs.org | **Si usa, ma si vede male**: titolo in un riquadro scuro, righe del codice tutte con il numero 0, barra in alto vuota | Aperto, immagine non valutata |
+| packagist.org | Rifiutato: il certificato era più recente dell'orologio della prova, fermo al 26 dicembre | Si vede bene |
+| hex.pm | Senza stili: arrivano da un indirizzo che la rete delle prove non consente | Come in NOVA OS |
+
+- Gli altri siti non si sono potuti provare: la rete da cui si fanno le prove ne consente pochi. Mancano anche **DuckDuckGo**, di cui si è verificato solo che l'indirizzo della ricerca sia giusto, e i siti più usati.
+- Nove siti di fila non hanno interrotto il motore.
+- Un canale sempre aperto (WebSocket), senza cifratura, è stato provato su Linux con un programma temporaneo. Con la cifratura no.
+- Lo [studio su Servo](studio-servo.md#siti-veri-su-linux) ne elenca altri, provati prima di questa finestra.
 
 ## Misure
 
@@ -61,10 +117,12 @@ In ogni scenario la finestra si usa con mouse, tastiera e tocco virtuali, e ogni
 
 | Misura | NOVA OS in QEMU |
 |---|---|
-| Motore pronto, dopo l'apertura della finestra | 10-13 s |
-| Prima pagina, a motore pronto | 21-25 s |
+| Motore pronto, dopo l'apertura della finestra | 10-18 s |
+| Prima pagina, a motore pronto | 10-25 s |
 | Installazione del pacchetto, provata una volta | 106 s |
 | Pagina successiva, compresi i controlli della prova | circa 5 s |
+| Memoria del motore: prima pagina, poi 23 pagine | circa 440 MiB, poi 456 |
+| Memoria più alta nello scenario `browser-siti` | 590 MiB |
 
 Il tempo della prima pagina scritto nel registro a volte è troppo breve, perché conta un'immagine ancora vuota: questi valori vengono dalle prove in cui era corretto.
 
@@ -72,6 +130,13 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 
 ## Limiti
 
+- **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Un motore per ogni sito arriva con le schede.
+- **Un certificato revocato non si riconosce.** Vale finché non scade.
+- Al massimo otto connessioni insieme: le altre attendono.
+- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
+- Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
+- Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
+- Il permesso si chiede all'apertura, non al primo sito.
 - Una sola finestra, senza schede, preferiti, cronologia conservata, scaricamenti, stampa, audio e video.
 - Il lettore dello schermo legge la barra, gli avvisi e le domande, non il contenuto della pagina.
 - Cinese, giapponese e coreano si possono vedere, se il carattere c'è, ma non comporre.

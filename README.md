@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 289 voci, 8 sono complete, 216 funzionano solo in QEMU e 65 sono da fare.
+Su 290 voci, 8 sono complete, 217 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 289 voci, 8 sono complete, 216 funzionano solo in QEMU e 65 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
-| 16 | Browser e gestore delle password | `██░░░░░░░░` 20% | 0 | 4 | 6 | 8 | in corso |
+| 16 | Browser e gestore delle password | `██░░░░░░░░` 22% | 0 | 5 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -269,7 +269,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
-- La ricerca si apre sopra a ogni finestra con Sistema+Spazio o con la lente nella barra. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
+- La ricerca si apre sopra a ogni finestra con Sistema+F, con Sistema+Spazio o con la lente nella barra. In una finestra di Windows, che tiene per sé Windows+F e Windows+Spazio, si usa Ctrl+Alt+R. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
 
 ![La ricerca di NOVA OS: in NOVA Pure applicazioni, impostazioni e comandi per «ri», e in NOVA Deep Blue, con il testo grande, un comando scelto con le frecce](docs/design/prototipo/nova-os-ricerca.jpg)
 
@@ -617,19 +617,25 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva e si riprende da un disco esterno, ed è compreso nelle copie di sicurezza. **È una versione di prova:** la cifratura attende il controllo di un esperto.
 
-![NOVA Browser in NOVA OS: la un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
+![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
-NOVA Browser ha una finestra e apre le pagine di prova che contiene. **Non apre ancora i siti:** arrivano con la prossima tappa. Sono pronti:
+![Un sito vero aperto in NOVA OS, e un sito con il certificato scaduto che non si apre](docs/design/prototipo/nova-os-siti.jpg)
 
-- la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera;
+*A sinistra un sito vero, a destra uno simulato. In QEMU.*
+
+NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con otto siti veri su nove, uno dei quali si vede male e uno senza stili. Sono pronti:
+
+- la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con DuckDuckGo;
+- la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
+- la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
 - il motore, Servo, che disegna testo, moduli e JavaScript come su Linux;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
-- la riservatezza: il browser non chiede permessi, non conserva nulla e non invia ciò che scrivi. Una pagina non può disegnare sulla barra né leggere gli appunti;
+- la riservatezza: usa Internet solo con il tuo permesso, dimentica accessi e cookie quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
-**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Mancano siti veri, schede, preferiti e scaricamenti. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
+**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Mancano schede, preferiti e scaricamenti. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->

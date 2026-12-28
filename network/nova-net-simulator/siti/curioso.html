@@ -1,0 +1,6 @@
+<p id=esito>…</p>
+<script>
+fetch("https://banca.prova/saldo", { credentials: "include" })
+  .then((risposta) => risposta.text())
+  .then((testo) => document.title = "Letto: " + testo, () => document.title = "Rifiutato");
+</script>

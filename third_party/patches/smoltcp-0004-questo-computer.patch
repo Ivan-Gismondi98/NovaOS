@@ -1,12 +1,15 @@
 diff -ru a/src/iface/interface/mod.rs b/src/iface/interface/mod.rs
 --- a/src/iface/interface/mod.rs	2026-12-26 09:32:16.938444017 +0000
 +++ b/src/iface/interface/mod.rs	2026-12-26 09:42:34.308291627 +0000
-@@ -1137,6 +1137,11 @@
+@@ -1137,6 +1137,14 @@
              return Ok((hardware_addr, tx_token));
          }
  
 +        // Packets to this same host never need a neighbor: the device sends them back.
-+        if core::net::IpAddr::from(*dst_addr).is_loopback() || self.has_ip_addr(*dst_addr) {
++        // With AnyIP every address would look like one of this host.
++        if core::net::IpAddr::from(*dst_addr).is_loopback()
++            || !self.any_ip && self.has_ip_addr(*dst_addr)
++        {
 +            return Ok((self.hardware_addr, tx_token));
 +        }
 +

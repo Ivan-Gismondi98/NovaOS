@@ -1,4 +1,4 @@
-//! Pagine contenute nel browser. Senza la rete sono le sole che si possono aprire.
+//! Pagine contenute nel browser, che si aprono senza la rete.
 
 /// Sito inventato: `.invalid` non appartiene a nessuno, per norma.
 pub(crate) const SITE: &str = "https://prova.nova.invalid/";

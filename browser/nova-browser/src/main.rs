@@ -1,6 +1,6 @@
 //! NOVA Browser: `/applicazione/programma` del suo pacchetto, avviato dal gestore delle applicazioni.
 //!
-//! Non chiede alcun permesso. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
+//! Chiede solo il permesso di usare Internet. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +21,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         minimum: size(MINIMUM)?,
         portable: false,
     };
+    // Senza il permesso manca, e il browser lo spiega quando serve.
+    let network = service(nova_net_client::SERVICE).map(nova_net_client::Network);
+    // Quanta ne resta alla sessione, senza toglierla alle altre applicazioni: lo sa chi avvia il browser.
+    let memory = std::env::args()
+        .nth(1)
+        .ok_or("memoria non indicata")?
+        .parse()?;
+    let start = move |size, largest| start(network.as_ref(), memory, size, largest);
     let mut browser = Browser::new(Box::new(start));
     nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {})?;
     Ok(())

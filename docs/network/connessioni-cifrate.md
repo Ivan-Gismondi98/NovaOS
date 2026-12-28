@@ -22,20 +22,29 @@ stream.write_all(b"...")?;
 | Cifratura | AES-256-GCM, AES-128-GCM, ChaCha20-Poly1305. Quest'ultimo è il primo se il processore non ha istruzioni per AES |
 | Certificati | ECDSA P-256 e P-384, Ed25519, RSA da 2048 a 8192 bit, con SHA-256 o più |
 
+## Per il browser
+
+NOVA Browser deve aprire anche i siti meno aggiornati, e seguire molte connessioni insieme senza attenderne una. Usa quindi due aggiunte, che le altre applicazioni non hanno senza chiederle:
+
+- **`Client::for_sites`** accetta anche TLS 1.2, ma solo con chiavi nuove per ogni connessione (ECDHE) e messaggi autenticati (AES-GCM e ChaCha20-Poly1305). Le cifrature più vecchie restano rifiutate.
+- **`Client::session`** prepara una `Session`, separata dal canale: i dati passano quando il canale è pronto. `Refusal::of` dice perché un server non è stato accettato: certificato scaduto, di un altro nome, non autentico, o cifrature troppo vecchie.
+
 ## Prove
 
 - Su Linux: ogni combinazione di accordo e cifratura; firme create da OpenSSL, corrette e alterate; dati alterati e connessioni tagliate. `cargo nova fuzz certificati firme` cerca certificati e firme alterati che vengano accettati.
+- Su Linux, per il browser: TLS 1.2 con ogni cifratura che usa un certificato ECDSA, motivo di ogni rifiuto con entrambe le versioni, e siti veri con certificato RSA in TLS 1.2.
+- In QEMU, scenario `browser-siti`: gli stessi certificati sbagliati, aperti da NOVA Browser.
 - In QEMU, scenario `permessi`: un'applicazione scambia 60.000 byte, e rifiuta un certificato scaduto, di un'autorità sconosciuta, di un altro nome, garantito da una chiave troppo corta o da chi non può farlo, con la firma alterata o presentato da chi non ha la chiave.
-- A mano, su Linux: `openssl s_server` 3.0 con chiavi RSA, ECDSA ed Ed25519, e con ciascuna cifratura. I server con il solo TLS 1.2 vengono rifiutati.
+- A mano, su Linux: `openssl s_server` 3.0 con chiavi RSA, ECDSA ed Ed25519, e con ciascuna cifratura. Senza `Client::for_sites` i server con il solo TLS 1.2 vengono rifiutati.
 
 Il server simulato e i suoi certificati, creati da `generate.sh`, sono in `network/nova-net-simulator`.
 
 ## Limiti
 
-- I server con il solo TLS 1.2 non si raggiungono.
+- I server con il solo TLS 1.2 si raggiungono solo da NOVA Browser.
 - **Non si controlla se un certificato è stato revocato.**
 - L'accordo sulla chiave non resiste ai futuri computer quantistici.
 - L'elenco delle autorità fa parte di ogni programma: per aggiornarlo va ricompilato. Un amministratore non può aggiungerne una propria.
 - Un programma non può presentarsi con un proprio certificato, né accettare connessioni cifrate.
-- Mai provato con siti veri: l'ambiente di sviluppo usato non li raggiunge.
+- Con i certificati veri dei siti è stato provato solo su Linux, non ancora dentro NOVA OS.
 - Le librerie RustCrypto e dalek sono molto usate, ma non tutte hanno avuto una revisione esterna.
