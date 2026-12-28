@@ -338,6 +338,8 @@ cargo nova scenarios --kvm
 
 Gli scenari delle difese, da `difese` a `difese-amd-messaggi`, restano in emulazione, perché richiedono un processore preciso. La CI e i comandi senza l'opzione usano sempre l'emulazione, che dà lo stesso risultato su ogni computer. Per misurare i tempi: `cargo nova run --scenario costo --kvm`.
 
+Con `--kvm` le schermate attese hanno la trasparenza, che NOVA OS accende da solo se il computer è abbastanza veloce. Fa eccezione la prima schermata di accesso dopo l'accensione: nessuno ha ancora scelto un aspetto, e resta opaca.
+
 ### Se la prova non riesce
 
 | Sintomo nella seriale | Causa probabile |

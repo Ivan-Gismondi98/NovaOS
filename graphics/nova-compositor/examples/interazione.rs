@@ -18,7 +18,7 @@ const COLORS: Bounds = Bounds::new(492, 331, 360, 240);
 fn main() -> Outcome {
     let output = std::env::args_os().nth(1).ok_or("manca la cartella")?;
     let output = Path::new(&output);
-    let mut desk = Desk::new()?;
+    let mut desk = Desk::in_session()?;
     let cursors = [
         (Cursor::Arrow, "freccia"),
         (Cursor::ResizeFalling, "angolo"),

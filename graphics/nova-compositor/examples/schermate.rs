@@ -20,7 +20,7 @@ fn updated_notes(x: u32, y: u32) -> [u8; 4] {
 fn main() -> Outcome {
     let output = std::env::args_os().nth(1).ok_or("manca la cartella")?;
     let output = Path::new(&output);
-    let mut desk = Desk::new()?;
+    let mut desk = Desk::in_session()?;
     desk.save(&output.join("vuoto.bgrx"))?;
     let size = (480, 320);
     let first = desk.open(size, "Appunti", [notes, updated_notes])?;

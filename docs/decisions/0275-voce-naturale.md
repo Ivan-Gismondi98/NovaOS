@@ -60,9 +60,12 @@ Non stanno nel repository, perché GitHub non accetta file così grandi. `tools/
 |---|---|---|
 | Linux, 2 thread | Primo suono dopo la richiesta | Da 36 a 203 ms |
 | Linux, 2 thread | Voce preparata in un secondo | Da 2 a 3 secondi, con il computer occupato in altro |
+| QEMU con KVM, su un computer Windows | Voce preparata in un secondo | 2,42 secondi. Ne servono almeno 1,5 |
+| QEMU con KVM, su un computer Windows | Prima frase dopo la richiesta | 68 ms. Il limite è 700 |
+| Lo stesso computer | Ascolto del responsabile del progetto, il 29 dicembre 2026 | Approvata |
 | QEMU, `voce-naturale` | Una frase intera esce dalla scheda audio, senza pause | Somiglianza 0,99 con quella prodotta su Linux, dove 1 è lo stesso suono |
 | QEMU, `voce-riserva` | Giovanni non arriva mai in tempo | eSpeak NG dice le stesse frasi per intero |
 
 I campioni non sono identici perché Linux e NOVA OS arrotondano in modo diverso le funzioni matematiche. La prova richiede almeno 0,95.
 
-L'emulazione senza KVM prepara la voce circa 200 volte più lentamente di quanto si ascolta: `voce-naturale` dura un quarto d'ora, e `cargo nova scenarios` la esegue solo con `--kvm`. Tempi e memoria su un computer fisico sono da misurare.
+L'emulazione senza KVM prepara la voce circa 200 volte più lentamente di quanto si ascolta: `voce-naturale` dura un quarto d'ora, e `cargo nova scenarios` la esegue solo con `--kvm`. La memoria usata, e l'avvio di NOVA OS direttamente su un computer fisico, sono da provare.
