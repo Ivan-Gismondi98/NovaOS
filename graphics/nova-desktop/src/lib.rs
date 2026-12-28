@@ -11,6 +11,7 @@ mod cards;
 mod cards_link;
 mod controls;
 mod edit;
+mod find;
 mod installed;
 mod launcher;
 mod layers;

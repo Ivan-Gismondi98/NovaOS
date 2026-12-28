@@ -19,11 +19,12 @@ use nova_ui::{Application, Shortcut, View};
 use crate::cards::Warned;
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
+use crate::find::{self, Found, QUERY};
 use crate::installed::{SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, KEYBOARD, LAUNCHER, LOCK,
-    LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD,
+    LAUNCHER, LOCK, LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
@@ -44,6 +45,8 @@ const ESCAPE: u16 = 0x29;
 pub enum Menu {
     /// Tutte le applicazioni, con la ricerca.
     Launcher,
+    /// Ricerca di applicazioni, impostazioni e comandi, sopra a qualsiasi finestra.
+    Search,
     Windows,
     /// Tutte le notifiche.
     Notifications,
@@ -54,6 +57,8 @@ pub enum Menu {
     /// Edit Mode: si modifica il dock.
     Editing,
     User,
+    /// Un'uscita scelta dalla ricerca, dove si può arrivare per errore con Invio.
+    Confirm(End),
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
     /// Un'applicazione chiede un permesso, prima di avviarsi.
@@ -191,8 +196,10 @@ pub struct State {
     pub(crate) menu: Option<Menu>,
     /// Il menu è stato aperto con la tastiera.
     is_menu_called: bool,
-    /// Testo cercato nel launcher.
+    /// Testo cercato nel launcher o nella ricerca.
     pub(crate) search: TextEdit,
+    /// Risultato scelto con le frecce. Assente finché vale il migliore.
+    pub(crate) chosen: Option<Found>,
     /// Parte dell'elenco nascosta in alto.
     pub(crate) scroll: f32,
     pub(crate) leaving: Option<Leaving>,
@@ -550,6 +557,11 @@ impl State {
                 self.is_menu_called = true;
                 None
             }
+            Call::Search => {
+                self.toggle(Menu::Search);
+                self.is_menu_called = true;
+                None
+            }
             Call::Settings => {
                 self.open_settings();
                 None
@@ -607,7 +619,10 @@ impl State {
         }
         match menu {
             Menu::Editing => self.start_editing(),
-            Menu::Launcher => self.search = TextEdit::default(),
+            Menu::Launcher | Menu::Search => {
+                self.search = TextEdit::default();
+                self.chosen = None;
+            }
             Menu::Notifications => self.see_all(),
             _ => {}
         }
@@ -690,8 +705,9 @@ impl State {
                 self.close_menu();
                 return;
             }
-            Action::Edit(SEARCH, command) => {
+            Action::Edit(SEARCH | QUERY, command) => {
                 self.search.apply(command);
+                self.chosen = None;
                 self.scroll = 0.0;
                 return;
             }
@@ -700,6 +716,12 @@ impl State {
                     self.open_from_launcher(*first);
                 } else if let Some((_, page)) = self.found_settings().first() {
                     self.open_setting(*page);
+                }
+                return;
+            }
+            Action::Submit(QUERY) => {
+                if let Some(found) = self.chosen_result() {
+                    self.open_found(found);
                 }
                 return;
             }
@@ -720,7 +742,17 @@ impl State {
         if self.edit(id) || self.answer(id) || self.answer_about_search(id) || self.switch_vpn(id) {
             return;
         }
-        if id == OPEN_OVERVIEW {
+        if self.menu == Some(Menu::Search)
+            && let Some(found) = self.found_at(id)
+        {
+            self.open_found(found);
+        } else if let Some(Menu::Confirm(end)) = self.menu
+            && id == CONFIRM
+        {
+            self.leave(end);
+        } else if id == FIND {
+            self.toggle(Menu::Search);
+        } else if id == OPEN_OVERVIEW {
             self.open_menu(Menu::Overview);
         } else if id == WINDOWS {
             self.toggle(Menu::Windows);
@@ -735,8 +767,7 @@ impl State {
         } else if id == SILENCE {
             self.toggle_silence();
         } else if id == QUIET {
-            self.notifications.is_quiet = !self.notifications.is_quiet;
-            self.commands.push(Command::SaveNotifications);
+            self.toggle_quiet();
         } else if id == CLEAR {
             self.received.entries.clear();
         } else if id == BANNER_CLOSE {
@@ -818,6 +849,11 @@ impl State {
         }
     }
 
+    pub(crate) fn toggle_quiet(&mut self) {
+        self.notifications.is_quiet = !self.notifications.is_quiet;
+        self.commands.push(Command::SaveNotifications);
+    }
+
     /// Numero della notifica a cui appartiene un pulsante.
     fn entry(&self, id: WidgetId, button: WidgetId) -> Option<u32> {
         let mut numbers = self.entries().iter().map(|entry| entry.number);
@@ -865,13 +901,13 @@ impl State {
     }
 
     /// Avvia chi legge lo schermo. Lo fa prima di mostrare la propria finestra, quindi un menu aperto resta visibile.
-    fn take_screenshot(&mut self) {
+    pub(crate) fn take_screenshot(&mut self) {
         if self.installed.iter().any(|it| it.name == SHOT) {
             self.launch(SHOT.into());
         }
     }
 
-    fn open_from_launcher(&mut self, index: usize) {
+    pub(crate) fn open_from_launcher(&mut self, index: usize) {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
         self.use_application(index);
@@ -921,6 +957,9 @@ impl Application for Face<'_> {
             Part::Menu if self.state.menu == Some(Menu::Launcher) => {
                 Some(launcher::layer(self.state, theme))
             }
+            Part::Menu if self.state.menu == Some(Menu::Search) => {
+                Some(find::layer(self.state, theme, Some(height)))
+            }
             Part::Menu if self.state.menu == Some(Menu::Notifications) => {
                 Some(notifications::list(self.state, theme))
             }
@@ -956,6 +995,10 @@ impl Application for Face<'_> {
 
     fn restyled(&mut self, theme: &ResolvedTheme) {
         self.state.shown = Some(Shown::new(theme));
+    }
+
+    fn choose(&mut self, field: WidgetId, is_down: bool) -> Option<WidgetId> {
+        (field == QUERY).then(|| self.state.choose_result(is_down))?
     }
 
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {

@@ -41,7 +41,7 @@ Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le rig
 
 *Schermate reali in QEMU, affiancate.*
 
-La pagina "Tastiera" elenca venti operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
+La pagina "Tastiera" elenca ventuno operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
 
 - Si tiene premuto Sistema, Maiusc+Sistema, Ctrl+Sistema o Ctrl+Alt, insieme a una lettera o a una cifra. Con Ctrl o Alt da soli un'applicazione perderebbe le proprie, come Ctrl+C.
 - Una combinazione già in uso non si toglie a un'altra operazione: la pagina dice quale la usa.
@@ -49,6 +49,8 @@ La pagina "Tastiera" elenca venti operazioni del sistema. Di ognuna si può camb
 - Ctrl+Alt+Esc e Ctrl+Alt+Canc non si cambiano: la prima ripristina, la seconda blocca lo schermo.
 
 Nel file ogni scorciatoia cambiata è una riga `tasti`, per esempio `tasti = launcher ctrl+alt+tasto:b` o `tasti = impostazioni nessuna`. File e messaggi arrivano a 1000 byte: chi cambiasse quasi tutte le scorciatoie e anche i gesti riceve un avviso, e resta ciò che aveva.
+
+Se una versione nuova usa per ricerca o launcher una combinazione che l'utente aveva già dato ad altro, vale la scelta dell'utente ([decisione 0260](../decisions/0260-ricerca-sopra-alle-finestre.md#scorciatoie-già-cambiate)).
 
 ## Disposizione dei tasti
 
