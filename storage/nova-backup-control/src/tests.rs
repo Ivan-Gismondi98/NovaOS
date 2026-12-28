@@ -16,11 +16,22 @@ fn requests_survive_the_trip() {
         Request::Restore(COPY, "2026-12-27 10.30"),
         Request::GetRecoveryKey,
         Request::ForgetRecoveryKey,
+        Request::Browse(COPY),
+        Request::GetItem(COPY, 300, ""),
+        Request::GetItem(COPY, 0, "Viaggi/Fiordi è"),
+        Request::RestoreItem(COPY, "Copia 3", "Viaggi/mappa.txt"),
     ] {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data).unwrap();
         assert_eq!(Request::decode(kind, &data[..length]), Some(request));
-        if !matches!(request, Request::Adopt(..) | Request::Restore(..)) {
+        let ends_with_text = matches!(
+            request,
+            Request::Adopt(..)
+                | Request::Restore(..)
+                | Request::GetItem(..)
+                | Request::RestoreItem(..)
+        );
+        if !ends_with_text {
             assert_eq!(Request::decode(kind, &data[..=length]), None);
         }
     }
@@ -59,6 +70,15 @@ fn replies_survive_the_trip() {
         })),
         Reply::RecoveryKey(None),
         Reply::RecoveryKey(Some(KEY.into())),
+        Reply::Item(None),
+        Reply::Item(Some(Item {
+            name: "Viaggi".into(),
+            kind: ItemKind::Folder,
+        })),
+        Reply::Item(Some(Item {
+            name: "è".repeat(127),
+            kind: ItemKind::File { bytes: 1 << 40 },
+        })),
         Reply::Accepted,
         Reply::Busy,
         Reply::Refused,
@@ -67,6 +87,7 @@ fn replies_survive_the_trip() {
     replies.extend(FAILURES.map(|failure| state(Activity::Idle, Some(Outcome::Failed(failure)))));
     for outcome in [
         Outcome::Ready,
+        Outcome::Listed,
         Outcome::Copied { skipped: 4 },
         Outcome::Restored {
             files: 9,
@@ -119,8 +140,13 @@ fn a_restored_folder_stays_where_it_belongs() {
     ] {
         assert!(!is_valid_folder(name), "{name}");
         let mut data = [0; MAX_LENGTH];
-        let (kind, length) = Request::Restore(COPY, name).encode(&mut data).unwrap();
-        assert_eq!(Request::decode(kind, &data[..length]), None);
+        for request in [
+            Request::Restore(COPY, name),
+            Request::RestoreItem(COPY, name, "lettera.txt"),
+        ] {
+            let (kind, length) = request.encode(&mut data).unwrap();
+            assert_eq!(Request::decode(kind, &data[..length]), None);
+        }
     }
 }
 
@@ -133,6 +159,10 @@ fn unknown_values_are_refused() {
         wrong[index] = 9;
         assert_eq!(Reply::decode(kind, &wrong[..length]), None);
     }
+    let (kind, length) = Request::RestoreItem(COPY, "Copia", "")
+        .encode(&mut data)
+        .unwrap();
+    assert_eq!(Request::decode(kind, &data[..length]), None);
     assert_eq!(Request::decode(99, &[]), None);
     assert_eq!(Reply::decode(99, &[]), None);
 }

@@ -8,13 +8,17 @@ pub mod disks;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nova_backup::{
-    Archive, CopyId, Error, Existing, HEADER, Key, Random, RecoveryKey, Restored, Source, Totals,
+    Archive, CopyId, Error, Existing, HEADER, Key, Kind, Random, RecoveryKey, Restored, Source,
+    Totals,
 };
-use nova_backup_control::{Content, PARTIAL, Saved, free_name};
+use nova_backup_control::{Content, Item, ItemKind, PARTIAL, Saved, free_name};
+
+use control::Listing;
 
 /// Cartella dell'archivio, nella radice del disco esterno.
 pub const FOLDER: &str = "Copie NOVA OS";
@@ -145,6 +149,41 @@ pub fn back_up(
     })
 }
 
+/// I documenti di una copia. Come in RustyFiles, ciò che ha un nome che inizia con un punto non si mostra.
+pub fn list(disk: &Path, key: &Key, copy: CopyId) -> Result<Listing, Error> {
+    let archive = Archive::open_with(&archive_folder(disk), key)?;
+    let documents = format!("{HOME}/{DOCUMENTS}/");
+    // I documenti ci sono sempre, anche vuoti.
+    let mut listing = Listing::from([(String::new(), Vec::new())]);
+    for entry in archive.entries(copy)? {
+        let Some(path) = entry.path.strip_prefix(&documents) else {
+            continue;
+        };
+        if path.split('/').any(|name| name.starts_with('.')) {
+            continue;
+        }
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let kind = match entry.kind {
+            Kind::Folder => {
+                listing.entry(path.into()).or_default();
+                ItemKind::Folder
+            }
+            Kind::File { length } => ItemKind::File { bytes: length },
+        };
+        listing.entry(folder.into()).or_default().push(Item {
+            name: name.into(),
+            kind,
+        });
+    }
+    for items in listing.values_mut() {
+        items.sort_by_cached_key(|item| {
+            let is_file = item.kind != ItemKind::Folder;
+            (is_file, item.name.to_lowercase(), item.name.clone())
+        });
+    }
+    Ok(listing)
+}
+
 /// Ripristina i documenti di una copia in `target`, in una cartella nuova che compare solo quando è completa.
 pub fn restore(
     disk: &Path,
@@ -153,6 +192,49 @@ pub fn restore(
     target: &Path,
     folder: &str,
 ) -> Result<Restored, Error> {
+    let documents = format!("{HOME}/{DOCUMENTS}");
+    restore_with(disk, key, copy, target, &documents, |partial| {
+        fs::rename(partial.join(&documents), free_name(target, folder)?)
+    })
+}
+
+/// Come [`restore`], ma nella cartella nuova c'è soltanto il file o la cartella in `path`, che parte dai documenti.
+pub fn restore_item(
+    disk: &Path,
+    key: &Key,
+    copy: CopyId,
+    target: &Path,
+    folder: &str,
+    path: &str,
+) -> Result<Restored, Error> {
+    let source = format!("{HOME}/{DOCUMENTS}/{path}");
+    let restored = restore_with(disk, key, copy, target, &source, |partial| {
+        let restored = partial.join(&source);
+        // Un file che la copia non contiene più per intero.
+        if !restored.try_exists()? {
+            return Ok(());
+        }
+        let new = partial.join("nuova");
+        fs::create_dir(&new)?;
+        let name = restored.file_name().unwrap_or_default();
+        fs::rename(&restored, new.join(name))?;
+        fs::rename(new, free_name(target, folder)?)
+    })?;
+    if restored.files == 0 && !restored.damaged.is_empty() {
+        return Err(Error::Damaged);
+    }
+    Ok(restored)
+}
+
+/// Ripristina `path` in una cartella provvisoria, che `finish` porta al suo posto.
+fn restore_with(
+    disk: &Path,
+    key: &Key,
+    copy: CopyId,
+    target: &Path,
+    path: &str,
+    finish: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<Restored, Error> {
     let archive = Archive::open_with(&archive_folder(disk), key)?;
     let partial = target.join(PARTIAL);
     // Di un ripristino interrotto.
@@ -160,10 +242,9 @@ pub fn restore(
         fs::remove_dir_all(&partial)?;
     }
     fs::create_dir(&partial)?;
-    let documents = format!("{HOME}/{DOCUMENTS}");
-    let result = archive.restore(copy, Some(&documents), &partial, Existing::Keep);
+    let result = archive.restore(copy, Some(path), &partial, Existing::Keep);
     let restored = result.and_then(|restored| {
-        fs::rename(partial.join(documents), free_name(target, folder)?)?;
+        finish(&partial)?;
         Ok(restored)
     });
     // Se non è riuscito, lo spazio serve ad altro.

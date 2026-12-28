@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
-use nova_backup_control::{Request as BackupRequest, State as BackupState};
+use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
@@ -523,6 +523,10 @@ impl rusty_settings::Services for Services {
 
     fn backup_contents(&mut self) -> BackupContents {
         self.0.borrow().copies.contents.clone()
+    }
+
+    fn backup_items(&mut self, _: CopyId, folder: &str) -> Option<Vec<Item>> {
+        Some(crate::files::items(folder))
     }
 
     fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool {

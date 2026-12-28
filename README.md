@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
+**Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
 
-Su 248 voci, 8 sono complete, 173 funzionano solo in QEMU e 67 sono da fare.
+Su 248 voci, 8 sono complete, 174 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 248 voci, 8 sono complete, 173 funzionano solo in QEMU e 67 sono da fare.
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 61 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 36% | 0 | 8 | 3 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 40% | 0 | 9 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
@@ -413,7 +413,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- Per le copie di sicurezza si sceglie un disco esterno e si scrive su carta la chiave di recupero. Da allora si fanno da sole, e i documenti di una copia si ripristinano in una cartella nuova, senza toccare quelli di adesso.
+- Per le copie di sicurezza si sceglie un disco esterno e si scrive su carta la chiave di recupero. Da allora si fanno da sole, e i documenti di una copia si ripristinano in una cartella nuova, senza toccare quelli di adesso. Si può anche sfogliare una copia e recuperare un solo file.
 
 - Ogni utente ritrova le proprie scelte dopo il riavvio. Un file rovinato o uno spegnimento improvviso non impediscono l'accesso.
 

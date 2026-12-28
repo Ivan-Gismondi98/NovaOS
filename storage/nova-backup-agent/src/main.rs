@@ -26,13 +26,14 @@ mod program {
     use std::thread;
     use std::time::Duration;
 
-    use nova_backup::Key;
+    use nova_backup::{Key, Restored};
     use nova_backup_agent::control::{Control, Job};
     use nova_backup_agent::disks::{
         RESTORE, Result, adopt, all_volumes, choose, failure, now, random, read_key, with_volume,
     };
     use nova_backup_agent::{
-        COMPLETED, Done, FAILED, Failures, INTERVAL, back_up, has_archive, look, restore, time_left,
+        COMPLETED, Done, FAILED, Failures, INTERVAL, back_up, has_archive, list, look, restore,
+        restore_item, time_left,
     };
     use nova_backup_control::{Activity, Content, Disk, MAX_LENGTH, Outcome, PROTOCOL, Request};
     use nova_external_disks::{ExternalDisks, Id, Volume};
@@ -324,18 +325,34 @@ mod program {
                     self.finish(&result, copied);
                 }
                 Job::Restore(copy, folder) => {
-                    let result = self.own_disk().and_then(|id| {
-                        let key = self.key.clone().ok_or("nessuna chiave")?;
-                        with_volume(&self.disks, &id, false, |disk| {
-                            Ok(restore(disk, &key, copy, Path::new(RESTORE), &folder)?)
-                        })
+                    let result = self.read_archive(|disk, key| {
+                        restore(disk, key, copy, Path::new(RESTORE), &folder)
                     });
-                    self.finish(&result, |restored| Outcome::Restored {
-                        files: count(restored.files),
-                        damaged: count(restored.damaged.len() as u64),
+                    self.finish(&result, restored);
+                }
+                Job::RestoreItem(copy, folder, path) => {
+                    let result = self.read_archive(|disk, key| {
+                        restore_item(disk, key, copy, Path::new(RESTORE), &folder, &path)
                     });
+                    self.finish(&result, restored);
+                }
+                Job::Browse(copy) => {
+                    let result = self.read_archive(|disk, key| list(disk, key, copy));
+                    let result =
+                        result.map(|listing| self.shared.lock().set_listing(copy, listing));
+                    self.finish(&result, |()| Outcome::Listed);
                 }
             }
+        }
+
+        /// Usa le copie dell'utente senza modificarle.
+        fn read_archive<T>(
+            &self,
+            operation: impl FnOnce(&Path, &Key) -> std::result::Result<T, nova_backup::Error>,
+        ) -> Result<T> {
+            let id = self.own_disk()?;
+            let key = self.key.as_ref().ok_or("nessuna chiave")?;
+            with_volume(&self.disks, &id, false, |disk| Ok(operation(disk, key)?))
         }
 
         fn own_disk(&self) -> Result<Id> {
@@ -363,6 +380,13 @@ mod program {
 
     fn count(number: u64) -> u32 {
         number.try_into().unwrap_or(u32::MAX)
+    }
+
+    fn restored(restored: &Restored) -> Outcome {
+        Outcome::Restored {
+            files: count(restored.files),
+            damaged: count(restored.damaged.len() as u64),
+        }
     }
 
     fn copied(done: &Done) -> Outcome {

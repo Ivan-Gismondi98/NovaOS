@@ -5,7 +5,7 @@ use core::time::Duration;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Message};
 
-use crate::{Disk, MAX_LENGTH, PROTOCOL, Reply, Request, Saved, State};
+use crate::{CopyId, Disk, Item, MAX_LENGTH, PROTOCOL, Reply, Request, Saved, State};
 
 /// Il programma risponde sempre subito, anche mentre copia.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
@@ -59,6 +59,19 @@ impl Backups {
             }
         }
         Ok(copies)
+    }
+
+    /// Una cartella della copia letta con [`Request::Browse`], prima le cartelle e poi i file.
+    pub fn items(&self, copy: CopyId, folder: &str) -> Result<Vec<Item>, Error> {
+        let mut items = Vec::new();
+        for index in 0..u16::MAX {
+            match self.ask(&Request::GetItem(copy, index, folder))? {
+                Reply::Item(Some(item)) => items.push(item),
+                Reply::Item(None) => break,
+                _ => return Err(Error::Unavailable),
+            }
+        }
+        Ok(items)
     }
 
     pub fn recovery_key(&self) -> Result<Option<String>, Error> {

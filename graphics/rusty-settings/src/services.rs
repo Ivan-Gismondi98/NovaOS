@@ -1,7 +1,7 @@
 //! Ciò che la finestra chiede al sistema.
 
 use nova_audio_protocol::Device;
-use nova_backup_control::{Request as BackupRequest, State as BackupState};
+use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_file_choice::{Chosen, Wanted};
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
@@ -113,6 +113,9 @@ pub trait Services {
 
     /// Dischi, copie e chiave di recupero.
     fn backup_contents(&mut self) -> BackupContents;
+
+    /// Una cartella della copia letta con [`BackupRequest::Browse`]. Il percorso parte dai documenti.
+    fn backup_items(&mut self, copy: CopyId, folder: &str) -> Option<Vec<Item>>;
 
     /// Falso se il servizio rifiuta, o sta già facendo altro.
     fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool;

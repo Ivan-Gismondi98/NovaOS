@@ -1,9 +1,11 @@
 //! File di una sessione finta, uguali a quelli dello scenario `rustyfiles`.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use nova_backup_control::{Item, ItemKind};
 use nova_preferences::TimeZone;
 use rusty_files::{Content, Disk, Disks};
 
@@ -57,6 +59,38 @@ pub(crate) const STICK: &str = "LE MIE FOTO";
 pub(crate) const UNKNOWN: &str = "Disco da 67,1 MB";
 /// Lo stesso, preparato: resta il volume, da 62 MiB.
 const PREPARED: &str = "Disco da 65,0 MB";
+
+/// Una cartella dei documenti come si vede in una copia, nello scenario `impostazioni-copie`.
+pub(crate) fn items(folder: &str) -> Vec<Item> {
+    // La crea il gestore delle applicazioni quando si aprono le Impostazioni.
+    let paths = [("Profili/", 0)].into_iter();
+    let paths = paths.chain(DOCUMENTS.map(|(path, text)| (path, text.len())));
+    let mut items = BTreeMap::new();
+    for (path, bytes) in paths.chain([(PHOTO.0, PHOTO.1.len())]) {
+        let rest = match folder {
+            "" => Some(path),
+            _ => path
+                .strip_prefix(folder)
+                .and_then(|rest| rest.strip_prefix('/')),
+        };
+        let Some(rest) = rest else {
+            continue;
+        };
+        let (name, kind) = match rest.split_once('/') {
+            Some((name, _)) => (name, ItemKind::Folder),
+            None => (
+                rest,
+                ItemKind::File {
+                    bytes: bytes as u64,
+                },
+            ),
+        };
+        let is_file = kind != ItemKind::Folder;
+        let name = String::from(name);
+        items.insert((is_file, name.to_lowercase()), Item { name, kind });
+    }
+    items.into_values().collect()
+}
 
 /// La cartella con i documenti di un utente nello scenario `scelta-file`.
 pub(crate) fn create_with_sounds(place: &Path, user: &str) -> Outcome<PathBuf> {

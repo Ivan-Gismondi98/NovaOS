@@ -18,7 +18,9 @@ pub use client::{Backups, Error};
 pub const SERVICE: &str = "copie";
 pub const PROTOCOL: u32 = u32::from_le_bytes(*b"COPI");
 /// Byte di un messaggio.
-pub const MAX_LENGTH: usize = 128;
+pub const MAX_LENGTH: usize = 1024;
+/// Byte del percorso di un documento. Uno più lungo si ripristina con la cartella che lo contiene.
+pub const MAX_PATH: usize = 900;
 /// Byte del nome di un disco. Il resto si tralascia.
 pub const MAX_NAME: usize = 64;
 /// Byte del nome di una cartella ripristinata.
@@ -51,6 +53,13 @@ pub enum Request<'a> {
     GetRecoveryKey,
     /// L'utente ha scritto la chiave di recupero: nessuno la può più leggere.
     ForgetRecoveryKey,
+    /// Legge l'elenco dei documenti di una copia. Finito, si sfogliano con [`Self::GetItem`].
+    Browse(CopyId),
+    /// Voce in questa posizione di una cartella dell'ultima copia letta. Il percorso parte dai documenti, che sono
+    /// vuoto. Risposta: [`Reply::Item`].
+    GetItem(CopyId, u16, &'a str),
+    /// Ripristina una sola voce in una cartella nuova, con questo nome. Il percorso è come in [`Self::GetItem`].
+    RestoreItem(CopyId, &'a str, &'a str),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +71,8 @@ pub enum Reply {
     Copy(Option<Saved>),
     /// `None` se non ce n'è una da mostrare.
     RecoveryKey(Option<String>),
+    /// `None` oltre l'ultima.
+    Item(Option<Item>),
     /// L'operazione è cominciata, o è già finita.
     Accepted,
     /// Un'altra operazione è in corso.
@@ -93,6 +104,8 @@ pub enum Activity {
     Preparing,
     Copying,
     Restoring,
+    /// Legge l'elenco di una copia.
+    Reading,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +121,8 @@ pub enum Outcome {
         /// File che la copia non contiene più per intero.
         damaged: u32,
     },
+    /// L'elenco di una copia è pronto.
+    Listed,
     Failed(Failure),
 }
 
@@ -158,6 +173,19 @@ pub struct Saved {
     pub bytes: u64,
     /// File e cartelle che non si sono potuti leggere.
     pub skipped: u64,
+}
+
+/// File o cartella dentro a una copia.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub name: String,
+    pub kind: ItemKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    Folder,
+    File { bytes: u64 },
 }
 
 /// Una cartella ripristinata ha un nome semplice: diventa parte di un percorso.
@@ -245,6 +273,23 @@ impl<'a> Request<'a> {
             }
             Self::GetRecoveryKey => 8,
             Self::ForgetRecoveryKey => 9,
+            Self::Browse(copy) => {
+                writer.put(copy)?;
+                10
+            }
+            Self::GetItem(copy, index, folder) => {
+                writer.put(copy)?;
+                writer.put(&index.to_le_bytes())?;
+                writer.put(folder.as_bytes())?;
+                11
+            }
+            Self::RestoreItem(copy, folder, path) => {
+                writer.put(copy)?;
+                writer.put(&[folder.len().try_into().ok()?])?;
+                writer.put(folder.as_bytes())?;
+                writer.put(path.as_bytes())?;
+                12
+            }
         };
         Some((kind, writer.length))
     }
@@ -269,17 +314,30 @@ impl<'a> Request<'a> {
             }
             8 => Self::GetRecoveryKey,
             9 => Self::ForgetRecoveryKey,
+            10 => Self::Browse(take(data)?),
+            11 => {
+                let (copy, index) = (take(data)?, u16::from_le_bytes(take(data)?));
+                return Some(Self::GetItem(copy, index, text(data, MAX_PATH)?));
+            }
+            12 => {
+                let (copy, [length]) = (take(data)?, take(data)?);
+                let (folder, path) = data.split_at_checked(length.into())?;
+                let folder = text(folder, MAX_FOLDER).filter(|name| is_valid_folder(name))?;
+                let path = text(path, MAX_PATH).filter(|path| !path.is_empty())?;
+                return Some(Self::RestoreItem(copy, folder, path));
+            }
             _ => return None,
         };
         data.is_empty().then_some(request)
     }
 }
 
-const ACTIVITIES: [Activity; 4] = [
+const ACTIVITIES: [Activity; 5] = [
     Activity::Idle,
     Activity::Preparing,
     Activity::Copying,
     Activity::Restoring,
+    Activity::Reading,
 ];
 const FAILURES: [Failure; 6] = [
     Failure::Disk,
@@ -312,6 +370,7 @@ impl State {
             Some(Outcome::Copied { skipped }) => (2, skipped, 0),
             Some(Outcome::Restored { files, damaged }) => (3, files, damaged),
             Some(Outcome::Failed(failure)) => (4, failure as u32, 0),
+            Some(Outcome::Listed) => (5, 0, 0),
         };
         writer.put(&[
             self.activity as u8,
@@ -336,6 +395,7 @@ impl State {
             (2, skipped, 0) => Some(Outcome::Copied { skipped }),
             (3, files, damaged) => Some(Outcome::Restored { files, damaged }),
             (4, failure, 0) => Some(Outcome::Failed(*FAILURES.get(failure as usize)?)),
+            (5, 0, 0) => Some(Outcome::Listed),
             _ => return None,
         };
         Some(Self {
@@ -380,6 +440,18 @@ impl Reply {
                 writer.put(key.as_deref().unwrap_or_default().as_bytes())?;
                 104
             }
+            Self::Item(item) => {
+                if let Some(item) = item {
+                    let (kind, bytes) = match item.kind {
+                        ItemKind::Folder => (0, 0),
+                        ItemKind::File { bytes } => (1, bytes),
+                    };
+                    writer.put(&[kind])?;
+                    writer.put(&bytes.to_le_bytes())?;
+                    writer.put(item.name.as_bytes())?;
+                }
+                108
+            }
             Self::Accepted => 105,
             Self::Busy => 106,
             Self::Refused => 107,
@@ -392,8 +464,9 @@ impl Reply {
         let data = &mut data;
         let reply = match kind {
             101 => Self::State(State::decode(data)?),
-            102 | 103 if data.is_empty() => match kind {
+            102 | 103 | 108 if data.is_empty() => match kind {
                 102 => Self::Disk(None),
+                108 => Self::Item(None),
                 _ => Self::Copy(None),
             },
             102 => {
@@ -419,6 +492,16 @@ impl Reply {
             104 => {
                 let key = text(data, MAX_LENGTH)?;
                 return Some(Self::RecoveryKey((!key.is_empty()).then(|| key.into())));
+            }
+            108 => {
+                let ([kind], bytes) = (take(data)?, u64::from_le_bytes(take(data)?));
+                let kind = match (kind, bytes) {
+                    (0, 0) => ItemKind::Folder,
+                    (1, bytes) => ItemKind::File { bytes },
+                    _ => return None,
+                };
+                let name = text(data, MAX_LENGTH)?.into();
+                return Some(Self::Item(Some(Item { name, kind })));
             }
             105 => Self::Accepted,
             106 => Self::Busy,

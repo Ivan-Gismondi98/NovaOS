@@ -8,6 +8,7 @@
 mod account;
 mod backups;
 mod clock;
+mod copy_contents;
 mod gestures;
 mod network;
 mod own_gestures;
