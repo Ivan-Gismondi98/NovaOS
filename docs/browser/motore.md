@@ -69,7 +69,7 @@ cargo run -p nova-engine-test -- <percorso di nova-engine> immagine.rgba
 | Avvio del motore | 10 s | 0,2 s |
 | Prima pagina, a motore pronto | 14 s | 0,7 s |
 | Immagine dopo un clic | 0,6-0,7 s | 0,02 s |
-| Memoria del motore | 436 MiB dopo la prima pagina, 446 dopo il clic, su 640 concessi | non misurata |
+| Memoria del motore | 436 MiB dopo la prima pagina, 446 dopo il clic. Può usarne fino a 1 GiB, se la sessione ne ha | non misurata |
 
 All'inizio di questa tappa la prima pagina ne richiedeva 117 e il clic 11. Il tempo si perdeva in risvegli di thread che non dovevano fare nulla e nella lettura di tutti i caratteri: vedere la [decisione 0236](../decisions/0236-motore-di-nova-browser.md). Ciò che resta è quasi tutto la preparazione dei programmi con cui Mesa disegna senza scheda video.
 
