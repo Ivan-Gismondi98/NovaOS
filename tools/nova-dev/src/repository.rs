@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,6 +14,10 @@ use crate::cli::RepositoryOptions;
 use crate::package::read_key;
 
 const DAY: u64 = 24 * 60 * 60;
+/// Contiene il nome di un file che arriva solo per metà, se non lo si chiede dal byte a cui ci si è interrotti.
+pub(crate) const CUT: &str = "interrotto.txt";
+/// Creato quando qualcuno riprende quel file.
+pub(crate) const RESUMED: &str = "ripreso.txt";
 
 pub(crate) fn create(options: &RepositoryOptions) -> Result<(), Error> {
     let key = read_key(&options.key)?;
@@ -139,12 +143,28 @@ pub(crate) fn respond_to(
         .filter(|path| is_valid_path(path))
         .and_then(|path| File::open(folder.join(path)).ok());
     if let Some(mut file) = file {
-        let length = file.metadata()?.len();
-        write!(
-            output,
-            "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n"
-        )?;
-        io::copy(&mut file, output)?;
+        let total = file.metadata()?.len();
+        let start = lines
+            .iter()
+            .find_map(|line| line.strip_prefix("Range: bytes=")?.split('-').next())
+            .and_then(|start| start.parse().ok())
+            .filter(|start| (1..total).contains(start));
+        if let Some(start) = start {
+            file.seek(SeekFrom::Start(start))?;
+            fs::write(folder.join(RESUMED), start.to_string())?;
+            write!(
+                output,
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{}/{total}\r\n\r\n",
+                total - start,
+                total - 1
+            )?;
+        } else {
+            write!(output, "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n")?;
+        }
+        let is_cut = start.is_none()
+            && fs::read_to_string(folder.join(CUT)).is_ok_and(|cut| path == Some(cut.as_str()));
+        let length = if is_cut { total / 2 } else { total };
+        io::copy(&mut file.take(length), output)?;
     } else {
         output.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")?;
     }
@@ -198,6 +218,23 @@ mod tests {
             let missing = respond(&format!("GET /archivio/{path} HTTP/1.1\r\n\r\n"));
             assert!(missing.starts_with(b"HTTP/1.1 404"), "{path}");
         }
+
+        // Interrotto a metà, riprende da dove lo si chiede.
+        fs::write(archive.join(CUT), "editor-1.9.0.nova").unwrap();
+        let content = fs::read(archive.join("editor-1.9.0.nova")).unwrap();
+        let (length, half) = (content.len(), content.len() / 2);
+        let cut = respond("GET /archivio/editor-1.9.0.nova HTTP/1.1\r\n\r\n");
+        assert!(cut.ends_with(&content[..half]) && !archive.join(RESUMED).exists());
+        let rest = respond(&format!(
+            "GET /archivio/editor-1.9.0.nova HTTP/1.1\r\nRange: bytes={half}-\r\n\r\n"
+        ));
+        let expected = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {half}-{}/{length}\r\n\r\n",
+            length - half,
+            length - 1
+        );
+        assert_eq!(rest, [expected.as_bytes(), &content[half..]].concat());
+        assert!(archive.join(RESUMED).exists());
 
         create("2.0.0", &key);
         assert!(write(&archive, "Prova", 30, &key).is_err());

@@ -27,6 +27,7 @@ Comandi:
   sdk        Prepara nella cartella indicata il kit per scrivere applicazioni fuori dal repository
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
+  release    Prepara i file di una nuova versione del sistema, senza pubblicarli
   dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
   fingerprints Scrive le impronte dei file del sistema, per confrontarle
   progress   Ricalcola la statistica di avanzamento del README
@@ -37,6 +38,12 @@ Uso di key, package e repository:
   cargo nova change-key <cartella> --key <file della vecchia chiave> --new <nuova chiave pubblica>
   cargo nova package <cartella> --key <file> --output <file.nova>
   cargo nova repository <cartella> --key <file> --name <nome> --days <validità>
+
+Uso di release:
+  cargo nova release <cartella> --version <1.2.3> --key <file> [--days <validità, predefiniti 90>]
+  cargo nova release <cartella> --version <1.2.3> --test
+  Se la cartella contiene già l'immagine di quella versione, rinnova soltanto l'annuncio.
+  Con --test usa la chiave di prova: il risultato non va pubblicato.
 
 Uso di fuzz:
   cargo nova fuzz [--seconds <per bersaglio, predefiniti 60>] [--seed <numero>] [bersaglio...]
@@ -108,6 +115,7 @@ pub(crate) enum Command {
     ChangeKey(ChangeKeyOptions),
     Package(PackageOptions),
     Repository(RepositoryOptions),
+    Release(ReleaseOptions),
     Dependencies,
     Fingerprints,
     /// Ricalcola la statistica del README.
@@ -153,6 +161,17 @@ pub(crate) struct RepositoryOptions {
     pub(crate) key: PathBuf,
     pub(crate) name: String,
     /// Validità dell'indice, che va creato di nuovo prima della scadenza.
+    pub(crate) days: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ReleaseOptions {
+    /// Cartella da pubblicare.
+    pub(crate) folder: PathBuf,
+    pub(crate) version: [u32; 3],
+    /// Se manca si usa la chiave di prova.
+    pub(crate) key: Option<PathBuf>,
+    /// Validità dell'annuncio, che va rinnovato prima della scadenza.
     pub(crate) days: u32,
 }
 
@@ -224,6 +243,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("sdk") => Command::Kit(args.next().ok_or("manca la cartella del kit")?.into()),
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
+        Some("release") => return parse_release(args),
         Some("dependencies") => Command::Dependencies,
         Some("fingerprints") => Command::Fingerprints,
         Some("progress") => Command::Progress,
@@ -444,6 +464,42 @@ fn parse_repository(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     }))
 }
 
+fn parse_release(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
+    let folder = args.next().ok_or("manca la cartella della versione")?;
+    let (mut version, mut key, mut days, mut is_test) = (None, None, Some(90), false);
+    while let Some(option) = args.next() {
+        if option == "--test" {
+            is_test = true;
+            continue;
+        }
+        let value = args
+            .next()
+            .ok_or_else(|| format!("manca il valore di {}", option.display()))?;
+        match option.to_str() {
+            Some("--version") => version = value.to_str().and_then(parse_version),
+            Some("--key") => key = Some(value.into()),
+            Some("--days") => days = value.to_str().and_then(|text| text.parse().ok()),
+            _ => return Err(format!("opzione sconosciuta: {}", option.display())),
+        }
+    }
+    if is_test == key.is_some() {
+        return Err("serve --key oppure --test".into());
+    }
+    Ok(Command::Release(ReleaseOptions {
+        folder: folder.into(),
+        version: version.ok_or("manca --version, o non è nella forma 1.2.3")?,
+        key,
+        days: days
+            .filter(|days| *days > 0)
+            .ok_or("--days non è un numero di giorni")?,
+    }))
+}
+
+fn parse_version(text: &str) -> Option<[u32; 3]> {
+    let numbers: Option<Vec<u32>> = text.split('.').map(|part| part.parse().ok()).collect();
+    numbers?.try_into().ok()
+}
+
 fn parse_scenario(value: &OsString) -> Result<&'static Scenario, String> {
     value
         .to_str()
@@ -627,6 +683,35 @@ mod tests {
         assert_eq!(options.display, "vnc=:1");
         assert!(read(&["desktop", "--timeout", "5"]).is_err());
         assert!(read(&["run", "--new"]).is_err());
+    }
+
+    #[test]
+    fn a_release_needs_a_key_or_an_explicit_test() {
+        let parse = |text: &str| parse(text.split(' ').map(OsString::from));
+        let options = |key: Option<&str>, days| ReleaseOptions {
+            folder: "uscita".into(),
+            version: [1, 20, 3],
+            key: key.map(PathBuf::from),
+            days,
+        };
+        assert_eq!(
+            parse("release uscita --version 1.20.3 --key chiave"),
+            Ok(Command::Release(options(Some("chiave"), 90)))
+        );
+        assert_eq!(
+            parse("release uscita --test --days 7 --version 1.20.3"),
+            Ok(Command::Release(options(None, 7)))
+        );
+        for wrong in [
+            "release",
+            "release uscita --version 1.20.3",
+            "release uscita --version 1.20.3 --test --key chiave",
+            "release uscita --version 1.20 --test",
+            "release uscita --version 1.20.3 --test --days 0",
+            "release uscita --version 1.20.3 --test --altro x",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

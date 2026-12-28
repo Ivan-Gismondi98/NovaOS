@@ -27,7 +27,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Grafica | Toolkit NOVA in Rust; Graphics Server e Compositor in user-space | Cap. 17 |
 | AI | Facoltativa, senza accesso diretto al kernel né privilegi propri | Cap. 20; REV5 |
 | Autonomia | Funzioni essenziali senza rete, account, cloud o AI | REV5 |
-| Browser | NOVA Browser, in Rust, con Servo come motore isolato, che comprende parti in C++; telemetria e sync disattivati. Approvata da Il Señor il 26 dicembre 2026 | Cap. 22; [0089](0089-motore-e-nome-del-browser.md) |
+| Browser | NOVA Browser, in Rust, con Servo come motore isolato, l'unica parte che può contenere librerie C e C++. Si installa a parte. Telemetria e sync disattivati. Approvata da Il Señor il 26 e il 28 dicembre 2026 | Cap. 22; [0089](0089-motore-e-nome-del-browser.md), [0229](0229-servo-in-nova-os.md) |
 | Vault | RustyVault (era NOVA Vault), locale e cifrato, con backup su supporto esterno | Cap. 23; REV15 |
 | Nomi delle applicazioni | Famiglia Rusty per le applicazioni native, a partire da RustyFiles; NOVA resta alla piattaforma. Il browser resta NOVA Browser. Questioni aperte da R-02 a R-06 | REV15 |
 | Gestione applicazioni e servizi | Application Manager e Service Manager in user-space | REV4 |
@@ -130,7 +130,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | ID | Questione | Fonte |
 |---|---|---|
 | Q-01 | Chi può revocare la chiave persa o rubata di chi pubblica un'applicazione | [0118](0118-cambio-di-chiave.md) |
-| Q-02 | Server degli aggiornamenti, frequenza della ricerca e consenso dell'utente | [0119](0119-ricerca-delle-versioni.md) |
+| Q-02 | Frequenza della ricerca degli aggiornamenti e consenso dell'utente. Server scelto da Il Señor il 28 dicembre 2026: GitHub Releases, in un repository pubblico separato e gratuito | [0119](0119-ricerca-delle-versioni.md) |
 | Q-03 | Libreria vocale del lettore dello schermo. Scelta: `espeak-ng` in un programma separato, [0172](0172-voce-italiana.md) | REV20, cap. 3 |
 | Q-04 | Diritti sui formati exFAT e NTFS, prima di distribuire il sistema | [0116](0116-exfat.md), [0122](0122-ntfs.md) |
 | Q-05 | Prove su un computer reale e dispositivi da usare | REV20, cap. 3 |
@@ -403,8 +403,9 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0226](0226-archivi-con-https.md) | Archivi con connessioni cifrate | Presa per delega, da rivedere |
 | [0227](0227-appunti-e-schermo-per-le-applicazioni.md) | Appunti e schermo per chi scrive applicazioni | Approvata per delega, da rivedere |
 | [0228](0228-servizi-ritrovati.md) | Servizi ritrovati dopo un'interruzione | Approvata per delega, da rivedere |
-| [0229](0229-servo-in-nova-os.md) | Servo in NOVA OS | **Proposta**, decide Il Señor |
+| [0229](0229-servo-in-nova-os.md) | Servo in NOVA OS | Approvata; il porting nativo richiede un'altra approvazione |
 | [0230](0230-rustyvault.md) | RustyVault: archivio cifrato e finestra | Presa per delega, da rivedere; la cifratura attende un esperto |
 | [0231](0231-finestre-dei-programmi-linux.md) | Finestre dei programmi per Linux | Presa per delega, da rivedere |
 | [0232](0232-pulseaudio-per-i-programmi-linux.md) | PulseAudio per i programmi Linux | Presa per delega, da rivedere |
 | [0233](0233-blocchi-sui-file.md) | Blocchi sui file tra programmi | Presa per delega, da rivedere |
+| [0234](0234-scaricamento-da-github.md) | Aggiornamenti da GitHub Releases | Approvata; dettagli da rivedere |

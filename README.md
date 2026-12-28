@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 274 voci, 8 sono complete, 201 funzionano solo in QEMU e 65 sono da fare.
+Su 275 voci, 8 sono complete, 201 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 274 voci, 8 sono complete, 201 funzionano solo in QEMU e 65 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 68 | 8 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 34% | 0 | 11 | 5 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 8 | in corso |
@@ -518,7 +518,8 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 - Si può installare anche senza vedere lo schermo: Ctrl+Sistema+Invio accende una voce italiana, che legge tutto ciò che verrà cancellato prima della conferma. Bastano i tasti.
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
-- Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
+- Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle. Se la connessione si interrompe, riprende da dove era arrivato.
+- Un comando prepara i file di una nuova versione, con le licenze di tutte le librerie. Non pubblica nulla: il server sarà un repository pubblico e gratuito su GitHub, non ancora aperto.
 - Un amministratore installa una nuova versione dalle Impostazioni, da un file: si copia accanto a quella in uso mentre il computer resta utilizzabile, e si prova al riavvio. Se non parte, il computer torna a quella precedente.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
 - Con la stessa finestra si ripara un disco che non parte più. Prima si possono copiare i documenti su un disco USB, poi si corregge la tabella delle partizioni, si controllano i documenti, si torna alla versione precedente o si reinstalla il sistema conservando i dati. Ogni correzione si conferma, e nessuna elimina dei documenti.
@@ -574,7 +575,7 @@ Il browser non si può ancora usare. Sono pronti:
 
 *Immagine prodotta da Servo in NOVA OS, in QEMU, ancora senza una finestra.*
 
-**Limiti:** il motore non fa parte del sistema: [come portarlo](docs/decisions/0229-servo-in-nova-os.md) è una proposta da approvare. Manca l'interfaccia del browser. Le password di altri programmi non si importano.
+**Limiti:** il motore non fa parte del sistema: arriverà a tappe, [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md). Manca l'interfaccia del browser. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->

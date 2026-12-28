@@ -2,7 +2,7 @@
 
 - **Stato:** Presa durante la delega della notte del 27 dicembre, da rivedere. La cifratura attende un esperto
 - **Data:** 28 dicembre 2026
-- **Approvata da:** Da approvare
+- **Approvata da:** Il Señor ha approvato l'unione il 28 dicembre 2026, con l'avviso sulla cifratura. I dettagli sono da rivedere
 - **Riferimenti:** specifica, cap. 23; REV15; roadmap, Fase 16; decisioni [0031](0031-segreti.md), [0077](0077-copie-di-sicurezza.md) e [0086](0086-regole-delle-password.md)
 
 ## Contesto

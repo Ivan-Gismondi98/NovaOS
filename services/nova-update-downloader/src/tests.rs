@@ -84,7 +84,9 @@ fn the_image_must_be_the_announced_one() {
         (image([1, 0, 9], 1), 0),
         (image([1, 1, 0], 2), 0),
         ([&expected[..], &[0]].concat(), 0),
+        // Interrotta prima della fine: alla ripresa arriva di nuovo il file intero, che non si può accodare.
         (expected.clone(), 1),
+        (expected.clone(), 0),
     ]);
     let mut download = source.download(&announcement).unwrap();
     let mut data = download.head.clone();

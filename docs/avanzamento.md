@@ -298,7 +298,7 @@ Peso 3, conclusa.
 - QEMU, `pacchetti`: applicazioni firmate installate, aggiornate e rimosse, anche dopo il cambio della chiave di chi le pubblica
 - QEMU, `archivio`: applicazioni e aggiornamenti dalla rete
 - QEMU, `aggiornamento`: nuova versione del sistema firmata, con avvio di prova
-- QEMU, `aggiornamento-rete`: ricerca e scaricamento delle nuove versioni del sistema
+- QEMU, `aggiornamento-rete`: ricerca e scaricamento delle nuove versioni del sistema, con ripresa dopo un'interruzione
 - QEMU, `versione-errata`: ritorno automatico alla versione precedente
 - QEMU, `rustystore`: RustyStore, con archivi aggiunti dall'utente, installazione con ciò che serve e aggiornamenti
 - da fare: archivio ufficiale di NOVA OS
@@ -308,7 +308,8 @@ Peso 3, conclusa.
 - da fare: altre interfacce per gli sviluppatori: servizi
 - QEMU, `impostazioni-applicazioni`: applicazioni installate, aggiornate e rimosse dalle Impostazioni con un file
 - QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
-- da fare: ricerca periodica delle nuove versioni in rete, con il server scelto
+- da fare: ricerca giornaliera delle nuove versioni, con il consenso dell'utente
+- da fare: prima versione pubblicata su GitHub Releases, con licenza e chiave definitive
 - da fare: edizioni Light e Pro
 
 ## Fase 14B: Compatibilità con Linux

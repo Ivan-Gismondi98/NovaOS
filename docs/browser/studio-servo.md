@@ -1,6 +1,6 @@
 # Studio su Servo
 
-Prima prova di Servo, il motore scelto per NOVA Browser nella decisione [0089](../decisions/0089-motore-e-nome-del-browser.md), del 28 dicembre 2026. È uno studio: Servo non fa parte di NOVA OS. Come portarlo nel sistema è una proposta da approvare, la [0229](../decisions/0229-servo-in-nova-os.md).
+Prima prova di Servo, il motore scelto per NOVA Browser nella decisione [0089](../decisions/0089-motore-e-nome-del-browser.md), del 28 dicembre 2026. È uno studio: Servo non fa parte di NOVA OS. Come portarlo nel sistema è nella decisione [0229](../decisions/0229-servo-in-nova-os.md).
 
 ## Risultato
 
@@ -61,10 +61,10 @@ JavaScript funziona senza il compilatore al volo, cioè senza memoria che il pro
 - Il traduttore perdeva un avviso: `eventfd` scritto due volte senza letture, con `EPOLLET`, risvegliava il programma una volta sola. Servo restava fermo in metà degli avvii. È corretto, e lo prova lo scenario `linux-rete`.
 - Il canale con cui Servo parla tra processi diversi usa messaggi e file inviati attraverso `socketpair`, che il traduttore non offre. Nella prova si usa la variante in un solo processo.
 - Servo chiede anche `clone3`, `fstatfs`, `link` e `timerfd_create`, che mancano; prosegue lo stesso.
-- Il limite di 32 thread per processo basta per una pagina, non per passare a un'altra. Va rivisto, insieme alla memoria che ogni thread occupa nel kernel, prima della prima tappa della proposta.
+- Il limite di 32 thread per processo basta per una pagina, non per passare a un'altra. Va rivisto, insieme alla memoria che ogni thread occupa nel kernel, nella prima tappa.
 
 ## Limiti della prova
 
 - Nessuna rete da dentro NOVA OS, e una sola pagina per avvio.
 - La memoria concessa e il disco dello scenario erano più grandi del normale, solo per la prova.
-- Il programma di prova non è nel repository: aggiungere Servo alle dipendenze spetta all'approvazione della proposta.
+- Il programma di prova non è nel repository: si aggiunge con la prima tappa.

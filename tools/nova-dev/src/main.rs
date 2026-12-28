@@ -29,6 +29,7 @@ mod portable;
 mod preferences;
 mod progress;
 mod qmp;
+mod release;
 mod repairs;
 mod repository;
 mod scenario;
@@ -86,6 +87,7 @@ fn main() -> ExitCode {
             package::create(&options.folder, &options.key, &options.output)
         }
         Command::Repository(options) => repository::create(&options),
+        Command::Release(options) => release::create(&options),
         Command::Dependencies => dependencies::check(),
         Command::Fingerprints => fingerprints::print(),
         Command::Progress => progress::update(),
