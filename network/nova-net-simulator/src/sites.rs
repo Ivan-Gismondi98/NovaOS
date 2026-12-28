@@ -360,6 +360,8 @@ fn respond(request: &Request) -> Response {
         // Tre passaggi.
         (SHOP, _, "/sposta") => go("302 Found", "/sposta-ancora"),
         (SHOP, _, "/sposta-ancora") => go("301 Moved Permanently", "https://negozio.prova/qui"),
+        // Verso un sito che non c'è.
+        (SHOP, _, "/perso") => go("302 Found", "https://inventato.prova/"),
         (SHOP, _, "/qui") => page("Arrivato", "<p>Dopo due spostamenti.</p>"),
         (SHOP, "POST", "/entra") => {
             let name = field(&request.body, "nome");

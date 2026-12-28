@@ -15,5 +15,9 @@ nova-tls = { path = "../../network/nova-tls" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 
+[dev-dependencies]
+nova-engine-protocol = { path = "../nova-engine-protocol" }
+nova-net-simulator = { path = "../../network/nova-net-simulator" }
+
 [lints]
 workspace = true

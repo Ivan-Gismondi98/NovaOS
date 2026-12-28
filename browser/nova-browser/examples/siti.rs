@@ -1,7 +1,7 @@
 //! La finestra, il motore vero e i siti simulati, su Linux. Le stesse regole si provano in QEMU: qui bastano pochi secondi.
 //!
 //! `cargo run --example siti -- <motore> <cartella>`. Con altri indirizzi alla fine apre invece quelli, attraverso
-//! l'intermediario indicato da `HTTPS_PROXY` e con l'autorità di `NOVA_AUTORITA`, in formato DER.
+//! l'intermediario indicato da `HTTPS_PROXY`. `NOVA_AUTORITA` può indicare un'altra autorità di cui fidarsi, in formato DER.
 
 #![allow(
     clippy::unwrap_used,
@@ -100,7 +100,9 @@ fn main() {
         let proxy = env::var("HTTPS_PROXY").unwrap();
         let proxy = proxy.trim_start_matches("http://").trim_end_matches('/');
         system.proxy = Some(proxy.replace("localhost", "127.0.0.1").parse().unwrap());
-        authority = fs::read(env::var_os("NOVA_AUTORITA").unwrap()).unwrap();
+        if let Some(path) = env::var_os("NOVA_AUTORITA") {
+            authority = fs::read(path).unwrap();
+        }
     }
     let window = Window::new(Box::new(move |size, _| {
         start_local(program.as_ref(), size, system.clone(), &[&authority])
@@ -208,6 +210,7 @@ fn check(test: &mut Test, seen: &Seen) {
     test.save("certificato");
     test.refused(ANCIENT, "cifrature vecchie");
     test.refused("inventato.prova", "non esiste");
+    test.refused("negozio.prova/perso", "non esiste");
     test.window.click(RETURN);
     test.rest(20);
 

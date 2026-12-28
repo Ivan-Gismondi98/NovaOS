@@ -284,11 +284,7 @@ pub async fn fetch(request: Request, target: Target<'_>, context: &FetchContext)
 
     // Step 17: Run main fetch given fetchParams.
     let response = main_fetch(&mut fetch_params, false, target, &mut None, context).await;
-    if fetch_params.request.destination == Destination::Document &&
-        matches!(response.get_network_error(), Some(error) if *error != NetworkError::LoadCancelled)
-    {
-        crate::nova::fail(&fetch_params.request.current_url());
-    }
+    crate::nova::check(&fetch_params.request, &response);
 
     if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
         request_body_stream_closer.disarm();

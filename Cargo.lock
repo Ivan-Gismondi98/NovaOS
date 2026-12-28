@@ -975,7 +975,9 @@ name = "nova-browser-network"
 version = "0.0.0"
 dependencies = [
  "nova-engine-client",
+ "nova-engine-protocol",
  "nova-net-client",
+ "nova-net-simulator",
  "nova-rt",
  "nova-tls",
 ]

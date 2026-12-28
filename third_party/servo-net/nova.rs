@@ -11,13 +11,14 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::task::{Context, Poll};
 
-use content_security_policy::Destination;
 use futures::Future;
 use http::uri::Uri;
 use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::TokioIo;
+use net_traits::NetworkError;
 use net_traits::pub_domains::is_same_site;
-use net_traits::request::{Origin, Request};
+use net_traits::request::{Destination, Origin, Request};
+use net_traits::response::Response;
 use parking_lot::Mutex;
 use servo_url::{ImmutableOrigin, ServoUrl};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -73,9 +74,13 @@ pub fn set_failed(failed: Failed) -> bool {
     FAILED.set(failed).is_ok()
 }
 
-pub(crate) fn fail(address: &ServoUrl) {
-    if let Some(failed) = FAILED.get() {
-        failed(address);
+/// Avvisa se una pagina intera non è arrivata, anche dopo un reindirizzamento.
+pub(crate) fn check(request: &Request, response: &Response) {
+    if request.destination == Destination::Document &&
+        matches!(response.get_network_error(), Some(error) if *error != NetworkError::LoadCancelled) &&
+        let Some(failed) = FAILED.get()
+    {
+        failed(&request.current_url());
     }
 }
 

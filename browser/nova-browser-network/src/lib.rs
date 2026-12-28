@@ -6,6 +6,10 @@
 //! chi attacca: una richiesta sbagliata si rifiuta, senza interrompere le altre.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")
+)]
 
 mod address;
 mod connection;

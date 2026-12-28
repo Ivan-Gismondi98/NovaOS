@@ -882,6 +882,7 @@ impl CoreResourceManager {
                         &context,
                     )
                     .await;
+                    crate::nova::check(&fetch_params.request, &response);
                     if transfers_request_body_stream_to_later_manual_redirect(
                         &fetch_params.request,
                         &response,

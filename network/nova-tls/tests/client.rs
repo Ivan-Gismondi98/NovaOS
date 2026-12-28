@@ -6,7 +6,8 @@ use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
 
 use nova_net_simulator::tls::{ALTERED, AUTHORITY, CUT, PROTOCOL, REFUSED, Server, Session, VALID};
-use nova_tls::{Client, provider};
+use nova_tls::{Client, Refusal, provider, provider_for_sites};
+use rustls::ProtocolVersion;
 
 /// Canale verso il server, senza rete.
 struct Channel {
@@ -28,7 +29,7 @@ impl Channel {
 impl Read for Channel {
     fn read(&mut self, target: &mut [u8]) -> std::io::Result<usize> {
         if self.answers.is_empty() && !self.session.has_ended() {
-            return Err(ErrorKind::TimedOut.into());
+            return Err(ErrorKind::WouldBlock.into());
         }
         // Pochi byte per volta, come può fare la rete.
         let length = target.len().min(500);
@@ -145,4 +146,102 @@ fn hides_data() {
     assert_eq!(channel.sent, seen.len());
     assert!(seen.len() > 15);
     assert!(!seen.windows(9).any(|part| part == b"riservato"));
+}
+
+/// Porta a termine l'accordo senza mai attendere, e dice perché non riesce.
+fn agree(client: &Client, name: &str, channel: &mut Channel) -> Result<nova_tls::Session, Refusal> {
+    let mut session = client.session(name).unwrap();
+    while !session.is_ready() {
+        match session.exchange(channel) {
+            Ok(has_moved) => assert!(has_moved, "{name} non risponde"),
+            Err(error) => return Err(Refusal::of(&error).unwrap()),
+        }
+    }
+    Ok(session)
+}
+
+/// Lo scambio con i siti, anche con quelli che conoscono solo TLS 1.2.
+#[test]
+fn talks_to_older_sites() {
+    let client = Client::for_sites(&[AUTHORITY]).unwrap();
+    let data: Vec<u8> = (0..200_000_u32).map(|index| index as u8).collect();
+    let all = provider_for_sites();
+    let mut count = 0;
+    for suite in &all.cipher_suites {
+        // Il certificato di prova è ECDSA: le cifrature che vogliono RSA si provano con i siti veri.
+        let is_older = suite.version().version == ProtocolVersion::TLSv1_2;
+        if !is_older || !format!("{:?}", suite.suite()).contains("ECDSA") {
+            continue;
+        }
+        count += 1;
+        let mut only = provider_for_sites();
+        only.cipher_suites = vec![*suite];
+        let mut channel = Channel::new(&Server::older(only));
+        let mut session = agree(&client.with_protocols(&[PROTOCOL]), VALID, &mut channel).unwrap();
+        assert_eq!(session.protocol(), Some(PROTOCOL));
+        let mut sent = 0;
+        let mut answer = Vec::new();
+        let mut part = [0; 3000];
+        while answer.len() < data.len() {
+            if sent < data.len() {
+                sent += session.write(&data[sent..]).unwrap();
+            }
+            session.exchange(&mut channel).unwrap();
+            while let Some(count) = session.read(&mut part).unwrap() {
+                answer.extend_from_slice(&part[..count]);
+            }
+        }
+        assert!(answer == data);
+        session.finish();
+        session.exchange(&mut channel).unwrap();
+        session.exchange(&mut channel).unwrap();
+        assert_eq!(session.read(&mut part).unwrap(), Some(0));
+    }
+    assert_eq!(count, 3);
+    // Chi non lo chiede non accetta TLS 1.2.
+    let server = Server::older(provider_for_sites());
+    let strict = Client::trusting(&[AUTHORITY]).unwrap();
+    let refusal = agree(&strict, VALID, &mut Channel::new(&server)).err();
+    assert_eq!(refusal, Some(Refusal::TooOld));
+}
+
+#[test]
+fn tells_why_a_site_is_refused() {
+    use Refusal::{Expired, Forged, OtherName, UnknownAuthority};
+    let client = Client::for_sites(&[AUTHORITY]).unwrap();
+    let servers = [Server::new(provider()), Server::older(provider_for_sites())];
+    for server in &servers {
+        let reasons = [
+            Expired,
+            UnknownAuthority,
+            OtherName,
+            Forged,
+            Forged,
+            Forged,
+            Forged,
+        ];
+        for (name, reason) in REFUSED.into_iter().zip(reasons) {
+            let refusal = agree(&client, name, &mut Channel::new(server)).err();
+            assert_eq!(refusal, Some(reason), "{name}");
+        }
+        // Dati alterati, e una risposta interrotta.
+        for (name, kind) in [
+            (ALTERED, ErrorKind::InvalidData),
+            (CUT, ErrorKind::UnexpectedEof),
+        ] {
+            let mut channel = Channel::new(server);
+            let mut session = agree(&client, name, &mut channel).unwrap();
+            session.write(b"prova").unwrap();
+            let mut part = [0; 10];
+            let error = loop {
+                if let Err(error) = session.exchange(&mut channel) {
+                    break error;
+                }
+                if let Err(error) = session.read(&mut part) {
+                    break error;
+                }
+            };
+            assert_eq!(error.kind(), kind, "{name}");
+        }
+    }
 }
