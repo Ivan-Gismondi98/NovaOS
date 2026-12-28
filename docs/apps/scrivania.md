@@ -44,6 +44,14 @@ Tra le applicazioni e il Cestino il dock mostra in miniatura le finestre ridotte
 
 La prima icona apre l'elenco di tutte le applicazioni installate, comprese quelle del sistema, in ordine alfabetico. Si può scrivere subito per cercarne una. Un clic o Invio la apre e chiude l'elenco; Esc lo chiude soltanto.
 
+### Trascinare le applicazioni nel dock
+
+Un'icona trascinata sul dock dall'elenco, dal launcher o dalle applicazioni aperte resta fissata dove la si lascia: le altre fanno posto. Trascinandola lungo il dock cambia posto; trascinandola fuori si toglie, ma l'applicazione resta installata. Esc annulla. Con le dita, negli elenchi l'icona va tenuta premuta un istante, altrimenti l'elenco scorre. Le scelte sono nella [decisione 0266](../decisions/0266-applicazioni-trascinate-nel-dock.md).
+
+![Un'applicazione trascinata sul dock, che le fa posto; una trascinata fuori, con la scritta «Togli dal dock»; Impostazioni trascinata nel dock di lato](../design/prototipo/nova-os-dock-trascinare.jpg)
+
+*Schermate dello scenario `dock`, ritagliate e affiancate.*
+
 ### Anteprime
 
 Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le anteprime delle sue finestre: al massimo sei, anche ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Il pannello resta mentre il puntatore va dall'icona alle anteprime, e si chiude poco dopo che le ha lasciate. Le disegna il servizio grafico, quindi la scrivania non ne conosce il contenuto ([decisione 0255](../decisions/0255-anteprime-dal-dock.md)). Le dita e la tastiera usano la [panoramica](../display/finestre.md#panoramica).
@@ -222,8 +230,8 @@ Lo scenario `ricerca-documenti`:
 
 Lo scenario `dock`:
 
-- `mario`, NOVA Pure con il mouse: apre un'applicazione dall'elenco, riduce a icona due finestre e le riapre dalle miniature, poi apre il Cestino, ne sposta dentro un documento e vede cambiare l'icona;
-- `anna`, NOVA Deep Blue con dock laterale e testo al 150%: fa le stesse cose con le dita e la tastiera.
+- `mario`, NOVA Pure con il mouse: apre un'applicazione dall'elenco, riduce a icona due finestre e le riapre dalle miniature, poi apre il Cestino, ne sposta dentro un documento e vede cambiare l'icona. Trascina un'applicazione dall'elenco al dock, un'altra in un posto diverso, ne riporta fuori una e annulla con Esc;
+- `anna`, NOVA Deep Blue con dock laterale e testo al 150%: fa le stesse cose con le dita e la tastiera. Tiene premuta un'icona dell'elenco e la trascina nel dock, poi ne toglie una.
 
 Lo scenario `notifiche`:
 
@@ -254,7 +262,7 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Ciò che si preme nell'istante prima che la ricerca compaia va alla finestra in uso.
 - Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
 - Il Cestino si svuota solo da [RustyFiles](rustyfiles.md). Se lo cambia un altro programma, la sua icona nel dock si aggiorna entro un minuto.
-- Per cambiare le applicazioni del dock serve ancora la puntina del launcher o [Edit Mode](../design/NOVA_EDIT_MODE.md).
+- Nel dock si trascinano le applicazioni dagli elenchi, non ancora dalle finestre, per esempio da RustyFiles. Con la tastiera servono la puntina del launcher o [Edit Mode](../design/NOVA_EDIT_MODE.md).
 - Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
 - Una versione nuova pronta per il riavvio è provata solo su Linux.
 - Le notifiche non hanno pulsanti o immagini.

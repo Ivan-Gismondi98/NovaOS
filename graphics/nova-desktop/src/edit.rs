@@ -67,7 +67,7 @@ impl DockLook {
 /// Dock sullo schermo e posizione suggerita dal tema.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shown {
-    look: DockLook,
+    pub(crate) look: DockLook,
     suggested: DockPlacement,
     motion: Motion,
 }
@@ -540,6 +540,12 @@ impl State {
     ///
     /// In Edit Mode si trascinano le applicazioni preferite nel dock.
     pub fn pressed(&mut self, part: Part, event: EventKind) {
+        if let EventKind::CarriedMoved(position) = event {
+            if part == Part::Dock {
+                self.carried_moved(position);
+            }
+            return;
+        }
         if part == Part::Dock {
             self.zoom_event(event);
         }

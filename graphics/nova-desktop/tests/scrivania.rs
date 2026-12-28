@@ -2676,3 +2676,165 @@ fn the_trash_is_full_only_with_something_to_restore() {
     assert!(nova_desktop::has_trash(&folder));
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+fn carried(position: Point) -> EventKind {
+    EventKind::CarriedMoved(position)
+}
+
+fn moved(position: Point) -> EventKind {
+    EventKind::PointerMoved {
+        time: Duration::ZERO,
+        position,
+    }
+}
+
+/// Centro di un componente di una parte.
+fn center(desk: &mut Desk, part: Part, name: &str) -> Point {
+    let mut view = desk.view(part);
+    let nodes = view.semantics(&desk.state.face(part));
+    let node = nodes.iter().find(|node| node.name == name);
+    let center = node.unwrap().bounds.center();
+    Point {
+        x: (center.x * Point::UNIT as f32) as i32,
+        y: (center.y * Point::UNIT as f32) as i32,
+    }
+}
+
+/// Preme un'applicazione e la sposta quanto basta per trascinarla.
+fn lift(desk: &mut Desk, part: Part, name: &str) -> View {
+    let start = center(desk, part, name);
+    let mut view = desk.view(part);
+    let away = Point {
+        x: start.x + 40 * Point::UNIT,
+        y: start.y - 40 * Point::UNIT,
+    };
+    for event in [moved(start), button(Button::Primary, true), moved(away)] {
+        view.handle(&mut desk.state.face(part), event);
+    }
+    view
+}
+
+const FAR: Point = Point {
+    x: 100 * Point::UNIT,
+    y: -300 * Point::UNIT,
+};
+
+#[test]
+fn applications_are_dragged_into_the_dock_and_out() {
+    for style in ["", "dock = lato\ndimensione-dock = 140%"] {
+        let mut desk = Desk::new(style, &["Agenda", "Banca", "Calcolo"]);
+        let mut applications = Applications::default();
+        applications.toggle_favorite("agenda");
+        applications.toggle_favorite("calcolo");
+        desk.state.set_applications(applications);
+        let last = middle(&mut desk, "Calcolo");
+        desk.click(Part::Dock, None, "Applicazioni");
+        let menu = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert!(desk.state.place(Part::Carried, &mut desk.bar).is_none());
+
+        // Dal pannello: l'icona segue il puntatore, e le altre fanno posto quando arriva sul dock.
+        let mut view = lift(&mut desk, Part::Menu, "Banca");
+        let (panel, size) = desk.state.place(Part::Carried, &mut desk.bar).unwrap();
+        assert_eq!(panel.place, Place::Carried);
+        assert!(panel.place.is_note() && size.width() == size.height());
+        let (_, closed) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        desk.state.pressed(Part::Dock, carried(FAR));
+        assert_eq!(docked(&mut desk), ["Applicazioni", "Agenda", "Calcolo"]);
+        desk.state.pressed(Part::Dock, carried(last));
+        let (_, open) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        assert!(open.width() > closed.width() || open.height() > closed.height());
+        // Il pannello resta dov'era.
+        assert_eq!(desk.state.place(Part::Menu, &mut desk.bar), Some(menu));
+        view.handle(
+            &mut desk.state.face(Part::Menu),
+            button(Button::Primary, false),
+        );
+        let commands = desk.state.take_commands();
+        assert_eq!(commands, [Command::SaveApplications]);
+        let all = ["Applicazioni", "Agenda", "Calcolo", "Banca"];
+        let first = ["Applicazioni", "Agenda", "Banca", "Calcolo"];
+        let after = docked(&mut desk);
+        assert!(after == all || after == first, "{after:?}");
+        assert_eq!(desk.state.menu(), Some(&Menu::Applications));
+
+        // Esc annulla, anche se era già fuori dal dock.
+        let mut view = lift(&mut desk, Part::Dock, "Agenda");
+        desk.state.pressed(Part::Dock, carried(FAR));
+        assert!(!docked(&mut desk).contains(&"Agenda".into()));
+        assert_eq!(labels(&mut desk, Part::Carried)[1], "Togli dal dock");
+        view.handle(&mut desk.state.face(Part::Dock), key(0x29));
+        assert_eq!(docked(&mut desk), after);
+        let commands = desk.state.take_commands();
+        assert!(!commands.contains(&Command::SaveApplications));
+
+        // Rilasciata fuori, un'applicazione aperta passa alla seconda parte.
+        desk.state.started(1, "agenda");
+        let mut view = lift(&mut desk, Part::Dock, "Agenda");
+        desk.state.pressed(Part::Dock, carried(FAR));
+        view.handle(
+            &mut desk.state.face(Part::Dock),
+            button(Button::Primary, false),
+        );
+        let commands = desk.state.take_commands();
+        assert!(commands.contains(&Command::SaveApplications));
+        assert!(commands.contains(&Command::ReturnKeyboard));
+        assert_eq!(docked(&mut desk).last().unwrap(), "Agenda");
+        assert!(!desk.state.applications().is_favorite("agenda"));
+    }
+}
+
+#[test]
+fn a_full_dock_refuses_a_dragged_application() {
+    let names: Vec<String> = (0..13).map(|index| format!("App{index:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut desk = Desk::new("", &names);
+    let mut applications = Applications::default();
+    for index in 0..12 {
+        applications.toggle_favorite(&format!("app{index:02}"));
+    }
+    desk.state.set_applications(applications);
+    let place = middle(&mut desk, "App03");
+    desk.click(Part::Dock, None, "Applicazioni");
+    let mut view = lift(&mut desk, Part::Menu, "App12");
+    desk.state.pressed(Part::Dock, carried(place));
+    assert_eq!(labels(&mut desk, Part::Carried)[1], "Il dock è pieno");
+    view.handle(
+        &mut desk.state.face(Part::Menu),
+        button(Button::Primary, false),
+    );
+    assert_eq!(desk.state.take_commands(), []);
+    assert!(!desk.state.applications().is_favorite("app12"));
+}
+
+#[test]
+fn a_finger_scrolls_the_list_or_drags_what_it_held() {
+    let mut desk = Desk::new("", &["Agenda", "Banca"]);
+    desk.click(Part::Dock, None, "Applicazioni");
+    let start = center(&mut desk, Part::Menu, "Agenda");
+    let away = Point {
+        x: start.x,
+        y: start.y - 60 * Point::UNIT,
+    };
+    for (wait, is_dragged) in [(100, false), (600, true)] {
+        let mut view = desk.view(Part::Menu);
+        let touch = |phase, position| EventKind::Touch {
+            finger: 1,
+            phase,
+            position,
+        };
+        let frame = |time| EventKind::TouchFrame(Duration::from_millis(time));
+        for event in [
+            touch(Phase::Down, start),
+            frame(1000),
+            touch(Phase::Moved, away),
+            frame(1000 + wait),
+        ] {
+            view.handle(&mut desk.state.face(Part::Menu), event);
+        }
+        let place = desk.state.place(Part::Carried, &mut desk.bar);
+        assert_eq!(place.is_some(), is_dragged);
+        view.handle(&mut desk.state.face(Part::Menu), touch(Phase::Up, away));
+        assert!(desk.state.place(Part::Carried, &mut desk.bar).is_none());
+        assert_eq!(desk.state.take_commands(), []);
+    }
+}

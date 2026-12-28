@@ -36,13 +36,20 @@ pub enum Place {
     Previews { x: u16, y: u16 },
     /// Come [`Self::Previews`], ma nel posto di [`Self::NoteAbove`].
     PreviewsAbove { x: u16, y: u16 },
+    /// Ciò che l'utente trascina: il centro della superficie segue il puntatore, o il primo dito, anche fuori dallo
+    /// schermo. Come [`Self::Note`] non riceve né clic né tastiera. Finché c'è, dock e barra ricevono
+    /// [`crate::EventKind::CarriedMoved`].
+    Carried,
 }
 
 impl Place {
     /// Si vede soltanto.
     #[must_use]
     pub fn is_note(self) -> bool {
-        matches!(self, Self::Note { .. } | Self::NoteAbove { .. })
+        matches!(
+            self,
+            Self::Note { .. } | Self::NoteAbove { .. } | Self::Carried
+        )
     }
 
     /// Può mostrare [`Previews`].
@@ -88,6 +95,7 @@ impl Panel {
             Place::MenuAbove { x, y } => (9, x, y),
             Place::Previews { x, y } => (10, x, y),
             Place::PreviewsAbove { x, y } => (11, x, y),
+            Place::Carried => (12, 0, 0),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -116,6 +124,7 @@ impl Panel {
             (9, ..) => Place::MenuAbove { x, y },
             (10, ..) => Place::Previews { x, y },
             (11, ..) => Place::PreviewsAbove { x, y },
+            (12, 0, 0) => Place::Carried,
             _ => return None,
         };
         Some(Self {

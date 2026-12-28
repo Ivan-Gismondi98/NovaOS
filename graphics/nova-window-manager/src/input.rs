@@ -210,6 +210,10 @@ impl WindowManager {
             Some(grab) => self.pointer.grab = Some(self.drag(grab, position)),
             None => self.hover(),
         }
+        if self.touch.fingers.is_empty() {
+            self.hand = position;
+            self.follow_hand();
+        }
     }
 
     pub fn pointer_button(&mut self, button: Button, is_pressed: bool, time: Duration) {
@@ -351,6 +355,11 @@ impl WindowManager {
             }
             _ => return,
         }
+        if let (Phase::Down, None, 1) | (Phase::Moved, Some(0), _) =
+            (phase, known, self.touch.fingers.len())
+        {
+            self.hand = position;
+        }
         match self.touch.grab {
             Some(Grab::Content(window)) => {
                 if let Some(position) = self.inside(window, position) {
@@ -369,6 +378,9 @@ impl WindowManager {
                 self.touch.grab = Some(self.drag(grab, position));
             }
             _ => {}
+        }
+        if phase == Phase::Moved {
+            self.follow_hand();
         }
         if self.touch.fingers.is_empty()
             && let Some(grab) = self.touch.grab
@@ -670,7 +682,7 @@ impl WindowManager {
     }
 
     /// Posizione rispetto al contenuto di una finestra.
-    fn inside(&self, window: WindowKey, position: Point) -> Option<Point> {
+    pub(crate) fn inside(&self, window: WindowKey, position: Point) -> Option<Point> {
         let bounds = self.window(window)?.content_bounds();
         Some(Point {
             x: position.x - bounds.x * Point::UNIT,

@@ -113,6 +113,9 @@ pub enum EventKind {
         /// Quella a cui si passa con [`crate::Request::SwitchKeyboard`] o con la scorciatoia.
         other: Option<KeyboardLayout>,
     },
+    /// Ciò che la scrivania mostra sotto al puntatore, vedere [`crate::Place::Carried`], è qui rispetto a questa sua
+    /// superficie, anche quando ne sta fuori. Arriva a ogni spostamento dell'uno o dell'altra.
+    CarriedMoved(Point),
 }
 
 /// Disposizione della tastiera, uguale per tutte quelle collegate.
@@ -640,6 +643,7 @@ impl EventKind {
                 let other = other.map_or(0, |other| other as u8 + 1);
                 plain(24, layout as u8 | other << 4)
             }
+            Self::CarriedMoved(position) => at(25, position, Duration::ZERO),
         }
     }
 
@@ -724,6 +728,7 @@ impl EventKind {
                     },
                 }
             }
+            25 => Self::CarriedMoved(record.point()),
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -766,7 +771,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 31] {
+    fn events() -> [Event; 32] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -829,6 +834,7 @@ mod tests {
                 scale: Scale::new(150).unwrap(),
             }),
             EventKind::Denied(Operation::Capture, Denial::Screen),
+            EventKind::CarriedMoved(FAR),
             EventKind::TransparencyMeasured(TransparencyCost {
                 without: Duration::from_micros(2_345),
                 with: Duration::from_micros(4_000_000_000),
@@ -911,7 +917,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 25), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 26), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

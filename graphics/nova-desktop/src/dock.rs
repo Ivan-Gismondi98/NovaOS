@@ -8,6 +8,7 @@ use nova_ui::View;
 use nova_ui::core::{Align, Layer, Length, Node, Rect, Surface, WidgetId, Zoom, dock_window_area};
 use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
 
+use crate::carry::Carried;
 use crate::edit::DockLook;
 use crate::installed::FILES;
 use crate::layers::{APPLICATION, BORDER, DOCK, WINDOW, with_icon};
@@ -26,6 +27,8 @@ const SIDE_HEIGHT: f32 = 0.9;
 /// Icona dell'applicazione su una miniatura.
 const BADGE: f32 = 0.5;
 const SEPARATOR: f32 = 1.0;
+/// Attorno al dock, chi trascina è già sul dock.
+const NEAR: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item {
@@ -37,6 +40,18 @@ enum Item {
     Window(usize),
     Trash,
     Separator,
+    /// Posto lasciato all'applicazione che si trascina.
+    Gap,
+}
+
+/// Dove si trova, rispetto al dock, ciò che si trascina.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Spot {
+    Outside,
+    /// Posto tra le applicazioni fissate, senza contare quella trascinata.
+    Place(usize),
+    /// Sul dock, che non può averne altre.
+    Full,
 }
 
 /// Misura del dock, secondo la dimensione scelta dall'utente. Un numero intero dà bordi netti.
@@ -80,7 +95,7 @@ fn pitch(item: Item, look: DockLook) -> f32 {
     let pitch = sized(base::SIZE_DOCK_PITCH, look.size);
     let icon = sized(base::SIZE_DOCK_ICON, look.size);
     let length = match (item, look.placement) {
-        (Item::All | Item::Application(_) | Item::Trash, _) => icon,
+        (Item::All | Item::Application(_) | Item::Trash | Item::Gap, _) => icon,
         (Item::Window(_), DockPlacement::Bottom) => thumbnail(look).0,
         (Item::Window(_), DockPlacement::Side) => thumbnail(look).1,
         (Item::Separator, _) => SEPARATOR,
@@ -97,13 +112,18 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
     };
     let find = |name: &String| state.find(name);
     let mut pinned: Vec<usize> = state.favorites().iter().filter_map(find).collect();
+    let carried = state.carried.as_ref();
+    pinned.retain(|index| carried.is_none_or(|carried| carried.index != *index));
+    let gap = carried.and_then(Carried::place);
     let mut running: Vec<usize> = Vec::new();
     for index in state
         .running
         .iter()
         .filter_map(|(_, name)| state.find(name))
     {
-        if !pinned.contains(&index) && !running.contains(&index) {
+        // Quella trascinata ha già il suo posto tra le fissate.
+        let is_placed = gap.is_some() && carried.is_some_and(|carried| carried.index == index);
+        if !pinned.contains(&index) && !running.contains(&index) && !is_placed {
             running.push(index);
         }
     }
@@ -114,7 +134,10 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
         let mut shown = windows.clone();
         // Nell'ordine in cui sono state aperte: non cambiano posto quando se ne usa un'altra.
         shown.sort_unstable_by_key(|index| state.windows[*index].number);
-        let first = pinned.iter().copied().map(Item::Application);
+        let mut first: Vec<Item> = pinned.iter().copied().map(Item::Application).collect();
+        if let Some(gap) = gap {
+            first.insert(gap.min(first.len()), Item::Gap);
+        }
         let open = running.iter().copied().map(Item::Application);
         let parts: [Vec<Item>; 3] = [
             [Item::All].into_iter().chain(first).collect(),
@@ -139,6 +162,43 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
     }
 }
 
+/// Dove si trova un punto della superficie del dock. Attorno al dock c'è un margine: chi trascina non deve essere preciso.
+pub(crate) fn spot(state: &State, position: Point) -> Spot {
+    let Some(shown) = &state.shown else {
+        return Spot::Outside;
+    };
+    let look = shown.look;
+    let items = items(state, look);
+    let length: f32 = items.iter().map(|item| pitch(*item, look)).sum();
+    let width = match look.placement {
+        DockPlacement::Bottom => sized(base::SIZE_DOCK, look.size),
+        DockPlacement::Side => sized(base::SIZE_DOCK_SIDE, look.size),
+    };
+    let unit = Point::UNIT as f32;
+    let (x, y) = (position.x as f32 / unit, position.y as f32 / unit);
+    let (along, across) = match look.placement {
+        DockPlacement::Bottom => (x, y),
+        DockPlacement::Side => (y, x),
+    };
+    let first = start(look);
+    let near = |value: f32, from: f32, to: f32| value >= from - NEAR && value <= to + NEAR;
+    if !near(across, BORDER, BORDER + width) || !near(along, first, first + length) {
+        return Spot::Outside;
+    }
+    let place = (along - first) / sized(base::SIZE_DOCK_PITCH, look.size);
+    let is_open = items.contains(&Item::Gap);
+    // Le altre si scostano da metà icona in poi. Quando il posto c'è già conta dove si trova.
+    let place = if is_open {
+        place.floor()
+    } else {
+        place.round()
+    } - 1.0;
+    let count = |item: &&Item| matches!(item, Item::Application(_) | Item::Gap);
+    let pinned = items.iter().skip(1).take_while(|item| count(item)).count();
+    let last = pinned - usize::from(is_open);
+    Spot::Place((place.max(0.0) as usize).min(last))
+}
+
 pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
     let look = DockLook {
         placement: theme.dock,
@@ -154,7 +214,7 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
         let center = end + length / 2.0;
         end += length;
         let node = node(state, item, look);
-        if !state.zooms() {
+        if !state.zooms() || state.carried.is_some() || item == Item::Gap {
             return node;
         }
         node.zoomed(Zoom {
@@ -220,6 +280,9 @@ fn node(state: &State, item: Item, look: DockLook) -> Node {
             Node::dock_item(TRASH, "trash-full", size, "Cestino, non vuoto", false)
         }
         Item::Trash => Node::dock_item(TRASH, "trash", size, "Cestino", false),
+        Item::Gap => Node::row([])
+            .width(Length::Fixed(size))
+            .height(Length::Fixed(size)),
         Item::Separator => {
             let line = Node::separator();
             match look.placement {

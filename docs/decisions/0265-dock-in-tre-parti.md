@@ -73,7 +73,7 @@ A 60 immagini al secondo il limite è 16,7 ms. Il massimo misurato è 4,5 ms. **
 
 ## Tappe seguenti
 
-1. Approvata: applicazioni trascinate nel dock e fuori dal dock.
+1. Approvata: applicazioni trascinate nel dock e fuori dal dock, nella [decisione 0266](0266-applicazioni-trascinate-nel-dock.md).
 2. Da approvare: trascinamento dalle finestre, che richiede una funzione nuova del servizio grafico.
 
 ## Verifica
