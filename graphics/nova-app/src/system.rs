@@ -2,19 +2,26 @@
 
 use std::os::nova::take_service;
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nova_audio_client::{Audio, Error as AudioError, Playback, Refusal as AudioRefusal};
-use nova_display_client::{Door, Error as DisplayError, Size};
+use nova_display_client::{
+    Capture, Display, Door, EVENTS_LENGTH, Error as DisplayError, EventKind, Size,
+};
+use nova_display_protocol::{Denial, Operation, Request as DisplayRequest};
 use nova_file_choice::{Pending, Wanted};
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::{Error as SecretsError, Refusal, Request, Secrets};
 use nova_ui::Options;
 
+use crate::screen::{CHANNELS, Screenshot};
 use crate::sound::{Frame, PERIOD};
 use crate::{Application, Error, Window};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
+
+/// Per tutti gli schermi insieme.
+const SCREEN_TIMEOUT: Duration = Duration::from_secs(5);
 
 // Ogni servizio si consegna una volta sola.
 static DOOR: OnceLock<Option<Mutex<Door>>> = OnceLock::new();
@@ -58,6 +65,76 @@ pub(crate) fn run(window: &Window<'_>, application: &mut dyn Application) -> Res
     let mut connect = || with_door(Door::open).map_err(|_| DisplayError::Unavailable);
     nova_ui::run(&mut connect, &options, application, &mut |_| {})
         .map_err(|error| Error::Window(error.to_string()))
+}
+
+/// Attende l'evento scelto da `choose`, senza superare `end`.
+fn wait_display<T>(
+    display: &Display,
+    end: Instant,
+    mut choose: impl FnMut(EventKind) -> Option<T>,
+) -> Result<T, Error> {
+    let mut buffer = [0; EVENTS_LENGTH];
+    loop {
+        let rest = end.saturating_duration_since(Instant::now());
+        let events = display.receive(&mut buffer, Some(rest));
+        for event in events.map_err(|_| Error::Unavailable)? {
+            if let Some(found) = choose(event.kind) {
+                return Ok(found);
+            }
+        }
+        if rest.is_zero() {
+            return Err(Error::Unavailable);
+        }
+    }
+}
+
+pub(crate) fn capture() -> Result<Vec<Screenshot>, Error> {
+    // Un canale proprio: gli eventi della finestra restano a lei.
+    let display = Display(with_door(Door::open)?);
+    let end = Instant::now() + SCREEN_TIMEOUT;
+    let send = |request| display.send(request, None).map_err(|_| Error::Unavailable);
+    send(&DisplayRequest::DescribeScreens)?;
+    let mut screens = Vec::new();
+    wait_display(&display, end, |event| match event {
+        EventKind::ScreenDescribed(screen) => {
+            screens.push(screen);
+            None
+        }
+        // Arriva dopo l'ultimo schermo.
+        EventKind::TransparencyMeasured(_) => Some(()),
+        _ => None,
+    })?;
+    let mut pictures = Vec::new();
+    for screen in screens {
+        let request = Capture::request(&display, screen.index.into(), screen.size);
+        let image = request.map_err(|_| Error::Unavailable)?;
+        let captured = wait_display(&display, end, |event| match event {
+            EventKind::Captured(size) => Some(Ok(size)),
+            EventKind::Denied(Operation::Capture, denial) => Some(Err(denial)),
+            _ => None,
+        })?;
+        match captured {
+            Ok(size) if size == screen.size => {}
+            Err(Denial::Permission) => return Err(Error::Denied),
+            // Lo schermo è cambiato proprio adesso, o si è bloccato.
+            Ok(_) | Err(_) => return Err(Error::Unavailable),
+        }
+        let (width, height) = (screen.size.width(), screen.size.height());
+        let mut pixels = vec![0; width as usize * height as usize * CHANNELS];
+        image.read(0, &mut pixels);
+        for pixel in pixels.chunks_exact_mut(CHANNELS) {
+            pixel[CHANNELS - 1] = u8::MAX;
+        }
+        pictures.push(Screenshot {
+            width,
+            height,
+            pixels,
+        });
+    }
+    if pictures.is_empty() {
+        return Err(Error::Unavailable);
+    }
+    Ok(pictures)
 }
 
 pub(crate) fn open_file(endings: &[&str], max_length: u32) -> Result<Pending, Error> {

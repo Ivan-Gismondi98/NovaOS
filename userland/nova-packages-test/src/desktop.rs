@@ -18,6 +18,7 @@ use crate::session::{TIMEOUT, administer, install, service};
 /// Applicazioni create con il kit.
 const COUNTER: &str = "contatore";
 const RECORDER: &str = "registratore";
+const COLORS: &str = "colori";
 /// Codice con cui finisce l'applicazione `breve`.
 const CODE: i32 = 3;
 
@@ -144,17 +145,19 @@ fn run_kit() {
     let packages = Packages(service(nova_package_client::SERVICE));
     let administrator = administer(&identity, &packages);
     let installer = administrator.installer(TIMEOUT).unwrap();
-    for name in [COUNTER, RECORDER] {
+    for name in [COUNTER, RECORDER, COLORS] {
         install(&administrator, &installer, name).unwrap();
     }
     println!("Pacchetti del kit installati");
     let mut applications = Applications::new(service(SERVICE));
-    // Due avvii: il secondo ritrova ciò che ha scritto il primo. Il registratore parte prima senza il permesso.
+    // Due avvii: il secondo ritrova ciò che ha scritto il primo. Chi chiede un permesso parte prima senza.
     for (name, permission) in [
         (COUNTER, None),
         (COUNTER, None),
         (RECORDER, None),
         (RECORDER, Some(Resource::Microphone)),
+        (COLORS, None),
+        (COLORS, Some(Resource::Screen)),
     ] {
         if let Some(permission) = permission {
             allow(&mut applications, name, permission);

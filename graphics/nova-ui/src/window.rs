@@ -399,6 +399,9 @@ fn show(
         while let Some(message) = app.take_notification() {
             display.send(&Request::Notify(message), None)?;
         }
+        if let Some(text) = app.take_copied_text() {
+            Clipboard::copy(display, &text)?;
+        }
         if let Some((place, size)) = center {
             let wanted = place.size(&surface.view, app);
             if wanted != *size {

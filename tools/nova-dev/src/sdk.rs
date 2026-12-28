@@ -166,7 +166,12 @@ fn vendor(kit: &Kit) -> Result<(), Error> {
 /// `desktop.rs`.
 pub(crate) const COUNTER: &str = "contatore";
 pub(crate) const RECORDER: &str = "registratore";
-const EXAMPLES: [(&str, &str); 2] = [(COUNTER, "finestra"), (RECORDER, "suono")];
+const COLORS: &str = "colori";
+const EXAMPLES: [(&str, &str); 3] = [
+    (COUNTER, "finestra"),
+    (RECORDER, "suono"),
+    (COLORS, "schermo"),
+];
 
 /// Fa ciò che farebbe chi riceve il kit: crea dei progetti dai modelli, ne esegue le prove e li impacchetta in `output`,
 /// senza rete. Usa soltanto il programma e i file del kit.
@@ -245,7 +250,28 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
         }
         thread::sleep(Duration::from_millis(200));
     }
-    close(&mut user, 4)
+    close(&mut user, 4)?;
+    // I colori, prima senza il permesso.
+    open(&mut user, 5)?;
+    change(&mut user, "spc")?;
+    user.wait("Consenti di leggere lo schermo nelle Impostazioni")?;
+    close(&mut user, 5)?;
+    open(&mut user, 6)?;
+    change(&mut user, "spc")?;
+    // L'avviso che un'applicazione ha letto lo schermo dura 3 secondi.
+    thread::sleep(Duration::from_secs(4));
+    change(&mut user, "tab")?;
+    change(&mut user, "spc")?;
+    change(&mut user, "tab")?;
+    let before = user.photo()?;
+    user.keys(&["ctrl", "v"])?;
+    while user.photo()? == before {
+        if Instant::now() >= end {
+            return Err("gli appunti non arrivano nel campo".into());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    close(&mut user, 6)
 }
 
 /// Attende una finestra e ne sceglie il primo pulsante.
@@ -273,7 +299,7 @@ fn close(user: &mut User<'_>, number: usize) -> Result<(), Error> {
     save(&user.photo()?, &user.output(&format!("avvio-{number}")))?;
     let closed = user.keys(&["alt", "f4"]);
     // Dopo l'ultima finestra la macchina può spegnersi prima che QEMU risponda: conta il messaggio.
-    if number < 4 {
+    if number < 6 {
         closed?;
     }
     user.wait_count("Applicazione del kit chiusa", number)

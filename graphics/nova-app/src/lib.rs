@@ -2,7 +2,7 @@
 //!
 //! Un'applicazione è un programma Rust normale: file, rete, thread e orologio sono quelli della libreria standard. Questa
 //! libreria aggiunge ciò che la libreria standard non ha: la [finestra](run), i [file scelti dall'utente](files), il
-//! [suono](sound) e i [segreti](secrets).
+//! [suono](sound), le [immagini dello schermo](screen) e i [segreti](secrets).
 //!
 //! **Sperimentale.** Fino alla versione 1.0 ogni versione minore può cambiare queste interfacce, e lo indica nelle note.
 //!
@@ -18,6 +18,7 @@ pub use nova_ui::Application;
 
 pub mod files;
 pub mod folders;
+pub mod screen;
 pub mod secrets;
 pub mod sound;
 #[cfg(target_os = "nova")]
