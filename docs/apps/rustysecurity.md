@@ -23,7 +23,8 @@ Le ultime tre voci descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cam
 1. Un amministratore apre **Registro** e riscrive la propria password.
 2. Compaiono le operazioni, dalla più recente, con l'ora del suo fuso orario. **Mostra altre** aggiunge le precedenti.
 3. **Accessi e utenti** mostra solo ciò che riguarda le persone, **Da controllare** ciò che è fallito o vietato.
-4. Un clic su un'operazione mostra le parole usate nel registro.
+4. **Cerca nel registro** trova le operazioni con tutte le parole scritte, per esempio un nome, un'operazione o una data come `26/12`. Vale insieme al filtro scelto.
+5. Un clic su un'operazione mostra le parole usate nel registro.
 
 - Un utente standard o un ospite legge soltanto che serve un amministratore: il registro contiene i nomi di tutti.
 - Anche la lettura resta nel registro, come `registro-letto`.
@@ -38,12 +39,12 @@ Il canale con cui si legge il registro lo consegna il servizio delle identità, 
 
 ## Prove
 
-- **Su Linux:** password sbagliata e troppi tentativi, filtri, righe rovinate, registro che cambia file durante la lettura, servizio che si interrompe, testo al 200%.
-- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra e arriva alla prima operazione. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata.
+- **Su Linux:** password sbagliata e troppi tentativi, filtri, ricerca, righe rovinate, registro che cambia file durante la lettura, servizio che si interrompe, testo al 200%.
+- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra, arriva alla prima operazione e cerca un nome. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata.
 
 ## Limiti attuali
 
 - Il registro resta aperto finché non si chiude la finestra.
-- Non si può cercare una parola, né salvare o stampare il registro.
+- Non si può salvare o stampare il registro.
 - Non avvisa da sola: chi vuole sapere deve aprirla.
 - Chi modifica il disco da un altro sistema può cambiare il registro senza lasciare tracce.

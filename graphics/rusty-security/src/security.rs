@@ -9,7 +9,7 @@ use nova_ui::theme::ResolvedTheme;
 
 use crate::protections::Facts;
 use crate::text::{self, Subject};
-use crate::view::{CONTENT, FILTER, MORE, PASSWORD, REFRESH, ROW, SECTION, UNLOCK};
+use crate::view::{CONTENT, FILTER, MORE, PASSWORD, REFRESH, ROW, SEARCH, SECTION, UNLOCK};
 
 pub const TITLE: &str = "RustySecurity";
 /// Dimensioni iniziali e minime della finestra, in punti.
@@ -22,6 +22,8 @@ pub(crate) const STEP: usize = 40;
 const READS: usize = 64;
 /// Byte di una password prima dell'ultimo carattere, come nelle Impostazioni.
 const MAX_PASSWORD: usize = 124;
+/// Byte del testo da cercare prima dell'ultimo carattere.
+const MAX_SEARCH: usize = 64;
 /// Tra una domanda e l'altra al servizio che controlla la password.
 const WAIT: Duration = Duration::from_millis(100);
 /// Tra un aggiornamento e l'altro dell'attesa dopo troppi tentativi.
@@ -107,6 +109,12 @@ impl Filter {
     }
 }
 
+/// Le parole da cercare, senza accenti e maiuscole.
+fn words(text: &str) -> Vec<String> {
+    let text = nova_ui::fold(text);
+    text.split_whitespace().map(String::from).collect()
+}
+
 /// Registro aperto.
 pub(crate) struct Log {
     pub(crate) entries: Vec<Entry>,
@@ -114,6 +122,10 @@ pub(crate) struct Log {
     /// Non ce ne sono di più vecchie.
     pub(crate) is_complete: bool,
     pub(crate) selected: Option<u64>,
+    /// Testo da cercare, come è scritto nel campo.
+    pub(crate) search: TextEdit,
+    /// Parole che ogni operazione mostrata contiene.
+    words: Vec<String>,
 }
 
 pub struct Security {
@@ -234,11 +246,15 @@ impl Security {
     /// Mostra le operazioni più recenti.
     fn load(&mut self, filter: Filter) {
         self.scroll = 0.0;
+        let search = self.log.take().map(|log| log.search);
+        let search = search.unwrap_or_default();
         self.log = Some(Log {
             entries: Vec::new(),
             filter,
             is_complete: false,
             selected: None,
+            words: words(search.text()),
+            search,
         });
         self.extend(true);
     }
@@ -261,9 +277,10 @@ impl Security {
                 log.is_complete = true;
                 return;
             }
-            let entries = entries.into_iter();
-            log.entries
-                .extend(entries.filter(|entry| log.filter.accepts(entry)));
+            let entries = entries.into_iter().filter(|entry| {
+                log.filter.accepts(entry) && text::contains(entry, &log.words, self.utc_quarters)
+            });
+            log.entries.extend(entries);
             if log.entries.len() >= enough {
                 return;
             }
@@ -305,6 +322,16 @@ impl Security {
         }
     }
 
+    /// Il testo vale da Invio: cercare rilegge il registro.
+    fn edit_search(&mut self, command: EditCommand) {
+        if let Some(log) = &mut self.log {
+            let is_full = log.search.text().len() >= MAX_SEARCH;
+            if !(is_full && matches!(command, EditCommand::Insert(_))) {
+                log.search.apply(command);
+            }
+        }
+    }
+
     fn edit(&mut self, command: EditCommand) {
         let is_full = self.password.text().len() >= MAX_PASSWORD;
         if self.is_waiting || is_full && matches!(command, EditCommand::Insert(_)) {
@@ -331,6 +358,8 @@ impl Application for Security {
             Action::Activate(id) => self.activate(id),
             Action::Submit(PASSWORD) => self.unlock(),
             Action::Edit(PASSWORD, command) => self.edit(command),
+            Action::Submit(SEARCH) => self.activate(REFRESH),
+            Action::Edit(SEARCH, command) => self.edit_search(command),
             Action::Scroll(CONTENT, offset) => self.scroll = offset,
             _ => {}
         }

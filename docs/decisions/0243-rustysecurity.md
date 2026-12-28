@@ -17,6 +17,7 @@ La specifica prevede un NOVA Security Center, con il nome RustySecurity. Il regi
 | Chi controlla | Il servizio delle identità, che chiede al registro un canale di sola lettura e lo consegna | È l'unico che conosce ruoli e password. Il registro resta semplice: accetta la richiesta solo da lui |
 | Che cosa si può fare | Leggere, dalla più recente. Non scrivere né eliminare | Chi ha qualcosa da nascondere non deve poterlo fare da qui |
 | Traccia | Ogni apertura si registra come `registro-letto` | Anche leggere gli orari degli altri è un'operazione da ricordare |
+| Ricerca | Le parole si cercano in ciò che si legge di ogni operazione, da Invio e non a ogni lettera | Cercare rilegge il registro, che può essere lungo. Aggiunta dopo la prima versione |
 | Protezioni | Una pagina che dice anche ciò che manca: disco non cifrato, Secure Boot assente | Un elenco di sole voci positive darebbe una sicurezza che non c'è |
 | Modifiche | Nessuna: per quelle ci sono le Impostazioni | Due posti per la stessa scelta possono dire cose diverse |
 | Canali | Identità, firewall e versioni in sola lettura, stato della rete | Non riceve copie di sicurezza, preferenze, documenti o schede |

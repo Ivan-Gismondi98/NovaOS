@@ -168,6 +168,19 @@ pub(crate) fn detail(entry: &Entry, utc_quarters: i8) -> String {
     format!("{}, {}", entry.subject, date(entry, utc_quarters))
 }
 
+/// Vero se le parole, già senza accenti e maiuscole, compaiono tutte in ciò che si legge di un'operazione.
+pub(crate) fn contains(entry: &Entry, words: &[String], utc_quarters: i8) -> bool {
+    if words.is_empty() {
+        return true;
+    }
+    let (title, detail) = (title(entry), detail(entry, utc_quarters));
+    let text = nova_ui::fold(&format!(
+        "{title} {detail} {} {}",
+        entry.action, entry.origin
+    ));
+    words.iter().all(|word| text.contains(word.as_str()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,6 +225,17 @@ mod tests {
             ..known
         };
         assert_eq!(date(&unknown, 4), "data sconosciuta");
+    }
+
+    #[test]
+    fn words_are_found_in_what_is_shown() {
+        let entry = entry("accesso", Outcome::Failure);
+        let has = |words: &[&str]| {
+            let words: Vec<_> = words.iter().map(|word| (*word).to_owned()).collect();
+            contains(&entry, &words, 4)
+        };
+        assert!(has(&[]) && has(&["mario", "riuscita"]) && has(&["26/12", "identita"]));
+        assert!(!has(&["mario", "anna"]));
     }
 
     #[test]
