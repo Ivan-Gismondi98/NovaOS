@@ -185,6 +185,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustydisks"
         | "rustysecurity"
         | "rustyphotos"
+        | "rustystore"
         | "terminale"
         | "primo-avvio"
         | "scorciatoie"

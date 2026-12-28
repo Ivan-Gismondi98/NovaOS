@@ -17,6 +17,8 @@ pub enum InstallError {
     Download(Error),
     /// Il servizio dei pacchetti ha rifiutato il pacchetto o non risponde.
     Service(ServiceError),
+    /// L'ha fermata `progress`.
+    Stopped,
 }
 
 impl From<Error> for InstallError {
@@ -48,20 +50,23 @@ pub fn installed(packages: &Packages) -> Result<Vec<Installed>, ServiceError> {
 }
 
 /// Scarica e installa un pacchetto. `administrator` è il canale da cui viene `installer`, e `progress` riceve
-/// i byte arrivati. L'utente deve avere già accettato l'editore indicato in `entry`.
+/// i byte arrivati e risponde falso per fermarsi. L'utente deve avere già accettato l'editore indicato in `entry`.
 pub fn install(
     address: &Address,
     entry: &Entry,
     administrator: &Packages,
     installer: &Installer<'_>,
-    mut progress: impl FnMut(u64),
+    mut progress: impl FnMut(u64) -> bool,
 ) -> Result<(), InstallError> {
     let mut download = download(address, entry)?;
     installer.begin(&download.head, TIMEOUT)?;
     let mut done = download.head.len() as u64;
     let mut buffer = vec![0; CHUNK];
     loop {
-        progress(done);
+        if !progress(done) {
+            administrator.perform(&Request::Cancel, TIMEOUT)?;
+            return Err(InstallError::Stopped);
+        }
         let count = match download.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => count,

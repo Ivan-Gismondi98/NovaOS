@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
+**Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 264 voci, 8 sono complete, 193 funzionano solo in QEMU e 63 sono da fare.
+Su 265 voci, 8 sono complete, 194 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 264 voci, 8 sono complete, 193 funzionano solo in QEMU e 63 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 64 | 6 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 35% | 0 | 10 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
@@ -359,6 +359,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustyPhotos apre le immagini JPEG e PNG da RustyFiles o dal menu, le ingrandisce, le ruota e passa alle altre della stessa cartella. Vede solo quella cartella e non può cambiare nulla.
 
+![RustyStore in NOVA OS: le applicazioni di un archivio con un aggiornamento, e una da installare con ciò che le serve](docs/design/prototipo/nova-os-rustystore.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ogni installazione chiede la password di un amministratore. Un archivio di NOVA OS non c'è ancora.
+
 ![RustyMonitor in NOVA OS: processore e memoria di ogni applicazione, e la domanda prima di fermarne una](docs/design/prototipo/nova-os-monitor.jpg)
 
 *Schermate reali in QEMU, affiancate: RustyMonitor con le applicazioni di un utente.*
@@ -445,7 +451,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 **Limiti:** degli schermi le Impostazioni non cambiano risoluzione e frequenza. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. La voce del lettore dello schermo non è ancora stata provata da chi ne ha bisogno. Il tocco è provato solo con uno schermo tattile virtuale.
 
-**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyDisks](docs/apps/rustydisks.md) · [RustyPhotos](docs/apps/rustyphotos.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyShot](docs/apps/rustyshot.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyDisks](docs/apps/rustydisks.md) · [RustyPhotos](docs/apps/rustyphotos.md) · [RustyStore](docs/apps/rustystore.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyShot](docs/apps/rustyshot.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->
@@ -473,7 +479,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermata reale in QEMU: il modello `schermo` del kit. A sinistra senza il permesso, a destra dopo aver letto lo schermo, copiato il colore con il pulsante e incollato con Ctrl+V.*
 
-**Limiti:** manca il programma con cui cercare le applicazioni in rete. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
+**Limiti:** NOVA OS non ha ancora un proprio archivio di applicazioni. Il kit è sperimentale e per uso interno, finché la licenza non è scelta. Gli scaricamenti sono firmati, ma la connessione non è cifrata.
 
 **Approfondimenti:** [pacchetti](docs/apps/pacchetti.md) · [kit](docs/development/kit-applicazioni.md) · [gestore delle applicazioni](docs/apps/gestore-delle-applicazioni.md) · [archivi](docs/apps/archivi.md) · [libreria standard](docs/development/libreria-standard.md)
 <!-- fine area: applicazioni -->

@@ -7,6 +7,7 @@ Un archivio è una cartella di [pacchetti](pacchetti.md) con un indice firmato, 
 | `applications/nova-repository` | Formato dell'indice, dipendenze e aggiornamenti |
 | `applications/nova-repository-client` | Scaricamento, e installazione tramite il servizio `pacchetti` |
 | `cargo nova repository` | Creazione dell'indice |
+| [RustyStore](rustystore.md) | Programma per l'utente, che conserva indirizzo, chiave e ultimo numero di ogni archivio |
 
 ## Creare un archivio
 
@@ -47,7 +48,6 @@ In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con
 ## Limiti attuali
 
 - **La connessione non è cifrata**: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
-- Manca il programma per l'utente, che dovrà conservare indirizzo, chiave e ultimo numero di ogni archivio.
 - Si installa solo la versione più recente, e uno scaricamento interrotto ricomincia da capo.
 - La scadenza dipende dall'orologio del computer.
 - Risposte HTTP a pezzi e rinvii ad altri indirizzi non sono previsti.

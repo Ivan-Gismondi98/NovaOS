@@ -98,6 +98,8 @@ pub(crate) enum Script {
     Security,
     /// Immagini in una finestra, aperte da RustyFiles e dal launcher.
     Photos,
+    /// Applicazioni e aggiornamenti da un archivio.
+    Store,
     /// Installazione dal supporto.
     Setup,
     /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
@@ -143,6 +145,7 @@ impl Script {
             Self::Repairs => "rustydisks",
             Self::Security => "rustysecurity",
             Self::Photos => "rustyphotos",
+            Self::Store => "rustystore",
             Self::Setup => "installazione-guidata",
             Self::SpokenSetup => "installazione-voce",
             Self::Repair => "riparazione-guidata",
@@ -303,6 +306,10 @@ pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result
 
 pub(crate) fn check_security(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Security, directory, log, end)
+}
+
+pub(crate) fn check_store(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Store, directory, log, end)
 }
 
 pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

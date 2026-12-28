@@ -899,6 +899,7 @@ dependencies = [
  "nova-preferences",
  "nova-preferences-client",
  "nova-renderer",
+ "nova-repository",
  "nova-rt",
  "nova-setup",
  "nova-sound",
@@ -921,6 +922,7 @@ dependencies = [
  "rusty-security",
  "rusty-settings",
  "rusty-shot",
+ "rusty-store",
  "rusty-terminal",
 ]
 
@@ -1303,6 +1305,23 @@ dependencies = [
  "nova-ui-core",
  "parley",
  "vello_cpu",
+]
+
+[[package]]
+name = "nova-repository"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
+]
+
+[[package]]
+name = "nova-repository-client"
+version = "0.0.0"
+dependencies = [
+ "nova-package",
+ "nova-package-client",
+ "nova-repository",
 ]
 
 [[package]]
@@ -1965,6 +1984,25 @@ dependencies = [
  "nova-rt",
  "nova-ui",
  "png",
+]
+
+[[package]]
+name = "rusty-store"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-display-client",
+ "nova-display-protocol",
+ "nova-identity-client",
+ "nova-package",
+ "nova-package-client",
+ "nova-package-protocol",
+ "nova-permissions",
+ "nova-preferences",
+ "nova-repository",
+ "nova-repository-client",
+ "nova-rt",
+ "nova-ui",
 ]
 
 [[package]]

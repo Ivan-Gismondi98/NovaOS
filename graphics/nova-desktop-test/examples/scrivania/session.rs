@@ -16,7 +16,6 @@ use nova_file_chooser::Chooser;
 use nova_input_manager::title_clicks;
 use nova_interaction::{Direction, Interaction, Operation};
 use nova_login::Purpose;
-use nova_permissions::Resource;
 use nova_preferences::{Applications, Preferences};
 use nova_theme::MinuteOfDay;
 use nova_ui::core::{Rect, Role};
@@ -29,6 +28,7 @@ use rusty_monitor::Monitor;
 use rusty_photos::Photos;
 use rusty_security::Security;
 use rusty_settings::{Services as _, Settings, VpnChange};
+use rusty_store::Store;
 use rusty_terminal::Terminal;
 
 use crate::cards::Model;
@@ -41,6 +41,7 @@ use crate::monitor::{self, Measures};
 use crate::security::Protections;
 use crate::services::Services;
 use crate::shot;
+use crate::store::{self, Shop};
 use crate::terminal::Shell as Tools;
 
 const SCREEN: (u32, u32) = (1280, 800);
@@ -68,6 +69,8 @@ pub(crate) const PHOTOS: &str = "rustyphotos";
 const PHOTOS_DESCRIPTION: &str = "Fotografie e immagini";
 pub(crate) const SECURITY: &str = "rustysecurity";
 const SECURITY_DESCRIPTION: &str = "Protezioni del computer e registro delle operazioni";
+pub(crate) const STORE: &str = "rustystore";
+const STORE_DESCRIPTION: &str = "Cerca, installa e aggiorna le applicazioni";
 pub(crate) const SHOT: &str = "rustyshot";
 const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
 /// Finestra di sistema per scegliere un file, che non è un'applicazione.
@@ -294,12 +297,7 @@ pub(crate) fn point(x: i32, y: i32) -> Point {
     }
 }
 
-fn state(
-    name: &str,
-    applications: Applications,
-    permissions: Vec<(Resource, String)>,
-    now: u64,
-) -> State {
+fn state(name: &str, applications: Applications, services: &Services, now: u64) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
     if name != GUEST {
@@ -344,12 +342,14 @@ fn state(
             "security",
         ),
         (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "screenshot"),
+        (STORE, rusty_store::TITLE, STORE_DESCRIPTION, "store"),
     ] {
         let mut favorites = state.applications().favorites().iter();
         if favorites.any(|favorite| favorite == name) {
             all.push(Installed {
                 title: title.into(),
                 description: description.into(),
+                permissions: services.declared(name),
                 ..installed(name, Some(icon))
             });
         }
@@ -358,7 +358,7 @@ fn state(
     // Ricette è da sola nel dock solo dopo averla usata.
     let is_new = state.applications().recent().is_empty();
     if is_new && state.applications().favorites() == [second] {
-        all[2].permissions = permissions;
+        all[2].permissions = services.declared(second);
     }
     state.set_installed(all);
     state
@@ -430,15 +430,13 @@ impl Session {
         computer.tell(&mut services);
         services.set_output(output.clone());
         let is_favorite = |wanted| applications.favorites().iter().any(|name| name == wanted);
+        if is_favorite(STORE) {
+            services.add_store();
+        }
         let (has_disks, has_pictures) = (is_favorite(DISKS), is_favorite(PHOTOS));
         Self {
             desk,
-            state: state(
-                name,
-                applications,
-                services.declared(APPLICATIONS[1]),
-                computer.now,
-            ),
+            state: state(name, applications, &services, computer.now),
             shell: None,
             applications: Vec::new(),
             last_number: 0,
@@ -521,8 +519,7 @@ impl Session {
         self.password = password;
         self.services = Services::new(preferences, name, self.computer.now, START);
         self.computer.tell(&mut self.services);
-        let declared = self.services.declared(APPLICATIONS[1]);
-        self.state = state(name, applications, declared, self.computer.now);
+        self.state = state(name, applications, &self.services, self.computer.now);
         self.desk.windows.set_can_lock(password.is_some());
         self.desk.windows.unlock();
         self.open()
@@ -1015,6 +1012,7 @@ impl Session {
                             (rusty_security::TITLE, rusty_security::SIZE, minimum)
                         }
                         SHOT => (rusty_shot::TITLE, rusty_shot::SIZE, rusty_shot::MINIMUM),
+                        STORE => (rusty_store::TITLE, rusty_store::SIZE, rusty_store::MINIMUM),
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
@@ -1094,6 +1092,12 @@ impl Session {
                             let places = Box::new(self.services.clone());
                             Box::new(shot::open(&mut self.desk, &self.output, self.name, places)?)
                         }
+                        STORE => Box::new(Store::new(Box::new(Shop {
+                            services: self.services.clone(),
+                            output: self.output.clone(),
+                            arriving: None,
+                            installation: None,
+                        }))),
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
@@ -1108,7 +1112,8 @@ impl Session {
                         picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
-                        title: if [DISKS, MONITOR, PHOTOS, SECURITY, SHOT].contains(&&*name) {
+                        title: if [DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT].contains(&&*name)
+                        {
                             title.into()
                         } else {
                             shown
@@ -1617,6 +1622,10 @@ impl Session {
         for letter in text.chars() {
             match letter {
                 ' ' => self.line("tasti spc"),
+                '.' => self.line("tasti dot"),
+                // Sulla tastiera italiana.
+                ':' => self.line("tasti shift dot"),
+                '/' => self.line("tasti shift 7"),
                 _ => self.line(&format!("tasti {letter}")),
             }
             self.desk.windows.text(letter);
@@ -1988,6 +1997,11 @@ impl Session {
         Ok(())
     }
 
+    /// Chiave dell'archivio di prova.
+    pub(crate) fn archive_key(&self) -> Outcome<String> {
+        store::key(&self.output)
+    }
+
     /// Il launcher rilegge le applicazioni quando si apre.
     pub(crate) fn applications_changed(&mut self) {
         let mut all: Vec<_> = self
@@ -1999,10 +2013,12 @@ impl Session {
                 // Come nel manifesto scritto da `tools/nova-dev`, `volume.rs`.
                 description: match &*name {
                     "diario" => "Una pagina per ogni giorno.".into(),
+                    "disegno" => "Forme e colori".into(),
+                    STORE => STORE_DESCRIPTION.into(),
                     _ => String::new(),
                 },
+                icon: (name == STORE).then_some("store"),
                 name,
-                icon: None,
                 permissions: Vec::new(),
             })
             .collect();
@@ -2079,11 +2095,10 @@ impl Session {
     }
 
     pub(crate) fn restart_shell(&mut self) -> Outcome {
-        let declared = self.services.declared(APPLICATIONS[1]);
         let mut fresh = state(
             self.name,
             self.state.applications().clone(),
-            declared,
+            &self.services,
             self.computer.now,
         );
         let names = self.state.applications().recent().iter().rev();

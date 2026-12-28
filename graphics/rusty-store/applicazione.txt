@@ -1,0 +1,6 @@
+identificativo = rustystore
+nome = RustyStore
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Cerca, installa e aggiorna le applicazioni
+permesso = rete: Scaricare le applicazioni dagli archivi che aggiungi.

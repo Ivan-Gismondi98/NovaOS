@@ -157,6 +157,9 @@ pub(crate) fn boot(
             if script == Script::Network {
                 network::start(&work_dir.0, false)?;
             }
+            if script == Script::Store {
+                network::start_repository(&work_dir.0)?;
+            }
             if script == Script::Vpn {
                 network::start_vpn(&work_dir.0)?;
             }
@@ -261,6 +264,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
         Devices::Desktop(Script::Security) => Some(desktop::check_security),
         Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
+        Devices::Desktop(Script::Store) => Some(desktop::check_store),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
@@ -352,6 +356,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
+        Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
         Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
         Devices::Desktop(Script::Vpn) => {
             network::check_vpn(&work_dir.0)?;
@@ -1261,6 +1266,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Network
                     | Script::Vpn
                     | Script::Updates
+                    | Script::Store
                     | Script::Heard
                     | Script::Quiet
                     | Script::Real
@@ -1288,7 +1294,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             // Chi lo usa deve poter provare la rete.
             "user,id=rete0".into()
         } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
-            && !matches!(devices, Devices::Desktop(Script::Network | Script::Vpn))
+            && !matches!(
+                devices,
+                Devices::Desktop(Script::Network | Script::Store | Script::Vpn)
+            )
         {
             // Basta un indirizzo, che assegna QEMU.
             "user,id=rete0,restrict=on".into()
