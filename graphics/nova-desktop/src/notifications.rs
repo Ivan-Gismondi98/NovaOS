@@ -212,6 +212,7 @@ impl State {
             .chain(self.next_reading())
             .chain(self.hold_end())
             .chain(self.hold_frame())
+            .chain(self.zoom_frame())
             .min()
     }
 

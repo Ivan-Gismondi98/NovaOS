@@ -82,6 +82,15 @@ impl Shown {
             motion: theme.motion,
         }
     }
+
+    pub(crate) fn placement(&self) -> DockPlacement {
+        self.look.placement
+    }
+
+    /// L'utente non ha chiesto meno movimento.
+    pub(crate) fn has_motion(&self) -> bool {
+        self.motion == Motion::Full
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,6 +539,9 @@ impl State {
     ///
     /// In Edit Mode si trascinano le applicazioni preferite nel dock.
     pub fn pressed(&mut self, part: Part, event: EventKind) {
+        if part == Part::Dock {
+            self.zoom_event(event);
+        }
         let section = match part {
             Part::Dock => Section::Dock,
             Part::Bar => Section::Bar,
@@ -682,7 +694,7 @@ impl State {
         if self.now < appears {
             return Some(appears);
         }
-        let is_moving = self.shown.is_some_and(|shown| shown.motion == Motion::Full);
+        let is_moving = self.shown.is_some_and(|shown| shown.has_motion());
         is_moving.then(|| self.now + RING_FRAME)
     }
 

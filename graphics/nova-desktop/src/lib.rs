@@ -27,6 +27,7 @@ mod updates_link;
 mod vpn;
 #[cfg(target_os = "nova")]
 mod vpn_link;
+mod zoom;
 
 pub use edit::DockLook;
 pub use installed::{Installed, read_installed};

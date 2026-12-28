@@ -65,6 +65,10 @@ fn mario(session: &mut Session) -> Outcome {
     session.click(Part::Bar, "Finestre")?;
     session.look("nessuna-finestra")?;
     session.key(ESCAPE)?;
+    session.point_to(Part::Dock, "Appunti")?;
+    session.look("dock-ingrandito")?;
+    session.point_at(640, 400)?;
+    session.look("dock-a-riposo")?;
     session.click(Part::Dock, "Appunti")?;
     session.look("appunti")?;
     session.touch(Part::Dock, "Ricette")?;
@@ -235,6 +239,8 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("scrivania")?;
     session.click_in(Role::Radio, "A sinistra")?;
     session.look("dock-a-sinistra")?;
+    session.point_to(Part::Dock, "Impostazioni")?;
+    session.look("dock-a-sinistra-ingrandito")?;
 
     session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
     session.look("permessi")?;

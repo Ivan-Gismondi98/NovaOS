@@ -169,10 +169,20 @@ impl Painter<'_> {
     fn layer(&mut self, layer: &PlacedLayer, elements: &[Element]) {
         let surface = elements.first().map_or(Surface::None, |e| e.surface);
         let radius = self.layer_surface(layer, surface);
-        self.push(Command::PushClip {
-            rect: layer.rect,
-            radius,
-        });
+        // Le icone che crescono escono dal dock, davanti al suo bordo.
+        let is_open = elements
+            .iter()
+            .any(|element| matches!(element.kind, Kind::DockItem { zoom: Some(_), .. }));
+        let border = self.theme.theme.colors.border.with_opacity(0.75);
+        let has_border = !matches!(surface, Surface::None | Surface::Bar);
+        if !is_open {
+            self.push(Command::PushClip {
+                rect: layer.rect,
+                radius,
+            });
+        } else if has_border {
+            self.stroke(layer.rect, radius, border);
+        }
         let mut clip = None;
         for (index, element) in elements.iter().enumerate() {
             if element.clip != clip {
@@ -196,11 +206,12 @@ impl Painter<'_> {
         if clip.is_some() {
             self.push(Command::PopClip);
         }
-        self.push(Command::PopClip);
-        // Per ultimo: titolo e barra laterale arrivano fino al bordo.
-        if !matches!(surface, Surface::None | Surface::Bar) {
-            let border = self.theme.theme.colors.border.with_opacity(0.75);
-            self.stroke(layer.rect, radius, border);
+        if !is_open {
+            self.push(Command::PopClip);
+            // Per ultimo: titolo e barra laterale arrivano fino al bordo.
+            if has_border {
+                self.stroke(layer.rect, radius, border);
+            }
         }
         // Il contorno del focus può uscire dal livello, quindi si disegna senza ritaglio.
         if self.interaction.focus_visible()
@@ -328,10 +339,16 @@ impl Painter<'_> {
             }
             _ => 0.0,
         };
-        let rect = Rect {
+        let mut rect = Rect {
             height: element.rect.height - below,
             ..element.rect
         };
+        if let Kind::DockItem {
+            zoom: Some(zoom), ..
+        } = element.kind
+        {
+            rect = zoom.applied(rect);
+        }
         self.push(Command::Stroke {
             rect: rect.inset(-distance),
             radius: radius + distance,
@@ -594,10 +611,23 @@ impl Painter<'_> {
                 icon,
                 initial,
                 running,
+                zoom,
                 ..
             } => {
-                self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
-                self.icon(icon, rect, None);
+                let rest = rect;
+                let rect = zoom.map_or(rest, |zoom| zoom.applied(rest));
+                // Mentre cresce, l'icona indicata si riconosce già.
+                if zoom.is_none() || self.interaction.is_pressed(element.id) {
+                    self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
+                }
+                match zoom {
+                    Some(zoom) if zoom.factor > 1.0 => self.push(Command::ScaledIcon {
+                        name: icon,
+                        rect,
+                        side: rest.width * zoom.largest,
+                    }),
+                    _ => self.icon(icon, rest, None),
+                }
                 self.initial(initial.as_deref(), rect);
                 if *running {
                     self.running_indicator(rect);
