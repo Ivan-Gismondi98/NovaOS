@@ -13,7 +13,7 @@ use core::ops::Range;
 use core::time::Duration;
 
 use nova_theme::{Color, TextStyle};
-use nova_ui_core::{Bitmap, Command, Paint, Point, Rect, Scene, TextMeasurer, has_rtl};
+use nova_ui_core::{Command, Paint, Point, Rect, Scene, TextMeasurer, has_rtl};
 use parley::editing::{Cursor, Selection};
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
 use parley::{
@@ -290,12 +290,18 @@ impl VelloEngine {
     }
 
     /// Adatta un'immagine al rettangolo.
-    fn draw_bitmap(&mut self, bitmap: &Bitmap, rect: Rect, scale: f32) {
+    fn draw_bitmap(
+        &mut self,
+        pixels: Vec<u8>,
+        (width, height): (u16, u16),
+        rect: Rect,
+        scale: f32,
+    ) {
         let area = physical(rect, scale);
         let pixmap = vello_cpu::Pixmap::from_parts(
-            bitmap.pixels().to_vec(),
-            bitmap.width(),
-            bitmap.height(),
+            pixels,
+            width,
+            height,
             PixelMetadata {
                 alpha_type: ImageAlphaType::AlphaPremultiplied,
                 may_have_transparency: true,
@@ -306,8 +312,8 @@ impl VelloEngine {
             sampler: ImageSampler::default(),
         });
         let fit = Affine::scale_non_uniform(
-            area.width() / f64::from(bitmap.width()),
-            area.height() / f64::from(bitmap.height()),
+            area.width() / f64::from(width),
+            area.height() / f64::from(height),
         );
         self.context
             .set_paint_transform(Affine::translate((area.x0, area.y0)) * fit);
@@ -560,7 +566,15 @@ impl VelloEngine {
                     );
                     self.draw_image(icon, size as u16, size as u16, x, y, &area.to_path(0.1));
                 }
-                Command::Image { bitmap, rect } => self.draw_bitmap(bitmap, *rect, scale),
+                Command::ScaledIcon { name, rect, side } => {
+                    let size = libm::roundf(side * scale).max(1.0) as u16;
+                    let icon = icons.get(name, size.into(), None)?;
+                    self.draw_bitmap(icon, (size, size), *rect, scale);
+                }
+                Command::Image { bitmap, rect } => {
+                    let size = (bitmap.width(), bitmap.height());
+                    self.draw_bitmap(bitmap.pixels().to_vec(), size, *rect, scale);
+                }
                 Command::Ring {
                     rect,
                     share,

@@ -96,6 +96,38 @@ pub enum ButtonStyle {
     Plain,
 }
 
+/// Parte di un'icona che resta ferma mentre cresce.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoomFrom {
+    Center,
+    /// Il centro del lato inferiore.
+    Bottom,
+}
+
+/// Ingrandimento di un elemento del dock: cambia il disegno, non la disposizione.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zoom {
+    /// 1 a riposo.
+    pub factor: f32,
+    /// Il valore più alto di `factor`. L'icona si prepara una volta sola, per questo.
+    pub largest: f32,
+    pub from: ZoomFrom,
+    /// Punti attorno all'icona a riposo che si possono premere.
+    pub reach: f32,
+}
+
+impl Zoom {
+    pub(crate) fn applied(self, rest: Rect) -> Rect {
+        let side = rest.width * self.factor;
+        let center = rest.center();
+        let y = match self.from {
+            ZoomFrom::Center => center.y - side / 2.0,
+            ZoomFrom::Bottom => rest.bottom() - side,
+        };
+        Rect::new(center.x - side / 2.0, y, side, side)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction {
     Row,
@@ -212,6 +244,7 @@ pub(crate) enum Kind {
         /// Scritta sull'icona, se è generica.
         initial: Option<String>,
         running: bool,
+        zoom: Option<Zoom>,
     },
     Grip {
         label: String,
@@ -608,8 +641,18 @@ impl Node {
                 size,
                 initial: None,
                 running,
+                zoom: None,
             },
         )
+    }
+
+    /// Elemento di un dock che ingrandisce ciò che sta vicino al puntatore. La crescita prende il posto dello sfondo che
+    /// indica il componente.
+    pub fn zoomed(mut self, value: Zoom) -> Self {
+        if let Kind::DockItem { zoom, .. } = &mut self.kind {
+            *zoom = Some(value);
+        }
+        self
     }
 
     /// Copre un componente mentre lo si modifica e mostra i punti di ridimensionamento.

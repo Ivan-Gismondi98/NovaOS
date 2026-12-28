@@ -5,7 +5,7 @@ use nova_interaction::Operation;
 use nova_preferences::{Component, Group, Movable};
 use nova_ui::View;
 use nova_ui::core::{
-    Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
+    Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId, Zoom,
     icon_factor,
 };
 use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
@@ -14,7 +14,7 @@ use crate::controls::{self, CONTROLS};
 use crate::edit::{self, DockLook, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
-use crate::{End, Installed, Menu, State, launcher, notifications, permissions, updates};
+use crate::{End, Installed, Menu, State, launcher, notifications, permissions, updates, zoom};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
@@ -192,6 +192,7 @@ impl State {
                             y: (low_bar
                                 + base::SPACE_3
                                 + sized(base::SIZE_DOCK, theme.dock_size)
+                                + self.overhang(&theme)
                                 + base::SPACE_2) as u16,
                         }
                     }
@@ -228,6 +229,18 @@ impl State {
         } else {
             0.0
         }
+    }
+
+    /// Quanto le icone ingrandite escono dal dock in basso.
+    fn overhang(&self, theme: &ResolvedTheme) -> f32 {
+        if !self.is_zoomed() {
+            return 0.0;
+        }
+        let icon = sized(base::SIZE_DOCK_ICON, theme.dock_size);
+        let above = (sized(base::SIZE_DOCK, theme.dock_size) - icon) / 2.0;
+        (icon * zoom::growth(DockPlacement::Bottom).0 - above)
+            .max(0.0)
+            .ceil()
     }
 
     fn noted(&self) -> Option<Note> {
@@ -387,13 +400,22 @@ fn sized(length: f32, size: DockSize) -> f32 {
 /// a contare.
 pub(crate) fn dock_item_at(look: DockLook, position: Point) -> i32 {
     let pitch = sized(base::SIZE_DOCK_PITCH, look.size);
-    let space = pitch - sized(base::SIZE_DOCK_ICON, look.size);
-    let (length, start) = match look.placement {
-        DockPlacement::Bottom => (position.x, BORDER + base::SPACE_2 / 2.0),
-        DockPlacement::Side => (position.y, BORDER + base::SPACE_4 - space / 2.0),
+    let length = match look.placement {
+        DockPlacement::Bottom => position.x,
+        DockPlacement::Side => position.y,
     };
     let length = length as f32 / Point::UNIT as f32;
-    ((length - start) / pitch).floor() as i32
+    ((length - dock_start(look)) / pitch).floor() as i32
+}
+
+/// Dove comincia il primo posto del dock nella sua superficie: ogni icona sta al centro del proprio.
+fn dock_start(look: DockLook) -> f32 {
+    let space = sized(base::SIZE_DOCK_PITCH, look.size) - sized(base::SIZE_DOCK_ICON, look.size);
+    BORDER
+        + match look.placement {
+            DockPlacement::Bottom => base::SPACE_2 / 2.0,
+            DockPlacement::Side => base::SPACE_4 - space / 2.0,
+        }
 }
 
 pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
@@ -427,7 +449,25 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
         "Applicazioni",
         false,
     );
-    let items: Vec<Node> = [launcher].into_iter().chain(applications).collect();
+    let start = dock_start(DockLook {
+        placement: theme.dock,
+        size: theme.dock_size,
+    });
+    let (growth, from) = zoom::growth(theme.dock);
+    let zoomed = |(index, item): (usize, Node)| {
+        if !state.zooms() {
+            return item;
+        }
+        let center = start + (index as f32 + 0.5) * pitch;
+        item.zoomed(Zoom {
+            factor: state.zoom_at(theme.dock, center, pitch),
+            largest: 1.0 + growth,
+            from,
+            reach: space / 2.0,
+        })
+    };
+    let items = [launcher].into_iter().chain(applications).enumerate();
+    let items: Vec<Node> = items.map(zoomed).collect();
     let count = items.len() as f32;
     let (size, root) = match theme.dock {
         DockPlacement::Bottom => (

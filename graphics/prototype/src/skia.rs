@@ -582,6 +582,9 @@ impl Renderer for SkiaEngine {
                     let x = rect.x + (rect.width - self.width(text, *style)) / 2.0;
                     self.draw_text(&mut target, clip, text, x, rect.y, *style, *color);
                 }
+                Command::ScaledIcon { .. } => {
+                    return Err("icona ingrandita non disponibile".into());
+                }
                 Command::Cells { .. } => return Err("griglia non disponibile".into()),
                 Command::PushClip { rect, radius } => {
                     let path = rounded(*rect, *radius, scale).ok_or("ritaglio non valido")?;

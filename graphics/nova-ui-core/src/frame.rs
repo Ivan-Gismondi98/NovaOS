@@ -63,6 +63,16 @@ impl Element {
         self.id.is_some() && !self.disabled && !matches!(self.kind, Kind::Scroll { .. })
     }
 
+    /// Dove si può premere.
+    fn sensitive(&self) -> Rect {
+        match self.kind {
+            Kind::DockItem {
+                zoom: Some(zoom), ..
+            } => self.rect.inset(-zoom.reach),
+            _ => self.rect,
+        }
+    }
+
     pub(crate) fn accepts_input(&self) -> bool {
         self.is_focusable() && self.availability.accepts_input()
     }
@@ -325,7 +335,7 @@ impl Frame {
         self.elements.iter().rev().find(|e| {
             e.layer == layer
                 && e.id.is_some()
-                && e.rect.contains(point)
+                && e.sensitive().contains(point)
                 && e.clip.is_none_or(|clip| clip.contains(point))
         })
     }

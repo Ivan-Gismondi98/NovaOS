@@ -25,6 +25,12 @@ La barra, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisio
 | [Notifiche](#notifiche) | Avviso nell'angolo, elenco, Non disturbare |
 | Menu dell'utente | [Impostazioni](impostazioni.md), blocco dello schermo, uscita, riavvio e spegnimento |
 
+Al passaggio del puntatore l'icona indicata del dock cresce, le vicine crescono un po' meno, e tutte tornano com'erano quando il puntatore esce ([decisione 0254](../decisions/0254-ingrandimento-del-dock.md)). Non succede con le dita, in Edit Mode o se nelle Impostazioni si riducono o si spengono le animazioni.
+
+![Il dock in basso e a sinistra: l'icona sotto al puntatore è la più grande, le vicine crescono meno](../design/prototipo/nova-os-dock.jpg)
+
+*Schermate reali in QEMU, ritagliate e affiancate.*
+
 Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua finestra successiva. Se non si avvia, un avviso dice perché.
 
 ## Launcher
@@ -139,7 +145,7 @@ Su Linux: avvio e ritorno delle applicazioni, menu, tastiera, posto del dock, tr
 
 In QEMU, scenario `scrivania`, con la vera sessione. `cargo nova` confronta ogni punto dello schermo con l'immagine disegnata su Linux dallo stesso codice:
 
-- `mario`, NOVA Pure: applicazioni avviate con mouse e tocco, menu e dock usati con la sola tastiera, finestra ingrandita. Il titolo «guasto» interrompe la scrivania cinque volte di seguito: nel frattempo si continua a scrivere nella finestra, poi barra e dock tornano;
+- `mario`, NOVA Pure: icone del dock ingrandite dal puntatore e poi di nuovo a riposo, applicazioni avviate con mouse e tocco, menu e dock usati con la sola tastiera, finestra ingrandita. Il titolo «guasto» interrompe la scrivania cinque volte di seguito: nel frattempo si continua a scrivere nella finestra, poi barra e dock tornano;
 - `anna`, NOVA Cosmic: dock laterale, finestra ingrandita accanto, uscita con la sola tastiera;
 - `luca`, NOVA Deep Blue con testo al 150%: menu chiuso premendo altrove;
 - un'applicazione che chiede una superficie fissa viene rifiutata.
@@ -183,4 +189,5 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Con poco spazio, per esempio con il testo grande su uno schermo piccolo, la barra mostra l'ora senza la data.
 - Il dock laterale mostra al massimo sette applicazioni oltre al launcher e il menu dodici finestre.
 - La barra sta in alto o in basso, non di lato.
+- L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. La fluidità su un computer fisico non è ancora misurata.
 - Barra e dock stanno sempre sul primo schermo, e sono opachi.
