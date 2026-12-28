@@ -80,6 +80,10 @@ pub struct WindowManager {
     /// Per ora si usa [`LATIN`].
     is_latin: bool,
     pub(crate) touch: Touch,
+    /// Ultimo posto del puntatore o del primo dito.
+    pub(crate) hand: Point,
+    /// Dove dock e barra sanno che si trova ciò che l'utente trascina.
+    pub(crate) carried: BTreeMap<WindowKey, Point>,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
     /// Ultimo numero assegnato a un programma o a una memoria.
@@ -126,6 +130,8 @@ impl WindowManager {
             keyboard: KeyboardLayout::default(),
             is_latin: false,
             touch: Touch::default(),
+            hand: Point::default(),
+            carried: BTreeMap::new(),
             sharing: Sharing::default(),
             disconnected: Vec::new(),
             last_number: 0,
@@ -280,6 +286,7 @@ impl WindowManager {
                 window.panel = Some((panel, size));
                 self.windows.push(window);
                 self.configure(key);
+                self.follow_hand();
             }
             Request::Notify(message) => self.notify(client, message),
             // Solo la finestra che riceve la tastiera, quindi a schermo bloccato solo quella di accesso.
@@ -460,6 +467,7 @@ impl WindowManager {
         if !changed.is_empty() {
             // Le finestre possono essere comparse o aver cambiato dimensioni sotto il puntatore.
             self.hover_if_idle();
+            self.follow_hand();
         }
         changed
     }
@@ -1050,6 +1058,7 @@ impl WindowManager {
             self.return_keyboard();
         }
         self.hover_if_idle();
+        self.carried.remove(&key);
     }
 
     pub(crate) fn hover_if_idle(&mut self) {

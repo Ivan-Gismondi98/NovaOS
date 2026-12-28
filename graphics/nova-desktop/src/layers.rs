@@ -15,8 +15,8 @@ use crate::edit::{self, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
 use crate::{
-    End, Installed, Menu, State, applications, find, launcher, notifications, peek, permissions,
-    updates, zoom,
+    End, Installed, Menu, State, applications, carry, find, launcher, notifications, peek,
+    permissions, updates, zoom,
 };
 
 pub const BAR: WidgetId = WidgetId::new("barra");
@@ -74,10 +74,12 @@ pub enum Part {
     Banner,
     /// Anteprime delle finestre di un'applicazione del dock.
     Peek,
+    /// Applicazione che l'utente trascina.
+    Carried,
 }
 
 impl Part {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 7;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Bar,
         Self::Dock,
@@ -85,6 +87,7 @@ impl Part {
         Self::Note,
         Self::Banner,
         Self::Peek,
+        Self::Carried,
     ];
 }
 
@@ -97,6 +100,7 @@ impl State {
             Part::Bar => 0.0,
             Part::Dock => theme.theme.dock_radius,
             Part::Menu | Part::Note | Part::Banner | Part::Peek => base::RADIUS_XL,
+            Part::Carried => 0.0,
         };
         let (place, border, gap, (width, height)) = match part {
             Part::Bar => {
@@ -130,8 +134,12 @@ impl State {
                 let size = bar.measure(applications::layer(self, &theme));
                 let place = match theme.dock {
                     DockPlacement::Bottom => {
-                        // Comincia dove comincia il dock, sopra alle icone ingrandite.
-                        let (x, y) = self.above_dock(bar, &theme, BORDER, self.zooms());
+                        // Comincia dove cominciava il dock, sopra alle icone ingrandite. Non si sposta se il dock cambia
+                        // mentre ci si trascina un'applicazione.
+                        let (x, y) = self
+                            .menu_spot
+                            .unwrap_or_else(|| self.above_dock(bar, &theme, BORDER, self.zooms()));
+                        self.menu_spot = Some((x, y));
                         Place::MenuAbove { x, y }
                     }
                     DockPlacement::Side => {
@@ -224,6 +232,13 @@ impl State {
                     }
                 };
                 (place, BORDER, 0.0, size)
+            }
+            Part::Carried => {
+                self.forget_lost();
+                self.carried.as_ref()?;
+                let side = carry::side(&theme);
+                // Solo un punto è utile: la trasparenza non deve vedersi attorno all'icona.
+                (Place::Carried, (side / 2.0).floor(), 0.0, (0.0, 0.0))
             }
             Part::Note => {
                 let note = self.noted().filter(|_| self.menu.is_none())?;

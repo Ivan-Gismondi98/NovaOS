@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 288 voci, 8 sono complete, 214 funzionano solo in QEMU e 66 sono da fare.
+Su 288 voci, 8 sono complete, 215 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 288 voci, 8 sono complete, 214 funzionano solo in QEMU e 66 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 43% | 0 | 76 | 11 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 77 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -254,6 +254,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - L'icona del Cestino mostra se contiene qualcosa. Un clic lo apre in RustyFiles.
 
 ![Il dock di NOVA OS in tre parti: in NOVA Pure in basso, con l'elenco delle applicazioni aperto; in NOVA Deep Blue a sinistra, con una finestra ridotta a icona](docs/design/prototipo/nova-os-dock-tre-parti.jpg)
+
+*Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
+
+- Le applicazioni si trascinano nel dock dall'elenco o dal launcher, si riordinano e si tolgono trascinandole fuori, con mouse o dita. Esc annulla.
+
+![Un'applicazione trascinata sul dock, che le fa posto; una trascinata fuori, con la scritta «Togli dal dock»; Impostazioni trascinata nel dock di lato](docs/design/prototipo/nova-os-dock-trascinare.jpg)
 
 *Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
