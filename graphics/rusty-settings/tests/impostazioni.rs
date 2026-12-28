@@ -2686,7 +2686,7 @@ fn the_pointer_speed_is_chosen_and_restored() {
 
 #[test]
 fn a_shortcut_is_moved_removed_and_restored() {
-    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    let mut window = choosing("Applicazioni: Maiusc+Sistema+Spazio");
     // Finché manca il tasto non c'è niente da usare.
     assert!(window.node(Role::Button, "Usa questa").disabled);
     window.click(Role::Radio, "Ctrl+Alt");
@@ -2700,8 +2700,8 @@ fn a_shortcut_is_moved_removed_and_restored() {
     window.click(Role::Button, "Togli la scorciatoia");
     window.click(Role::Button, "Applicazioni: nessuna");
     assert!(!window.has("Togli la scorciatoia"));
-    window.click(Role::Button, "Torna a Sistema+Spazio");
-    assert!(window.has("Applicazioni: Sistema+Spazio"));
+    window.click(Role::Button, "Torna a Maiusc+Sistema+Spazio");
+    assert!(window.has("Applicazioni: Maiusc+Sistema+Spazio"));
 }
 
 #[test]
@@ -2717,7 +2717,7 @@ fn the_keyboard_layout_is_chosen_and_restored() {
 
 #[test]
 fn a_shortcut_in_use_is_not_taken_away() {
-    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    let mut window = choosing("Applicazioni: Maiusc+Sistema+Spazio");
     window.click(Role::TextField, "Lettera o cifra");
     window.write("b");
     window.enter();
@@ -2728,7 +2728,7 @@ fn a_shortcut_in_use_is_not_taken_away() {
         "{field:?}"
     );
     window.click(Role::Button, "Annulla");
-    assert!(window.has("Applicazioni: Sistema+Spazio"));
+    assert!(window.has("Applicazioni: Maiusc+Sistema+Spazio"));
     assert!(window.has("Barra: Sistema+B"));
 }
 
@@ -2748,7 +2748,7 @@ fn hints_follow_the_chosen_shortcut() {
 
 #[test]
 fn shortcuts_and_gestures_are_reset_apart() {
-    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    let mut window = choosing("Applicazioni: Maiusc+Sistema+Spazio");
     window.click(Role::Button, "Togli la scorciatoia");
     window.click(Role::NavigationItem, "Interazione e gesti");
     window.click(Role::Switch, "Scorrimento naturale");
@@ -2764,7 +2764,7 @@ fn shortcuts_and_gestures_are_reset_apart() {
 /// Con il testo al 200% e la finestra più piccola ogni scelta resta raggiungibile.
 #[test]
 fn choosing_a_shortcut_fits_in_the_smallest_window() {
-    let mut window = choosing("Applicazioni: Sistema+Spazio");
+    let mut window = choosing("Applicazioni: Maiusc+Sistema+Spazio");
     window.click(Role::Button, "Togli la scorciatoia");
     window.click(Role::Button, "Applicazioni: nessuna");
     let (width, height) = rusty_settings::MINIMUM;

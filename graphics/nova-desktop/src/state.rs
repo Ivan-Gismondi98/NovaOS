@@ -18,11 +18,14 @@ use nova_ui::{Application, Shortcut, View};
 
 use crate::cards::Warned;
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
+use crate::dock::{self, ALL, TRASH};
+use crate::documents::{Document, Documents, MAX_DOCUMENTS, folded, matches as has_text};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
-use crate::installed::{SETTINGS, SHOT};
+use crate::find::{self, Found, QUERY};
+use crate::installed::{FILES, PHOTOS, SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, KEYBOARD, LAUNCHER, LOCK,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD, LOCK,
     LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
@@ -35,15 +38,19 @@ use crate::permissions::{self, Asking};
 use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
 use crate::zoom::Zoom;
-use crate::{Installed, search};
+use crate::{Installed, applications, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
 const ESCAPE: u16 = 0x29;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Menu {
-    /// Tutte le applicazioni, con la ricerca.
+    /// Launcher: applicazioni e impostazioni, con la ricerca.
     Launcher,
+    /// Ricerca di applicazioni, impostazioni e comandi, sopra a qualsiasi finestra.
+    Search,
+    /// Tutte le applicazioni, dal dock.
+    Applications,
     Windows,
     /// Tutte le notifiche.
     Notifications,
@@ -54,6 +61,8 @@ pub enum Menu {
     /// Edit Mode: si modifica il dock.
     Editing,
     User,
+    /// Un'uscita scelta dalla ricerca, dove si può arrivare per errore con Invio.
+    Confirm(End),
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
     /// Un'applicazione chiede un permesso, prima di avviarsi.
@@ -98,6 +107,17 @@ pub enum Command {
     Launch(String),
     /// Apre le impostazioni su una pagina, o ce le porta se sono già aperte. Risposta come per [`Self::Launch`].
     OpenSettings(Page),
+    /// Apre RustyFiles sul Cestino, o ce lo porta se è già aperto. Risposta come per [`Self::Launch`].
+    OpenTrash,
+    /// Cerca questo testo nei nomi dei documenti, e lascia perdere quello di prima. Risponde
+    /// [`State::documents_found`].
+    FindDocuments(String),
+    /// Mostra una cartella o un documento in RustyFiles. Risposta come per [`Self::Launch`], anche per le due seguenti.
+    ShowDocument(String),
+    /// Mostra un'immagine in RustyPhotos.
+    ShowPicture(String),
+    /// Continua la ricerca di questo testo in RustyFiles.
+    SearchDocuments(String),
     /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
     Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
@@ -191,8 +211,13 @@ pub struct State {
     pub(crate) menu: Option<Menu>,
     /// Il menu è stato aperto con la tastiera.
     is_menu_called: bool,
-    /// Testo cercato nel launcher.
+    /// Testo cercato nel launcher o nella ricerca.
     pub(crate) search: TextEdit,
+    /// Risultato scelto con le frecce. Assente finché vale il migliore.
+    pub(crate) chosen: Option<Found>,
+    pub(crate) documents: Documents,
+    /// Si attendono i documenti per il testo cercato.
+    pub(crate) is_finding: bool,
     /// Parte dell'elenco nascosta in alto.
     pub(crate) scroll: f32,
     pub(crate) leaving: Option<Leaving>,
@@ -203,6 +228,8 @@ pub struct State {
     pub(crate) hold: Option<Hold>,
     pub(crate) zoom: Zoom,
     pub(crate) peek: Peek,
+    /// Nel Cestino dell'utente c'è qualcosa.
+    pub(crate) has_trash: bool,
     pub(crate) pointing: Pointing,
     /// Ultima posizione del puntatore nel dock.
     pub(crate) pointer: Point,
@@ -351,6 +378,10 @@ impl State {
     pub fn apply(&mut self, news: News) {
         match news {
             News::Closed(number) => {
+                if self.is_minimized(number) {
+                    // Le icone del dock cambiano posto.
+                    self.close_peek();
+                }
                 let count = self.windows.len();
                 self.windows.retain(|window| window.number != number);
                 if self.windows.len() < count && self.leaving.is_none() {
@@ -374,6 +405,9 @@ impl State {
             }
             News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
+                if window.is_minimized != self.is_minimized(window.number) {
+                    self.close_peek();
+                }
                 if window.is_focused {
                     self.current = Some(window.number);
                 } else if self.current == Some(window.number)
@@ -416,6 +450,11 @@ impl State {
                 }
             }
         }
+    }
+
+    fn is_minimized(&self, number: u64) -> bool {
+        let mut windows = self.windows.iter();
+        windows.any(|window| window.number == number && window.is_minimized)
     }
 
     /// Il servizio grafico è ripartito: le finestre arrivano di nuovo, con altri numeri.
@@ -499,8 +538,12 @@ impl State {
         }
         let pointed = view.pointed(&self.face(part));
         let pointed = pointed.and_then(|(id, rect)| {
-            let (name, title) = if id == LAUNCHER {
+            let (name, title) = if id == ALL {
                 ("", "Applicazioni")
+            } else if id == TRASH {
+                ("", "Cestino")
+            } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
+                ("", self.window_name(index))
             } else {
                 let index = position(id, APPLICATION, self.installed.len())?;
                 let installed = &self.installed[index];
@@ -547,6 +590,11 @@ impl State {
             Call::Dock => Some(Part::Dock),
             Call::Launcher => {
                 self.toggle(Menu::Launcher);
+                self.is_menu_called = true;
+                None
+            }
+            Call::Search => {
+                self.toggle(Menu::Search);
                 self.is_menu_called = true;
                 None
             }
@@ -605,9 +653,15 @@ impl State {
         if menu != Menu::Permission {
             self.leave_question();
         }
+        self.stop_finding();
         match menu {
             Menu::Editing => self.start_editing(),
-            Menu::Launcher => self.search = TextEdit::default(),
+            Menu::Launcher | Menu::Applications | Menu::Search => {
+                self.search = TextEdit::default();
+                self.chosen = None;
+                self.documents = Documents::default();
+                self.is_finding = false;
+            }
             Menu::Notifications => self.see_all(),
             _ => {}
         }
@@ -630,8 +684,18 @@ impl State {
         self.leave_question();
         self.leaving = None;
         self.stop_editing();
+        self.stop_finding();
         if self.menu.take().is_some() {
             self.commands.push(Command::ReturnKeyboard);
+        }
+    }
+
+    /// Senza il pannello la ricerca si ferma e dimentica i nomi letti: la prossima volta possono essere cambiati.
+    fn stop_finding(&mut self) {
+        let is_shown = self.menu == Some(Menu::Search);
+        if is_shown && self.has_files() && !self.search.text().is_empty() {
+            self.is_finding = false;
+            self.commands.push(Command::FindDocuments(String::new()));
         }
     }
 
@@ -690,9 +754,19 @@ impl State {
                 self.close_menu();
                 return;
             }
-            Action::Edit(SEARCH, command) => {
+            Action::Edit(id @ (SEARCH | QUERY), command) => {
                 self.search.apply(command);
+                self.chosen = None;
                 self.scroll = 0.0;
+                if id == QUERY {
+                    self.find_documents();
+                }
+                return;
+            }
+            Action::Submit(SEARCH) if self.menu == Some(Menu::Applications) => {
+                if let Some(first) = applications::listed(self).first() {
+                    self.open_from_launcher(*first);
+                }
                 return;
             }
             Action::Submit(SEARCH) => {
@@ -700,6 +774,12 @@ impl State {
                     self.open_from_launcher(*first);
                 } else if let Some((_, page)) = self.found_settings().first() {
                     self.open_setting(*page);
+                }
+                return;
+            }
+            Action::Submit(QUERY) => {
+                if let Some(found) = self.chosen_result() {
+                    self.open_found(found);
                 }
                 return;
             }
@@ -720,7 +800,17 @@ impl State {
         if self.edit(id) || self.answer(id) || self.answer_about_search(id) || self.switch_vpn(id) {
             return;
         }
-        if id == OPEN_OVERVIEW {
+        if self.menu == Some(Menu::Search)
+            && let Some(found) = self.found_at(id)
+        {
+            self.open_found(found);
+        } else if let Some(Menu::Confirm(end)) = self.menu
+            && id == CONFIRM
+        {
+            self.leave(end);
+        } else if id == FIND {
+            self.toggle(Menu::Search);
+        } else if id == OPEN_OVERVIEW {
             self.open_menu(Menu::Overview);
         } else if id == WINDOWS {
             self.toggle(Menu::Windows);
@@ -735,8 +825,7 @@ impl State {
         } else if id == SILENCE {
             self.toggle_silence();
         } else if id == QUIET {
-            self.notifications.is_quiet = !self.notifications.is_quiet;
-            self.commands.push(Command::SaveNotifications);
+            self.toggle_quiet();
         } else if id == CLEAR {
             self.received.entries.clear();
         } else if id == BANNER_CLOSE {
@@ -745,8 +834,12 @@ impl State {
             if let Some(entry) = self.hide_banner() {
                 self.open_application(&entry);
             }
-        } else if id == APPLICATIONS || id == LAUNCHER {
+        } else if id == APPLICATIONS {
             self.toggle(Menu::Launcher);
+        } else if id == ALL {
+            self.toggle(Menu::Applications);
+        } else if id == TRASH {
+            self.open_trash();
         } else if id == CLOSE || id == CANCEL {
             self.close_menu();
         } else if id == SETTINGS_ITEM || id == ALL_SETTINGS {
@@ -818,6 +911,11 @@ impl State {
         }
     }
 
+    pub(crate) fn toggle_quiet(&mut self) {
+        self.notifications.is_quiet = !self.notifications.is_quiet;
+        self.commands.push(Command::SaveNotifications);
+    }
+
     /// Numero della notifica a cui appartiene un pulsante.
     fn entry(&self, id: WidgetId, button: WidgetId) -> Option<u32> {
         let mut numbers = self.entries().iter().map(|entry| entry.number);
@@ -851,27 +949,82 @@ impl State {
     pub(crate) fn open_setting(&mut self, page: Page) {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
-        if self.is_starting(SETTINGS) {
+        self.open_at(SETTINGS, Command::OpenSettings(page));
+    }
+
+    /// Mostra un documento trovato nell'applicazione che lo apre. NOVA OS non ne ha ancora per ogni tipo: gli altri si
+    /// vedono nella loro cartella.
+    pub(crate) fn open_document(&mut self, document: Document) {
+        self.close_menu();
+        if document.is_picture() && self.find(PHOTOS).is_some() {
+            self.starting.push(PHOTOS.into());
+            self.commands.push(Command::ShowPicture(document.path));
+        } else {
+            self.open_at(FILES, Command::ShowDocument(document.path));
+        }
+    }
+
+    pub(crate) fn search_all_documents(&mut self) {
+        let text = self.search.text().trim().to_string();
+        self.close_menu();
+        self.open_at(FILES, Command::SearchDocuments(text));
+    }
+
+    fn find_documents(&mut self) {
+        if !self.has_files() {
             return;
         }
-        let ids = self.running.iter().filter(|(_, name)| name == SETTINGS);
+        let text = self.search.text().to_string();
+        let wanted = folded(&text);
+        // Quelli che valgono ancora restano finché non arrivano gli altri: il pannello non si accorcia a ogni lettera.
+        let documents = &mut self.documents;
+        documents.first.retain(|it| has_text(it.name(), &wanted));
+        documents.count = documents.first.len();
+        self.is_finding = !wanted.is_empty();
+        self.commands.push(Command::FindDocuments(text));
+    }
+
+    /// Documenti trovati. Non conta ciò che riguarda un testo precedente.
+    pub fn documents_found(&mut self, mut found: Documents) {
+        let is_shown = self.menu == Some(Menu::Search) && self.is_finding;
+        if !is_shown || found.text != self.search.text() {
+            return;
+        }
+        self.is_finding = false;
+        // Quello scelto con le frecce non si sposta: i nuovi si aggiungono dopo.
+        if matches!(self.chosen, Some(Found::Document(_))) {
+            let mut first = mem::take(&mut self.documents.first);
+            found.first.retain(|new| !first.contains(new));
+            first.append(&mut found.first);
+            first.truncate(MAX_DOCUMENTS);
+            found.first = first;
+        }
+        self.documents = found;
+    }
+
+    /// Avvia un'applicazione su una sua pagina con `command`, o ce la porta se è già aperta.
+    pub(crate) fn open_at(&mut self, name: &str, command: Command) {
+        if self.is_starting(name) {
+            return;
+        }
+        let ids = self.running.iter().filter(|(_, running)| running == name);
         let ids: Vec<u32> = ids.map(|(id, _)| *id).collect();
         let mut windows = self.windows.iter();
         if let Some(window) = windows.find(|window| ids.contains(&window.application)) {
             self.commands.push(Command::Activate(window.number));
         }
-        self.starting.push(SETTINGS.into());
-        self.commands.push(Command::OpenSettings(page));
+        self.starting.push(name.into());
+        self.commands.push(command);
     }
 
     /// Avvia chi legge lo schermo. Lo fa prima di mostrare la propria finestra, quindi un menu aperto resta visibile.
-    fn take_screenshot(&mut self) {
+    pub(crate) fn take_screenshot(&mut self) {
         if self.installed.iter().any(|it| it.name == SHOT) {
             self.launch(SHOT.into());
         }
     }
 
-    fn open_from_launcher(&mut self, index: usize) {
+    pub(crate) fn open_from_launcher(&mut self, index: usize) {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
         self.use_application(index);
@@ -909,7 +1062,7 @@ pub struct Face<'a> {
 impl Application for Face<'_> {
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         if self.part == Part::Dock {
-            let dock = layers::dock(self.state, theme);
+            let dock = dock::dock(self.state, theme);
             return [dock]
                 .into_iter()
                 .chain(edit::handles(self.state))
@@ -920,6 +1073,12 @@ impl Application for Face<'_> {
             Part::Dock => None,
             Part::Menu if self.state.menu == Some(Menu::Launcher) => {
                 Some(launcher::layer(self.state, theme))
+            }
+            Part::Menu if self.state.menu == Some(Menu::Search) => {
+                Some(find::layer(self.state, theme, Some(height)))
+            }
+            Part::Menu if self.state.menu == Some(Menu::Applications) => {
+                Some(applications::layer(self.state, theme))
             }
             Part::Menu if self.state.menu == Some(Menu::Notifications) => {
                 Some(notifications::list(self.state, theme))
@@ -956,6 +1115,10 @@ impl Application for Face<'_> {
 
     fn restyled(&mut self, theme: &ResolvedTheme) {
         self.state.shown = Some(Shown::new(theme));
+    }
+
+    fn choose(&mut self, field: WidgetId, is_down: bool) -> Option<WidgetId> {
+        (field == QUERY).then(|| self.state.choose_result(is_down))?
     }
 
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {

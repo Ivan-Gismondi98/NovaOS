@@ -5,8 +5,10 @@
 //! `graphics/nova-compositor/examples/riservatezza.rs`, i guasti in `userland/nova-test-program`,
 //! `faulty_screen.rs` e `faulty_input.rs`. Vanno cambiati insieme.
 
+use std::fs;
 use std::path::Path;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::check::wait_for;
 use crate::interaction::User;
@@ -83,6 +85,14 @@ pub(crate) fn check_two_screens(directory: &Path, log: &Path, end: Instant) -> R
     user.wait("Schermo 2: 1600x1000")?;
     user.see("due")?;
     user.see_second("secondo-vuoto", SECOND)?;
+    // QEMU unisce le due richieste, e avvisa di un cambiamento quando le dimensioni sono di nuovo le stesse.
+    second.resize(THIRD)?;
+    second.resize(SECOND)?;
+    // Il suo avviso parte dopo un secondo.
+    thread::sleep(Duration::from_secs(2));
+    if fs::read_to_string(log)?.contains("Driver degli schermi perso") {
+        return Err("un avviso senza cambiamenti ha interrotto gli schermi".into());
+    }
 
     // Metà su uno schermo e metà sull'altro, poi del tutto sul secondo.
     user.drag((640, 345), (1290, 225))?;

@@ -671,6 +671,7 @@ fn previews_replace_the_windows_they_show() {
         y: 100,
         width: 100,
         height: 100,
+        corner: 0,
     };
     // Una finestra che non c'è e un riquadro fuori dalla superficie non si vedono.
     let wrong = [
@@ -694,6 +695,45 @@ fn previews_replace_the_windows_they_show() {
     assert_eq!(computer.pixel(120, 150), [60, 70, 80]);
     let expected = computer.redrawn();
     assert!(computer.memory.0 == expected);
+
+    // Nel dock la stessa finestra lascia libero un angolo, e le due anteprime non si confondono.
+    let dock = WindowId(3);
+    computer.request(&Request::OpenPanel {
+        window: dock,
+        panel: Panel {
+            place: Place::Left,
+            border: 0,
+            gap: 0,
+            radius: 0,
+        },
+        size: size(80, 60),
+    });
+    computer.answer(|_, _| [30, 30, 30, 255]);
+    let small = Slot {
+        x: 10,
+        y: 10,
+        width: 60,
+        height: 40,
+        corner: 16,
+        ..slot
+    };
+    computer.request(&Request::ShowPreviews(dock, Previews::new([small])));
+    computer.update();
+    let bounds = computer.manager.window(computer.key(3)).unwrap();
+    let Bounds { x, y, .. } = bounds.content_bounds();
+    // L'anteprima è larga 60 e alta 30, al centro del riquadro.
+    assert_eq!(computer.pixel(x + 20, y + 20), [60, 70, 80]);
+    assert_eq!(computer.pixel(x + 60, y + 20), [200, 100, 0]);
+    assert_eq!(computer.pixel(x + 60, y + 42), [30; 3]);
+    assert_eq!(computer.pixel(120, 150), [60, 70, 80]);
+    computer.paint(1, left, [1, 2, 3, 255]);
+    computer.update();
+    assert_eq!(computer.pixel(x + 20, y + 20), [1, 2, 3]);
+    assert_eq!(computer.pixel(120, 150), [1, 2, 3]);
+    let expected = computer.redrawn();
+    assert!(computer.memory.0 == expected);
+    computer.paint(1, left, [60, 70, 80, 255]);
+    computer.request(&Request::Close(dock));
 
     computer.request(&Request::Close(window));
     computer.update();

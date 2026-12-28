@@ -344,7 +344,11 @@ fn shortcuts_reach_the_same_operations() {
     user.press_key(Key::Escape);
     user.key(Modifiers::SYSTEM, Key::Character('f'));
     assert_eq!(user.session.interaction.focus(), Some(SEARCH));
-    user.key(Modifiers::SYSTEM, Key::Space);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::SYSTEM
+    };
+    user.key(shift, Key::Space);
     assert!(user.exists(MENU));
     user.press_key(Key::Escape);
     // Ciò che manca viene dichiarato, non simulato.

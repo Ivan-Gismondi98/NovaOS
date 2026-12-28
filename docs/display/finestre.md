@@ -97,7 +97,7 @@ Solo la scrivania conosce i desktop e può spostare le finestre: per le applicaz
 
 Sistema+Tab, il gesto del profilo in uso o il menu Finestre mostrano insieme le finestre del desktop. Un clic, un tocco o Invio porta davanti quella scelta; Esc chiude. In alto si passa a un altro desktop o se ne apre uno.
 
-La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la panoramica, `Place::Free`, e per il pannello accanto al [dock](../apps/scrivania.md), `Place::Previews` e `Place::PreviewsAbove`, che non copre le finestre e non prende la tastiera. Le scelte sono nelle decisioni [0133](../decisions/0133-panoramica.md) e [0255](../decisions/0255-anteprime-dal-dock.md).
+La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la panoramica, `Place::Free`, e per il pannello accanto al [dock](../apps/scrivania.md), `Place::Previews` e `Place::PreviewsAbove`, che non copre le finestre e non prende la tastiera, e per il dock stesso, che mostra quelle ridotte a icona. Un riquadro può lasciare libero un quadrato in basso a destra, dove la scrivania disegna l'icona dell'applicazione. Le scelte sono nelle decisioni [0133](../decisions/0133-panoramica.md), [0255](../decisions/0255-anteprime-dal-dock.md) e [0265](../decisions/0265-dock-in-tre-parti.md).
 
 ## Schermo bloccato
 
@@ -223,6 +223,7 @@ Scenario `due-schermi`: gli stessi programmi con un secondo schermo, collegato, 
 - la finestra passa dallo schermo al 100% a quello al 150%, anche a cavallo dei due; ogni punto di entrambi coincide con quello atteso, quindi il testo viene ridisegnato e non ingrandito;
 - scollegato il secondo schermo, la finestra torna intera sul primo;
 - uno schermo troppo grande per la memoria resta spento, e l'altro continua a funzionare;
+- un avviso della scheda che arriva quando le dimensioni sono di nuovo quelle di prima non interrompe gli schermi;
 - i due schermi passano al 4K uno dopo l'altro e restano entrambi in uso.
 
 Scenario `schermo-riserva`: come `finestre-firmware`, con una seconda scheda che si guasta. Una finestra aperta mentre non c'è uno schermo prende posto al centro appena ne arriva uno.

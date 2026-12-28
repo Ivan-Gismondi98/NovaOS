@@ -1,6 +1,6 @@
 # Scrivania
 
-La barra, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md), [0107](../decisions/0107-notifiche.md) e [0108](../decisions/0108-controlli-rapidi.md).
+La barra, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisioni [0102](../decisions/0102-barra-dock-e-ripartenza.md), [0103](../decisions/0103-launcher-e-uscita.md), [0107](../decisions/0107-notifiche.md), [0108](../decisions/0108-controlli-rapidi.md) e [0260](../decisions/0260-ricerca-sopra-alle-finestre.md).
 
 ![Tre scrivanie: in NOVA Pure due finestre, barra in alto e dock in basso; in Cosmic il dock a sinistra; in Deep Blue il menu Finestre aperto, con il testo grande](../design/prototipo/nova-os-scrivania.jpg)
 
@@ -17,8 +17,9 @@ La barra, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisio
 
 | Parte | Contenuto |
 |---|---|
-| Barra | Applicazioni, menu Finestre, ora, Controlli rapidi, notifiche, menu dell'utente |
-| Dock | Launcher, applicazioni preferite e altre applicazioni aperte, con un segno sotto queste ultime e il nome quando si indicano. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema. Si modifica con [Edit Mode](../design/NOVA_EDIT_MODE.md) |
+| Barra | Applicazioni, menu Finestre, ricerca, ora, Controlli rapidi, notifiche, menu dell'utente |
+| Dock | Tre parti: [«Applicazioni»](#applicazioni-dal-dock) e quelle preferite; le altre aperte e le finestre ridotte a icona; il [Cestino](rustyfiles.md). Un segno indica le applicazioni aperte, e il nome compare quando se ne indica una. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema. Si modifica con [Edit Mode](../design/NOVA_EDIT_MODE.md) |
+| [Ricerca](#ricerca) | Applicazioni, impostazioni, comandi e documenti, sopra a ogni finestra |
 | Launcher | Ricerca, applicazioni preferite, recenti e installate, uscita |
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti, anche se è ridotta a icona |
 | [Controlli rapidi](#controlli-rapidi) | Rete, volume, Non disturbare, versione del sistema |
@@ -29,13 +30,60 @@ Al passaggio del puntatore l'icona indicata del dock cresce, le vicine crescono 
 
 ![Il dock in basso e a sinistra: l'icona sotto al puntatore è la più grande, le vicine crescono meno](../design/prototipo/nova-os-dock.jpg)
 
+Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua finestra successiva. Se non si avvia, un avviso dice perché.
+
+### Finestre ridotte a icona
+
+Tra le applicazioni e il Cestino il dock mostra in miniatura le finestre ridotte a icona, con l'icona dell'applicazione nell'angolo. Un clic, un tocco o Invio riporta la finestra, anche da un altro desktop. Il contenuto lo disegna il servizio grafico: la scrivania non lo riceve ([decisione 0265](../decisions/0265-dock-in-tre-parti.md)).
+
+![Il dock in basso e a sinistra, con l'elenco delle applicazioni, le finestre ridotte a icona e il Cestino](../design/prototipo/nova-os-dock-tre-parti.jpg)
+
+*Schermate dello scenario `dock`, ritagliate e affiancate.*
+
+### Applicazioni dal dock
+
+La prima icona apre l'elenco di tutte le applicazioni installate, comprese quelle del sistema, in ordine alfabetico. Si può scrivere subito per cercarne una. Un clic o Invio la apre e chiude l'elenco; Esc lo chiude soltanto.
+
+### Anteprime
+
 Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le anteprime delle sue finestre: al massimo sei, anche ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Il pannello resta mentre il puntatore va dall'icona alle anteprime, e si chiude poco dopo che le ha lasciate. Le disegna il servizio grafico, quindi la scrivania non ne conosce il contenuto ([decisione 0255](../decisions/0255-anteprime-dal-dock.md)). Le dita e la tastiera usano la [panoramica](../display/finestre.md#panoramica).
 
 ![Le anteprime sopra a un dock in basso e accanto a un dock a sinistra](../design/prototipo/nova-os-anteprime.jpg)
 
 *Schermate reali in QEMU, ritagliate e affiancate.*
 
-Un'applicazione già aperta torna davanti. Se è già in uso si passa alla sua finestra successiva. Se non si avvia, un avviso dice perché.
+## Ricerca
+
+![La ricerca sopra alle finestre: in NOVA Pure applicazioni, impostazioni e comandi che contengono «ri», con Ricette già scelta; in NOVA Deep Blue, con il testo grande, il risultato scelto con le frecce](../design/prototipo/nova-os-ricerca.jpg)
+
+*Schermate reali in QEMU, affiancate. Appunti e Ricette sono applicazioni di prova.*
+
+Si apre con Sistema+Spazio o con la lente nella barra e si scrive subito. Trova applicazioni, singole impostazioni, comandi e documenti, senza badare ad accenti e maiuscole. Il risultato migliore è in cima e già scelto: Invio lo usa, le frecce ne scelgono un altro. Esc, o un clic altrove, la chiude e la tastiera torna alla finestra di prima.
+
+| Comando | Effetto |
+|---|---|
+| Blocca lo schermo | Come Sistema+L. Manca a chi non ha una password, per esempio l'ospite |
+| Cattura lo schermo | Apre [RustyShot](rustyshot.md), se è installato |
+| Attiva o disattiva Non disturbare | Come dai Controlli rapidi |
+| Esci, Riavvia, Spegni | Chiedono conferma, con Annulla già scelto |
+
+### Documenti
+
+![La ricerca di NOVA OS trova il documento «orari.txt», scelto con le frecce, e Invio lo mostra in RustyFiles, scelto nella sua cartella e con l'anteprima](../design/prototipo/nova-os-ricerca-documenti.jpg)
+
+*Schermate dello scenario `ricerca-documenti`, affiancate: in QEMU ogni punto è uguale.*
+
+In fondo compaiono al massimo cinque file e cartelle dei Documenti con quel testo nel nome. «Mostra tutti» continua la ricerca in [RustyFiles](rustyfiles.md).
+
+| Risultato | Dove si apre |
+|---|---|
+| Cartella | In RustyFiles |
+| Immagine JPEG o PNG | In [RustyPhotos](rustyphotos.md), se è installato |
+| Altro file | In RustyFiles, scelto nella sua cartella e con l'anteprima |
+
+La scrivania legge i nomi al momento, senza un indice. Con 10.000 file la prima ricerca richiede da 4 a 5 secondi in QEMU senza accelerazione, e nel frattempo gli altri risultati ci sono già. I motivi e le misure sono nella decisione [0261](../decisions/0261-documenti-nella-ricerca.md).
+
+Tutto resta nel computer: non usa la rete e non conserva ciò che si cerca.
 
 ## Launcher
 
@@ -110,7 +158,8 @@ Queste sono le scorciatoie iniziali: ognuno può [cambiarle](../design/NOVA_INTE
 
 | Tasti | Effetto |
 |---|---|
-| Sistema+Spazio | Apre il launcher |
+| Sistema+Spazio, Sistema+F | Apre la ricerca |
+| Maiusc+Sistema+Spazio | Apre il launcher |
 | Sistema+B | Passa alla barra |
 | Sistema+T | Passa al dock |
 | Sistema+I | Apre le Impostazioni |
@@ -159,6 +208,23 @@ Lo scenario `launcher` continua con lo stesso metodo:
 - `mario`, NOVA Pure: aggiunge un'applicazione al dock, ne cerca un'altra e scrive un testo che la fa rifiutare di chiudersi. Riavvia, annulla, poi riavvia comunque. Dopo il vero riavvio della macchina virtuale ritrova dock e recenti, ed esce mentre un'applicazione si chiude da sé;
 - `anna`, NOVA Deep Blue con testo al 150%: launcher con la tastiera, ricerca senza risultati, launcher con il tocco. Cerca due impostazioni, una con le Impostazioni chiuse e una con le Impostazioni aperte, e arriva ogni volta alla pagina giusta. Spegne, e la macchina virtuale si spegne davvero.
 
+Lo scenario `ricerca`:
+
+- `mario`, NOVA Pure: sopra a una finestra trova un'impostazione, accende Non disturbare, sceglie con le frecce, apre un'applicazione ed esce dopo la conferma;
+- `anna`, NOVA Cosmic: ricerca senza risultati, chiusa con Esc e con la stessa scorciatoia, launcher con la sua, poi lente, risultato e conferma con il tocco;
+- `luca`, NOVA Deep Blue con testo al 150%: molti risultati che scorrono, Invio premuto due volte che non spegne, poi spegnimento vero.
+
+Lo scenario `ricerca-documenti`:
+
+- `mario`, NOVA Pure: mostra un testo nella sua cartella, apre un'immagine e continua una ricerca in RustyFiles, in un'altra scheda;
+- `anna`, NOVA Cosmic: apre una cartella con il tocco, poi quella con lo stesso nome di un'applicazione, che resta il primo risultato;
+- `luca`, NOVA Deep Blue con testo al 150%: raggiunge i documenti in fondo a un elenco che scorre, e ne apre uno.
+
+Lo scenario `dock`:
+
+- `mario`, NOVA Pure con il mouse: apre un'applicazione dall'elenco, riduce a icona due finestre e le riapre dalle miniature, poi apre il Cestino, ne sposta dentro un documento e vede cambiare l'icona;
+- `anna`, NOVA Deep Blue con dock laterale e testo al 150%: fa le stesse cose con le dita e la tastiera.
+
 Lo scenario `notifiche`:
 
 - `mario`, NOVA Pure: riceve una notifica mentre scrive, apre l'elenco, silenzia l'applicazione e accende Non disturbare. Un'applicazione senza permesso prova a inviarne una, e non arriva nulla;
@@ -183,15 +249,19 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 ## Limiti attuali
 
 - Si usa in QEMU, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os). Su un computer vero non è ancora provata.
-- Il launcher non cerca i documenti: si cercano in RustyFiles. Di un'impostazione apre la pagina, senza evidenziare la voce. Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
-- Il Cestino si apre da [RustyFiles](rustyfiles.md), non dal dock.
+- La ricerca trova i documenti per nome, non per contenuto, e non guarda nei dischi esterni. Il launcher non li trova.
+- Di un'impostazione ricerca e launcher aprono la pagina, senza evidenziare la voce.
+- Ciò che si preme nell'istante prima che la ricerca compaia va alla finestra in uso.
+- Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
+- Il Cestino si svuota solo da [RustyFiles](rustyfiles.md). Se lo cambia un altro programma, la sua icona nel dock si aggiorna entro un minuto.
+- Per cambiare le applicazioni del dock serve ancora la puntina del launcher o [Edit Mode](../design/NOVA_EDIT_MODE.md).
 - Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
 - Una versione nuova pronta per il riavvio è provata solo su Linux.
 - Le notifiche non hanno pulsanti o immagini.
 - Le applicazioni installate hanno la stessa icona, con la prima lettera del nome. Solo quelle del sistema ne hanno una propria.
 - Riavvio e spegnimento sono provati solo in QEMU, non su un computer fisico.
 - Con poco spazio, per esempio con il testo grande su uno schermo piccolo, la barra mostra l'ora senza la data.
-- Il dock laterale mostra al massimo sette applicazioni oltre al launcher e il menu dodici finestre.
+- Se nel dock manca lo spazio restano fuori prima le finestre ridotte a icona, che si trovano nel menu Finestre, poi le applicazioni chiuse. Il menu mostra dodici finestre.
 - La barra sta in alto o in basso, non di lato.
 - Le anteprime dal dock non si spengono, e da lì una finestra non si può chiudere.
 - L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. La fluidità su un computer fisico non è ancora misurata.

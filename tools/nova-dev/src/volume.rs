@@ -1168,6 +1168,9 @@ const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumen
 const STILL: &str = "movimento = ridotto\n";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%\n";
 
+/// Come in `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
+const SIDE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ndock = lato\ntesto = 150%\n";
+
 /// Manifesto delle impostazioni, come nel volume del sistema.
 const SETTINGS: &str = include_str!("../../../graphics/rusty-settings/applicazione.txt");
 /// Manifesto di RustyPhotos.
@@ -1314,7 +1317,28 @@ fn prepare_desktop<'a>(
             &[(1001, COSMIC)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::Dock => {
+            install_files(&content, programs)?;
+            (
+                &[(1001, SIDE)][..],
+                "preferita = rustyfiles\npreferita = appunti\n",
+            )
+        }
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Finder => (
+            &[(1001, COSMIC), (1002, DEEP_BLUE)][..],
+            "preferita = appunti\n",
+        ),
+        Script::Documents => {
+            install_files(&content, programs)?;
+            install_system(&content, programs, "rustyphotos", PHOTOS)?;
+            add_pictures(&content)?;
+            let root = content.join("utenti/1002/documenti");
+            create_documents(&root, &[])?;
+            create_pictures(&root)?;
+            let favorites = "preferita = rustyfiles\npreferita = rustyphotos\n";
+            (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], favorites)
+        }
         Script::Settings => (&[(1001, GLASS)][..], ""),
         Script::Network | Script::Shortcuts | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
@@ -1743,27 +1767,31 @@ fn publish_packages(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<()
 /// Documenti di mario e di anna, con altri in cartelle proprie.
 fn install_documents(content: &Path, more: &[(&str, &[u8])]) -> Result<(), Error> {
     for user in ["1000", "1001"] {
-        let root = content.join("utenti").join(user).join("documenti");
-        let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));
-        let more = more.iter().copied();
-        for (path, data) in texts.into_iter().chain([PHOTO]).chain(more.clone()) {
-            let path = root.join(path);
-            fs::create_dir_all(path.parent().ok_or("cartella assente")?)?;
-            fs::write(path, data)?;
-        }
-        // Le cartelle dopo i file, che ne cambiano la data.
-        let folders = ["Ricette", "Viaggi/Lisbona", "Viaggi"];
-        let files = DOCUMENTS.map(|(path, _)| path);
-        let more = more.flat_map(|(path, _)| [path].into_iter().chain(path.split('/').next()));
-        for path in files
-            .into_iter()
-            .chain([PHOTO.0])
-            .chain(more)
-            .chain(folders)
-        {
-            let file = File::open(root.join(path))?;
-            file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
-        }
+        create_documents(&content.join("utenti").join(user).join("documenti"), more)?;
+    }
+    Ok(())
+}
+
+fn create_documents(root: &Path, more: &[(&str, &[u8])]) -> Result<(), Error> {
+    let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));
+    let more = more.iter().copied();
+    for (path, data) in texts.into_iter().chain([PHOTO]).chain(more.clone()) {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().ok_or("cartella assente")?)?;
+        fs::write(path, data)?;
+    }
+    // Le cartelle dopo i file, che ne cambiano la data.
+    let folders = ["Ricette", "Viaggi/Lisbona", "Viaggi"];
+    let files = DOCUMENTS.map(|(path, _)| path);
+    let more = more.flat_map(|(path, _)| [path].into_iter().chain(path.split('/').next()));
+    for path in files
+        .into_iter()
+        .chain([PHOTO.0])
+        .chain(more)
+        .chain(folders)
+    {
+        let file = File::open(root.join(path))?;
+        file.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
     }
     Ok(())
 }
@@ -1771,17 +1799,21 @@ fn install_documents(content: &Path, more: &[(&str, &[u8])]) -> Result<(), Error
 /// Aggiunge le immagini ai documenti dei due utenti.
 fn add_pictures(content: &Path) -> Result<(), Error> {
     for user in ["1000", "1001"] {
-        let root = content.join("utenti").join(user).join("documenti");
-        let folder = root.join("Immagini");
-        fs::create_dir_all(&folder)?;
-        for (index, (path, data)) in (0..).zip(PICTURES) {
-            let path = root.join(path);
-            fs::write(&path, data)?;
-            let time = DOCUMENTS_TIME - Duration::from_secs(60 * index);
-            File::open(path)?.set_modified(UNIX_EPOCH + time)?;
-        }
-        File::open(folder)?.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+        create_pictures(&content.join("utenti").join(user).join("documenti"))?;
     }
+    Ok(())
+}
+
+fn create_pictures(root: &Path) -> Result<(), Error> {
+    let folder = root.join("Immagini");
+    fs::create_dir_all(&folder)?;
+    for (index, (path, data)) in (0..).zip(PICTURES) {
+        let path = root.join(path);
+        fs::write(&path, data)?;
+        let time = DOCUMENTS_TIME - Duration::from_secs(60 * index);
+        File::open(path)?.set_modified(UNIX_EPOCH + time)?;
+    }
+    File::open(folder)?.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
     Ok(())
 }
 

@@ -59,7 +59,11 @@ struct Shown {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Preview {
+    /// Superficie che la contiene.
+    panel: WindowKey,
     shape: Shape,
+    /// Parte dell'anteprima che lascia vedere la superficie sotto.
+    hole: Option<Shape>,
     /// Pixel della finestra, per lato, letti al massimo per ogni pixel.
     samples: i32,
 }
@@ -173,7 +177,7 @@ pub struct Canvas {
     /// Ora dell'immagine. Senza, ogni cosa compare subito.
     clock: Option<Duration>,
     /// Superfici che stanno comparendo, e da quando.
-    entrances: Vec<((WindowKey, bool), Duration)>,
+    entrances: Vec<((WindowKey, Option<WindowKey>), Duration)>,
     /// Ciò che si è chiuso e sta scomparendo.
     departure: Option<Departure>,
     /// Zone in cui puntatore, avviso o posto sono cambiati dall'ultima immagine.
@@ -503,19 +507,21 @@ impl Canvas {
                 };
                 self.frames.insert(shown.key, frame);
             }
-            let previews = manager.previews(shown.key);
+            let panel = shown.key;
+            let previews = manager.previews(panel);
             next.push(shown);
-            next.extend(previews.filter_map(|(window, bounds)| self.preview(window, bounds)));
+            next.extend(previews.filter_map(|(window, bounds, corner)| {
+                self.preview(panel, window, bounds, self.hole(corner))
+            }));
         }
 
         self.enter(&mut next, damage);
         self.leave(&next, manager.is_locked(), output, damage);
 
         // La stessa finestra può comparire intera e come anteprima, su schermi diversi o in momenti diversi.
-        let find = |list: &[Shown], (key, is_preview)| {
+        let find = |list: &[Shown], identity| {
             let mut list = list.iter();
-            list.find(|shown| shown.identity() == (key, is_preview))
-                .cloned()
+            list.find(|shown| shown.identity() == identity).cloned()
         };
         for previous in &self.shown {
             if find(&next, previous.identity()).is_none_or(|shown| shown.reach != previous.reach) {
@@ -528,7 +534,8 @@ impl Canvas {
         for shown in &next {
             match find(&self.shown, shown.identity()) {
                 Some(previous)
-                    if (previous.outer, previous.content) == (shown.outer, shown.content) =>
+                    if (previous.outer, previous.content, previous.preview)
+                        == (shown.outer, shown.content, shown.preview) =>
                 {
                     let areas = changed
                         .iter()
@@ -639,7 +646,13 @@ impl Canvas {
     }
 
     /// Finestra rimpicciolita in `bounds`. `None` se non è visibile su questo schermo.
-    fn preview(&self, window: &Window, bounds: Bounds) -> Option<Shown> {
+    fn preview(
+        &self,
+        panel: WindowKey,
+        window: &Window,
+        bounds: Bounds,
+        hole: Option<Shape>,
+    ) -> Option<Shown> {
         let source = window.content()?;
         let left = self.pixels(bounds.x - self.screen.area.x);
         let top = self.pixels(bounds.y - self.screen.area.y);
@@ -661,10 +674,28 @@ impl Canvas {
                     zone,
                     radius: self.pixels(PREVIEW_RADIUS).min(shortest / 2),
                 },
+                panel,
+                hole,
                 samples: (MAX_SAMPLES * 100 / i32::from(self.screen.scale.percent())).max(2),
             }),
             entrance: None,
         })
+    }
+
+    /// Angolo che un'anteprima lascia libero. Soltanto il suo vertice interno è arrotondato: gli altri stanno fuori
+    /// dall'anteprima.
+    fn hole(&self, corner: Bounds) -> Option<Shape> {
+        if corner.width == 0 {
+            return None;
+        }
+        let zone = Zone::new(
+            self.pixels(corner.x - self.screen.area.x),
+            self.pixels(corner.y - self.screen.area.y),
+            self.pixels(corner.right() + PREVIEW_RADIUS - self.screen.area.x),
+            self.pixels(corner.bottom() + PREVIEW_RADIUS - self.screen.area.y),
+        );
+        let radius = self.pixels(PREVIEW_RADIUS);
+        Some(Shape { zone, radius })
     }
 
     /// `None` se non è visibile su questo schermo.
@@ -879,7 +910,13 @@ impl Row<'_> {
             });
             return;
         }
-        if let Some(Preview { shape, samples }) = &window.preview {
+        if let Some(Preview {
+            shape,
+            hole,
+            samples,
+            ..
+        }) = &window.preview
+        {
             let Zone { left, top, .. } = window.content;
             if y < top || y >= window.content.bottom {
                 return;
@@ -893,6 +930,12 @@ impl Row<'_> {
                 // Lontano dagli angoli la riga è intera.
                 if (y - shape.zone.top).min(shape.zone.bottom - 1 - y) < shape.radius {
                     mask(source, (span.start..span.end).map(|x| shape.coverage(x, y)));
+                }
+                if let Some(hole) = hole.filter(|hole| y >= hole.zone.top) {
+                    mask(
+                        source,
+                        (span.start..span.end).map(|x| 255 - hole.coverage(x, y)),
+                    );
                 }
                 under(&mut row[bytes(span)], source);
             });
@@ -990,9 +1033,9 @@ impl Shown {
         }
     }
 
-    /// Distingue una finestra dalla sua anteprima.
-    fn identity(&self) -> (WindowKey, bool) {
-        (self.key, self.preview.is_some())
+    /// Distingue una finestra dalle sue anteprime: la stessa può stare insieme nel dock e nella panoramica.
+    fn identity(&self) -> (WindowKey, Option<WindowKey>) {
+        (self.key, self.preview.map(|preview| preview.panel))
     }
 
     /// Posizione sullo schermo di una parte dell'immagine del programma.

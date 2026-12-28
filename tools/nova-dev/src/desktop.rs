@@ -37,6 +37,10 @@ pub(crate) enum Script {
     Desktop,
     /// Launcher, riavvio e spegnimento.
     Launcher,
+    /// Ricerca di applicazioni, impostazioni e comandi sopra a ogni finestra.
+    Finder,
+    /// Documenti cercati per nome.
+    Documents,
     /// Impostazioni vere, con preferenze e permessi salvati.
     Settings,
     /// Pagina della rete, con una scheda e un router finto.
@@ -78,6 +82,8 @@ pub(crate) enum Script {
     /// Tutto più grande, a scelta di ogni utente.
     Zoom,
     Previews,
+    /// Le tre parti del dock e il Cestino.
+    Dock,
     /// Scorciatoie scelte da ogni utente.
     Shortcuts,
     /// Gesti scelti dall'utente.
@@ -127,6 +133,8 @@ impl Script {
         match self {
             Self::Desktop => "scrivania",
             Self::Launcher => "launcher",
+            Self::Finder => "ricerca",
+            Self::Documents => "ricerca-documenti",
             Self::Settings => "impostazioni",
             Self::Network => "impostazioni-rete",
             Self::Vpn => "impostazioni-vpn",
@@ -147,6 +155,7 @@ impl Script {
             Self::Zone => "fuso-orario",
             Self::Zoom => "ingrandimento",
             Self::Previews => "anteprime",
+            Self::Dock => "dock",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -201,6 +210,14 @@ pub(crate) fn check_desktop(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_launcher(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Launcher, directory, log, end)
+}
+
+pub(crate) fn check_finder(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Finder, directory, log, end)
+}
+
+pub(crate) fn check_documents(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Documents, directory, log, end)
 }
 
 pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -276,6 +293,10 @@ pub(crate) fn check_zoom(directory: &Path, log: &Path, end: Instant) -> Result<(
 
 pub(crate) fn check_previews(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Previews, directory, log, end)
+}
+
+pub(crate) fn check_dock(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Dock, directory, log, end)
 }
 
 pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

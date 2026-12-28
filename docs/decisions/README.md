@@ -415,4 +415,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |
 | [0254](0254-ingrandimento-del-dock.md) | Le icone del dock crescono al passaggio del puntatore | Approvata; dettagli da rivedere |
 | [0255](0255-anteprime-dal-dock.md) | Anteprime delle finestre dal dock | Approvata la prima tappa; dettagli da rivedere |
+| [0260](0260-ricerca-sopra-alle-finestre.md) | Ricerca sopra a ogni finestra | Approvata; dettagli da rivedere |
+| [0261](0261-documenti-nella-ricerca.md) | Documenti per nome nella ricerca | Approvata; dettagli da rivedere |
+| [0265](0265-dock-in-tre-parti.md) | Dock in tre parti, con applicazioni, finestre ridotte e Cestino | Approvata la prima tappa; dettagli da rivedere |
 | [0270](0270-pulsanti-delle-finestre.md) | I pulsanti delle finestre sono sfere di vetro, a sinistra o a destra | Approvata; dettagli da rivedere |

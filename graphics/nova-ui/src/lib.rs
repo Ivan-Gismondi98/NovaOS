@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod date;
+mod file_icon;
 mod fold;
 mod input;
 mod size;
@@ -22,6 +23,7 @@ pub use nova_theme as theme;
 pub use nova_ui_core as core;
 
 pub use date::{calendar, first_second, short_date};
+pub use file_icon::file_icon;
 pub use fold::fold;
 pub use size::size;
 pub use view::{Application, ClipboardRequest, Drag, GridEvent, PageEvent, Pinch, Shortcut, View};

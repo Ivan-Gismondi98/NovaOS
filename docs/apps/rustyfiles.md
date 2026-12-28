@@ -14,6 +14,7 @@ Il programma con cui si aprono, copiano, spostano ed eliminano i file. Le scelte
 | Schede | Fino a sei cartelle aperte insieme |
 | Elenco | Il primo clic sceglie, il secondo apre: una cartella qui, un'immagine in [RustyPhotos](rustyphotos.md). «Scegli più elementi» serve anche con il tocco. Le fotografie JPEG e PNG hanno una miniatura, preparata quando non c'è altro da fare |
 | Cerca qui | Trova per nome nella cartella e in quelle che contiene, senza badare a maiuscole e accenti |
+| Dalla [ricerca della scrivania](scrivania.md#documenti) | Apre una cartella, sceglie un file nella sua o continua una ricerca. Se la finestra è già in uso, lo fa in un'altra scheda |
 | Dettagli | Dimensione, data, inizio dei file di testo e anteprima delle immagini JPEG e PNG, contenuto degli archivi. Anche «Apri», «Comprimi» ed «Estrai» |
 
 | Tasti | Azione |
@@ -48,7 +49,7 @@ Gli elementi scelti si trascinano su una cartella dell'elenco, una scheda, Docum
 - **Elimina sposta nel Cestino.** Solo l'eliminazione definitiva chiede conferma, e Invio da solo sceglie di non eliminare.
 - **Si annullano** copie, spostamenti, nuovi nomi, cartelle create ed eliminazioni, fino alle ultime 50 azioni e finché la finestra resta aperta. Ciò che si annulla dopo una copia finisce nel Cestino.
 
-Il Cestino è la cartella nascosta `.cestino` nei documenti. Ogni elemento conserva il proprio posto di prima.
+Il Cestino si apre anche dal [dock](scrivania.md), e la sua icona mostra se contiene qualcosa. È la cartella nascosta `.cestino` nei documenti. Ogni elemento conserva il proprio posto di prima.
 
 ## Dischi esterni
 

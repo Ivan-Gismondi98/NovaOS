@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{
-    BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State, VpnChange, Vpns,
+    BAR, Command, DOCK, Document, Documents, End, Finder, Installed, MENU, Menu, NOTE, Part, State,
+    VpnChange, Vpns,
 };
 use nova_device_access_protocol::{Card, Function, MAX_FUNCTIONS, State as CardState};
 use nova_display_protocol::{
@@ -306,6 +307,7 @@ fn a_screen_reader_finds_every_part() {
             vec![
                 "Applicazioni",
                 "Finestre",
+                "Cerca",
                 "Controlli rapidi",
                 "Notifiche",
                 "mario",
@@ -414,6 +416,361 @@ fn the_launcher_finds_single_settings() {
         commands.ends_with(&[Command::Activate(1), wanted]),
         "{commands:?}"
     );
+}
+
+fn key(code: u16) -> EventKind {
+    EventKind::Key {
+        time: Duration::ZERO,
+        code,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// Risultato scelto, che è uno solo, e ciò che ne sente chi non vede.
+fn chosen(desk: &mut Desk, view: &mut View) -> (String, String) {
+    view.invalidate();
+    let nodes = view.semantics(&desk.state.face(Part::Menu));
+    let mut chosen = nodes.iter().filter(|node| node.selected == Some(true));
+    let name = chosen.next().unwrap().name.clone();
+    assert!(chosen.next().is_none());
+    let field = nodes.iter().find(|node| node.focused).unwrap();
+    assert_eq!(field.role, Role::TextField);
+    (name, field.description.clone().unwrap())
+}
+
+/// Sistema+Spazio, poi un testo.
+fn find(desk: &mut Desk, text: &str) -> View {
+    assert_eq!(desk.state.called(Shortcut::Search), None);
+    assert_eq!(desk.state.menu(), Some(&Menu::Search));
+    let mut menu = desk.view(Part::Menu);
+    write(desk, &mut menu, text);
+    // Il pannello cresce con i risultati.
+    desk.view(Part::Menu)
+}
+
+const ENTER: u16 = 0x28;
+const DOWN: u16 = 0x51;
+const UP: u16 = 0x52;
+
+#[test]
+fn the_search_finds_applications_settings_and_commands() {
+    let mut desk = Desk::new("", &["Appunti", "Impostazioni", "Ricette", "RustyShot"]);
+    let mut menu = find(&mut desk, "");
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), [""; 0]);
+    write(&mut desk, &mut menu, "RI");
+    let found = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(found[0], "Ricette");
+    assert!(found.contains(&"Riavvia".into()), "{found:?}");
+    let (name, spoken) = chosen(&mut desk, &mut menu);
+    assert_eq!(name, "Ricette");
+    let count = found.len();
+    assert_eq!(
+        spoken,
+        format!("Invio per Ricette, Applicazioni, 1 di {count}")
+    );
+
+    // Le frecce scelgono, e intanto si continua a scrivere.
+    let mut press = |desk: &mut Desk, code| {
+        menu.handle(&mut desk.state.face(Part::Menu), key(code));
+        chosen(desk, &mut menu).0
+    };
+    assert_eq!(press(&mut desk, DOWN), found[1]);
+    assert_eq!(press(&mut desk, UP), found[0]);
+    assert_eq!(press(&mut desk, UP), found[count - 1]);
+    write(&mut desk, &mut menu, "c");
+    assert_eq!(chosen(&mut desk, &mut menu).0, "Ricette");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::ReturnKeyboard, Command::Launch("ricette".into())]
+    );
+    desk.state.launched(4);
+    desk.state.take_commands();
+
+    let mut menu = find(&mut desk, "fuso");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let wanted = [Command::ReturnKeyboard, Command::OpenSettings(Page::Time)];
+    assert_eq!(desk.state.take_commands(), wanted);
+    desk.state.launched(5);
+    desk.state.take_commands();
+
+    // Lo stesso con il mouse, e senza risultati Invio non fa nulla.
+    let mut menu = find(&mut desk, "cattura");
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Cattura lo schermo");
+    let wanted = [Command::ReturnKeyboard, Command::Launch("rustyshot".into())];
+    assert_eq!(commands, wanted);
+    let mut menu = find(&mut desk, "xyz");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(desk.state.menu(), Some(&Menu::Search));
+    assert_eq!(desk.state.take_commands(), []);
+    let texts = names(&mut desk, &mut menu, Role::Text);
+    assert_eq!(texts, ["Nessun risultato per «xyz»."]);
+}
+
+#[test]
+fn commands_in_the_search_follow_what_the_user_can_do() {
+    let mut desk = Desk::new("", &["Appunti"]);
+    for text in ["blocca", "cattura"] {
+        let mut menu = find(&mut desk, text);
+        assert_eq!(
+            names(&mut desk, &mut menu, Role::ListItem),
+            [""; 0],
+            "{text}"
+        );
+        desk.state.called(Shortcut::Search);
+        assert_eq!(desk.state.menu(), None);
+    }
+    desk.state.take_commands();
+    desk.state.set_can_lock(true);
+    let mut menu = find(&mut desk, "blocca");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::ReturnKeyboard, Command::Lock]);
+
+    for (title, is_quiet) in [
+        ("Attiva Non disturbare", true),
+        ("Disattiva Non disturbare", false),
+    ] {
+        let mut menu = find(&mut desk, "disturb");
+        assert_eq!(chosen(&mut desk, &mut menu).0, title);
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        assert_eq!(desk.state.notifications().is_quiet, is_quiet);
+    }
+    desk.state.take_commands();
+}
+
+#[test]
+fn the_search_never_turns_off_without_a_confirmation() {
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    for (text, end) in [
+        ("esci", End::LogOut),
+        ("riavvia", End::Restart),
+        ("spegni", End::ShutDown),
+    ] {
+        // Il nome esatto vince su un'impostazione che inizia allo stesso modo.
+        let mut menu = find(&mut desk, text);
+        for _ in 0..2 {
+            menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+            if desk.state.menu() == Some(&Menu::Confirm(end)) {
+                menu = desk.view(Part::Menu);
+            }
+        }
+        // Il secondo Invio ha annullato.
+        assert_eq!(desk.state.menu(), None);
+        assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+
+        let mut menu = find(&mut desk, text);
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        let mut menu = desk.view(Part::Menu);
+        let mut answer = text.to_string();
+        answer[..1].make_ascii_uppercase();
+        let commands = desk.click(Part::Menu, Some(&mut menu), &answer);
+        assert_eq!(commands, [Command::End(end)]);
+    }
+}
+
+/// Cartella temporanea con questi file, che sparisce alla fine.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new(name: &str, files: &[&str]) -> Self {
+        let name = format!("nova-documenti-{name}-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        for file in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        Self(root)
+    }
+
+    fn find(&self, text: &str) -> Documents {
+        Finder::new(self.0.clone())
+            .find(text, &mut || true)
+            .unwrap()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn documents_are_found_by_name_from_the_closest() {
+    let folder = Folder::new(
+        "nomi",
+        &[
+            "Viaggi/Città/orari.txt",
+            "Viaggi/spese.csv",
+            "vecchie spese.csv",
+            "spese di casa.txt",
+            "rispese.txt",
+            ".spese",
+            ".nascosta/spese.txt",
+            "Spese/2026.txt",
+            "Viaggi/Lisbona/spese2.txt",
+        ],
+    );
+    let found = folder.find(" SPESE ");
+    let paths: Vec<&str> = found.first.iter().map(|it| &*it.path).collect();
+    let wanted = [
+        "Spese",
+        "Viaggi/spese.csv",
+        "spese di casa.txt",
+        "Viaggi/Lisbona/spese2.txt",
+        "vecchie spese.csv",
+    ];
+    assert_eq!(paths, wanted);
+    assert!(found.first[0].is_folder);
+    assert_eq!(found.count, 6);
+    assert_eq!(folder.find("citta").first[0].path, "Viaggi/Città");
+    assert_eq!(folder.find("  ").count, 0);
+    assert_eq!(folder.find(&"s".repeat(2000)).count, 0);
+    // Chi scrive altro interrompe la ricerca.
+    let mut finder = Finder::new(folder.0.clone());
+    assert_eq!(finder.find("s", &mut || false), None);
+    let mut steps = 0;
+    let mut is_wanted = || {
+        steps += 1;
+        steps < 3
+    };
+    assert_eq!(finder.find("sp", &mut is_wanted), None);
+    // La successiva continua da lì, senza perdere e senza ripetere nulla.
+    let continued = finder.find(" SPESE ", &mut || true).unwrap();
+    assert_eq!(continued, found);
+    // Un file nuovo si trova dalla volta dopo.
+    std::fs::write(folder.0.join("spese nuove.txt"), "").unwrap();
+    assert_eq!(finder.find("spese", &mut || true).unwrap().count, 6);
+    finder.forget();
+    assert_eq!(finder.find("spese", &mut || true).unwrap().count, 7);
+    std::fs::remove_file(folder.0.join("spese nuove.txt")).unwrap();
+    // Un collegamento può portare fuori dai documenti.
+    std::os::unix::fs::symlink("/etc", folder.0.join("spese-altrui")).unwrap();
+    assert_eq!(folder.find("spese").count, 6);
+}
+
+fn documents(text: &str, paths: &[&str], count: usize) -> Documents {
+    let document = |path: &&str| Document {
+        path: path.trim_end_matches('/').into(),
+        is_folder: path.ends_with('/'),
+    };
+    Documents {
+        text: text.into(),
+        first: paths.iter().map(document).collect(),
+        count,
+    }
+}
+
+#[test]
+fn documents_arrive_without_moving_the_other_results() {
+    let mut desk = Desk::new("", &["Ricette", "RustyFiles", "RustyPhotos"]);
+    let mut menu = find(&mut desk, "ri");
+    let asked = ["r", "ri"].map(|text| Command::FindDocuments(text.into()));
+    assert_eq!(desk.state.take_commands(), asked);
+    let before = names(&mut desk, &mut menu, Role::ListItem);
+    // La risposta per il testo di prima non conta.
+    desk.state
+        .documents_found(documents("r", &["altro.txt"], 1));
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), before);
+
+    let found = documents("ri", &["Ricordi/", "Ricordi/mare.jpg", "righe.txt"], 7);
+    desk.state.documents_found(found);
+    let mut menu = desk.view(Part::Menu);
+    let after = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(after[..before.len()], before);
+    let added = ["Ricordi", "mare.jpg", "righe.txt", "Mostra tutti"];
+    assert_eq!(after[before.len()..], added);
+    assert_eq!(chosen(&mut desk, &mut menu).0, "Ricette");
+
+    // Quello scelto resta al suo posto quando ne arrivano altri.
+    for _ in 0..2 {
+        menu.handle(&mut desk.state.face(Part::Menu), key(UP));
+    }
+    assert_eq!(chosen(&mut desk, &mut menu).0, "righe.txt");
+    write(&mut desk, &mut menu, "g");
+    let left = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(left.last().unwrap(), "righe.txt");
+    menu.handle(&mut desk.state.face(Part::Menu), key(UP));
+    let (name, _) = chosen(&mut desk, &mut menu);
+    assert_eq!(name, "righe.txt");
+    let found = documents("rig", &["Rigo/", "righe.txt"], 2);
+    desk.state.documents_found(found);
+    let names = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(names[names.len() - 2..], ["righe.txt", "Rigo"]);
+    assert_eq!(chosen(&mut desk, &mut menu).0, "righe.txt");
+}
+
+#[test]
+fn documents_open_where_they_can_be_seen() {
+    let mut desk = Desk::new("", &["RustyFiles", "RustyPhotos"]);
+    let paths = ["Zz/", "Zz/zz.JPG", "zz.txt"];
+    let show = |path: &str| Command::ShowDocument(path.into());
+    // Chi chiude la ricerca la interrompe, e la prossima rilegge i documenti.
+    let stop = Command::FindDocuments(String::new());
+    for (index, command) in [
+        show("Zz"),
+        Command::ShowPicture("Zz/zz.JPG".into()),
+        show("zz.txt"),
+        Command::SearchDocuments("zz".into()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut menu = find(&mut desk, "zz");
+        let texts = names(&mut desk, &mut menu, Role::Text);
+        assert_eq!(texts, ["Cerco tra i documenti…"]);
+        desk.state.documents_found(documents("zz", &paths, 9));
+        desk.state.take_commands();
+        let mut menu = desk.view(Part::Menu);
+        for _ in 0..index {
+            menu.handle(&mut desk.state.face(Part::Menu), key(DOWN));
+        }
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        let commands = desk.state.take_commands();
+        assert_eq!(commands, [stop.clone(), Command::ReturnKeyboard, command]);
+        desk.state.launched(index as u32 + 1);
+        desk.state.take_commands();
+    }
+
+    find(&mut desk, "z");
+    desk.state.take_commands();
+    desk.state.called(Shortcut::Launcher);
+    assert!(desk.state.take_commands().contains(&stop));
+    // Senza RustyFiles non si aprirebbero.
+    let mut desk = Desk::new("", &["Ricette"]);
+    find(&mut desk, "z");
+    assert_eq!(desk.state.take_commands(), []);
+}
+
+/// Con molti risultati e il testo grande il pannello non cresce oltre, e il risultato scelto resta in vista.
+#[test]
+fn the_chosen_result_stays_in_view() {
+    for text in ["testo = 100%", "testo = 200%"] {
+        let mut desk = Desk::new(text, &["Impostazioni"]);
+        let mut menu = find(&mut desk, "s");
+        let (_, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert!(size.height() <= 480, "{}", size.height());
+        let count = names(&mut desk, &mut menu, Role::ListItem).len();
+        assert!(count > 5, "{count}");
+        // Una lettera sola non propone di spegnere.
+        let (_, spoken) = chosen(&mut desk, &mut menu);
+        assert!(!spoken.contains("Comandi"), "{spoken}");
+        for _ in 0..count {
+            menu.handle(&mut desk.state.face(Part::Menu), key(DOWN));
+            menu.invalidate();
+            let nodes = menu.semantics(&desk.state.face(Part::Menu));
+            let list = nodes.iter().find(|node| node.role == Role::List).unwrap();
+            let chosen = nodes.iter().find(|node| node.selected == Some(true));
+            let (list, chosen) = (list.bounds, chosen.unwrap().bounds);
+            assert!(chosen.y >= list.y - 0.5, "{chosen:?} {list:?}");
+            let bottom = list.y + list.height + 0.5;
+            assert!(chosen.y + chosen.height <= bottom, "{chosen:?} {list:?}");
+        }
+    }
 }
 
 #[test]
@@ -2142,4 +2499,180 @@ fn hidden_windows_say_where_they_are() {
         texts.contains(&"Ridotta a icona, Desktop 2".into()),
         "{texts:?}"
     );
+}
+
+fn minimized(number: u64, application: u32, title: &str) -> News {
+    let News::Open(window) = open(number, application, title, false) else {
+        unreachable!()
+    };
+    News::Open(OpenWindow {
+        is_minimized: true,
+        ..window
+    })
+}
+
+/// Nomi nel dock, nell'ordine in cui si vedono.
+fn docked(desk: &mut Desk) -> Vec<String> {
+    let mut dock = desk.view(Part::Dock);
+    let nodes = dock.semantics(&desk.state.face(Part::Dock));
+    let items = (nodes.into_iter()).filter(|node| node.role == Role::DockItem);
+    items.map(|node| node.name).collect()
+}
+
+#[test]
+fn the_dock_has_three_parts() {
+    let mut desk = Desk::new("", &["Agenda", "Banca", "RustyFiles"]);
+    let mut applications = Applications::default();
+    applications.toggle_favorite("agenda");
+    desk.state.set_applications(applications);
+    assert_eq!(docked(&mut desk), ["Applicazioni", "Agenda", "Cestino"]);
+    let (_, closed) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+
+    desk.state.started(1, "agenda");
+    desk.state.started(2, "banca");
+    desk.state.apply(open(10, 1, "Oggi", false));
+    let (_, one) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+    // Un'icona e una linea in più.
+    assert_eq!(one.width() - closed.width(), 60 + 21);
+    // Nell'ordine di apertura, non in quello d'uso.
+    desk.state.apply(minimized(30, 1, "Domani"));
+    desk.state.apply(minimized(20, 2, ""));
+    let all = [
+        "Applicazioni",
+        "Agenda",
+        "Banca",
+        "Banca",
+        "Domani",
+        "Cestino",
+    ];
+    assert_eq!(docked(&mut desk), all);
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Domani");
+    assert_eq!(commands, [Command::Activate(30)]);
+    desk.state.set_has_trash(true);
+    assert_eq!(docked(&mut desk).last().unwrap(), "Cestino, non vuoto");
+
+    // Senza RustyFiles non c'è un cestino da aprire.
+    desk.state.set_installed(installed(&["Agenda", "Banca"]));
+    assert_eq!(docked(&mut desk)[4..], ["Domani"]);
+}
+
+#[test]
+fn minimized_windows_leave_a_corner_to_their_application() {
+    for preferences in [
+        "dock = basso",
+        "dock = lato",
+        "dock = basso\ndimensione-dock = 80%",
+        "dock = lato\ndimensione-dock = 140%",
+    ] {
+        let mut desk = Desk::new(preferences, &["Agenda", "RustyFiles"]);
+        desk.state.started(1, "agenda");
+        desk.state.apply(open(10, 1, "Aperta", false));
+        desk.state.apply(minimized(20, 1, "Ridotta"));
+        let mut dock = desk.view(Part::Dock);
+        let previews = desk.state.previews(Part::Dock, &mut dock).unwrap();
+        let slots: Vec<_> = previews.slots().collect();
+        assert_eq!(slots.len(), 1);
+        let nodes = dock.semantics(&desk.state.face(Part::Dock));
+        let node = nodes.iter().find(|node| node.name == "Ridotta").unwrap();
+        let (slot, bounds) = (slots[0], node.bounds);
+        assert_eq!(slot.number, 20);
+        assert_eq!(f32::from(slot.x), bounds.x + 1.0);
+        assert_eq!(f32::from(slot.width), bounds.width - 2.0);
+        assert!(slot.corner > slot.height / 3 && slot.corner < slot.height / 3 * 2);
+        // Dentro al dock.
+        let area = nodes[0].bounds;
+        assert!(
+            bounds.x > area.x && bounds.right() < area.right(),
+            "{nodes:?}"
+        );
+        assert!(bounds.y > area.y && bounds.bottom() < area.bottom());
+    }
+}
+
+#[test]
+fn a_full_dock_gives_up_previews_before_applications() {
+    for (preferences, length) in [("dock = basso", 1280 + 48), ("dock = lato", 640)] {
+        let mut desk = Desk::new(preferences, &["Agenda", "Banca", "Conti", "RustyFiles"]);
+        desk.state.started(1, "agenda");
+        for number in 0..30 {
+            desk.state
+                .apply(minimized(number, 1, &format!("F{number:02}")));
+        }
+        let (_, size) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        assert!(size.width().min(size.height()) < 160);
+        assert!(size.width().max(size.height()) <= length, "{size:?}");
+        let names = docked(&mut desk);
+        assert_eq!(names[..4], ["Applicazioni", "Agenda", "Banca", "Conti"]);
+        assert_eq!(names.last().unwrap(), "Cestino");
+        // Restano quelle usate per ultime.
+        assert_eq!(names[names.len() - 2], "F29");
+        assert!(names.len() < 20 && !names.contains(&"F00".into()));
+    }
+}
+
+#[test]
+fn the_dock_opens_all_the_applications() {
+    let every = [
+        "Agenda",
+        "Banca",
+        "Conti",
+        "Diario",
+        "Elenco",
+        "Fogli",
+        "RustyFiles",
+    ];
+    for (preferences, is_side) in [("dock = basso", false), ("dock = lato\ntesto = 200%", true)] {
+        let mut desk = Desk::new(preferences, &every);
+        let mut applications = Applications::default();
+        applications.toggle_favorite("banca");
+        desk.state.set_applications(applications);
+        let mut dock = desk.view(Part::Dock);
+        desk.click(Part::Dock, Some(&mut dock), "Applicazioni");
+        assert_eq!(desk.state.menu(), Some(&Menu::Applications));
+        let (panel, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert_eq!(matches!(panel.place, Place::Menu { .. }), is_side);
+        assert_eq!(matches!(panel.place, Place::MenuAbove { .. }), !is_side);
+        // Su uno schermo di 720 punti, con barra e dock.
+        assert!(size.height() < 48 + 600, "{size:?}");
+        let mut menu = desk.view(Part::Menu);
+        assert_eq!(names(&mut desk, &mut menu, Role::ListItem), every);
+        write(&mut desk, &mut menu, "dia");
+        assert_eq!(names(&mut desk, &mut menu, Role::ListItem), ["Diario"]);
+        assert_eq!(desk.state.place(Part::Menu, &mut desk.bar).unwrap().1, size);
+        let commands = desk.click(Part::Menu, Some(&mut menu), "Diario");
+        assert_eq!(
+            commands,
+            [Command::ReturnKeyboard, Command::Launch("diario".into())]
+        );
+        assert_eq!(desk.state.menu(), None);
+    }
+}
+
+#[test]
+fn the_trash_opens_in_rustyfiles() {
+    let mut desk = Desk::new("", &["RustyFiles"]);
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Cestino");
+    assert_eq!(commands, [Command::OpenTrash]);
+    // Finché non si apre un altro clic non serve.
+    assert_eq!(desk.click(Part::Dock, Some(&mut dock), "Cestino"), []);
+    desk.state.launched(1);
+    desk.state.take_commands();
+    desk.state.apply(open(10, 1, "RustyFiles", false));
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "Cestino");
+    assert_eq!(commands, [Command::Activate(10), Command::OpenTrash]);
+}
+
+#[test]
+fn the_trash_is_full_only_with_something_to_restore() {
+    let folder = std::env::temp_dir().join(format!("nova-cestino-{}", std::process::id()));
+    let trash = folder.join(".cestino");
+    assert!(!nova_desktop::has_trash(&folder));
+    std::fs::create_dir_all(trash.join("3-eliminato")).unwrap();
+    assert!(!nova_desktop::has_trash(&folder));
+    std::fs::create_dir(trash.join("4")).unwrap();
+    assert!(nova_desktop::has_trash(&folder));
+    std::fs::remove_dir_all(folder).unwrap();
 }

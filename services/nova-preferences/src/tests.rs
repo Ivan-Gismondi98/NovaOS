@@ -567,7 +567,7 @@ fn a_profile_leaves_personal_choices_alone() {
         .unwrap();
     // Due operazioni si scambiano la combinazione: le righe valgono insieme.
     let text = "profilo = macos\ngesto = swipe:3:su launcher\ntitolo = clic:destro riduci\n\
-                tasti = launcher sistema+tasto:i\ntasti = impostazioni sistema+tasto:spazio";
+                tasti = cerca sistema+tasto:i\ntasti = impostazioni sistema+tasto:spazio";
     let text = text.replace("riduci", Operation::MinimizeWindow.name());
     let other = Gestures::default().changed(&text).unwrap();
     let profile = other.to_profile();
@@ -650,7 +650,7 @@ fn shortcuts_can_be_changed_swapped_and_removed() {
     use nova_interaction::{Interaction, Operation, Target};
     let key = |text: &str| -> Interaction { text.parse().unwrap() };
     let initial = Gestures::default();
-    let space = key("sistema+tasto:spazio");
+    let space = key("maiusc+sistema+tasto:spazio");
     assert_eq!(initial.shortcut(Operation::Launcher), Some(space));
     assert_eq!(initial.user_of(space), Some(Operation::Launcher));
     let resolve = |gestures: &Gestures, shortcut| {
@@ -688,6 +688,34 @@ fn shortcuts_can_be_changed_swapped_and_removed() {
     assert_eq!(back, Ok(initial.clone()));
     // Un altro profilo toglie anche queste.
     assert_eq!(moved.changed("profilo = standard"), Ok(initial));
+}
+
+/// La ricerca ha preso una combinazione che prima era del launcher, e il launcher una che era libera.
+#[test]
+fn choices_from_an_older_version_win_over_new_shortcuts() {
+    use nova_interaction::{Interaction, Operation};
+    let key = |text: &str| -> Interaction { text.parse().unwrap() };
+    let space = key("sistema+tasto:spazio");
+    let shift = key("maiusc+sistema+tasto:spazio");
+    let old = "versione = 1\nprofilo = standard\ntasti = launcher ctrl+alt+tasto:k\n\
+               tasti = impostazioni sistema+tasto:spazio\ntasti = dock maiusc+sistema+tasto:spazio\n";
+    let own = Gestures::default();
+    for gestures in [
+        Gestures::parse(old).unwrap(),
+        own.with_profile(old).unwrap(),
+    ] {
+        assert_eq!(gestures.user_of(space), Some(Operation::Settings));
+        assert_eq!(gestures.user_of(shift), Some(Operation::Dock));
+        let search = Some(key("sistema+tasto:f"));
+        assert_eq!(gestures.shortcut(Operation::Search), search);
+        assert_eq!(Gestures::parse(&gestures.to_string()), Ok(gestures));
+    }
+    let old = "versione = 1\ntasti = barra maiusc+sistema+tasto:spazio\n";
+    let gestures = Gestures::parse(old).unwrap();
+    assert_eq!(gestures.shortcut(Operation::Launcher), None);
+    // Chi sceglie ora viene avvisato, invece.
+    let taken = own.changed("tasti = barra sistema+tasto:spazio");
+    assert_eq!(taken, Err(Error::Value));
 }
 
 #[test]
