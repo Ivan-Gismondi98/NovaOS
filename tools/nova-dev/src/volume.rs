@@ -996,6 +996,7 @@ pub(crate) fn create_desktop(
         | Script::Reader
         | Script::Voice
         | Script::Idle
+        | Script::Setup
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
@@ -1139,6 +1140,7 @@ fn prepare_real<'a>(
     let content = content_path(directory);
     let applications = [
         ("impostazioni", SETTINGS),
+        ("rustydisks", DISKS),
         ("rustyfiles", FILES),
         ("rustymonitor", MONITOR),
         ("rustyphotos", PHOTOS),
@@ -1147,7 +1149,6 @@ fn prepare_real<'a>(
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
     }
-    install_repairs(&content, programs)?;
     add_services(directory)?;
     add_voice(&content)?;
     let content = [
@@ -1156,6 +1157,7 @@ fn prepare_real<'a>(
         ("sessione", "sessione"),
         ("copie", "copie"),
         ("scelta-file", "scelta-file"),
+        ("riparazione-dischi", "riparazione-dischi"),
     ]
     .map(|(name, program)| Ok((name, find(programs, program)?.clone())));
     content.into_iter().collect()

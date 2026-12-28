@@ -163,6 +163,9 @@ pub(crate) fn boot(
         Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged => {
             let programs = std_library::programs()?;
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
+            if scenario.devices == Devices::Blank(Medium::Window) {
+                desktop::prepare(&work_dir.0, Script::Setup)?;
+            }
         }
         Devices::Portable { .. } => {
             portable::prepare(&work_dir.0, image, portable::MIN_GIB)?;
@@ -242,6 +245,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Reader) => Some(desktop::check_reader),
         Devices::Desktop(Script::Voice) => Some(desktop::check_voice),
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
+        Devices::Blank(Medium::Window) => Some(desktop::check_setup),
         Devices::Preferences => Some(preferences::check),
         Devices::Kit => Some(sdk::check),
         Devices::Sharing { screens: 0 | 3 } => Some(sharing::check_firmware),
@@ -352,7 +356,12 @@ pub(crate) fn boot(
             installation::check_rescued(&work_dir.0)?;
         }
         Devices::Portable { .. } => portable::check(&work_dir.0)?,
-        Devices::Blank(_) => installation::check(&work_dir.0, false)?,
+        Devices::Blank(medium) => {
+            installation::check(&work_dir.0, false)?;
+            if medium == Medium::Window {
+                installation::check_untouched(&work_dir.0)?;
+            }
+        }
         Devices::Sound => sound::check(&work_dir.0)?,
         Devices::HdaSound => sound::check_continuous(&work_dir.0)?,
         Devices::UsbSound => sound::check_usb(&work_dir.0)?,
@@ -605,6 +614,7 @@ fn qemu_args(
             | Devices::Preferences
             | Devices::Portable { .. }
             | Devices::Kit
+            | Devices::Blank(Medium::Window)
             | Devices::Sharing { .. },
         ) => "1024",
         Some(
@@ -926,7 +936,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let is_test = matches!(devices, Devices::Disks(_));
             let count = if is_test {
                 disk::COUNT
-            } else if devices == Devices::Damaged {
+            } else if matches!(devices, Devices::Damaged | Devices::Blank(Medium::Window)) {
                 3
             } else if devices.has_medium() {
                 2
@@ -1024,6 +1034,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::Kit
+            | Devices::Blank(Medium::Window)
             | Devices::Sharing { .. }
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {
@@ -1065,9 +1076,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             Devices::UsbInteraction | Devices::HotPlug => &[],
             // Con una posizione assoluta la finestra di QEMU non deve catturare il mouse.
             Devices::Desktop(Script::Real) => &["keyboard", "tablet"],
-            Devices::Interaction | Devices::Components | Devices::Desktop(_) => {
-                &["keyboard", "mouse", "multitouch"]
-            }
+            Devices::Interaction
+            | Devices::Components
+            | Devices::Desktop(_)
+            | Devices::Blank(Medium::Window) => &["keyboard", "mouse", "multitouch"],
             _ => &["keyboard", "mouse"],
         };
         if devices == Devices::UsbInteraction {

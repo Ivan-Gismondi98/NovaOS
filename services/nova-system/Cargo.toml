@@ -32,7 +32,6 @@ nova-ethernet-driver = { path = "../../drivers/nova-ethernet-driver" }
 nova-gpu-manager = { path = "../../drivers/nova-gpu-manager" }
 nova-identity-client = { path = "../nova-identity-client" }
 nova-identity-protocol = { path = "../nova-identity-protocol" }
-nova-input-client = { path = "../../drivers/nova-input-client" }
 nova-input-driver = { path = "../../drivers/nova-input-driver" }
 nova-usb-driver = { path = "../../drivers/nova-usb-driver" }
 nova-net-client = { path = "../../network/nova-net-client" }

@@ -13,5 +13,8 @@ pub const START: u32 = 3;
 
 /// Nome del modulo che contiene l'assistente.
 pub const MODULE: &str = "assistente";
+/// Nome del modulo con il servizio grafico. Se c'è, l'assistente è un programma con la libreria standard: riceve il canale
+/// di questo protocollo come servizio [`MODULE`], e un ingresso allo schermo.
+pub const GRAPHICS: &str = "grafica";
 /// Codice con cui l'assistente chiede di riavviare il computer; con zero lo si può spegnere.
 pub const RESTART_CODE: u32 = super::system::RESTART_CODE;

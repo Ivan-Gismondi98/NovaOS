@@ -93,7 +93,8 @@ pub(crate) struct Screens {
     driver: Option<Driver>,
     surfaces: Vec<Surface>,
     pointer: Pointer,
-    wallpapers: Folder,
+    /// Assente se il sistema parte dal supporto di installazione: resta il colore del tema.
+    wallpapers: Option<Folder>,
     theme: ResolvedTheme,
     /// Percentuale con cui l'utente ingrandisce tutto.
     zoom: u16,
@@ -103,7 +104,7 @@ pub(crate) struct Screens {
 }
 
 impl Screens {
-    pub(crate) fn new(wallpapers: Channel, theme: ResolvedTheme) -> Result<Self, Problem> {
+    pub(crate) fn new(wallpapers: Option<Channel>, theme: ResolvedTheme) -> Result<Self, Problem> {
         let memory = SharedMemory::new(CURSOR_LENGTH.next_multiple_of(PAGE))?;
         Ok(Self {
             driver: None,
@@ -115,7 +116,10 @@ impl Screens {
                 is_given: false,
                 place: None,
             },
-            wallpapers: Folder::new(wallpapers, TRANSFER).map_err(|_| Problem::Files)?,
+            wallpapers: wallpapers
+                .map(|folder| Folder::new(folder, TRANSFER))
+                .transpose()
+                .map_err(|_| Problem::Files)?,
             theme,
             zoom: 100,
             is_asleep: false,
@@ -594,7 +598,8 @@ fn describe(card: &Card) -> Result<Vec<(u32, Description)>, ScreenError> {
 }
 
 /// Senza sfondo gli schermi restano di un solo colore, ma le finestre funzionano.
-fn read_wallpaper(folder: &mut Folder, theme: &ResolvedTheme) -> Option<Wallpaper> {
+fn read_wallpaper(folder: &mut Option<Folder>, theme: &ResolvedTheme) -> Option<Wallpaper> {
+    let folder = folder.as_mut()?;
     let name = alloc::format!("{}.jpg", theme.theme.id.0);
     let result = read(folder, &name).and_then(|data| Wallpaper::decode(&data));
     if let Err(error) = &result {

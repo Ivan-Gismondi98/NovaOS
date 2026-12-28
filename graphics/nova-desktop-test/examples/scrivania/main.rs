@@ -10,6 +10,7 @@ mod login;
 mod monitor;
 mod services;
 mod session;
+mod setup;
 mod shot;
 mod terminal;
 
@@ -2102,6 +2103,10 @@ fn main() -> Outcome {
     let (turns, favorites): (_, &[&str]) = match scenario.as_deref() {
         Some("accesso") => {
             let actions = accesso(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("installazione-guidata") => {
+            let actions = setup::install(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("lettore") => {

@@ -143,7 +143,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         is_zoom_new: false,
         is_styled: false,
         next_style: None,
-        screens: Screens::new(Channel(wallpapers.ok_or(Problem::Resources)?), theme)?,
+        screens: Screens::new(wallpapers.map(Channel), theme)?,
         inputs: Inputs::new()?,
         reader: Reader::default(),
         reader_choice: None,

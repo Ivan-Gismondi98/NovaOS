@@ -14,11 +14,19 @@ bench = false
 
 [dependencies]
 nova-block-client = { path = "../../drivers/nova-block-client" }
+nova-boot-screen-driver = { path = "../../drivers/nova-boot-screen-driver" }
 nova-disk-driver = { path = "../../drivers/nova-disk-driver" }
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
+nova-gpu-manager = { path = "../../drivers/nova-gpu-manager" }
+nova-input-driver = { path = "../../drivers/nova-input-driver" }
 nova-install-medium = { path = "../../boot/nova-install-medium" }
 nova-partition = { path = "../../storage/nova-partition" }
+nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-sata-driver = { path = "../../drivers/nova-sata-driver" }
+nova-screen-driver = { path = "../../drivers/nova-screen-driver" }
 nova-startup = { path = "../nova-startup" }
 nova-supervision = { path = "../nova-supervision" }
 nova-usb-driver = { path = "../../drivers/nova-usb-driver" }

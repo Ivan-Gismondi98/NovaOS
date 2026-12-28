@@ -172,6 +172,8 @@ pub(crate) enum Interface {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Medium {
     Disk,
+    /// Un secondo disco, con un assistente che si usa con mouse e tastiera.
+    Window,
     /// Una chiavetta, accanto a un'altra che non è un supporto.
     Usb,
 }
@@ -1738,6 +1740,28 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Ambiente di recupero avviato",
+            "NOVA OS installato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "installazione-guidata",
+        description: "installazione dal supporto con mouse e tastiera, su un disco che contiene altro",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Blank(Medium::Window),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Servizio grafico pronto",
+            "Dischi esaminati: 2",
+            "Installazione confermata",
             "NOVA OS installato: 1.0.0",
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",

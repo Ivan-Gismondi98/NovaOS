@@ -1,0 +1,256 @@
+//! Aspetto dell'installazione: un pannello al centro dello schermo.
+
+use nova_install_plan::Mode;
+use nova_ui::core::{
+    Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
+};
+use nova_ui::size;
+use nova_ui::theme::{ResolvedTheme, base};
+
+use crate::setup::{BORDER, Failure, Screen, Setup};
+use crate::text;
+
+/// Ogni passo ha un numero proprio: così un lettore dello schermo legge anche i testi.
+const PANEL: WidgetId = WidgetId::new("installazione");
+pub(crate) const CONTINUE: WidgetId = WidgetId::new("continua");
+pub(crate) const BACK: WidgetId = WidgetId::new("indietro");
+pub(crate) const KEYBOARD: WidgetId = WidgetId::new("tastiera");
+pub(crate) const DISK: WidgetId = WidgetId::new("disco");
+pub(crate) const WHOLE: WidgetId = WidgetId::new("tutto-il-disco");
+pub(crate) const BESIDE: WidgetId = WidgetId::new("spazio-libero");
+pub(crate) const LIST: WidgetId = WidgetId::new("elenco");
+pub(crate) const AGREE: WidgetId = WidgetId::new("accetto-la-perdita");
+pub(crate) const INSTALL: WidgetId = WidgetId::new("installa");
+pub(crate) const RETRY: WidgetId = WidgetId::new("riprova");
+pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
+pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
+
+const WIDTH: f32 = 560.0;
+const LOGO_SIZE: f32 = 56.0;
+const RING_SIZE: f32 = 96.0;
+/// Altezza dell'elenco quando non entra: il pannello deve stare anche in uno schermo piccolo.
+const LIST_HEIGHT: f32 = 230.0;
+/// Righe che entrano senza scorrere.
+const MAX_LINES: usize = 6;
+const MAX_DISKS: usize = 3;
+
+fn body(text: impl Into<String>) -> Node {
+    Node::paragraph(text, TextRole::Body)
+}
+
+fn centered(node: Node) -> Node {
+    let side = || Node::spacer().height(Length::Content);
+    Node::row([side(), node, side()]).width(Length::Fill)
+}
+
+/// Pulsanti in fondo: a sinistra quello che torna indietro.
+fn buttons(first: Option<Node>, others: impl IntoIterator<Item = Node>) -> Node {
+    let mut nodes: Vec<_> = first.into_iter().collect();
+    nodes.push(Node::spacer().height(Length::Content));
+    nodes.extend(others);
+    Node::row(nodes).gap(base::SPACE_2).width(Length::Fill)
+}
+
+fn button(id: WidgetId, label: &str, style: ButtonStyle) -> Node {
+    Node::button(id, label, style)
+}
+
+impl Setup {
+    pub(crate) fn view(&self, theme: &ResolvedTheme) -> Layer {
+        let (number, name, rows) = match self.screen {
+            Screen::Welcome => (0, "Installazione di NOVA OS", self.welcome()),
+            Screen::Disks => (1, "Scelta del disco", self.disks(theme)),
+            Screen::Summary => (2, "Riepilogo", self.summary(theme)),
+            Screen::Working { share } => (3, "Installazione in corso", working(share)),
+            Screen::Installed(version) => (4, "Installazione finita", installed(version)),
+            Screen::Failed(failure) => (5, "Installazione non riuscita", failed(failure)),
+        };
+        let root = Node::column(rows)
+            .gap(base::SPACE_3)
+            .padding(base::SPACE_6)
+            .align(Align::Stretch)
+            .surface(Surface::Panel);
+        let border = f32::from(BORDER);
+        let area = Rect::new(border, border, WIDTH * theme.text_scale.factor(), 0.0);
+        Layer::new(PANEL.item(number), name, area, root).modality(Modality::Dialog)
+    }
+
+    fn welcome(&self) -> Vec<Node> {
+        let mut rows = vec![
+            centered(Node::picture("simbolo", LOGO_SIZE)),
+            centered(Node::text("Installa NOVA OS", TextRole::Title)),
+            body(
+                "Scegli un disco e leggi che cosa cambierà. Finché non confermi, su questo computer non viene scritto nulla.",
+            )
+            .secondary(),
+            body("Prima di continuare salva altrove una copia dei documenti importanti.")
+                .secondary(),
+            centered(button(CONTINUE, "Continua", ButtonStyle::Primary)),
+        ];
+        rows.extend(self.keyboard.map(|keyboard| {
+            let label = format!("Tastiera: {}", keyboard.label());
+            centered(button(KEYBOARD, &label, ButtonStyle::Plain))
+        }));
+        rows.push(buttons(
+            None,
+            [
+                button(RESTART, "Riavvia", ButtonStyle::Plain),
+                button(SHUT_DOWN, "Spegni", ButtonStyle::Plain),
+            ],
+        ));
+        rows
+    }
+
+    fn disks(&self, theme: &ResolvedTheme) -> Vec<Node> {
+        let mut rows = vec![Node::paragraph("Dove installare?", TextRole::Title)];
+        match self.drives.as_deref() {
+            None => rows.push(body("Esame dei dischi in corso.").secondary()),
+            Some([]) => rows.push(body(
+                "Nessun disco interno. Quelli collegati alle porte USB non si usano per installare.",
+            )),
+            Some(drives) => {
+                let is_long = drives.len() > MAX_DISKS;
+                let items: Vec<_> = (0..)
+                    .zip(drives)
+                    .map(|(index, drive)| {
+                        let label = format!("Disco {}, {}", index + 1, size(drive.bytes));
+                        Node::list_item(DISK.item(index), "disks", label, text::describe(drive))
+                            .selected(self.chosen == Some(index as usize))
+                            .disabled(!drive.is_usable())
+                    })
+                    .collect();
+                rows.push(self.list("Dischi", items, is_long, theme));
+            }
+        }
+        if let Some(drive) = self.drive() {
+            let is = |mode| self.mode == mode;
+            let radio = |id, label: &str, mode| {
+                Node::radio(id, label, is(mode)).disabled(drive.plan(mode).is_err())
+            };
+            // Su un disco vuoto le due scelte sarebbero uguali.
+            let is_blank = drive.beside == Err(nova_install_plan::Refusal::Table)
+                && text::describe(drive) == "vuoto";
+            if !is_blank {
+                let beside = "Accanto a ciò che c'è, nello spazio libero";
+                rows.push(radio(BESIDE, beside, Mode::FreeSpace));
+                if let Err(refusal) = drive.beside {
+                    let text = text::explain(refusal);
+                    rows.push(Node::paragraph(text, TextRole::Caption).secondary());
+                }
+                let whole = "Su tutto il disco, cancellando ciò che contiene";
+                rows.push(radio(WHOLE, whole, Mode::WholeDisk));
+            }
+        }
+        let next = button(CONTINUE, "Continua", ButtonStyle::Primary);
+        rows.push(buttons(
+            Some(button(BACK, "Indietro", ButtonStyle::Secondary)),
+            [next.disabled(self.plan().is_none())],
+        ));
+        rows
+    }
+
+    /// Elenco che scorre se ha più righe del previsto.
+    fn list(&self, name: &str, lines: Vec<Node>, is_long: bool, theme: &ResolvedTheme) -> Node {
+        let all = Node::column(lines).gap(base::SPACE_2).width(Length::Fill);
+        if !is_long {
+            return all;
+        }
+        let height = LIST_HEIGHT * theme.text_scale.factor();
+        Node::scroll(LIST, name, self.scroll, all).height(Length::Fixed(height))
+    }
+
+    fn summary(&self, theme: &ResolvedTheme) -> Vec<Node> {
+        let (Some(drive), Some(plan)) = (self.drive(), self.plan()) else {
+            return Vec::new();
+        };
+        let summary = text::summarize(plan);
+        let number = self.chosen.unwrap_or_default() + 1;
+        let mut lines = Vec::new();
+        let mut count = 0;
+        for (title, texts) in [
+            ("Verrà cancellato", summary.erased),
+            ("Resta com'è", summary.kept),
+            ("Verrà creato", summary.created),
+        ] {
+            if !texts.is_empty() {
+                count += texts.len();
+                let mut group = vec![Node::text(title, TextRole::Label)];
+                group.extend(texts.into_iter().map(|text| body(text).secondary()));
+                lines.push(Node::column(group).gap(base::SPACE_1).width(Length::Fill));
+            }
+        }
+        let is_destructive = self.is_destructive();
+        let mut rows = vec![
+            Node::paragraph(
+                format!("Disco {number}, {}", size(drive.bytes)),
+                TextRole::Title,
+            ),
+            self.list("Che cosa cambia", lines, count > MAX_LINES, theme),
+        ];
+        if drive.has_nova && is_destructive {
+            rows.push(body(
+                "Su questo disco c'è già NOVA OS: installando da capo si perdono anche i suoi utenti e i loro documenti.",
+            ));
+        }
+        if is_destructive {
+            let label = "Ho capito: ciò che è elencato andrà perso";
+            rows.push(Node::switch(AGREE, label, self.has_agreed));
+        }
+        let label = if is_destructive {
+            "Cancella e installa"
+        } else {
+            "Installa"
+        };
+        let install = button(INSTALL, label, ButtonStyle::Primary);
+        rows.push(buttons(
+            Some(button(BACK, "Indietro", ButtonStyle::Secondary)),
+            [install.disabled(is_destructive && !self.has_agreed)],
+        ));
+        rows
+    }
+}
+
+fn working(share: f32) -> Vec<Node> {
+    // Le parti che seguono la copia non si misurano.
+    let percent = (share * 100.0).floor().min(99.0);
+    vec![
+        centered(Node::ring(share, RING_SIZE)),
+        centered(Node::text(format!("{percent}%"), TextRole::Heading)),
+        centered(Node::text("Installazione in corso", TextRole::Title)),
+        body("Non spegnere il computer e non togliere il supporto.").secondary(),
+    ]
+}
+
+fn installed([major, minor, patch]: nova_boot_slots::Version) -> Vec<Node> {
+    vec![
+        centered(Node::picture("simbolo", LOGO_SIZE)),
+        centered(Node::text("NOVA OS è installato", TextRole::Title)),
+        body(format!(
+            "Versione {major}.{minor}.{patch}. Togli il supporto e riavvia: al primo avvio creerai il tuo utente."
+        ))
+        .secondary(),
+        buttons(
+            Some(button(SHUT_DOWN, "Spegni", ButtonStyle::Secondary)),
+            [button(RESTART, "Riavvia", ButtonStyle::Primary)],
+        ),
+    ]
+}
+
+fn failed(failure: Failure) -> Vec<Node> {
+    let (title, text) = text::failed(failure);
+    let retry = button(RETRY, "Scegli un disco", ButtonStyle::Primary);
+    let has_retry = failure != Failure::Medium;
+    vec![
+        Node::paragraph(title, TextRole::Title),
+        body(text),
+        buttons(
+            Some(button(RESTART, "Riavvia", ButtonStyle::Secondary)),
+            [
+                Some(button(SHUT_DOWN, "Spegni", ButtonStyle::Secondary)),
+                has_retry.then_some(retry),
+            ]
+            .into_iter()
+            .flatten(),
+        ),
+    ]
+}

@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 nova-block = { path = "../../drivers/nova-block" }
 nova-driver-manifest = { path = "../../drivers/nova-driver-manifest" }
+nova-input-client = { path = "../../drivers/nova-input-client" }
 nova-partition = { path = "../../storage/nova-partition" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-supervision = { path = "../nova-supervision" }

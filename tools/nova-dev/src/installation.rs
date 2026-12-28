@@ -17,12 +17,16 @@ use nova_installer::{Area, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_vfs::{FileSystem, Kind, Name};
 
-use crate::scenario::Devices;
+use crate::scenario::{Devices, Medium};
 use crate::{Error, disk, image, installed, volume};
 
 const MIB: u64 = 1 << 20;
 const SECTORS_PER_MIB: u64 = MIB / SECTOR as u64;
 const DISK: u64 = 512 * SECTORS_PER_MIB;
+/// Con le dimensioni di un'installazione vera. Lo stesso valore è in `graphics/nova-desktop-test`, `examples/scrivania/setup.rs`.
+const LARGE_DISK: u64 = 20 * 1024 * SECTORS_PER_MIB;
+/// Disco troppo piccolo, che l'assistente non deve toccare.
+const SMALL_DISK: u32 = 2;
 /// Il sistema già presente.
 const OTHER: Partition = Partition {
     kind: LINUX_DATA,
@@ -158,6 +162,11 @@ pub(crate) fn create(
         )?;
     }
 
+    if devices == Devices::Blank(Medium::Window) {
+        create_disk(directory, SMALL_DISK)?;
+        let mut disk = create_empty(&disk::path(directory, 0), LARGE_DISK)?;
+        return occupy(&mut disk);
+    }
     let mut disk = create_disk(directory, 0)?;
     if matches!(devices, Devices::Blank(_)) {
         return Ok(());
@@ -166,12 +175,7 @@ pub(crate) fn create(
     for sector in (OTHER.first..DISK).step_by(4 * SECTORS_PER_MIB as usize) {
         write(&mut disk, sector, &[0xa5; SECTOR])?;
     }
-    let other = vec![PATTERN; OTHER.sectors as usize * SECTOR];
-    write(&mut disk, OTHER.first, &other)?;
-    nova_partition::create(DISK, Guid::new(0xe0), &[OTHER], |sector, data| {
-        disk.write(sector, data)
-    })
-    .map_err(|error| format!("tabella delle partizioni non creata: {error:?}"))?;
+    occupy(&mut disk)?;
 
     let found = nova_install_plan::inspect(DISK, |sector, target| disk.read(sector, target))
         .map_err(|_| "disco non letto")?;
@@ -197,6 +201,17 @@ pub(crate) fn create(
         _ => {}
     }
     Ok(())
+}
+
+/// Il sistema già presente su un disco.
+fn occupy(disk: &mut Image) -> Result<(), Error> {
+    let other = vec![PATTERN; OTHER.sectors as usize * SECTOR];
+    write(disk, OTHER.first, &other)?;
+    let sectors = disk.sectors;
+    let result = nova_partition::create(sectors, Guid::new(0xe0), &[OTHER], |sector, data| {
+        disk.write(sector, data)
+    });
+    result.map_err(|error| format!("tabella delle partizioni non creata: {error:?}").into())
 }
 
 fn create_disk(directory: &Path, index: u32) -> Result<Image, Error> {
@@ -407,7 +422,8 @@ fn folders(data: &Path) -> Result<Vec<String>, Error> {
 /// Controlla che NOVA OS si sia avviato dal disco e che l'altro sistema, se c'era, sia intatto.
 pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
     let mut disk = open(&disk::path(directory, 0))?;
-    let found = nova_install_plan::inspect(DISK, |sector, target| disk.read(sector, target))
+    let sectors = disk.sectors;
+    let found = nova_install_plan::inspect(sectors, |sector, target| disk.read(sector, target))
         .map_err(|_| "disco non letto")?;
     let Content::Partitions(table) = found.content else {
         return Err("tabella delle partizioni non leggibile".into());
@@ -439,13 +455,48 @@ pub(crate) fn check(directory: &Path, has_other: bool) -> Result<(), Error> {
         return Err(format!("stato delle versioni inatteso: {state:?}").into());
     }
     // Il volume è in sola lettura: dopo l'uso è ancora quello firmato.
-    if content(&disk, find(system.volume)?)? != fs::read(directory.join(SYSTEM_VOLUME))? {
+    let expected = fs::read(directory.join(SYSTEM_VOLUME))?;
+    let volume = Partition {
+        sectors: (expected.len() / SECTOR) as u64,
+        ..*find(system.volume)?
+    };
+    if volume.sectors > find(system.volume)?.sectors || content(&disk, &volume)? != expected {
         return Err("il volume del sistema è cambiato".into());
     }
     let data = directory.join("dati.img");
-    fs::write(&data, content(&disk, find(state.data)?)?)?;
+    extract(&disk, find(state.data)?, &data)?;
     volume::check_filesystem(&data)?;
     installed::check_operations(&data, &["NOVA sessione-terminata ospite riuscita"])
+}
+
+/// Dopo l'installazione con l'assistente il disco troppo piccolo è ancora vuoto.
+pub(crate) fn check_untouched(directory: &Path) -> Result<(), Error> {
+    let disk = open(&disk::path(directory, SMALL_DISK))?;
+    let whole = Partition {
+        first: 0,
+        sectors: disk.sectors,
+        ..OTHER
+    };
+    if content(&disk, &whole)?.iter().any(|byte| *byte != 0) {
+        return Err("il disco che non era stato scelto è cambiato".into());
+    }
+    Ok(())
+}
+
+/// Copia una partizione in un file, senza occupare spazio per le parti vuote.
+fn extract(disk: &Image, partition: &Partition, path: &Path) -> Result<(), Error> {
+    let target = create_empty(path, partition.sectors)?.file;
+    let mut block = vec![0; MIB as usize];
+    let empty = block.clone();
+    for index in 0..partition.sectors / SECTORS_PER_MIB {
+        let position = index * MIB;
+        let start = partition.first * SECTOR as u64;
+        disk.file.read_exact_at(&mut block, start + position)?;
+        if block != empty {
+            target.write_all_at(&block, position)?;
+        }
+    }
+    Ok(())
 }
 
 fn content(disk: &Image, partition: &Partition) -> Result<Vec<u8>, Error> {
