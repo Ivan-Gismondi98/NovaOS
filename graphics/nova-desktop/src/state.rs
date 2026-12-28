@@ -19,9 +19,10 @@ use nova_ui::{Application, Shortcut, View};
 use crate::cards::Warned;
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::dock::{self, ALL, TRASH};
+use crate::documents::{Document, Documents, MAX_DOCUMENTS, folded, matches as has_text};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::find::{self, Found, QUERY};
-use crate::installed::{SETTINGS, SHOT};
+use crate::installed::{FILES, PHOTOS, SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD, LOCK,
@@ -108,6 +109,15 @@ pub enum Command {
     OpenSettings(Page),
     /// Apre RustyFiles sul Cestino, o ce lo porta se è già aperto. Risposta come per [`Self::Launch`].
     OpenTrash,
+    /// Cerca questo testo nei nomi dei documenti, e lascia perdere quello di prima. Risponde
+    /// [`State::documents_found`].
+    FindDocuments(String),
+    /// Mostra una cartella o un documento in RustyFiles. Risposta come per [`Self::Launch`], anche per le due seguenti.
+    ShowDocument(String),
+    /// Mostra un'immagine in RustyPhotos.
+    ShowPicture(String),
+    /// Continua la ricerca di questo testo in RustyFiles.
+    SearchDocuments(String),
     /// Chiede il nome dell'applicazione con questo numero, che un'altra ha aperto. Risponde [`State::started`].
     Identify(u32),
     /// Chiede quali permessi mancano a un'applicazione. Risponde [`State::evaluated`].
@@ -205,6 +215,9 @@ pub struct State {
     pub(crate) search: TextEdit,
     /// Risultato scelto con le frecce. Assente finché vale il migliore.
     pub(crate) chosen: Option<Found>,
+    pub(crate) documents: Documents,
+    /// Si attendono i documenti per il testo cercato.
+    pub(crate) is_finding: bool,
     /// Parte dell'elenco nascosta in alto.
     pub(crate) scroll: f32,
     pub(crate) leaving: Option<Leaving>,
@@ -640,11 +653,14 @@ impl State {
         if menu != Menu::Permission {
             self.leave_question();
         }
+        self.stop_finding();
         match menu {
             Menu::Editing => self.start_editing(),
             Menu::Launcher | Menu::Applications | Menu::Search => {
                 self.search = TextEdit::default();
                 self.chosen = None;
+                self.documents = Documents::default();
+                self.is_finding = false;
             }
             Menu::Notifications => self.see_all(),
             _ => {}
@@ -668,8 +684,18 @@ impl State {
         self.leave_question();
         self.leaving = None;
         self.stop_editing();
+        self.stop_finding();
         if self.menu.take().is_some() {
             self.commands.push(Command::ReturnKeyboard);
+        }
+    }
+
+    /// Senza il pannello la ricerca si ferma e dimentica i nomi letti: la prossima volta possono essere cambiati.
+    fn stop_finding(&mut self) {
+        let is_shown = self.menu == Some(Menu::Search);
+        if is_shown && self.has_files() && !self.search.text().is_empty() {
+            self.is_finding = false;
+            self.commands.push(Command::FindDocuments(String::new()));
         }
     }
 
@@ -728,10 +754,13 @@ impl State {
                 self.close_menu();
                 return;
             }
-            Action::Edit(SEARCH | QUERY, command) => {
+            Action::Edit(id @ (SEARCH | QUERY), command) => {
                 self.search.apply(command);
                 self.chosen = None;
                 self.scroll = 0.0;
+                if id == QUERY {
+                    self.find_documents();
+                }
                 return;
             }
             Action::Submit(SEARCH) if self.menu == Some(Menu::Applications) => {
@@ -921,6 +950,56 @@ impl State {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
         self.open_at(SETTINGS, Command::OpenSettings(page));
+    }
+
+    /// Mostra un documento trovato nell'applicazione che lo apre. NOVA OS non ne ha ancora per ogni tipo: gli altri si
+    /// vedono nella loro cartella.
+    pub(crate) fn open_document(&mut self, document: Document) {
+        self.close_menu();
+        if document.is_picture() && self.find(PHOTOS).is_some() {
+            self.starting.push(PHOTOS.into());
+            self.commands.push(Command::ShowPicture(document.path));
+        } else {
+            self.open_at(FILES, Command::ShowDocument(document.path));
+        }
+    }
+
+    pub(crate) fn search_all_documents(&mut self) {
+        let text = self.search.text().trim().to_string();
+        self.close_menu();
+        self.open_at(FILES, Command::SearchDocuments(text));
+    }
+
+    fn find_documents(&mut self) {
+        if !self.has_files() {
+            return;
+        }
+        let text = self.search.text().to_string();
+        let wanted = folded(&text);
+        // Quelli che valgono ancora restano finché non arrivano gli altri: il pannello non si accorcia a ogni lettera.
+        let documents = &mut self.documents;
+        documents.first.retain(|it| has_text(it.name(), &wanted));
+        documents.count = documents.first.len();
+        self.is_finding = !wanted.is_empty();
+        self.commands.push(Command::FindDocuments(text));
+    }
+
+    /// Documenti trovati. Non conta ciò che riguarda un testo precedente.
+    pub fn documents_found(&mut self, mut found: Documents) {
+        let is_shown = self.menu == Some(Menu::Search) && self.is_finding;
+        if !is_shown || found.text != self.search.text() {
+            return;
+        }
+        self.is_finding = false;
+        // Quello scelto con le frecce non si sposta: i nuovi si aggiungono dopo.
+        if matches!(self.chosen, Some(Found::Document(_))) {
+            let mut first = mem::take(&mut self.documents.first);
+            found.first.retain(|new| !first.contains(new));
+            first.append(&mut found.first);
+            first.truncate(MAX_DOCUMENTS);
+            found.first = first;
+        }
+        self.documents = found;
     }
 
     /// Avvia un'applicazione su una sua pagina con `command`, o ce la porta se è già aperta.

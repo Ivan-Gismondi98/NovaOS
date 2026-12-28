@@ -228,7 +228,7 @@ Peso 8, in corso.
 - QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania
 - QEMU, `launcher`: ricerca delle singole impostazioni dal launcher, che apre la pagina giusta
 - QEMU, `ricerca`: ricerca di applicazioni, impostazioni e comandi sopra a ogni finestra
-- da fare: documenti per nome nella ricerca sopra alle finestre
+- QEMU, `ricerca-documenti`: documenti per nome nella ricerca sopra alle finestre
 - QEMU, `notifiche`: notifiche delle applicazioni e del sistema, silenziose a scelta
 - QEMU, `controlli`: Controlli rapidi, con rete, volume e Non disturbare
 - da fare: luminosità, Bluetooth e batteria nei Controlli rapidi

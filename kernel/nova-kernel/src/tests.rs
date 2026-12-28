@@ -174,6 +174,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "spegnimento"
         | "launcher"
         | "ricerca"
+        | "ricerca-documenti"
         | "impostazioni"
         | "impostazioni-rete"
         | "impostazioni-schede"

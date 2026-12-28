@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{
-    BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State, VpnChange, Vpns,
+    BAR, Command, DOCK, Document, Documents, End, Finder, Installed, MENU, Menu, NOTE, Part, State,
+    VpnChange, Vpns,
 };
 use nova_device_access_protocol::{Card, Function, MAX_FUNCTIONS, State as CardState};
 use nova_display_protocol::{
@@ -568,6 +569,181 @@ fn the_search_never_turns_off_without_a_confirmation() {
         let commands = desk.click(Part::Menu, Some(&mut menu), &answer);
         assert_eq!(commands, [Command::End(end)]);
     }
+}
+
+/// Cartella temporanea con questi file, che sparisce alla fine.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new(name: &str, files: &[&str]) -> Self {
+        let name = format!("nova-documenti-{name}-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        for file in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        Self(root)
+    }
+
+    fn find(&self, text: &str) -> Documents {
+        Finder::new(self.0.clone())
+            .find(text, &mut || true)
+            .unwrap()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn documents_are_found_by_name_from_the_closest() {
+    let folder = Folder::new(
+        "nomi",
+        &[
+            "Viaggi/Città/orari.txt",
+            "Viaggi/spese.csv",
+            "vecchie spese.csv",
+            "spese di casa.txt",
+            "rispese.txt",
+            ".spese",
+            ".nascosta/spese.txt",
+            "Spese/2026.txt",
+            "Viaggi/Lisbona/spese2.txt",
+        ],
+    );
+    let found = folder.find(" SPESE ");
+    let paths: Vec<&str> = found.first.iter().map(|it| &*it.path).collect();
+    let wanted = [
+        "Spese",
+        "Viaggi/spese.csv",
+        "spese di casa.txt",
+        "Viaggi/Lisbona/spese2.txt",
+        "vecchie spese.csv",
+    ];
+    assert_eq!(paths, wanted);
+    assert!(found.first[0].is_folder);
+    assert_eq!(found.count, 6);
+    assert_eq!(folder.find("citta").first[0].path, "Viaggi/Città");
+    assert_eq!(folder.find("  ").count, 0);
+    assert_eq!(folder.find(&"s".repeat(2000)).count, 0);
+    // Chi scrive altro interrompe la ricerca.
+    let mut finder = Finder::new(folder.0.clone());
+    assert_eq!(finder.find("s", &mut || false), None);
+    let mut steps = 0;
+    let mut is_wanted = || {
+        steps += 1;
+        steps < 3
+    };
+    assert_eq!(finder.find("sp", &mut is_wanted), None);
+    // La successiva continua da lì, senza perdere e senza ripetere nulla.
+    let continued = finder.find(" SPESE ", &mut || true).unwrap();
+    assert_eq!(continued, found);
+    // Un file nuovo si trova dalla volta dopo.
+    std::fs::write(folder.0.join("spese nuove.txt"), "").unwrap();
+    assert_eq!(finder.find("spese", &mut || true).unwrap().count, 6);
+    finder.forget();
+    assert_eq!(finder.find("spese", &mut || true).unwrap().count, 7);
+    std::fs::remove_file(folder.0.join("spese nuove.txt")).unwrap();
+    // Un collegamento può portare fuori dai documenti.
+    std::os::unix::fs::symlink("/etc", folder.0.join("spese-altrui")).unwrap();
+    assert_eq!(folder.find("spese").count, 6);
+}
+
+fn documents(text: &str, paths: &[&str], count: usize) -> Documents {
+    let document = |path: &&str| Document {
+        path: path.trim_end_matches('/').into(),
+        is_folder: path.ends_with('/'),
+    };
+    Documents {
+        text: text.into(),
+        first: paths.iter().map(document).collect(),
+        count,
+    }
+}
+
+#[test]
+fn documents_arrive_without_moving_the_other_results() {
+    let mut desk = Desk::new("", &["Ricette", "RustyFiles", "RustyPhotos"]);
+    let mut menu = find(&mut desk, "ri");
+    let asked = ["r", "ri"].map(|text| Command::FindDocuments(text.into()));
+    assert_eq!(desk.state.take_commands(), asked);
+    let before = names(&mut desk, &mut menu, Role::ListItem);
+    // La risposta per il testo di prima non conta.
+    desk.state
+        .documents_found(documents("r", &["altro.txt"], 1));
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), before);
+
+    let found = documents("ri", &["Ricordi/", "Ricordi/mare.jpg", "righe.txt"], 7);
+    desk.state.documents_found(found);
+    let mut menu = desk.view(Part::Menu);
+    let after = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(after[..before.len()], before);
+    let added = ["Ricordi", "mare.jpg", "righe.txt", "Mostra tutti"];
+    assert_eq!(after[before.len()..], added);
+    assert_eq!(chosen(&mut desk, &mut menu).0, "Ricette");
+
+    // Quello scelto resta al suo posto quando ne arrivano altri.
+    for _ in 0..2 {
+        menu.handle(&mut desk.state.face(Part::Menu), key(UP));
+    }
+    assert_eq!(chosen(&mut desk, &mut menu).0, "righe.txt");
+    write(&mut desk, &mut menu, "g");
+    let left = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(left.last().unwrap(), "righe.txt");
+    menu.handle(&mut desk.state.face(Part::Menu), key(UP));
+    let (name, _) = chosen(&mut desk, &mut menu);
+    assert_eq!(name, "righe.txt");
+    let found = documents("rig", &["Rigo/", "righe.txt"], 2);
+    desk.state.documents_found(found);
+    let names = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(names[names.len() - 2..], ["righe.txt", "Rigo"]);
+    assert_eq!(chosen(&mut desk, &mut menu).0, "righe.txt");
+}
+
+#[test]
+fn documents_open_where_they_can_be_seen() {
+    let mut desk = Desk::new("", &["RustyFiles", "RustyPhotos"]);
+    let paths = ["Zz/", "Zz/zz.JPG", "zz.txt"];
+    let show = |path: &str| Command::ShowDocument(path.into());
+    // Chi chiude la ricerca la interrompe, e la prossima rilegge i documenti.
+    let stop = Command::FindDocuments(String::new());
+    for (index, command) in [
+        show("Zz"),
+        Command::ShowPicture("Zz/zz.JPG".into()),
+        show("zz.txt"),
+        Command::SearchDocuments("zz".into()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut menu = find(&mut desk, "zz");
+        let texts = names(&mut desk, &mut menu, Role::Text);
+        assert_eq!(texts, ["Cerco tra i documenti…"]);
+        desk.state.documents_found(documents("zz", &paths, 9));
+        desk.state.take_commands();
+        let mut menu = desk.view(Part::Menu);
+        for _ in 0..index {
+            menu.handle(&mut desk.state.face(Part::Menu), key(DOWN));
+        }
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        let commands = desk.state.take_commands();
+        assert_eq!(commands, [stop.clone(), Command::ReturnKeyboard, command]);
+        desk.state.launched(index as u32 + 1);
+        desk.state.take_commands();
+    }
+
+    find(&mut desk, "z");
+    desk.state.take_commands();
+    desk.state.called(Shortcut::Launcher);
+    assert!(desk.state.take_commands().contains(&stop));
+    // Senza RustyFiles non si aprirebbero.
+    let mut desk = Desk::new("", &["Ricette"]);
+    find(&mut desk, "z");
+    assert_eq!(desk.state.take_commands(), []);
 }
 
 /// Con molti risultati e il testo grande il pannello non cresce oltre, e il risultato scelto resta in vista.

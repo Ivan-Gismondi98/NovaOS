@@ -1,7 +1,7 @@
 //! Parte che usa i servizi di NOVA OS.
 
 use std::collections::VecDeque;
-use std::fs;
+use std::fs::{self, FileType};
 use std::io;
 use std::mem::{self, ManuallyDrop};
 use std::os::nova::CommandExt;
@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use nova_app_manifest::Platform;
 use nova_app_protocol::{
-    DESKTOP, Ended, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE, SHOW_PAGE,
-    TRASH,
+    DESKTOP, Ended, FilesPage, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE,
+    SHOW_PAGE,
 };
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_device_access_client::Cards;
@@ -499,6 +499,8 @@ impl Manager {
             request,
             Request::Launch(_)
                 | Request::ShowPicture(_)
+                | Request::ShowDocument(_)
+                | Request::SearchDocuments(_)
                 | Request::GetNetwork
                 | Request::GetControls
                 | Request::SetVolume(_)
@@ -538,11 +540,26 @@ impl Manager {
             }
             Request::Launch(name) => self.launch(name, None).map(Reply::Started),
             Request::ShowPicture(path) => {
-                let picture = find_picture(path).ok_or(Refusal::NotFound)?;
+                let (picture, kind) = find_document(path).ok_or(Refusal::NotFound)?;
+                if !kind.is_file() {
+                    return Err(Refusal::NotFound);
+                }
                 self.launch(PHOTOS, Some(picture)).map(Reply::Started)
             }
             Request::OpenSettings(page) => self.open_page(SETTINGS, page).map(Reply::Started),
-            Request::OpenTrash => self.open_page(FILES, TRASH).map(Reply::Started),
+            Request::OpenTrash => {
+                let page = FilesPage::Trash.to_string();
+                self.open_page(FILES, &page).map(Reply::Started)
+            }
+            Request::ShowDocument(path) => {
+                find_document(path).ok_or(Refusal::NotFound)?;
+                let page = FilesPage::Document(path).to_string();
+                self.open_page(FILES, &page).map(Reply::Started)
+            }
+            Request::SearchDocuments(text) => {
+                let page = FilesPage::Search(text).to_string();
+                self.open_page(FILES, &page).map(Reply::Started)
+            }
             Request::GetRunning(index) => {
                 let running = self.running.get(index as usize).ok_or(Refusal::NotFound)?;
                 Ok(Reply::Running {
@@ -611,8 +628,7 @@ impl Manager {
         Ok(running.id)
     }
 
-    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni o di RustyFiles: ha effetto solo per il programma
-    /// che lo apre.
+    /// `subject` è l'immagine da mostrare, o la pagina delle impostazioni o di RustyFiles: ha effetto solo per il programma che lo apre.
     fn launch(&mut self, name: &str, subject: Option<PathBuf>) -> Result<u32, Refusal> {
         let application = open(name)?;
         let is_settings = application.is_system && name == SETTINGS;
@@ -911,15 +927,19 @@ fn keep_restored() -> io::Result<()> {
     Ok(())
 }
 
-/// Percorso di un'immagine che un'applicazione chiede di aprire. Assente se non è un file dei documenti: il percorso
-/// arriva da un'applicazione, e potrebbe indicarne altri.
-fn find_picture(path: &str) -> Option<PathBuf> {
+/// Percorso e tipo di ciò che la scrivania o un'applicazione chiede di mostrare. Assente se non è un file o una cartella
+/// dei documenti: il percorso arriva da un altro programma, e potrebbe indicare altro.
+fn find_document(path: &str) -> Option<(PathBuf, FileType)> {
     let path = Path::new(path);
     let is_inside = path
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
-    let picture = Path::new(DOCUMENTS).join(path);
-    (is_inside && fs::symlink_metadata(&picture).ok()?.is_file()).then_some(picture)
+    if !is_inside {
+        return None;
+    }
+    let document = Path::new(DOCUMENTS).join(path);
+    let kind = fs::symlink_metadata(&document).ok()?.file_type();
+    (kind.is_file() || kind.is_dir()).then_some((document, kind))
 }
 
 /// Consegna la cartella dell'immagine da mostrare, senza poterla cambiare: così si passa alle altre che contiene. Degli

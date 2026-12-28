@@ -250,6 +250,86 @@ fn luca_finder(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Un file mostrato nella sua cartella, un'immagine aperta, e la ricerca che continua in RustyFiles.
+fn mario_documents(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("orari")?;
+    session.look("trovato")?;
+    session.key(UP)?;
+    session.look("scelto")?;
+    session.key(ENTER)?;
+    session.look("mostrato")?;
+    session.click(Part::Bar, "Cerca")?;
+    session.look("dalla-barra")?;
+    session.write("fior")?;
+    session.look("immagine")?;
+    session.key(ENTER)?;
+    session.look("fiordo")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ancora")?;
+    session.write("a")?;
+    session.look("molti")?;
+    session.key(UP)?;
+    session.look("mostra-tutti")?;
+    session.key(ENTER)?;
+    session.look("in-rustyfiles")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il tocco. Un'applicazione viene prima di una cartella con lo stesso nome, e ogni cartella ha la propria scheda.
+fn anna_documents(session: &mut Session) -> Outcome {
+    // Il puntatore resta dove lo ha lasciato mario, sopra a ciò che si aprirà.
+    session.point_at(150, 700)?;
+    session.look("vuota")?;
+    session.touch(Part::Bar, "Cerca")?;
+    session.look("ricerca")?;
+    session.write("lis")?;
+    session.look("cartella")?;
+    session.touch(Part::Menu, "Lisbona")?;
+    session.look("lisbona")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ancora")?;
+    session.write("ricette")?;
+    session.look("due-ricette")?;
+    session.key(DOWN)?;
+    session.look("cartella-scelta")?;
+    session.key(ENTER)?;
+    session.look("ricette")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("da-capo")?;
+    session.write("zz")?;
+    session.look("nessuno")?;
+    session.key(ESCAPE)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il testo grande i documenti stanno in fondo a un elenco che scorre.
+fn luca_documents(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("s")?;
+    session.look("molti")?;
+    session.key(UP)?;
+    session.look("ultimo")?;
+    session.key(UP)?;
+    session.look("documento")?;
+    session.write("pese")?;
+    session.look("spese")?;
+    session.key(ENTER)?;
+    session.look("mostrato")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Applicazioni aggiunte al dock, ricerca, e un riavvio rimandato da chi non ha salvato.
 fn mario_launcher(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2798,6 +2878,11 @@ const DESKTOP: [Turn; 3] = [
     ("anna", COSMIC, anna, End::LogOut),
     ("luca", DEEP_BLUE, luca, End::LogOut),
 ];
+const DOCUMENTS: [Turn; 3] = [
+    ("mario", "", mario_documents, End::LogOut),
+    ("anna", COSMIC, anna_documents, End::LogOut),
+    ("luca", DEEP_BLUE, luca_documents, End::ShutDown),
+];
 const FINDER: [Turn; 3] = [
     ("mario", "", mario_finder, End::LogOut),
     ("anna", COSMIC, anna_finder, End::LogOut),
@@ -3284,6 +3369,7 @@ fn main() -> Outcome {
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
+        Some("ricerca-documenti") => (DOCUMENTS.to_vec(), &[FILES, PHOTOS]),
         Some("ricerca") => (FINDER.to_vec(), &["appunti"]),
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),

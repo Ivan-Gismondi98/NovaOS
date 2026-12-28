@@ -1,14 +1,13 @@
 //! Un computer finto con la vera scrivania e le vere regole delle finestre, che annota le azioni di chi lo usa.
 
-use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nova_app_protocol::{Controls, Network, System, Volume};
-use nova_desktop::{Command, DockLook, End, Installed, Part, State};
+use nova_app_protocol::{Controls, FilesPage, Network, System, Volume};
+use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
@@ -41,7 +40,7 @@ use crate::cards::Model;
 use crate::comune::{self, Desk, Outcome};
 use crate::copies;
 use crate::disks::{self, Asked, Images, Opener};
-use crate::files::{self, Sticks};
+use crate::files::{self, Sticks, Wanted};
 use crate::linux::{self, Foreign};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
@@ -336,8 +335,8 @@ pub(crate) struct Session {
     has_pictures: bool,
     /// RustyFiles può chiedere di aprire RustyDisks.
     opener: Opener,
-    /// Il dock ha chiesto il Cestino, e RustyFiles non l'ha ancora mostrato.
-    wants_trash: Rc<Cell<bool>>,
+    /// Ciò che si è scelto nel dock o nella ricerca, e RustyFiles non ha ancora mostrato.
+    page: Wanted,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
     /// La parte con l'orologio, com'era l'ultima volta.
@@ -544,7 +543,7 @@ impl Session {
             has_disks,
             has_pictures,
             opener: Opener::default(),
-            wants_trash: Rc::default(),
+            page: Wanted::default(),
             clocks: 0,
             clock: Strip::default(),
             end: None,
@@ -950,7 +949,7 @@ impl Session {
             }
         };
         let services = self.services.clone();
-        let disks = Box::new(Sticks::new(None, Opener::default(), Rc::default()));
+        let disks = Box::new(Sticks::new(None, Opener::default(), Wanted::default()));
         let app = Chooser::new(documents, disks, owner, request, Box::new(services));
         let client = self.desk.windows.connect(Program::new("Scelta dei file"));
         let client = client.ok_or("programmi")?;
@@ -1043,6 +1042,9 @@ impl Session {
         if self.state.needs_gestures() {
             self.state.set_gestures(self.services.gestures());
         }
+        let folder = self.output.join("file");
+        let (name, has_pictures) = (self.name, self.has_pictures);
+        let create_documents = || files::create_all(&folder, name, has_pictures);
         let mut commands = self.state.take_commands();
         let asked = self.opener.take();
         commands.extend(asked.as_ref().map(|asked| {
@@ -1087,18 +1089,35 @@ impl Session {
                     let running = running.ok_or("applicazione sconosciuta")?;
                     self.state.started(id, running.name.clone());
                 }
-                launch @ (Command::Launch(_) | Command::OpenSettings(_) | Command::OpenTrash) => {
-                    let is_trash = launch == Command::OpenTrash;
-                    if is_trash {
+                launch @ (Command::Launch(_)
+                | Command::OpenSettings(_)
+                | Command::OpenTrash
+                | Command::ShowDocument(_)
+                | Command::ShowPicture(_)
+                | Command::SearchDocuments(_)) => {
+                    let page = match &launch {
+                        Command::OpenTrash => Some(FilesPage::Trash),
+                        Command::ShowDocument(path) => Some(FilesPage::Document(path)),
+                        Command::SearchDocuments(text) => Some(FilesPage::Search(text)),
+                        _ => None,
+                    };
+                    let page = page.map(|page| page.to_string());
+                    if page.is_some() {
                         let mut applications = self.applications.iter_mut();
                         if let Some(open) = applications.find(|running| running.name == FILES) {
-                            self.wants_trash.set(true);
+                            self.page.set(page);
                             open.app.work();
                             open.picture.view.invalidate();
                             self.state.launched(open.number);
                             continue;
                         }
                     }
+                    let picture = match (&launch, &asked) {
+                        (Command::ShowPicture(path), _) | (_, Some(Asked::Picture(path))) => {
+                            Some(folder.join(self.name).join(path))
+                        }
+                        _ => None,
+                    };
                     if let Command::OpenSettings(page) = launch {
                         self.services.show_page(page);
                         let mut applications = self.applications.iter_mut();
@@ -1112,7 +1131,8 @@ impl Session {
                     }
                     let name = match launch {
                         Command::Launch(name) => name,
-                        Command::OpenTrash => FILES.into(),
+                        Command::ShowPicture(_) => PHOTOS.into(),
+                        _ if page.is_some() => FILES.into(),
                         _ => SETTINGS.into(),
                     };
                     if name == BROWSER && browser::engine().is_none() {
@@ -1181,23 +1201,19 @@ impl Session {
                             Box::new(settings)
                         }
                         FILES => {
-                            let place = self.output.join("file");
-                            let (documents, stick) = files::create(&place, self.name)?;
-                            if self.has_pictures {
-                                files::add_pictures(&documents)?;
-                            }
+                            let (documents, stick) = create_documents()?;
                             let disks: Box<dyn rusty_files::Disks> = if self.has_disks {
                                 Box::new(self.opener.clone())
                             } else {
                                 {
                                     let stick = self.has_stick.then_some(stick);
-                                    let trash = Rc::clone(&self.wants_trash);
-                                    Box::new(Sticks::new(stick, self.opener.clone(), trash))
+                                    let page = Rc::clone(&self.page);
+                                    Box::new(Sticks::new(stick, self.opener.clone(), page))
                                 }
                             };
                             let mut files = Files::new(documents, disks);
-                            if is_trash {
-                                files.open_trash();
+                            if let Some(page) = page {
+                                files.show_page(&page);
                             }
                             Box::new(files)
                         }
@@ -1213,16 +1229,9 @@ impl Session {
                         }
                         PHOTOS => {
                             let place = self.output.join("file");
-                            let picture = match &asked {
-                                Some(Asked::Picture(path)) => {
-                                    Some(place.join(self.name).join(path))
-                                }
-                                _ => {
-                                    let (documents, _) = files::create(&place, self.name)?;
-                                    files::add_pictures(&documents)?;
-                                    None
-                                }
-                            };
+                            if picture.is_none() {
+                                create_documents()?;
+                            }
                             let name = picture.as_ref().and_then(|path| path.file_name());
                             let folder = picture.as_ref().and_then(|path| path.parent());
                             let own = place.join(self.name).join("Immagini");
@@ -1281,6 +1290,14 @@ impl Session {
                     if self.state.applications().recent().first() != Some(&name) {
                         return Err("applicazione avviata diversa da quella chiesta".into());
                     }
+                }
+                Command::FindDocuments(text) => {
+                    let mut documents = folder.join(self.name);
+                    if !documents.exists() {
+                        (documents, _) = create_documents()?;
+                    }
+                    let found = Finder::new(documents).find(&text, &mut || true);
+                    self.state.documents_found(found.unwrap_or_default());
                 }
                 Command::AskToClose(number) => {
                     self.desk.request(client, &Request::AskToClose(number))?;

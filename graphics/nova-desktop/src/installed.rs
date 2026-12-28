@@ -8,8 +8,10 @@ use nova_permissions::Resource;
 
 /// Impostazioni: il menu dell'utente e la tastiera le aprono per nome.
 pub(crate) const SETTINGS: &str = "impostazioni";
-/// Gestisce i file e il Cestino, che sta nel dock.
+/// La ricerca vi apre cartelle e documenti.
 pub(crate) const FILES: &str = "rustyfiles";
+/// La ricerca vi apre le immagini.
+pub(crate) const PHOTOS: &str = "rustyphotos";
 /// Immagini dello schermo: si apre con un tasto.
 pub(crate) const SHOT: &str = "rustyshot";
 
@@ -35,7 +37,7 @@ const ICONS: [(&str, &str); 9] = [
     ("rustydisks", "disks"),
     (FILES, "files"),
     ("rustymonitor", "system-monitor"),
-    ("rustyphotos", "photos"),
+    (PHOTOS, "photos"),
     ("rustysecurity", "security"),
     (SHOT, "screenshot"),
     ("rustystore", "store"),

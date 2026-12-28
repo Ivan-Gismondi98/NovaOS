@@ -12,6 +12,9 @@ mod cards;
 mod cards_link;
 mod controls;
 mod dock;
+mod documents;
+#[cfg(target_os = "nova")]
+mod documents_link;
 mod edit;
 mod find;
 mod installed;
@@ -37,6 +40,7 @@ mod zoom;
 pub const NO_ENGINE_MEMORY: &str =
     "Per questa applicazione servono 700 MB di memoria liberi: chiudine altre e riprova.";
 
+pub use documents::{Document, Documents, Finder};
 pub use edit::DockLook;
 pub use installed::{Installed, has_trash, read_installed};
 pub use layers::{BAR, DOCK, MENU, NOTE, Part};

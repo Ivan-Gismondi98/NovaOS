@@ -19,7 +19,7 @@ La barra, il dock, il launcher e i menu. Le scelte e i motivi sono nelle decisio
 |---|---|
 | Barra | Applicazioni, menu Finestre, ricerca, ora, Controlli rapidi, notifiche, menu dell'utente |
 | Dock | Tre parti: [«Applicazioni»](#applicazioni-dal-dock) e quelle preferite; le altre aperte e le finestre ridotte a icona; il [Cestino](rustyfiles.md). Un segno indica le applicazioni aperte, e il nome compare quando se ne indica una. In basso o a sinistra, secondo le [preferenze](../services/preferenze.md) o il tema. Si modifica con [Edit Mode](../design/NOVA_EDIT_MODE.md) |
-| [Ricerca](#ricerca) | Applicazioni, impostazioni e comandi, sopra a ogni finestra |
+| [Ricerca](#ricerca) | Applicazioni, impostazioni, comandi e documenti, sopra a ogni finestra |
 | Launcher | Ricerca, applicazioni preferite, recenti e installate, uscita |
 | Menu Finestre | Finestre aperte, dall'ultima usata: sceglierne una la porta davanti, anche se è ridotta a icona |
 | [Controlli rapidi](#controlli-rapidi) | Rete, volume, Non disturbare, versione del sistema |
@@ -58,7 +58,7 @@ Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le ant
 
 *Schermate reali in QEMU, affiancate. Appunti e Ricette sono applicazioni di prova.*
 
-Si apre con Sistema+Spazio o con la lente nella barra e si scrive subito. Trova applicazioni, singole impostazioni e comandi, senza badare ad accenti e maiuscole. Il risultato migliore è in cima e già scelto: Invio lo usa, le frecce ne scelgono un altro. Esc, o un clic altrove, la chiude e la tastiera torna alla finestra di prima.
+Si apre con Sistema+Spazio o con la lente nella barra e si scrive subito. Trova applicazioni, singole impostazioni, comandi e documenti, senza badare ad accenti e maiuscole. Il risultato migliore è in cima e già scelto: Invio lo usa, le frecce ne scelgono un altro. Esc, o un clic altrove, la chiude e la tastiera torna alla finestra di prima.
 
 | Comando | Effetto |
 |---|---|
@@ -66,6 +66,22 @@ Si apre con Sistema+Spazio o con la lente nella barra e si scrive subito. Trova 
 | Cattura lo schermo | Apre [RustyShot](rustyshot.md), se è installato |
 | Attiva o disattiva Non disturbare | Come dai Controlli rapidi |
 | Esci, Riavvia, Spegni | Chiedono conferma, con Annulla già scelto |
+
+### Documenti
+
+![La ricerca di NOVA OS trova il documento «orari.txt», scelto con le frecce, e Invio lo mostra in RustyFiles, scelto nella sua cartella e con l'anteprima](../design/prototipo/nova-os-ricerca-documenti.jpg)
+
+*Schermate dello scenario `ricerca-documenti`, affiancate: in QEMU ogni punto è uguale.*
+
+In fondo compaiono al massimo cinque file e cartelle dei Documenti con quel testo nel nome. «Mostra tutti» continua la ricerca in [RustyFiles](rustyfiles.md).
+
+| Risultato | Dove si apre |
+|---|---|
+| Cartella | In RustyFiles |
+| Immagine JPEG o PNG | In [RustyPhotos](rustyphotos.md), se è installato |
+| Altro file | In RustyFiles, scelto nella sua cartella e con l'anteprima |
+
+La scrivania legge i nomi al momento, senza un indice. Con 10.000 file la prima ricerca richiede da 4 a 5 secondi in QEMU senza accelerazione, e nel frattempo gli altri risultati ci sono già. I motivi e le misure sono nella decisione [0261](../decisions/0261-documenti-nella-ricerca.md).
 
 Tutto resta nel computer: non usa la rete e non conserva ciò che si cerca.
 
@@ -198,6 +214,12 @@ Lo scenario `ricerca`:
 - `anna`, NOVA Cosmic: ricerca senza risultati, chiusa con Esc e con la stessa scorciatoia, launcher con la sua, poi lente, risultato e conferma con il tocco;
 - `luca`, NOVA Deep Blue con testo al 150%: molti risultati che scorrono, Invio premuto due volte che non spegne, poi spegnimento vero.
 
+Lo scenario `ricerca-documenti`:
+
+- `mario`, NOVA Pure: mostra un testo nella sua cartella, apre un'immagine e continua una ricerca in RustyFiles, in un'altra scheda;
+- `anna`, NOVA Cosmic: apre una cartella con il tocco, poi quella con lo stesso nome di un'applicazione, che resta il primo risultato;
+- `luca`, NOVA Deep Blue con testo al 150%: raggiunge i documenti in fondo a un elenco che scorre, e ne apre uno.
+
 Lo scenario `dock`:
 
 - `mario`, NOVA Pure con il mouse: apre un'applicazione dall'elenco, riduce a icona due finestre e le riapre dalle miniature, poi apre il Cestino, ne sposta dentro un documento e vede cambiare l'icona;
@@ -227,7 +249,8 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 ## Limiti attuali
 
 - Si usa in QEMU, con [`cargo nova desktop`](../development/build-e-test.md#usare-nova-os). Su un computer vero non è ancora provata.
-- Ricerca e launcher non trovano i documenti: si cercano in RustyFiles. Di un'impostazione aprono la pagina, senza evidenziare la voce.
+- La ricerca trova i documenti per nome, non per contenuto, e non guarda nei dischi esterni. Il launcher non li trova.
+- Di un'impostazione ricerca e launcher aprono la pagina, senza evidenziare la voce.
 - Ciò che si preme nell'istante prima che la ricerca compaia va alla finestra in uso.
 - Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
 - Il Cestino si svuota solo da [RustyFiles](rustyfiles.md). Se lo cambia un altro programma, la sua icona nel dock si aggiorna entro un minuto.

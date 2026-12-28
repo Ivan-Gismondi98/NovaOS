@@ -266,6 +266,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
         Devices::Desktop(Script::Finder) => Some(desktop::check_finder),
+        Devices::Desktop(Script::Documents) => Some(desktop::check_documents),
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
