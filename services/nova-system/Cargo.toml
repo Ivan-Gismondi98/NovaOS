@@ -50,6 +50,7 @@ nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-clock-client = { path = "../nova-clock-client" }
 nova-update-client = { path = "../nova-update-client" }
 nova-volumes = { path = "../../storage/nova-volumes" }
+nova-vpn-client = { path = "../../network/nova-vpn-client" }
 
 [lints]
 workspace = true

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 nova-tls = { path = "../nova-tls" }
+nova-wireguard = { path = "../nova-wireguard" }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 rustls = { version = "0.23.49", default-features = false, features = ["std"] }
 smoltcp = { version = "0.14.0", default-features = false, features = [

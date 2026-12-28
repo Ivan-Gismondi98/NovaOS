@@ -210,6 +210,26 @@ pub(crate) fn create_repairs(directory: &Path, programs: &[(&str, PathBuf)]) -> 
     )
 }
 
+/// Come [`create`], con il programma che prova la VPN, e due servizi che si interrompono a comando.
+pub(crate) fn create_vpn(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    add_services(directory)?;
+    let services = content_path(directory).join("servizi");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    copy_program(
+        &root.join("target/x86_64-unknown-none/debug/nova-faulty-network-service"),
+        &services.join("rete/programma"),
+    )?;
+    fs::copy(
+        find(programs, "guasto-vpn")?,
+        services.join("vpn/programma"),
+    )?;
+    let test = find(programs, "prova-vpn")?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, test.clone())),
+    )
+}
+
 /// Come [`create`], con un programma che apre finestre al posto della sessione.
 pub(crate) fn create_windows(
     directory: &Path,
@@ -644,11 +664,20 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         nova_elf::Program::parse(&fs::read(&copy)?)
             .map_err(|error| format!("il servizio {name} non si può avviare: {error:?}"))?;
     }
-    let service = content.join("servizi/display");
-    fs::create_dir_all(&service)?;
-    let declaration = root.join("graphics/nova-graphics-server/servizio.txt");
-    fs::copy(declaration, service.join("servizio.txt"))?;
-    fs::copy(std_library::graphics_server(), service.join("programma"))?;
+    for (name, directory, program) in [
+        (
+            "display",
+            "graphics/nova-graphics-server",
+            std_library::graphics_server(),
+        ),
+        ("vpn", "network/nova-vpn-service", std_library::vpn()),
+    ] {
+        let service = content.join("servizi").join(name);
+        fs::create_dir_all(&service)?;
+        let declaration = root.join(directory).join("servizio.txt");
+        fs::copy(declaration, service.join("servizio.txt"))?;
+        fs::copy(program, service.join("programma"))?;
+    }
     copy_directory(
         &root.join("docs/design/wallpapers"),
         &content.join("sfondi"),

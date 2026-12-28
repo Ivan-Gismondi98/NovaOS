@@ -1,0 +1,30 @@
+[package]
+name = "nova-vpn-service"
+description = "Servizio della VPN di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-vpn-service"
+test = false
+bench = false
+
+# Le usa solo il programma vero.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-net-client = { path = "../nova-net-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../../services/nova-service" }
+nova-vpn-protocol = { path = "../nova-vpn-protocol" }
+nova-wireguard = { path = "../nova-wireguard" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

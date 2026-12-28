@@ -53,6 +53,13 @@ path = "src/faulty_audio.rs"
 test = false
 bench = false
 
+# Servizio di rete vero con un guasto a comando, per lo scenario `vpn`.
+[[bin]]
+name = "nova-faulty-network-service"
+path = "src/faulty_network.rs"
+test = false
+bench = false
+
 [dependencies]
 nova-gesture-manager = { path = "../../services/nova-gesture-manager" }
 nova-gestures = { path = "../../graphics/nova-gestures" }
@@ -73,6 +80,7 @@ nova-ethernet = { path = "../../drivers/nova-ethernet" }
 nova-ethernet-driver = { path = "../../drivers/nova-ethernet-driver" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
+nova-network-service = { path = "../../network/nova-network-service" }
 nova-net-stack = { path = "../../network/nova-net-stack" }
 nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
 nova-boot-screen-driver = { path = "../../drivers/nova-boot-screen-driver" }

@@ -1,0 +1,10 @@
+# Cifra il traffico della VPN. Non vede la scheda di rete, i file o le finestre: riceve i pacchetti dal servizio di rete.
+pagine = 3000
+stack = 64
+thread = 1
+# Il servizio di rete, se si blocca, viene sostituito prima.
+risposta = 15000
+# Occupa la memoria solo se qualcuno usa una VPN.
+avvio = richiesta
+# Un computer può non avere una rete. In quel caso nessuno chiede questo servizio.
+dipendenze = rete?

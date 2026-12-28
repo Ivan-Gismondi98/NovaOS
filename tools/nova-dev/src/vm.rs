@@ -114,6 +114,10 @@ pub(crate) fn boot(
             volume::create_repairs(&work_dir.0, &std_library::programs()?)?;
             repairs::create(&work_dir.0)?;
         }
+        Devices::Vpn => {
+            volume::create_vpn(&work_dir.0, &std_library::programs()?)?;
+            network::start_vpn(&work_dir.0)?;
+        }
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
         }
@@ -281,6 +285,7 @@ pub(crate) fn boot(
         }
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Repairs => repairs::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
+        Devices::Vpn => network::check_vpn(&work_dir.0)?,
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
@@ -716,6 +721,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Slots(_)
             | Devices::Backups
             | Devices::Repairs
+            | Devices::Vpn
             | Devices::Installed(_)
             | Devices::Portable { .. }
             | Devices::Repaired
@@ -886,6 +892,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::HotPlug
         | Devices::Backups
         | Devices::Repairs
+        | Devices::Vpn
         | Devices::Timing
         | Devices::Components
         | Devices::Desktop(_)
@@ -1106,6 +1113,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
             | Devices::Permissions
+            | Devices::Vpn
             | Devices::Repository
             | Devices::Slots(Second::Published)
             | Devices::Desktop(

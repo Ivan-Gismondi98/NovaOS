@@ -128,6 +128,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "schede-a-caldo"
         | "copie"
         | "riparazione-esterna"
+        | "vpn"
         | "riservatezza"
         | "due-schermi"
         | "schermo-riserva"

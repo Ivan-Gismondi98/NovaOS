@@ -18,6 +18,7 @@ use smoltcp::wire::{
 
 use crate::Link;
 use crate::link::{Adapter, Buffers, ask_owner};
+use crate::tunnel::{Gate, Tunnel};
 
 /// Byte in attesa per direzione, per ogni connessione TCP.
 const TCP_BUFFER: usize = 32 * 1024;
@@ -313,7 +314,7 @@ impl Stack {
         if !link.has_room() {
             return None;
         }
-        if self.buffers.has_own() {
+        if self.buffers.has_incoming() {
             return Some(Duration::ZERO);
         }
         let delay = self.interface.poll_delay(instant(now), &self.sockets);
@@ -342,11 +343,102 @@ impl Stack {
     /// Vero se si può comunicare con indirizzi di quel tipo.
     #[must_use]
     pub fn can_reach(&self, remote: IpAddr) -> bool {
+        let gate = self.buffers.gate.as_ref();
+        self.is_own(remote)
+            || gate
+                .and_then(|gate| gate.can_reach(remote))
+                .unwrap_or_else(|| self.can_reach_on_link(remote))
+    }
+
+    /// Come [`Self::can_reach`], senza passare dalla VPN.
+    fn can_reach_on_link(&self, remote: IpAddr) -> bool {
         match remote {
-            _ if remote.is_loopback() => true,
             IpAddr::V4(_) => self.configuration.is_some(),
             IpAddr::V6(_) => self.addresses_v6().next().is_some(),
         }
+    }
+
+    /// Tipi di indirizzi con cui si può comunicare: IPv4 e IPv6.
+    #[must_use]
+    pub fn reach(&self) -> [bool; 2] {
+        let has_v6 = self.addresses_v6().next().is_some();
+        let link = [self.configuration.is_some(), has_v6];
+        let gate = self.buffers.gate.as_ref();
+        gate.map_or(link, |gate| gate.reach(link))
+    }
+
+    /// Usa una VPN, o smette con `None`. Le connessioni che non possono proseguire sul nuovo percorso si
+    /// interrompono. Finché la VPN è in uso ciò che le è destinato non passa mai altrove, anche se nessuno lo
+    /// cifra.
+    ///
+    /// Se la configurazione non è utilizzabile tutto resta com'era.
+    pub fn set_tunnel(&mut self, tunnel: Option<&Tunnel>) -> Result<(), Refusal> {
+        let gate = tunnel
+            .map(|tunnel| Gate::new(tunnel).ok_or(Refusal::Address))
+            .transpose()?;
+        self.use_gate(gate);
+        Ok(())
+    }
+
+    /// Ferma tutto il traffico con gli altri computer, come una VPN che nessuno cifra. Termina con
+    /// [`Self::set_tunnel`].
+    pub fn block(&mut self) {
+        self.use_gate(Some(Gate::closed()));
+    }
+
+    fn use_gate(&mut self, gate: Option<Gate>) {
+        self.interface
+            .set_tunnel(gate.as_ref().map(|gate| gate.route().clone()));
+        self.buffers.gate = gate;
+        self.close_misplaced();
+        self.update_name_servers();
+    }
+
+    /// Senza la VPN le connessioni che la usavano le interrompe `smoltcp`, perché manca il loro indirizzo.
+    fn close_misplaced(&mut self) {
+        let Some(gate) = &self.buffers.gate else {
+            return;
+        };
+        let interface = &self.interface;
+        let is_here = |address: IpAddr| address.is_loopback() || interface.has_ip_addr(address);
+        for (_, socket) in self.sockets.iter_mut() {
+            let smoltcp::socket::Socket::Tcp(socket) = socket else {
+                continue;
+            };
+            let local = socket.local_endpoint().map(|local| local.addr.into());
+            let remote = socket.remote_endpoint().map(|remote| remote.addr.into());
+            if let (Some(local), Some(remote)) = (local, remote)
+                && !is_here(remote)
+                && !gate.keeps(local, remote)
+            {
+                socket.abort();
+            }
+        }
+    }
+
+    /// Prossimo pacchetto IP da cifrare e inviare al server della VPN.
+    pub fn next_for_tunnel(&mut self) -> Option<Vec<u8>> {
+        self.buffers.gate.as_mut()?.next_outgoing()
+    }
+
+    /// Vero se [`Self::next_for_tunnel`] ha un pacchetto.
+    #[must_use]
+    pub fn has_for_tunnel(&self) -> bool {
+        self.buffers.gate.as_ref().is_some_and(Gate::has_outgoing)
+    }
+
+    /// Accoda un pacchetto IP arrivato dalla VPN, già decifrato. Si perde se non può venire da lì.
+    pub fn receive_from_tunnel(&mut self, packet: &[u8]) {
+        if let Some(gate) = &mut self.buffers.gate {
+            gate.receive(packet, self.address);
+        }
+    }
+
+    /// Vero se i messaggi per quell'indirizzo passano dalla VPN.
+    #[must_use]
+    pub fn uses_tunnel(&self, remote: IpAddr) -> bool {
+        let gate = self.buffers.gate.as_ref();
+        !self.is_own(remote) && gate.is_some_and(|gate| gate.contains(remote))
     }
 
     /// Vero se l'indirizzo appartiene, o può appartenere, a un dispositivo della rete locale: quella a cui il
@@ -368,8 +460,7 @@ impl Stack {
     /// Vero se è un indirizzo di questo computer.
     #[must_use]
     pub fn is_own(&self, address: IpAddr) -> bool {
-        let mut own = self.interface.ip_addrs().iter();
-        address.is_loopback() || own.any(|own| own.address() == address.into())
+        address.is_loopback() || self.interface.has_ip_addr(address)
     }
 
     /// Configurazione IPv4.
@@ -498,6 +589,10 @@ impl Stack {
     fn update_name_servers(&mut self) {
         let v4 = self.configuration.iter().flat_map(|new| new.name_servers);
         let v4 = v4.flatten().map(IpAddress::Ipv4);
+        let gate = self.buffers.gate.as_ref();
+        let is_blocked = |server: IpAddress| {
+            gate.is_some_and(|gate| gate.can_reach(server.into()) == Some(false))
+        };
         let v6 = self.interface.slaac_name_servers(instant(self.now));
         // Un router può indicare il proprio indirizzo sul cavo. Gli altri servono a poco senza un indirizzo
         // con cui raggiungerli, e il computer stesso non traduce nomi.
@@ -506,7 +601,14 @@ impl Stack {
             let is_usable = server.is_unicast_link_local() || self.can_reach((*server).into());
             is_usable && own.iter().all(|own| own.address() != (*server).into())
         });
-        let mut servers: Vec<_> = v4.chain(v6.map(IpAddress::Ipv6)).collect();
+        let all = v4.chain(v6.map(IpAddress::Ipv6));
+        let mut servers: Vec<_> = all.filter(|server| !is_blocked(*server)).collect();
+        // Chi gestisce la rete non deve sapere quali nomi cerca chi usa una VPN.
+        if let Some(gate) = gate
+            && !gate.name_servers.is_empty()
+        {
+            servers.clone_from(&gate.name_servers);
+        }
         servers.truncate(MAX_NAME_SERVERS);
         if servers == self.name_servers {
             return;
@@ -516,6 +618,11 @@ impl Stack {
             .get_mut::<dns::Socket<'_>>(self.dns)
             .update_servers(&servers);
         self.name_servers = servers;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn buffers_are_waiting(&self) -> bool {
+        self.buffers.has_incoming()
     }
 
     #[cfg(test)]
@@ -565,13 +672,13 @@ impl Stack {
 
     /// Inizia a tradurre un nome in indirizzi. L'esito si chiede con [`Self::answer`].
     pub fn resolve(&mut self, name: &str) -> Result<Query, Refusal> {
-        if self.configuration.is_none() && self.addresses_v6().next().is_none() {
+        let [has_v4, has_v6] = self.reach();
+        if !has_v4 && !has_v6 {
             return Err(Refusal::NoAddress);
         }
         if self.queries >= MAX_QUERIES {
             return Err(Refusal::Full);
         }
-        let has_v6 = self.addresses_v6().next().is_some();
         let socket = self.sockets.get_mut::<dns::Socket<'_>>(self.dns);
         let context = self.interface.context();
         // Con uno spazio che cresce quando serve l'unico errore possibile riguarda il nome.
@@ -620,7 +727,7 @@ impl Stack {
         }
         // Con IPv6 non si scoprono ancora i percorsi che accettano solo pacchetti più piccoli: se c'è, è
         // preferibile IPv4.
-        let all = if self.configuration.is_some() {
+        let all = if self.reach()[0] {
             [first, second]
         } else {
             [second, first]
@@ -833,9 +940,25 @@ impl Stack {
         if !is_destination(remote.ip()) || remote.port() == 0 {
             return Err(Refusal::Address);
         }
-        if !self.can_reach(remote.ip()) {
+        let number = self.number(port);
+        let gate = self.buffers.gate.as_ref();
+        let is_encrypted = gate.is_some_and(|gate| gate.is_encrypted(number, remote));
+        // I messaggi cifrati sono gli unici per il server che non passano dalla VPN.
+        let local = if is_encrypted {
+            let address = match remote.ip() {
+                _ if !self.can_reach_on_link(remote.ip()) => None,
+                IpAddr::V4(remote) => {
+                    let address = self.interface.get_source_address_ipv4(&remote);
+                    address.map(IpAddress::Ipv4)
+                }
+                IpAddr::V6(remote) => Some(self.interface.get_source_address_ipv6(&remote).into()),
+            };
+            Some(address.ok_or(Refusal::NoAddress)?)
+        } else if self.can_reach(remote.ip()) {
+            None
+        } else {
             return Err(Refusal::NoAddress);
-        }
+        };
         // Il mittente sarebbe un indirizzo che gli altri computer usano per sé stessi.
         if port.local.is_loopback() && !remote.ip().is_loopback() {
             return Err(Refusal::Address);
@@ -844,7 +967,9 @@ impl Stack {
             return Err(Refusal::Length);
         }
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(port.handle);
-        match socket.send_slice(data, IpEndpoint::from(remote)) {
+        let mut metadata = udp::UdpMetadata::from(IpEndpoint::from(remote));
+        metadata.local_address = local;
+        match socket.send_slice(data, metadata) {
             Ok(()) => Ok(true),
             Err(udp::SendError::BufferFull) => Ok(false),
             Err(udp::SendError::Unaddressable) => Err(Refusal::Address),

@@ -13,7 +13,7 @@ use crate::{Error, cargo, image};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 29] = [
+const PROGRAMS: [(&str, &str, &str); 31] = [
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
         "userland/nova-backup-test",
@@ -35,6 +35,12 @@ const PROGRAMS: [(&str, &str, &str); 29] = [
         "userland/nova-disk-repair-test",
         "nova-disk-repair-test",
         "prova-riparazione",
+    ),
+    ("userland/nova-vpn-test", "nova-vpn-test", "prova-vpn"),
+    (
+        "userland/nova-vpn-test",
+        "nova-faulty-vpn-service",
+        "guasto-vpn",
     ),
     ("userland/nova-session", "nova-session", "sessione"),
     (
@@ -114,10 +120,12 @@ const PROGRAMS: [(&str, &str, &str); 29] = [
 ];
 
 /// Servizi che ne hanno bisogno: cartella ed eseguibile. Quello grafico la richiede solo per essere compilato.
-const SERVICES: [(&str, &str); 2] = [
+const SERVICES: [(&str, &str); 3] = [
     ("graphics/nova-graphics-server", GRAPHICS_SERVER),
     (VOICE_DIRECTORY, VOICE),
+    ("network/nova-vpn-service", VPN),
 ];
+const VPN: &str = "nova-vpn-service";
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
 const VOICE: &str = "nova-voice";
 pub(crate) const VOICE_DIRECTORY: &str = "voice/nova-voice";
@@ -130,6 +138,11 @@ pub(crate) fn graphics_server() -> PathBuf {
 /// La voce del lettore dello schermo, compilata da [`programs`].
 pub(crate) fn voice() -> PathBuf {
     service(VOICE)
+}
+
+/// Il servizio della VPN, compilato da [`programs`].
+pub(crate) fn vpn() -> PathBuf {
+    service(VPN)
 }
 
 fn service(name: &str) -> PathBuf {

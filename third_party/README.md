@@ -9,7 +9,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | `gotatun-crypto` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-crypto/0.1.0), MPL-2.0 | [`gotatun-crypto-0001`](patches/gotatun-crypto-0001-motore-in-rust.patch); aggiunto il testo della licenza |
 | `gotatun-noise` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-noise/0.1.0), MPL-2.0 | [`gotatun-noise-0001`](patches/gotatun-noise-0001-nova-os.patch); aggiunto il testo della licenza |
-| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch) e [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch); tolti esempi, prove separate e misure |
+| `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch), [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch) e [`smoltcp-0009`](patches/smoltcp-0009-reti-in-un-tunnel.patch); tolti esempi, prove separate e misure |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -100,6 +100,10 @@ Chi riceve annuncia quanti dati può ancora accettare. `smoltcp` ne accetta anch
 ## `smoltcp-0008`: server DHCP senza indirizzo
 
 Un'offerta DHCP inviata dall'indirizzo `0.0.0.0` veniva accettata. Al momento di rinnovarla la libreria scriveva a quell'indirizzo e si interrompeva: **chiunque nella rete locale poteva così fermare la rete di NOVA OS.** Ora le risposte senza un mittente valido si ignorano. Trovato dalle stesse prove.
+
+## `smoltcp-0009`: reti raggiunte attraverso un tunnel
+
+`smoltcp` sceglie dove inviare un pacchetto guardando solo la rete locale e il router. Con la modifica l'interfaccia può avere anche un tunnel, cioè reti, indirizzi propri e dimensione massima dei pacchetti: ciò che è diretto lì esce con una destinazione Ethernet riservata, mai assegnata a una scheda, e chi usa la libreria lo riconosce e lo cifra. Gli indirizzi del tunnel non si rivelano a chi li cerca sul cavo. DHCP, ricerca dei vicini e i messaggi già cifrati continuano a usare la scheda. La usa la [VPN](../docs/network/vpn-wireguard.md).
 
 ## `gotatun-crypto-0001`: cifratura in Rust
 

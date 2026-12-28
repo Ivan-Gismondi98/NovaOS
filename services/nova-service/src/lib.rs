@@ -173,7 +173,11 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
     let mut clients = [const { None::<Client<S::Client>> }; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
     loop {
-        let timeout = service.timeout();
+        let timeout = if manager.has_news() {
+            NOW
+        } else {
+            service.timeout()
+        };
         let mut handles = [&manager.channel().0; MAX_WAIT];
         let mut count = 1;
         let first_event = 1 + clients.iter().flatten().count();

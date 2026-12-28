@@ -145,6 +145,8 @@ pub struct InterfaceInner {
     #[cfg(feature = "proto-sixlowpan-fragmentation")]
     tag: u16,
     ip_addrs: Vec<IpCidr, IFACE_MAX_ADDR_COUNT>,
+    #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+    tunnel: Option<super::tunnel::Tunnel>,
     any_ip: bool,
     #[cfg(feature = "proto-ipv6-slaac")]
     slaac_enabled: bool,
@@ -283,6 +285,8 @@ impl Interface {
                 caps,
                 hardware_addr: config.hardware_addr,
                 ip_addrs: Vec::new(),
+                #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+                tunnel: None,
                 any_ip: false,
                 routes: Routes::new(),
                 #[cfg(any(feature = "medium-ethernet", feature = "medium-ieee802154"))]
@@ -419,6 +423,21 @@ impl Interface {
         if self.inner.caps.medium == Medium::Ethernet {
             self.update_solicited_node_groups();
         }
+    }
+
+    /// Reach some networks through a tunnel. See [`Tunnel`](super::Tunnel).
+    ///
+    /// Open sockets keep their addresses: the caller must close those that no longer match
+    /// [`get_source_address`](Self::get_source_address).
+    #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+    pub fn set_tunnel(&mut self, tunnel: Option<super::tunnel::Tunnel>) {
+        self.inner.tunnel = tunnel;
+    }
+
+    /// The current tunnel.
+    #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+    pub fn tunnel(&self) -> Option<&super::tunnel::Tunnel> {
+        self.inner.tunnel.as_ref()
     }
 
     /// Check whether the interface has the given IP address assigned.
@@ -872,6 +891,23 @@ impl InterfaceInner {
         self.caps.ip_mtu()
     }
 
+    /// Maximum size of the IP packets for an address.
+    #[allow(unused)] // unused depending on which sockets are enabled
+    pub(crate) fn ip_mtu_to(&self, addr: &IpAddress) -> usize {
+        let mtu = self.caps.ip_mtu();
+        #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+        if let Some(tunnel) = self.tunnel_to(addr) {
+            return mtu.min(tunnel.mtu);
+        }
+        mtu
+    }
+
+    /// The tunnel, if an address is reached through it.
+    #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+    fn tunnel_to(&self, addr: &IpAddress) -> Option<&super::tunnel::Tunnel> {
+        self.tunnel.as_ref().filter(|tunnel| tunnel.contains(addr))
+    }
+
     #[allow(unused)] // unused depending on which sockets are enabled, and in tests
     pub(crate) fn rand(&mut self) -> &mut Rand {
         &mut self.rand
@@ -879,6 +915,10 @@ impl InterfaceInner {
 
     #[allow(unused)] // unused depending on which sockets are enabled
     pub(crate) fn get_source_address(&self, dst_addr: &IpAddress) -> Option<IpAddress> {
+        #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+        if let Some(tunnel) = self.tunnel_to(dst_addr) {
+            return tunnel.source_address(dst_addr);
+        }
         match dst_addr {
             #[cfg(feature = "proto-ipv4")]
             IpAddress::Ipv4(addr) => self.get_source_address_ipv4(addr).map(|a| a.into()),
@@ -924,7 +964,19 @@ impl InterfaceInner {
         }
 
         let addr = addr.into();
-        self.ip_addrs.iter().any(|probe| probe.address() == addr)
+        #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+        if let Some(tunnel) = &self.tunnel
+            && tunnel.addresses.contains(&addr)
+        {
+            return true;
+        }
+        self.has_link_addr(addr)
+    }
+
+    /// Like [`Self::has_ip_addr`], without the addresses that the link must not know.
+    fn has_link_addr<T: Into<IpAddress>>(&self, addr: T) -> bool {
+        let addr = addr.into();
+        self.any_ip || self.ip_addrs.iter().any(|probe| probe.address() == addr)
     }
 
     /// Check whether the interface listens to given destination multicast IP address.
@@ -1255,7 +1307,20 @@ impl InterfaceInner {
 
         // Dispatch IP/Ethernet:
 
-        let caps = self.caps.clone();
+        #[allow(unused_mut)]
+        let mut caps = self.caps.clone();
+
+        #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+        let is_tunneled = self
+            .tunnel_to(&ip_repr.dst_addr())
+            .is_some_and(|tunnel| !tunnel.needs_link(&packet))
+            // The device sends back the packets to this same host.
+            && !self.has_ip_addr(ip_repr.dst_addr());
+        #[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+        if is_tunneled {
+            let link_header_len = caps.max_transmission_unit - caps.ip_mtu();
+            caps.max_transmission_unit = link_header_len + self.ip_mtu_to(&ip_repr.dst_addr());
+        }
 
         #[cfg(feature = "proto-ipv4-fragmentation")]
         let ipv4_id = self.next_ipv4_frag_ident();
@@ -1272,6 +1337,8 @@ impl InterfaceInner {
         // If the medium is Ethernet, then we need to retrieve the destination hardware address.
         #[cfg(feature = "medium-ethernet")]
         let (dst_hardware_addr, mut tx_token) = match self.caps.medium {
+            #[cfg(feature = "alloc")]
+            Medium::Ethernet if is_tunneled => (super::TUNNEL_HARDWARE_ADDRESS, tx_token),
             Medium::Ethernet => {
                 match self.lookup_hardware_addr(tx_token, &ip_repr.dst_addr(), frag)? {
                     (HardwareAddress::Ethernet(addr), tx_token) => (addr, tx_token),
@@ -1312,7 +1379,7 @@ impl InterfaceInner {
             #[cfg(feature = "proto-ipv4")]
             IpRepr::Ipv4(repr) => {
                 // If we have an IPv4 packet, then we need to check if we need to fragment it.
-                let should_fragment = total_ip_len > self.caps.ip_mtu();
+                let should_fragment = total_ip_len > caps.ip_mtu();
 
                 // If the second condition is false (i.e. the metadata includes a target segment
                 // size), the packet will be segmented by the device and fragmentation on our side
@@ -1329,7 +1396,7 @@ impl InterfaceInner {
 
                         let ip_header_len = repr.buffer_len();
                         let first_frag_data_len =
-                            self.caps.max_ipv4_fragment_size(repr.buffer_len());
+                            caps.max_ipv4_fragment_size(repr.buffer_len());
                         let first_frag_ip_len = first_frag_data_len + ip_header_len;
                         let mut tx_len = first_frag_ip_len;
                         #[cfg(feature = "medium-ethernet")]
@@ -1424,7 +1491,7 @@ impl InterfaceInner {
             #[cfg(feature = "proto-ipv6")]
             IpRepr::Ipv6(_) => {
                 // Check if we need to fragment it.
-                if total_ip_len > self.caps.ip_mtu() {
+                if total_ip_len > caps.ip_mtu() {
                     net_debug!("IPv6 fragmentation support is unimplemented. Dropping.");
                     Ok(())
                 } else {

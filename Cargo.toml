@@ -92,6 +92,9 @@ members = [
     "network/nova-net-stack",
     "network/nova-network-service",
     "network/nova-tls",
+    "network/nova-vpn-client",
+    "network/nova-vpn-protocol",
+    "network/nova-vpn-service",
     "network/nova-wireguard",
     "services/nova-accounts",
     "compat/nova-linux-abi",
@@ -170,6 +173,7 @@ members = [
     "userland/nova-session",
     "userland/nova-std-test",
     "userland/nova-test-program",
+    "userland/nova-vpn-test",
     "userland/nova-windows-test",
 ]
 exclude = ["third_party"]
@@ -232,6 +236,16 @@ opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
 
+# Il server della VPN nelle prove.
+[profile.dev.package.gotatun-noise]
+opt-level = 3
+
+[profile.dev.package.gotatun-crypto]
+opt-level = 3
+
+[profile.dev.package.nova-wireguard]
+opt-level = 3
+
 # Copiano e controllano molti dati.
 [profile.dev.package.nova-rt]
 opt-level = 3
@@ -287,6 +301,12 @@ opt-level = 2
 opt-level = "s"
 
 [profile.dev.package.nova-net-stack]
+opt-level = "s"
+
+[profile.dev.package.nova-net-protocol]
+opt-level = "s"
+
+[profile.dev.package.nova-network-service]
 opt-level = "s"
 
 [profile.dev.package.nova-linux-abi]

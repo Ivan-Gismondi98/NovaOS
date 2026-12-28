@@ -180,8 +180,6 @@ impl Contacts {
 }
 
 fn current_reach(stack: &Stack) -> Reach {
-    Reach {
-        v4: stack.configuration().is_some(),
-        v6: stack.addresses_v6().next().is_some(),
-    }
+    let [v4, v6] = stack.reach();
+    Reach { v4, v6 }
 }

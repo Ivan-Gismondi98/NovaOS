@@ -17,6 +17,8 @@ mod socket_meta;
 mod socket_set;
 
 mod packet;
+#[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+mod tunnel;
 
 #[cfg(feature = "multicast")]
 pub use self::interface::multicast::MulticastError;
@@ -28,3 +30,5 @@ pub use self::route::{Route, RouteTableFull, Routes};
 #[cfg(feature = "proto-ipv6-slaac")]
 pub use self::slaac::Slaac;
 pub use self::socket_set::{SocketHandle, SocketSet, SocketStorage};
+#[cfg(all(feature = "alloc", feature = "medium-ethernet"))]
+pub use self::tunnel::{TUNNEL_HARDWARE_ADDRESS, Tunnel};

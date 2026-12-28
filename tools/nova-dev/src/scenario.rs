@@ -101,6 +101,8 @@ pub(crate) enum Devices {
     Backups,
     /// Riparazione di un disco USB.
     Repairs,
+    /// Come [`Self::Identity`], con un programma che usa la VPN e una scheda di rete.
+    Vpn,
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
@@ -208,6 +210,7 @@ impl Devices {
                 | Self::HotPlug
                 | Self::Backups
                 | Self::Repairs
+                | Self::Vpn
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
@@ -2273,6 +2276,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "Eliminato /lavoro/perso 2.txt",
             "Eseguito: /lavoro/perso 2.txt",
             "Riparazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "vpn",
+        description: "VPN con un server che tace, servizi che si interrompono e controllo di ciò che passa sul cavo",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Vpn,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "VPN: errori provati",
+            " Mbit/s, senza ",
+            "VPN senza risposta: traffico fermo",
+            "VPN ripresa",
+            "VPN interrotta: traffico fermo",
+            " messaggi cifrati",
+            "VPN parziale provata",
+            "VPN ripresa con un altro servizio di rete",
+            "VPN conclusa",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

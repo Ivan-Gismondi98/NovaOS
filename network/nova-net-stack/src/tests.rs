@@ -3,6 +3,8 @@
 
 extern crate std;
 
+mod vpn;
+
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
 use alloc::vec;

@@ -10,11 +10,16 @@
 
 pub mod message;
 pub mod stream;
+pub mod tunnel;
 
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use tunnel::{List, Start};
+
 /// Nome del servizio.
 pub const SERVICE: &str = "rete";
+/// L'unico servizio che può ricevere il traffico della VPN.
+pub const TUNNEL_SERVICE: &str = "vpn";
 /// Byte del nome di un'applicazione.
 pub const MAX_APPLICATION: usize = 64;
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
@@ -32,6 +37,10 @@ const RESOLVE: u32 = 4;
 const LISTEN: u32 = 5;
 const BIND: u32 = 6;
 const WATCH: u32 = 7;
+const TUNNEL_LIST: u32 = 9;
+const TUNNEL_START: u32 = 10;
+const TUNNEL_STOP: u32 = 11;
+const TUNNEL_STATUS: u32 = 12;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -60,6 +69,12 @@ pub mod reply {
     pub const WATCHING: u32 = 10;
     /// Dati: 1 se il cavo è collegato, altrimenti 0.
     pub const CABLE: u32 = 11;
+    /// Fatto.
+    pub const DONE: u32 = 12;
+    /// Handle: come [`OPENED`], per i pacchetti di [`super::tunnel`].
+    pub const TUNNEL: u32 = 13;
+    /// Dati: 1 se il traffico è affidato alla VPN, altrimenti 0.
+    pub const TUNNEL_STATUS: u32 = 14;
 }
 
 /// Che cosa può fare un programma oltre a collegarsi a Internet.
@@ -106,6 +121,10 @@ pub struct Application<'a> {
     pub name: &'a str,
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "vive solo il tempo di essere scritta o eseguita"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request<'a> {
     /// Chiede la configurazione della rete.
@@ -128,6 +147,16 @@ pub enum Request<'a> {
     Resolve(&'a str),
     /// Chiede di sapere quando il cavo viene collegato o scollegato.
     Watch,
+    /// Aggiunge elementi alla prossima VPN. Come le tre richieste seguenti vale solo per il servizio
+    /// [`TUNNEL_SERVICE`].
+    TunnelList(List),
+    /// Affida il traffico alla VPN, con gli elenchi ricevuti dopo l'ultima richiesta come questa. Da ora ciò che le è
+    /// destinato non passa altrove, fino a [`Self::TunnelStop`], anche se chi l'ha chiesto si interrompe.
+    TunnelStart(Start),
+    /// Il traffico torna a usare la rete.
+    TunnelStop,
+    /// Chiede se il traffico è affidato alla VPN.
+    TunnelStatus,
 }
 
 impl<'a> Request<'a> {
@@ -137,6 +166,10 @@ impl<'a> Request<'a> {
         match (kind, data) {
             (STATUS, []) => Some(Self::Status),
             (WATCH, []) => Some(Self::Watch),
+            (TUNNEL_LIST, data) => List::decode(data).map(Self::TunnelList),
+            (TUNNEL_START, data) => Start::decode(data).map(Self::TunnelStart),
+            (TUNNEL_STOP, []) => Some(Self::TunnelStop),
+            (TUNNEL_STATUS, []) => Some(Self::TunnelStatus),
             (SHARE, &[bits]) => Access::from_bits(bits).map(Self::Share),
             (SHARE_APPLICATION, &[bits, profile, ref name @ ..])
                 if (1..=MAX_APPLICATION).contains(&name.len()) =>
@@ -164,6 +197,18 @@ impl<'a> Request<'a> {
         match self {
             Self::Status => (STATUS, 0),
             Self::Watch => (WATCH, 0),
+            Self::TunnelList(list) => {
+                let mut data = [0; List::MAX_LENGTH];
+                let length = list.encode(&mut data);
+                buffer[..length].copy_from_slice(&data[..length]);
+                (TUNNEL_LIST, length)
+            }
+            Self::TunnelStart(start) => {
+                buffer[..Start::LENGTH].copy_from_slice(&start.encode());
+                (TUNNEL_START, Start::LENGTH)
+            }
+            Self::TunnelStop => (TUNNEL_STOP, 0),
+            Self::TunnelStatus => (TUNNEL_STATUS, 0),
             Self::Share(access) => {
                 buffer[0] = access.bits();
                 (SHARE, 1)
@@ -425,6 +470,8 @@ mod tests {
             Request::Connect(address_v6),
             Request::Listen(address),
             Request::Bind(address_v6),
+            Request::TunnelStop,
+            Request::TunnelStatus,
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);

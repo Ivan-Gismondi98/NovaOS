@@ -157,7 +157,8 @@ Peso 4, conclusa.
 - da fare: schede di rete dei computer attuali, provate su hardware
 - da fare: Wi-Fi con WPA2 e WPA3
 - da fare: Bluetooth
-- da fare: VPN con WireGuard: pronto il protocollo, mancano servizio, chiavi, conferme e finestra
+- QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
+- da fare: VPN con WireGuard: chiavi conservate, conferme e finestra
 - QEMU, `permessi`: firewall con regole e reti pubbliche o private
 - QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
 - da fare: nomi DNS cifrati e altre protezioni della riservatezza
