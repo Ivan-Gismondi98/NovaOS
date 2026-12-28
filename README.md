@@ -197,6 +197,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Funzionano su più schermi, ciascuno con il proprio ingrandimento, fino al 4K.
 - Un programma non vede le finestre degli altri. Per incollare testo copiato altrove o leggere lo schermo serve un permesso.
 - Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
+- Lo schermo segue la finestra di QEMU quando la si ingrandisce, e i clic arrivano dove si vede la freccia. Provato in QEMU anche su un computer Windows.
 - I gesti con tre o più dita li riconosce un servizio a parte: se si ferma, clic, tasti e tocchi continuano e il servizio riparte. Provato in QEMU con uno schermo tattile virtuale; resta da provare con dita vere.
 - Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
 - Una finestra si riduce a icona con il suo pulsante o con Sistema+Giù, e torna dov'era dal dock, dal menu Finestre o dalla panoramica.

@@ -43,6 +43,8 @@ struct Surface {
     canvas: Canvas,
     memory: SharedMemory,
     mapping: Memory,
+    /// La scheda in uso ha già questa memoria, e non la accetta una seconda volta.
+    is_attached: bool,
 }
 
 struct Memory(Mapping);
@@ -189,14 +191,18 @@ impl Screens {
             }
         };
         self.driver = Some(Driver { card, changes });
+        for surface in &mut self.surfaces {
+            surface.is_attached = false;
+        }
         self.pointer.is_given = false;
         self.pointer.place = None;
         self.refresh(windows)
     }
 
-    /// Il driver si è interrotto. Le finestre restano, in attesa di uno nuovo.
-    fn lose(&mut self) {
-        log!("Driver degli schermi perso");
+    /// Il driver si è interrotto o non risponde come dovrebbe. Le finestre restano, in attesa di un nuovo collegamento.
+    /// `cause` dice durante quale richiesta.
+    fn lose(&mut self, cause: &str) {
+        log!("Driver degli schermi perso: {cause}");
         self.driver = None;
     }
 
@@ -208,7 +214,7 @@ impl Screens {
                 Err(CallError::TimedOut)
             )
         {
-            self.lose();
+            self.lose("canale chiuso");
         }
     }
 
@@ -220,8 +226,8 @@ impl Screens {
         self.cost = None;
         let descriptions = match describe(&driver.card) {
             Ok(descriptions) => descriptions,
-            Err(_) => {
-                self.lose();
+            Err(error) => {
+                self.lose(&alloc::format!("descrizione, {error:?}"));
                 return Ok(());
             }
         };
@@ -305,21 +311,24 @@ impl Screens {
         Ok(())
     }
 
-    /// Consegna alla scheda la memoria di ogni schermo, che mostra subito l'ultima immagine che contiene.
+    /// Consegna alla scheda la memoria degli schermi che non l'hanno ancora: mostrano subito l'ultima immagine che
+    /// contiene. Un avviso può arrivare anche senza che le dimensioni siano cambiate.
     fn attach(&mut self) {
         let Some(driver) = &self.driver else {
             return;
         };
-        let is_attached = self.surfaces.iter().all(|surface| {
-            let Description { width, height, .. } = surface.description;
-            let result =
-                driver
-                    .card
-                    .attach(surface.number, Size { width, height }, &surface.memory);
-            result.is_ok()
+        let mut missing = self.surfaces.iter_mut();
+        let result = missing.try_for_each(|surface| {
+            if !surface.is_attached {
+                let Description { width, height, .. } = surface.description;
+                let size = Size { width, height };
+                driver.card.attach(surface.number, size, &surface.memory)?;
+                surface.is_attached = true;
+            }
+            Ok(())
         });
-        if !is_attached {
-            self.lose();
+        if let Err::<(), ScreenError>(error) = result {
+            self.lose(&alloc::format!("consegna dell'immagine, {error:?}"));
         }
     }
 
@@ -338,9 +347,13 @@ impl Screens {
             // La scheda toglie anche il puntatore.
             self.pointer.is_given = false;
             self.pointer.place = None;
-            let mut surfaces = self.surfaces.iter();
-            if !surfaces.all(|surface| driver.card.detach(surface.number).is_ok()) {
-                self.lose();
+            let mut surfaces = self.surfaces.iter_mut();
+            let result = surfaces.try_for_each(|surface| {
+                surface.is_attached = false;
+                driver.card.detach(surface.number)
+            });
+            if let Err(error) = result {
+                self.lose(&alloc::format!("spegnimento, {error:?}"));
             }
         } else {
             self.attach();
@@ -539,7 +552,7 @@ impl Screens {
                 continue;
             };
             let started = nova_rt::now();
-            let is_shown = damage.zones().iter().all(|zone| {
+            let result = damage.zones().iter().try_for_each(|zone| {
                 let area = Area {
                     x: zone.left.cast_unsigned(),
                     y: zone.top.cast_unsigned(),
@@ -547,11 +560,11 @@ impl Screens {
                     height: zone.height().cast_unsigned(),
                 };
                 drawn.pixels += u64::from(area.width) * u64::from(area.height);
-                driver.card.show(*number, area).is_ok()
+                driver.card.show(*number, area)
             });
             drawn.delivery += nova_rt::now().saturating_sub(started);
-            if !is_shown {
-                self.lose();
+            if let Err(error) = result {
+                self.lose(&alloc::format!("aggiornamento, {error:?}"));
             }
         }
         Ok(drawn)
@@ -582,6 +595,7 @@ impl Surface {
             canvas: Canvas::new(screen, (width, height), theme, wallpaper),
             mapping,
             memory,
+            is_attached: false,
         })
     }
 }

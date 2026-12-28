@@ -215,6 +215,7 @@ Scenario `due-schermi`: gli stessi programmi con un secondo schermo, collegato, 
 - la finestra passa dallo schermo al 100% a quello al 150%, anche a cavallo dei due; ogni punto di entrambi coincide con quello atteso, quindi il testo viene ridisegnato e non ingrandito;
 - scollegato il secondo schermo, la finestra torna intera sul primo;
 - uno schermo troppo grande per la memoria resta spento, e l'altro continua a funzionare;
+- un avviso della scheda che arriva quando le dimensioni sono di nuovo quelle di prima non interrompe gli schermi;
 - i due schermi passano al 4K uno dopo l'altro e restano entrambi in uso.
 
 Scenario `schermo-riserva`: come `finestre-firmware`, con una seconda scheda che si guasta. Una finestra aperta mentre non c'è uno schermo prende posto al centro appena ne arriva uno.

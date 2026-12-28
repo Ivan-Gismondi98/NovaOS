@@ -55,7 +55,7 @@ Uso di fuzz:
   cargo nova fuzz --repeat <file> <bersaglio>
 
 Uso di desktop, con le opzioni di vm tranne --timeout:
-  cargo nova desktop [--new] [--usb] [--display <schermo di QEMU, predefinito sdl>]
+  cargo nova desktop [--new] [--usb] [--display <schermo di QEMU, predefinito gtk>]
   Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto.
   Con --usb il sistema parte da una chiavetta simulata, come su un computer comune.
 
@@ -294,8 +294,9 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
     let mut is_new = false;
     let mut is_usb = false;
     let mut is_check = false;
-    // Con `gtk` la finestra parte da 640x480 e chiede al sistema di adattarsi: resterebbe piccola.
-    let mut display = String::from("sdl");
+    // `sdl` chiude il mouse nella finestra: ingrandendola in WSL2 il puntatore resta nell'area di prima, e i clic
+    // finiscono altrove.
+    let mut display = String::from("gtk");
     let mut vm = VmOptions {
         ovmf_code: None,
         ovmf_vars: None,
@@ -697,7 +698,7 @@ mod tests {
             panic!("comando non riconosciuto");
         };
         assert!(!options.is_new);
-        assert_eq!(options.display, "sdl");
+        assert_eq!(options.display, "gtk");
         let args = ["desktop", "--new", "--kvm", "--display", "vnc=:1"];
         let Ok(Command::Desktop(options)) = read(&args) else {
             panic!("opzioni non riconosciute");
