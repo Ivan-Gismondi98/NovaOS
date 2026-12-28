@@ -12,7 +12,7 @@ use crate::check::{POLL_INTERVAL, wait_for};
 use crate::interaction::User;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
-use crate::{Error, components, volume};
+use crate::{Error, components, hotplug, usb, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
@@ -47,6 +47,8 @@ pub(crate) enum Script {
     Updates,
     /// Applicazioni installate da un file, aggiornate e rimosse.
     Packages,
+    /// Schede collegate a computer acceso, da autorizzare.
+    Cards,
     /// File veri, con una chiavetta.
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
@@ -115,6 +117,7 @@ impl Script {
             Self::Vpn => "impostazioni-vpn",
             Self::Updates => "impostazioni-aggiornamenti",
             Self::Packages => "impostazioni-applicazioni",
+            Self::Cards => "impostazioni-schede",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
             Self::Shot => "schermata",
@@ -185,6 +188,10 @@ pub(crate) fn check_updates(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_packages(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Packages, directory, log, end)
+}
+
+pub(crate) fn check_cards(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Cards, directory, log, end)
 }
 
 pub(crate) fn check_copies(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -388,6 +395,8 @@ fn run(
             user.center_pointer();
             Ok(())
         }
+        ["scheda", name] => hotplug::plug_named(&mut user.qmp, name),
+        ["togli-scheda", name] => usb::unplug(&mut user.qmp, (name, "")),
         ["cavo", state] => user.set_cable(*state == "collegato"),
         // Finisce ogni suono: gli altri possono uscirne insieme.
         ["pausa"] => {

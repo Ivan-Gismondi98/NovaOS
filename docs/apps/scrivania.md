@@ -86,7 +86,7 @@ L'avviso compare in basso a destra per otto secondi e non prende la tastiera. La
 
 Con un'applicazione silenziata, o con Non disturbare, gli avvisi non compaiono ma le notifiche arrivano nell'elenco. Queste due scelte restano dopo il riavvio; le notifiche no, e spariscono con la sessione.
 
-Un'applicazione può inviarne solo con il permesso [`notifiche`](../services/permessi.md#profili). Titolo e testo sono suoi, il nome lo scrive il sistema. Se un'applicazione si interrompe, è la scrivania ad avvisare.
+Un'applicazione può inviarne solo con il permesso [`notifiche`](../services/permessi.md#profili). Titolo e testo sono suoi, il nome lo scrive il sistema. Se un'applicazione si interrompe, è la scrivania ad avvisare. Lo stesso vale per una [scheda nuova](impostazioni.md#schede-collegate), finché qualcuno decide.
 
 ## Uscita
 

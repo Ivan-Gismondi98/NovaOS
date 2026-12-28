@@ -12,7 +12,7 @@ Ottanta icone originali in SVG, più 26 varianti per le dimensioni ridotte, seco
 
 ![Panoramica delle icone](panoramica.png)
 
-La panoramica non comprende ancora `keyboard`, `disks` e `screenshot`.
+La panoramica non comprende ancora `keyboard`, `card`, `disks` e `screenshot`.
 
 Un'icona descrive una funzione prevista e non indica che la funzione esista.
 

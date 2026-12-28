@@ -7,6 +7,7 @@
 
 mod account;
 mod backups;
+mod cards;
 mod clock;
 mod copy_contents;
 mod gestures;
@@ -44,6 +45,7 @@ use nova_ui::{ScreenInfo, TransparencyCost};
 use account::Account;
 pub use account::{AGAIN, CHANGE, NEW, OLD, Question, Refusal, Role, User};
 pub use backups::{BackupContents, CONFIRM_DISK, NOW, RECOVERY_KEY, WRITTEN, copy_id, disk_id};
+pub use cards::{CardChange, CardError, CardList};
 pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
 use network::Network;
@@ -126,6 +128,7 @@ pub struct Settings {
     vpn: vpn::View,
     updates: updates::View,
     packages: packages::View,
+    cards: cards::View,
     clock: clock::Clock,
     backups: backups::Backups,
 }
@@ -164,6 +167,7 @@ impl Settings {
             vpn: vpn::View::default(),
             updates: updates::View::default(),
             packages: packages::View::default(),
+            cards: cards::View::default(),
             clock: clock::Clock::default(),
             backups: backups::Backups::default(),
         };
@@ -285,6 +289,7 @@ impl Settings {
             Page::Network => self.open_network(),
             Page::Vpn => self.open_vpn(),
             Page::Updates => self.open_updates(),
+            Page::Cards => self.open_cards(),
             Page::Time => self.open_clock(),
             Page::Backups => self.open_backups(),
             _ => {}
@@ -393,6 +398,7 @@ impl Application for Settings {
             || self.act_on_vpn(&action)
             || self.act_on_updates(&action)
             || self.act_on_packages(&action)
+            || self.act_on_cards(&action)
             || self.act_on_clock(&action)
             || self.act_on_backups(&action)
             || self.act_on_account(&action)
@@ -463,6 +469,7 @@ impl Application for Settings {
             | self.work_on_vpn()
             | self.work_on_updates()
             | self.work_on_packages()
+            | self.work_on_cards()
             | self.work_on_backups()
             | self.work_on_computer_audio()
             | self.work_on_replaced_sound();
@@ -476,7 +483,10 @@ impl Application for Settings {
 
     #[cfg(target_os = "nova")]
     fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
-        self.services.handles()
+        // Con un'altra pagina aperta nessuno leggerebbe l'elenco, e l'avviso resterebbe acceso.
+        let cards = (self.page == Page::Cards).then(|| self.services.cards_handle());
+        let handles = self.services.handles();
+        handles.into_iter().chain(cards.flatten()).collect()
     }
 }
 

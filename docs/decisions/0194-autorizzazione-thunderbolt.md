@@ -1,6 +1,6 @@
 # 0194 — Autorizzazione delle periferiche Thunderbolt
 
-- **Stato:** Approvata, non ancora realizzata
+- **Stato:** Approvata, realizzata in parte con la decisione [0220](0220-schede-in-attesa.md)
 - **Data:** 27 dicembre 2026
 - **Approvata da:** Il Señor, responsabile del progetto
 - **Riferimenti:** decisioni [0185](0185-schede-a-computer-acceso.md), [0190](0190-rete-a-computer-acceso.md) e [0191](0191-dischi-a-computer-acceso.md)

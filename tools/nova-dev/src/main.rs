@@ -21,6 +21,7 @@ mod installation;
 mod installed;
 mod interaction;
 mod interactive;
+mod known_cards;
 mod limine;
 mod linux;
 mod network;

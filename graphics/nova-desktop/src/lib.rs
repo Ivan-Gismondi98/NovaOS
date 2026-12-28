@@ -6,6 +6,9 @@
 
 #![forbid(unsafe_code)]
 
+mod cards;
+#[cfg(target_os = "nova")]
+mod cards_link;
 mod controls;
 mod edit;
 mod installed;

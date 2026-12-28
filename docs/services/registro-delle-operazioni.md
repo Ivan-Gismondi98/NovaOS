@@ -43,7 +43,11 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `sessione-avviata`, `sessione-terminata` | Inizio e fine della sessione di un utente |
 | `schermo-bloccato`, `schermo-sbloccato` | L'utente ha bloccato e poi sbloccato lo schermo |
 | `disco-esterno-collegato`, `disco-esterno-tolto` | Un [disco esterno](../storage/dischi-esterni.md) compare o viene tolto durante una sessione |
-| `dispositivo-collegato`, `dispositivo-tolto` | Una [scheda](../kernel/dispositivi.md#collegamento-a-computer-acceso) è stata collegata o tolta a computer acceso |
+| `dispositivo-collegato`, `dispositivo-tolto` | Una [scheda](../kernel/dispositivi.md#collegamento-a-computer-acceso) collegata a computer acceso ha un driver pronto, o è stata tolta |
+| `scheda-in-attesa`, `scheda-autorizzata`, `scheda-rifiutata` | Una scheda che si può togliere è arrivata e resta [ferma](../drivers/autorizzazione-delle-schede.md), poi qualcuno ha deciso. Un biglietto non valido risulta `scheda-autorizzata`, vietata |
+| `scheda-riconosciuta` | Una scheda [ricordata](../drivers/autorizzazione-delle-schede.md#ricordare-una-scheda) si è attivata da sola |
+| `scheda-revocata`, `scheda-fermata` | Un amministratore ha tolto l'autorizzazione; l'utente non ha atteso la chiusura di un disco |
+| `schede-illeggibili` | L'elenco delle schede ricordate è danneggiato, e vale come vuoto |
 | `servizio-escluso` | Una dichiarazione errata, senza dipendenze o con troppe pagine, oppure un programma illeggibile |
 | `servizio-finito` | Un servizio è terminato o è stato abbandonato |
 | `registro-letto` | Un amministratore ha aperto il registro |

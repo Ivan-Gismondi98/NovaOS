@@ -11,6 +11,7 @@ use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{
     BAR, Command, DOCK, End, Installed, MENU, Menu, NOTE, Part, State, VpnChange, Vpns,
 };
+use nova_device_access_protocol::{Card, Function, MAX_FUNCTIONS, State as CardState};
 use nova_display_protocol::{
     Button, Configuration, Desktops, EventKind, KeyboardLayout, Message, Modifiers, News,
     Notification, OpenWindow, Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
@@ -1625,4 +1626,41 @@ fn the_bar_shows_the_keyboard_only_when_there_is_another() {
     assert!(is_shown(&mut desk, "Americana"));
     desk.state.set_layout(KeyboardLayout::Italian, None);
     assert!(!is_shown(&mut desk, "Italiana"));
+}
+
+#[test]
+fn a_new_card_is_announced_until_someone_decides() {
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    let mut functions = [None; MAX_FUNCTIONS];
+    functions[0] = Some(Function {
+        vendor: 0x1b36,
+        model: 0x10,
+        class: 1,
+        subclass: 8,
+    });
+    let mut card = Card {
+        id: 4,
+        state: CardState::Waiting,
+        has_serial: true,
+        is_known: false,
+        is_system: false,
+        functions,
+    };
+    desk.state.cards_read(&[card]);
+    let text = "Disco: resta ferma finché un amministratore non la autorizza.";
+    assert_eq!(desk.state.banner().unwrap().text, text);
+    assert_eq!(desk.state.take_sounds(), ["notifiche.avviso"]);
+    // Una seconda lettura non ripete l'avviso, e la decisione lo toglie.
+    desk.state.cards_read(&[card]);
+    assert_eq!(titles(&desk.state), ["Nuova scheda collegata"]);
+    card.state = CardState::Allowed;
+    desk.state.cards_read(&[card]);
+    assert!(desk.state.banner().is_none());
+    assert_eq!(titles(&desk.state), [""; 0]);
+
+    card.state = CardState::Stuck;
+    desk.state.cards_read(&[card]);
+    let mut banner = desk.view(Part::Banner);
+    let commands = desk.click(Part::Banner, Some(&mut banner), "Apri");
+    assert_eq!(commands, [Command::OpenSettings(Page::Cards)]);
 }

@@ -1,6 +1,7 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
 //! scenario: `scrivania -- <cartella> <scenario>`, per esempio `launcher` o `accesso`.
 
+mod cards;
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
 mod copies;
@@ -18,6 +19,7 @@ mod terminal;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cards::Model;
 use comune::Outcome;
 use nova_desktop::{End, Part};
 use nova_desktop_test::{DRAFT, FAULT, FAULTS};
@@ -997,6 +999,61 @@ fn anna_updates(session: &mut Session) -> Outcome {
     session.look("elenco-in-fondo")?;
     session.click_in(Role::NavigationItem, "Aggiornamenti")?;
     session.look("versione")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Autorizza sempre una scheda di rete, la ricollega e la revoca, poi autorizza una volta sola un disco.
+fn mario_cards(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.plug_card(Model::Network)?;
+    session.look("avviso")?;
+    session.click(Part::Banner, "Apri")?;
+    session.look("da-autorizzare")?;
+    session.click_in(Role::Radio, "Autorizza sempre")?;
+    session.look("sempre")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.click_in(Role::Button, "Conferma")?;
+    session.look("in-uso")?;
+    session.line("attendi Driver rete pronto");
+    session.unplug_card(Model::Network)?;
+    session.look("ricordata")?;
+    session.plug_card(Model::Network)?;
+    session.look("ricollegata")?;
+    session.line("attendi Driver rete pronto");
+    session.click_in(Role::Button, "Revoca")?;
+    session.look("conferma")?;
+    session.click_in(Role::Button, "Revoca l'autorizzazione")?;
+    session.look("revocata")?;
+
+    session.plug_card(Model::Disk)?;
+    session.look("avviso-del-disco")?;
+    session.click(Part::Banner, "Chiudi l'avviso")?;
+    session.look("disco")?;
+    session.click_in(Role::Radio, "Solo questa volta")?;
+    session.look("una-volta")?;
+    session.click_in(Role::Button, "Conferma")?;
+    session.look("disco-in-uso")?;
+    session.unplug_card(Model::Disk)?;
+    session.unplug_card(Model::Network)?;
+    session.look("nessuna")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Chi non è amministratore viene avvisato, ma non può autorizzare.
+fn anna_cards(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.plug_card(Model::Network)?;
+    session.look("avviso")?;
+    session.click(Part::Banner, "Apri")?;
+    session.look("ferma")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -2017,6 +2074,11 @@ const PACKAGES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_packages, End::ShutDown),
 ];
 
+const CARDS: [Turn; 2] = [
+    ("mario", "", mario_cards, End::LogOut),
+    ("anna", DEEP_BLUE, anna_cards, End::ShutDown),
+];
+
 const SETTINGS: [Turn; 2] = [
     ("mario", "", mario_settings, End::LogOut),
     ("anna", GLASS, anna_settings, End::ShutDown),
@@ -2467,6 +2529,7 @@ fn main() -> Outcome {
         Some("impostazioni-vpn") => (VPNS.to_vec(), &[]),
         Some("impostazioni-aggiornamenti") => (UPDATES.to_vec(), &[]),
         Some("impostazioni-applicazioni") => (PACKAGES.to_vec(), &[]),
+        Some("impostazioni-schede") => (CARDS.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),

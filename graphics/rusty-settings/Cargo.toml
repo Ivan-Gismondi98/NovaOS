@@ -12,6 +12,7 @@ nova-app-manifest = { path = "../../applications/nova-app-manifest" }
 nova-audio-protocol = { path = "../../audio/nova-audio-protocol" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
+nova-device-access-protocol = { path = "../../services/nova-device-access-protocol" }
 nova-interaction = { path = "../nova-interaction" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-package = { path = "../../applications/nova-package" }
@@ -29,6 +30,7 @@ nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
 nova-clock-client = { path = "../../services/nova-clock-client" }
+nova-device-access-client = { path = "../../services/nova-device-access-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-package-client = { path = "../../applications/nova-package-client" }

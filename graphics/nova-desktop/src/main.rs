@@ -30,6 +30,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vpn: service(nova_vpn_client::SERVICE)
             .ok()
             .map(nova_vpn_client::Door),
+        cards: service(nova_device_access_client::SERVICE)
+            .ok()
+            .map(nova_device_access_client::Cards),
         changed: &mut |_| {},
     };
     let applications = Applications::new(service(nova_app_client::SERVICE)?);

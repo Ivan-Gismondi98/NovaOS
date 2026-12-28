@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use nova_app_client::{
     Applications, Incoming as Answer, Outcome, Refusal, Reply, Request as Question,
 };
+use nova_device_access_client::Cards;
 use nova_display_client::{
     Display, Door, EVENTS_LENGTH, Error, EventKind, Incoming, Margins, Panel, Size, Window,
     WindowId,
@@ -22,6 +23,7 @@ use nova_system_sounds_client::{Notifier, SystemSounds};
 use nova_ui::{Problem, Surface, View};
 use nova_vpn_client::Door as VpnDoor;
 
+use crate::cards_link::CardsLink;
 use crate::vpn_link::VpnLink;
 use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, read_installed};
 
@@ -52,6 +54,8 @@ pub struct Options<'a> {
     pub sounds: Option<SystemSounds>,
     /// Assente se la sessione non può usare le VPN.
     pub vpn: Option<VpnDoor>,
+    /// Assente se la sessione non può autorizzare le schede.
+    pub cards: Option<Cards>,
     /// Riceve lo stato dopo ogni cambiamento: serve alle prove.
     pub changed: &'a mut dyn FnMut(&State),
 }
@@ -121,6 +125,7 @@ struct Desktop<'a> {
     portable: bool,
     sounds: Option<Notifier>,
     vpn: Option<VpnLink>,
+    cards: Option<CardsLink>,
     changed: &'a mut dyn FnMut(&State),
 }
 
@@ -154,6 +159,7 @@ pub fn run(
         portable: options.portable,
         sounds: options.sounds.map(Notifier::new),
         vpn: options.vpn.and_then(|door| VpnLink::start(door).ok()),
+        cards: options.cards.and_then(|cards| CardsLink::start(cards).ok()),
         changed: options.changed,
     };
     desktop.state.set_can_lock(options.can_lock);
@@ -205,6 +211,9 @@ impl Desktop<'_> {
             self.receive()?;
             self.collect()?;
             self.collect_vpn();
+            if let Some(cards) = self.cards.as_ref().and_then(CardsLink::list) {
+                self.state.cards_read(&cards);
+            }
             self.tick()?;
             self.check_deadline();
             for event in self.state.take_sounds() {
@@ -237,6 +246,7 @@ impl Desktop<'_> {
         }
         let mut handles = vec![&self.display.0.0, self.applications.handle()];
         handles.extend(self.vpn.as_ref().map(VpnLink::handle));
+        handles.extend(self.cards.as_ref().map(CardsLink::handle));
         match wait(&handles, Some(next)) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(Problem::Drawing(format!("attesa fallita: {error:?}"))),

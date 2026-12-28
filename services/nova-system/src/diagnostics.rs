@@ -20,7 +20,7 @@ pub(crate) fn save(base: &Base, services: &mut Services, memory: u64) {
         started: Date(nova_rt::date()).to_string(),
         processor: processor(),
         memory,
-        devices: base.devices.report.clone(),
+        devices: base.devices.report(),
         services: core::mem::take(&mut services.report),
     };
     if let Err(problem) = write(base, &report) {

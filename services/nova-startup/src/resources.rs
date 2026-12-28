@@ -19,9 +19,32 @@ use crate::Error;
 
 /// Dispositivo del computer.
 pub struct Owned {
+    /// Diverso per ogni dispositivo ricevuto.
+    pub number: u32,
     pub device: Device,
     /// Collegato a computer acceso.
     pub is_late: bool,
+    /// Alloggiamento in cui si può collegare e togliere a computer acceso, comune a tutti i dispositivi di una scheda.
+    /// Zero se è fisso.
+    pub bay: u8,
+    /// Il computer può limitare la memoria che raggiunge.
+    pub is_isolated: bool,
+}
+
+impl Owned {
+    /// Da un messaggio del kernel, vedere [`DEVICE`].
+    fn read(number: u32, device: Handle, data: &[u8], is_late: bool) -> Option<Self> {
+        let &[bay, is_isolated] = data else {
+            return None;
+        };
+        Some(Self {
+            number,
+            device: Device(device),
+            is_late,
+            bay,
+            is_isolated: is_isolated != 0,
+        })
+    }
 }
 
 pub struct Resources {
@@ -30,6 +53,8 @@ pub struct Resources {
     is_open: Cell<bool>,
     programs: BTreeMap<String, Program>,
     devices: RefCell<Vec<Owned>>,
+    /// Dispositivi ricevuti finora.
+    received: Cell<u32>,
     /// Volume da cui leggere i programmi. Lo sceglie la configurazione di avvio: un altro disco
     /// collegato al computer non può sostituirlo.
     pub volume: Option<Guid>,
@@ -47,6 +72,7 @@ impl Resources {
             is_open: Cell::new(false),
             programs: BTreeMap::new(),
             devices: RefCell::default(),
+            received: Cell::new(0),
             volume: None,
             boot: None,
             machine: None,
@@ -73,9 +99,9 @@ impl Resources {
                     resources.programs.insert(name.into(), Program(program));
                 }
                 (PROTOCOL, DEVICE, Some(device)) => {
-                    let device = Device(device);
-                    let is_late = false;
-                    resources.devices.get_mut().push(Owned { device, is_late });
+                    let number = resources.received.replace(resources.received.get() + 1);
+                    let device = Owned::read(number, device, data, false).ok_or(Error::Reply)?;
+                    resources.devices.get_mut().push(device);
                 }
                 (PROTOCOL, MACHINE, Some(machine)) => resources.machine = Some(machine),
                 (PROTOCOL, START, None) => {
@@ -107,14 +133,15 @@ impl Resources {
         if !self.is_open.get() {
             return false;
         }
-        match self.kernel.receive(&mut [], Some(Duration::ZERO)) {
+        let mut data = [0; 2];
+        match self.kernel.receive(&mut data, Some(Duration::ZERO)) {
             Ok(received) => {
                 let [device, ..] = received.handles;
                 let is_device = (received.protocol, received.kind) == (PROTOCOL, DEVICE);
-                let device = device.filter(|_| is_device).map(|device| Owned {
-                    device: Device(device),
-                    is_late: true,
-                });
+                let device = device.filter(|_| is_device);
+                let number = self.received.replace(self.received.get().wrapping_add(1));
+                let device = device
+                    .and_then(|device| Owned::read(number, device, &data[..received.length], true));
                 let is_new = device.is_some();
                 self.devices.borrow_mut().extend(device);
                 is_new
@@ -131,6 +158,13 @@ impl Resources {
     pub fn forget_removed(&self) {
         let is_here = |owned: &Owned| wait(&[&owned.device.0], Some(Duration::ZERO)).is_err();
         self.devices.borrow_mut().retain(is_here);
+    }
+
+    /// Vero se il dispositivo con questo numero c'è ancora e nessuno sta per toglierlo.
+    pub fn is_present(&self, number: u32) -> bool {
+        let devices = self.devices.borrow();
+        let owned = devices.iter().find(|owned| owned.number == number);
+        owned.is_some_and(|owned| wait(&[&owned.device.0], Some(Duration::ZERO)).is_err())
     }
 
     pub fn program(&self, name: &'static str) -> Result<&Program, Error> {

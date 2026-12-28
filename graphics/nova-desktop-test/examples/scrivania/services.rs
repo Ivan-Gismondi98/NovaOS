@@ -10,6 +10,7 @@ use std::rc::Rc;
 use nova_app_manifest::{Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
+use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
@@ -25,12 +26,13 @@ use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary};
 use rusty_settings::Services as _;
 use rusty_settings::{
-    BackupContents, Connection, Entry, FirewallChange, Grant, Installation, PackageError,
-    PackageFile, Page, Permission, Question, Refusal, Role, SavedVpn, Sounds, UpdateError,
-    UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
+    BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
+    Installation, PackageError, PackageFile, Page, Permission, Question, Refusal, Role, SavedVpn,
+    Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
 };
 use rusty_shot::Places;
 
+use crate::cards::{Cards, Model};
 use crate::copies::Copies;
 use crate::files;
 
@@ -73,6 +75,7 @@ struct World {
     copies: Copies,
     vpns: Vpns,
     updates: Updates,
+    cards: Cards,
     packages: Vec<Application>,
     package: PackageChoice,
 }
@@ -175,6 +178,7 @@ impl Services {
             updates: Updates::default(),
             packages: ["appunti", "ricette"].map(package).into(),
             package: PackageChoice::default(),
+            cards: Cards::default(),
         })))
     }
 
@@ -236,6 +240,24 @@ impl Services {
     /// Collega il disco delle copie, che può contenere quelle di un altro utente.
     pub(crate) fn plug_copies(&self, is_used: bool) {
         self.0.borrow_mut().copies.plug(is_used);
+    }
+
+    pub(crate) fn plug_card(&self, model: Model) {
+        self.0.borrow_mut().cards.plug(model);
+    }
+
+    pub(crate) fn unplug_card(&self, model: Model) {
+        self.0.borrow_mut().cards.unplug(model);
+    }
+
+    /// Vero una sola volta per ogni cambiamento dell'elenco, come l'avviso del sistema.
+    pub(crate) fn are_cards_new(&self) -> bool {
+        self.0.borrow_mut().cards.have_changed()
+    }
+
+    /// Le stesse schede, per la scrivania.
+    pub(crate) fn connected_cards(&self) -> Vec<Card> {
+        self.0.borrow().cards.list.connected.clone()
     }
 
     pub(crate) fn set_versions(&self, versions: Versions) {
@@ -760,6 +782,16 @@ impl rusty_settings::Services for Services {
 
     fn answer(&mut self) -> Option<Result<(), Refusal>> {
         self.0.borrow_mut().answer.take()
+    }
+
+    fn cards(&mut self) -> Option<CardList> {
+        let world = self.0.borrow();
+        (world.user.role != Role::Guest).then(|| world.cards.list.clone())
+    }
+
+    fn change_cards(&mut self, change: CardChange) -> Result<(), CardError> {
+        let world = &mut *self.0.borrow_mut();
+        world.cards.change(change, world.now * 60)
     }
 
     fn vpns(&mut self) -> Option<Vpns> {

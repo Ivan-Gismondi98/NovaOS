@@ -23,7 +23,7 @@ use nova_hal::{Cache, DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Interrupts, Kind,
-    Region, SavedConfiguration, command,
+    Region, SavedConfiguration, Slot, command,
 };
 use nova_speculation::{barrier, confine};
 
@@ -324,6 +324,32 @@ impl Device {
             waiters: Waiters::new(),
             table: Lock::new(None),
         }
+    }
+
+    /// Bus dell'alloggiamento che contiene il dispositivo, anche oltre altri collegamenti, se si può togliere a computer
+    /// acceso. Zero se è fisso. Vale anche per gli alloggiamenti lasciati al firmware.
+    pub(crate) fn bay(&self) -> u8 {
+        let mut devices = DEVICES.lock();
+        let Some(Devices {
+            configuration,
+            list,
+        }) = devices.as_mut()
+        else {
+            return 0;
+        };
+        let mut bus = self.function.address.bus;
+        // Un elenco incoerente non deve bloccare l'avvio.
+        for _ in 0..list.len() {
+            let mut bridges = list.iter().map(|device| &device.function);
+            let Some(bridge) = bridges.find(|bridge| bridge.kind == Kind::Bridge(bus)) else {
+                return 0;
+            };
+            if Slot::read(configuration, bridge).is_some() {
+                return bus;
+            }
+            bus = bridge.address.bus;
+        }
+        0
     }
 
     /// Vero quando chi usa il dispositivo deve lasciarlo, perché sta per essere tolto o non c'è più.

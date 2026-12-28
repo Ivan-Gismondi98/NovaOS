@@ -14,6 +14,7 @@ use nova_backup_control::{
 use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
 };
+use nova_device_access_client::{Cards, Error as CardFailure};
 use nova_display_client::{Door as DisplayDoor, Error as DisplayError};
 use nova_file_choice::{Chosen, MAX_FILE, Parts, Pending, Wanted};
 use nova_identity_client::{
@@ -33,6 +34,7 @@ use nova_preferences::{Gestures, Preferences};
 use nova_preferences_client::{
     Door, Error, Refusal as PreferencesRefusal, Request as Preference, Settings as Channel,
 };
+use nova_rt::ipc::Event as CardNews;
 use nova_rt::{CallError, ipc};
 use nova_sound::Direction;
 use nova_system_sounds_client::{
@@ -45,10 +47,11 @@ use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
 
 use crate::installation::{PackageSource, Worker, describe, open_package};
 use crate::{
-    BackupContents, Connection, Entry, FirewallChange, Grant, InstallError, Installation, MINIMUM,
-    PackageError, PackageFile, Page, Permission, Question, Refusal as UserRefusal, Role, SIZE,
-    SavedVpn, Services, Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
-    WRONG_SOUND, facts, heard, list_profiles, read_profile, save_profile,
+    BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
+    InstallError, Installation, MINIMUM, PackageError, PackageFile, Page, Permission, Question,
+    Refusal as UserRefusal, Role, SIZE, SavedVpn, Services, Sounds, TITLE, UpdateError, UpdateFile,
+    User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard, list_profiles, read_profile,
+    save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -118,6 +121,8 @@ pub struct System {
     /// Applicazione che l'utente ha scelto, da installare.
     package: Option<PackageSource>,
     package_installation: Option<Worker<PackageRefusal>>,
+    /// Con l'evento che ne segnala i cambiamenti. Assenti per un ospite.
+    cards: Option<(Cards, CardNews)>,
 }
 
 impl System {
@@ -147,6 +152,9 @@ impl System {
             packages: service(nova_package_client::SERVICE).map(Packages),
             package: None,
             package_installation: None,
+            cards: service(nova_device_access_client::SERVICE)
+                .map(Cards)
+                .and_then(|cards| cards.watch().ok().map(|news| (cards, news))),
         }
     }
 
@@ -313,6 +321,13 @@ impl System {
             name: manifest.name,
             title: manifest.title,
         })
+    }
+}
+
+fn card_error(error: CardFailure) -> CardError {
+    match error {
+        CardFailure::Refused(failure) => CardError::Refused(failure),
+        CardFailure::Unavailable => CardError::Unavailable,
     }
 }
 
@@ -874,6 +889,44 @@ impl Services for System {
     fn remove_package(&mut self, name: &str) -> Result<(), PackageError> {
         let administrator = self.open_packages()?;
         Ok(administrator.perform(&PackageRequest::Uninstall(name), TIMEOUT)?)
+    }
+
+    fn cards(&mut self) -> Option<CardList> {
+        let (cards, _) = self.cards.as_ref()?;
+        let read = || {
+            let mut list = CardList::default();
+            while let Some(card) = cards.card(list.connected.len() as u32)? {
+                list.connected.push(card);
+            }
+            while let Some(card) = cards.known(list.known.len() as u32)? {
+                list.known.push(card);
+            }
+            Ok::<_, CardFailure>(list)
+        };
+        read().ok()
+    }
+
+    fn cards_handle(&self) -> Option<&nova_rt::ipc::Handle> {
+        self.cards.as_ref().map(|(_, news)| &news.0)
+    }
+
+    fn change_cards(&mut self, change: CardChange) -> Result<(), CardError> {
+        let (cards, _) = self.cards.as_ref().ok_or(CardError::Unavailable)?;
+        let ticket = || {
+            let administration = self.administration.as_ref().ok_or(CardError::Expired)?;
+            match administration.ask(&IdentityRequest::AuthorizeDevice, TIMEOUT) {
+                Ok((IdentityReply::Ticket(ticket), _)) => Ok(ticket.0),
+                _ => Err(CardError::Expired),
+            }
+        };
+        let result = match change {
+            CardChange::Allow { card, is_permanent } => cards.allow(ticket()?, card, is_permanent),
+            CardChange::Refuse(card) => cards.refuse(card),
+            CardChange::Revoke(card) => cards.revoke(ticket()?, card),
+            CardChange::Stop(card) => cards.stop(card),
+            CardChange::Forget(serial) => cards.forget(ticket()?, serial),
+        };
+        result.map_err(card_error)
     }
 
     fn date(&mut self) -> u64 {

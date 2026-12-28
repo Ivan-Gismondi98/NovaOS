@@ -408,12 +408,18 @@ impl Settings {
         preferences.map_or(TimeZone::INITIAL, |preferences| preferences.time_zone)
     }
 
+    /// Per esempio `dom 27 dic 2026`.
+    pub(crate) fn written_day(&self, time: u64) -> String {
+        let local = nova_time_zone::local_seconds(self.zone(), time);
+        let (year, ..) = calendar(local);
+        format!("{} {year}", short_date(local))
+    }
+
     /// Per esempio `dom 27 dic 2026, 17:40`.
     pub(crate) fn written_time(&self, time: u64) -> String {
         let local = nova_time_zone::local_seconds(self.zone(), time);
         let (hours, minutes) = (local / 3600 % 24, local / 60 % 60);
-        let (year, ..) = calendar(local);
-        format!("{} {year}, {hours:02}:{minutes:02}", short_date(local))
+        format!("{}, {hours:02}:{minutes:02}", self.written_day(time))
     }
 
     /// Nome della cartella in cui si ripristina una copia.
