@@ -539,7 +539,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 - RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca: oggi il disco non è cifrato e l'avvio non è protetto. Un amministratore vi legge il registro dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
 
-- Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sei errori, tre dei quali permettevano a un altro computer di fermare la rete.
+- Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sette errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.
 - Il kernel si esamina con GDB: `cargo nova debug` lo avvia fermo, e il debugger ne mostra funzioni, righe del codice e valori.
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
