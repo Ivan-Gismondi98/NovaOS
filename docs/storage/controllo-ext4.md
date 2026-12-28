@@ -2,7 +2,7 @@
 
 `storage/nova-ext4-check` controlla per intero un filesystem ext4 che nessuno sta usando e corregge ciò che può, senza bisogno di Linux. I motivi delle scelte sono nella [decisione 0169](../decisions/0169-controllo-ext4.md).
 
-Lo usa la [riparazione](../boot/riparazione.md) del sistema. **Manca ancora il programma per l'utente.**
+Lo usano la [riparazione](../boot/riparazione.md) del sistema e il servizio che ripara i [dischi esterni](riparazione-dischi.md). **Manca ancora la finestra per l'utente.**
 
 ## Regola
 
@@ -88,7 +88,7 @@ Le protezioni:
 
 Ogni operazione restituisce una riga di rapporto con data, percorso, danno ed effetto. Chi la chiama la conserva fuori dal disco riparato, se può.
 
-Esame, recupero ed eliminazione sono le prime tre delle quattro tappe della decisione [0193](../decisions/0193-riparazione-che-elimina.md). Manca la finestra per l'utente.
+Esame, recupero ed eliminazione sono le prime tre delle quattro tappe della decisione [0193](../decisions/0193-riparazione-che-elimina.md). Della quarta c'è il [servizio](riparazione-dischi.md), manca la finestra.
 
 ## Interruzioni
 

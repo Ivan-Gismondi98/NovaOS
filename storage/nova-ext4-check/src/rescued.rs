@@ -52,6 +52,8 @@ pub struct Rescued {
     pub bytes: u64,
     /// File e cartelle di cui si sono persi nome e posizione, tra quelli copiati.
     pub nameless: u64,
+    /// File e cartelle non copiati perché non c'era più posto.
+    pub too_large: u64,
     /// Le modifiche in sospeso erano tutte complete o completabili. Altrimenti le ultime possono mancare.
     pub is_current: bool,
     /// Il rapporto si trova anche accanto ai file.

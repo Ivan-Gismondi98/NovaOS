@@ -112,6 +112,14 @@ impl<S> Entry<S> {
         };
     }
 
+    /// Il filesystem può essere stato riparato: gli errori precedenti non contano più.
+    pub fn retry(&mut self) {
+        if matches!(self.phase, Phase::Paused(_) | Phase::Failed) {
+            self.phase = Phase::Idle;
+            self.failures = Failures::default();
+        }
+    }
+
     /// Registra la fine del servizio, che restituisce insieme alla richiesta di chiusura.
     pub fn end(&mut self, how: Ended, now: Duration) -> Option<(S, bool)> {
         let Phase::Active {

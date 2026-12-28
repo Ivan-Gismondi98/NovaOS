@@ -26,7 +26,7 @@ Il responsabile del progetto ha approvato il piano il 27 dicembre 2026, con **un
 1. elenco di ciò che si perderebbe, realizzato in `nova-ext4-check`;
 2. recupero su un altro disco, realizzato in `nova-ext4-check`;
 3. eliminazione con conferma, realizzata in `nova-ext4-check`;
-4. finestra per l'utente.
+4. finestra per l'utente. Il servizio che la finestra userà è realizzato: decisione [0196](0196-servizio-di-riparazione.md).
 
 Il recupero su un altro disco non è obbligatorio, ma se manca un disco l'utente lo sa prima di ogni conferma.
 

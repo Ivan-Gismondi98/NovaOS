@@ -99,6 +99,8 @@ pub(crate) enum Devices {
     HotPlug,
     /// Copie automatiche su un disco USB.
     Backups,
+    /// Riparazione di un disco USB.
+    Repairs,
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
@@ -205,6 +207,7 @@ impl Devices {
                 | Self::UsbInteraction
                 | Self::HotPlug
                 | Self::Backups
+                | Self::Repairs
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
@@ -2246,6 +2249,30 @@ pub(crate) const ALL: &[Scenario] = &[
             "Copia di sicurezza già presente",
             "Suono file.backup-fallito: Unavailable",
             "Copie automatiche provate",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "riparazione-esterna",
+        description: "riparazione di un disco USB danneggiato, con i dischi tolti durante il lavoro",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Repairs,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Perdite trovate: 3",
+            "Disco pieno, file esclusi: ",
+            "Disco su cui copiare tolto",
+            "Disco danneggiato tolto",
+            "Recuperati in: ",
+            "Disco in eliminazione tolto",
+            "Eliminato /lavoro/perso 2.txt",
+            "Eseguito: /lavoro/perso 2.txt",
+            "Riparazione provata",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

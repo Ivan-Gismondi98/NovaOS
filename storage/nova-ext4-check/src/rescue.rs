@@ -163,6 +163,7 @@ impl<D: Disk> Rescue<'_, '_, D> {
         if !matches!(error, Full | TooLarge | Unsupported | Invalid | Exists) {
             return Err(Error::Target(error));
         }
+        self.result.too_large += u64::from(error == Full);
         self.note(path, Fate::Refused(error));
         Ok(())
     }

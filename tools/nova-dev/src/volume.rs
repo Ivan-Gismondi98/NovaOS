@@ -196,6 +196,20 @@ pub(crate) fn create_backups(directory: &Path, programs: &[(&str, PathBuf)]) -> 
     )
 }
 
+/// Come [`create`], con il programma che ripara i dischi e quello che lo prova.
+pub(crate) fn create_repairs(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    add_services(directory)?;
+    let test = find(programs, "prova-riparazione")?;
+    let repair = find(programs, "riparazione-dischi")?;
+    create(
+        directory,
+        &[
+            ("sessione", test.clone()),
+            ("riparazione-dischi", repair.clone()),
+        ],
+    )
+}
+
 /// Come [`create`], con un programma che apre finestre al posto della sessione.
 pub(crate) fn create_windows(
     directory: &Path,

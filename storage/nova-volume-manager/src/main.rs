@@ -22,6 +22,7 @@ use alloc::boxed::Box;
 use core::arch::naked_asm;
 use core::cell::RefCell;
 use core::fmt;
+use core::iter;
 use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
@@ -203,6 +204,14 @@ struct Slot {
     is_readable: bool,
     /// Intanto i suoi volumi risultano assenti.
     preparation: Option<Preparation>,
+    repair: Option<Repair>,
+}
+
+/// Un volume affidato a chi lo ripara, che lo legge e lo scrive senza passare da un filesystem.
+struct Repair {
+    volume: Id,
+    /// L'altra parte lo chiude alla fine.
+    end: Channel,
 }
 
 /// Un disco che si sta cancellando, o su cui si sta creando un volume.
@@ -220,6 +229,7 @@ impl Slot {
             connection: 0,
             is_readable: true,
             preparation: None,
+            repair: None,
         }
     }
 }
@@ -266,7 +276,7 @@ impl Manager {
 
     /// Vero se un driver ha segnalato dischi nuovi.
     fn wait(&self) -> bool {
-        const MAX: usize = 1 + 2 * MAX_SOURCES + MAX_DISKS + MAX_ACTIVE + MAX_CLIENTS;
+        const MAX: usize = 1 + 2 * MAX_SOURCES + 2 * MAX_DISKS + MAX_ACTIVE + MAX_CLIENTS;
         let mut handles = [&self.owner.0; MAX];
         let mut count = 1;
         let sources = || self.sources.iter().flatten();
@@ -276,7 +286,10 @@ impl Manager {
         let clients = self.clients.iter().flatten();
         let channels = channels.chain(clients.map(|client| &client.channel.0));
         let disks = self.disks.iter().flatten();
-        let disks = disks.map(|slot| &slot.disk.channel().0);
+        let disks = disks.flat_map(|slot| {
+            let repair = slot.repair.as_ref().map(|repair| &repair.end.0);
+            iter::once(&slot.disk.channel().0).chain(repair)
+        });
         let services = self.catalog.entries().iter().filter_map(|entry| {
             let Phase::Active { service, .. } = &entry.phase else {
                 return None;
@@ -383,7 +396,7 @@ impl Manager {
                 self.send(CLOSED, &data, None);
             }
         }
-        if has_ended | self.check_preparations() {
+        if has_ended | self.check_preparations() | self.check_repairs() {
             self.announce();
         }
     }
@@ -412,7 +425,7 @@ impl Manager {
         }
         let handle = handles[0].take();
         let result = match (received.protocol, received.kind, handle) {
-            (PROTOCOL, ADD_CLIENT, Some(client)) => self.add_client(Channel(client)),
+            (PROTOCOL, ADD_CLIENT, Some(client)) => self.add_client(Channel(client), true),
             (PROTOCOL, SET_PROGRAM, Some(program)) => self.set_program(Program(program), data),
             (PROTOCOL, ADD_DISK, Some(disk)) => self.add_disk(Channel(disk), data),
             (PROTOCOL, ADD_EXTERNAL_DISK, Some(disk)) => self.add_single(Channel(disk)),
@@ -493,6 +506,9 @@ impl Manager {
         request: &OpenRequest<'_>,
         can_change: bool,
     ) -> Result<Handle, Refusal> {
+        if self.is_repairing(&request.id) {
+            return Err(Refusal::Busy);
+        }
         let active = self.active();
         let entry = self.catalog.find(&request.id).ok_or(Refusal::Missing)?;
         let now = nova_rt::now();

@@ -70,17 +70,24 @@ pub struct Operation {
 impl fmt::Display for Operation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { loss, effect, .. } = self;
-        match &loss.paths[..] {
-            [] if loss.number == 0 => formatter.write_str("registro delle modifiche")?,
-            [] => write!(formatter, "#{}", loss.number)?,
+        write!(formatter, "{loss}: {effect}")
+    }
+}
+
+/// I nomi di ciò che è danneggiato, per l'utente.
+impl fmt::Display for Loss {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.paths[..] {
+            [] if self.number == 0 => formatter.write_str("registro delle modifiche"),
+            [] => write!(formatter, "#{}", self.number),
             paths => {
                 for (index, path) in paths.iter().enumerate() {
                     let separator = if index == 0 { "" } else { ", " };
                     write!(formatter, "{separator}{}", Shown(&path.bytes))?;
                 }
+                Ok(())
             }
         }
-        write!(formatter, ": {effect}")
     }
 }
 

@@ -4,7 +4,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch) e [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch) e [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch) e [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch); tolti esempi, prove separate e misure |
@@ -45,6 +45,12 @@ La modifica scarta le copie superate da una più recente, che nessuno leggeva o 
 ## `rsext4-0006`: estensioni alterate
 
 Un file ext4 elenca le parti del disco che occupa. Se un disco alterato ne contiene due sovrapposte, fuori ordine o oltre la dimensione massima, la lettura superava lo spazio previsto e si interrompeva, fermando il servizio dei file. Ora risponde che il disco è danneggiato. Il difetto è stato trovato dalle [prove con dati alterati](../docs/development/prove-con-dati-alterati.md), che conservano il caso.
+
+## `rsext4-0007`: spazio dei file incompleti
+
+Prima di scrivere, la libreria riserva i blocchi del file. Se il disco è pieno la scrittura non riesce, ma i blocchi già riservati restano al file. Eliminandolo venivano liberati solo quelli con un contenuto: gli altri restavano occupati per sempre, senza appartenere a nessuno, finché un controllo del disco non li recuperava. I dati degli altri file non erano in pericolo.
+
+La modifica li libera tutti. Senza, la prova `a_file_that_does_not_fit_leaves_nothing_behind` fallisce. Il difetto è stato trovato copiando i file recuperati su un disco troppo piccolo.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 
