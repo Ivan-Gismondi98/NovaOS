@@ -26,6 +26,12 @@ pub(crate) fn engine() -> Option<PathBuf> {
     env::var_os("NOVA_MOTORE").map(PathBuf::from)
 }
 
+/// Solo gli scenari del browser hanno il suo pacchetto.
+pub(crate) fn is_installed() -> bool {
+    let scenario = env::args().nth(2);
+    scenario.is_some_and(|name| name.starts_with("browser"))
+}
+
 /// Da qui in poi si trovano i siti simulati, gli stessi della rete di `tools/nova-dev`.
 pub(crate) fn start_sites() -> Outcome {
     let sites = Sites::start()?;

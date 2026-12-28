@@ -169,8 +169,7 @@ impl Services {
             entry("appunti", "Appunti", Vec::new()),
             entry("ricette", "Ricette", recipes),
         ];
-        // Solo gli scenari con un motore lo installano.
-        if browser::engine().is_some() {
+        if browser::is_installed() {
             let internet = permission(Resource::Network, "Aprire i siti e cercare con DuckDuckGo.");
             applications.push(entry(BROWSER, nova_browser::TITLE, vec![internet]));
         }
