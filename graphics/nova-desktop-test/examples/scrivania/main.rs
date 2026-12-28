@@ -890,6 +890,9 @@ fn mario_linux(session: &mut Session) -> Outcome {
     session.look("aperta")?;
     session.write("prova")?;
     session.look("scritta")?;
+    session.control((0x06, "c"))?;
+    session.control((0x19, "v"))?;
+    session.look("incollata")?;
     session.click_inside((200, 150))?;
     session.look("segno")?;
     session.click_secondary_inside((100, 100))?;

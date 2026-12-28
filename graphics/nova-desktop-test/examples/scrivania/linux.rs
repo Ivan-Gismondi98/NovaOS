@@ -3,12 +3,14 @@
 #[path = "../../../../compat/nova-linux-test/src/drawing.rs"]
 mod drawing;
 
-use nova_display_protocol::{Button, EventKind, Phase, Point};
+use nova_display_protocol::{Button, EventKind, Modifiers, Phase, Point};
 
 use drawing::{Drawing, MENU, TEXT};
 pub(crate) use drawing::{MINIMUM, SIZE};
 
 const BACKSPACE: u16 = 0x2a;
+const COPY: u16 = 0x06;
+const PASTE: u16 = 0x19;
 
 #[derive(Default)]
 pub(crate) struct Foreign {
@@ -16,6 +18,7 @@ pub(crate) struct Foreign {
     /// Angolo del menu aperto.
     menu: Option<(i32, i32)>,
     pointer: (i32, i32),
+    copied: String,
     size: (i32, i32),
 }
 
@@ -53,6 +56,16 @@ impl Foreign {
                 is_pressed: true,
                 ..
             } => drop(self.drawing.text.pop()),
+            EventKind::Key {
+                code,
+                is_pressed: true,
+                modifiers: Modifiers { control: true, .. },
+                ..
+            } => match code {
+                COPY => self.copied.clone_from(&self.drawing.text),
+                PASTE => self.drawing.text.push_str(&self.copied),
+                _ => {}
+            },
             _ => {}
         }
     }

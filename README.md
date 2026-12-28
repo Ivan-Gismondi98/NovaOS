@@ -494,13 +494,13 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
 - `git`, `python3.12`, `perl` e `curl`;
 - `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS. Il microfono richiede il permesso;
-- programmi con finestre che usano Wayland, come l'editor `l3afpad` e la calcolatrice `galculator`, scritti con GTK. La cornice è quella di NOVA OS, e il testo segue la tastiera scelta nel sistema.
+- programmi con finestre che usano Wayland, come l'editor `l3afpad` e la calcolatrice `galculator`, scritti con GTK. La cornice è quella di NOVA OS, il testo segue la tastiera scelta nel sistema, e si copia e incolla tra questi programmi e gli altri.
 
 ![Un editor di Ubuntu, scritto con GTK, in una finestra di NOVA OS](docs/design/prototipo/nova-os-programma-linux.jpg)
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
 
-**Limiti:** non funzionano i programmi con finestre che usano solo X11 o l'accelerazione grafica, e quelli che richiedono il kernel Linux, come i contenitori. Gli appunti non passano ancora tra un programma Linux e gli altri. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
+**Limiti:** non funzionano i programmi con finestre che usano solo X11 o l'accelerazione grafica, e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
 
 **Approfondimenti:** [funzionamento e chiamate tradotte](docs/compat/programmi-linux.md), [terminale](docs/compat/terminale.md)
 <!-- fine area: linux -->

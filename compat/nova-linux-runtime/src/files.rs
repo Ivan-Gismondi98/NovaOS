@@ -782,6 +782,11 @@ impl Files {
         self.insert(open, options & flags::CLOSE_ON_EXEC != 0, 0)
     }
 
+    /// Aggiunge un file ricevuto da una presa.
+    pub(crate) fn accept_file(&mut self, open: Rc<Open>, closes: bool) -> Result<u64, Errno> {
+        self.insert(open, closes, 0)
+    }
+
     /// Esegue un'operazione su una presa di rete. `direction` è uno se scrive, zero negli altri casi.
     pub(crate) fn with_socket<T>(
         &self,
@@ -814,13 +819,7 @@ impl Files {
         self.count(&open, 1);
         match &open.source {
             Source::Null | Source::Zero | Source::Random => Ok(source.len()),
-            Source::Writer(writer) | Source::Pair(_, writer) => {
-                writer.try_write(source).map_err(|error| match error {
-                    CallError::Busy => Errno::TryAgain,
-                    CallError::Closed => Errno::Pipe,
-                    _ => Errno::Io,
-                })
-            }
+            Source::Writer(_) | Source::Pair(..) => open.try_write(source),
             Source::Terminal(terminal) => {
                 let result = terminal.output.try_write(source);
                 result.map_err(|error| match error {
@@ -1322,6 +1321,29 @@ impl Open {
             path: Vec::new(),
             flags: Cell::new(flags),
             operations: Default::default(),
+        })
+    }
+
+    pub(crate) fn in_memory(file: Rc<MemoryFile>) -> Rc<Self> {
+        Self::unnamed(Source::Memory(file, Cell::new(0)), flags::READ_WRITE)
+    }
+
+    pub(crate) fn memory(&self) -> Option<&Rc<MemoryFile>> {
+        match &self.source {
+            Source::Memory(file, _) => Some(file),
+            _ => None,
+        }
+    }
+
+    /// Scrive in un flusso i byte che trovano posto.
+    pub(crate) fn try_write(&self, source: &[u8]) -> Result<usize, Errno> {
+        let (Source::Writer(writer) | Source::Pair(_, writer)) = &self.source else {
+            return Err(Errno::BadFile);
+        };
+        writer.try_write(source).map_err(|error| match error {
+            CallError::Busy => Errno::TryAgain,
+            CallError::Closed => Errno::Pipe,
+            _ => Errno::Io,
         })
     }
 

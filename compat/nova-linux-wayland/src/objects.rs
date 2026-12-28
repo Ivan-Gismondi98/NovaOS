@@ -2,11 +2,12 @@
 
 use alloc::rc::Rc;
 
+use crate::clipboard::Copied;
 use crate::surface::{Buffer, Pool, Positioner, Region};
 
 /// `wl_display`, che esiste dall'inizio.
 pub(crate) const DISPLAY: u32 = 1;
-/// Da qui in poi i numeri li sceglierebbe il servizio.
+/// Da qui in poi i numeri li sceglie il servizio.
 pub(crate) const LAST: u32 = 0xfeff_ffff;
 /// Oggetti di un programma, al massimo.
 pub(crate) const MAX_OBJECTS: usize = 1 << 16;
@@ -43,10 +44,12 @@ pub(crate) enum Object<F> {
     Frame,
     ShapeManager,
     Shape,
-    /// Appunti e trascinamenti: il programma li può creare, ma per ora non escono da lui.
+    /// Appunti e trascinamenti, che per ora non escono dal programma.
     DataManager,
-    DataSource,
+    DataSource(Copied),
     DataDevice,
+    /// Gli appunti, offerti al programma.
+    DataOffer,
 }
 
 /// Ciò che il programma può creare dal registro: nome, versione e oggetto.

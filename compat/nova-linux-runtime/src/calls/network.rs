@@ -3,7 +3,7 @@
 use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::{Cell, OnceCell};
+use core::cell::OnceCell;
 use core::net::SocketAddr;
 use core::time::Duration;
 
@@ -12,7 +12,6 @@ use nova_linux_abi::{Errno, IPV4, IPV6, MAX_ADDRESS, address_family, read_addres
 use super::signals::PIPE;
 use super::{Linux, MAX_PARTS};
 use crate::files::{Files, INPUT, OUTPUT, Open, Source, flags};
-use crate::shared::MemoryFile;
 use crate::sockets::Socket;
 use crate::wayland::{self, Screen};
 
@@ -185,7 +184,7 @@ impl Linux {
         &self,
         open: &Open,
         data: &[u8],
-        files: Vec<Rc<MemoryFile>>,
+        files: Vec<Rc<Open>>,
     ) -> Result<u64, Errno> {
         let Source::Local(screen) = &open.source else {
             return Err(Errno::NotSocket);
@@ -200,7 +199,7 @@ impl Linux {
     }
 
     /// File indicati dai dati di controllo di un messaggio.
-    fn attached(&self, address: u64, length: u64) -> Result<Vec<Rc<MemoryFile>>, Errno> {
+    fn attached(&self, address: u64, length: u64) -> Result<Vec<Rc<Open>>, Errno> {
         /// Lunghezza, livello e tipo.
         const HEAD: usize = 16;
         const LONGEST: u64 = 4096;
@@ -219,11 +218,14 @@ impl Linux {
             }
             for number in part.as_chunks().0 {
                 let open = self.files.get(u32::from_le_bytes(*number).into())?;
-                let Source::Memory(file, _) = &open.source else {
-                    // La memoria di un altro file non si può condividere.
+                // Per la presa delle finestre gli altri non hanno senso.
+                if !matches!(
+                    open.source,
+                    Source::Memory(..) | Source::Writer(_) | Source::Pair(..)
+                ) {
                     return Err(Errno::NotSupported);
-                };
-                files.push(Rc::clone(file));
+                }
+                files.push(open);
             }
             rest = rest.get(size.next_multiple_of(8)..).unwrap_or_default();
         }
@@ -275,9 +277,8 @@ impl Linux {
             let closes = options & CLOSE_ON_EXEC != 0;
             let mut numbers = Vec::new();
             for file in files.into_iter().take(fitting) {
-                let source = Source::Memory(file, Cell::new(0));
-                let options = if closes { flags::CLOSE_ON_EXEC } else { 0 };
-                numbers.extend((self.files.add(source, options)? as u32).to_le_bytes());
+                let number = self.files.accept_file(file, closes)?;
+                numbers.extend((number as u32).to_le_bytes());
             }
             if !numbers.is_empty() {
                 let length = 16 + numbers.len() as u64;

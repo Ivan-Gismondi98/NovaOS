@@ -1,11 +1,11 @@
 //! Una finestra, con il protocollo Wayland e senza librerie: disegno in memoria condivisa, una superficie dentro
-//! l'altra, un menu, puntatore e tastiera.
+//! l'altra, un menu, puntatore, tastiera e appunti.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_int, c_void};
 use std::fs::File;
-use std::io;
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -18,6 +18,10 @@ const DISPLAY: u32 = 1;
 const SHARED: c_int = 1;
 const ESCAPE: u32 = 1;
 const BACKSPACE: u32 = 14;
+const COPY: u32 = 46;
+const PASTE: u32 = 47;
+/// Formato dei testi negli appunti.
+const TEXT_FORMAT: &str = "text/plain;charset=utf-8";
 const PRIMARY: u32 = 0x110;
 const SECONDARY: u32 = 0x111;
 
@@ -221,6 +225,13 @@ struct Window {
     pointed: (u32, (i32, i32)),
     keys: HashMap<u32, [char; 2]>,
     is_shifted: bool,
+    is_controlled: bool,
+    clipboard: u32,
+    /// Da cui arrivano gli appunti, che sono l'ultima offerta.
+    device: u32,
+    offer: u32,
+    /// Ciò che il programma ha copiato.
+    copied: (u32, String),
 }
 
 struct Menu {
@@ -256,12 +267,13 @@ pub(crate) fn run() -> io::Result<()> {
         connection.send(request.with(&[version, object as i32]), None)?;
         io::Result::Ok(object)
     };
-    let [compositor, memory, shell, seat, layers] = [
+    let [compositor, memory, shell, seat, layers, clipboard] = [
         bind("wl_compositor", 4)?,
         bind("wl_shm", 1)?,
         bind("xdg_wm_base", 1)?,
         bind("wl_seat", 5)?,
         bind("wl_subcompositor", 1)?,
+        bind("wl_data_device_manager", 3)?,
     ];
     let [
         pointer,
@@ -271,10 +283,12 @@ pub(crate) fn run() -> io::Result<()> {
         window,
         text,
         layer,
-    ] = [(); 7].map(|()| connection.object());
+        device,
+    ] = [(); 8].map(|()| connection.object());
     for request in [
         Request::new(seat, 0).with(&[pointer as i32]),
         Request::new(seat, 1).with(&[keyboard as i32]),
+        Request::new(clipboard, 1).with(&[device as i32, seat as i32]),
         Request::new(compositor, 0).with(&[surface as i32]),
         Request::new(shell, 2).with(&[shell_surface as i32, surface as i32]),
         Request::new(shell_surface, 1).with(&[window as i32]),
@@ -307,6 +321,11 @@ pub(crate) fn run() -> io::Result<()> {
         pointed: (0, (0, 0)),
         keys: HashMap::new(),
         is_shifted: false,
+        is_controlled: false,
+        clipboard,
+        device,
+        offer: 0,
+        copied: (0, String::new()),
     };
     while let Some((object, kind, data)) = window.connection.receive()? {
         if !window.handle(object, kind, &data)? {
@@ -351,6 +370,11 @@ impl Window {
                 }
             }
             1 if menu.is_some_and(|menu| menu.menu == object) => self.close_menu()?,
+            1 if object == self.copied.0 => {
+                let mut file = self.connection.file.take().ok_or(io::ErrorKind::NotFound)?;
+                file.write_all(self.copied.1.as_bytes())?;
+            }
+            5 if object == self.device => self.offer = number(data, 0) as u32,
             _ if object == self.pointer => self.point(kind, data)?,
             _ if object == self.keyboard => return self.press(kind, data),
             _ => {}
@@ -400,6 +424,8 @@ impl Window {
                 match key {
                     ESCAPE => return Ok(false),
                     BACKSPACE => drop(self.drawing.text.pop()),
+                    COPY if self.is_controlled => self.copy(number(data, 0))?,
+                    PASTE if self.is_controlled => self.paste()?,
                     _ => {
                         let letters = self.keys.get(&key);
                         let letter = letters.map(|letters| letters[usize::from(self.is_shifted)]);
@@ -408,10 +434,33 @@ impl Window {
                 }
                 self.draw_text()?;
             }
-            4 => self.is_shifted = number(data, 1) & 1 != 0,
+            4 => {
+                self.is_shifted = number(data, 1) & 1 != 0;
+                self.is_controlled = number(data, 1) & 4 != 0;
+            }
             _ => {}
         }
         Ok(true)
+    }
+
+    fn copy(&mut self, serial: i32) -> io::Result<()> {
+        let source = self.connection.object();
+        self.copied = (source, self.drawing.text.clone());
+        self.send(self.clipboard, 0, &[source as i32])?;
+        let request = Request::new(source, 0).text(TEXT_FORMAT);
+        self.connection.send(request, None)?;
+        self.send(self.device, 1, &[source as i32, serial])
+    }
+
+    /// Aggiunge gli appunti al testo. Intanto non ascolta altro, come fanno alcune librerie.
+    fn paste(&mut self) -> io::Result<()> {
+        let (mut reader, writer) = io::pipe()?;
+        let request = Request::new(self.offer, 1).text(TEXT_FORMAT);
+        let writer = File::from(OwnedFd::from(writer));
+        self.connection.send(request, Some(&writer))?;
+        drop(writer);
+        reader.read_to_string(&mut self.drawing.text)?;
+        Ok(())
     }
 
     fn open_menu(&mut self, x: i32, y: i32, serial: i32) -> io::Result<()> {
