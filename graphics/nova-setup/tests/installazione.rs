@@ -1,4 +1,4 @@
-//! L'installazione come la farebbe una persona, con dischi finti che contano le richieste di scrittura.
+//! Installazione e riparazione come le farebbe una persona, con dischi finti che contano le richieste di scrittura.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,7 +12,7 @@ use std::rc::Rc;
 use nova_display_protocol::{Configuration, EventKind, Scale, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
-use nova_setup::{Computer, Drive, End, Failure, News, Setup};
+use nova_setup::{Computer, Documents, Drive, End, Existing, Failure, Fix, News, Setup, Trouble};
 use nova_ui::core::{Action, SemanticNode};
 use nova_ui::{Application as _, View};
 
@@ -23,6 +23,8 @@ struct World {
     news: VecDeque<News>,
     installed: Vec<(usize, Plan)>,
     looks: usize,
+    checks: Vec<usize>,
+    fixes: Vec<(usize, Fix)>,
     end: Option<End>,
 }
 
@@ -39,6 +41,14 @@ impl Computer for Fake {
 
     fn install(&mut self, number: usize, plan: &Plan) {
         self.0.borrow_mut().installed.push((number, plan.clone()));
+    }
+
+    fn check_documents(&mut self, number: usize) {
+        self.0.borrow_mut().checks.push(number);
+    }
+
+    fn fix(&mut self, number: usize, fix: Fix) {
+        self.0.borrow_mut().fixes.push((number, fix));
     }
 
     fn end(&mut self, end: End) {
@@ -83,6 +93,7 @@ fn drive(number: usize, sectors: u64, partitions: &[(Guid, u64, u64)]) -> Drive 
         has_nova: partitions
             .iter()
             .any(|(kind, ..)| *kind == nova_boot_slots::STATE_PARTITION),
+        existing: None,
         whole: plan(Mode::WholeDisk),
         beside: plan(Mode::FreeSpace),
     }
@@ -161,7 +172,7 @@ const AGREE: &str = "Ho capito: ciò che è elencato andrà perso";
 #[test]
 fn a_blank_disk_needs_one_confirmation() {
     let mut user = User::new([News::Drives(vec![drive(3, 64 * GIB, &[])])]);
-    user.click("Continua");
+    user.click("Installa");
     assert!(!user.has("Accanto a ciò che c'è"));
     user.click("Continua");
     assert!(user.has("Verrà creato") && !user.has("Verrà cancellato"));
@@ -181,7 +192,7 @@ fn data_is_erased_only_after_a_second_confirmation() {
     let windows = Guid::new(0xebd0_a0a2_b9e5_4433_87c0_68b6_b726_99c7);
     let disk = drive(0, 64 * GIB, &[(windows, 2048, 60 * GIB)]);
     let mut user = User::new([News::Drives(vec![disk])]);
-    user.click("Continua");
+    user.click("Installa");
     assert!(user.is_disabled("Accanto a ciò che c'è, nello spazio libero"));
     user.click("Continua");
     assert!(user.has("Partizione 1: dati di Windows"));
@@ -205,7 +216,7 @@ fn free_space_is_the_first_choice() {
     let disk = drive(0, 128 * GIB, &[(LINUX_DATA, 2048, 20 * GIB)]);
     let small = drive(1, GIB, &[]);
     let mut user = User::new([News::Drives(vec![small, disk])]);
-    user.click("Continua");
+    user.click("Installa");
     assert!(user.is_disabled("Disco 1, 1,0 GB"));
     user.click("Continua");
     assert!(user.has("Resta com'è") && !user.has("Verrà cancellato"));
@@ -219,7 +230,7 @@ fn free_space_is_the_first_choice() {
 #[test]
 fn the_user_chooses_among_disks() {
     let mut user = User::new([]);
-    user.click("Continua");
+    user.click("Installa");
     assert!(user.has("Esame dei dischi in corso") && user.is_disabled("Continua"));
     let old = drive(
         1,
@@ -238,7 +249,7 @@ fn the_user_chooses_among_disks() {
 fn a_changed_disk_is_examined_again() {
     let disk = drive(0, 64 * GIB, &[]);
     let mut user = User::new([News::Drives(vec![disk.clone()])]);
-    user.click("Continua");
+    user.click("Installa");
     user.click("Continua");
     user.click("Installa");
     user.tell(News::Failed(Failure::Changed));
@@ -277,7 +288,7 @@ fn every_step_fits_a_small_screen() {
         );
     };
     check(&mut user);
-    user.click("Continua");
+    user.click("Installa");
     user.click("Disco 1, 68,7 GB");
     user.click("Su tutto il disco, cancellando ciò che contiene");
     check(&mut user);
@@ -286,4 +297,138 @@ fn every_step_fits_a_small_screen() {
     user.click(AGREE);
     user.click("Cancella e installa");
     check(&mut user);
+}
+
+/// Un disco con NOVA OS che non si avvia.
+fn broken() -> Drive {
+    Drive {
+        existing: Some(Existing {
+            is_table_damaged: true,
+            active: None,
+            previous: None,
+            has_documents: true,
+            available: [1, 2, 3],
+        }),
+        ..drive(
+            2,
+            64 * GIB,
+            &[(nova_boot_slots::STATE_PARTITION, 2048, 2048)],
+        )
+    }
+}
+
+fn intact() -> Drive {
+    let mut drive = broken();
+    drive.existing = Some(Existing {
+        is_table_damaged: false,
+        active: Some([1, 2, 0]),
+        previous: Some([1, 1, 0]),
+        has_documents: true,
+        available: [1, 2, 3],
+    });
+    drive
+}
+
+fn repair(drive: Drive) -> User {
+    let mut user = User::new([News::Drives(vec![blank(), drive])]);
+    user.click("Ripara");
+    user.click("Continua");
+    user
+}
+
+fn blank() -> Drive {
+    drive(0, 64 * GIB, &[])
+}
+
+#[test]
+fn the_table_comes_first() {
+    let mut user = repair(broken());
+    assert!(user.has("non dice più quale versione"));
+    assert!(user.is_disabled("Controlla i documenti"));
+    assert!(user.is_disabled("Reinstalla NOVA OS 1.2.3"));
+    user.click("Correggi la tabella delle partizioni");
+    assert!(user.world.borrow().fixes.is_empty());
+    user.click("Correggi");
+    assert_eq!(user.world.borrow().fixes, [(2, Fix::Table)]);
+    user.tell(News::Fixed(Ok(Fix::Table), Box::new(intact())));
+    assert!(user.has("è a posto") && user.has("Si avvia la versione 1.2.0"));
+    assert!(!user.has("Correggi la tabella delle partizioni"));
+}
+
+#[test]
+fn every_repair_is_confirmed() {
+    let mut user = repair(intact());
+    user.click("Torna alla versione 1.1.0");
+    user.click("Indietro");
+    user.click("Reinstalla NOVA OS 1.2.3");
+    assert!(user.has("La versione 1.2.0, che si avvia adesso, resta"));
+    assert!(user.world.borrow().fixes.is_empty());
+    user.click("Reinstalla");
+    assert_eq!(user.world.borrow().fixes, [(2, Fix::System)]);
+    user.tell(News::Progress { done: 1, total: 2 });
+    assert!(user.has("50%") && !user.has("Riavvia"));
+    user.tell(News::Fixed(Err(Trouble::Disk), Box::new(intact())));
+    assert!(user.has("Puoi riprovare"));
+    user.click("Reinstalla NOVA OS 1.2.3");
+    user.click("Reinstalla");
+    user.tell(News::Fixed(Ok(Fix::System), Box::new(intact())));
+    user.click("Riavvia");
+    assert_eq!(user.world.borrow().end, Some(End::Restart));
+}
+
+#[test]
+fn documents_are_never_erased() {
+    let mut user = repair(intact());
+    user.click("Controlla i documenti");
+    assert_eq!(user.world.borrow().checks, [2]);
+    let lost = Documents {
+        problems: 5,
+        losses: vec!["/lettera.txt: si leggono 0 B su 700 kB".into()],
+    };
+    user.tell(News::Checked(Ok(lost)));
+    assert!(user.has("/lettera.txt") && user.has("non elimino nulla"));
+    // Neppure chi aggira il pulsante può scrivere.
+    user.setup
+        .act(Action::Activate(nova_ui::core::WidgetId::new("conferma")));
+    assert!(user.world.borrow().fixes.is_empty());
+    user.click("Indietro");
+    user.click("Controlla i documenti");
+    user.tell(News::Checked(Ok(Documents {
+        problems: 5,
+        losses: Vec::new(),
+    })));
+    user.click("Correggi");
+    assert_eq!(user.world.borrow().fixes, [(2, Fix::Documents)]);
+}
+
+#[test]
+fn a_check_does_not_outlive_a_repair() {
+    let mut user = repair(intact());
+    user.click("Controlla i documenti");
+    user.tell(News::Checked(Ok(Documents {
+        problems: 1,
+        losses: Vec::new(),
+    })));
+    user.click("Correggi");
+    user.tell(News::Fixed(
+        Err(Trouble::Changed),
+        Box::new(drive(2, 1, &[])),
+    ));
+    // NOVA OS non si riconosce più: resta solo la scelta del disco.
+    assert!(user.has("non ho scritto nulla") && user.is_disabled("Continua"));
+}
+
+#[test]
+fn only_known_installations_can_be_repaired() {
+    let part = Drive {
+        existing: None,
+        ..broken()
+    };
+    let mut user = User::new([News::Drives(vec![part])]);
+    user.click("Ripara");
+    assert!(user.is_disabled("Continua"));
+    assert!(user.is_disabled("Disco 1, 68,7 GB"));
+    user.click("Indietro");
+    user.click("Installa");
+    assert!(!user.is_disabled("Continua"));
 }

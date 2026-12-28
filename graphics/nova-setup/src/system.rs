@@ -9,15 +9,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_block_client::RemoteDisk;
+use nova_boot_slots::Version;
 use nova_display_client::Door;
 use nova_filesystem::{Disk, DiskError};
 use nova_install_medium::Medium;
-use nova_install_plan::{Content, Mode, Plan, Sizes};
+use nova_install_plan::{Content, Mode, Plan, Refusal, Sizes};
 use nova_installer::Source;
 use nova_partition::{Guid, SECTOR};
+use nova_recovery::Report;
 use nova_rt::ipc::{Channel, Handle};
 use nova_supervision::rescue;
 
+use crate::repair::{Documents, Existing, Fix, Trouble};
 use crate::setup::{BORDER, Computer, Drive, End, Failure, News, Setup};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -66,6 +69,8 @@ impl Disk for Remote {
 enum Order {
     Look,
     Install(usize, Box<Plan>),
+    Check(usize),
+    Fix(usize, Fix),
 }
 
 struct System {
@@ -96,6 +101,14 @@ impl Computer for System {
         self.order(Order::Install(number, Box::new(plan.clone())));
     }
 
+    fn check_documents(&mut self, number: usize) {
+        self.order(Order::Check(number));
+    }
+
+    fn fix(&mut self, number: usize, fix: Fix) {
+        self.order(Order::Fix(number, fix));
+    }
+
     fn end(&mut self, end: End) {
         exit(match end {
             End::Restart => rescue::RESTART_CODE as i32,
@@ -104,7 +117,7 @@ impl Computer for System {
     }
 }
 
-/// Accompagna l'installazione. Finisce solo quando l'utente riavvia o spegne.
+/// Accompagna l'installazione o la riparazione. Finisce solo quando l'utente riavvia o spegne.
 pub fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
     let service = |name: &str| {
         let channel = take_service(name).and_then(Handle::from_raw).map(Channel);
@@ -145,6 +158,13 @@ struct Release {
     selector: Vec<u8>,
     head: Vec<u8>,
     sizes: Sizes,
+    version: Version,
+}
+
+/// Un disco, con ciò che l'utente ne ha visto: le correzioni si rifiutano se intanto è cambiato.
+struct Examined {
+    disk: Remote,
+    report: Option<Report>,
 }
 
 fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
@@ -153,7 +173,7 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
             exit(1);
         }
     };
-    let Some((medium, mut disks)) = receive(owner) else {
+    let Some((medium, disks)) = receive(owner) else {
         log!("Dischi non ricevuti");
         return tell(News::Failed(Failure::Medium));
     };
@@ -165,18 +185,46 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
             return tell(News::Failed(Failure::Medium));
         }
     };
+    let mut disks: Vec<_> = disks
+        .into_iter()
+        .map(|disk| Examined { disk, report: None })
+        .collect();
     for order in orders {
         match order {
-            Order::Look => tell(News::Drives(examine(&mut disks, &release.sizes))),
+            Order::Look => tell(News::Drives(examine(&mut disks, &release))),
             Order::Install(number, plan) => {
                 let result = match disks.get_mut(number) {
-                    Some(disk) => install(disk, &plan, &mut release, &tell),
+                    Some(disk) => install(&mut disk.disk, &plan, &mut release, &tell),
                     None => Err(Failure::Refused),
                 };
                 tell(match result {
                     Ok(version) => News::Installed(version),
                     Err(failure) => News::Failed(failure),
                 });
+            }
+            Order::Check(number) => {
+                let result = match disks.get_mut(number) {
+                    Some(disk) => check(disk),
+                    None => Err(Trouble::NotAllowed),
+                };
+                tell(News::Checked(result));
+            }
+            Order::Fix(number, fix) => {
+                let Some(disk) = disks.get_mut(number) else {
+                    log!("Disco sconosciuto");
+                    exit(1);
+                };
+                let result = repair(disk, fix, &mut release, &tell);
+                // Anche dopo un errore: il disco può essere cambiato in parte.
+                let drive = examine_one(number, disk, &release).unwrap_or_else(|| Drive {
+                    number,
+                    bytes: disk.disk.sectors().saturating_mul(SECTOR as u64),
+                    has_nova: false,
+                    existing: None,
+                    whole: Err(Refusal::Table),
+                    beside: Err(Refusal::Table),
+                });
+                tell(News::Fixed(result, Box::new(drive)));
             }
         }
     }
@@ -218,10 +266,12 @@ fn open(mut medium: Remote) -> Result<Release, String> {
     // La firma si controlla prima di proporre qualcosa all'utente.
     let image = nova_system_image::Image::parse(&head, &description.key);
     let image = image.map_err(|error| format!("{error:?}"))?;
+    let version = image.version;
     let bytes = |blocks: u32| u64::from(blocks) * nova_system_image::BLOCK as u64;
     let [boot, system] = image.parts.map(bytes);
     Ok(Release {
         sizes: Sizes::for_system(boot, system),
+        version,
         medium,
         selector,
         head,
@@ -229,36 +279,161 @@ fn open(mut medium: Remote) -> Result<Release, String> {
     })
 }
 
-fn examine(disks: &mut [Remote], sizes: &Sizes) -> Vec<Drive> {
-    let mut drives = Vec::new();
-    for (number, disk) in disks.iter_mut().enumerate() {
-        if disk.is_read_only() {
-            continue;
+impl Release {
+    /// Legge dall'inizio il sistema da copiare. `None` se il supporto non si legge più.
+    fn with_content<T>(
+        &mut self,
+        tell: &dyn Fn(News),
+        action: impl FnOnce(
+            &Source<'_>,
+            &mut dyn FnMut(&mut [u8]) -> bool,
+            &mut dyn FnMut(u64, u64),
+        ) -> T,
+    ) -> Option<T> {
+        let source = Source {
+            efi: &self.selector,
+            head: &self.head,
+            key: &self.description.key,
+        };
+        let mut content = self.description.open_system(&mut self.medium);
+        // L'intestazione è già in memoria.
+        let mut skipped = vec![0; self.head.len()];
+        if !content.fill(&mut skipped) {
+            return None;
         }
-        let sectors = disk.sectors();
-        let found = nova_install_plan::inspect(sectors, |sector, target| disk.read(sector, target));
-        let Ok(found) = found else {
-            log!("Un disco non è leggibile");
-            continue;
-        };
-        let has_nova = match &found.content {
-            Content::Partitions(table) => {
-                let mut partitions = table.partitions.iter().flatten();
-                partitions.any(|partition| partition.kind == nova_boot_slots::STATE_PARTITION)
+        let mut last = None;
+        let mut show = |done: u64, total: u64| {
+            let percent = done.saturating_mul(100) / total.max(1);
+            if last != Some(percent) {
+                last = Some(percent);
+                tell(News::Progress { done, total });
             }
-            _ => false,
         };
-        let plan = |mode| Plan::new(found.clone(), mode, sizes, identifier);
-        drives.push(Drive {
-            number,
-            bytes: sectors.saturating_mul(SECTOR as u64),
-            has_nova,
-            whole: plan(Mode::WholeDisk),
-            beside: plan(Mode::FreeSpace),
-        });
+        Some(action(
+            &source,
+            &mut |target| content.fill(target),
+            &mut show,
+        ))
     }
+}
+
+fn examine(disks: &mut [Examined], release: &Release) -> Vec<Drive> {
+    let numbered = disks.iter_mut().enumerate();
+    let drives: Vec<_> = numbered
+        .filter_map(|(number, disk)| examine_one(number, disk, release))
+        .collect();
     log!("Dischi esaminati: {}", drives.len());
     drives
+}
+
+/// `None` se il disco non si può usare.
+fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Option<Drive> {
+    let disk = &mut examined.disk;
+    examined.report = None;
+    if disk.is_read_only() {
+        return None;
+    }
+    let sectors = disk.sectors();
+    let found = nova_install_plan::inspect(sectors, |sector, target| disk.read(sector, target));
+    let Ok(found) = found else {
+        log!("Un disco non è leggibile");
+        return None;
+    };
+    let has_nova = match &found.content {
+        Content::Partitions(table) => {
+            let mut partitions = table.partitions.iter().flatten();
+            partitions.any(|partition| partition.kind == nova_boot_slots::STATE_PARTITION)
+        }
+        _ => false,
+    };
+    if has_nova {
+        examined.report = nova_recovery::inspect(disk)
+            .inspect_err(|error| {
+                log!("NOVA OS non riconosciuto: {error:?}");
+            })
+            .ok();
+    }
+    let existing = examined.report.as_ref().map(|report| {
+        let state = report.state.as_ref();
+        Existing {
+            is_table_damaged: report.is_table_damaged(),
+            active: state.map(|state| state.system(state.active()).version),
+            previous: report.previous(),
+            has_documents: report.has_data,
+            available: release.version,
+        }
+    });
+    let plan = |mode| Plan::new(found.clone(), mode, &release.sizes, identifier);
+    Some(Drive {
+        number,
+        bytes: sectors.saturating_mul(SECTOR as u64),
+        has_nova,
+        existing,
+        whole: plan(Mode::WholeDisk),
+        beside: plan(Mode::FreeSpace),
+    })
+}
+
+fn trouble(error: nova_recovery::Error) -> Trouble {
+    use nova_recovery::Error;
+
+    log!("Riparazione non riuscita: {error:?}");
+    match error {
+        Error::Changed => Trouble::Changed,
+        Error::Missing | Error::NotAllowed | Error::Data(_) => Trouble::NotAllowed,
+        Error::Install(nova_installer::Error::Size | nova_installer::Error::Table) => {
+            Trouble::NotAllowed
+        }
+        Error::Disk | Error::Install(_) => Trouble::Disk,
+    }
+}
+
+fn check(examined: &mut Examined) -> Result<Documents, Trouble> {
+    let Examined { disk, report } = examined;
+    let report = report.as_ref().ok_or(Trouble::NotAllowed)?;
+    let found = nova_recovery::check_data(disk, report).map_err(trouble)?;
+    let losses = if found.is_repairable() {
+        nova_recovery::Losses::default()
+    } else {
+        nova_recovery::data_losses(disk, report, now).map_err(trouble)?
+    };
+    let documents = Documents::new(found.total(), &losses);
+    let (problems, losses) = (documents.problems, documents.losses.len());
+    log!("Documenti controllati: {problems} problemi, {losses} irrecuperabili");
+    Ok(documents)
+}
+
+/// Esegue una correzione che l'utente ha appena confermato.
+fn repair(
+    examined: &mut Examined,
+    fix: Fix,
+    release: &mut Release,
+    tell: &dyn Fn(News),
+) -> Result<Fix, Trouble> {
+    let Examined { disk, report } = examined;
+    let report = report.as_ref().ok_or(Trouble::NotAllowed)?;
+    log!("Correzione confermata: {fix:?}");
+    match fix {
+        Fix::Table => nova_recovery::restore_table(disk, report).map_err(trouble)?,
+        Fix::Documents => {
+            let outcome = nova_recovery::repair_data(disk, report, now).map_err(trouble)?;
+            if !outcome.left.is_clean() {
+                log!("Documenti non corretti: {:?}", outcome.left.problems());
+                return Err(Trouble::Losses);
+            }
+        }
+        Fix::Previous => {
+            nova_recovery::switch(disk, report).map_err(trouble)?;
+        }
+        Fix::System => {
+            let result = release.with_content(tell, |source, read, show| {
+                nova_recovery::reinstall(disk, report, source, read, show)
+            });
+            result.ok_or(Trouble::Disk)?.map_err(trouble)?;
+        }
+    }
+    log!("Correzione riuscita: {fix:?}");
+    Ok(fix)
 }
 
 fn install(
@@ -266,37 +441,16 @@ fn install(
     plan: &Plan,
     release: &mut Release,
     tell: &dyn Fn(News),
-) -> Result<nova_boot_slots::Version, Failure> {
+) -> Result<Version, Failure> {
     use nova_installer::Error;
 
-    let source = Source {
-        efi: &release.selector,
-        head: &release.head,
-        key: &release.description.key,
-    };
-    let folders: Vec<_> = release
-        .description
-        .folders
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let mut content = release.description.open_system(&mut release.medium);
-    // L'intestazione è già in memoria.
-    let mut skipped = vec![0; release.head.len()];
-    if !content.fill(&mut skipped) {
-        return Err(Failure::Medium);
-    }
-    let read = |target: &mut [u8]| content.fill(target);
-    let mut last = None;
-    let show = |done: u64, total: u64| {
-        let percent = done.saturating_mul(100) / total.max(1);
-        if last != Some(percent) {
-            last = Some(percent);
-            tell(News::Progress { done, total });
-        }
-    };
     log!("Installazione confermata");
-    match nova_installer::install(disk, plan, &source, &folders, read, now, show) {
+    let folders = release.description.folders.clone();
+    let folders: Vec<_> = folders.iter().map(String::as_str).collect();
+    let result = release.with_content(tell, |source, read, show| {
+        nova_installer::install(disk, plan, source, &folders, read, now, show)
+    });
+    match result.ok_or(Failure::Medium)? {
         Ok(version) => {
             let [major, minor, patch] = version;
             log!("NOVA OS installato: {major}.{minor}.{patch}");

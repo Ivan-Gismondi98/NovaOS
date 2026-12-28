@@ -313,7 +313,8 @@ Peso 3, in corso.
 - QEMU, `installazione`: installazione accanto a un altro sistema
 - QEMU, `recupero`: riparazione di un disco che non si avvia
 - QEMU, `installazione-guidata`: programma grafico di installazione, con la scelta del disco e la conferma di ciò che si perde
-- da fare: programma grafico di riparazione
+- QEMU, `riparazione-guidata`: programma grafico di riparazione, con una conferma per ogni correzione
+- da fare: copia dei file su un altro disco dalla riparazione guidata
 - da fare: lettore dello schermo durante l'installazione
 - QEMU, `sistema-usb`: sistema avviato da una chiavetta USB, che riprende se viene tolta e ricollegata
 - QEMU, `portatile`: file per una chiavetta con il sistema completo, che conserva utenti e file

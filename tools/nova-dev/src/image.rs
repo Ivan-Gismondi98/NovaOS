@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::scenario::{self, Devices, Medium, Program, Scenario};
+use crate::scenario::{self, Devices, Program, Scenario};
 use crate::{Error, cargo, limine, std_library, volume};
 
 const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
@@ -413,7 +413,7 @@ fn medium_programs(
 
     let find = |(name, path, module)| (directory.join(name), path, module);
     let mut programs: Vec<_> = MEDIUM_PROGRAMS.map(find).into();
-    if scenario.devices != Devices::Blank(Medium::Window) {
+    if !scenario.devices.has_assistant() {
         programs.push((directory.join(TEST_ASSISTANT), ASSISTANT_FILE, MODULE));
         return Ok(programs);
     }

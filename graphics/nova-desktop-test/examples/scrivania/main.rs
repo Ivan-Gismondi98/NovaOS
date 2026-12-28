@@ -2109,6 +2109,10 @@ fn main() -> Outcome {
             let actions = setup::install(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
+        Some("riparazione-guidata") => {
+            let actions = setup::repair(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
         Some("lettore") => {
             let actions = lettore(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);

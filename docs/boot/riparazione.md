@@ -2,7 +2,7 @@
 
 `boot/nova-recovery` esamina un disco con NOVA OS e lo rimette in funzione senza perdere i dati. Le scelte e i motivi sono nelle decisioni [0081](../decisions/0081-riparazione.md) e [0169](../decisions/0169-controllo-ext4.md).
 
-Si usa dal [supporto di installazione](supporto.md), quando il sistema sul disco non è in esecuzione. **Non esiste ancora il programma per l'utente:** tutto è stato provato solo con dischi simulati e in QEMU.
+Si usa dal [supporto di installazione](supporto.md), quando il sistema sul disco non è in esecuzione. L'utente la segue con una [finestra](supporto.md#riparazione-guidata). Tutto è stato provato solo con dischi simulati e in QEMU.
 
 ## Esame
 
@@ -35,7 +35,7 @@ Ogni riparazione ripete l'esame e si rifiuta se il disco è cambiato. Dopo un'in
 
 Su Linux: tabella, stato, avvio e sistema danneggiati, anche insieme; immagini non firmate; un'interruzione a ogni scrittura.
 
-In QEMU, `recupero`: il disco ha anche i dati danneggiati, che si riparano prima di reinstallare. Un file viene anche copiato su un secondo disco e confrontato con l'originale. `riparazione`: un disco appena installato perde tabella, stato, programma di scelta e sistema, poi viene riparato e si avvia. I dati restano identici.
+In QEMU, `recupero`: il disco ha anche i dati danneggiati, che si riparano prima di reinstallare. Un file viene anche copiato su un secondo disco e confrontato con l'originale. `riparazione`: un disco appena installato perde tabella, stato, programma di scelta e sistema, poi viene riparato e si avvia. I dati restano identici. `riparazione-guidata`: le stesse correzioni, scelte da una persona con il mouse.
 
 ## Limiti attuali
 

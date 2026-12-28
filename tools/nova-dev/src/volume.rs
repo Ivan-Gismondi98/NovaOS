@@ -997,6 +997,7 @@ pub(crate) fn create_desktop(
         | Script::Voice
         | Script::Idle
         | Script::Setup
+        | Script::Repair
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
