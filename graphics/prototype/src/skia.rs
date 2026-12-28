@@ -430,15 +430,20 @@ impl Renderer for SkiaEngine {
                 } => {
                     let paint = match paint {
                         Paint::Solid(color) => solid(*color),
-                        Paint::Horizontal(left, right) => {
+                        Paint::Horizontal(start, end) | Paint::Vertical(start, end) => {
+                            let end_point = if matches!(paint, Paint::Vertical(..)) {
+                                Point::from_xy(rect.x * scale, rect.bottom() * scale)
+                            } else {
+                                Point::from_xy(rect.right() * scale, rect.y * scale)
+                            };
                             let stops = vec![
-                                GradientStop::new(0.0, convert(*left)),
-                                GradientStop::new(1.0, convert(*right)),
+                                GradientStop::new(0.0, convert(*start)),
+                                GradientStop::new(1.0, convert(*end)),
                             ];
                             // Un tratto di lunghezza nulla non ha sfumatura.
                             let Some(shader) = LinearGradient::new(
-                                Point::from_xy(rect.x * scale, 0.0),
-                                Point::from_xy(rect.right() * scale, 0.0),
+                                Point::from_xy(rect.x * scale, rect.y * scale),
+                                end_point,
                                 stops,
                                 SpreadMode::Pad,
                                 Transform::identity(),

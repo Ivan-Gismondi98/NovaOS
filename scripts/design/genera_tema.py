@@ -55,6 +55,8 @@ def base_constants(base):
         name = ident(path).upper()
         if kind == "dimension":
             yield f"pub const {name}: f32 = {number(value['value'])};"
+        elif kind == "color":
+            yield f"pub const {name}: Color = {color(value)};"
         elif kind == "duration":
             yield f"pub const {name}: Milliseconds = Milliseconds({value['value']});"
         elif kind == "cubicBezier":
@@ -114,7 +116,7 @@ def generate():
 
         /// Misure, caratteri e movimento comuni ai temi. Le lunghezze sono in pixel logici.
         pub mod base {{
-            use crate::{{CubicBezier, Milliseconds, TextStyle}};
+            use crate::{{Color, CubicBezier, Milliseconds, TextStyle}};
             {chr(10).join(base_constants(base))}
         }}
 
