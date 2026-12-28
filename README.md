@@ -574,7 +574,7 @@ Il browser non si può ancora usare. Sono pronti:
 
 *Immagine prodotta da Servo in NOVA OS, in QEMU, ancora senza una finestra.*
 
-**Limiti:** il motore non fa parte del sistema: [come portarlo](docs/decisions/0229-servo-in-nova-os.md) è una proposta da approvare. Manca l'interfaccia del browser. Le password di altri programmi non si importano.
+**Limiti:** il motore non fa parte del sistema: arriverà a tappe, [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md). Manca l'interfaccia del browser. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->

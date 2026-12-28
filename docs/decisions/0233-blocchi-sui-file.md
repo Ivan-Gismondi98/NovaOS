@@ -2,7 +2,7 @@
 
 - **Stato:** Presa durante la delega della notte del 27 dicembre, da rivedere
 - **Data:** 28 dicembre 2026
-- **Approvata da:** Da approvare
+- **Approvata da:** Il Señor ha approvato l'unione il 28 dicembre 2026. I dettagli sono da rivedere
 - **Riferimenti:** roadmap, Fase 14B; decisioni [0067](0067-programmi-linux.md) e [0068](0068-file-e-processi-linux.md)
 
 ## Contesto

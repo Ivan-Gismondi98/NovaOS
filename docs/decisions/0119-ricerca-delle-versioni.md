@@ -30,9 +30,13 @@ Come descritto in [Versioni del sistema](../boot/versioni-del-sistema.md#ricerca
 - Uno scaricamento interrotto ricomincia da capo, e nel frattempo il computer ha una sola versione avviabile.
 - Se l'orologio del computer è molto indietro, un annuncio scaduto sembra valido.
 
+## Server
+
+Il 28 dicembre 2026 Il Señor ha scelto GitHub Releases, in un repository pubblico separato con i soli file. Deve essere gratuito, e il codice resta privato. Nulla si crea o si pubblica senza un'altra approvazione.
+
 ## Da decidere
 
-Indirizzo del server, frequenza della ricerca e se scaricare da soli o chiedere prima. Il server è un servizio esterno, quindi spetta al responsabile del progetto.
+Frequenza della ricerca, consenso dell'utente, nome del repository, licenza e chiave definitiva.
 
 ## Verifica
 
