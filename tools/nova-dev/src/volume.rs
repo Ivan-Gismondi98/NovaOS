@@ -1320,6 +1320,10 @@ fn prepare_desktop<'a>(
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Finder => (
+            &[(1001, COSMIC), (1002, DEEP_BLUE)][..],
+            "preferita = appunti\n",
+        ),
         Script::Settings => (&[(1001, GLASS)][..], ""),
         Script::Network | Script::Shortcuts | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {

@@ -111,7 +111,8 @@ pub const POINTER_SPEEDS: RangeInclusive<u16> = 25..=300;
 const POINTER_SPEED: u16 = 100;
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
-const SHORTCUTS: [Operation; 20] = [
+const SHORTCUTS: [Operation; 21] = [
+    Operation::Search,
     Operation::Launcher,
     Operation::TopBar,
     Operation::Dock,
@@ -133,6 +134,17 @@ const SHORTCUTS: [Operation; 20] = [
     Operation::ResizeWindow,
     Operation::CloseWindow,
 ];
+
+/// Da dove vengono le scelte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    /// File dell'utente, anche di un'altra versione.
+    File,
+    /// Profilo salvato, anche di un'altra versione o di un altro computer.
+    Profile,
+    /// L'utente le cambia ora.
+    Change,
+}
 
 /// Perché un profilo salvato non si può usare.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,7 +419,7 @@ impl Gestures {
         if lines.next() != Some(Ok(VERSION)) {
             return Err(Error::Version);
         }
-        Self::default().apply(lines, true)
+        Self::default().apply(lines, Source::File)
     }
 
     /// Il testo di un profilo da salvare o da portare su un altro computer.
@@ -443,7 +455,7 @@ impl Gestures {
             None
         });
         let own = self.with_preset(Preset::Standard);
-        own.apply(allowed.chain(end), false)
+        own.apply(allowed.chain(end), Source::Profile)
             .map_err(|_| match number.get() {
                 0 => ProfileError::Whole,
                 line => ProfileError::Line(line),
@@ -456,13 +468,13 @@ impl Gestures {
         if text.len() > MAX_TEXT {
             return Err(Error::Length);
         }
-        self.clone().apply(lines(text), false)
+        self.clone().apply(lines(text), Source::Change)
     }
 
     fn apply<'a>(
         mut self,
         lines: impl Iterator<Item = Result<(&'a str, &'a str), Error>>,
-        skips_unknown: bool,
+        source: Source,
     ) -> Result<Self, Error> {
         let mut seen = Vec::new();
         for line in lines {
@@ -537,9 +549,12 @@ impl Gestures {
                     };
                     self.assign_shortcut(operation, shortcut)?;
                 }
-                _ if skips_unknown => {}
+                _ if source == Source::File => {}
                 _ => return Err(Error::Name),
             }
+        }
+        if source != Source::Change {
+            self.give_way();
         }
         self.engine()?;
         // Deve restare leggibile: file e messaggi hanno la stessa lunghezza massima.
@@ -547,6 +562,20 @@ impl Gestures {
             return Err(Error::Length);
         }
         Ok(self)
+    }
+
+    /// Ricerca e launcher hanno combinazioni che le versioni precedenti lasciavano libere, e che l'utente può aver già
+    /// scelto per altro: resta la sua scelta, e l'operazione ne prende un'altra delle proprie, se è libera.
+    fn give_way(&mut self) {
+        let chosen: Vec<Interaction> = self.shortcuts.iter().filter_map(|(_, own)| *own).collect();
+        for operation in [Operation::Search, Operation::Launcher] {
+            let is_own = self.shortcuts.iter().any(|(own, _)| *own == operation);
+            let initial: Vec<Interaction> = initial_shortcuts(self.preset, operation).collect();
+            if !is_own && initial.iter().any(|shortcut| chosen.contains(shortcut)) {
+                let free = initial.iter().find(|shortcut| !chosen.contains(shortcut));
+                self.shortcuts.push((operation, free.copied()));
+            }
+        }
     }
 
     fn assign(&mut self, gesture: Interaction, operation: Operation) -> Result<(), Error> {
@@ -643,12 +672,16 @@ fn initial_press(profile: &Profile) -> (Operation, u32) {
 
 /// Scorciatoia che un'operazione ha in un profilo.
 fn initial_shortcut(preset: Preset, operation: Operation) -> Option<Interaction> {
+    initial_shortcuts(preset, operation).next()
+}
+
+/// Tutte, dalla principale.
+fn initial_shortcuts(preset: Preset, operation: Operation) -> impl Iterator<Item = Interaction> {
     let bindings = preset.profile().bindings.into_iter();
-    let mut shortcuts = bindings
-        .filter(|binding| binding.operation == operation)
+    bindings
+        .filter(move |binding| binding.operation == operation)
         .map(|binding| binding.interaction)
-        .filter(|interaction| matches!(interaction, Interaction::Shortcut { .. }));
-    shortcuts.next()
+        .filter(|interaction| matches!(interaction, Interaction::Shortcut { .. }))
 }
 
 fn switch(value: &str) -> Result<bool, Error> {

@@ -37,6 +37,8 @@ pub(crate) enum Script {
     Desktop,
     /// Launcher, riavvio e spegnimento.
     Launcher,
+    /// Ricerca di applicazioni, impostazioni e comandi sopra a ogni finestra.
+    Finder,
     /// Impostazioni vere, con preferenze e permessi salvati.
     Settings,
     /// Pagina della rete, con una scheda e un router finto.
@@ -131,6 +133,7 @@ impl Script {
         match self {
             Self::Desktop => "scrivania",
             Self::Launcher => "launcher",
+            Self::Finder => "ricerca",
             Self::Settings => "impostazioni",
             Self::Network => "impostazioni-rete",
             Self::Vpn => "impostazioni-vpn",
@@ -207,6 +210,10 @@ pub(crate) fn check_desktop(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_launcher(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Launcher, directory, log, end)
+}
+
+pub(crate) fn check_finder(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Finder, directory, log, end)
 }
 
 pub(crate) fn check_settings(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

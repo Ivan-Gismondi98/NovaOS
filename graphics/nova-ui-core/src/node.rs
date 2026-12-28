@@ -206,6 +206,8 @@ pub(crate) enum Kind {
         edit: TextEdit,
         icon: Option<&'static str>,
         error: Option<String>,
+        /// Per chi usa un lettore dello schermo.
+        hint: Option<String>,
     },
     NavItem {
         label: String,
@@ -544,6 +546,7 @@ impl Node {
                 edit: edit.clone(),
                 icon: None,
                 error: None,
+                hint: None,
             },
         )
         .width(Length::Fill)
@@ -797,6 +800,15 @@ impl Node {
     pub fn style(mut self, new: ButtonStyle) -> Self {
         if let Kind::Button { style, .. } = &mut self.kind {
             *style = new;
+        }
+        self
+    }
+
+    /// Ciò che un lettore dello schermo aggiunge, e ripete quando cambia: per esempio che cosa apre Invio.
+    #[must_use]
+    pub fn hint(mut self, text: impl Into<String>) -> Self {
+        if let Kind::Field { hint, .. } = &mut self.kind {
+            *hint = Some(text.into());
         }
         self
     }
