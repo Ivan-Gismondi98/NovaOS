@@ -88,6 +88,8 @@ Con una scheda Ethernet `smoltcp` cerca sulla rete anche chi ha un indirizzo del
 
 Corregge anche un difetto: una richiesta di connessione ripetuta poteva essere presa da chi era ancora in attesa sulla stessa porta, che poi riceveva i pacchetti della connessione già aperta e la interrompeva. Chiunque poteva provocarlo falsificando il mittente.
 
+Con l'opzione `any_ip`, che risponde per qualunque indirizzo, nessun indirizzo si considera del computer stesso solo per questo. La usa la rete simulata delle prove; NOVA OS no.
+
 ## `smoltcp-0005`: cavo ricollegato
 
 La libreria non prevede che la scheda passi a un'altra rete. La modifica permette a chi la usa di farle dimenticare i vicini e cercare di nuovo i router IPv6, con un tempo massimo entro cui confermare gli indirizzi. Il motivo è nella decisione [0043](../docs/decisions/0043-cavo-di-rete.md).
