@@ -107,6 +107,7 @@ fn clicks_and_keys() -> Vec<Binding> {
     let system = Modifiers::SYSTEM;
     let system_shift = modifiers(false, false, true, true);
     let control_system = modifiers(true, false, false, true);
+    let control_alt = modifiers(true, true, false, false);
     let alt = modifiers(false, true, false, false);
     let shift = modifiers(false, false, true, false);
     let clicks = [
@@ -132,6 +133,8 @@ fn clicks_and_keys() -> Vec<Binding> {
         (system, Key::Character('b'), Operation::TopBar),
         (system, Key::Character('t'), Operation::Dock),
         (system, Key::Character('f'), Operation::Search),
+        // In una finestra di Windows le due precedenti restano a Windows.
+        (control_alt, Key::Character('r'), Operation::Search),
         (system, Key::Character('i'), Operation::Settings),
         (system, Key::Character('n'), Operation::Notifications),
         (system, Key::Character('a'), Operation::QuickControls),

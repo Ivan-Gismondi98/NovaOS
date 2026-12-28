@@ -713,6 +713,12 @@ fn choices_from_an_older_version_win_over_new_shortcuts() {
     let old = "versione = 1\ntasti = barra maiusc+sistema+tasto:spazio\n";
     let gestures = Gestures::parse(old).unwrap();
     assert_eq!(gestures.shortcut(Operation::Launcher), None);
+    let search = key("ctrl+alt+tasto:r");
+    assert_eq!(own.user_of(search), Some(Operation::Search));
+    let old = "versione = 1\ntasti = launcher ctrl+alt+tasto:r\n";
+    let gestures = Gestures::parse(old).unwrap();
+    assert_eq!(gestures.user_of(search), Some(Operation::Launcher));
+    assert_eq!(gestures.shortcut(Operation::Search), Some(space));
     // Chi sceglie ora viene avvisato, invece.
     let taken = own.changed("tasti = barra sistema+tasto:spazio");
     assert_eq!(taken, Err(Error::Value));
