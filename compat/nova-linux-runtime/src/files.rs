@@ -790,6 +790,9 @@ impl Files {
                 // Il massimo resta riservato, come su Linux.
                 let sum = value.get().checked_add(added);
                 value.set(sum.filter(|sum| *sum < u64::MAX).ok_or(Errno::TryAgain)?);
+                // Con `EPOLLET` ogni aggiunta è una novità, anche se nessuno ha letto le precedenti: così `mio` e `tokio`
+                // risvegliano il proprio thread.
+                self.count(&open, 0);
                 self.changed.set(true);
                 Ok(8)
             }

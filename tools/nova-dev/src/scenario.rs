@@ -2085,6 +2085,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Argomenti e variabili ricevuti",
             "Libreria standard di Linux utilizzabile",
             "Tempo e attese provati",
+            "Computer descritto: 2 processori",
             "Memoria provata",
             "File provati",
             // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
