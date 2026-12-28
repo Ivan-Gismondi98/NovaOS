@@ -48,14 +48,18 @@ struct Clicks {
     count: u8,
 }
 
-/// Trascinamento di un componente con il mouse.
+/// Trascinamento di un componente, con il mouse o con un dito.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Drag {
     /// Il puntatore è qui, in punti, sopra a questo componente.
     Moved {
         source: WidgetId,
         over: Option<WidgetId>,
+        /// Dove è stato premuto.
+        start: Point,
         at: Point,
+        /// Posto del componente trascinato.
+        bounds: Rect,
     },
     Dropped {
         source: WidgetId,
@@ -64,7 +68,20 @@ pub enum Drag {
     Cancelled,
 }
 
-/// Componente premuto con il mouse, che si può trascinare.
+/// Due dita sullo stesso componente si sono avvicinate, allontanate o spostate insieme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pinch {
+    pub source: WidgetId,
+    /// Distanza tra le dita rispetto a prima: più di 1 se si allontanano.
+    pub factor: f32,
+    /// Punto a metà tra le dita, prima e adesso.
+    pub from: Point,
+    pub to: Point,
+    /// Posto del componente.
+    pub bounds: Rect,
+}
+
+/// Componente premuto, che si può trascinare.
 struct Dragging {
     source: WidgetId,
     start: Point,
@@ -149,10 +166,22 @@ pub trait Application {
         None
     }
 
-    /// L'utente può trascinare questo componente. Con le dita invece si scorre.
+    /// L'utente può trascinare questo componente con il mouse. Con le dita si scorre, vedere [`Self::touch_drags`].
     fn can_drag(&self, _id: WidgetId) -> bool {
         false
     }
+
+    /// Un dito su un componente che si può trascinare lo trascina, invece di scorrere la zona che lo contiene.
+    fn touch_drags(&self, _id: WidgetId) -> bool {
+        false
+    }
+
+    /// Due dita su questo componente lo ingrandiscono, vedere [`Self::pinch`].
+    fn can_pinch(&self, _id: WidgetId) -> bool {
+        false
+    }
+
+    fn pinch(&mut self, _pinch: Pinch) {}
 
     /// Un trascinamento prosegue o finisce. Ciò che si vede accanto al puntatore è un livello di [`Self::layers`].
     fn drag(&mut self, _drag: Drag) {}
@@ -219,7 +248,7 @@ pub trait Application {
     }
 }
 
-/// Dito che sta usando i componenti. Gli altri non contano.
+/// Dito che sta usando i componenti. Degli altri conta solo il secondo, vedere [`Fingers`].
 struct Touch {
     finger: u16,
     start: Point,
@@ -229,6 +258,29 @@ struct Touch {
     is_dragging: bool,
 }
 
+/// Due dita che ingrandiscono un componente. La prima è quella di [`Touch`].
+struct Fingers {
+    second: u16,
+    source: WidgetId,
+    places: [Point; 2],
+}
+
+impl Fingers {
+    fn center(&self) -> Point {
+        let [a, b] = self.places;
+        Point {
+            x: a.x.midpoint(b.x),
+            y: a.y.midpoint(b.y),
+        }
+    }
+
+    /// Distanza, mai così piccola da rendere brusco il movimento.
+    fn distance(&self) -> f32 {
+        let [a, b] = self.places;
+        (a.x - b.x).hypot(a.y - b.y).max(TOUCH_SLOP)
+    }
+}
+
 pub struct View {
     engine: VelloEngine,
     icons: IconStore,
@@ -236,6 +288,7 @@ pub struct View {
     interaction: Interaction,
     pointer: Point,
     touch: Option<Touch>,
+    fingers: Option<Fingers>,
     dragging: Option<Dragging>,
     size: Option<(Size, Scale)>,
     /// Immagine della finestra. Assente quando è tutta da ridisegnare.
@@ -276,6 +329,7 @@ impl View {
             interaction: Interaction::default(),
             pointer: Point::default(),
             touch: None,
+            fingers: None,
             dragging: None,
             size: None,
             picture: None,
@@ -505,7 +559,7 @@ impl View {
                 if self.touch.is_none() {
                     self.send(app, UiEvent::PointerMoved(self.pointer));
                     self.extend_selection(app);
-                    self.move_drag(app);
+                    self.move_drag(app, self.pointer, DRAG_SLOP);
                 }
             }
             EventKind::PointerLeft => {
@@ -523,14 +577,9 @@ impl View {
                     self.cancel_drag(app);
                     let clicks = self.count_clicks(time);
                     self.press(app, self.pointer, clicks);
-                    let source = self.interaction.pressed().filter(|id| app.can_drag(*id));
-                    self.dragging = source.map(|source| Dragging {
-                        source,
-                        start: self.pointer,
-                        has_moved: false,
-                    });
+                    self.start_drag(app, self.pointer, |_| true);
                 } else {
-                    self.drop_dragged(app);
+                    self.drop_dragged(app, self.pointer);
                     self.send(app, UiEvent::PointerReleased(self.pointer));
                 }
             }
@@ -690,16 +739,30 @@ impl View {
         }
     }
 
-    /// Il mouse premuto su ciò che si può trascinare si è spostato.
-    fn move_drag(&mut self, app: &mut dyn Application) {
-        let at = self.pointer;
+    /// Ciò che è appena stato premuto si può trascinare, se `accepts` lo conferma.
+    fn start_drag(
+        &mut self,
+        app: &dyn Application,
+        start: Point,
+        accepts: impl Fn(WidgetId) -> bool,
+    ) {
+        let source = self.interaction.pressed();
+        let source = source.filter(|id| app.can_drag(*id) && accepts(*id));
+        self.dragging = source.map(|source| Dragging {
+            source,
+            start,
+            has_moved: false,
+        });
+    }
+
+    /// Il mouse o il dito premuto su ciò che si può trascinare si è spostato.
+    fn move_drag(&mut self, app: &mut dyn Application, at: Point, slop: f32) {
         let Some(dragging) = &mut self.dragging else {
             return;
         };
-        let source = dragging.source;
+        let Dragging { source, start, .. } = *dragging;
         if !dragging.has_moved {
-            let start = dragging.start;
-            if (at.x - start.x).hypot(at.y - start.y) <= self.pointing.allowed(DRAG_SLOP) {
+            if (at.x - start.x).hypot(at.y - start.y) <= self.pointing.allowed(slop) {
                 return;
             }
             dragging.has_moved = true;
@@ -709,18 +772,29 @@ impl View {
             self.send(app, UiEvent::PointerMoved(at));
         }
         let over = self.under(app, at);
-        app.drag(Drag::Moved { source, over, at });
+        let Some(bounds) = self.frame(app).and_then(|frame| frame.rect(source)) else {
+            // Il componente non c'è più.
+            self.cancel_drag(app);
+            return;
+        };
+        app.drag(Drag::Moved {
+            source,
+            over,
+            start,
+            at,
+            bounds,
+        });
         self.frame = None;
     }
 
-    fn drop_dragged(&mut self, app: &mut dyn Application) {
+    fn drop_dragged(&mut self, app: &mut dyn Application, at: Point) {
         if let Some(Dragging {
             source,
             has_moved: true,
             ..
         }) = self.dragging.take()
         {
-            let over = self.under(app, self.pointer);
+            let over = self.under(app, at);
             app.drag(Drag::Dropped { source, over });
             self.frame = None;
         }
@@ -762,9 +836,69 @@ impl View {
         self.focus = self.interaction.focus();
     }
 
+    /// Vero se questo dito serve a ingrandire un componente, e quindi non fa altro.
+    fn touch_with_two(
+        &mut self,
+        app: &mut dyn Application,
+        finger: u16,
+        phase: Phase,
+        at: Point,
+    ) -> bool {
+        let Some(first) = &self.touch else {
+            return false;
+        };
+        let index = usize::from(finger != first.finger);
+        if let Some(fingers) = &mut self.fingers {
+            if index == 1 && finger != fingers.second {
+                return true;
+            }
+            if phase != Phase::Moved {
+                // Il dito che resta non riprende a trascinare: l'immagine salterebbe.
+                self.fingers = None;
+                self.touch = None;
+                return true;
+            }
+            let (from, distance) = (fingers.center(), fingers.distance());
+            fingers.places[index] = at;
+            let (to, factor) = (fingers.center(), fingers.distance() / distance);
+            let source = fingers.source;
+            if let Some(bounds) = self.frame(app).and_then(|frame| frame.rect(source)) {
+                app.pinch(Pinch {
+                    source,
+                    factor,
+                    from,
+                    to,
+                    bounds,
+                });
+                self.frame = None;
+            }
+            return true;
+        }
+        if phase != Phase::Down || index == 0 || first.is_scrolling {
+            return false;
+        }
+        let place = first.last;
+        let source = self.under(app, place).filter(|id| app.can_pinch(*id));
+        let Some(source) = source.filter(|source| self.under(app, at) == Some(*source)) else {
+            return false;
+        };
+        self.cancel_drag(app);
+        self.send(app, UiEvent::PointerLeft);
+        self.fingers = Some(Fingers {
+            second: finger,
+            source,
+            places: [place, at],
+        });
+        true
+    }
+
     fn touch(&mut self, app: &mut dyn Application, finger: u16, phase: Phase, at: Point) {
+        if self.touch_with_two(app, finger, phase, at) {
+            return;
+        }
         if phase == Phase::Down {
             if self.touch.is_none() {
+                self.cancel_drag(app);
                 let hit = self.frame(app).and_then(|frame| frame.hit_test(at));
                 self.touch = Some(Touch {
                     finger,
@@ -774,12 +908,33 @@ impl View {
                     is_dragging: hit.is_some_and(|hit| hit.drags),
                 });
                 self.press(app, at, 1);
+                self.start_drag(app, at, |id| app.touch_drags(id));
             }
             return;
         }
         let Some(touch) = self.touch.as_mut().filter(|touch| touch.finger == finger) else {
             return;
         };
+        if self.dragging.is_some() {
+            match phase {
+                Phase::Moved => {
+                    touch.last = at;
+                    self.move_drag(app, at, TOUCH_SLOP);
+                    return;
+                }
+                Phase::Up => {
+                    self.drop_dragged(app, at);
+                    // Se non si è mosso è un tocco.
+                    self.send(app, UiEvent::PointerReleased(at));
+                }
+                _ => {
+                    self.cancel_drag(app);
+                }
+            }
+            self.touch = None;
+            self.send(app, UiEvent::PointerLeft);
+            return;
+        }
         let distance = (at.x - touch.start.x).hypot(at.y - touch.start.y);
         if phase == Phase::Moved && !touch.is_dragging {
             let begins = !touch.is_scrolling && distance > self.pointing.allowed(TOUCH_SLOP);

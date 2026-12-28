@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_display_protocol::{Button, Configuration, EventKind, Point, Scale, Size};
+use nova_display_protocol::{
+    Button, Configuration, EventKind, Modifiers, Phase, Point, Scale, Size,
+};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
-use rusty_shot::{Picture, Places, Shot, save};
+use rusty_shot::{Picture, Places, Region, Shot, save};
 
 /// Colore di ogni punto dello schermo finto. Il quarto byte non conta.
 fn color(x: u32, y: u32) -> [u8; 4] {
@@ -29,6 +31,17 @@ fn picture(width: u32, height: u32) -> Picture {
     })
     .unwrap()
 }
+
+fn position(x: f32, y: f32) -> Point {
+    let unit = Point::UNIT as f32;
+    Point {
+        x: (x * unit) as i32,
+        y: (y * unit) as i32,
+    }
+}
+
+/// Codice USB HID.
+const ENTER: u16 = 0x28;
 
 struct Folder(PathBuf);
 
@@ -127,13 +140,51 @@ impl Window {
         self.nodes().iter().any(|node| node.name.contains(text))
     }
 
+    fn key(&mut self, code: u16, shift: bool) {
+        for is_pressed in [true, false] {
+            self.send(EventKind::Key {
+                time: Duration::ZERO,
+                code,
+                is_pressed,
+                is_repeated: false,
+                modifiers: Modifiers {
+                    shift,
+                    ..Modifiers::default()
+                },
+            });
+        }
+    }
+
+    /// Punto dell'anteprima, da 0 a 1 sui due lati.
+    fn place(&mut self, x: f32, y: f32) -> Point {
+        let bounds = self.node(Role::Image, "Anteprima dello schermo").bounds;
+        position(bounds.x + bounds.width * x, bounds.y + bounds.height * y)
+    }
+
+    /// Trascina il mouse sull'anteprima.
+    fn drag(&mut self, points: &[(f32, f32)]) {
+        let time = Duration::ZERO;
+        for (index, (x, y)) in points.iter().enumerate() {
+            let position = self.place(*x, *y);
+            self.send(EventKind::PointerMoved { time, position });
+            if index == 0 {
+                self.button(true);
+            }
+        }
+        self.button(false);
+    }
+
+    fn button(&mut self, is_pressed: bool) {
+        self.send(EventKind::PointerButton {
+            time: Duration::ZERO,
+            button: Button::Primary,
+            is_pressed,
+        });
+    }
+
     fn click(&mut self, role: Role, name: &str) {
         let center = self.node(role, name).bounds.center();
-        let unit = Point::UNIT as f32;
-        let position = Point {
-            x: (center.x * unit) as i32,
-            y: (center.y * unit) as i32,
-        };
+        let position = position(center.x, center.y);
         let time = Duration::ZERO;
         self.send(EventKind::PointerMoved { time, position });
         for is_pressed in [true, false] {
@@ -260,4 +311,117 @@ fn a_picture_goes_where_the_user_wants() {
     assert!(folder.names().is_empty(), "salvata due volte");
     window.click(Role::Button, "Chiudi");
     assert!(window.shot.is_finished());
+}
+
+/// Pixel di un'immagine salvata.
+fn read(path: &Path) -> ((u32, u32), Vec<u8>) {
+    let file = std::io::BufReader::new(fs::File::open(path).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    ((info.width, info.height), pixels)
+}
+
+#[test]
+fn a_part_has_the_same_pixels() {
+    let folder = Folder::new("parte");
+    let mut window = Window::new(Ok(vec![picture(1600, 900)]), &folder.0);
+    window.click(Role::Button, "Ritaglia");
+    assert!(window.says("Riquadro di 800 x 450 pixel, da 400, 225."));
+    // Dal basso a destra verso l'alto a sinistra, e oltre il bordo.
+    window.drag(&[(0.5, 0.5), (0.3, 0.3), (-0.02, 0.25)]);
+    assert!(window.says("Riquadro di 8"));
+    // Invio conferma anche dopo aver usato l'immagine.
+    window.key(ENTER, false);
+    assert!(window.says("Non è ancora salvata.") && !window.says("1600 x 900"));
+    window.click(Role::Button, "Salva");
+    let ((width, height), pixels) = read(&folder.0.join("Schermo 1.png"));
+    // Il puntatore non arriva a ogni pixel dello schermo.
+    assert!(
+        width.abs_diff(800) < 4 && height.abs_diff(225) < 4,
+        "{width} x {height}"
+    );
+    let top = u32::from(pixels[1]);
+    assert!(top.abs_diff(225) < 4, "{top}");
+    for (index, pixel) in (0..).zip(pixels.as_chunks::<3>().0) {
+        let expected = color(index % width, top + index / width);
+        assert_eq!(pixel[..], expected[..3], "punto {index}");
+    }
+}
+
+#[test]
+fn a_part_can_be_chosen_with_the_keys() {
+    const RIGHT: u16 = 0x4f;
+    const UP: u16 = 0x52;
+    const ESCAPE: u16 = 0x29;
+    let folder = Folder::new("tasti");
+    let mut window = Window::new(Ok(vec![picture(640, 640)]), &folder.0);
+    window.click(Role::Button, "Ritaglia");
+    window.key(RIGHT, false);
+    window.key(UP, false);
+    assert!(window.says("Riquadro di 320 x 320 pixel, da 170, 150."));
+    window.key(RIGHT, true);
+    window.key(UP, true);
+    assert!(window.says("Riquadro di 330 x 310 pixel, da 170, 150."));
+    window.key(ESCAPE, false);
+    assert!(window.says("640 x 640 pixel"));
+
+    window.click(Role::Button, "Ritaglia");
+    window.key(ENTER, false);
+    assert!(window.says("320 x 320 pixel"));
+    // Una parte della parte, e poi di nuovo tutto.
+    window.click(Role::Button, "Ritaglia");
+    window.click(Role::Button, "Usa il riquadro");
+    assert!(window.says("160 x 160 pixel"));
+    window.click(Role::Button, "Intera");
+    assert!(window.says("640 x 640 pixel"));
+    assert!(folder.names().is_empty());
+}
+
+#[test]
+fn a_part_can_be_chosen_with_a_finger() {
+    let folder = Folder::new("dito");
+    let mut window = Window::new(Ok(vec![picture(1000, 500)]), &folder.0);
+    window.click(Role::Button, "Ritaglia");
+    let touch = |window: &mut Window, phase, x, y| {
+        let position = window.place(x, y);
+        window.send(EventKind::Touch {
+            finger: 1,
+            phase,
+            position,
+        });
+    };
+    touch(&mut window, Phase::Down, 0.1, 0.2);
+    // Un tocco non cambia il riquadro.
+    touch(&mut window, Phase::Up, 0.1, 0.2);
+    assert!(window.says("Riquadro di 500 x 250 pixel, da 250, 125."));
+    touch(&mut window, Phase::Down, 0.1, 0.2);
+    touch(&mut window, Phase::Moved, 0.3, 0.4);
+    touch(&mut window, Phase::Moved, 0.6, 0.8);
+    touch(&mut window, Phase::Up, 0.6, 0.8);
+    assert!(!window.says("Riquadro di 500 x 250"));
+    assert!(window.says("Riquadro di"));
+}
+
+#[test]
+fn a_region_stays_in_the_picture() {
+    let size = (100, 40);
+    let whole = Region::between((-1.0, -1.0), (2.0, 2.0), size);
+    assert_eq!(
+        (whole.x, whole.y, whole.width, whole.height),
+        (0, 0, 100, 40)
+    );
+    // Un punto solo diventa il riquadro più piccolo, anche nell'angolo.
+    let corner = Region::between((1.0, 1.0), (1.0, 1.0), size);
+    assert_eq!((corner.right(), corner.bottom()), size);
+    assert_eq!((corner.width, corner.height), (16, 16));
+    assert_eq!(corner.moved((1, 1), size), corner);
+    assert_eq!(corner.resized((5, 5), size), corner);
+    assert_eq!(corner.resized((-5, -5), size), corner);
+    let first = corner.moved((-1000, -1000), size);
+    assert_eq!((first.x, first.y), (0, 0));
+    let small = Region::central((8, 4));
+    assert_eq!((small.x, small.y, small.width, small.height), (0, 0, 8, 4));
+    // Fuori dall'immagine non c'è nulla da ritagliare.
+    assert!(picture(50, 50).cut(whole).is_none());
 }

@@ -3,11 +3,14 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use nova_ui::core::{Action, Align, ButtonStyle, Layer, Length, Node, Rect, TextRole, WidgetId};
+use nova_ui::core::{
+    Action, Align, Bitmap, ButtonStyle, Layer, Length, Node, Rect, TextRole, WidgetId,
+};
 use nova_ui::theme::{ResolvedTheme, base};
-use nova_ui::{Application, size};
+use nova_ui::{Application, Drag, Shortcut, size};
 
 use crate::picture::Picture;
+use crate::region::Region;
 use crate::save;
 
 pub const TITLE: &str = "RustyShot";
@@ -21,12 +24,26 @@ pub const PREVIEW: WidgetId = WidgetId::new("anteprima");
 pub const SAVE: WidgetId = WidgetId::new("salva");
 pub const SAVE_ELSEWHERE: WidgetId = WidgetId::new("salva-altrove");
 pub const CLOSE: WidgetId = WidgetId::new("chiudi");
+/// L'immagine, su cui si disegna il riquadro da conservare.
+pub const PICTURE: WidgetId = WidgetId::new("immagine");
+/// Comincia a scegliere una parte.
+pub const CUT: WidgetId = WidgetId::new("ritaglia");
+const KEEP: WidgetId = WidgetId::new("usa-la-parte");
+const CANCEL: WidgetId = WidgetId::new("annulla");
+const WHOLE: WidgetId = WidgetId::new("intera");
 const SCREEN: WidgetId = WidgetId::new("schermo");
 
 /// Ciò che sta sotto l'anteprima, con il testo al 100%.
-const BELOW: f32 = 92.0;
+const BELOW: f32 = 104.0;
 /// Anteprima più bassa che si riconosca ancora.
 const LOWEST: f32 = 120.0;
+
+/// Codici USB HID.
+const ESCAPE: u16 = 0x29;
+const RIGHT: u16 = 0x4f;
+const LEFT: u16 = 0x50;
+const DOWN: u16 = 0x51;
+const UP: u16 = 0x52;
 
 /// Finestra di sistema con cui l'utente sceglie dove salvare.
 pub trait Places {
@@ -44,6 +61,8 @@ pub trait Places {
 
 enum State {
     Ready,
+    /// L'utente sta scegliendo la parte da conservare.
+    Cutting(Cutting),
     /// L'utente sta scegliendo dove salvare.
     Asking,
     /// Salvata in Immagini.
@@ -53,13 +72,23 @@ enum State {
     Failed(String),
 }
 
+struct Cutting {
+    region: Region,
+    /// L'anteprima con il riquadro.
+    marked: Option<Bitmap>,
+}
+
 pub struct Shot {
     /// Una per ogni schermo, o il motivo per cui non ce ne sono.
     pictures: Result<Vec<Picture>, &'static str>,
     chosen: usize,
+    /// Parte scelta dall'utente, da conservare al posto dell'immagine intera.
+    part: Option<Picture>,
     folder: PathBuf,
     places: Box<dyn Places>,
     state: State,
+    /// Quante volte la tastiera è tornata al pulsante che conferma il riquadro.
+    confirmations: u32,
     scroll: f32,
     is_finished: bool,
 }
@@ -74,16 +103,44 @@ impl Shot {
         Self {
             pictures,
             chosen: 0,
+            part: None,
             folder,
             places,
             state: State::Ready,
+            confirmations: 0,
             scroll: 0.0,
             is_finished: false,
         }
     }
 
+    /// Quella da conservare.
     fn picture(&self) -> Option<&Picture> {
+        self.part.as_ref().or_else(|| self.whole())
+    }
+
+    fn whole(&self) -> Option<&Picture> {
         self.pictures.as_ref().ok()?.get(self.chosen)
+    }
+
+    /// Mostra il riquadro indicato. Ciò che si sceglie è sempre una parte dell'immagine che si vede.
+    fn mark(&mut self, region: Region) {
+        if let Some(picture) = self.picture() {
+            let marked = picture.mark(region);
+            self.state = State::Cutting(Cutting { region, marked });
+        }
+    }
+
+    fn cut(&mut self) {
+        let State::Cutting(Cutting { region, .. }) = self.state else {
+            return;
+        };
+        self.state = match self.picture().and_then(|picture| picture.cut(region)) {
+            Some(part) => {
+                self.part = Some(part);
+                State::Ready
+            }
+            None => State::Failed("L'immagine non si può ritagliare. Riprova.".into()),
+        };
     }
 
     fn save(&mut self) {
@@ -105,10 +162,10 @@ impl Shot {
     }
 
     fn save_elsewhere(&mut self) {
-        let Ok(pictures) = &self.pictures else {
-            return;
-        };
-        let Some(picture) = pictures.get(self.chosen) else {
+        // Non con `picture`: qui serve anche `places`.
+        let whole = self.pictures.as_ref().ok();
+        let whole = whole.and_then(|all| all.get(self.chosen));
+        let Some(picture) = self.part.as_ref().or(whole) else {
             return;
         };
         self.state = match self.places.ask("Schermo.png", picture.file()) {
@@ -125,6 +182,10 @@ impl Shot {
         let text = match (&self.pictures, &self.state) {
             (Err(reason), _) => (*reason).into(),
             (_, State::Failed(reason)) => reason.clone(),
+            (_, State::Cutting(Cutting { region, .. })) => format!(
+                "Trascina sull'immagine. Riquadro di {} x {} pixel, da {}, {}.",
+                region.width, region.height, region.x, region.y
+            ),
             (_, State::Asking) => "Scegli dove salvarla nell'altra finestra.".into(),
             (_, State::SavedElsewhere(name)) => format!("«{name}» è salvata dove hai scelto."),
             (_, State::Saved(name)) => format!("«{name}» è in Documenti, Immagini."),
@@ -136,11 +197,33 @@ impl Shot {
                 )
             }),
         };
-        Node::paragraph(text, TextRole::Body).width(Length::Fill)
+        let text = Node::paragraph(text, TextRole::Body).width(Length::Fill);
+        let mut nodes = vec![text];
+        if self.picture().is_some() && matches!(self.state, State::Ready | State::Failed(_)) {
+            if self.part.is_some() {
+                nodes.push(Node::button(WHOLE, "Intera", ButtonStyle::Secondary));
+            }
+            nodes.push(Node::button(CUT, "Ritaglia", ButtonStyle::Secondary));
+        }
+        Node::row(nodes)
+            .gap(base::SPACE_2)
+            .align(Align::Center)
+            .width(Length::Fill)
     }
 
     fn show_buttons(&self) -> Node {
         let mut nodes = Vec::new();
+        if matches!(self.state, State::Cutting(_)) {
+            nodes.extend([
+                Node::spacer().height(Length::Content),
+                Node::button(CANCEL, "Annulla", ButtonStyle::Secondary),
+                Node::button(KEEP, "Usa il riquadro", ButtonStyle::Primary),
+            ]);
+            return Node::row(nodes)
+                .gap(base::SPACE_2)
+                .align(Align::Center)
+                .width(Length::Fill);
+        }
         let is_asking = matches!(self.state, State::Asking);
         let count = self.pictures.as_ref().map_or(0, Vec::len);
         if count > 1 {
@@ -180,7 +263,13 @@ impl Shot {
         } else {
             "Anteprima dello schermo".into()
         };
-        Some(Node::image(picture.preview.clone(), label, shown))
+        Some(match &self.state {
+            State::Cutting(Cutting { marked, .. }) => {
+                let preview = marked.as_ref().unwrap_or(&picture.preview);
+                Node::image(preview.clone(), label, shown).interactive(PICTURE)
+            }
+            _ => Node::image(picture.preview.clone(), label, shown),
+        })
     }
 }
 
@@ -207,10 +296,24 @@ impl Application for Shot {
             Action::Activate(SAVE) => self.save(),
             Action::Activate(SAVE_ELSEWHERE) => self.save_elsewhere(),
             Action::Activate(CLOSE) => self.is_finished = true,
+            Action::Activate(CUT) => {
+                if let Some(picture) = self.picture() {
+                    self.mark(Region::central((picture.width, picture.height)));
+                }
+            }
+            // Dopo un clic sull'immagine, Invio deve ancora confermare.
+            Action::Activate(PICTURE) => self.confirmations += 1,
+            Action::Activate(KEEP) => self.cut(),
+            Action::Activate(CANCEL) => self.state = State::Ready,
+            Action::Activate(WHOLE) => {
+                self.part = None;
+                self.state = State::Ready;
+            }
             Action::Activate(id) => {
                 let count = self.pictures.as_ref().map_or(0, Vec::len);
                 if let Some(index) = (0..count).find(|index| id == SCREEN.item(*index as u32)) {
                     self.chosen = index;
+                    self.part = None;
                     self.state = State::Ready;
                 }
             }
@@ -219,11 +322,68 @@ impl Application for Shot {
         }
     }
 
+    fn can_drag(&self, id: WidgetId) -> bool {
+        id == PICTURE
+    }
+
+    fn touch_drags(&self, id: WidgetId) -> bool {
+        id == PICTURE
+    }
+
+    fn drag(&mut self, drag: Drag) {
+        let Drag::Moved {
+            start, at, bounds, ..
+        } = drag
+        else {
+            self.confirmations += 1;
+            return;
+        };
+        let Some(picture) = self.picture() else {
+            return;
+        };
+        let place = |point: nova_ui::core::Point| {
+            (
+                (point.x - bounds.x) / bounds.width.max(1.0),
+                (point.y - bounds.y) / bounds.height.max(1.0),
+            )
+        };
+        let size = (picture.width, picture.height);
+        self.mark(Region::between(place(start), place(at), size));
+    }
+
+    /// Frecce: spostano il riquadro, e con Maiusc ne cambiano le dimensioni.
+    fn shortcut(&mut self, shortcut: Shortcut) -> bool {
+        let State::Cutting(Cutting { region, .. }) = self.state else {
+            return false;
+        };
+        let steps = match shortcut.code {
+            ESCAPE => {
+                self.state = State::Ready;
+                return true;
+            }
+            RIGHT => (1, 0),
+            LEFT => (-1, 0),
+            DOWN => (0, 1),
+            UP => (0, -1),
+            _ => return false,
+        };
+        if let Some(picture) = self.picture() {
+            let size = (picture.width, picture.height);
+            self.mark(if shortcut.modifiers.shift {
+                region.resized(steps, size)
+            } else {
+                region.moved(steps, size)
+            });
+        }
+        true
+    }
+
     fn wanted_focus(&self) -> Option<(u32, WidgetId)> {
         Some(match self.state {
             _ if self.picture().is_none() => (1, CLOSE),
             State::Saved(_) | State::SavedElsewhere(_) => (2, CLOSE),
             State::Asking => (1, CLOSE),
+            State::Cutting(_) => (3 + self.confirmations, KEEP),
             State::Ready | State::Failed(_) => (1, SAVE),
         })
     }

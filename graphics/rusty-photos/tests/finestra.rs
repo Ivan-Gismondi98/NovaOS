@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
-use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
+use nova_display_protocol::{
+    Button, Configuration, EventKind, Modifiers, Phase, Point, Scale, Size,
+};
 use nova_preferences::Preferences;
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
@@ -111,6 +113,22 @@ impl Window {
         self.send(EventKind::PointerMoved { time, position });
     }
 
+    fn touch(&mut self, phase: Phase, x: f32, y: f32) {
+        self.finger(1, phase, x, y);
+    }
+
+    fn finger(&mut self, finger: u16, phase: Phase, x: f32, y: f32) {
+        let unit = Point::UNIT as f32;
+        self.send(EventKind::Touch {
+            finger,
+            phase,
+            position: Point {
+                x: (x * unit) as i32,
+                y: (y * unit) as i32,
+            },
+        });
+    }
+
     fn hold(&mut self, is_pressed: bool) {
         self.send(EventKind::PointerButton {
             time: Duration::ZERO,
@@ -192,6 +210,34 @@ fn without_a_name_the_last_picture_is_shown() {
 }
 
 #[test]
+fn the_folder_is_followed() {
+    let mut window = Window::new(Some("girata.jpg"));
+    assert!(!window.photos.look());
+    let from = window.folder.join("colori.png");
+    fs::copy(&from, window.folder.join("fiume.png")).unwrap();
+    assert!(window.photos.look());
+    window.view.invalidate();
+    assert!(window.state().starts_with("girata.jpg, 3 di 5"));
+    // L'immagine che si guarda resta, anche se il suo file non c'è più.
+    fs::remove_file(window.folder.join("girata.jpg")).unwrap();
+    assert!(!window.photos.look());
+    assert!(window.picture().is_some());
+    window.press("Immagine precedente");
+    assert!(window.photos.look());
+    window.view.invalidate();
+    assert!(window.state().starts_with("fiume.png, 2 di 4"));
+
+    // Una cartella vuota mostra la prima che arriva.
+    let empty = window.folder.join("cartella.png");
+    window.photos = Photos::new(empty.clone(), None);
+    assert!(!window.photos.look());
+    fs::rename(from, empty.join("nuova.png")).unwrap();
+    assert!(window.photos.look());
+    window.key(PLUS);
+    assert!(window.state().starts_with("nuova.png") && window.picture().is_some());
+}
+
+#[test]
 fn an_enlarged_picture_can_be_moved() {
     let mut window = Window::new(Some("panorama.jpg"));
     assert!(window.button("Riduci").disabled && window.button("Adatta").disabled);
@@ -217,6 +263,17 @@ fn an_enlarged_picture_can_be_moved() {
     window.hold(false);
     let moved = window.frame();
     assert_ne!(moved, centered);
+    // Anche con un dito.
+    for (phase, x) in [
+        (Phase::Down, 300.0),
+        (Phase::Moved, 280.0),
+        (Phase::Moved, 260.0),
+        (Phase::Up, 260.0),
+    ] {
+        window.touch(phase, x, 250.0);
+    }
+    let touched = window.frame();
+    assert_ne!(touched, moved);
     // Oltre il bordo non c'è nulla da mostrare.
     for _ in 0..20 {
         window.key(RIGHT);
@@ -254,6 +311,48 @@ fn the_wheel_and_the_keys_change_the_size() {
     }
     assert!(window.state().ends_with("800%") && window.button("Ingrandisci").disabled);
     window.frame();
+}
+
+/// Percentuale scritta sotto l'immagine.
+fn percentage(window: &mut Window) -> u32 {
+    let state = window.state();
+    let number = state.rsplit(", ").next().unwrap();
+    number.trim_end_matches('%').parse().unwrap()
+}
+
+#[test]
+fn two_fingers_enlarge_the_picture() {
+    let mut window = Window::new(Some("panorama.jpg"));
+    assert_eq!(percentage(&mut window), 86);
+    window.finger(1, Phase::Down, 350.0, 250.0);
+    window.finger(2, Phase::Down, 450.0, 250.0);
+    window.finger(2, Phase::Moved, 500.0, 250.0);
+    window.finger(1, Phase::Moved, 300.0, 250.0);
+    // Il doppio della distanza, il doppio delle dimensioni.
+    assert!(percentage(&mut window).abs_diff(172) <= 1);
+    let enlarged = window.frame();
+    // Le due dita insieme la spostano.
+    window.finger(1, Phase::Moved, 260.0, 250.0);
+    window.finger(2, Phase::Moved, 460.0, 250.0);
+    assert!(percentage(&mut window).abs_diff(172) <= 1);
+    let moved = window.frame();
+    assert_ne!(moved, enlarged);
+    // Il dito che resta non la sposta, e un terzo non conta.
+    window.finger(3, Phase::Down, 100.0, 250.0);
+    window.finger(1, Phase::Up, 260.0, 250.0);
+    window.finger(2, Phase::Moved, 600.0, 250.0);
+    window.finger(2, Phase::Up, 600.0, 250.0);
+    window.finger(3, Phase::Up, 100.0, 250.0);
+    assert!(window.frame() == moved);
+
+    // Avvicinandole si torna all'immagine intera, e non più piccola.
+    window.finger(1, Phase::Down, 200.0, 250.0);
+    window.finger(2, Phase::Down, 600.0, 250.0);
+    window.finger(1, Phase::Moved, 395.0, 250.0);
+    window.finger(2, Phase::Moved, 405.0, 250.0);
+    window.finger(2, Phase::Cancelled, 405.0, 250.0);
+    window.finger(1, Phase::Cancelled, 395.0, 250.0);
+    assert_eq!(percentage(&mut window), 86);
 }
 
 #[test]

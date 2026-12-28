@@ -311,6 +311,25 @@ pub(crate) struct Session {
     exit: Option<Exit>,
 }
 
+/// Dove arriva un dito che in QEMU tocca il centro di questo punto. Lo schermo tattile ha una precisione sua, e di quanto
+/// si ingrandisce un'immagine dipende anche dalle frazioni di punto.
+fn finger_at(x: i32, y: i32) -> Point {
+    // Come `Interaction::fingers_apart` di `nova-dev`, poi il driver e il gestore dell'input.
+    const TOUCH: i64 = 0x7fff;
+    const DRIVER: i64 = 0xffff;
+    let place = |value: i32, side: u32| {
+        let side = i64::from(side);
+        let raw = (2 * i64::from(value) + 1) * (TOUCH + 1) / (2 * side);
+        let position = (raw * DRIVER + TOUCH / 2) / TOUCH;
+        let last = side * i64::from(Point::UNIT) - 1;
+        (last * position / DRIVER) as i32
+    };
+    Point {
+        x: place(x, SCREEN.0),
+        y: place(y, SCREEN.1),
+    }
+}
+
 pub(crate) fn point(x: i32, y: i32) -> Point {
     Point {
         x: x * Point::UNIT,
@@ -1535,6 +1554,30 @@ impl Session {
         self.point_at(x + by.0, y + by.1)?;
         self.look(name)?;
         self.hold_button(false)
+    }
+
+    /// Allontana due dita sull'immagine mostrata dall'applicazione in uso.
+    pub(crate) fn enlarge_picture(&mut self, label: &str, name: &str) -> Outcome {
+        const STEPS: [(&str, Phase, i32); 4] = [
+            ("due-dita-giu", Phase::Down, 100),
+            ("due-dita", Phase::Moved, 130),
+            ("due-dita", Phase::Moved, 160),
+            ("due-dita-su", Phase::Up, 160),
+        ];
+        let (x, y) = self.find_in(Role::Image, label)?;
+        for (action, phase, gap) in STEPS {
+            let first = x - gap / 2;
+            self.line(&match phase {
+                Phase::Up => action.to_owned(),
+                _ => format!("{action} {first} {y} {gap}"),
+            });
+            for (finger, x) in [(0, first), (1, first + gap)] {
+                self.desk.windows.touch(finger, phase, finger_at(x, y));
+            }
+            self.desk.windows.touch_frame(NOW);
+            self.settle()?;
+        }
+        self.look(name)
     }
 
     pub(crate) fn touch(&mut self, part: Part, label: &str) -> Outcome {

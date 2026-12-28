@@ -41,13 +41,21 @@ pub(crate) fn open(
     Ok(Shot::new(Ok(vec![picture]), folder, places))
 }
 
-/// Parte di un componente di RustyShot che dipende dall'ora.
+/// Parte di un componente di RustyShot che dipende dall'ora. Le misure di un riquadro invece non ne dipendono.
 pub(crate) fn measured(node: &SemanticNode) -> Option<Rect> {
-    (node.role == Role::Image || node.name.contains(" pixel, ")).then_some(node.bounds)
+    (node.role == Role::Image || node.name.contains(" pixel, ") && !node.name.contains(", da "))
+        .then_some(node.bounds)
 }
 
-/// Confronta un'immagine salvata su NOVA OS con lo schermo che doveva mostrare.
-pub(crate) fn check(saved: &Path, expected: &Path) -> Outcome {
+/// Confronta un'immagine salvata su NOVA OS con lo schermo che doveva mostrare. `part` è il riquadro scelto
+/// dall'utente: `sinistra,alto,larghezza,altezza`.
+pub(crate) fn check(saved: &Path, expected: &Path, part: Option<&str>) -> Outcome {
+    let part = part.map_or(Ok(vec![0, 0, WIDTH, HEIGHT]), |part| {
+        part.split(',').map(str::parse).collect()
+    })?;
+    let [left, top, width, height] = part[..] else {
+        return Err("riquadro non valido".into());
+    };
     let mut reader = png::Decoder::new(BufReader::new(File::open(saved)?)).read_info()?;
     let mut pixels = vec![
         0;
@@ -56,15 +64,17 @@ pub(crate) fn check(saved: &Path, expected: &Path) -> Outcome {
             .ok_or("immagine troppo grande")?
     ];
     let info = reader.next_frame(&mut pixels)?;
-    if (info.width as usize, info.height as usize) != (WIDTH, HEIGHT) {
+    if (info.width as usize, info.height as usize) != (width, height) {
         return Err(format!("dimensioni inattese: {} x {}", info.width, info.height).into());
     }
     let expected = fs::read(expected)?;
-    let saved = pixels.as_chunks::<3>().0.iter();
-    let points = saved.zip(expected.as_chunks::<4>().0).enumerate();
-    let points = points.skip(FIRST * WIDTH).take((LAST - FIRST) * WIDTH);
-    let different =
-        points.filter(|(_, ([r, g, b], [blue, green, red, _]))| [r, g, b] != [red, green, blue]);
+    let expected = expected.as_chunks::<4>().0;
+    let saved = pixels.as_chunks::<3>().0.iter().enumerate();
+    let different = saved.filter(|(index, [r, g, b])| {
+        let y = top + index / width;
+        let [blue, green, red, _] = &expected[y * WIDTH + left + index % width];
+        (FIRST..LAST).contains(&y) && [r, g, b] != [red, green, blue]
+    });
     match different.count() {
         0 => Ok(()),
         count => Err(format!("{count} punti diversi nell'immagine salvata").into()),

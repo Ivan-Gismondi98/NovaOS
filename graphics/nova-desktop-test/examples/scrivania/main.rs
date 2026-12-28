@@ -675,6 +675,7 @@ fn anna_pictures(session: &mut Session) -> Outcome {
     session.look("ingrandita")?;
     session.key(RIGHT)?;
     session.look("a-destra")?;
+    session.enlarge_picture("Immagine Fiordo.jpg", "con-due-dita")?;
     session.reach(Role::Button, "Adatta")?;
     session.key(ENTER)?;
     session.look("adattata")?;
@@ -836,6 +837,17 @@ fn anna_shot(session: &mut Session) -> Outcome {
     session.look("scartata")?;
     session.touch(Part::Dock, "RustyShot")?;
     session.look("immagine-dal-dock")?;
+    // Solo una parte, prima con il mouse e poi con la tastiera.
+    session.click_in(Role::Button, "Ritaglia")?;
+    session.look("ritaglio")?;
+    session.drag_picture((-120, -60), "Anteprima dello schermo", "riquadro")?;
+    session.look("riquadro-disegnato")?;
+    session.key(RIGHT)?;
+    session.look("riquadro-spostato")?;
+    session.shift(DOWN)?;
+    session.look("riquadro-piu-alto")?;
+    session.key(ENTER)?;
+    session.look("parte")?;
     session.key(ENTER)?;
     session.look("salvata")?;
     session.key(ENTER)?;
@@ -2684,7 +2696,8 @@ fn main() -> Outcome {
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.
         Some("confronta") => {
             let [saved, name] = [arguments.next(), arguments.next()].map(Option::unwrap_or_default);
-            return shot::check(Path::new(&saved), &output.join(format!("{name}.bgrx")));
+            let expected = output.join(format!("{name}.bgrx"));
+            return shot::check(Path::new(&saved), &expected, arguments.next().as_deref());
         }
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),

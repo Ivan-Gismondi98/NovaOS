@@ -1386,7 +1386,9 @@ impl Application for Files {
     fn drag(&mut self, drag: Drag) {
         let was_dragging = self.dragged.take().is_some();
         match drag {
-            Drag::Moved { source, over, at } => {
+            Drag::Moved {
+                source, over, at, ..
+            } => {
                 let tab = &self.tabs[self.current];
                 let item = position(ITEM, source, tab.items.len()).map(|index| &tab.items[index]);
                 // Trascinare un elemento non scelto riguarda solo quello.

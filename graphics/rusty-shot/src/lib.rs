@@ -9,6 +9,7 @@ mod capture;
 mod picture;
 #[cfg(target_os = "nova")]
 mod places;
+mod region;
 mod save;
 mod window;
 
@@ -17,5 +18,8 @@ pub use capture::{capture, options};
 pub use picture::Picture;
 #[cfg(target_os = "nova")]
 pub use places::System;
+pub use region::Region;
 pub use save::save;
-pub use window::{CLOSE, MINIMUM, PREVIEW, Places, SAVE, SAVE_ELSEWHERE, SIZE, Shot, TITLE};
+pub use window::{
+    CLOSE, CUT, MINIMUM, PICTURE, PREVIEW, Places, SAVE, SAVE_ELSEWHERE, SIZE, Shot, TITLE,
+};
