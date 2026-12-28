@@ -236,13 +236,16 @@ impl WebViewDelegate for Page {
         self.send(&Event::Title(shorten(title.unwrap_or_default(), MAX_TEXT)));
     }
 
-    fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
+    fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
         if let Some(address) = entries.get(current) {
             self.send(&Event::Address {
                 address: shorten(address.to_string(), MAX_ADDRESS),
                 has_back: current > 0,
                 has_forward: current + 1 < entries.len(),
             });
+            // Il titolo può essere arrivato prima dell'indirizzo a cui appartiene, e se è uguale al precedente Servo non lo
+            // annuncia.
+            self.notify_page_title_changed(view.clone(), view.page_title());
         }
     }
 

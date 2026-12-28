@@ -1,6 +1,6 @@
 //! Stato della finestra, e ciò che passa tra l'utente e il motore.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::mem;
 use std::time::{Duration, Instant};
@@ -48,8 +48,6 @@ const CHECK: Duration = Duration::from_secs(5);
 const LONGEST_LOAD: Duration = Duration::from_secs(60);
 /// Messaggi del motore letti prima di tornare agli eventi della finestra.
 const MAX_EVENTS: usize = 64;
-/// Titoli da ricordare.
-const MAX_TITLES: usize = 256;
 /// Domande di una pagina prima di offrire di non riceverne altre.
 const PATIENCE: u32 = 2;
 /// Finché la finestra non comunica le proprie.
@@ -119,8 +117,6 @@ pub struct Browser {
     /// L'utente sta scrivendo un indirizzo, che la pagina non deve cambiare.
     is_editing: bool,
     pub(crate) page: Page,
-    /// Titoli delle pagine già viste, per indirizzo.
-    titles: HashMap<String, String>,
     pub(crate) is_loading: bool,
     /// Quando il motore ha ricevuto l'ultima richiesta di una pagina, se non ne ha ancora mostrata una.
     opened: Option<Instant>,
@@ -181,7 +177,6 @@ impl Browser {
             address: TextEdit::default(),
             is_editing: false,
             page: Page::default(),
-            titles: HashMap::new(),
             is_loading: false,
             opened: None,
             longest_load: LONGEST_LOAD,
@@ -465,11 +460,6 @@ impl Browser {
             }
             Event::Title(title) => {
                 self.page.title = plain(&title);
-                if self.titles.len() == MAX_TITLES {
-                    self.titles.clear();
-                }
-                let address = self.page.address.clone();
-                self.titles.insert(address, self.page.title.clone());
                 self.describe();
             }
             Event::Address {
@@ -485,9 +475,8 @@ impl Browser {
                     return Err(Broken::Format);
                 }
                 if address != self.page.address {
-                    // Tornando a una pagina con lo stesso titolo il motore non lo ripete.
-                    let title = self.titles.get(&address).cloned();
-                    self.page.title = title.unwrap_or_default();
+                    // Il motore manda subito dopo quello della nuova pagina.
+                    self.page.title.clear();
                     (self.asked, self.is_muted) = (0, false);
                 }
                 self.waiting = None;

@@ -30,7 +30,7 @@ Il motore della [decisione 0236](0236-motore-di-nova-browser.md) funzionava solo
 
 ## Dettagli da conoscere
 
-- Tornando a una pagina con lo stesso titolo Servo non lo ripete: il browser ricorda il titolo di 256 indirizzi, finché resta aperto.
+- Servo può annunciare il titolo di una pagina prima del suo indirizzo, e non ripete un titolo uguale al precedente. Il motore lo rimanda quindi dopo ogni indirizzo.
 - La scrivania sceglie l'icona di NOVA Browser dall'identificativo del pacchetto. Quando le applicazioni potranno avere icone proprie, questa eccezione va tolta.
 
 ## Alternative
