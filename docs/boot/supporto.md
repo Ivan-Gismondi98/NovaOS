@@ -1,8 +1,8 @@
 # Supporto di installazione
 
-Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA OS o per [ripararlo](riparazione.md), senza usare nulla di ciò che si trova sugli altri dischi. Le scelte e i motivi sono nelle decisioni [0082](../decisions/0082-supporto-di-installazione.md), [0117](../decisions/0117-installazione-da-usb.md) e [0215](../decisions/0215-installazione-guidata.md).
+Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA OS o per [ripararlo](riparazione.md), senza usare nulla di ciò che si trova sugli altri dischi. Le scelte e i motivi sono nelle decisioni [0082](../decisions/0082-supporto-di-installazione.md), [0117](../decisions/0117-installazione-da-usb.md) , [0215](../decisions/0215-installazione-guidata.md) e [0216](../decisions/0216-riparazione-guidata.md).
 
-**Va usato soltanto con dischi virtuali.** L'[installazione guidata](#installazione-guidata) è provata solo in QEMU. La riparazione è ancora affidata a un assistente di prova, che non chiede conferme.
+**Va usato soltanto con dischi virtuali.** L'[installazione](#installazione-guidata) e la [riparazione](#riparazione-guidata) guidate sono provate solo in QEMU.
 
 ## Avvio
 
@@ -15,7 +15,7 @@ Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA 
 
 `graphics/nova-setup` accompagna l'utente con mouse o tastiera:
 
-1. **Benvenuto.** Si può cambiare la disposizione della tastiera, riavviare o spegnere.
+1. **Benvenuto.** Si sceglie se installare o riparare. Si può cambiare la disposizione della tastiera, riavviare o spegnere.
 2. **Scelta del disco.** Per ognuno dimensione e contenuto. Quelli troppo piccoli non si possono scegliere. Se lo spazio libero basta, la scelta iniziale è installare accanto a ciò che c'è; altrimenti il programma dice perché non si può.
 3. **Riepilogo.** Che cosa verrà cancellato, che cosa resta e che cosa verrà creato. Se qualcosa va perso, il pulsante si attiva solo dopo una spunta.
 4. **Installazione.** Una percentuale segue la copia. Non si può interrompere.
@@ -24,6 +24,23 @@ Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA 
 Fino alla conferma nessun disco viene scritto. Se tra il riepilogo e la conferma il disco è cambiato, il programma non scrive nulla e lo esamina di nuovo.
 
 Lo schermo è sempre bloccato: il servizio grafico mostra soltanto l'assistente. Se si interrompe riparte, e l'assistente continua da dove era.
+
+## Riparazione guidata
+
+Dalla stessa finestra si rimette in funzione un'installazione che non si avvia, con le correzioni descritte in [Riparazione](riparazione.md):
+
+1. **Scelta del disco.** Si possono scegliere solo quelli su cui si riconosce NOVA OS.
+2. **Situazione.** Quale versione si avvia e se i documenti si aprono. Sotto ci sono soltanto le operazioni possibili in quel momento: se la tabella delle partizioni è danneggiata si corregge prima quella.
+3. **Conferma.** Ogni correzione dice che cosa cambia e che cosa resta. Parte solo dopo la conferma, una alla volta, e poi il disco viene esaminato di nuovo.
+
+| Operazione | Che cosa scrive |
+|---|---|
+| Correggi la tabella delle partizioni | La prima copia, dalla seconda |
+| Controlla i documenti | Nulla. Se i problemi si correggono senza perdite, propone di farlo |
+| Torna alla versione precedente | Quale versione si avvia |
+| Reinstalla NOVA OS | Il sistema, nel posto della versione non in uso. Utenti, documenti e applicazioni restano |
+
+**Da qui non si elimina nessun documento.** Se qualcosa non si può recuperare del tutto, si vede l'elenco e il disco resta com'è. Per copiare ciò che si legge e decidere file per file si collega il disco a un altro computer con NOVA OS e si usa [RustyDisks](../apps/rustydisks.md).
 
 ## Ciò che riceve l'assistente
 
@@ -52,18 +69,20 @@ L'immagine del sistema è firmata, ma la chiave per controllarla viene dal suppo
 
 ## Prove
 
-Su Linux: lettura di ogni parte, supporti rovinati, nomi di cartelle non ammessi. Per l'installazione guidata: nessuna scrittura senza conferma, spunta richiesta solo se si perde qualcosa e annullata tornando indietro, disco cambiato, disco troppo piccolo, supporto rovinato, schermo di 800x600 punti.
+Su Linux: lettura di ogni parte, supporti rovinati, nomi di cartelle non ammessi. Per l'installazione guidata: nessuna scrittura senza conferma, spunta richiesta solo se si perde qualcosa e annullata tornando indietro, disco cambiato, disco troppo piccolo, supporto rovinato, schermo di 800x600 punti. Per la riparazione guidata: tabella corretta prima di tutto il resto, una conferma per ogni correzione, nessuna scrittura se si perderebbe qualcosa, disco cambiato.
 
 In QEMU, con il disco prima del supporto nell'ordine di avvio:
 
 - `supporto`: il disco è vuoto, quindi parte il supporto. L'assistente installa NOVA OS e il computer si riavvia, questa volta dal disco.
 - `installazione-guidata`: una persona usa mouse e tastiera. Un disco è troppo piccolo, l'altro contiene un'altra partizione: prima sceglie di conservarla, poi torna indietro e la cancella. Prima della conferma il servizio grafico si interrompe e riparte. Il computer si riavvia dal disco, e l'altro disco è ancora vuoto.
-- `supporto-usb`: come sopra, da una chiavetta. Un'altra chiavetta collegata non viene usata.
+- `riparazione-guidata`: il disco ha perso tabella, stato, programma di scelta, sistema e la mappa dello spazio libero dei dati. Una persona corregge la tabella, controlla e corregge i documenti, poi reinstalla. Il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto, e l'altro disco è ancora vuoto.
+- `supporto-usb`: come `supporto`, da una chiavetta. Un'altra chiavetta collegata non viene usata.
 - `recupero`: il disco ha perso tabella, stato, programma di scelta e sistema, e le mappe dello spazio libero dei dati. L'assistente lo ripara e il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto.
 
 ## Limiti attuali
 
-- L'installazione guidata non propone ancora la riparazione, e non ha il lettore dello schermo.
+- Non c'è il lettore dello schermo.
+- Dalla riparazione guidata non si possono copiare i file su un altro disco.
 - Con uno schermo più piccolo di 800x600 punti il pannello non entra.
 - Il supporto è stato usato solo come disco simulato: su una chiavetta vera non è mai stato scritto.
 - NOVA OS non si installa su un disco USB.

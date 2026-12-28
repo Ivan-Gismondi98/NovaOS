@@ -7,12 +7,13 @@ use nova_ui::core::{
 use nova_ui::size;
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::setup::{BORDER, Failure, Screen, Setup};
+use crate::setup::{BORDER, Drive, Failure, Screen, Setup};
 use crate::text;
 
 /// Ogni passo ha un numero proprio: così un lettore dello schermo legge anche i testi.
 const PANEL: WidgetId = WidgetId::new("installazione");
 pub(crate) const CONTINUE: WidgetId = WidgetId::new("continua");
+pub(crate) const REPAIR: WidgetId = WidgetId::new("ripara");
 pub(crate) const BACK: WidgetId = WidgetId::new("indietro");
 pub(crate) const KEYBOARD: WidgetId = WidgetId::new("tastiera");
 pub(crate) const DISK: WidgetId = WidgetId::new("disco");
@@ -27,43 +28,53 @@ pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
 
 const WIDTH: f32 = 560.0;
 const LOGO_SIZE: f32 = 56.0;
-const RING_SIZE: f32 = 96.0;
+pub(crate) const RING_SIZE: f32 = 96.0;
 /// Altezza dell'elenco quando non entra: il pannello deve stare anche in uno schermo piccolo.
 const LIST_HEIGHT: f32 = 230.0;
 /// Righe che entrano senza scorrere.
-const MAX_LINES: usize = 6;
+pub(crate) const MAX_LINES: usize = 6;
 const MAX_DISKS: usize = 3;
 
-fn body(text: impl Into<String>) -> Node {
+pub(crate) fn body(text: impl Into<String>) -> Node {
     Node::paragraph(text, TextRole::Body)
 }
 
-fn centered(node: Node) -> Node {
+pub(crate) fn centered(node: Node) -> Node {
     let side = || Node::spacer().height(Length::Content);
     Node::row([side(), node, side()]).width(Length::Fill)
 }
 
 /// Pulsanti in fondo: a sinistra quello che torna indietro.
-fn buttons(first: Option<Node>, others: impl IntoIterator<Item = Node>) -> Node {
+pub(crate) fn buttons(first: Option<Node>, others: impl IntoIterator<Item = Node>) -> Node {
     let mut nodes: Vec<_> = first.into_iter().collect();
     nodes.push(Node::spacer().height(Length::Content));
     nodes.extend(others);
     Node::row(nodes).gap(base::SPACE_2).width(Length::Fill)
 }
 
-fn button(id: WidgetId, label: &str, style: ButtonStyle) -> Node {
+pub(crate) fn button(id: WidgetId, label: &str, style: ButtonStyle) -> Node {
     Node::button(id, label, style)
 }
 
 impl Setup {
     pub(crate) fn view(&self, theme: &ResolvedTheme) -> Layer {
         let (number, name, rows) = match self.screen {
-            Screen::Welcome => (0, "Installazione di NOVA OS", self.welcome()),
+            Screen::Welcome => (0, "Installazione e riparazione di NOVA OS", self.welcome()),
             Screen::Disks => (1, "Scelta del disco", self.disks(theme)),
             Screen::Summary => (2, "Riepilogo", self.summary(theme)),
             Screen::Working { share } => (3, "Installazione in corso", working(share)),
             Screen::Installed(version) => (4, "Installazione finita", installed(version)),
             Screen::Failed(failure) => (5, "Installazione non riuscita", failed(failure)),
+            Screen::Broken => (6, "Scelta del disco da riparare", self.broken(theme)),
+            Screen::Health => (7, "Riparazione di NOVA OS", self.health()),
+            Screen::Checking => (8, "Controllo dei documenti", crate::repair::checking()),
+            Screen::Checked => (9, "Esito del controllo", self.checked(theme)),
+            Screen::Confirm(fix) => (10, "Conferma della riparazione", self.confirm(fix)),
+            Screen::Fixing(fix, share) => (
+                11,
+                "Riparazione in corso",
+                crate::repair::fixing(fix, share),
+            ),
         };
         let root = Node::column(rows)
             .gap(base::SPACE_3)
@@ -78,14 +89,20 @@ impl Setup {
     fn welcome(&self) -> Vec<Node> {
         let mut rows = vec![
             centered(Node::picture("simbolo", LOGO_SIZE)),
-            centered(Node::text("Installa NOVA OS", TextRole::Title)),
+            centered(Node::text("NOVA OS", TextRole::Title)),
             body(
-                "Scegli un disco e leggi che cosa cambierà. Finché non confermi, su questo computer non viene scritto nulla.",
+                "Per installare scegli un disco e leggi che cosa cambierà. Finché non confermi, su questo computer non viene scritto nulla.",
             )
             .secondary(),
             body("Prima di continuare salva altrove una copia dei documenti importanti.")
                 .secondary(),
-            centered(button(CONTINUE, "Continua", ButtonStyle::Primary)),
+            centered(
+                Node::row([
+                    button(REPAIR, "Ripara", ButtonStyle::Secondary),
+                    button(CONTINUE, "Installa", ButtonStyle::Primary),
+                ])
+                .gap(base::SPACE_2),
+            ),
         ];
         rows.extend(self.keyboard.map(|keyboard| {
             let label = format!("Tastiera: {}", keyboard.label());
@@ -103,25 +120,7 @@ impl Setup {
 
     fn disks(&self, theme: &ResolvedTheme) -> Vec<Node> {
         let mut rows = vec![Node::paragraph("Dove installare?", TextRole::Title)];
-        match self.drives.as_deref() {
-            None => rows.push(body("Esame dei dischi in corso.").secondary()),
-            Some([]) => rows.push(body(
-                "Nessun disco interno. Quelli collegati alle porte USB non si usano per installare.",
-            )),
-            Some(drives) => {
-                let is_long = drives.len() > MAX_DISKS;
-                let items: Vec<_> = (0..)
-                    .zip(drives)
-                    .map(|(index, drive)| {
-                        let label = format!("Disco {}, {}", index + 1, size(drive.bytes));
-                        Node::list_item(DISK.item(index), "disks", label, text::describe(drive))
-                            .selected(self.chosen == Some(index as usize))
-                            .disabled(!drive.is_usable())
-                    })
-                    .collect();
-                rows.push(self.list("Dischi", items, is_long, theme));
-            }
-        }
+        rows.push(self.disk_list(Drive::is_usable, text::describe, theme));
         if let Some(drive) = self.drive() {
             let is = |mode| self.mode == mode;
             let radio = |id, label: &str, mode| {
@@ -149,8 +148,42 @@ impl Setup {
         rows
     }
 
+    /// Dischi trovati. Quelli che non vanno bene si vedono, ma non si possono scegliere.
+    pub(crate) fn disk_list(
+        &self,
+        is_suitable: impl Fn(&Drive) -> bool,
+        describe: impl Fn(&Drive) -> String,
+        theme: &ResolvedTheme,
+    ) -> Node {
+        let drives = match self.drives.as_deref() {
+            None => return body("Esame dei dischi in corso.").secondary(),
+            Some([]) => {
+                return body(
+                    "Nessun disco interno. Quelli collegati alle porte USB qui non si usano.",
+                );
+            }
+            Some(drives) => drives,
+        };
+        let items: Vec<_> = (0..)
+            .zip(drives)
+            .map(|(index, drive)| {
+                let label = format!("Disco {}, {}", index + 1, size(drive.bytes));
+                Node::list_item(DISK.item(index), "disks", label, describe(drive))
+                    .selected(self.chosen == Some(index as usize))
+                    .disabled(!is_suitable(drive))
+            })
+            .collect();
+        self.list("Dischi", items, drives.len() > MAX_DISKS, theme)
+    }
+
     /// Elenco che scorre se ha più righe del previsto.
-    fn list(&self, name: &str, lines: Vec<Node>, is_long: bool, theme: &ResolvedTheme) -> Node {
+    pub(crate) fn list(
+        &self,
+        name: &str,
+        lines: Vec<Node>,
+        is_long: bool,
+        theme: &ResolvedTheme,
+    ) -> Node {
         let all = Node::column(lines).gap(base::SPACE_2).width(Length::Fill);
         if !is_long {
             return all;

@@ -9,8 +9,10 @@ use nova_ui::core::{Action, Layer, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, KeyboardLayout};
 
+use crate::repair::{Documents, Existing, Fix, Trouble};
 use crate::view::{
-    AGREE, BACK, BESIDE, CONTINUE, DISK, INSTALL, KEYBOARD, LIST, RESTART, RETRY, SHUT_DOWN, WHOLE,
+    AGREE, BACK, BESIDE, CONTINUE, DISK, INSTALL, KEYBOARD, LIST, REPAIR, RESTART, RETRY,
+    SHUT_DOWN, WHOLE,
 };
 
 /// Spazio attorno al pannello, per l'ombra.
@@ -26,6 +28,8 @@ pub struct Drive {
     pub bytes: u64,
     /// Contiene già NOVA OS.
     pub has_nova: bool,
+    /// Presente se si può riparare.
+    pub existing: Option<Existing>,
     /// Uso di tutto il disco, e del solo spazio libero.
     pub whole: Result<Plan, Refusal>,
     pub beside: Result<Plan, Refusal>,
@@ -67,6 +71,10 @@ pub enum News {
     },
     Installed(Version),
     Failed(Failure),
+    /// Esito di [`Computer::check_documents`].
+    Checked(Result<Documents, Trouble>),
+    /// Esito di [`Computer::fix`], con il disco com'è adesso.
+    Fixed(Result<Fix, Trouble>, Box<Drive>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +83,7 @@ pub enum End {
     ShutDown,
 }
 
-/// Ciò che serve all'installazione.
+/// Ciò che serve all'installazione e alla riparazione.
 pub trait Computer {
     /// Esamina di nuovo i dischi.
     fn look(&mut self);
@@ -84,6 +92,12 @@ pub trait Computer {
 
     /// Esegue un piano di [`Drive`]. **Solo dopo la conferma dell'utente.**
     fn install(&mut self, number: usize, plan: &Plan);
+
+    /// Legge tutto ciò che descrive i documenti, senza modificare il disco.
+    fn check_documents(&mut self, number: usize);
+
+    /// Esegue una sola riparazione. **Solo dopo la conferma dell'utente.**
+    fn fix(&mut self, number: usize, fix: Fix);
 
     fn end(&mut self, end: End);
 }
@@ -99,10 +113,17 @@ pub(crate) enum Screen {
     },
     Installed(Version),
     Failed(Failure),
+    /// Scelta del disco da riparare.
+    Broken,
+    Health,
+    Checking,
+    Checked,
+    Confirm(Fix),
+    Fixing(Fix, f32),
 }
 
 pub struct Setup {
-    computer: Box<dyn Computer>,
+    pub(crate) computer: Box<dyn Computer>,
     pub(crate) screen: Screen,
     /// Assenti finché non sono stati esaminati.
     pub(crate) drives: Option<Vec<Drive>>,
@@ -112,6 +133,10 @@ pub struct Setup {
     /// L'utente sa che perderà i dati elencati.
     pub(crate) has_agreed: bool,
     pub(crate) scroll: f32,
+    /// Esito dell'ultimo controllo dei documenti di [`Self::chosen`]. Assente se intanto il disco è cambiato.
+    pub(crate) documents: Option<Documents>,
+    /// Esito dell'ultima operazione.
+    pub(crate) message: Option<&'static str>,
     focus: (u32, WidgetId),
     /// Assente finché il servizio grafico non la dice.
     pub(crate) keyboard: Option<KeyboardLayout>,
@@ -130,6 +155,8 @@ impl Setup {
             mode: Mode::WholeDisk,
             has_agreed: false,
             scroll: 0.0,
+            documents: None,
+            message: None,
             focus: (1, CONTINUE),
             keyboard: None,
             has_asked_keyboard: false,
@@ -149,7 +176,7 @@ impl Setup {
             .is_some_and(|plan| plan.steps().iter().any(Step::is_destructive))
     }
 
-    fn show(&mut self, screen: Screen, focus: WidgetId) {
+    pub(crate) fn show(&mut self, screen: Screen, focus: WidgetId) {
         self.screen = screen;
         self.scroll = 0.0;
         // Una conferma vale solo per il riepilogo in cui è stata data.
@@ -169,6 +196,16 @@ impl Setup {
             Mode::WholeDisk
         };
         self.chosen = Some(index);
+    }
+
+    /// Con un solo disco adatto non c'è nulla da scegliere.
+    fn choose_only(&mut self) {
+        self.chosen = None;
+        let drives = self.drives.as_deref().unwrap_or_default();
+        let mut usable = (0..).zip(drives).filter(|(_, drive)| drive.is_usable());
+        if let (Some((index, _)), None) = (usable.next(), usable.next()) {
+            self.choose(index);
+        }
     }
 
     fn set_mode(&mut self, mode: Mode) {
@@ -199,32 +236,42 @@ impl Setup {
     fn receive(&mut self, news: News) {
         match news {
             News::Drives(drives) => {
-                let mut usable = (0..).zip(&drives).filter(|(_, drive)| drive.is_usable());
-                // Con un solo disco non c'è nulla da scegliere.
-                let only = usable.next().filter(|_| usable.next().is_none());
-                let only = only.map(|(index, _)| index);
                 self.drives = Some(drives);
-                if let Some(index) = only {
-                    self.choose(index);
+                if self.screen == Screen::Broken {
+                    self.choose_broken();
+                } else {
+                    self.choose_only();
                 }
             }
             News::Progress { done, total } => {
-                if let Screen::Working { share } = &mut self.screen {
+                if let Screen::Working { share } | Screen::Fixing(_, share) = &mut self.screen {
                     *share = (done as f64 / total.max(1) as f64) as f32;
                 }
             }
             News::Installed(version) => self.show(Screen::Installed(version), RESTART),
             News::Failed(failure) => self.show(Screen::Failed(failure), RESTART),
+            News::Checked(result) => self.end_check(result),
+            News::Fixed(result, drive) => self.end_fix(result, *drive),
         }
+    }
+
+    /// Posizione del disco che corrisponde a una riga dell'elenco.
+    pub(crate) fn find_disk(&self, id: WidgetId) -> Option<usize> {
+        let count = self.drives.as_ref().map_or(0, Vec::len);
+        (0..count).find(|index| id == DISK.item(*index as u32))
     }
 
     fn activate(&mut self, id: WidgetId) {
         match (self.screen, id) {
             // Un'operazione in corso non si interrompe: il disco resterebbe a metà.
-            (Screen::Working { .. }, _) => {}
+            (Screen::Working { .. } | Screen::Fixing(..), _) => {}
             (_, RESTART) => self.computer.end(End::Restart),
             (_, SHUT_DOWN) => self.computer.end(End::ShutDown),
-            (Screen::Welcome, CONTINUE) => self.show(Screen::Disks, CONTINUE),
+            (Screen::Welcome, CONTINUE) => {
+                self.choose_only();
+                self.show(Screen::Disks, CONTINUE);
+            }
+            (Screen::Welcome, REPAIR) => self.begin_repair(),
             (Screen::Welcome, KEYBOARD) => self.has_asked_keyboard = true,
             (Screen::Disks, CONTINUE) if self.plan().is_some() => {
                 self.show(Screen::Summary, BACK);
@@ -233,9 +280,7 @@ impl Setup {
             (Screen::Disks, WHOLE) => self.set_mode(Mode::WholeDisk),
             (Screen::Disks, BESIDE) => self.set_mode(Mode::FreeSpace),
             (Screen::Disks, id) => {
-                let count = self.drives.as_ref().map_or(0, Vec::len);
-                let index = (0..count).find(|index| id == DISK.item(*index as u32));
-                if let Some(index) = index {
+                if let Some(index) = self.find_disk(id) {
                     self.choose(index);
                 }
             }
@@ -243,7 +288,7 @@ impl Setup {
             (Screen::Summary, INSTALL) => self.install(),
             (Screen::Summary, BACK) => self.show(Screen::Disks, CONTINUE),
             (Screen::Failed(failure), RETRY) if failure != Failure::Medium => self.look(),
-            _ => {}
+            (_, id) => self.activate_repair(id),
         }
     }
 }
@@ -274,7 +319,10 @@ impl Application for Setup {
     }
 
     fn pause(&self) -> Option<Duration> {
-        let is_waiting = matches!(self.screen, Screen::Working { .. }) || self.drives.is_none();
+        let is_waiting = matches!(
+            self.screen,
+            Screen::Working { .. } | Screen::Checking | Screen::Fixing(..)
+        ) || self.drives.is_none();
         let is_over = matches!(self.screen, Screen::Failed(_) | Screen::Installed(_));
         (is_waiting && !is_over).then_some(CHECK)
     }

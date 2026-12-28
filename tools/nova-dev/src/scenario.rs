@@ -144,7 +144,7 @@ pub(crate) enum Devices {
     /// Un disco vuoto e il supporto da cui installare NOVA OS.
     Blank(Medium),
     /// Come [`Self::Blank`], ma sul disco c'è un'installazione danneggiata.
-    Damaged,
+    Damaged(Medium),
     /// Come [`Self::Volume`], con programmi scritti con la libreria standard di Rust.
     Programs,
     /// Come sopra, con programmi per Linux.
@@ -235,7 +235,7 @@ impl Devices {
                 | Self::Portable { .. }
                 | Self::Repaired
                 | Self::Blank(_)
-                | Self::Damaged
+                | Self::Damaged(_)
         )
     }
 
@@ -263,7 +263,15 @@ impl Devices {
 
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
     pub(crate) fn has_medium(self) -> bool {
-        matches!(self, Self::Blank(_) | Self::Damaged)
+        matches!(self, Self::Blank(_) | Self::Damaged(_))
+    }
+
+    /// Vero se una persona usa il supporto con mouse e tastiera.
+    pub(crate) fn has_assistant(self) -> bool {
+        matches!(
+            self,
+            Self::Blank(Medium::Window) | Self::Damaged(Medium::Window)
+        )
     }
 }
 
@@ -1795,7 +1803,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Damaged,
+        devices: Devices::Damaged(Medium::Disk),
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -1809,6 +1817,32 @@ pub(crate) const ALL: &[Scenario] = &[
             "Una conferma vale una volta sola",
             "Dati riparati: ",
             "NOVA OS reinstallato: 1.0.0",
+            "NOVA OS: avvio della versione 1.0.0, posto A",
+            "Versione del sistema: 1.0.0",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "riparazione-guidata",
+        description: "riparazione dal supporto con mouse e tastiera, di un disco che non si avvia più",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Damaged(Medium::Window),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Ambiente di recupero avviato",
+            "Dischi esaminati: 2",
+            "Correzione confermata: Table",
+            "Correzione riuscita: Table",
+            "Documenti controllati: ",
+            "Correzione confermata: Documents",
+            "Correzione riuscita: Documents",
+            "Correzione confermata: System",
+            "Correzione riuscita: System",
             "NOVA OS: avvio della versione 1.0.0, posto A",
             "Versione del sistema: 1.0.0",
             "Sistema chiuso",

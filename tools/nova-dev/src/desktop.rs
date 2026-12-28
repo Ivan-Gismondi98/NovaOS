@@ -90,6 +90,7 @@ pub(crate) enum Script {
     Photos,
     /// Installazione dal supporto.
     Setup,
+    Repair,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -126,6 +127,7 @@ impl Script {
             Self::Repairs => "rustydisks",
             Self::Photos => "rustyphotos",
             Self::Setup => "installazione-guidata",
+            Self::Repair => "riparazione-guidata",
             Self::Real => "desktop-vero",
         }
     }
@@ -271,6 +273,10 @@ pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Setup, directory, log, end)
+}
+
+pub(crate) fn check_repair(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Repair, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

@@ -1,6 +1,6 @@
 [package]
 name = "nova-setup"
-description = "Installazione di NOVA OS dal supporto: sceglie il disco, mostra il piano e attende la conferma"
+description = "Installazione e riparazione di NOVA OS dal supporto: mostra che cosa cambia e attende la conferma"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-install-plan = { path = "../../boot/nova-install-plan" }
 nova-partition = { path = "../../storage/nova-partition" }
+nova-recovery = { path = "../../boot/nova-recovery" }
 nova-ui = { path = "../nova-ui" }
 
 [target.'cfg(target_os = "nova")'.dependencies]

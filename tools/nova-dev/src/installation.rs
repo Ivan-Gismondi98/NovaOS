@@ -191,10 +191,12 @@ pub(crate) fn create(
     release.install(&mut disk, &plan)?;
     match devices {
         Devices::Repaired => repair(&mut disk, &release)?,
-        Devices::Damaged => {
-            // Vuoto, per i dati recuperati.
+        Devices::Damaged(medium) => {
+            // Vuoto, per i dati recuperati. L'assistente con le finestre non lo tocca.
             create_disk(directory, RESCUE_DISK)?;
-            add_files(&mut disk)?;
+            if medium == Medium::Disk {
+                add_files(&mut disk)?;
+            }
             damage_data(&mut disk)?;
             damage(&mut disk)?;
         }

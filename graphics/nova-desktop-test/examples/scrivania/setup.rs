@@ -1,4 +1,5 @@
-//! Il vero assistente di installazione, con i dischi della prova: uno troppo piccolo e uno che contiene altro.
+//! Il vero assistente del supporto, con i dischi delle prove. Per installare: uno troppo piccolo e uno che contiene altro.
+//! Per riparare: uno vuoto e uno con NOVA OS che non si avvia.
 //!
 //! Dimensioni e partizioni sono quelle di `tools/nova-dev`, `installation.rs`: vanno cambiate insieme.
 
@@ -12,7 +13,7 @@ use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{Button, EventKind, Modifiers, Panel, Place, Request, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
-use nova_setup::{BORDER, Computer, Drive, End, News, Setup};
+use nova_setup::{BORDER, Computer, Documents, Drive, End, Existing, Fix, News, Setup};
 use nova_ui::theme::base;
 use nova_ui::{Application as _, View};
 use nova_window_manager::{ClientId, WindowKey};
@@ -34,9 +35,14 @@ const OTHER: Partition = Partition {
 /// Byte del volume di avvio e di quello dei programmi.
 const SYSTEM: [u64; 2] = [64 << 20, 64 << 20];
 
+const VERSION: [u32; 3] = [1, 0, 0];
+/// Problemi che `nova-dev` lascia nei documenti.
+const PROBLEMS: usize = 1;
+
 #[derive(Default)]
 struct World {
     news: VecDeque<News>,
+    fixes: Vec<Fix>,
     end: Option<End>,
 }
 
@@ -51,6 +57,15 @@ impl Computer for Fake {
 
     fn install(&mut self, number: usize, _plan: &Plan) {
         assert_eq!(number, 1, "disco sbagliato");
+    }
+
+    fn check_documents(&mut self, number: usize) {
+        assert_eq!(number, 1, "disco sbagliato");
+    }
+
+    fn fix(&mut self, number: usize, fix: Fix) {
+        assert_eq!(number, 1, "disco sbagliato");
+        self.0.borrow_mut().fixes.push(fix);
     }
 
     fn end(&mut self, end: End) {
@@ -89,6 +104,7 @@ fn drive(number: usize, sectors: u64, partitions: &[Partition]) -> Outcome<Drive
         number,
         bytes: sectors * SECTOR as u64,
         has_nova: false,
+        existing: None,
         whole: plan(Mode::WholeDisk),
         beside: plan(Mode::FreeSpace),
     })
@@ -283,5 +299,76 @@ pub(crate) fn install(output: &Path) -> Outcome<String> {
     if room.world.borrow().end != Some(End::Restart) {
         return Err("il computer non si riavvia".into());
     }
+    Ok(room.actions)
+}
+
+/// Ripara un disco che non si avvia: prima la tabella delle partizioni, poi i documenti e infine il sistema.
+pub(crate) fn repair(output: &Path) -> Outcome<String> {
+    let with = |existing| -> Outcome<Drive> {
+        Ok(Drive {
+            has_nova: true,
+            existing: Some(existing),
+            ..drive(1, SMALL, &[OTHER])?
+        })
+    };
+    let broken = Existing {
+        is_table_damaged: true,
+        active: None,
+        previous: None,
+        // Danneggiati anche loro: si aprono solo dopo il controllo.
+        has_documents: false,
+        available: VERSION,
+    };
+    let mended = Existing {
+        is_table_damaged: false,
+        ..broken.clone()
+    };
+    let mut room = Room::new(output)?;
+    let drives = vec![drive(0, SMALL, &[])?, with(broken)?];
+    room.tell(News::Drives(drives), "Dischi esaminati: 2")?;
+    room.click("Ripara")?;
+    room.look("quale")?;
+    room.click("Continua")?;
+    room.look("danneggiato")?;
+    room.click("Correggi la tabella delle partizioni")?;
+    room.look("tabella")?;
+    room.click("Correggi")?;
+    let news = News::Fixed(Ok(Fix::Table), Box::new(with(mended.clone())?));
+    room.tell(news, "Correzione riuscita: Table")?;
+    room.look("tabella-corretta")?;
+    room.click("Controlla i documenti")?;
+    let documents = Documents {
+        problems: PROBLEMS,
+        losses: Vec::new(),
+    };
+    let message = format!("Documenti controllati: {PROBLEMS} problemi, 0 irrecuperabili");
+    room.tell(News::Checked(Ok(documents)), &message)?;
+    room.look("problemi")?;
+    room.click("Correggi")?;
+    let mended = Existing {
+        has_documents: true,
+        ..mended
+    };
+    let news = News::Fixed(Ok(Fix::Documents), Box::new(with(mended.clone())?));
+    room.tell(news, "Correzione riuscita: Documents")?;
+    room.look("documenti-corretti")?;
+    room.click("Reinstalla NOVA OS 1.0.0")?;
+    room.look("reinstalla")?;
+    room.click("Reinstalla")?;
+    room.line("con-calma");
+    let installed = Existing {
+        active: Some(VERSION),
+        ..mended
+    };
+    let news = News::Fixed(Ok(Fix::System), Box::new(with(installed)?));
+    room.tell(news, "Correzione riuscita: System")?;
+    room.look("riparato")?;
+    // Il primo pulsante da usare ha già il focus.
+    room.key(0x28, "ret")?;
+    let world = room.world.borrow();
+    if world.end != Some(End::Restart) || world.fixes != [Fix::Table, Fix::Documents, Fix::System] {
+        return Err("riparazione incompleta".into());
+    }
+    drop(world);
     Ok(room.actions)
 }
