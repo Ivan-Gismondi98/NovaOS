@@ -483,7 +483,7 @@ impl<'a> User<'a> {
         self.keys(&["alt", "f4"])?;
         self.wait("Colori: chiusa")?;
         // Il pulsante di chiusura.
-        self.point(620, 90)?;
+        self.point(121, 90)?;
         self.see_pointer(true)?;
         self.press(true)?;
         // Dopo l'ultima finestra la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
