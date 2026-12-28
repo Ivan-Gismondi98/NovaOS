@@ -268,6 +268,17 @@ fn a_disk_found_later_gets_the_focus() {
     assert_eq!(focused.name, "Continua");
 }
 
+/// Vale anche per l'elenco dei dischi da riparare.
+#[test]
+fn an_installation_found_later_gets_the_focus() {
+    let mut user = User::new([]);
+    user.click("Ripara");
+    user.tell(News::Drives(vec![blank(), intact()]));
+    let nodes = user.nodes();
+    let focused = nodes.iter().find(|node| node.focused).unwrap();
+    assert_eq!(focused.name, "Continua");
+}
+
 #[test]
 fn a_changed_disk_is_examined_again() {
     let disk = drive(0, 64 * GIB, &[]);

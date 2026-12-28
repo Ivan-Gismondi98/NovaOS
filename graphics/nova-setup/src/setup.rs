@@ -258,7 +258,8 @@ impl Setup {
             News::Drives(drives) => {
                 self.drives = Some(drives);
                 if self.screen == Screen::Broken {
-                    self.choose_broken();
+                    // Come per l'elenco di `Disks`: finora si poteva solo tornare indietro.
+                    self.begin_repair();
                 } else {
                     self.choose_only();
                     if self.screen == Screen::Disks && self.plan().is_some() {
