@@ -15,22 +15,33 @@ const FILES: &str = "file";
 const OUTPUT: &str = "target/applicazione";
 
 /// Un modello: nome, descrizione e file.
+#[derive(Debug)]
 pub struct Template {
     pub name: &'static str,
     pub description: &'static str,
     program: &'static str,
+    /// Permesso che chiede, con il motivo.
+    permission: Option<&'static str>,
 }
 
-pub const TEMPLATES: [Template; 2] = [
+pub const TEMPLATES: [Template; 3] = [
     Template {
         name: "finestra",
         description: "una finestra con un pulsante, che ricorda il proprio stato",
         program: include_str!("../templates/finestra.rs"),
+        permission: None,
     },
     Template {
         name: "file",
         description: "apre un file scelto dall'utente, ne conta le parole e salva il risultato",
         program: include_str!("../templates/file.rs"),
+        permission: None,
+    },
+    Template {
+        name: "suono",
+        description: "registra dal microfono, conserva e riproduce",
+        program: include_str!("../templates/suono.rs"),
+        permission: Some("microfono: Registrare la tua voce"),
     },
 ];
 
@@ -42,13 +53,16 @@ pub fn create(kit: &Kit, folder: &Path, template: &Template) -> Result<(), Error
     if let Some(first) = title.get_mut(..1) {
         first.make_ascii_uppercase();
     }
-    let manifest = format!(
+    let mut manifest = format!(
         "identificativo = {name}\n\
          nome = {title}\n\
          versione = 0.1.0\n\
          editore = Il tuo nome\n\
          descrizione = Che cosa fa la tua applicazione\n"
     );
+    if let Some(permission) = template.permission {
+        manifest += &format!("permesso = {permission}\n");
+    }
     // Controlla anche il nome, che Cargo accetta con le stesse regole.
     Manifest::parse(&manifest).map_err(|_| {
         format!("«{name}» non va bene: servono lettere minuscole, cifre e trattini, fino a 32")

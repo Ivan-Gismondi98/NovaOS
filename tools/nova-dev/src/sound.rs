@@ -175,8 +175,11 @@ fn read_played(directory: &Path) -> Result<Vec<Frame>, Error> {
 }
 
 fn read_wave(path: &Path) -> Result<Vec<Frame>, Error> {
-    let data = fs::read(path)?;
-    let samples = data.get(HEADER..).ok_or("nessun suono riprodotto")?;
+    decode(&fs::read(path)?)
+}
+
+fn decode(data: &[u8]) -> Result<Vec<Frame>, Error> {
+    let samples = data.get(HEADER..).ok_or("suono assente")?;
     let frames = samples.as_chunks::<4>().0.iter();
     let frame = |&[a, b, c, d]: &[u8; 4]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])];
     Ok(frames.map(frame).collect())
@@ -201,6 +204,25 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
         .collect();
     find(&played[range.end..], &custom)
         .map_err(|found| format!("suono dell'utente non riprodotto per intero: {found}"))?;
+    Ok(())
+}
+
+/// Il file di un registratore contiene ciò che ha sentito il microfono, e la scheda lo ha riprodotto per intero.
+pub(crate) fn check_recorder(directory: &Path, file: &[u8]) -> Result<(), Error> {
+    let recorded = decode(file)?;
+    let number = |[low, high]: Frame| i32::from(high) << 15 | i32::from(low);
+    // Chi registra può perdere dei periodi interi, ma non cambiare l'ordine o una parte di uno.
+    let is_valid = recorded.windows(2).all(|pair| {
+        let distance = number(pair[1]) - number(pair[0]);
+        distance > 0 && distance % PERIOD as i32 == 1
+    });
+    if !is_valid || recorded.len() < 48_000 {
+        let length = recorded.len();
+        return Err(format!("registrazione errata, di {length} campioni").into());
+    }
+    let played = audible(read_played(directory)?);
+    find(&played, &audible(recorded))
+        .map_err(|found| format!("registrazione non riprodotta per intero: {found}"))?;
     Ok(())
 }
 

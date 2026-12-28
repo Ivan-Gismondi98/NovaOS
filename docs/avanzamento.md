@@ -295,7 +295,8 @@ Peso 3, conclusa.
 - QEMU, `versione-errata`: ritorno automatico alla versione precedente
 - da fare: RustyStore
 - QEMU, `kit`: applicazione creata, provata, compilata e firmata senza rete con il kit per gli sviluppatori, poi installata e usata
-- da fare: altre interfacce per gli sviluppatori: suono, appunti, schermo, servizi
+- QEMU, `kit`: suono e microfono per chi scrive applicazioni
+- da fare: altre interfacce per gli sviluppatori: appunti, schermo, servizi
 - QEMU, `impostazioni-applicazioni`: applicazioni installate, aggiornate e rimosse dalle Impostazioni con un file
 - QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
 - da fare: ricerca periodica delle nuove versioni in rete, con il server scelto

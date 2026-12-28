@@ -725,8 +725,9 @@ version = "0.0.0"
 
 [[package]]
 name = "nova-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "nova-audio-client",
  "nova-display-client",
  "nova-file-choice",
  "nova-getrandom",
@@ -759,6 +760,16 @@ dependencies = [
  "nova-net-protocol",
  "nova-permissions",
  "nova-sound",
+]
+
+[[package]]
+name = "nova-audio-client"
+version = "0.0.0"
+dependencies = [
+ "nova-audio-protocol",
+ "nova-rt",
+ "nova-sound",
+ "nova-sound-port",
 ]
 
 [[package]]
@@ -1373,6 +1384,14 @@ name = "nova-sound"
 version = "0.0.0"
 dependencies = [
  "nova-driver-manifest",
+]
+
+[[package]]
+name = "nova-sound-port"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-sound",
 ]
 
 [[package]]

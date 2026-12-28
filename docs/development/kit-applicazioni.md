@@ -41,6 +41,7 @@ Il nome della cartella è l'identificativo dell'applicazione: lettere minuscole,
 |---|---|
 | `finestra` | Una finestra con un pulsante, che ricorda il proprio stato |
 | `file` | Apre un file scelto dall'utente, ne conta le parole e salva il risultato |
+| `suono` | Registra dal microfono, conserva e riproduce |
 
 Si sceglie con `--template file`; senza indicarlo vale `finestra`.
 
@@ -75,6 +76,8 @@ Un'applicazione è un programma Rust normale. File, rete, thread e orologio si u
 | Un file scelto dall'utente | `nova_app::files` | |
 | Conservare dati | `std::fs` in `/dati` | |
 | Password e chiavi | `nova_app::secrets` | |
+| Suoni | `nova_app::sound` | |
+| Microfono | `nova_app::sound` | `microfono` |
 | File del pacchetto | `std::fs` in `/applicazione` | |
 | Tutti i documenti | `std::fs` in `/documenti` | `documenti`, `modifica-documenti` |
 | Internet | `std::net` | `rete` |
@@ -84,6 +87,7 @@ La documentazione di ogni interfaccia si prepara dentro un progetto con `nova-sd
 
 - Tutto il resto del computer non esiste, per l'applicazione. Un permesso si dichiara in `applicazione.txt`, con il motivo, e decide l'utente: `permesso = rete: Scaricare le previsioni`.
 - L'interfaccia descrive la schermata a partire dallo stato, e il sistema la aggiorna. Tema, lettore dello schermo, tastiera e tocco funzionano senza altro codice.
+- I suoni si leggono da un file WAV o si producono mentre escono, con i campioni al secondo più comuni: la conversione la fa la libreria. Il volume lo decide l'utente.
 - Gli errori scritti con `eprintln!` finiscono nel registro del sistema.
 
 ## Librerie di terze parti
@@ -102,8 +106,15 @@ Si aggiungono con `cargo add`, come in ogni progetto Rust. Se una non è nel kit
 - Un'applicazione contiene le librerie con cui è stata compilata. Un'applicazione già pubblicata dipende solo dal kernel e dai servizi del sistema, che **oggi non garantiscono la compatibilità tra versioni**: fino alla prima versione stabile di NOVA OS può servire ricompilarla.
 - La libreria standard compilata funziona solo con la versione di Rust in `rust.txt`: un kit nuovo può richiederne un'altra.
 
+### Novità di 0.2
+
+- `nova_app::sound`: suoni e microfono.
+- `Error::Denied`, per un permesso mancante. `Error` potrà crescere senza una nuova versione minore: un `match` vuole il caso `_`.
+
 ## Limiti
 
 - Il kit si prepara e si usa su Linux e WSL. Su Windows e macOS non è provato.
 - Non c'è un simulatore: la finestra si vede solo su NOVA OS, per esempio in QEMU.
-- Non ci sono ancora interfacce per suono, appunti, immagini dello schermo e più finestre.
+- Non ci sono ancora interfacce per appunti, immagini dello schermo e più finestre.
+- Dei suoni compressi, come MP3, si occupa una libreria di terze parti.
+- Se il servizio audio si interrompe, l'applicazione torna a suonare solo dopo essere stata riavviata.

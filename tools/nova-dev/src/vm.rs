@@ -172,7 +172,10 @@ pub(crate) fn boot(
             volume::create_sharing(&work_dir.0, &std_library::programs()?)?;
             sharing::prepare(&work_dir.0)?;
         }
-        Devices::Kit => volume::create_kit(&work_dir.0, &std_library::programs()?)?,
+        Devices::Kit => {
+            volume::create_kit(&work_dir.0, &std_library::programs()?)?;
+            sound::create(&work_dir.0)?;
+        }
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
         }
@@ -386,7 +389,7 @@ pub(crate) fn boot(
         }
         Devices::Packages => volume::check_packages(&work_dir.0)?,
         Devices::Applications => volume::check_applications(&work_dir.0)?,
-        Devices::Kit => volume::check_kit(&work_dir.0)?,
+        Devices::Kit => sound::check_recorder(&work_dir.0, &volume::check_kit(&work_dir.0)?)?,
         Devices::Permissions => {
             volume::check_permissions(&work_dir.0)?;
             sound::check_system(&work_dir.0)?;
@@ -1375,6 +1378,7 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::HdaSound
             | Devices::Permissions
             | Devices::SoundFault
+            | Devices::Kit
             | Devices::LinuxSound(_)
             | Devices::Blank(Medium::Voice)
             | Devices::Desktop(
