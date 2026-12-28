@@ -1193,6 +1193,9 @@ fn mario_cards(session: &mut Session) -> Outcome {
     session.look("una-volta")?;
     session.click_in(Role::Button, "Conferma")?;
     session.look("disco-in-uso")?;
+    // Il primo messaggio è del disco di avvio: il disco si toglie solo quando il suo driver è pronto.
+    session.line("attendi Driver disco pronto");
+    session.line("attendi Driver disco pronto");
     session.unplug_card(Model::Disk)?;
     session.unplug_card(Model::Network)?;
     session.look("nessuna")?;
