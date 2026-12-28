@@ -23,5 +23,9 @@ pub const MODULE: &str = "assistente";
 /// Nome del modulo con il servizio grafico. Se c'è, l'assistente è un programma con la libreria standard: riceve il canale
 /// di questo protocollo come servizio [`MODULE`], e un ingresso allo schermo.
 pub const GRAPHICS: &str = "grafica";
+/// Nomi dei moduli con la voce e con il servizio audio. Se ci sono, il lettore dello schermo si accende con la stessa
+/// scorciatoia del sistema installato. La voce usa la libreria standard e contiene i dati della sua lingua.
+pub const READER: &str = "lettore";
+pub const AUDIO: &str = "audio";
 /// Codice con cui l'assistente chiede di riavviare il computer; con zero lo si può spegnere.
 pub const RESTART_CODE: u32 = super::system::RESTART_CODE;

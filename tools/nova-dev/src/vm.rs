@@ -173,6 +173,9 @@ pub(crate) fn boot(
             installation::create(&work_dir.0, image, &programs, scenario.devices)?;
             match scenario.devices {
                 Devices::Blank(Medium::Window) => desktop::prepare(&work_dir.0, Script::Setup)?,
+                Devices::Blank(Medium::Voice) => {
+                    desktop::prepare(&work_dir.0, Script::SpokenSetup)?;
+                }
                 Devices::Damaged(Medium::Window) => {
                     desktop::prepare(&work_dir.0, Script::Repair)?;
                 }
@@ -261,6 +264,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Voice) => Some(desktop::check_voice),
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
         Devices::Blank(Medium::Window) => Some(desktop::check_setup),
+        Devices::Blank(Medium::Voice) => Some(desktop::check_spoken_setup),
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
         Devices::Preferences => Some(preferences::check),
         Devices::Kit => Some(sdk::check),
@@ -276,6 +280,7 @@ pub(crate) fn boot(
     let rest = match scenario.devices {
         Devices::Desktop(Script::Idle) => 60,
         Devices::Desktop(Script::Heard | Script::Voice) => 30,
+        Devices::Blank(Medium::Voice) => 120,
         _ => 0,
     };
     let timeout = options.timeout + Duration::from_secs(rest);
@@ -355,7 +360,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
-        Devices::Desktop(Script::Voice) => sound::check_voice(&work_dir.0)?,
+        Devices::Desktop(Script::Voice) => sound::check_voice(&work_dir.0, &sound::PHRASES)?,
         Devices::Desktop(Script::Sounds) => {
             volume::check_sounds(&work_dir.0)?;
             sound::check_settings(&work_dir.0)?;
@@ -385,8 +390,13 @@ pub(crate) fn boot(
         Devices::Portable { .. } => portable::check(&work_dir.0)?,
         Devices::Blank(medium) => {
             installation::check(&work_dir.0, false)?;
-            if medium == Medium::Window {
+            if matches!(medium, Medium::Window | Medium::Voice) {
                 installation::check_untouched(&work_dir.0)?;
+            }
+            if medium == Medium::Voice {
+                let phrases = desktop::phrases(&work_dir.0)?;
+                let phrases: Vec<_> = phrases.lines().collect();
+                sound::check_voice(&work_dir.0, &phrases)?;
             }
         }
         Devices::Sound => sound::check(&work_dir.0)?,
@@ -641,7 +651,7 @@ fn qemu_args(
             | Devices::Preferences
             | Devices::Portable { .. }
             | Devices::Kit
-            | Devices::Blank(Medium::Window)
+            | Devices::Blank(Medium::Window | Medium::Voice)
             | Devices::Damaged(Medium::Window)
             | Devices::Sharing { .. },
         ) => "1024",
@@ -966,7 +976,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 disk::COUNT
             } else if matches!(
                 devices,
-                Devices::Damaged(_) | Devices::Blank(Medium::Window)
+                Devices::Damaged(_) | Devices::Blank(Medium::Window | Medium::Voice)
             ) {
                 3
             } else if devices.has_medium() {
@@ -1065,7 +1075,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::Kit
-            | Devices::Blank(Medium::Window)
+            | Devices::Blank(Medium::Window | Medium::Voice)
             | Devices::Damaged(Medium::Window)
             | Devices::Sharing { .. }
     );
@@ -1111,7 +1121,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             Devices::Interaction
             | Devices::Components
             | Devices::Desktop(_)
-            | Devices::Blank(Medium::Window)
+            | Devices::Blank(Medium::Window | Medium::Voice)
             | Devices::Damaged(Medium::Window) => &["keyboard", "mouse", "multitouch"],
             _ => &["keyboard", "mouse"],
         };
@@ -1308,6 +1318,7 @@ fn has_sound(devices: Devices) -> bool {
             | Devices::Permissions
             | Devices::SoundFault
             | Devices::LinuxSound(_)
+            | Devices::Blank(Medium::Voice)
             | Devices::Desktop(
                 Script::Controls
                     | Script::Sounds

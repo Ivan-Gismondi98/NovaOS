@@ -25,11 +25,12 @@ use nova_startup::{
     restrict_to_input,
 };
 use nova_supervision::{
-    CLIENT, CONNECT, Failures, PROTOCOL, RENEW, RESOURCES, UNAVAILABLE, rescue,
+    CLIENT, CONNECT, CONNECTED, Failures, PROTOCOL, RENEW, RESOURCES, UNAVAILABLE, rescue,
 };
 use nova_usb_driver::MANIFEST as USB;
 
 use crate::CLOSE_TIMEOUT;
+use crate::speech::{self, Speech};
 
 /// Uno schermo 4K con le sue cornici, e nessuno sfondo. Ciò che non serve resta all'assistente.
 const PAGES: u64 = 40_000;
@@ -70,6 +71,8 @@ pub(crate) struct Graphics<'a> {
     next: Option<Duration>,
     /// Ingresso allo schermo dell'assistente.
     door: Option<Channel>,
+    /// Assente se il supporto non contiene una voce.
+    speech: Option<Speech<'a>>,
 }
 
 impl<'a> Graphics<'a> {
@@ -104,6 +107,7 @@ impl<'a> Graphics<'a> {
             failures: Failures::default(),
             next: None,
             door: None,
+            speech: Speech::new(resources, devices)?,
         };
         graphics.start()?;
         Ok(Some(graphics))
@@ -159,6 +163,13 @@ impl<'a> Graphics<'a> {
         })
     }
 
+    /// Controller USB con un driver.
+    fn usb(&self) -> u8 {
+        let mut inputs = INPUTS.iter().zip(self.inputs);
+        let usb = inputs.find(|(driver, _)| driver.name == USB.name);
+        usb.map_or(0, |(_, count)| count)
+    }
+
     fn connect(&mut self, driver: &Manifest<'_>, index: u8) -> Result<Option<Channel>, Error> {
         let lost = RefCell::new(Vec::new());
         let channel = connect_driver(self.devices, driver, index, Duration::ZERO, |news| {
@@ -184,6 +195,9 @@ impl<'a> Graphics<'a> {
     /// Questo driver non risponderà più: non lo si attende, e per lo schermo si passa a quello di riserva.
     fn forget(&mut self, name: &str) {
         self.cards.abandon(name);
+        if let Some(speech) = &mut self.speech {
+            speech.forget(name);
+        }
         for (driver, count) in INPUTS.iter().zip(&mut self.inputs) {
             if driver.name == name {
                 *count = count.saturating_sub(1);
@@ -194,8 +208,9 @@ impl<'a> Graphics<'a> {
     /// Avvia l'assistente, che con il suo canale riceve anche l'ingresso allo schermo.
     pub(crate) fn start_assistant(&mut self, pages: u64) -> Result<Child, Error> {
         let program = self.resources.program(rescue::MODULE)?;
+        let reserved = self.speech.as_ref().map_or(0, |_| speech::PAGES);
         let launch = Launch {
-            pages: pages.saturating_sub(PAGES),
+            pages: pages.saturating_sub(PAGES + reserved),
             stack_pages: startup::STACK_PAGES,
             ..Launch::ORDINARY
         };
@@ -242,6 +257,9 @@ impl<'a> Graphics<'a> {
             if let Err(error) = self.start() {
                 log!("Servizio grafico non avviato: {error:?}");
             }
+        }
+        if let Some(speech) = &mut self.speech {
+            speech.turn();
         }
         if let Some(door) = self.door.take() {
             let mut server = self.server.take();
@@ -292,11 +310,20 @@ impl<'a> Graphics<'a> {
     }
 
     fn serve(&mut self, server: &mut Server) -> Result<(), Error> {
-        while let Some(received) = server.process.news(&mut [0; nova_supervision::MAX_NAME])? {
+        let mut name = [0; nova_supervision::MAX_NAME];
+        while let Some(received) = server.process.news(&mut name)? {
             match received.kind {
                 RENEW => self.give(&server.process)?,
-                // Riconoscimento dei gesti e lettore dello schermo non sono sul supporto.
-                CONNECT => server.process.send(UNAVAILABLE, &[], None)?,
+                CONNECT => {
+                    // Il riconoscimento dei gesti non è sul supporto.
+                    let is_reader = name[..received.length] == *rescue::READER.as_bytes();
+                    let usb = self.usb();
+                    let speech = self.speech.as_mut().filter(|_| is_reader);
+                    match speech.and_then(|speech| speech.connect(usb)) {
+                        Some(reader) => server.process.send(CONNECTED, &[], Some(reader.0))?,
+                        None => server.process.send(UNAVAILABLE, &[], None)?,
+                    }
+                }
                 _ => {}
             }
         }
@@ -311,6 +338,8 @@ impl<'a> Graphics<'a> {
             .server
             .iter()
             .flat_map(|server| server.process.handles());
-        server.chain(self.door.iter().map(|door| &door.0))
+        server
+            .chain(self.door.iter().map(|door| &door.0))
+            .chain(self.speech.iter().flat_map(Speech::handles))
     }
 }

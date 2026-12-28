@@ -1,6 +1,6 @@
 # Supporto di installazione
 
-Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA OS o per [ripararlo](riparazione.md), senza usare nulla di ciò che si trova sugli altri dischi. Le scelte e i motivi sono nelle decisioni [0082](../decisions/0082-supporto-di-installazione.md), [0117](../decisions/0117-installazione-da-usb.md), [0215](../decisions/0215-installazione-guidata.md), [0216](../decisions/0216-riparazione-guidata.md) e [0240](../decisions/0240-documenti-copiati-dal-supporto.md).
+Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA OS o per [ripararlo](riparazione.md), senza usare nulla di ciò che si trova sugli altri dischi. Le scelte e i motivi sono nelle decisioni [0082](../decisions/0082-supporto-di-installazione.md), [0117](../decisions/0117-installazione-da-usb.md), [0215](../decisions/0215-installazione-guidata.md), [0216](../decisions/0216-riparazione-guidata.md), [0240](../decisions/0240-documenti-copiati-dal-supporto.md) e [0242](../decisions/0242-voce-sul-supporto.md).
 
 **Va usato soltanto con dischi virtuali.** L'[installazione](#installazione-guidata) e la [riparazione](#riparazione-guidata) guidate sono provate solo in QEMU.
 
@@ -56,6 +56,12 @@ Conviene farlo prima di riparare: il disco si legge soltanto, e non importa quan
 - Se manca lo spazio si copia ciò che ci sta, e il programma lo dice.
 - **I documenti copiati non sono protetti da una password,** come non lo sono sul disco del computer.
 
+## Lettore dello schermo
+
+**Ctrl+Sistema+Invio** accende o spegne la voce italiana, la stessa del sistema installato. Installazione e riparazione si possono così completare con la sola tastiera: Tab e Maiusc+Tab per spostarsi, Spazio o Invio per scegliere.
+
+Quando si apre una schermata il lettore ne dice tutto il testo, compreso l'elenco di ciò che si cancella, e poi il componente a cui risponderebbe Invio. Usa le schede audio e le cuffie USB già riconosciute dal [servizio audio](../audio/suoni-di-sistema.md). Voce e servizio audio partono soltanto se qualcuno accende il lettore.
+
 ## Ciò che riceve l'assistente
 
 | Risorsa | Accesso |
@@ -90,13 +96,14 @@ In QEMU, con il disco prima del supporto nell'ordine di avvio:
 
 - `supporto`: il disco è vuoto, quindi parte il supporto. L'assistente installa NOVA OS e il computer si riavvia, questa volta dal disco.
 - `installazione-guidata`: una persona usa mouse e tastiera. Un disco è troppo piccolo, l'altro contiene un'altra partizione: prima sceglie di conservarla, poi torna indietro e la cancella. Prima della conferma il servizio grafico si interrompe e riparte. Il computer si riavvia dal disco, e l'altro disco è ancora vuoto.
+- `installazione-voce`: come sopra, con la sola tastiera e il lettore dello schermo. La scheda audio registra le frasi, che si confrontano con quelle attese.
 - `riparazione-guidata`: il disco ha perso tabella, stato, programma di scelta, sistema e la mappa dello spazio libero dei dati. Una persona copia i documenti su una chiavetta, corregge la tabella, controlla e corregge i documenti, poi reinstalla. Il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto, e l'altro disco è ancora vuoto. Sulla chiavetta ci sono il documento, il rapporto e il file che c'era prima.
 - `supporto-usb`: come `supporto`, da una chiavetta. Un'altra chiavetta collegata non viene usata.
 - `recupero`: il disco ha perso tabella, stato, programma di scelta e sistema, e le mappe dello spazio libero dei dati. L'assistente lo ripara e il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto.
 
 ## Limiti attuali
 
-- Non c'è il lettore dello schermo.
+- Il lettore dello schermo va acceso con la sua scorciatoia: nessun suono avvisa che il computer è pronto. Una schermata con moltissime partizioni si legge solo in parte. Non è mai stato provato da chi ne ha bisogno, né su un computer fisico.
 - I documenti si copiano tutti insieme e soltanto su un disco USB. Una copia iniziata non si può fermare, se non togliendo il disco USB. Le date dei file non si conservano.
 - Con uno schermo più piccolo di 800x600 punti il pannello non entra.
 - Il supporto è stato usato solo come disco simulato: su una chiavetta vera non è mai stato scritto.

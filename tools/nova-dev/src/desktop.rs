@@ -96,6 +96,8 @@ pub(crate) enum Script {
     Photos,
     /// Installazione dal supporto.
     Setup,
+    /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
+    SpokenSetup,
     Repair,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
@@ -136,6 +138,7 @@ impl Script {
             Self::Repairs => "rustydisks",
             Self::Photos => "rustyphotos",
             Self::Setup => "installazione-guidata",
+            Self::SpokenSetup => "installazione-voce",
             Self::Repair => "riparazione-guidata",
             Self::Real => "desktop-vero",
         }
@@ -294,6 +297,15 @@ pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Setup, directory, log, end)
+}
+
+pub(crate) fn check_spoken_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::SpokenSetup, directory, log, end)
+}
+
+/// Frasi che la prova lascia finire, una per riga.
+pub(crate) fn phrases(directory: &Path) -> Result<String, Error> {
+    Ok(fs::read_to_string(expected(directory).join("frasi.txt"))?)
 }
 
 pub(crate) fn check_repair(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

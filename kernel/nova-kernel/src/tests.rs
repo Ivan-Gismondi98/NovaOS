@@ -145,6 +145,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "archivio"
         | "supporto"
         | "installazione-guidata"
+        | "installazione-voce"
         | "riparazione-guidata"
         | "supporto-usb"
         | "recupero"

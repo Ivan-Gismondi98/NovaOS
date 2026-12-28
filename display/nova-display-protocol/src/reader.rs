@@ -4,7 +4,7 @@
 pub const SERVICE: &str = "lettore";
 /// I 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4c45_0001;
-/// Smette ciò che sta dicendo e dice un testo UTF-8, lungo al massimo [`crate::Title::MAX_LENGTH`]. La risposta arriva
+/// Smette ciò che sta dicendo e dice un testo UTF-8, lungo al massimo [`crate::Speech::MAX_LENGTH`]. La risposta arriva
 /// subito, non alla fine.
 pub const SAY: u32 = 1;
 /// Smette ciò che sta dicendo.

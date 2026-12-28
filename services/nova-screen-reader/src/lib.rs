@@ -10,7 +10,7 @@
 use core::fmt::Debug;
 use core::iter;
 
-use nova_display_protocol::Title;
+use nova_display_protocol::Speech;
 use nova_display_protocol::reader::{PROTOCOL, SAY, STOP, reply};
 use nova_rt::ipc::Handle;
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
@@ -74,7 +74,7 @@ impl<V: Voice> Service for ScreenReader<V> {
     ) -> Result<Reply<()>, V::Error> {
         let text = str::from_utf8(&buffer[..request.length]).ok();
         let kind = match (request.kind, text) {
-            (SAY, Some(text)) if text.len() <= Title::MAX_LENGTH => {
+            (SAY, Some(text)) if text.len() <= Speech::MAX_LENGTH => {
                 if self.0.say(manager, text) {
                     reply::DONE
                 } else {

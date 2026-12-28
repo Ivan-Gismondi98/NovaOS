@@ -11,7 +11,7 @@ use nova_driver_manifest::{
 use nova_input_client::Input;
 use nova_rt::Rights;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Handle, Message, Received};
+use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::process::Priority;
 use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 
@@ -26,6 +26,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 const TAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Attesa tra due richieste mentre un driver si prepara.
 const RETRY: Duration = Duration::from_millis(20);
+/// Tempo concesso a un driver già pronto per rispondere.
+const WATCH_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
 
 /// Avviso spontaneo del gestore, con il nome di un driver.
 #[derive(Debug)]
@@ -247,4 +249,20 @@ pub fn restrict_to_input(channel: Channel) -> Option<Channel> {
     let input = Input::new(channel);
     input.describe().ok()?;
     Some(input.into_channel())
+}
+
+/// Chiede a un driver USB di essere avvisati delle unità di un tipo, dischi o schede audio. Limita anche il canale: chi
+/// lo riceve non raggiunge i tasti né le unità di altri tipi, che hanno lo stesso driver. `None` se il driver avvisa già
+/// un altro programma, o se non risponde.
+pub fn watch(driver: &Channel, protocol: u32) -> Option<Event> {
+    let mut message = Message {
+        protocol,
+        kind: removable::WATCH,
+        ..Message::default()
+    };
+    driver.send(&mut message, WATCH_TIMEOUT).ok()?;
+    let received = driver.receive(&mut [], WATCH_TIMEOUT).ok()?;
+    let [event, ..] = received.handles;
+    let event = event.filter(|_| received.kind == removable::WATCHING)?;
+    Some(Event(event))
 }

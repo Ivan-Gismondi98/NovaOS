@@ -11,7 +11,7 @@ mod service;
 
 #[cfg(target_os = "nova")]
 fn main() {
-    service::run();
+    service::run::<service::Volume>();
 }
 
 #[cfg(not(target_os = "nova"))]

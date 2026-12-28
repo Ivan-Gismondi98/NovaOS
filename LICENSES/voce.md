@@ -1,6 +1,6 @@
 # Componenti della voce
 
-`voice/nova-voice` è il programma che dice le frasi del lettore dello schermo. Usa eSpeak NG, con licenza GPL-3.0-or-later, ed è separato dagli altri proprio per questo. Le librerie arrivano da crates.io, senza modifiche; versioni e impronte sono in `voice/nova-voice/Cargo.lock`. Verificato il 27 dicembre 2026.
+`voice/nova-voice` è il programma che dice le frasi del lettore dello schermo. Usa eSpeak NG, con licenza GPL-3.0-or-later, ed è separato dagli altri proprio per questo. Il [supporto di installazione](../docs/boot/supporto.md#lettore-dello-schermo) ne contiene una versione con i dati della lingua al suo interno, `nova-voice-medium`. Le librerie arrivano da crates.io, senza modifiche; versioni e impronte sono in `voice/nova-voice/Cargo.lock`. Verificato il 27 dicembre 2026.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso |
 |---|---|---|---|---|
@@ -22,7 +22,7 @@
 
 ## Che cosa comporta la GPL
 
-Chi riceve NOVA OS riceve anche questo programma: deve poterne avere il sorgente completo, comprese le parti di NOVA OS collegate al suo interno, con il [testo della licenza](../voice/nova-voice/LICENSE). Sono `nova-abi`, `nova-rt`, `nova-service`, `nova-supervision`, `nova-audit-log`, `nova-screen-reader`, `nova-display-protocol`, `nova-audio-client`, `nova-audio-protocol`, `nova-sound`, `nova-sound-port` e, tramite la libreria standard, `nova-program` e `nova-net-client`. La licenza che si sceglierà per NOVA OS (A-01) deve quindi permetterlo almeno per queste: MIT, Apache-2.0, MPL-2.0 e GPL-3.0 lo permettono.
+Chi riceve NOVA OS riceve anche questo programma: deve poterne avere il sorgente completo, comprese le parti di NOVA OS collegate al suo interno, con il [testo della licenza](../voice/nova-voice/LICENSE). Sono `nova-abi`, `nova-rt`, `nova-service`, `nova-supervision`, `nova-audit-log`, `nova-screen-reader`, `nova-display-protocol`, `nova-audio-client`, `nova-audio-protocol`, `nova-sound`, `nova-sound-port`, per il supporto `nova-vfs`, `nova-file-protocol` e `nova-file-server` e, tramite la libreria standard, `nova-program` e `nova-net-client`. La licenza che si sceglierà per NOVA OS (A-01) deve quindi permetterlo almeno per queste: MIT, Apache-2.0, MPL-2.0 e GPL-3.0 lo permettono.
 
 Gli altri programmi comunicano con la voce solo con messaggi e non contengono codice di eSpeak NG. Oggi il sistema non viene distribuito.
 

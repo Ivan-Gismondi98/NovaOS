@@ -1040,6 +1040,7 @@ fn prepare_desktop<'a>(
         | Script::Voice
         | Script::Idle
         | Script::Setup
+        | Script::SpokenSetup
         | Script::Repair
         | Script::Real => (
             &[(1001, DEEP_BLUE)][..],

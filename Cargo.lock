@@ -1847,6 +1847,8 @@ dependencies = [
  "nova-rt",
  "nova-sata-driver",
  "nova-screen-driver",
+ "nova-sound",
+ "nova-sound-driver",
  "nova-startup",
  "nova-supervision",
  "nova-usb-driver",

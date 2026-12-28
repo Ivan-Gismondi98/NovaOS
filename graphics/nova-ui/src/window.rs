@@ -6,7 +6,7 @@ use nova_display_client::{
     Area, Clipboard, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, MAX_CLIPBOARD, Panel,
     Place, Size, Window, WindowId,
 };
-use nova_display_protocol::{Operation, Request, Title};
+use nova_display_protocol::{Operation, Request, Speech};
 use nova_renderer::Retained;
 use nova_rt::ipc::{Channel, wait};
 use nova_theme::base;
@@ -158,7 +158,7 @@ impl Surface {
     /// Mostra ciò che è cambiato. Se il servizio sta ancora usando le due immagini lo farà la prossima chiamata.
     pub fn draw(&mut self, display: &Display, app: &dyn Application) -> Result<(), Problem> {
         if let Some(text) = self.view.take_description(app) {
-            let text = Title::new(&text);
+            let text = Speech::new(&text);
             display.send(&Request::Describe(self.window.id(), text), None)?;
         }
         let Some(image) = self.window.drawable() else {

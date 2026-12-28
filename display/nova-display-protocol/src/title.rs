@@ -1,22 +1,27 @@
 use core::fmt;
 
-/// Titolo di una finestra. Non contiene caratteri di controllo né quelli che cambiano il verso della
+/// Titolo di una finestra.
+pub type Title = Text<256>;
+/// Ciò che un lettore dello schermo dice in una volta: anche l'elenco di ciò che una conferma cancella.
+pub type Speech = Text<750>;
+
+/// Testo lungo al massimo `N` byte. Non contiene caratteri di controllo né quelli che cambiano il verso della
 /// scrittura: un titolo non deve potersi mostrare diverso da com'è.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Title {
-    data: [u8; Self::MAX_LENGTH],
+pub struct Text<const N: usize> {
+    data: [u8; N],
     length: usize,
 }
 
-impl Title {
+impl<const N: usize> Text<N> {
     /// Byte, al massimo.
-    pub const MAX_LENGTH: usize = 256;
+    pub const MAX_LENGTH: usize = N;
 
     /// Toglie i caratteri non ammessi e ciò che supera la lunghezza massima.
     #[must_use]
     pub fn new(text: &str) -> Self {
         let mut title = Self {
-            data: [0; Self::MAX_LENGTH],
+            data: [0; N],
             length: 0,
         };
         for character in text.chars().filter(|character| is_allowed(*character)) {
@@ -46,7 +51,7 @@ impl Title {
     }
 }
 
-impl fmt::Debug for Title {
+impl<const N: usize> fmt::Debug for Text<N> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.as_str().fmt(formatter)
     }

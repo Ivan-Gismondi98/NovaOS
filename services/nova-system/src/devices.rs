@@ -7,12 +7,12 @@ use core::time::Duration;
 
 use nova_boot_screen_driver::MANIFEST as BOOT_SCREEN;
 use nova_disk_driver::MANIFEST as DISK;
-use nova_driver_manifest::{Identity, Manifest, removable};
+use nova_driver_manifest::{Identity, Manifest};
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_gpu_manager::{Driver, GpuManager, Support};
 use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::MAX_HANDLES;
-use nova_rt::ipc::{Channel, Event, Message};
+use nova_rt::ipc::Channel;
 use nova_sata_driver::MANIFEST as SATA;
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
@@ -20,7 +20,7 @@ use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
     Child, MAX_NEWS, News, Owned, Resources, connect_all, connect_driver, group, identity,
-    read_news, restrict_to_input, take_disks,
+    read_news, restrict_to_input, take_disks, watch,
 };
 
 use nova_usb_driver::MANIFEST as USB;
@@ -31,9 +31,6 @@ use crate::Problem;
 const DISK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Tempo concesso agli altri driver. Il servizio che li aspetta può riprovare.
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Tempo concesso a un driver già pronto per rispondere.
-const ANSWER_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1));
 
 /// Driver degli schermi, dal preferito alla riserva.
 const SCREENS: [Driver; 2] = [
@@ -454,20 +451,4 @@ impl Devices {
             log!("Driver dello schermo: {next}");
         }
     }
-}
-
-/// Chiede a un driver USB di essere avvisati delle unità di un tipo, dischi o schede audio. Limita anche il canale: chi
-/// lo riceve non raggiunge i tasti né le unità di altri tipi, che hanno lo stesso driver. `None` se il driver avvisa già
-/// un altro programma, o se non risponde.
-pub(crate) fn watch(driver: &Channel, protocol: u32) -> Option<Event> {
-    let mut message = Message {
-        protocol,
-        kind: removable::WATCH,
-        ..Message::default()
-    };
-    driver.send(&mut message, ANSWER_TIMEOUT).ok()?;
-    let received = driver.receive(&mut [], ANSWER_TIMEOUT).ok()?;
-    let [event, ..] = received.handles;
-    let event = event.filter(|_| received.kind == removable::WATCHING)?;
-    Some(Event(event))
 }

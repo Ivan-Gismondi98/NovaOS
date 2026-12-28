@@ -1,5 +1,6 @@
 //! La voce come servizio.
 
+use std::marker::PhantomData;
 use std::os::nova::{attach_folder, take_service};
 use std::path::Path;
 
@@ -16,8 +17,29 @@ const MANAGER: &str = "gestore";
 /// Dove il programma vede la propria cartella.
 const DATA: &str = "/voce";
 
-pub(crate) fn run() -> ! {
-    nova_service::run::<ScreenReader<Italian>>(take_service(MANAGER).unwrap_or_default())
+pub(crate) fn run<S: Source>() -> ! {
+    nova_service::run::<ScreenReader<Italian<S>>>(take_service(MANAGER).unwrap_or_default())
+}
+
+/// Da dove arrivano regole e suoni della lingua.
+pub(crate) trait Source {
+    /// Vero se è una cartella consegnata dal gestore dei servizi.
+    const HAS_RESOURCES: bool;
+
+    /// Canale verso la cartella.
+    fn open(resources: Resources) -> Result<Handle, Problem>;
+}
+
+/// Dal volume del sistema.
+#[allow(dead_code, reason = "il programma del supporto non la usa")]
+pub(crate) struct Volume;
+
+impl Source for Volume {
+    const HAS_RESOURCES: bool = true;
+
+    fn open([folder, ..]: Resources) -> Result<Handle, Problem> {
+        folder.ok_or(Problem::NoFolder)
+    }
 }
 
 #[derive(Debug)]
@@ -25,25 +47,29 @@ pub(crate) fn run() -> ! {
 pub(crate) enum Problem {
     /// La cartella non è arrivata.
     NoFolder,
+    /// Il canale verso i dati del programma non si può creare.
+    Call(nova_rt::CallError),
     Folder(std::io::Error),
     Data(espeak_ng::Error),
 }
 
-struct Italian {
+struct Italian<S> {
     speech: Speech,
     player: Player,
+    source: PhantomData<S>,
 }
 
-impl Voice for Italian {
-    const HAS_RESOURCES: bool = true;
+impl<S: Source> Voice for Italian<S> {
+    const HAS_RESOURCES: bool = S::HAS_RESOURCES;
     type Error = Problem;
 
-    fn new([folder, ..]: Resources) -> Result<Self, Problem> {
-        let folder = std::mem::ManuallyDrop::new(folder.ok_or(Problem::NoFolder)?);
+    fn new(resources: Resources) -> Result<Self, Problem> {
+        let folder = std::mem::ManuallyDrop::new(S::open(resources)?);
         attach_folder(DATA, folder.raw()).map_err(Problem::Folder)?;
         Ok(Self {
             speech: Speech::open(Path::new(DATA)).map_err(Problem::Data)?,
             player: Player::new(),
+            source: PhantomData,
         })
     }
 

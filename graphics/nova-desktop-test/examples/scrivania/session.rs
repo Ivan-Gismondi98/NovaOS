@@ -10,7 +10,7 @@ use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
     Button, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
-    Request, ScreenInfo, Shortcut, Size, Title, TransparencyCost, WindowId,
+    Request, ScreenInfo, Shortcut, Size, Speech, Title, TransparencyCost, WindowId,
 };
 use nova_file_chooser::Chooser;
 use nova_input_manager::title_clicks;
@@ -120,7 +120,7 @@ impl Picture {
     ) -> Outcome {
         self.view.invalidate();
         if let Some(text) = self.view.take_description(app) {
-            let request = Request::Describe(self.window, Title::new(&text));
+            let request = Request::Describe(self.window, Speech::new(&text));
             desk.request(client, &request)?;
         }
         self.view.draw(app)?;
@@ -353,7 +353,7 @@ fn state(
     state
 }
 
-fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> Outcome {
+pub(crate) fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> Outcome {
     let quarters = nova_time_zone::utc_quarters(preferences.time_zone, now * 60);
     let minute = (now as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
     let time = MinuteOfDay::new((minute / 60) as u8, (minute % 60) as u8).ok_or("ora")?;

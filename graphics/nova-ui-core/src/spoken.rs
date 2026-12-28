@@ -6,9 +6,6 @@ use alloc::vec::Vec;
 
 use crate::{Role, SemanticNode, Toggled, WidgetId};
 
-/// Righe di testo di una finestra di dialogo lette insieme al suo nome.
-const LINES: usize = 3;
-
 impl Role {
     /// Vuoto se il nome basta.
     fn spoken(self) -> &'static str {
@@ -162,7 +159,7 @@ fn typed(value: &str, old: &str) -> String {
 }
 
 /// Byte che il servizio grafico accetta per una descrizione.
-const LENGTH: usize = 256;
+const LENGTH: usize = 750;
 
 /// Segue una schermata per conto di un lettore.
 #[derive(Clone, Debug, Default)]
@@ -202,19 +199,28 @@ impl Narrator {
         self.node = node.cloned();
         parts.retain(|part| !part.is_empty());
         let last = parts.pop()?;
-        let mut text = parts.join(". ");
+        let mut text = parts
+            .iter()
+            .fold(String::new(), |text, part| follow(text, part));
         // Di una domanda lunga si accorcia il testo: il componente che risponderebbe a Invio va detto sempre.
         let room = LENGTH.saturating_sub(last.len() + 2);
         if text.len() > room {
             text.truncate(text.floor_char_boundary(room.saturating_sub('…'.len_utf8())));
             text.push('…');
         }
-        if !text.is_empty() {
-            text.push_str(". ");
-        }
-        text.push_str(&last);
-        Some(text)
+        Some(follow(text, &last))
     }
+}
+
+/// Aggiunge una frase. Quella prima può avere già la sua punteggiatura.
+fn follow(mut text: String, next: &str) -> String {
+    if text.ends_with(['?', '!', ':', '…']) {
+        text.push(' ');
+    } else if !text.is_empty() {
+        text.push_str(". ");
+    }
+    text.push_str(next);
+    text
 }
 
 /// Livello che contiene un componente.
@@ -226,7 +232,7 @@ fn top<'a>(nodes: &'a [SemanticNode], node: &'a SemanticNode) -> Option<&'a Sema
     Some(node)
 }
 
-/// Prime righe di testo di un livello, senza il suo nome.
+/// Righe di testo di un livello, senza il suo nome.
 fn lines<'a>(
     nodes: &'a [SemanticNode],
     layer: &'a SemanticNode,
@@ -238,6 +244,5 @@ fn lines<'a>(
                 && node.name != layer.name
                 && top(nodes, node).is_some_and(|other| other.id == layer.id)
         })
-        .take(LINES)
         .map(|node| node.name.trim_end_matches('.').into())
 }

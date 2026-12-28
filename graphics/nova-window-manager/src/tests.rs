@@ -12,7 +12,7 @@ use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
     KeyboardLayout, Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification,
     Operation, Panel, Phase, Place, Point, Pointing, Refusal, Request, Scale, Shortcut, Size,
-    ThemeName, Title, WindowId,
+    Speech, ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -2227,12 +2227,12 @@ fn only_the_window_in_use_is_read_aloud() {
     let mut second = Program::new(&mut manager);
     first.show(&mut manager, 1);
     second.show(&mut manager, 1);
-    let describe = |text| Request::Describe(WindowId(1), Title::new(text));
+    let describe = |text| Request::Describe(WindowId(1), Speech::new(text));
     first.ask(&mut manager, &describe("dietro"));
     assert_eq!(manager.take_description(), None);
     second.ask(&mut manager, &describe("prima"));
     second.ask(&mut manager, &describe("dopo"));
-    assert_eq!(manager.take_description(), Some(Title::new("dopo")));
+    assert_eq!(manager.take_description(), Some(Speech::new("dopo")));
     assert_eq!(manager.take_description(), None);
 
     // Ciò che non è stato detto non resta quando si passa a un'altra finestra, o allo schermo bloccato.

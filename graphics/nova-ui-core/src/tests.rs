@@ -914,9 +914,36 @@ fn a_selection_is_replaced_by_what_is_written() {
 }
 
 #[test]
+fn every_line_of_a_question_is_said() {
+    let line = |text: &str| Node::paragraph(text, TextRole::Body);
+    let question = Node::column([
+        line("Vuoi continuare?"),
+        line("Uno."),
+        line("Due"),
+        line("Tre"),
+        line("Quattro"),
+        Node::button(NAME, "Annulla", ButtonStyle::Primary),
+    ]);
+    let area = Rect::new(0.0, 0.0, 400.0, 4000.0);
+    let layers = vec![
+        Layer::new(WidgetId::new("domanda"), "Domanda", area, question).modality(Modality::Dialog),
+    ];
+    let frame = Frame::new(&light(), layers, &Fixed);
+    let mut ui = Interaction::default();
+    ui.sync(&frame);
+    ui.set_focus(&frame, NAME);
+    assert_eq!(
+        Narrator::default().update(&frame.semantics(&ui)).as_deref(),
+        Some(
+            "Domanda, finestra di dialogo. Vuoi continuare? Uno. Due. Tre. Quattro. Annulla, pulsante"
+        )
+    );
+}
+
+#[test]
 fn a_long_question_never_hides_what_enter_would_do() {
     let question = Node::column([
-        Node::paragraph("è".repeat(300), TextRole::Body),
+        Node::paragraph("è".repeat(600), TextRole::Body),
         Node::button(NAME, "Non eliminare", ButtonStyle::Primary),
     ]);
     let area = Rect::new(0.0, 0.0, 400.0, 4000.0);
@@ -928,6 +955,6 @@ fn a_long_question_never_hides_what_enter_would_do() {
     ui.sync(&frame);
     ui.set_focus(&frame, NAME);
     let said = Narrator::default().update(&frame.semantics(&ui)).unwrap();
-    assert!(said.len() <= 256, "{}", said.len());
-    assert!(said.starts_with("Domanda") && said.ends_with("è…. Non eliminare, pulsante"));
+    assert!(said.len() <= 750, "{}", said.len());
+    assert!(said.starts_with("Domanda") && said.ends_with("è… Non eliminare, pulsante"));
 }

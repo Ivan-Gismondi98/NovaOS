@@ -1,10 +1,11 @@
-use crate::{Area, Image, Margins, Message, Panel, Previews, Size, Title, WindowId, word};
+use crate::{Area, Image, Margins, Message, Panel, Previews, Size, Speech, Title, WindowId, word};
 
 /// Zone di un [`Damage`], al massimo.
 pub const MAX_AREAS: usize = 16;
 /// Byte di una richiesta, al massimo.
-pub const MAX_REQUEST_LENGTH: usize = Message::MAX_LENGTH;
+pub const MAX_REQUEST_LENGTH: usize = 4 + Speech::MAX_LENGTH;
 
+const _: () = assert!(4 + Message::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + 2 * Size::LENGTH + Title::MAX_LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(5 + MAX_AREAS * Area::LENGTH <= MAX_REQUEST_LENGTH);
 const _: () = assert!(4 + Previews::MAX_LENGTH <= MAX_REQUEST_LENGTH);
@@ -146,7 +147,7 @@ pub enum Request {
     Lock,
     /// Ciò che un lettore dello schermo può dire del componente in uso, di qualsiasi programma. Vale solo per la
     /// finestra che riceve la tastiera: di ogni altra non si legge nulla.
-    Describe(WindowId, Title),
+    Describe(WindowId, Speech),
     /// Passa alla disposizione di tastiera seguente, fino allo sblocco. Spetta solo alla schermata di accesso: chiunque
     /// altro perde il canale. Effetto: [`crate::EventKind::KeyboardSet`].
     NextKeyboard,
@@ -346,7 +347,7 @@ impl Request {
             }
             (15, []) => Some(Self::TakeKeyboard(window)),
             (22, _) => Some(Self::ShowPreviews(window, Previews::decode(rest)?)),
-            (24, _) => Some(Self::Describe(window, Title::decode(rest)?)),
+            (24, _) => Some(Self::Describe(window, Speech::decode(rest)?)),
             _ => None,
         }
     }
@@ -387,6 +388,7 @@ mod tests {
 
     fn requests() -> impl IntoIterator<Item = Request> {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
+        let said = str::from_utf8(&[b'z'; Speech::MAX_LENGTH]).unwrap();
         let open = |title| Request::Open {
             window: WINDOW,
             size: size(640, 480),
@@ -452,8 +454,8 @@ mod tests {
             Request::DescribeScreens,
             Request::Notify(Message::new(longest, longest)),
             Request::Notify(Message::new("Fatto", "")),
-            Request::Describe(WINDOW, Title::new("Elimina, pulsante")),
-            Request::Describe(WINDOW, Title::new(longest)),
+            Request::Describe(WINDOW, Speech::new("Elimina, pulsante")),
+            Request::Describe(WINDOW, Speech::new(said)),
             Request::ShowPreviews(WINDOW, Previews::default()),
             Request::ShowPreviews(
                 WINDOW,
