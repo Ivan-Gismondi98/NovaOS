@@ -1,7 +1,7 @@
 //! Risposte alle richieste, secondo il ruolo di chi le invia.
 
-use alloc::vec;
 use alloc::vec::Vec;
+use alloc::{format, vec};
 use core::time::Duration;
 
 use nova_app_manifest::Version;
@@ -32,7 +32,7 @@ const UNKNOWN: &str = "sconosciuto";
 /// Errore dopo il quale il servizio deve ripartire: all'avvio completa o annulla ciò che era in corso.
 #[derive(Debug)]
 pub(crate) enum Problem {
-    /// La cartella non è arrivata.
+    /// Le cartelle non sono arrivate.
     Folder,
     /// La versione del sistema non segue le regole.
     Version,
@@ -95,10 +95,17 @@ pub(crate) struct PackageService {
 type Answer = Result<Result<Reply, Refusal>, Problem>;
 
 impl PackageService {
-    pub(crate) fn open(folder: Handle) -> Result<Self, Problem> {
+    pub(crate) fn open(folder: Handle, updates: Handle) -> Result<Self, Problem> {
         let system = Version::parse(env!("CARGO_PKG_VERSION")).ok_or(Problem::Version)?;
+        let project = Files::read_key(updates)?;
+        if project.is_none() {
+            // Il registro può mancare: il servizio funziona lo stesso.
+            let _ = nova_rt::log(
+                "Chiave del progetto assente: nessun pacchetto di caratteri è ammesso",
+            );
+        }
         Ok(Self {
-            packages: Packages::open(Files::open(folder)?, system)?,
+            packages: Packages::open(Files::open(folder)?, system, project)?,
             installer: None,
             is_abandoned: false,
             next_id: 0,
@@ -113,6 +120,7 @@ impl PackageService {
         manager: &mut Manager,
         client: &Client,
         request: Request<'_>,
+        memory: Option<Handle>,
     ) -> Answer {
         match (*client, request) {
             (Client::System, Request::OpenSession) | (Client::Session, Request::Share) => {
@@ -128,11 +136,28 @@ impl PackageService {
                     Reply::Application(Application {
                         name: application.manifest.name.clone(),
                         version: application.manifest.version,
+                        kind: application.manifest.kind,
                         platform: application.manifest.platform,
                         key: application.key,
                     })
                 });
                 Ok(application.ok_or(Refusal::NotFound))
+            }
+            (Client::Session, Request::ReadFont(name)) => {
+                let memory = memory.and_then(|memory| SharedMemory(memory).map(true).ok());
+                let Some(memory) = memory else {
+                    return Ok(Err(Refusal::Request));
+                };
+                let limit = memory.length() as u64;
+                let result = self.packages.read_font(name, limit, |position, part| {
+                    memory.write(position as usize, part);
+                });
+                // Una lettura fallita non cambia nulla sul disco: gli altri pacchetti restano utilizzabili.
+                if let Err(Error::Storage(error)) = &result {
+                    let _ = nova_rt::log(&format!("Caratteri {name} non letti: {error:?}"));
+                    return Ok(Err(Refusal::Unavailable));
+                }
+                Ok(refusal(result)?.map(|_| Reply::Done))
             }
             (Client::Administrator { id, until }, request) => {
                 self.modify(manager, id, until, request)

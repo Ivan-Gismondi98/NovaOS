@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Request};
-use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
+use nova_app_manifest::{FILE, Kind, MAX_LENGTH, Manifest};
 use nova_audio_protocol::Device;
 use nova_backup_control::{
     Backups, CopyId, Error as BackupError, Item, Request as BackupRequest, State as BackupState,
@@ -484,6 +484,7 @@ impl Services for System {
         for folder in [SYSTEM, INSTALLED] {
             for folder in fs::read_dir(folder).into_iter().flatten().flatten() {
                 if let Some(manifest) = read_manifest(&folder.path())
+                    && manifest.kind == Kind::Application
                     && found.iter().all(|(name, _)| *name != manifest.name)
                 {
                     found.push((manifest.name, manifest.title));

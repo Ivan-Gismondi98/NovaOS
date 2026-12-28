@@ -122,6 +122,7 @@ fn known(name: &str, version: &str) -> Installed {
     Installed {
         name: name.into(),
         version: nova_app_manifest::Version::parse(version).unwrap(),
+        kind: nova_app_manifest::Kind::Application,
         platform: nova_app_manifest::Platform::Nova,
         key: Some(AUTHOR),
     }

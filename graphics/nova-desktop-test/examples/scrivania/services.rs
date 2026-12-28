@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use nova_app_manifest::{Manifest, Platform, Version};
+use nova_app_manifest::{Kind, Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_device_access_protocol::Card;
@@ -91,6 +91,7 @@ impl World {
         self.packages.retain(|known| known.name != manifest.name);
         self.packages.push(Application {
             version: manifest.version,
+            kind: manifest.kind,
             ..package(&manifest.name)
         });
         self.applications
@@ -455,6 +456,7 @@ fn package(name: &str) -> Application {
             minor: 0,
             patch: 0,
         },
+        kind: Kind::Application,
         platform: Platform::Nova,
         key: Some(SecretKey::new(&[1; 32]).public()),
     }

@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use alloc::{format, vec};
 
+use nova_package::PublicKey;
 use nova_packages::Storage;
 use nova_program::files::{
     Access, Error, FileError, Folder, Kind, Options, Position, Refusal, entries,
@@ -12,12 +13,22 @@ use nova_rt::ipc::{Channel, Handle};
 
 /// Byte di ogni trasferimento.
 const TRANSFER: usize = 256 << 10;
+/// Chiave pubblica del progetto NOVA OS, che ogni versione del sistema porta con sé.
+const KEY: &str = "chiave.txt";
+const KEY_LENGTH: usize = 64;
 
 pub(crate) struct Files(Folder);
 
 impl Files {
     pub(crate) fn open(folder: Handle) -> Result<Self, Error> {
         Folder::new(Channel(folder), TRANSFER).map(Self)
+    }
+
+    /// Chiave del progetto nella cartella degli aggiornamenti. `None` se manca o non è una chiave.
+    pub(crate) fn read_key(folder: Handle) -> Result<Option<PublicKey>, Error> {
+        let content = Self::open(folder)?.read(KEY, KEY_LENGTH)?;
+        let text = content.and_then(|content| String::from_utf8(content).ok());
+        Ok(text.and_then(|text| PublicKey::parse(&text)))
     }
 
     fn kind(&mut self, path: &str) -> Result<Option<Kind>, Error> {
@@ -84,6 +95,34 @@ impl Storage for Files {
             content.truncate(length);
             content
         }))
+    }
+
+    fn read_parts(&mut self, path: &str, take: &mut dyn FnMut(&[u8])) -> Result<(), Error> {
+        let Some((file, info)) = found(self.0.open(Options::READ, path.as_bytes()))? else {
+            return Ok(());
+        };
+        if info.kind != Kind::File {
+            return self.0.close(file);
+        }
+        let mut part = vec![0; TRANSFER];
+        let mut position = 0;
+        let mut result = Ok(());
+        loop {
+            match self.0.read(file, position, &mut part) {
+                Ok(0) => break,
+                Ok(count) => {
+                    take(&part[..count]);
+                    position += count as u64;
+                }
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        // Un errore di lettura non deve lasciare un file aperto.
+        self.0.close(file)?;
+        result
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<String>, Error> {

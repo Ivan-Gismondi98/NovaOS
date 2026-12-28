@@ -15,6 +15,8 @@ mod display;
 #[cfg(target_os = "nova")]
 mod file_chooser;
 #[cfg(target_os = "nova")]
+mod fonts;
+#[cfg(target_os = "nova")]
 mod manager;
 #[cfg(target_os = "nova")]
 mod relay;

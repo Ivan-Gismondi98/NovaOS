@@ -29,6 +29,7 @@ use crate::channels::Channels;
 use crate::controls;
 use crate::display::{Display, Entrance};
 use crate::file_chooser::{CHOOSER, FileChooser};
+use crate::fonts::Fonts;
 use crate::relay::Relay;
 
 /// Cartella personale dell'utente.
@@ -167,6 +168,8 @@ struct Manager {
     entrance: Option<Entrance>,
     /// Finestra con cui l'utente sta scegliendo un file per un'applicazione.
     chooser: Option<FileChooser>,
+    /// Quelli installati a parte.
+    fonts: Fonts,
     /// In ordine di avvio.
     running: Vec<Running>,
     last_id: u32,
@@ -201,6 +204,7 @@ pub fn run(
         display,
         entrance: None,
         chooser: None,
+        fonts: Fonts::default(),
         running: Vec::new(),
         last_id: 0,
         repairs: Vec::new(),
@@ -668,8 +672,16 @@ impl Manager {
             sounds.as_ref(),
             channel,
         );
+        // I programmi per Linux usano i caratteri che portano con sé.
+        let uses_fonts = application.manifest.has_window() && !is_linux;
+        if let Some(packages) = self.channels.packages.as_ref().filter(|_| uses_fonts) {
+            self.fonts.refresh(packages);
+        }
         let mut requests = None;
         let command = command.and_then(|mut command| {
+            if uses_fonts {
+                self.fonts.give(&mut command);
+            }
             if is_settings {
                 command.args(&subject);
                 requests = Some((Asker::Settings, self.give_settings(&mut command, id)?));

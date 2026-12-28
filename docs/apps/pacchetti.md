@@ -1,6 +1,6 @@
 # Pacchetti
 
-Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
+Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione, o dei [caratteri](#caratteri), ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
 
 | Parte | Compito |
 |---|---|
@@ -58,6 +58,7 @@ permesso = documenti: Aprire i tuoi file
 | `versione` | `MAGGIORE.MINORE.CORREZIONE` |
 | `descrizione` | Facoltativa |
 | `sistema` | Versione minima di NOVA OS, facoltativa |
+| `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri). Assente per un'applicazione |
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
 | `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
@@ -82,6 +83,23 @@ editor/
 ```
 
 Le cartelle di `radice` compaiono in sola lettura. Quelle che il sistema offre a ogni applicazione, come `dati`, sono riservate: un pacchetto che le contiene non si avvia. Chi pubblica il pacchetto risponde delle licenze di ciò che vi copia.
+
+## Caratteri
+
+Con `tipo = caratteri` il pacchetto offre a ogni applicazione i caratteri di altre scritture. Contiene `applicazione.txt` e soltanto questi file:
+
+| File | Contenuto |
+|---|---|
+| `caratteri.ttf` | Un file OpenType, al massimo 32 MiB |
+| `licenza.txt` | La sua licenza |
+
+- Un pacchetto con un programma o con altri file viene rifiutato, così come un manifesto che chiede permessi o altre applicazioni.
+- **Li pubblica solo il progetto NOVA OS**: la firma deve essere quella che il sistema porta con sé in `aggiornamenti/chiave.txt`. Ogni applicazione interpreta questi file, quindi non basta che l'utente accetti chi li ha firmati. Finché manca la chiave definitiva vale quella di sviluppo, e nessun pacchetto si distribuisce.
+- Si installano e si rimuovono dalle Impostazioni come un'applicazione, con la password di un amministratore. Valgono per tutti gli utenti.
+
+Quando si apre un'applicazione con finestre, il [gestore](gestore-delle-applicazioni.md) chiede i caratteri al servizio dei pacchetti, che ne ricontrolla firma e impronta mentre li copia. La sessione ne tiene **una sola copia**, che ogni applicazione riceve in sola lettura: i servizi si chiamano `caratteri-1`, `caratteri-2` e così via, fino a 8. Quelli installati dopo arrivano alle applicazioni aperte da quel momento; quelli rimossi restano a chi li stava già usando, finché non si chiude. I programmi per Linux non li ricevono.
+
+I testi non li usano ancora: è la seconda tappa della [decisione 0252](../decisions/0252-caratteri-cjk.md).
 
 ## Formato
 
@@ -127,10 +145,12 @@ Nel [registro delle operazioni](../services/registro-delle-operazioni.md) compai
 
 Su Linux: ogni bit alterato e ogni file interrotto dell'intestazione vengono rifiutati, così come una chiave sostituita, percorsi pericolosi, manifesti errati e cartelle con collegamenti. L'installazione, l'aggiornamento e la rimozione si interrompono in ogni punto.
 
-In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro. Lo scenario `impostazioni-applicazioni` lo ripete con la [pagina delle Impostazioni](impostazioni.md#installare-applicazioni).
+In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro. Lo scenario `caratteri` rifiuta caratteri alterati, incompleti, di altri o guasti sul disco, poi li installa, li aggiorna e li rimuove mentre le applicazioni li usano. Lo scenario `impostazioni-applicazioni` ripete l'installazione con la [pagina delle Impostazioni](impostazioni.md#installare-applicazioni).
 
 ## Limiti attuali
 
+- La scrivania, la schermata di accesso e le finestre di sistema non ricevono ancora i caratteri installati.
+- Un pacchetto di caratteri contiene un solo file.
 - Dalle Impostazioni si installa solo da un file. Per cercare in un [archivio](archivi.md) manca il programma.
 - I dati di un'applicazione rimossa restano sul disco, e non c'è ancora un modo per eliminarli.
 - Nessuna compressione.

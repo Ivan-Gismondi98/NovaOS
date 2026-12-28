@@ -190,6 +190,7 @@ pub(crate) fn boot(
             volume::create_kit(&work_dir.0, &std_library::programs()?)?;
             sound::create(&work_dir.0)?;
         }
+        Devices::Fonts => volume::create_fonts(&work_dir.0, &std_library::programs()?)?,
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
         }
@@ -710,6 +711,7 @@ fn qemu_args(
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
             | Devices::Engine { is_real: false }
+            | Devices::Fonts
             | Devices::Restored,
         ) => "512",
         _ => "256",
@@ -836,6 +838,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Kit
             | Devices::Sharing { .. }
             | Devices::Applications
+            | Devices::Fonts
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
@@ -1029,6 +1032,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Kit
         | Devices::Sharing { .. }
         | Devices::Applications
+        | Devices::Fonts
         | Devices::LinuxApplications
         | Devices::LinuxTools(_)
         | Devices::LinuxSound(_)

@@ -12,7 +12,7 @@ extern crate alloc;
 use alloc::string::String;
 use core::time::Duration;
 
-use nova_app_manifest::{Platform, Version};
+use nova_app_manifest::{Kind, Platform, Version};
 use nova_package::{Author, MAX_HEAD, PublicKey};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
@@ -40,6 +40,9 @@ pub enum Request<'a> {
     Administer([u8; 16]),
     /// Chiede un altro canale della sessione, con gli stessi diritti, per un suo programma.
     Share,
+    /// Copia i caratteri di questo pacchetto nella memoria consegnata, dopo averne controllato la firma. Chi la
+    /// consegna decide quanta ne serve, e la presta agli altri. Dopo un rifiuto il contenuto non vale.
+    ReadFont(&'a str),
 
     // Amministrazione.
     /// Chiede la memoria in cui scrivere il pacchetto. Finché il canale resta aperto, nessun altro può
@@ -61,6 +64,7 @@ pub enum Request<'a> {
 pub struct Application {
     pub name: String,
     pub version: Version,
+    pub kind: Kind,
     pub platform: Platform,
     /// Chi l'ha firmata. Manca se non viene da un pacchetto.
     pub key: Option<PublicKey>,
@@ -206,6 +210,10 @@ impl<'a> Request<'a> {
                 11
             }
             Self::Share => 12,
+            Self::ReadFont(name) => {
+                writer.bytes(name.as_bytes())?;
+                13
+            }
             Self::Attach => 20,
             Self::Begin(length) => {
                 writer.number(*length)?;
@@ -236,6 +244,7 @@ impl<'a> Request<'a> {
             10 => Self::Get(reader.number()?),
             11 => Self::Administer(reader.bytes()?),
             12 => Self::Share,
+            13 => Self::ReadFont(reader.text()?),
             20 => Self::Attach,
             21 => Self::Begin(reader.number()?),
             22 => Self::Receive(reader.number()?),
@@ -259,7 +268,10 @@ impl Reply {
             Self::Application(application) => {
                 writer.version(application.version)?;
                 writer.option(application.key, |writer, key| writer.bytes(&key.0))?;
-                writer.bytes(&[u8::from(application.platform == Platform::Linux)])?;
+                writer.bytes(&[
+                    u8::from(application.platform == Platform::Linux),
+                    u8::from(application.kind == Kind::Fonts),
+                ])?;
                 writer.bytes(application.name.as_bytes())?;
                 103
             }
@@ -300,7 +312,13 @@ impl Reply {
                 } else {
                     Platform::Nova
                 };
+                let kind = if reader.flag()? {
+                    Kind::Fonts
+                } else {
+                    Kind::Application
+                };
                 Self::Application(Application {
+                    kind,
                     platform,
                     name: reader.text()?.into(),
                     version,
@@ -397,13 +415,14 @@ mod tests {
             Request::Commit(PublicKey([9; 32])),
             Request::Cancel,
             Request::Uninstall("editor"),
+            Request::ReadFont("caratteri"),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut buffer).unwrap();
             let decoded = Request::decode(kind, &buffer[..length]);
             assert_eq!(decoded.as_ref(), Some(&request));
-            if !matches!(request, Request::Uninstall(_)) {
+            if !matches!(request, Request::Uninstall(_) | Request::ReadFont(_)) {
                 assert_eq!(Request::decode(kind, &buffer[..length + 1]), None);
                 if length > 0 {
                     assert_eq!(Request::decode(kind, &buffer[..length - 1]), None);
@@ -421,11 +440,13 @@ mod tests {
         let application = Application {
             name: "x".repeat(32),
             version: VERSION,
+            kind: Kind::Application,
             platform: Platform::Linux,
             key: Some(PublicKey([3; 32])),
         };
         let unsigned = Application {
             key: None,
+            kind: Kind::Fonts,
             platform: Platform::Nova,
             ..application.clone()
         };
