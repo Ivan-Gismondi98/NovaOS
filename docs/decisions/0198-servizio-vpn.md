@@ -22,7 +22,7 @@ Il piano approvato chiede un programma separato che cifri, il traffico affidato 
 |---|---|---|
 | Connessioni già aperte | Si chiudono, se il loro traffico deve passare dalla VPN | Continuerebbero fuori, con l'indirizzo vero |
 | Dispositivi di casa, con tutto il traffico nella VPN | Non raggiungibili | Senza eccezioni nascoste; chi le vuole indica reti precise nella configurazione |
-| Servizio della VPN interrotto | Chiavi e configurazione si perdono, il traffico resta fermo, l'utente decide | Conservare le chiavi altrove, prima dei segreti cifrati, sarebbe meno sicuro |
+| Servizio della VPN interrotto | Il traffico resta fermo, l'utente decide | Nulla si collega da solo |
 | Servizio di rete interrotto | La VPN riprende da sola | L'utente l'aveva chiesta e non l'ha conclusa |
 | Fine della sessione | La VPN si chiude | La configurazione non deve restare a chi entra dopo |
 | Ospite | Senza VPN | La configurazione è di chi amministra il computer |
@@ -33,8 +33,7 @@ Il piano approvato chiede un programma separato che cifri, il traffico affidato 
 - `smoltcp` ha una modifica in più, da riportare nelle versioni nuove.
 - Il servizio di rete riceve una cartella propria. Senza, la VPN non parte.
 - Se il servizio della VPN si interrompe cinque volte di seguito il sistema non lo riavvia più. La rete resta ferma fino al riavvio del computer.
-- Per ora qualunque programma della sessione che riceve l'accesso può preparare una configurazione: la conferma con la password arriva con la terza tappa, e fino ad allora nessuna applicazione lo riceve.
-- La richiesta contiene l'ora. Se l'orologio torna indietro il server può rifiutarla: lo gestirà la terza tappa, che può conservare l'ora dell'ultima.
+- Conservazione delle chiavi, conferme e orologio riportato indietro: decisione [0199](0199-chiavi-e-conferme-vpn.md).
 
 ## Verifica
 

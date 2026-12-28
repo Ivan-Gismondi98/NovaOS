@@ -2291,6 +2291,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
+            "VPN: conferme provate",
             "VPN: errori provati",
             " Mbit/s, senza ",
             "VPN senza risposta: traffico fermo",
@@ -2298,6 +2299,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "VPN interrotta: traffico fermo",
             " messaggi cifrati",
             "VPN parziale provata",
+            "VPN con l'orologio indietro",
             "VPN ripresa con un altro servizio di rete",
             "VPN conclusa",
             "Sistema chiuso",

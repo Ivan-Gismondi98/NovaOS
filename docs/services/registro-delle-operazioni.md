@@ -50,6 +50,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `consenti-…`, `nega-…`, `dimentica-…`, `permessi-alterati` | Dal servizio dei [permessi](permessi.md) |
 | `preferenze-alterate` | Dal servizio delle [preferenze](preferenze.md), quando il file di un utente è rovinato |
 | `segreti-illeggibili`, `segreti-eliminati` | Dal servizio dei [segreti](segreti.md) |
+| `vpn-aggiunta`, `vpn-rimossa`, `vpn-collegata`, `vpn-scollegata` | Dal servizio della [VPN](../network/vpn-wireguard.md#registro) |
 
 ## Prove
 

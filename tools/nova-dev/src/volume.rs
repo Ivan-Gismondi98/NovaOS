@@ -1828,6 +1828,59 @@ pub(crate) fn check_permissions(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Come [`check`], per il registro delle operazioni della VPN, che non deve dire dove si collega l'utente.
+pub(crate) fn check_vpn(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let operations = read_operations(&volume)?;
+    let found: Vec<&str> = operations
+        .iter()
+        .filter_map(|operation| operation.strip_prefix("vpn "))
+        .collect();
+    let expected = [
+        "amministrazione sconosciuto vietata",
+        "amministrazione sconosciuto vietata",
+        "vpn-aggiunta ada riuscita",
+        "amministrazione sconosciuto vietata",
+        "vpn-aggiunta ada fallita",
+        "vpn-aggiunta ada riuscita",
+        "vpn-rimossa ada riuscita",
+        "vpn-rimossa ada riuscita",
+        "vpn-aggiunta ada fallita",
+        "vpn-aggiunta ada riuscita",
+        "vpn-rimossa ada riuscita",
+        "vpn-aggiunta ada riuscita",
+        "vpn-aggiunta ada riuscita",
+        "vpn-collegata ada fallita",
+        "vpn-rimossa ada riuscita",
+        "vpn-rimossa ada riuscita",
+        "vpn-aggiunta ada riuscita",
+        "vpn-collegata ada riuscita",
+        "vpn-collegata ada riuscita",
+        "vpn-scollegata ada riuscita",
+        "vpn-aggiunta ada riuscita",
+        "vpn-collegata ada riuscita",
+        "vpn-scollegata ada riuscita",
+        "vpn-collegata ada riuscita",
+        "vpn-scollegata ada riuscita",
+        "vpn-collegata ada riuscita",
+        "vpn-scollegata ada riuscita",
+    ];
+    if found != expected {
+        return Err(format!("operazioni inattese: {found:#?}").into());
+    }
+    let secrets = read_file(&volume, "/segreti/1000.txt")?;
+    let log = operations.join("\n");
+    for text in ["10.9.0", "vpn.prova", "PrivateKey", "Casa"] {
+        let is_in_secrets = secrets
+            .windows(text.len())
+            .any(|part| part == text.as_bytes());
+        if is_in_secrets || log.contains(text) {
+            return Err(format!("dato della VPN visibile: {text}").into());
+        }
+    }
+    Ok(())
+}
+
 /// Come [`check`], per le applicazioni installate e il registro delle operazioni.
 pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;

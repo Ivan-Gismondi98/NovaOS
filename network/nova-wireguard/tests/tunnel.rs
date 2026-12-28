@@ -267,3 +267,31 @@ fn periodic_messages_follow_the_configuration() {
     let empty = |tick: &&Tick| matches!(tick, Tick::Send(message) if message.len() == 32);
     assert_eq!((ticks.len(), ticks.iter().filter(empty).count()), (4, 4));
 }
+
+#[test]
+fn a_clock_set_back_does_not_prevent_the_connection() {
+    let (mut alice, mut bob) = both();
+    alice.advance_time(alice.time() + Duration::from_secs(3600));
+    let request = alice.connect().unwrap();
+    deliver(&mut alice, &mut bob, request);
+    assert!(!alice.status().waiting);
+    // Le frazioni di secondo contano: chi conserva l'ora la arrotonda per eccesso.
+    let last = alice.time() + Duration::from_secs(1);
+
+    for (time, is_accepted) in [(None, false), (Some(last), true)] {
+        let mut later = both().0;
+        assert!(later.time() < last);
+        if let Some(time) = time {
+            later.advance_time(time);
+        }
+        let request = later.connect().unwrap();
+        deliver(&mut later, &mut bob, request);
+        assert_eq!(!later.status().waiting, is_accepted);
+        // Un'ora già superata non cambia nulla.
+        let time = later.time();
+        later.advance_time(Duration::ZERO);
+        assert_eq!(later.time(), time);
+        // Il server limita anche la frequenza delle richieste.
+        MockClock::advance(Duration::from_secs(1));
+    }
+}

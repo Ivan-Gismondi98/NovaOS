@@ -1,4 +1,5 @@
-# Cifra il traffico della VPN. Non vede la scheda di rete, i file o le finestre: riceve i pacchetti dal servizio di rete.
+# Cifra il traffico della VPN. Non vede la scheda di rete, i file o le finestre: riceve i pacchetti dal servizio
+# di rete e le chiavi da quello dei segreti, solo durante la sessione dell'utente a cui appartengono.
 pagine = 3000
 stack = 64
 thread = 1
@@ -7,4 +8,4 @@ risposta = 15000
 # Occupa la memoria solo se qualcuno usa una VPN.
 avvio = richiesta
 # Un computer può non avere una rete. In quel caso nessuno chiede questo servizio.
-dipendenze = rete?
+dipendenze = registro identita rete?

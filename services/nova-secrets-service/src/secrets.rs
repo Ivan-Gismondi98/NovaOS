@@ -40,7 +40,7 @@ pub(crate) enum Client {
     Identity,
     /// Sessione con questo numero.
     Session(u32),
-    /// Applicazione avviata da una sessione.
+    /// Applicazione avviata da una sessione, o servizio del sistema.
     Application(u32, Space),
 }
 
@@ -239,22 +239,32 @@ impl Secrets {
         }
     }
 
+    fn open_session(&mut self, owner: Owner) -> Result<u32, Refusal> {
+        let id = self.last_session.checked_add(1).ok_or(Refusal::Limit)?;
+        self.last_session = id;
+        let temporary = match owner {
+            // Senza numeri casuali l'ospite resta senza segreti.
+            Owner::Guest => Vault::temporary(&mut random).ok(),
+            Owner::User(_) => None,
+        };
+        self.sessions.push(Session {
+            id,
+            owner,
+            temporary,
+        });
+        Ok(id)
+    }
+
     fn answer_system(&mut self, request: &Request<'_>) -> Answer<'static> {
         match request {
             Request::OpenSession(owner) => {
-                let id = self.last_session.checked_add(1).ok_or(Refusal::Limit)?;
-                self.last_session = id;
-                let temporary = match owner {
-                    // Senza numeri casuali l'ospite resta senza segreti.
-                    Owner::Guest => Vault::temporary(&mut random).ok(),
-                    Owner::User(_) => None,
-                };
-                self.sessions.push(Session {
-                    id,
-                    owner: *owner,
-                    temporary,
-                });
+                let id = self.open_session(*owner)?;
                 Ok((Reply::Session(id), Some(Client::Session(id))))
+            }
+            Request::OpenService { user, name } => {
+                let space = Space::service(name).ok_or(Refusal::Name)?;
+                let id = self.open_session(Owner::User(*user))?;
+                Ok((Reply::Session(id), Some(Client::Application(id, space))))
             }
             Request::CloseSession(id) => {
                 let position = self.sessions.iter().position(|session| session.id == *id);

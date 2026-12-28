@@ -34,7 +34,6 @@ mod volumes;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
-use core::mem;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
@@ -51,6 +50,7 @@ use nova_startup::{DEVICE_PAGES, Resources};
 use nova_supervision::{Failures, session as session_codes, system};
 use nova_system_sounds_client::Request as Sound;
 use nova_volumes::Refusal;
+use nova_vpn_client::Vpn;
 
 use devices::Devices;
 use external::{Change, External};
@@ -308,7 +308,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         external: External::new(can_grow),
         base,
         services,
-        has_used_vpn: false,
+        vpn_secrets: None,
     };
     if action != STARTED {
         system.services.signals.send(signals::FAILED);
@@ -417,8 +417,8 @@ struct System<'a> {
     base: Base,
     /// Pagine per il programma di un utente.
     pages: u64,
-    /// La sessione ha raggiunto il servizio della VPN.
-    has_used_vpn: bool,
+    /// Segreti consegnati al servizio della VPN, se la sessione lo ha raggiunto.
+    vpn_secrets: Option<u32>,
 }
 
 /// Ciò che una sessione può chiedere mentre è aperta.
@@ -428,6 +428,7 @@ struct Desk {
     preferences: Option<Channel>,
     /// Ingresso al servizio della VPN, che senza richieste non occupa memoria.
     vpn: Option<Channel>,
+    user: User,
     look: Option<Look>,
     lock: Lock,
 }
@@ -604,6 +605,7 @@ impl System<'_> {
             display: has_display.then_some(display_door),
             preferences: look.as_ref().map(|_| preferences_door),
             vpn: has_vpn.then_some(vpn_door),
+            user: user.clone(),
             look,
             lock,
         };
@@ -617,9 +619,10 @@ impl System<'_> {
             }
             _ => Outcome::Failure,
         };
-        // La configurazione e la rete non restano a chi entra dopo.
-        if mem::take(&mut self.has_used_vpn) {
+        // Le chiavi e la rete non restano a chi entra dopo.
+        if let Some(id) = self.vpn_secrets.take() {
             self.services.close_vpn(&self.base)?;
+            self.close_secrets(id)?;
         }
         let audit = &mut self.services.audit;
         audit.record("sessione-terminata", &user.name, result);
@@ -657,20 +660,38 @@ impl System<'_> {
     }
 
     /// Come [`Self::answer_door`], per la VPN.
-    fn answer_vpn_door(&mut self, door: &Channel) -> Result<bool, Problem> {
+    fn answer_vpn_door(&mut self, door: &Channel, user: &User) -> Result<bool, Problem> {
         let mut problem = None;
-        let is_open = nova_vpn_client::answer_door(door, || {
-            // Anche se la sessione si interrompe subito dopo.
-            self.has_used_vpn = true;
-            match self.services.open_vpn(&self.base) {
-                Ok(vpn) => vpn,
-                Err(error) => {
-                    problem = Some(error);
-                    None
-                }
+        let is_open = nova_vpn_client::answer_door(door, || match self.open_vpn(user) {
+            Ok(vpn) => vpn,
+            Err(error) => {
+                problem = Some(error);
+                None
             }
         });
         problem.map_or(Ok(is_open), Err)
+    }
+
+    /// Canale verso il servizio della VPN, che riceve le configurazioni conservate dall'utente. La sessione non può
+    /// leggerle.
+    fn open_vpn(&mut self, user: &User) -> Result<Option<Vpn>, Problem> {
+        if self.vpn_secrets.is_some()
+            && let Some(vpn) = self.services.share_vpn(&self.base)?
+        {
+            return Ok(Some(vpn));
+        }
+        // È la prima richiesta, o il servizio è ripartito.
+        if let Some(id) = self.vpn_secrets.take() {
+            self.close_secrets(id)?;
+        }
+        let request = Secret::OpenService {
+            user: user.id,
+            name: nova_vpn_client::SERVICE,
+        };
+        let session = self.services.ask_secrets(&self.base, &request)?;
+        let (id, secrets) = session.ok_or(Problem::Reply)?;
+        self.vpn_secrets = Some(id);
+        self.services.open_vpn(&self.base, &user.name, secrets)
     }
 
     /// Registra i dischi esterni collegati e tolti.
@@ -784,7 +805,7 @@ impl System<'_> {
                 desk.preferences = None;
             }
             if let Some(channel) = &desk.vpn
-                && !self.answer_vpn_door(channel)?
+                && !self.answer_vpn_door(channel, &desk.user)?
             {
                 desk.vpn = None;
             }

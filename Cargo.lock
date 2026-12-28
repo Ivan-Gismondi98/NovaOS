@@ -2447,8 +2447,11 @@ version = "0.0.0"
 name = "nova-vpn-service"
 version = "0.0.0"
 dependencies = [
+ "nova-audit-log",
+ "nova-identity-client",
  "nova-net-client",
  "nova-rt",
+ "nova-secrets-client",
  "nova-service",
  "nova-vpn-protocol",
  "nova-wireguard",
@@ -2459,9 +2462,11 @@ dependencies = [
 name = "nova-vpn-test"
 version = "0.0.0"
 dependencies = [
+ "nova-clock-client",
  "nova-identity-client",
  "nova-identity-protocol",
  "nova-rt",
+ "nova-secrets-client",
  "nova-service",
  "nova-supervision",
  "nova-vpn-client",

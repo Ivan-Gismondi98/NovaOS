@@ -3,6 +3,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
+use alloc::string::{String, ToString};
+use alloc::vec;
 use core::time::Duration;
 
 use nova_rt::CallError;
@@ -10,7 +14,10 @@ use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::SharedMemory;
 use nova_vpn_protocol::{MAX_LENGTH, PROTOCOL};
 
-pub use nova_vpn_protocol::{Failure, MAX_CONFIGURATION, Phase, Reply, Request, SERVICE, State};
+pub use nova_vpn_protocol::{
+    Failure, MAX_CONFIGURATION, MAX_NAME, Phase, Reply, Request, SERVICE, State, Summary, TICKET,
+    is_valid_name,
+};
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
@@ -31,94 +38,172 @@ pub enum Error {
 #[derive(Debug)]
 pub struct Vpn(pub Channel);
 
+/// Una VPN conservata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub id: u32,
+    pub name: String,
+}
+
 impl Vpn {
-    /// Consegna una configurazione, nella forma di `wg-quick`. Non inizia nessun collegamento. Il testo contiene la
-    /// chiave segreta: la copia fatta qui viene azzerata, l'originale spetta a chi lo ha letto.
-    pub fn prepare(&self, configuration: &[u8]) -> Result<(), Error> {
-        const EMPTY: [u8; 4096] = [0; 4096];
+    /// Fa leggere al servizio una configurazione, nella forma di `wg-quick`, e ne restituisce il riassunto da mostrare.
+    /// Non conserva nulla e non inizia nessun collegamento. Il testo contiene la chiave segreta: la copia fatta qui
+    /// viene azzerata, l'originale spetta a chi lo ha letto.
+    pub fn prepare(&self, configuration: &[u8]) -> Result<Summary, Error> {
         if configuration.len() > MAX_CONFIGURATION {
             return Err(Error::Invalid(None));
         }
-        let memory = SharedMemory::new(MAX_CONFIGURATION).map_err(|_| Error::Unavailable)?;
-        let mapping = memory.map(true).map_err(|_| Error::Unavailable)?;
-        mapping.write(0, configuration);
-        let reply = self.ask(Request::Prepare(configuration.len() as u32), Some(memory.0));
-        for start in (0..mapping.length()).step_by(EMPTY.len()) {
-            mapping.write(start, &EMPTY);
-        }
-        done(reply?)
+        self.describe_with(
+            Request::Prepare(configuration.len() as u32),
+            Some(configuration),
+        )
+    }
+
+    /// Conserva l'ultima configurazione letta con [`Self::prepare`] su questo canale. `ticket` viene dal servizio di
+    /// identità, con `AuthorizeVpn`.
+    pub fn add(&self, ticket: [u8; TICKET], name: &str) -> Result<u32, Error> {
+        self.ask(&Request::Add { ticket, name }, None, |reply| match reply {
+            Reply::Entry(id, _) => Ok(id),
+            other => Err(error(other)),
+        })
+    }
+
+    /// Riassunto di una VPN conservata.
+    pub fn describe(&self, id: u32) -> Result<Summary, Error> {
+        self.describe_with(Request::Describe(id), None)
+    }
+
+    /// La VPN alla posizione indicata, o `None` se sono finite.
+    pub fn entry(&self, index: u32) -> Result<Option<Entry>, Error> {
+        self.ask(&Request::GetEntry(index), None, |reply| match reply {
+            Reply::Entry(id, name) => Ok(Some(Entry {
+                id,
+                name: name.to_string(),
+            })),
+            Reply::Refused(Failure::NotFound) => Ok(None),
+            other => Err(error(other)),
+        })
+    }
+
+    /// Elimina una VPN e le sue chiavi.
+    pub fn remove(&self, id: u32) -> Result<(), Error> {
+        self.perform(&Request::Remove(id))
     }
 
     /// Inizia il collegamento. L'esito si legge con [`Self::state`].
-    pub fn connect(&self) -> Result<(), Error> {
-        done(self.ask(Request::Connect, None)?)
+    pub fn connect(&self, id: u32) -> Result<(), Error> {
+        self.perform(&Request::Connect(id))
     }
 
-    /// Conclude il collegamento, dimentica configurazione e chiavi e riapre la rete.
+    /// Conclude il collegamento, azzera le chiavi in memoria e riapre la rete.
     pub fn disconnect(&self) -> Result<(), Error> {
-        done(self.ask(Request::Disconnect, None)?)
+        self.perform(&Request::Disconnect)
     }
 
     pub fn state(&self) -> Result<State, Error> {
-        match self.ask(Request::State, None)? {
+        self.ask(&Request::State, None, |reply| match reply {
             Reply::State(state) => Ok(state),
             other => Err(error(other)),
-        }
+        })
     }
 
-    /// Prima metà di una richiesta senza altri dati, per chi intanto deve attendere anche altro.
-    pub fn send(&self, request: Request, timeout: Option<Duration>) -> Result<(), CallError> {
-        self.send_with(request, None, timeout)
-    }
-
-    /// Seconda metà di [`Self::send`]: la risposta, e il canale chiesto con [`Request::Share`].
-    pub fn receive(
+    /// Prima metà di una richiesta di chi avvia il sistema, che intanto deve attendere anche altro.
+    pub fn send(
         &self,
-        timeout: Option<Duration>,
-    ) -> Result<Result<(Reply, Option<Self>), Error>, CallError> {
-        let mut data = [0; MAX_LENGTH];
-        let received = self.0.receive(&mut data, timeout)?;
-        let [channel, ..] = received.handles;
-        let reply = Reply::decode(received.kind, &data[..received.length]);
-        let reply = reply.filter(|_| received.protocol == PROTOCOL);
-        Ok(reply
-            .map(|reply| (reply, channel.map(|channel| Self(Channel(channel)))))
-            .ok_or(Error::Unavailable))
-    }
-
-    fn send_with(
-        &self,
-        request: Request,
+        request: &Request<'_>,
         handle: Option<Handle>,
         timeout: Option<Duration>,
     ) -> Result<(), CallError> {
-        let (kind, data, length) = request.encode();
+        let mut data = [0; MAX_LENGTH];
+        let length = request.encode(&mut data).ok_or(CallError::Argument)?;
         let mut message = Message {
             protocol: PROTOCOL,
-            kind,
+            kind: request.kind(),
             data: &data[..length],
             handles: [handle, None, None, None],
         };
         self.0.send(&mut message, timeout)
     }
 
-    fn ask(&self, request: Request, handle: Option<Handle>) -> Result<Reply, Error> {
-        self.send_with(request, handle, TIMEOUT)
-            .and_then(|()| self.receive(TIMEOUT))
-            .unwrap_or(Err(Error::Unavailable))
-            .map(|(reply, _)| reply)
+    /// Seconda metà di [`Self::send`]: il canale chiesto, se la risposta ne prevede uno.
+    pub fn receive(
+        &self,
+        timeout: Option<Duration>,
+    ) -> Result<Result<Option<Self>, Error>, CallError> {
+        self.receive_with(timeout, |reply, channel| match reply {
+            Reply::Shared => Ok(channel),
+            Reply::Done => Ok(None),
+            other => Err(error(other)),
+        })
     }
-}
 
-fn done(reply: Reply) -> Result<(), Error> {
-    match reply {
-        Reply::Done => Ok(()),
-        other => Err(error(other)),
+    fn receive_with<T>(
+        &self,
+        timeout: Option<Duration>,
+        read: impl FnOnce(Reply<'_>, Option<Self>) -> Result<T, Error>,
+    ) -> Result<Result<T, Error>, CallError> {
+        let mut data = [0; MAX_LENGTH];
+        let received = self.0.receive(&mut data, timeout)?;
+        let [channel, ..] = received.handles;
+        let reply = Reply::decode(received.kind, &data[..received.length]);
+        let reply = reply.filter(|_| received.protocol == PROTOCOL);
+        Ok(match reply {
+            Some(reply) => read(reply, channel.map(|channel| Self(Channel(channel)))),
+            None => Err(Error::Unavailable),
+        })
+    }
+
+    fn ask<T>(
+        &self,
+        request: &Request<'_>,
+        handle: Option<Handle>,
+        read: impl FnOnce(Reply<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.send(request, handle, TIMEOUT)
+            .and_then(|()| self.receive_with(TIMEOUT, |reply, _| read(reply)))
+            .unwrap_or(Err(Error::Unavailable))
+    }
+
+    fn perform(&self, request: &Request<'_>) -> Result<(), Error> {
+        self.ask(request, None, |reply| match reply {
+            Reply::Done => Ok(()),
+            other => Err(error(other)),
+        })
+    }
+
+    /// Consegna una memoria condivisa, con `content`, e legge il riassunto che il servizio vi ha scritto.
+    fn describe_with(
+        &self,
+        request: Request<'_>,
+        content: Option<&[u8]>,
+    ) -> Result<Summary, Error> {
+        const EMPTY: [u8; 4096] = [0; 4096];
+        let memory = SharedMemory::new(MAX_CONFIGURATION).map_err(|_| Error::Unavailable)?;
+        let mapping = memory.map(true).map_err(|_| Error::Unavailable)?;
+        if let Some(content) = content {
+            mapping.write(0, content);
+        }
+        let result = self.ask(&request, Some(memory.0), |reply| match reply {
+            Reply::Described(length) => {
+                let mut text = vec![0; length as usize];
+                mapping.read(0, &mut text);
+                let text = str::from_utf8(&text).ok();
+                text.and_then(Summary::read).ok_or(Error::Unavailable)
+            }
+            other => Err(error(other)),
+        });
+        if content.is_some() {
+            // Il servizio può non averla letta.
+            for start in (0..mapping.length()).step_by(EMPTY.len()) {
+                mapping.write(start, &EMPTY);
+            }
+        }
+        result
     }
 }
 
 /// Errore indicato da una risposta che non è quella attesa.
-fn error(reply: Reply) -> Error {
+fn error(reply: Reply<'_>) -> Error {
     match reply {
         Reply::Refused(failure) => Error::Refused(failure),
         Reply::Invalid(line) => Error::Invalid((line > 0).then_some(line)),
