@@ -822,6 +822,18 @@ fn a_page_resets_only_its_own_choices() {
 }
 
 #[test]
+fn window_buttons_can_move_to_the_right() {
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Scrivania");
+    let left = "A sinistra del titolo";
+    assert_eq!(window.node(Role::Radio, left).selected, Some(true));
+    window.click(Role::Radio, "A destra del titolo");
+    assert!(window.preferences().has_buttons_on_right);
+    window.click(Role::Radio, left);
+    assert_eq!(window.preferences(), Preferences::default());
+}
+
+#[test]
 fn any_color_can_be_written() {
     let mut window = Window::new(World::default());
     let label = "Altro colore";

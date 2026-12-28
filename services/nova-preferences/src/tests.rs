@@ -33,6 +33,7 @@ fn unusual() -> Preferences {
         transparency: Transparency::Off,
         dock: Some(DockPlacement::Side),
         dock_size: DockSize::from_percent(120).unwrap(),
+        has_buttons_on_right: true,
         reads_aloud: true,
         lock_after: None,
         sleep_after: Some(30),
@@ -67,6 +68,7 @@ fn the_file_is_readable() {
          trasparenza = spenta\n\
          dock = lato\n\
          dimensione-dock = 120%\n\
+         pulsanti-finestre = destra\n\
          lettore-schermo = acceso\n\
          blocco-automatico = mai\n\
          spegni-schermo = 30\n\

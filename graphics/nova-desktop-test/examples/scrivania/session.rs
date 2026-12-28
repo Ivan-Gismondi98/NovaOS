@@ -466,7 +466,13 @@ pub(crate) fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> O
         .at(time, automatic)
         .map_err(|error| format!("{error:?}"))?;
     appearance.utc_quarters = quarters;
-    desk.restyle(theme, appearance)
+    desk.restyle(theme, appearance)?;
+    let style = nova_window_manager::Style {
+        has_buttons_on_right: preferences.has_buttons_on_right,
+        ..desk.windows.style()
+    };
+    desk.windows.set_style(style, appearance);
+    Ok(())
 }
 
 /// Porta agli appunti la richiesta di una finestra, e restituisce il testo da incollare.
@@ -2190,15 +2196,25 @@ impl Session {
         self.settle()
     }
 
-    /// Preme il pulsante che riduce a icona, nella barra del titolo della finestra in uso.
-    pub(crate) fn minimize_button(&mut self) -> Outcome {
+    /// Punta un pulsante della barra del titolo della finestra in uso: 0 chiude, 1 riduce a icona, 2 ingrandisce.
+    pub(crate) fn point_title_button(&mut self, index: i32) -> Outcome {
         let windows = &self.desk.windows;
         let window = windows.active().and_then(|key| windows.window(key));
         let window = window.ok_or("nessuna finestra")?;
         let (bounds, style) = (window.content_bounds(), windows.style());
         let y = bounds.y - style.title_height / 2;
-        let x = bounds.right() - style.button_width * 5 / 2;
-        self.point_at(x, y)?;
+        let start = if style.has_buttons_on_right {
+            bounds.right() - style.buttons_width()
+        } else {
+            bounds.x
+        };
+        let x = start + style.button_margin + style.button_width * (2 * index + 1) / 2;
+        self.point_at(x, y)
+    }
+
+    /// Preme il pulsante che riduce a icona, nella barra del titolo della finestra in uso.
+    pub(crate) fn minimize_button(&mut self) -> Outcome {
+        self.point_title_button(1)?;
         self.hold_button(true)?;
         self.hold_button(false)
     }
@@ -2227,7 +2243,7 @@ impl Session {
         self.hold_button(false)
     }
 
-    fn hold_button(&mut self, is_pressed: bool) -> Outcome {
+    pub(crate) fn hold_button(&mut self, is_pressed: bool) -> Outcome {
         self.line(if is_pressed { "premi" } else { "rilascia" });
         self.desk
             .windows

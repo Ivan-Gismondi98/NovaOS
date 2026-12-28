@@ -115,8 +115,20 @@ pub(crate) fn screen_near(screens: &[Screen], point: Point) -> Option<Screen> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
     pub title_height: i32,
-    /// Larghezza di ciascun pulsante della barra del titolo, da destra: chiudi e ingrandisci.
+    /// Larghezza di ciascun pulsante della barra del titolo.
     pub button_width: i32,
+    /// Spazio prima e dopo i pulsanti. Appartiene a quello più vicino.
+    pub button_margin: i32,
+    /// I pulsanti stanno a destra del titolo invece che a sinistra. L'ordine è sempre chiudi, riduci, ingrandisci.
+    pub has_buttons_on_right: bool,
     /// Zona attorno alla finestra da cui la si ridimensiona.
     pub grip: i32,
+}
+
+impl Style {
+    /// Spazio che i pulsanti occupano nella barra del titolo.
+    #[must_use]
+    pub fn buttons_width(&self) -> i32 {
+        3 * self.button_width + 2 * self.button_margin
+    }
 }

@@ -537,6 +537,13 @@ impl VelloEngine {
                                     .with_stops([convert(*left), convert(*right)]);
                             self.context.set_paint(gradient);
                         }
+                        Paint::Vertical(top, bottom) => {
+                            let area = physical(*rect, scale);
+                            let gradient =
+                                Gradient::new_linear((area.x0, area.y0), (area.x0, area.y1))
+                                    .with_stops([convert(*top), convert(*bottom)]);
+                            self.context.set_paint(gradient);
+                        }
                     }
                     if *radius > 0.0 {
                         self.context.fill_path(&rounded(*rect, *radius, scale));

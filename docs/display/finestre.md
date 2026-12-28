@@ -74,7 +74,7 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 ## Finestre
 
 - Una finestra ingrandita lascia libero lo spazio di barra e dock. Le loro superfici stanno sopra a tutte le finestre, e solo la [scrivania](../apps/scrivania.md#superfici-della-scrivania) può averne.
-- La barra del titolo, con i pulsanti per ingrandire e chiudere, appartiene al servizio. Una parte resta sempre raggiungibile, anche dopo aver scollegato uno schermo.
+- La barra del titolo, con i pulsanti per chiudere, ridurre a icona e ingrandire, appartiene al servizio. Una parte resta sempre raggiungibile, anche dopo aver scollegato uno schermo.
 - Un clic porta la finestra davanti e le assegna la tastiera.
 - Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era. [L'utente può scegliere altro](../design/NOVA_INTERACTION_SETTINGS.md), anche per il clic centrale e il destro.
 - Una finestra ingrandita si stacca trascinando la barra di almeno 8 punti.
@@ -126,9 +126,17 @@ Una finestra può occupare la metà sinistra o destra dello spazio lasciato da b
 
 La posizione precedente torna con gli stessi tasti o trascinando via la finestra. Le scelte sono nella [decisione 0136](../decisions/0136-finestre-affiancate.md).
 
+## Pulsanti del titolo
+
+Tre sfere di vetro: la rossa chiude, l'ambra riduce a icona, la verde ingrandisce o ripristina. Stanno a sinistra del titolo, o a destra se l'utente lo sceglie nelle Impostazioni, sempre in quest'ordine. I simboli compaiono passandoci sopra; restano visibili con il contrasto aumentato, con il lettore dello schermo e dopo un tocco. Nelle finestre non in uso le sfere sono spente. Le scelte sono nella [decisione 0270](../decisions/0270-pulsanti-delle-finestre.md).
+
+![Pulsanti delle finestre di NOVA OS: sfere rossa, ambra e verde con i simboli al passaggio del puntatore, la rossa premuta, e in NOVA Cosmic a destra del titolo, spente nella finestra non in uso](../design/prototipo/nova-os-pulsanti.jpg)
+
+*Schermate reali in QEMU, ritagliate e ingrandite: puntatore su Riduci, pressione su Chiudi e, sotto, i pulsanti a destra in una finestra non in uso e in quella in uso.*
+
 ## Finestre ridotte a icona
 
-Con il primo dei tre pulsanti del titolo, o con Sistema+Giù, una finestra sparisce ma il suo programma continua a lavorare. Torna dov'era dal dock, dal menu Finestre o dalla panoramica. Non si disegna e non riceve input. Le scelte sono nella [decisione 0173](../decisions/0173-finestre-ridotte-a-icona.md).
+Con il pulsante ambra del titolo, il secondo dei tre, o con Sistema+Giù, una finestra sparisce ma il suo programma continua a lavorare. Torna dov'era dal dock, dal menu Finestre o dalla panoramica. Non si disegna e non riceve input. Le scelte sono nella [decisione 0173](../decisions/0173-finestre-ridotte-a-icona.md).
 
 ## Input
 

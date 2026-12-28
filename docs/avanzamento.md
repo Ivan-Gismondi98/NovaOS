@@ -236,6 +236,7 @@ Peso 8, in corso.
 - QEMU, `desktop`: panoramica delle finestre, con anteprime che la scrivania non può leggere
 - QEMU, `desktop`: finestre affiancate con tastiera o mouse
 - QEMU, `desktop`: finestre ridotte a icona e richiamate da dock e panoramica
+- QEMU, `desktop`: pulsanti delle finestre a sfera di vetro, a sinistra o a destra del titolo
 - QEMU, `desktop`: comparsa graduale di finestre e menu, che si può ridurre o spegnere
 - QEMU, `desktop`: dissolvenza di ciò che si chiude e del cambio di desktop
 - QEMU, `accesso`: schermata di accesso e blocco dello schermo, anche durante un guasto

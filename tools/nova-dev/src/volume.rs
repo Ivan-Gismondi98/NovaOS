@@ -1159,6 +1159,7 @@ pub(crate) fn create_preferences(
 }
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
+const RIGHT_BUTTONS: &str = "aspetto = scuro\ntema-scuro = cosmic\npulsanti-finestre = destra\n";
 const LARGER: &str = "aspetto = scuro\ntema-scuro = cosmic\ningrandimento = 150%\n";
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
@@ -1435,7 +1436,7 @@ fn prepare_desktop<'a>(
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::VirtualDesktops => (
-            &[(1001, DEEP_BLUE), (1002, COSMIC)][..],
+            &[(1001, DEEP_BLUE), (1002, RIGHT_BUTTONS)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
         Script::Heard => {
@@ -1851,7 +1852,7 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
-            "\ndock = {dock}\ndimensione-dock = {size}\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
+            "\ndock = {dock}\ndimensione-dock = {size}\npulsanti-finestre = sinistra\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
         )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
@@ -2056,6 +2057,7 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              trasparenza = {transparency}\n\
              dock = {dock}\n\
              dimensione-dock = 100%\n\
+             pulsanti-finestre = sinistra\n\
              lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
         )
     };
@@ -2233,6 +2235,7 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     trasparenza = auto\n\
                     dock = tema\n\
                     dimensione-dock = 100%\n\
+                    pulsanti-finestre = sinistra\n\
                     lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),

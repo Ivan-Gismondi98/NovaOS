@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use nova_renderer::{NoIcons, Target, VelloEngine};
 use nova_theme::{Color, ResolvedTheme, TextStyle, base};
 use nova_ui_core::{Command, Paint, Point, Rect, Scene, fit};
-use nova_window_manager::Style;
+use nova_window_manager::{Part, Style, TitleButtons};
 
 use crate::Zone;
 use crate::blend::PIXEL;
@@ -15,18 +15,67 @@ use crate::strip::Strip;
 
 /// Spazio sopra e sotto al titolo, in punti, quando il testo è ingrandito.
 const TITLE_PADDING: f32 = 5.0;
-/// Lato del disegno di un pulsante, in punti.
-const ICON: f32 = 20.0;
+/// Diametro di un pulsante, in punti, e di quello indicato dal puntatore.
+const SPHERE: f32 = 16.0;
+const SPHERE_POINTED: f32 = 19.0;
+const SYMBOL_WIDTH: f32 = 1.7;
+/// Opacità dell'interno di un pulsante spento.
+const UNLIT_OPACITY: f32 = 0.22;
+/// Punti tra il bordo della finestra e il primo pulsante.
+const BUTTON_MARGIN: i32 = 7;
 /// Oltre questa distanza, in multipli della sfocatura, l'ombra non si vede.
 const SHADOW_REACH: f32 = 1.5;
 
-/// Misure delle cornici in un tema, in punti.
+/// Colori di una sfera di vetro.
+#[derive(Clone, Copy)]
+struct Glass {
+    top: Color,
+    bottom: Color,
+    edge: Color,
+    symbol: Color,
+}
+
+/// I pulsanti, da sinistra. L'ordine è quello di [`nova_window_manager::Window::part_at`].
+const SPHERES: [(Part, Glass); 3] = [
+    (
+        Part::Close,
+        Glass {
+            top: base::WINDOW_BUTTON_CLOSE_TOP,
+            bottom: base::WINDOW_BUTTON_CLOSE_BOTTOM,
+            edge: base::WINDOW_BUTTON_CLOSE_EDGE,
+            symbol: base::WINDOW_BUTTON_CLOSE_SYMBOL,
+        },
+    ),
+    (
+        Part::Minimize,
+        Glass {
+            top: base::WINDOW_BUTTON_MINIMIZE_TOP,
+            bottom: base::WINDOW_BUTTON_MINIMIZE_BOTTOM,
+            edge: base::WINDOW_BUTTON_MINIMIZE_EDGE,
+            symbol: base::WINDOW_BUTTON_MINIMIZE_SYMBOL,
+        },
+    ),
+    (
+        Part::Maximize,
+        Glass {
+            top: base::WINDOW_BUTTON_MAXIMIZE_TOP,
+            bottom: base::WINDOW_BUTTON_MAXIMIZE_BOTTOM,
+            edge: base::WINDOW_BUTTON_MAXIMIZE_EDGE,
+            symbol: base::WINDOW_BUTTON_MAXIMIZE_SYMBOL,
+        },
+    ),
+];
+
+/// Misure delle cornici in un tema, in punti. I pulsanti stanno a sinistra: il lato lo sceglie l'utente.
 pub fn style(theme: &ResolvedTheme) -> Style {
     let text = theme.text(base::TYPE_LABEL).line_height;
     let title = base::SIZE_TITLEBAR.max(text + 2.0 * TITLE_PADDING);
     Style {
         title_height: libm::ceilf(title) as i32,
-        button_width: base::SIZE_HIT_TOUCH as i32,
+        button_width: base::SIZE_HIT_MIN as i32,
+        // Quelli esterni sono più larghi del minimo: si premono anche con un dito.
+        button_margin: BUTTON_MARGIN,
+        has_buttons_on_right: false,
         grip: base::SPACE_2 as i32,
     }
 }
@@ -42,6 +91,8 @@ pub(crate) struct Look {
     pub(crate) is_focused: bool,
     /// Copre tutto lo schermo: niente ombra, bordo né angoli arrotondati.
     pub(crate) is_maximized: bool,
+    pub(crate) buttons: TitleButtons,
+    pub(crate) has_buttons_on_right: bool,
 }
 
 /// Cornice già disegnata.
@@ -161,6 +212,32 @@ impl Metrics<'_> {
         })
     }
 
+    /// Se rispetto a `frame` cambiano soltanto i pulsanti ridisegna la sola barra del titolo, e restituisce la zona
+    /// cambiata. `None` se serve tutta la cornice.
+    pub(crate) fn repaint_buttons(
+        &self,
+        frame: &mut Frame,
+        look: &Look,
+        painter: &mut VelloEngine,
+    ) -> Result<Option<Zone>, String> {
+        let same = Look {
+            buttons: look.buttons,
+            ..frame.look.clone()
+        };
+        if same != *look {
+            return Ok(None);
+        }
+        let Some(strip) = frame.strips.first_mut() else {
+            return Ok(None);
+        };
+        let margin = self.margin(look);
+        let scene = self.scene(look, painter);
+        let pixels = draw(painter, &scene, strip.zone.moved(margin, margin), 1.0)?;
+        *strip = Strip::new(strip.zone, &pixels);
+        frame.look = same;
+        Ok(Some(self.buttons_zone(look)))
+    }
+
     /// La finestra inizia a `margin` pixel dall'origine: le posizioni non sono mai negative.
     fn scene(&self, look: &Look, painter: &VelloEngine) -> Scene {
         let theme = &self.theme.theme;
@@ -197,7 +274,7 @@ impl Metrics<'_> {
             colors.text_secondary
         };
         self.title(look, bar, color, painter, &mut commands);
-        self.buttons(look, bar, color, &mut commands);
+        self.buttons(look, bar, &mut commands);
         commands.push(Command::PopClip);
         if !look.is_maximized {
             commands.push(Command::Stroke {
@@ -225,12 +302,19 @@ impl Metrics<'_> {
             ..text
         };
         let padding = base::SPACE_3 * self.scale;
-        let free = bar.width - self.button_width() * 3.0 - 2.0 * padding;
+        let buttons = style(self.theme).buttons_width() as f32 * self.scale;
+        let free = bar.width - buttons - 2.0 * padding;
+        // Il margine dei pulsanti li separa già dal titolo.
+        let start = if look.has_buttons_on_right {
+            padding
+        } else {
+            buttons + base::SPACE_1 * self.scale
+        };
         let title = fit(painter, &look.title, text, free);
         if !title.is_empty() {
             commands.push(Command::Text {
                 text: title,
-                x: bar.x + padding,
+                x: bar.x + start,
                 y: bar.y + (bar.height - text.line_height) / 2.0,
                 style: text,
                 color,
@@ -238,55 +322,173 @@ impl Metrics<'_> {
         }
     }
 
-    fn button_width(&self) -> f32 {
-        style(self.theme).button_width as f32 * self.scale
+    /// Parte della barra del titolo che cambia con i pulsanti, rispetto alla finestra.
+    fn buttons_zone(&self, look: &Look) -> Zone {
+        let width = libm::ceilf(style(self.theme).buttons_width() as f32 * self.scale) as i32;
+        let left = if look.has_buttons_on_right {
+            (look.width - width).max(0)
+        } else {
+            0
+        };
+        Zone::new(left, 0, (left + width).min(look.width), look.title_height)
     }
 
-    /// Da destra: chiudi, ingrandisci e riduci a icona. Le forme sono quelle delle icone di sistema.
-    fn buttons(&self, look: &Look, bar: Rect, color: Color, commands: &mut Vec<Command>) {
-        let button = self.button_width();
-        let side = ICON * self.scale;
-        let line_width = 1.5 * self.scale;
-        let place = |index: f32| Point {
-            x: bar.right() - button * (index + 0.5) - side / 2.0,
-            y: bar.y + (bar.height - side) / 2.0,
-        };
-        let mut line = |origin: Point, from: (f32, f32), to: (f32, f32)| {
-            let at = |(x, y): (f32, f32)| Point {
-                x: origin.x + x * self.scale,
-                y: origin.y + y * self.scale,
-            };
-            commands.push(Command::Line {
-                from: at(from),
-                to: at(to),
-                width: line_width,
-                color,
-            });
-        };
-        let close = place(0.0);
-        line(close, (5.0, 5.0), (15.0, 15.0));
-        line(close, (15.0, 5.0), (5.0, 15.0));
-        line(place(2.0), (5.0, 10.0), (15.0, 10.0));
-        let maximize = place(1.0);
-        let (x, y, size) = if look.is_maximized {
-            line(maximize, (7.5, 4.5), (15.5, 4.5));
-            line(maximize, (15.5, 4.5), (15.5, 12.5));
-            (4.5, 7.5, 8.0)
+    /// Chiudi, riduci a icona e ingrandisci: sfere di vetro, spente nelle finestre che non sono in uso.
+    fn buttons(&self, look: &Look, bar: Rect, commands: &mut Vec<Command>) {
+        let measures = style(self.theme);
+        let is_lit = look.is_focused || look.buttons.pointed.is_some();
+        let first = measures.button_margin as f32 + measures.button_width as f32 / 2.0;
+        let start = if look.has_buttons_on_right {
+            bar.right() - measures.buttons_width() as f32 * self.scale
         } else {
-            (4.5, 4.5, 11.0)
+            bar.x
         };
-        let square = Rect::new(
-            maximize.x + x * self.scale,
-            maximize.y + y * self.scale,
-            size * self.scale,
-            size * self.scale,
-        );
+        for (index, (part, glass)) in SPHERES.into_iter().enumerate() {
+            let is_pointed = look.buttons.pointed == Some(part);
+            let is_pressed = is_pointed && look.buttons.is_pressed;
+            let center = Point {
+                x: start + (first + (index as i32 * measures.button_width) as f32) * self.scale,
+                y: bar.y + bar.height / 2.0,
+            };
+            let side = if is_pointed { SPHERE_POINTED } else { SPHERE };
+            let sphere = self.around(center, side, side, 0.0);
+            let radius = sphere.width / 2.0;
+            let symbol = if is_lit {
+                self.sphere(sphere, glass, is_pointed, is_pressed, commands);
+                glass.symbol
+            } else {
+                self.unlit_sphere(sphere, radius, commands);
+                self.theme.theme.colors.text_secondary
+            };
+            if look.buttons.has_symbols {
+                let reach = if is_pointed { 4.1 } else { 3.4 };
+                self.symbol(part, look.is_maximized, center, reach, symbol, commands);
+            }
+        }
+    }
+
+    /// Rettangolo con il centro spostato in alto di `rise`. Le misure sono in punti.
+    fn around(&self, center: Point, width: f32, height: f32, rise: f32) -> Rect {
+        Rect::new(
+            center.x - width / 2.0 * self.scale,
+            center.y - (height / 2.0 + rise) * self.scale,
+            width * self.scale,
+            height * self.scale,
+        )
+    }
+
+    fn unlit_sphere(&self, sphere: Rect, radius: f32, commands: &mut Vec<Command>) {
+        let color = self.theme.theme.colors.text_secondary;
+        commands.push(Command::Fill {
+            rect: sphere,
+            radius,
+            paint: Paint::Solid(color.with_opacity(UNLIT_OPACITY)),
+        });
         commands.push(Command::Stroke {
-            rect: square.inset(-line_width / 2.0),
-            radius: 2.0 * self.scale + line_width / 2.0,
-            width: line_width,
+            rect: sphere,
+            radius,
+            width: self.border(),
             color,
         });
+    }
+
+    fn sphere(
+        &self,
+        sphere: Rect,
+        glass: Glass,
+        is_pointed: bool,
+        is_pressed: bool,
+        commands: &mut Vec<Command>,
+    ) {
+        let radius = sphere.width / 2.0;
+        if !is_pressed {
+            let (opacity, blur) = if is_pointed { (0.8, 9.0) } else { (0.35, 6.0) };
+            commands.push(Command::Shadow {
+                rect: sphere,
+                radius,
+                shadow: nova_theme::Shadow {
+                    color: glass.bottom.with_opacity(opacity),
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    blur: blur * self.scale,
+                    spread: 0.0,
+                },
+            });
+        }
+        // Premuta non riflette più la luce dall'alto.
+        let top = if is_pressed { glass.bottom } else { glass.top };
+        commands.push(Command::Fill {
+            rect: sphere,
+            radius,
+            paint: Paint::Vertical(top, glass.bottom),
+        });
+        commands.push(Command::Stroke {
+            rect: sphere,
+            radius,
+            width: self.border(),
+            color: glass.edge,
+        });
+        if !is_pressed {
+            let center = Point {
+                x: sphere.x + radius,
+                y: sphere.y + radius,
+            };
+            let side = sphere.width / self.scale;
+            let shine = self.around(center, side * 0.54, side * 0.24, side * 0.3);
+            commands.push(Command::Fill {
+                rect: shine,
+                radius: shine.height / 2.0,
+                paint: Paint::Solid(Color::WHITE.with_opacity(0.62)),
+            });
+        }
+    }
+
+    /// Simbolo di un pulsante, che arriva a `reach` punti dal centro.
+    fn symbol(
+        &self,
+        part: Part,
+        is_maximized: bool,
+        center: Point,
+        reach: f32,
+        color: Color,
+        commands: &mut Vec<Command>,
+    ) {
+        let width = SYMBOL_WIDTH * self.scale;
+        if part == Part::Maximize && is_maximized {
+            // Una finestra più piccola dello schermo.
+            let square = self.around(center, reach * 1.6, reach * 1.6, 0.0);
+            commands.push(Command::Stroke {
+                rect: square.inset(-width / 2.0),
+                radius: self.scale + width / 2.0,
+                width,
+                color,
+            });
+            return;
+        }
+        // Estremità di ogni tratto, dal centro.
+        let lines: &[[f32; 4]] = match part {
+            Part::Close => &[[-0.86, -0.86, 0.86, 0.86], [0.86, -0.86, -0.86, 0.86]],
+            Part::Minimize => &[[-1.0, 0.0, 1.0, 0.0]],
+            // Due angoli opposti che si allontanano.
+            _ => &[
+                [0.95, -0.95, -0.15, -0.95],
+                [0.95, -0.95, 0.95, 0.15],
+                [-0.95, 0.95, 0.15, 0.95],
+                [-0.95, 0.95, -0.95, -0.15],
+            ],
+        };
+        let at = |x: f32, y: f32| Point {
+            x: center.x + x * reach * self.scale,
+            y: center.y + y * reach * self.scale,
+        };
+        for [x0, y0, x1, y1] in lines {
+            commands.push(Command::Line {
+                from: at(*x0, *y0),
+                to: at(*x1, *y1),
+                width,
+                color,
+            });
+        }
     }
 }
 
@@ -319,7 +521,7 @@ pub(crate) fn draw(
 
 #[cfg(test)]
 mod tests {
-    use nova_theme::{MinuteOfDay, Preferences, themes};
+    use nova_theme::{Appearance, MinuteOfDay, Mode, Preferences, themes};
 
     use super::*;
 
@@ -340,6 +542,8 @@ mod tests {
             title_height: 88,
             is_focused: true,
             is_maximized: false,
+            buttons: TitleButtons::default(),
+            has_buttons_on_right: false,
         };
         let zones = metrics.zones(&look);
         let area = |zone: &Zone| zone.width() as usize * zone.height() as usize * PIXEL;
@@ -347,5 +551,49 @@ mod tests {
         let frame = metrics.paint(look, &mut VelloEngine::new(true)).unwrap();
         let size: usize = frame.strips.iter().map(Strip::size).sum();
         assert!(size < 1 << 20, "{size} byte su {whole}");
+    }
+
+    /// Si distinguono dalla barra del titolo, e i simboli dalle sfere, in ogni tema e con ogni preferenza.
+    #[test]
+    fn buttons_and_symbols_stand_out() {
+        let noon = MinuteOfDay::new(12, 0).unwrap();
+        for theme in themes::ALL {
+            for increased_contrast in [false, true] {
+                let preferences = Preferences {
+                    light_theme: themes::PURE.id,
+                    dark_theme: if theme.mode == Mode::Dark {
+                        theme.id
+                    } else {
+                        themes::COSMIC.id
+                    },
+                    appearance: if theme.mode == Mode::Dark {
+                        Appearance::Dark
+                    } else {
+                        Appearance::Light
+                    },
+                    increased_contrast,
+                    ..Preferences::default()
+                };
+                let theme = preferences.resolve(themes::ALL, noon).unwrap().theme;
+                let colors = theme.colors;
+                let bar = colors
+                    .titlebar
+                    .with_opacity(theme.materials.tint)
+                    .over(colors.surface);
+                for (part, glass) in SPHERES {
+                    // Basta il più visibile tra bordo e colore: insieme delimitano la sfera.
+                    let edge = glass.edge.contrast(bar).max(glass.bottom.contrast(bar));
+                    assert!(edge >= 3.0, "{} {part:?} {edge}", theme.name);
+                    let symbol = [glass.top, glass.bottom]
+                        .map(|color| glass.symbol.contrast(color))
+                        .into_iter()
+                        .fold(f32::MAX, f32::min);
+                    assert!(symbol >= 3.0, "{part:?} {symbol}");
+                }
+                let unlit = colors.text_secondary.with_opacity(UNLIT_OPACITY).over(bar);
+                let symbol = colors.text_secondary.contrast(unlit);
+                assert!(symbol >= 3.0, "{} {symbol}", theme.name);
+            }
+        }
     }
 }

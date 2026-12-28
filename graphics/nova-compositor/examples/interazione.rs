@@ -5,10 +5,11 @@
 mod comune;
 
 use std::path::Path;
+use std::time::Duration;
 
 use comune::{Desk, Outcome, colors, notes};
 use nova_compositor::draw_cursor;
-use nova_display_protocol::{Cursor, Scale};
+use nova_display_protocol::{Cursor, Phase, Point, Scale};
 use nova_window_manager::Bounds;
 
 const TEXT: Bounds = Bounds::new(400, 259, 480, 320);
@@ -67,6 +68,11 @@ fn main() -> Outcome {
 
     // Tocco.
     desk.windows.move_by(colors_key, 100, 80);
+    // Dopo un tocco i simboli dei pulsanti restano visibili.
+    for phase in [Phase::Down, Phase::Up] {
+        desk.windows.touch(1, phase, Point::default());
+        desk.windows.touch_frame(Duration::ZERO);
+    }
     desk.save(&output.join("toccata.bgrx"))?;
     Ok(())
 }
