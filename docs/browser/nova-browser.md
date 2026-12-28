@@ -61,10 +61,12 @@ In ogni scenario la finestra si usa con mouse, tastiera e tocco virtuali, e ogni
 
 | Misura | NOVA OS in QEMU |
 |---|---|
-| Motore pronto, dopo l'apertura della finestra | 10-11 s |
-| Prima pagina, a motore pronto | 21-24 s |
+| Motore pronto, dopo l'apertura della finestra | 10-13 s |
+| Prima pagina, a motore pronto | 21-25 s |
 | Installazione del pacchetto, provata una volta | 106 s |
 | Pagina successiva, compresi i controlli della prova | circa 5 s |
+
+Il tempo della prima pagina scritto nel registro a volte è troppo breve, perché conta un'immagine ancora vuota: questi valori vengono dalle prove in cui era corretto.
 
 Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la grandezza della finestra: vedere le [misure del motore](motore.md#misure).
 
