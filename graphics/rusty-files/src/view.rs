@@ -64,10 +64,11 @@ pub(crate) enum Command {
     Undo,
     Compress,
     Extract,
+    Show,
 }
 
 impl Command {
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::NewFolder,
         Self::Copy,
         Self::Cut,
@@ -80,6 +81,7 @@ impl Command {
         Self::Undo,
         Self::Compress,
         Self::Extract,
+        Self::Show,
     ];
 
     fn title(self) -> &'static str {
@@ -96,6 +98,7 @@ impl Command {
             Self::Undo => "Annulla",
             Self::Compress => "Comprimi",
             Self::Extract => "Estrai",
+            Self::Show => "Apri",
         }
     }
 }
@@ -330,7 +333,7 @@ impl Files {
         let columns = ((width + base::SPACE_2) / (button + base::SPACE_2)).max(1.0) as usize;
         let mut commands = self.commands();
         if !shows_details {
-            commands.extend(self.archive_command());
+            commands.extend(self.file_commands());
         }
         let mut buttons = commands.into_iter().map(|(command, is_possible)| {
             let id = COMMAND.item(command as u32);
@@ -408,10 +411,13 @@ impl Files {
         let mut selected = self.selected();
         let mut nodes = Vec::new();
         // Prima dell'anteprima, che può essere lunga.
-        let archive = self.archive_command().map(|(command, is_possible)| {
-            let id = COMMAND.item(command as u32);
-            Node::button(id, command.title(), ButtonStyle::Secondary).disabled(!is_possible)
-        });
+        let on_file = self
+            .file_commands()
+            .into_iter()
+            .map(|(command, is_possible)| {
+                let id = COMMAND.item(command as u32);
+                Node::button(id, command.title(), ButtonStyle::Secondary).disabled(!is_possible)
+            });
         match (selected.next(), selected.next()) {
             (Some(item), None) => {
                 nodes.push(match &self.tab().preview {
@@ -431,7 +437,7 @@ impl Files {
                 if !self.is_writable() && item.trashed.is_none() {
                     nodes.push(Node::paragraph("Sola lettura", TextRole::Caption));
                 }
-                nodes.extend(archive);
+                nodes.extend(on_file);
                 match &self.tab().preview {
                     Some(Preview::Text(text)) => {
                         nodes.push(Node::separator());
@@ -449,7 +455,7 @@ impl Files {
             (Some(_), Some(_)) => {
                 let count = text::count(2 + selected.count());
                 nodes.push(Node::paragraph(format!("{count} scelti"), TextRole::Label));
-                nodes.extend(archive);
+                nodes.extend(on_file);
             }
             (None, _) => nodes.push(Node::paragraph(
                 "Scegli un elemento per vederne i dettagli.",

@@ -26,12 +26,13 @@ pub struct Installed {
 }
 
 /// Applicazioni del sistema e loro icone.
-const ICONS: [(&str, &str); 5] = [
+const ICONS: [(&str, &str); 6] = [
     (SETTINGS, "settings"),
     ("rustydisks", "disks"),
     ("rustyfiles", "files"),
     ("rustymonitor", "system-monitor"),
-    (SHOT, "photos"),
+    ("rustyphotos", "photos"),
+    (SHOT, "screenshot"),
 ];
 
 /// Applicazioni con finestre, del sistema e installate, in ordine di nome. Quelle illeggibili si tralasciano: il

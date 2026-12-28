@@ -245,6 +245,7 @@ Peso 8, in corso.
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file
 - QEMU, `schermata`: molte applicazioni aperte insieme, con la memoria occupata solo quando serve
+- QEMU, `rustyphotos`: RustyPhotos, finestra che mostra le immagini dei documenti, aperta anche da RustyFiles
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - da fare: RustySecurity
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire

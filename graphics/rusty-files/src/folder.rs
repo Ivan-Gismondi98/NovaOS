@@ -5,11 +5,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use nova_pictures::{Limit, Loading};
 use nova_ui::core::Bitmap;
 use nova_ui::fold;
 
 use crate::archive;
-use crate::picture::{self, Loading};
 use crate::text;
 use crate::trash::{Trash, Trashed};
 
@@ -19,6 +19,8 @@ const MAX_FOUND: usize = 500;
 const PREVIEW: usize = 2000;
 /// Righe dell'anteprima.
 const LINES: usize = 24;
+/// Lato più lungo dell'anteprima di un'immagine, in pixel.
+pub(crate) const PICTURE: Limit = Limit::Side(512);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -61,6 +63,15 @@ impl Item {
 
     pub(crate) fn is_picture(&self) -> bool {
         self.icon() == "file-image"
+    }
+
+    /// Un'immagine di un tipo che si sa mostrare, a giudicare dal nome.
+    pub(crate) fn is_readable_picture(&self) -> bool {
+        let name = self.name.to_lowercase();
+        let is_known = [".png", ".jpg", ".jpeg"]
+            .iter()
+            .any(|end| name.ends_with(end));
+        is_known && !self.is_folder && self.trashed.is_none()
     }
 
     /// Icona per il tipo di file, che dipende dal nome.
@@ -212,7 +223,7 @@ pub(crate) fn preview(path: &Path) -> Preview {
     if archive::is_archive(path) {
         return archive::describe(path).map_or_else(Preview::Nothing, Preview::Text);
     }
-    match picture::open(path) {
+    match nova_pictures::open(path, PICTURE) {
         Some(Ok(loading)) => Preview::Loading(loading),
         Some(Err(reason)) => Preview::Nothing(reason.into()),
         None => match read_text(path) {

@@ -255,6 +255,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti |
+| `rustyphotos` | [RustyPhotos](../apps/rustyphotos.md): immagini aperte da RustyFiles e dal dock, ingrandite, trascinate e ruotate |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |

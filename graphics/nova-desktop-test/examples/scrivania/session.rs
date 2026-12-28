@@ -25,12 +25,13 @@ use nova_window_manager::{ClientId, Fill, MemoryId, WindowKey};
 use rusty_disks::Repair;
 use rusty_files::Files;
 use rusty_monitor::Monitor;
+use rusty_photos::Photos;
 use rusty_settings::{Services as _, Settings};
 use rusty_terminal::Terminal;
 
 use crate::comune::{self, Desk, Outcome};
 use crate::copies;
-use crate::disks::{self, Images, Opener};
+use crate::disks::{self, Asked, Images, Opener};
 use crate::files::{self, Sticks};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
@@ -59,6 +60,8 @@ pub(crate) const DISKS: &str = "rustydisks";
 const DISKS_DESCRIPTION: &str = "Controlla e ripara i dischi esterni";
 pub(crate) const MONITOR: &str = "rustymonitor";
 const MONITOR_DESCRIPTION: &str = "Processore e memoria usati da ogni applicazione";
+pub(crate) const PHOTOS: &str = "rustyphotos";
+const PHOTOS_DESCRIPTION: &str = "Fotografie e immagini";
 pub(crate) const SHOT: &str = "rustyshot";
 const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
 /// Finestra di sistema per scegliere un file, che non è un'applicazione.
@@ -244,6 +247,7 @@ pub(crate) struct Session {
     pub(crate) has_stick: bool,
     /// Ci sono i dischi da riparare, al posto della chiavetta.
     has_disks: bool,
+    has_pictures: bool,
     /// RustyFiles può chiedere di aprire RustyDisks.
     opener: Opener,
     /// Volte in cui è stata disegnata la parte con l'orologio.
@@ -306,7 +310,8 @@ fn state(
             MONITOR_DESCRIPTION,
             "system-monitor",
         ),
-        (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "photos"),
+        (PHOTOS, rusty_photos::TITLE, PHOTOS_DESCRIPTION, "photos"),
+        (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "screenshot"),
     ] {
         let mut favorites = state.applications().favorites().iter();
         if favorites.any(|favorite| favorite == name) {
@@ -389,7 +394,8 @@ impl Session {
     ) -> Self {
         let mut services = Services::new(preferences, name, computer.now, START);
         computer.tell(&mut services);
-        let has_disks = applications.favorites().iter().any(|name| name == DISKS);
+        let is_favorite = |wanted| applications.favorites().iter().any(|name| name == wanted);
+        let (has_disks, has_pictures) = (is_favorite(DISKS), is_favorite(PHOTOS));
         Self {
             desk,
             state: state(
@@ -410,8 +416,9 @@ impl Session {
             measures: Measures::default(),
             computer,
             held: Duration::ZERO,
-            has_stick: true,
+            has_stick: !has_pictures,
             has_disks,
+            has_pictures,
             opener: Opener::default(),
             clocks: 0,
             clock: Strip::default(),
@@ -779,7 +786,7 @@ impl Session {
             }
         };
         let services = self.services.clone();
-        let disks = Box::new(Sticks::new(None));
+        let disks = Box::new(Sticks::new(None, Opener::default()));
         let app = Chooser::new(documents, disks, owner, request, Box::new(services));
         let client = self.desk.windows.connect(Program::new("Scelta dei file"));
         let client = client.ok_or("programmi")?;
@@ -867,10 +874,13 @@ impl Session {
             self.state.set_gestures(self.services.gestures());
         }
         let mut commands = self.state.take_commands();
-        let is_opened = self.opener.take();
-        if is_opened {
-            commands.push(Command::Launch(DISKS.into()));
-        }
+        let asked = self.opener.take();
+        commands.extend(asked.as_ref().map(|asked| {
+            Command::Launch(match asked {
+                Asked::Disks => DISKS.into(),
+                Asked::Picture(_) => PHOTOS.into(),
+            })
+        }));
         for command in commands {
             match command {
                 Command::Activate(number) => {
@@ -920,6 +930,10 @@ impl Session {
                             let minimum = rusty_monitor::MINIMUM;
                             (rusty_monitor::TITLE, rusty_monitor::SIZE, minimum)
                         }
+                        PHOTOS => {
+                            let minimum = rusty_photos::MINIMUM;
+                            (rusty_photos::TITLE, rusty_photos::SIZE, minimum)
+                        }
                         SHOT => (rusty_shot::TITLE, rusty_shot::SIZE, rusty_shot::MINIMUM),
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
@@ -947,10 +961,16 @@ impl Session {
                         FILES => {
                             let place = self.output.join("file");
                             let (documents, stick) = files::create(&place, self.name)?;
+                            if self.has_pictures {
+                                files::add_pictures(&documents)?;
+                            }
                             let disks: Box<dyn rusty_files::Disks> = if self.has_disks {
                                 Box::new(self.opener.clone())
                             } else {
-                                Box::new(Sticks::new(self.has_stick.then_some(stick)))
+                                {
+                                    let stick = self.has_stick.then_some(stick);
+                                    Box::new(Sticks::new(stick, self.opener.clone()))
+                                }
                             };
                             Box::new(Files::new(documents, disks))
                         }
@@ -959,6 +979,24 @@ impl Session {
                             let documents = self.output.join("riparazioni").join(self.name);
                             fs::create_dir_all(&documents)?;
                             Box::new(Repair::new(Box::new(Images::new(folder, documents)?)))
+                        }
+                        PHOTOS => {
+                            let place = self.output.join("file");
+                            let picture = match &asked {
+                                Some(Asked::Picture(path)) => {
+                                    Some(place.join(self.name).join(path))
+                                }
+                                _ => {
+                                    let (documents, _) = files::create(&place, self.name)?;
+                                    files::add_pictures(&documents)?;
+                                    None
+                                }
+                            };
+                            let name = picture.as_ref().and_then(|path| path.file_name());
+                            let folder = picture.as_ref().and_then(|path| path.parent());
+                            let own = place.join(self.name).join("Immagini");
+                            let folder = folder.map_or(own, Path::to_path_buf);
+                            Box::new(Photos::new(folder, name.and_then(|name| name.to_str())))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SHOT => {
@@ -979,14 +1017,14 @@ impl Session {
                         picture: Picture::new(comune::WINDOW, view),
                         app,
                         name: name.clone(),
-                        title: if [DISKS, MONITOR, SHOT].contains(&&*name) {
+                        title: if [DISKS, MONITOR, PHOTOS, SHOT].contains(&&*name) {
                             title.into()
                         } else {
                             shown
                         },
                         screen: None,
                     });
-                    if is_opened {
+                    if asked.is_some() {
                         // La scrivania lo scopre dalla sua finestra.
                         continue;
                     }
@@ -1316,6 +1354,19 @@ impl Session {
         self.point_at(x, y)?;
         self.hold_button(true)?;
         self.point_at(to_x, to_y)?;
+        self.look(name)?;
+        self.hold_button(false)
+    }
+
+    /// Trascina l'immagine mostrata dall'applicazione in uso.
+    pub(crate) fn drag_picture(&mut self, by: (i32, i32), label: &str, name: &str) -> Outcome {
+        let (x, y) = self.find_in(Role::Image, label)?;
+        self.point_at(x, y)?;
+        self.hold_button(true)?;
+        // Il primo movimento serve a capire che è un trascinamento.
+        self.point_at(x + by.0 / 2, y + by.1 / 2)?;
+        self.look(&format!("{name}-a-meta"))?;
+        self.point_at(x + by.0, y + by.1)?;
         self.look(name)?;
         self.hold_button(false)
     }

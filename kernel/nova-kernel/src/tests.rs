@@ -163,10 +163,10 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "sistema-usb" => check_sessions(info),
         "spegnimento" | "launcher" | "impostazioni" | "impostazioni-rete"
         | "impostazioni-copie" | "impostazioni-suoni" | "scelta-file" | "suoni-scrivania"
-        | "suoni-spenti" | "rustyfiles" | "monitor" | "schermata" | "rustydisks" | "terminale"
-        | "primo-avvio" | "scorciatoie" | "fuso-orario" | "ingrandimento" | "notifiche"
-        | "controlli" | "gesti" | "disposizione" | "desktop" | "accesso" | "lettore" | "voce"
-        | "inattivita" | "portatile" => {
+        | "suoni-spenti" | "rustyfiles" | "monitor" | "schermata" | "rustydisks"
+        | "rustyphotos" | "terminale" | "primo-avvio" | "scorciatoie" | "fuso-orario"
+        | "ingrandimento" | "notifiche" | "controlli" | "gesti" | "disposizione" | "desktop"
+        | "accesso" | "lettore" | "voce" | "inattivita" | "portatile" => {
             check_sessions(info);
             power::off()
         }

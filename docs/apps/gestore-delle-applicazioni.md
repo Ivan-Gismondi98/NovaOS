@@ -52,7 +52,9 @@ Le applicazioni di NOVA OS stanno in `/programmi/sistema`, nel volume del sistem
 
 Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documenti e i dischi esterni. Le sole [Impostazioni](impostazioni.md) ricevono in più l'ingresso alle preferenze, un canale con cui cambiare i suoni di sistema, quello della sessione verso il servizio delle identità e uno con cui valutare e scegliere i permessi, ma non avviare o fermare applicazioni. Entrambe si aprono una sola volta: un altro avvio restituisce lo stesso numero.
 
-[RustyDisks](rustydisks.md) riceve l'elenco dei dischi esterni e il canale di un [servizio di riparazione](../storage/riparazione-dischi.md) avviato soltanto per lei. Può chiederne l'apertura anche RustyFiles, che non può avviare altro.
+[RustyDisks](rustydisks.md) riceve l'elenco dei dischi esterni e il canale di un [servizio di riparazione](../storage/riparazione-dischi.md) avviato soltanto per lei. Può chiederne l'apertura anche RustyFiles.
+
+[RustyPhotos](rustyphotos.md) riceve in `/immagini` la cartella dell'immagine da mostrare, in sola lettura. RustyFiles può chiedere di aprirne una indicandone il percorso: il gestore accetta soltanto un file dentro ai documenti. RustyFiles non può avviare altre applicazioni.
 
 ## Che cosa vede un'applicazione
 

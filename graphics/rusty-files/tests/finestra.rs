@@ -37,6 +37,8 @@ struct State {
     can_repair: bool,
     /// Quante volte è stato chiesto RustyDisks.
     repairs: u32,
+    /// Immagini che sono state aperte.
+    shown: Vec<String>,
 }
 
 impl Disks for Fake {
@@ -79,6 +81,11 @@ impl Disks for Fake {
         let disks = &mut self.0.borrow_mut().disks;
         let disk = disks.iter_mut().find(|other| *other == disk).unwrap();
         disk.content = Content::Preparing;
+        Ok(())
+    }
+
+    fn show_picture(&mut self, path: &str) -> Result<(), String> {
+        self.0.borrow_mut().shown.push(path.into());
         Ok(())
     }
 
@@ -588,6 +595,44 @@ fn the_repair_window_finds_the_disks_closed() {
     assert_eq!(window.disks.0.borrow().repairs, 1);
     assert_eq!(*window.files.place(), Place::Folder(window.root.clone()));
     assert_eq!(window.message(), "RustyDisks è aperto.");
+}
+
+#[test]
+fn pictures_open_in_their_own_window() {
+    let mut window = Window::new();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sample = sample.join("../nova-pictures/tests/immagini/colori.png");
+    fs::copy(&sample, window.root.join("Viaggi/Lisbona/tram.png")).unwrap();
+    let stick = window.plug();
+    fs::copy(sample, stick.join("mare.png")).unwrap();
+    for folder in ["Viaggi", "Lisbona"] {
+        window.item(folder);
+        window.item(folder);
+    }
+    window.item("tram.png");
+    assert!(window.disks.0.borrow().shown.is_empty());
+    window.item("tram.png");
+    window.press("Apri");
+    let shown = window.disks.0.borrow().shown.clone();
+    assert_eq!(shown, ["Viaggi/Lisbona/tram.png"; 2]);
+    // Gli altri file non hanno un programma che li apra.
+    window.item("orari.txt");
+    assert!(window.find(Role::Button, "Apri").is_none());
+    window.item("orari.txt");
+    assert_eq!(
+        window.message(),
+        "Nessuna applicazione installata apre questo file."
+    );
+    // Chi mostra le immagini vede soltanto i documenti.
+    window.go(STICK);
+    window.item("mare.png");
+    assert!(window.find(Role::Button, "Apri").is_none());
+    window.item("mare.png");
+    assert_eq!(
+        window.message(),
+        "Per aprire questa immagine, copiala prima nei Documenti."
+    );
+    assert_eq!(window.disks.0.borrow().shown.len(), 2);
 }
 
 #[test]

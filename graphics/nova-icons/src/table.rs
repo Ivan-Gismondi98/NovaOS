@@ -101,6 +101,7 @@ pub(crate) const APPLICATIONS: Table = table! { "icons/applicazioni":
     "files"
     "music"
     "photos"
+    "screenshot"
     "settings"
     "store"
     "system-monitor"

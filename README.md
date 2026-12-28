@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 247 voci, 8 sono complete, 171 funzionano solo in QEMU e 68 sono da fare.
+Su 248 voci, 8 sono complete, 172 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 247 voci, 8 sono complete, 171 funzionano solo in QEMU e 68 sono da fare.
 | 10 | Rete | `███░░░░░░░` 30% | 0 | 9 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 59 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 60 | 8 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 36% | 0 | 8 | 3 | 3 | in corso |
@@ -330,6 +330,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - RustyDisks controlla un disco esterno ext4, ne copia altrove i file che si leggono e lo corregge. Una parte irrecuperabile si elimina solo dopo aver visto dove si trova e che cosa resterebbe, con una conferma ogni volta. Mai provato su un disco fisico.
 
+![RustyPhotos in NOVA OS: una fotografia aperta da RustyFiles in NOVA Pure, e un'immagine con testo grande in NOVA Deep Blue](docs/design/prototipo/nova-os-immagini.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- RustyPhotos apre le immagini JPEG e PNG da RustyFiles o dal menu, le ingrandisce, le ruota e passa alle altre della stessa cartella. Vede solo quella cartella e non può cambiare nulla.
+
 ![RustyMonitor in NOVA OS: processore e memoria di ogni applicazione, e la domanda prima di fermarne una](docs/design/prototipo/nova-os-monitor.jpg)
 
 *Schermate reali in QEMU, affiancate: RustyMonitor con le applicazioni di un utente.*
@@ -412,7 +418,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 **Limiti:** degli schermi le Impostazioni non cambiano risoluzione e frequenza. La scrivania si usa in QEMU e non è ancora provata su un computer vero. Le icone delle applicazioni installate sono generiche. RustyFiles non modifica i dischi NTFS e non apre ancora i file con altre applicazioni. Luminosità, Bluetooth e batteria non sono ancora disponibili. Con il tocco non si seleziona il testo di un campo. La voce del lettore dello schermo non è ancora stata provata da chi ne ha bisogno. Il tocco è provato solo con uno schermo tattile virtuale.
 
-**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyDisks](docs/apps/rustydisks.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyShot](docs/apps/rustyshot.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
+**Approfondimenti:** [scrivania](docs/apps/scrivania.md) · [impostazioni](docs/apps/impostazioni.md) · [RustyFiles](docs/apps/rustyfiles.md) · [RustyDisks](docs/apps/rustydisks.md) · [RustyPhotos](docs/apps/rustyphotos.md) · [RustyMonitor](docs/apps/rustymonitor.md) · [RustyShot](docs/apps/rustyshot.md) · [RustyTerminal](docs/apps/rustyterminal.md) · [Edit Mode](docs/design/NOVA_EDIT_MODE.md) · [componenti](docs/design/componenti.md) · [preferenze](docs/services/preferenze.md) · [stato e piano dell'interfaccia](docs/design/NOVA_UI_IMPLEMENTATION_STATUS.md)
 <!-- fine area: desktop -->
 
 <!-- area: applicazioni -->

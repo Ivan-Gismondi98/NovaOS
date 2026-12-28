@@ -3,11 +3,14 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use nova_pictures::{Limit, Loading, Step};
 use nova_ui::core::Bitmap;
 
-use crate::folder::Item;
-use crate::picture::{self, Loading, Step};
+use crate::folder::{Item, PICTURE};
 use crate::view::MAX_SHOWN;
+
+/// Lato di una miniatura: il doppio di un'icona, per gli schermi ad alta densità.
+const THUMBNAIL: Limit = Limit::Side(64);
 
 /// File, e quando è stato modificato: se cambia, la miniatura si prepara di nuovo.
 type Key = (PathBuf, u64);
@@ -57,7 +60,7 @@ impl Thumbnails {
         let loading = self.loading.take().filter(|(key, _)| *key == next);
         let result = match loading {
             Some((_, loading)) => loading.step(),
-            None => match picture::open(&next.0) {
+            None => match nova_pictures::open(&next.0, PICTURE) {
                 Some(Ok(loading)) => Ok(Step::More(loading)),
                 Some(Err(reason)) => Err(reason),
                 None => Err(""),
@@ -68,7 +71,7 @@ impl Thumbnails {
                 self.loading = Some((next, loading));
                 return false;
             }
-            Ok(Step::Done(picture)) => picture::shrink(&picture),
+            Ok(Step::Done(picture)) => nova_pictures::shrink(&picture, THUMBNAIL),
             Err(_) => None,
         };
         if self.ready.len() >= MAX_SHOWN {
@@ -104,7 +107,7 @@ mod tests {
 
     #[test]
     fn photos_get_a_small_picture_once() {
-        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/immagini");
+        let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../nova-pictures/tests/immagini");
         let place = std::env::temp_dir().join(format!("nova-miniature-{}", std::process::id()));
         fs::create_dir_all(place.join("cartella.jpg")).unwrap();
         fs::copy(images.join("panorama.jpg"), place.join("foto.JPG")).unwrap();

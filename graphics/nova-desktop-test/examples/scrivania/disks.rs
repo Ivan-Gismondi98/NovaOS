@@ -143,13 +143,25 @@ impl Disk for Partition {
     }
 }
 
+/// Ciò che RustyFiles chiede di aprire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Disks,
+    /// Percorso di un'immagine, che parte dai documenti.
+    Picture(String),
+}
+
 /// RustyFiles vede gli stessi dischi, che in questa prova non apre, e chiede di aprire RustyDisks.
 #[derive(Clone, Default)]
-pub(crate) struct Opener(Rc<RefCell<bool>>);
+pub(crate) struct Opener(Rc<RefCell<Option<Asked>>>);
 
 impl Opener {
-    /// Vero, una volta sola, se RustyFiles l'ha chiesto.
-    pub(crate) fn take(&self) -> bool {
+    pub(crate) fn ask(&self, asked: Asked) {
+        *self.0.borrow_mut() = Some(asked);
+    }
+
+    /// L'ultima richiesta di RustyFiles, una volta sola.
+    pub(crate) fn take(&self) -> Option<Asked> {
         self.0.take()
     }
 }
@@ -186,7 +198,7 @@ impl rusty_files::Disks for Opener {
     }
 
     fn repair(&mut self) -> Result<(), String> {
-        *self.0.borrow_mut() = true;
+        self.ask(Asked::Disks);
         Ok(())
     }
 
