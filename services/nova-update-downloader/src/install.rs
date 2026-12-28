@@ -1,6 +1,6 @@
 //! Installazione di ciò che si scarica.
 
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::time::Duration;
 
 use nova_system_image::Announcement;
@@ -49,6 +49,8 @@ pub fn install(
         let count = match download.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => count,
+            // La connessione si è interrotta: si riprova da qui.
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(error) => {
                 administrator.perform(&Request::Cancel, TIMEOUT)?;
                 return Err(Error::from(error).into());

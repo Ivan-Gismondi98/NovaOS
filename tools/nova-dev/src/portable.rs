@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use nova_filesystem::Disk;
 use nova_install_plan::{Mode, Plan, Sizes};
+use nova_package::PublicKey;
 use nova_partition::{Guid, SECTOR};
 
 use crate::check::{POLL_INTERVAL, wait_for};
@@ -84,12 +85,7 @@ pub(crate) fn recreate(directory: &Path) -> Result<(), Error> {
 
 /// `work` è una cartella vuota, da eliminare alla fine.
 pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) -> Result<(), Error> {
-    let [system, data] = volume::separate_real(work, &std_library::programs()?)?;
-    let system_volume = work.join("sistema.img");
-    // Il filesystem ha bisogno di spazio anche per sé.
-    let content = size(&system)?;
-    let volume_size = (content + content / 8 + MARGIN).next_multiple_of(MIB);
-    volume::format(&system, &system_volume, volume_size)?;
+    let (system_volume, data) = system_volume(work, &volume::system_key().public())?;
     let release = Release::build(boot_image, &system_volume, &data)?;
 
     let sector = SECTOR as u64;
@@ -109,6 +105,19 @@ pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) ->
     let plan = Plan::new(found, Mode::WholeDisk, &sizes, id)
         .map_err(|refusal| format!("piano rifiutato: {refusal:?}"))?;
     release.install(&mut disk, &plan)
+}
+
+/// Crea in `work`, che deve essere vuota, il volume di un sistema che accetta solo versioni firmate da `key`.
+/// Restituisce anche la cartella dei dati iniziali.
+pub(crate) fn system_volume(work: &Path, key: &PublicKey) -> Result<(PathBuf, PathBuf), Error> {
+    let [system, data] = volume::separate_real(work, &std_library::programs()?)?;
+    fs::write(system.join("aggiornamenti/chiave.txt"), key.to_string())?;
+    let volume = work.join("sistema.img");
+    // Il filesystem ha bisogno di spazio anche per sé.
+    let content = size(&system)?;
+    let volume_size = (content + content / 8 + MARGIN).next_multiple_of(MIB);
+    volume::format(&system, &volume, volume_size)?;
+    Ok((volume, data))
 }
 
 /// Identificatore casuale, versione 4 della RFC 9562.

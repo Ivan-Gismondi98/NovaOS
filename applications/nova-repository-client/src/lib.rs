@@ -15,7 +15,7 @@ use std::io::{self, Read};
 use nova_package::{PREFIX, Package, PublicKey};
 use nova_repository::{Entry, FILE, Index, MAX_LENGTH};
 
-pub use http::Address;
+pub use http::{Address, Body};
 #[cfg(target_os = "nova")]
 pub use install::{InstallError, install, installed};
 
@@ -96,9 +96,6 @@ impl Read for Download {
         Ok(count)
     }
 }
-
-/// Connessione da cui leggere il contenuto di una risposta.
-pub type Body = io::Chain<io::Cursor<Vec<u8>>, Box<dyn http::Stream>>;
 
 #[cfg(test)]
 mod tests;

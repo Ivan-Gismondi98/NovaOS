@@ -13,7 +13,7 @@ use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_system_image::Announcement;
 
 use crate::scenario::Second;
-use crate::{Error, disk, image, volume};
+use crate::{Error, disk, image, repository, volume};
 
 const MIB: u64 = 1 << 20;
 /// Partizioni nell'ordine in cui stanno sul disco: tipo, MiB e identificatore.
@@ -204,7 +204,7 @@ fn choose(directory: &Path, data: &Path, image: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Prepara la cartella da cui si scarica una nuova versione.
+/// Prepara la cartella da cui si scarica una nuova versione. La prima connessione che la chiede si interrompe.
 fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let announcement = Announcement {
@@ -216,6 +216,7 @@ fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
     fs::write(folder.join(announcement.image()), image)?;
     let data = announcement.build(&volume::system_key());
     fs::write(folder.join(Announcement::FILE), data)?;
+    fs::write(folder.join(repository::CUT), announcement.image())?;
     Ok(())
 }
 
@@ -228,6 +229,13 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         Second::Broken | Second::Failed => (Slot::A, Status::Failed),
         Second::Damaged => (Slot::A, Status::Trial(1)),
     };
+    if second == Second::Published
+        && !volume::repository_path(directory)
+            .join(repository::RESUMED)
+            .exists()
+    {
+        return Err("lo scaricamento interrotto non è ripreso da dove era arrivato".into());
+    }
     let disk = File::open(disk::path(directory, 0))?;
     let state = State::read(|sector, data: &mut Sector| {
         disk.read_exact_at(data, range(STATE).start + sector * SECTOR as u64)

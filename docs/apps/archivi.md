@@ -27,6 +27,13 @@ Il comando legge i file `.nova` della cartella, sceglie la versione più recente
 
 Il programma che scarica non può modificare le applicazioni: al massimo propone un pacchetto errato, che il servizio rifiuta.
 
+## Come si scarica
+
+Valgono le stesse regole per i pacchetti e per le [versioni del sistema](../boot/versioni-del-sistema.md#ricerca-e-scaricamento).
+
+- **Altri indirizzi.** Il server può indicare che un file è altrove, al massimo cinque volte. Si accetta solo da un indirizzo `https` a un altro `https`: così chi osserva la rete non può mandare NOVA OS su un altro server.
+- **Interruzioni.** Un file di almeno 1 MiB riprende da dove era arrivato, se il server lo permette. Ogni volta si riparte dall'indirizzo iniziale, perché quello indicato può scadere. Impronte e firma si controllano comunque sul risultato.
+
 ## Formato dell'indice
 
 | Byte | Contenuto |
@@ -52,4 +59,4 @@ In QEMU, scenario `archivio`: da un server di prova arrivano un'applicazione con
 - Uno scaricamento cifrato riuscito è provato su Linux. In QEMU è provato il rifiuto di un certificato sconosciuto.
 - Si installa solo la versione più recente, e uno scaricamento interrotto ricomincia da capo.
 - La scadenza dipende dall'orologio del computer.
-- Risposte HTTP a pezzi e rinvii ad altri indirizzi non sono previsti.
+- Le risposte HTTP a pezzi non sono previste.

@@ -58,11 +58,30 @@ Le nuove versioni stanno in una cartella pubblicata da un server HTTP qualsiasi:
 1. Il programma scarica l'annuncio e ne controlla la firma, con la stessa chiave delle immagini. Se è scaduto non lo usa.
 2. Se la versione è successiva a quella attiva, la propone.
 3. Dell'immagine legge prima l'intestazione: firma, versione e lunghezza devono corrispondere all'annuncio.
-4. Consegna il resto al servizio `aggiornamenti` man mano che arriva, senza conservarne una copia. Se la rete si interrompe, annulla.
+4. Consegna il resto al servizio `aggiornamenti` man mano che arriva, senza conservarne una copia.
+5. Se la connessione si interrompe ne apre un'altra e chiede solo il resto: quattro tentativi, dopo 1, 2, 4 e 8 secondi, contati da capo ogni volta che arriva almeno 1 MiB. Poi annulla.
+
+Il server può rispondere che un file è a un altro indirizzo, come fa GitHub Releases: vedere [Archivi](../apps/archivi.md#come-si-scarica).
 
 Il programma non ha alcun potere sul sistema: il servizio ripete tutti i controlli descritti qui sotto.
 
 La scadenza serve contro chi controlla la rete e ripropone un vecchio annuncio per nascondere una correzione: dopo quella data la ricerca segnala un errore, invece di dire che il sistema è aggiornato.
+
+## Preparare una versione
+
+```bash
+cargo nova release <cartella> --version 1.2.3 --key <file>
+```
+
+La cartella contiene poi l'immagine, l'annuncio e `licenze.txt`, con l'inventario e i testi delle licenze di tutte le librerie. Il comando **non pubblica nulla**. Si rifiuta di firmare:
+
+- con la chiave di prova, che è nel codice e quindi la conoscono tutti;
+- finché la [licenza di NOVA OS](../../LICENSES/README.md) non è scelta;
+- un file di 2 GiB o più, il limite di GitHub Releases.
+
+L'annuncio vale 90 giorni. Ripetendo il comando sulla stessa cartella si rinnova soltanto quello, senza toccare l'immagine. Con `--test` al posto di `--key` si prepara una versione di prova, da non pubblicare.
+
+Alcune librerie non contengono il testo della propria licenza: il comando le elenca, e va aggiunto a mano prima di pubblicare.
 
 ## Installazione
 
@@ -90,15 +109,15 @@ In QEMU, dal firmware in poi:
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
 - `impostazioni-aggiornamenti`: la stessa installazione fatta da una persona nelle finestre, con un file scelto tra i documenti;
-- `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, poi installata e provata allo stesso modo.
+- `aggiornamento-rete`: la nuova versione viene trovata e scaricata da un server, che interrompe la connessione a metà; lo scaricamento riprende da lì. Poi la versione viene installata e provata allo stesso modo.
 
 Alla fine Linux controlla stato, volumi e registro.
 
 ## Limiti attuali
 
-- Una nuova versione si installa solo da un file: manca la ricerca periodica in rete, perché l'indirizzo da cui scaricare non è ancora deciso.
-- Lo scaricamento non è cifrato: chi osserva la rete vede quale versione si scarica, ma non può alterarla. Se si interrompe, ricomincia da capo.
-- Immagini e annunci li preparano solo le prove, con una chiave pubblica. Chiave definitiva e strumento di pubblicazione arriveranno con l'installazione su computer.
+- Una nuova versione si installa solo da un file: manca la ricerca periodica in rete. Il server sarà [GitHub Releases](../decisions/0234-scaricamento-da-github.md), non ancora aperto.
+- Spegnendo il computer durante uno scaricamento si ricomincia da capo.
+- Mancano la chiave definitiva e la licenza: finora esistono solo versioni di prova.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.
 - La firma non viene controllata all'avvio: chi può scrivere sul disco può sostituire il sistema. Serve Secure Boot.
 - Gli aggiornamenti non sostituiscono il programma di scelta.

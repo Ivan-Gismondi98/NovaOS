@@ -27,7 +27,7 @@ Come descritto in [Versioni del sistema](../boot/versioni-del-sistema.md#ricerca
 ## Conseguenze
 
 - L'annuncio va rinnovato prima della scadenza, anche se non ci sono versioni nuove.
-- Uno scaricamento interrotto ricomincia da capo, e nel frattempo il computer ha una sola versione avviabile.
+- Durante uno scaricamento il computer ha una sola versione avviabile. Se la rete si interrompe riprende, vedere la [0234](0234-scaricamento-da-github.md).
 - Se l'orologio del computer è molto indietro, un annuncio scaduto sembra valido.
 
 ## Server

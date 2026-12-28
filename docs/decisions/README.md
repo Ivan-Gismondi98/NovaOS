@@ -404,3 +404,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0231](0231-finestre-dei-programmi-linux.md) | Finestre dei programmi per Linux | Presa per delega, da rivedere |
 | [0232](0232-pulseaudio-per-i-programmi-linux.md) | PulseAudio per i programmi Linux | Presa per delega, da rivedere |
 | [0233](0233-blocchi-sui-file.md) | Blocchi sui file tra programmi | Presa per delega, da rivedere |
+| [0234](0234-scaricamento-da-github.md) | Aggiornamenti da GitHub Releases | Approvata; dettagli da rivedere |

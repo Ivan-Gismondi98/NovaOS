@@ -5,7 +5,7 @@ use std::process::Command;
 use crate::{Error, progress};
 
 /// Progetti con un proprio elenco di librerie.
-const PROJECTS: [&str; 4] = [".", "graphics", "third_party/hexyl", "voice/nova-voice"];
+pub(crate) const PROJECTS: [&str; 4] = [".", "graphics", "third_party/hexyl", "voice/nova-voice"];
 const INSTALL: &str = "cargo install --locked cargo-deny --version 0.22.3";
 
 /// Scarica l'elenco delle vulnerabilità note, quindi serve la rete.
@@ -36,28 +36,27 @@ pub(crate) fn check() -> Result<(), Error> {
     Err(format!("librerie da controllare in: {}", failed.join(", ")).into())
 }
 
+/// Nome e versione delle librerie esterne di un `Cargo.lock`.
+pub(crate) fn libraries(lock: &str) -> Vec<(String, String)> {
+    let packages = lock.split("[[package]]").skip(1);
+    let library = |package: &str| {
+        let value = |key: &str| {
+            let start = format!("{key} = \"");
+            let mut lines = package.lines();
+            lines.find_map(|line| Some(line.strip_prefix(&start)?.strip_suffix('"')?.to_owned()))
+        };
+        value("source")?;
+        Some((value("name")?, value("version")?))
+    };
+    packages.filter_map(library).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
     use std::{fs, slice};
 
     use super::*;
-
-    /// Nome e versione delle librerie esterne di un `Cargo.lock`.
-    fn libraries(lock: &str) -> Vec<(String, String)> {
-        let packages = lock.split("[[package]]").skip(1);
-        let library = |package: &str| {
-            let value = |key: &str| {
-                let start = format!("{key} = \"");
-                let mut lines = package.lines();
-                lines
-                    .find_map(|line| Some(line.strip_prefix(&start)?.strip_suffix('"')?.to_owned()))
-            };
-            value("source")?;
-            Some((value("name")?, value("version")?))
-        };
-        packages.filter_map(library).collect()
-    }
 
     /// Voci delle tabelle: nome tra apici inversi nella prima colonna, versione nella seconda.
     fn entries(table: &str) -> impl Iterator<Item = (String, String)> {
