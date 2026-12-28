@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use nova_backup::{Archive, Existing, RecoveryKey};
@@ -1807,11 +1808,23 @@ pub(crate) fn reference_components(arguments: &[&str]) -> Result<(), Error> {
     graphics_command(arguments, &["--package", "nova-ui-test"])
 }
 
+/// Da indicare prima di preparare una macchina con il processore reale: disegna abbastanza in fretta perché il servizio
+/// grafico, che decide da solo, accenda la trasparenza. In emulazione resta spenta.
+pub(crate) fn expect_transparency() {
+    IS_TRANSPARENT.store(true, Ordering::Relaxed);
+}
+
+static IS_TRANSPARENT: AtomicBool = AtomicBool::new(false);
+
 fn graphics_command(arguments: &[&str], options: &[&str]) -> Result<(), Error> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../graphics/Cargo.toml");
     let (command, rest) = arguments.split_first().ok_or("comando assente")?;
+    let mut cargo = cargo::command();
+    if IS_TRANSPARENT.load(Ordering::Relaxed) {
+        cargo.env("NOVA_TRASPARENZA", "accesa");
+    }
     image::execute(
-        cargo::command()
+        cargo
             .arg(command)
             .args(["--release", "--locked", "--quiet"])
             .args(options)

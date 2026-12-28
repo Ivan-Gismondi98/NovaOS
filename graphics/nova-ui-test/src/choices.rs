@@ -17,7 +17,16 @@ const NOON: MinuteOfDay = match MinuteOfDay::new(12, 0) {
 
 /// Tema e descrizione per i programmi, a mezzogiorno.
 pub fn theme(preferences: &Preferences) -> Result<(ResolvedTheme, Appearance), ThemeError> {
-    preferences.at(NOON, false)
+    // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
+    let automatic = std::env::var_os("NOVA_TRASPARENZA").is_some();
+    preferences.at(NOON, automatic)
+}
+
+/// Temi che il servizio grafico può scegliere: dove le preferenze lasciano decidere al sistema, la trasparenza dipende
+/// dalla velocità del computer.
+pub fn possible(preferences: &Preferences) -> Result<[ResolvedTheme; 2], ThemeError> {
+    let theme = |automatic| Ok(preferences.at(NOON, automatic)?.0);
+    Ok([theme(false)?, theme(true)?])
 }
 
 #[derive(Default)]

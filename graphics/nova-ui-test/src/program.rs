@@ -18,7 +18,7 @@ use nova_supervision::system;
 use nova_ui::core::{Action, Layer};
 use nova_ui::theme::{Mode, ResolvedTheme};
 use nova_ui::{Application, Options};
-use nova_ui_test::choices::theme;
+use nova_ui_test::choices::possible;
 use nova_ui_test::settings::Connection;
 use nova_ui_test::steps::{DARK, INITIAL, READABLE, SIZE, STEPS, TITLES};
 use nova_ui_test::{MINIMUM, Shopping};
@@ -143,11 +143,11 @@ impl Desk {
 }
 
 fn wait_for(shown: &Mutex<Option<ResolvedTheme>>, preferences: &Preferences) {
-    let (expected, _) = theme(preferences).unwrap();
+    let expected = possible(preferences).unwrap();
     let end = Instant::now() + LIMIT;
     loop {
         let last = *shown.lock().unwrap();
-        if last == Some(expected) {
+        if last.is_some_and(|last| expected.contains(&last)) {
             return;
         }
         assert!(Instant::now() < end, "aspetto non arrivato: {last:?}");
