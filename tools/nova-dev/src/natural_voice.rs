@@ -1,7 +1,7 @@
 //! Scarica, verifica e prepara la voce naturale del lettore dello schermo.
 //!
 //! Il modello di Kyutai non sta nel repository: GitHub non accetta file così grandi. Versione e impronte sono fissate
-//! qui; per aggiornarle vedere docs/decisions/0265-voce-naturale.md.
+//! qui; per aggiornarle vedere docs/decisions/0275-voce-naturale.md.
 
 use std::fs;
 use std::path::{Path, PathBuf};

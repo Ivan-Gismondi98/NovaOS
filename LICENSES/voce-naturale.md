@@ -1,6 +1,6 @@
 # Voce naturale
 
-`voice/nova-natural-voice` è il programma con cui il lettore dello schermo parla con la voce Giovanni. È separato da eSpeak NG e non ne contiene codice. I motivi sono nella [decisione 0265](../docs/decisions/0265-voce-naturale.md). Verificato il 28 dicembre 2026.
+`voice/nova-natural-voice` è il programma con cui il lettore dello schermo parla con la voce Giovanni. È separato da eSpeak NG e non ne contiene codice. I motivi sono nella [decisione 0275](../docs/decisions/0275-voce-naturale.md). Verificato il 28 dicembre 2026.
 
 ## Modello e voce
 

@@ -1,4 +1,4 @@
-# 0265 — Voce naturale del lettore dello schermo
+# 0275 — Voce naturale del lettore dello schermo
 
 - **Stato:** Voce approvata; dettagli scelti dall'autore, da rivedere
 - **Data:** 28 dicembre 2026

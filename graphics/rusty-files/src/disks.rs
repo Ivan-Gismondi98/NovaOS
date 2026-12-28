@@ -51,6 +51,17 @@ pub trait Disks {
         Err("Le immagini non si possono aprire in questo momento.".into())
     }
 
+    /// Ciò che l'utente vuole vedere, scelto altrove, una volta sola. È una pagina di `nova_app_protocol::FilesPage`.
+    fn wanted_page(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Da attendere insieme agli eventi della finestra, per sapere quando chiamare [`Self::wanted_page`].
+    #[cfg(target_os = "nova")]
+    fn handle(&self) -> Option<&nova_rt::ipc::Handle> {
+        None
+    }
+
     /// Vero se è collegato un disco che RustyDisks sa controllare, anche se qui non si riesce a leggere.
     fn can_repair(&self) -> bool {
         false

@@ -19,8 +19,9 @@ impl WindowManager {
         self.overview().is_some() && self.screens().first() == Some(&screen)
     }
 
-    /// Anteprime di una superficie: ogni finestra e dove va disegnata, in punti, con le sue proporzioni.
-    pub fn previews(&self, panel: WindowKey) -> impl Iterator<Item = (&Window, Bounds)> {
+    /// Anteprime di una superficie: ogni finestra, dove va disegnata, in punti e con le sue proporzioni, e l'angolo del
+    /// riquadro che deve restare libero.
+    pub fn previews(&self, panel: WindowKey) -> impl Iterator<Item = (&Window, Bounds, Bounds)> {
         let panel = self.windows().find(|window| {
             let place = window.panel().map(|panel| panel.place);
             window.key == panel && place.is_some_and(Place::has_previews)
@@ -35,11 +36,20 @@ impl WindowManager {
                     .iter()
                     .find(|window| window.number == slot.number && !window.is_panel())?;
                 window.content()?;
-                Some((window, fitted(slot, area, window.content_bounds())?))
+                let bounds = fitted(slot, area, window.content_bounds())?;
+                Some((window, bounds, corner(slot, area)))
             })
         });
         slots.into_iter().flatten()
     }
+}
+
+/// Angolo libero di un riquadro, vuoto se l'anteprima lo copre tutto.
+fn corner(slot: Slot, area: Bounds) -> Bounds {
+    let [x, y, width, height, corner] =
+        [slot.x, slot.y, slot.width, slot.height, slot.corner].map(i32::from);
+    let (right, bottom) = (area.x + x + width, area.y + y + height);
+    Bounds::new(right - corner, bottom - corner, corner, corner)
 }
 
 /// Finestra al centro di un riquadro, senza ingrandirla. `None` se il riquadro esce dalla superficie.

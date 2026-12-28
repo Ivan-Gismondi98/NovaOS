@@ -253,6 +253,8 @@ pub(crate) enum Kind {
         initial: Option<String>,
         running: bool,
         zoom: Option<Zoom>,
+        /// Finestra ridotta a icona: l'icona dell'applicazione sta nell'angolo di un riquadro.
+        is_window: bool,
     },
     Grip {
         label: String,
@@ -670,8 +672,27 @@ impl Node {
                 initial: None,
                 running,
                 zoom: None,
+                is_window: false,
             },
         )
+    }
+
+    /// Finestra ridotta a icona in un dock: un riquadro con l'icona dell'applicazione, di lato `size`, nell'angolo. Chi
+    /// lo usa disegna la finestra in [`crate::dock_window_area`].
+    pub fn dock_window(
+        id: WidgetId,
+        icon: &'static str,
+        size: f32,
+        label: impl Into<String>,
+        (width, height): (f32, f32),
+    ) -> Self {
+        let mut node = Self::dock_item(id, icon, size, label, false)
+            .width(Length::Fixed(width))
+            .height(Length::Fixed(height));
+        if let Kind::DockItem { is_window, .. } = &mut node.kind {
+            *is_window = true;
+        }
+        node
     }
 
     /// Elemento di un dock che ingrandisce ciò che sta vicino al puntatore. La crescita prende il posto dello sfondo che
@@ -777,12 +798,23 @@ impl Node {
     }
 
     /// Distingue tra loro le applicazioni che hanno la stessa icona, con la prima lettera del nome.
-    pub fn with_initial(mut self) -> Self {
-        if let Kind::DockItem { label, initial, .. }
-        | Kind::GridItem { label, initial, .. }
-        | Kind::ListItem { label, initial, .. } = &mut self.kind
+    pub fn with_initial(self) -> Self {
+        let name = match &self.kind {
+            Kind::DockItem { label, .. }
+            | Kind::GridItem { label, .. }
+            | Kind::ListItem { label, .. } => label.clone(),
+            _ => return self,
+        };
+        self.with_initial_of(&name)
+    }
+
+    /// Come [`Self::with_initial`], con l'iniziale di un altro nome: una finestra non si chiama come la sua applicazione.
+    pub fn with_initial_of(mut self, name: &str) -> Self {
+        if let Kind::DockItem { initial, .. }
+        | Kind::GridItem { initial, .. }
+        | Kind::ListItem { initial, .. } = &mut self.kind
         {
-            let first = label.chars().find(|character| character.is_alphanumeric());
+            let first = name.chars().find(|character| character.is_alphanumeric());
             *initial = first.map(|first| first.to_uppercase().collect());
         }
         self

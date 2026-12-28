@@ -14,7 +14,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_app_protocol::{
-    DESKTOP, Ended, FONTS, Outcome, Refusal, Reply, Request, SERVICE, Volume,
+    DESKTOP, Ended, FONTS, FilesPage, Outcome, Refusal, Reply, Request, SERVICE, Volume,
 };
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -40,7 +40,7 @@ pub enum Incoming {
     /// Alla richiesta più vecchia ancora senza risposta.
     Reply(Reply),
     Ended(Ended),
-    /// Solo alle impostazioni: la pagina che l'utente vuole vedere.
+    /// Solo alle impostazioni e a RustyFiles: la pagina che l'utente vuole vedere.
     Page(String),
 }
 
@@ -168,7 +168,7 @@ impl Applications {
         }
     }
 
-    /// Per le impostazioni, quando non hanno richieste in attesa: la pagina che l'utente ha chiesto altrove.
+    /// Per le impostazioni e RustyFiles, quando non hanno richieste in attesa: la pagina che l'utente ha chiesto altrove.
     pub fn page(&mut self) -> Result<Option<String>, Error> {
         loop {
             match self.receive(NOW) {

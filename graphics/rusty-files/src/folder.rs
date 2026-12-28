@@ -80,13 +80,7 @@ impl Item {
         if self.is_folder {
             return "folder";
         }
-        let name = self.name.to_lowercase();
-        match name.rsplit_once('.').map(|(_, extension)| extension) {
-            Some("txt" | "md" | "csv" | "log") => "file-text",
-            Some("png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp") => "file-image",
-            Some("zip" | "tar" | "gz" | "xz" | "zst" | "7z") => "archive",
-            _ => "file",
-        }
+        nova_ui::file_icon(&self.name)
     }
 }
 

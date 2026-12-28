@@ -27,7 +27,7 @@ I servizi del sistema non usavano la libreria standard di Rust. Ora possono: il 
 
 ## Alternative
 
-- **Una voce neurale, come Piper.** Molto più naturale, ma richiede motori in C++ e decine di MB di modello. Si potrà aggiungere come seconda voce: è avvenuto con la decisione [0265](0265-voce-naturale.md).
+- **Una voce neurale, come Piper.** Molto più naturale, ma richiede motori in C++ e decine di MB di modello. Si potrà aggiungere come seconda voce: è avvenuto con la decisione [0275](0275-voce-naturale.md).
 - **`espeak-ng` 0.4.0.** Dichiara una licenza permissiva che l'originale non ha: vedere [LICENSES/voce.md](../../LICENSES/voce.md).
 - **Due processi, uno per la voce e uno per l'audio.** Più isolamento, ma anche un passaggio in più per ogni frase, e la voce ha già solo ciò che le serve.
 

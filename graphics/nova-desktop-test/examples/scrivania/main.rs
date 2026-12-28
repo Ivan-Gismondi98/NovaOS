@@ -65,6 +65,9 @@ const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa"
 const STILL: &str = "movimento = ridotto";
 const DEEP_BLUE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ntesto = 150%";
 
+/// Il dock di lato, come non lo suggerisce il tema.
+const SIDE: &str = "aspetto = scuro\ntema-scuro = deep-blue\ndock = lato\ntesto = 150%";
+
 /// Mouse, tastiera e tocco, poi le interruzioni.
 fn mario(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -247,6 +250,86 @@ fn luca_finder(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Un file mostrato nella sua cartella, un'immagine aperta, e la ricerca che continua in RustyFiles.
+fn mario_documents(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("orari")?;
+    session.look("trovato")?;
+    session.key(UP)?;
+    session.look("scelto")?;
+    session.key(ENTER)?;
+    session.look("mostrato")?;
+    session.click(Part::Bar, "Cerca")?;
+    session.look("dalla-barra")?;
+    session.write("fior")?;
+    session.look("immagine")?;
+    session.key(ENTER)?;
+    session.look("fiordo")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ancora")?;
+    session.write("a")?;
+    session.look("molti")?;
+    session.key(UP)?;
+    session.look("mostra-tutti")?;
+    session.key(ENTER)?;
+    session.look("in-rustyfiles")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il tocco. Un'applicazione viene prima di una cartella con lo stesso nome, e ogni cartella ha la propria scheda.
+fn anna_documents(session: &mut Session) -> Outcome {
+    // Il puntatore resta dove lo ha lasciato mario, sopra a ciò che si aprirà.
+    session.point_at(150, 700)?;
+    session.look("vuota")?;
+    session.touch(Part::Bar, "Cerca")?;
+    session.look("ricerca")?;
+    session.write("lis")?;
+    session.look("cartella")?;
+    session.touch(Part::Menu, "Lisbona")?;
+    session.look("lisbona")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ancora")?;
+    session.write("ricette")?;
+    session.look("due-ricette")?;
+    session.key(DOWN)?;
+    session.look("cartella-scelta")?;
+    session.key(ENTER)?;
+    session.look("ricette")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("da-capo")?;
+    session.write("zz")?;
+    session.look("nessuno")?;
+    session.key(ESCAPE)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il testo grande i documenti stanno in fondo a un elenco che scorre.
+fn luca_documents(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("s")?;
+    session.look("molti")?;
+    session.key(UP)?;
+    session.look("ultimo")?;
+    session.key(UP)?;
+    session.look("documento")?;
+    session.write("pese")?;
+    session.look("spese")?;
+    session.key(ENTER)?;
+    session.look("mostrato")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Applicazioni aggiunte al dock, ricerca, e un riavvio rimandato da chi non ha salvato.
 fn mario_launcher(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -288,7 +371,7 @@ fn mario_again(session: &mut Session) -> Outcome {
     session.look("dopo-il-riavvio")?;
     session.click(Part::Dock, "Ricette")?;
     session.look("dal-dock")?;
-    session.click(Part::Dock, "Applicazioni")?;
+    session.click(Part::Bar, "Applicazioni")?;
     session.look("recenti")?;
     session.click(Part::Menu, "Esci")
 }
@@ -302,14 +385,14 @@ fn anna_launcher(session: &mut Session) -> Outcome {
     session.look("nessuna")?;
     session.key(ESCAPE)?;
     session.look("chiuso")?;
-    session.touch(Part::Dock, "Applicazioni")?;
+    session.touch(Part::Bar, "Applicazioni")?;
     session.look("toccato")?;
     // Una singola impostazione, prima con le Impostazioni chiuse e poi aperte.
     session.write("fuso")?;
     session.look("impostazione")?;
     session.key(ENTER)?;
     session.look("fuso-orario")?;
-    session.click(Part::Dock, "Applicazioni")?;
+    session.click(Part::Bar, "Applicazioni")?;
     session.look("launcher-di-nuovo")?;
     session.write("colore")?;
     session.look("altra-impostazione")?;
@@ -2299,7 +2382,7 @@ fn mario_layout(session: &mut Session) -> Outcome {
     session.look("controlli-riordinati")?;
     session.click(Part::Menu, "Fine")?;
     session.look("tutto-salvato")?;
-    session.click(Part::Dock, "Applicazioni")?;
+    session.click(Part::Bar, "Applicazioni")?;
     session.look("senza-preferite")?;
     session.key(ESCAPE)?;
     session.look("launcher-chiuso")?;
@@ -2608,6 +2691,78 @@ fn anna_previews(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Le tre parti del dock: tutte le applicazioni, ciò che è aperto senza essere fissato, le finestre ridotte a icona e il
+/// Cestino.
+fn mario_dock(session: &mut Session) -> Outcome {
+    session.has_stick = false;
+    session.look("vuota")?;
+    session.click(Part::Dock, rusty_files::TITLE)?;
+    session.look("documenti")?;
+    session.minimize()?;
+    session.look("ridotta")?;
+    session.click(Part::Dock, "Applicazioni")?;
+    session.look("tutte")?;
+    session.write("ric")?;
+    session.look("trovata")?;
+    session.click(Part::Menu, "Ricette")?;
+    session.look("non-fissata")?;
+    session.minimize()?;
+    session.look("due-ridotte")?;
+    session.point_to_minimized("Appunti")?;
+    session.look("nome")?;
+    session.click_minimized("Appunti")?;
+    session.look("richiamata")?;
+    // RustyFiles torna davanti, sul Cestino. La cartella di prima resta in un'altra scheda.
+    session.click(Part::Dock, "Cestino")?;
+    session.look("cestino-vuoto")?;
+    session.click_in(Role::NavigationItem, "Documenti")?;
+    session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.look("bilancio")?;
+    session.click_in(Role::Button, "Elimina")?;
+    session.look("eliminato")?;
+    session.minimize()?;
+    session.look("di-nuovo-ridotta")?;
+    session.click(Part::Dock, "Cestino, non vuoto")?;
+    session.look("cestino-pieno")?;
+    session.click_in(Role::ListItem, "bilancio.csv")?;
+    session.click_in(Role::Button, "Elimina per sempre")?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Elimina per sempre")?;
+    session.look("svuotato")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Il dock laterale con il testo al 150%, con il dito e con la tastiera.
+fn anna_dock(session: &mut Session) -> Outcome {
+    session.has_stick = false;
+    // Il mouse è rimasto dov'era all'uscita di mario: lì si aprirà RustyFiles.
+    session.point_at(150, 700)?;
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Applicazioni")?;
+    session.look("tutte")?;
+    session.touch(Part::Menu, "Ricette")?;
+    session.look("ricette")?;
+    session.minimize()?;
+    session.look("ridotta")?;
+    // Da un estremo del dock all'altro.
+    session.call(Shortcut::Dock, "t")?;
+    session.look("tastiera")?;
+    session.key(LEFT)?;
+    session.look("sul-cestino")?;
+    session.key(LEFT)?;
+    session.look("sulla-finestra")?;
+    session.key(ENTER)?;
+    session.look("richiamata")?;
+    // RustyFiles si apre direttamente sul Cestino.
+    session.touch(Part::Dock, "Cestino")?;
+    session.look("cestino")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Due finestre in due desktop, spostate e ritrovate dal menu.
 fn mario_desktops(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2723,6 +2878,11 @@ const DESKTOP: [Turn; 3] = [
     ("anna", COSMIC, anna, End::LogOut),
     ("luca", DEEP_BLUE, luca, End::LogOut),
 ];
+const DOCUMENTS: [Turn; 3] = [
+    ("mario", "", mario_documents, End::LogOut),
+    ("anna", COSMIC, anna_documents, End::LogOut),
+    ("luca", DEEP_BLUE, luca_documents, End::ShutDown),
+];
 const FINDER: [Turn; 3] = [
     ("mario", "", mario_finder, End::LogOut),
     ("anna", COSMIC, anna_finder, End::LogOut),
@@ -2833,6 +2993,11 @@ const LAYOUTS: [Turn; 2] = [
 const PREVIEWS: [Turn; 2] = [
     ("mario", "", mario_previews, End::LogOut),
     ("anna", COSMIC, anna_previews, End::ShutDown),
+];
+
+const DOCKS: [Turn; 2] = [
+    ("mario", "", mario_dock, End::LogOut),
+    ("anna", SIDE, anna_dock, End::ShutDown),
 ];
 
 const VIRTUAL_DESKTOPS: [Turn; 3] = [
@@ -3115,6 +3280,7 @@ fn voce(output: &Path, is_slow: bool) -> Outcome<String> {
 fn voce_naturale(output: &Path) -> Outcome<String> {
     let mut mario = Session::start_at_login("prima", None, output.into())?;
     let session = &mut mario;
+    session.is_natural_voice = true;
     session.look("benvenuto")?;
     session.write("mario")?;
     session.key(ENTER)?;
@@ -3251,6 +3417,7 @@ fn main() -> Outcome {
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
+        Some("ricerca-documenti") => (DOCUMENTS.to_vec(), &[FILES, PHOTOS]),
         Some("ricerca") => (FINDER.to_vec(), &["appunti"]),
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
@@ -3290,6 +3457,7 @@ fn main() -> Outcome {
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
         Some("anteprime") => (PREVIEWS.to_vec(), &APPLICATIONS),
+        Some("dock") => (DOCKS.to_vec(), &[FILES, APPLICATIONS[0]]),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         Some("suoni-spenti") => (QUIET.to_vec(), &[]),

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use nova_app_client::Applications;
 use nova_external_disks::{DiskState, Error, ExternalDisks, Format, Id, Refusal, State, Volume};
 use nova_partition::LINUX_DATA;
-use nova_rt::ipc::Channel;
+use nova_rt::ipc::{Channel, Handle};
 use nova_ui::Options;
 
 use crate::{Content, Disk, Disks, Label, MINIMUM, SIZE, TITLE};
@@ -343,6 +343,13 @@ impl Disks for System {
         self.launch("RustyDisks", |manager| manager.launch(DISKS, TIMEOUT))
     }
 
+    fn wanted_page(&mut self) -> Option<String> {
+        self.manager.as_mut()?.page().unwrap_or_else(|_| {
+            self.manager = None;
+            None
+        })
+    }
+
     fn show_picture(&mut self, path: &str) -> Result<(), String> {
         self.launch("RustyPhotos", |manager| manager.show_picture(path, TIMEOUT))
     }
@@ -356,6 +363,10 @@ impl Disks for System {
         // Il gestore riparte da zero se si interrompe.
         self.losses = losses.count;
         is_new
+    }
+
+    fn handle(&self) -> Option<&Handle> {
+        self.manager.as_ref().map(Applications::handle)
     }
 
     fn close(&mut self, disk: &Disk) {
