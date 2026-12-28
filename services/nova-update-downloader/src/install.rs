@@ -15,6 +15,8 @@ const CHUNK: usize = 256 << 10;
 #[derive(Debug)]
 pub enum InstallError {
     Download(Error),
+    /// `progress` ha chiesto di smettere.
+    Cancelled,
     /// Il servizio degli aggiornamenti ha rifiutato l'immagine o non risponde.
     Service(ServiceError),
 }
@@ -32,20 +34,23 @@ impl From<ServiceError> for InstallError {
 }
 
 /// Scarica e installa una versione, che si prova dal riavvio successivo. `administrator` è il canale da cui viene
-/// `installer`, e `progress` riceve i byte arrivati.
+/// `installer`. `progress` riceve i byte arrivati; se restituisce `false` si interrompe.
 pub fn install(
     source: &Source,
     announcement: &Announcement,
     administrator: &Updates,
     installer: &Installer<'_>,
-    mut progress: impl FnMut(u64),
+    mut progress: impl FnMut(u64) -> bool,
 ) -> Result<(), InstallError> {
     let mut download = source.download(announcement)?;
     installer.begin(&download.head, TIMEOUT)?;
     let mut done = download.head.len() as u64;
     let mut buffer = vec![0; CHUNK];
     loop {
-        progress(done);
+        if !progress(done) {
+            administrator.perform(&Request::Cancel, TIMEOUT)?;
+            return Err(InstallError::Cancelled);
+        }
         let count = match download.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => count,

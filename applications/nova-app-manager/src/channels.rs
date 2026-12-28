@@ -16,6 +16,7 @@ use nova_secrets_client::Secrets;
 use nova_session_door::{Door as Services, Lost};
 use nova_system_sounds_client::SystemSounds;
 use nova_update_client::Updates;
+use nova_update_search_control::Search;
 
 /// Canali dell'utente che la scrivania non riceve.
 pub struct Channels {
@@ -28,6 +29,8 @@ pub struct Channels {
     pub sounds: Option<SystemSounds>,
     /// Assente se il computer si avvia da un supporto di installazione, o se il servizio non funziona.
     pub updates: Option<Updates>,
+    /// Ricerca delle nuove versioni. Assente anche senza rete.
+    pub search: Option<Search>,
     /// Assenti se il servizio non funziona.
     pub packages: Option<Packages>,
     pub clock: Option<Clock>,

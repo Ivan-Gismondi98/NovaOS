@@ -306,7 +306,8 @@ Peso 3, conclusa.
 - da fare: altre interfacce per gli sviluppatori: servizi
 - QEMU, `impostazioni-applicazioni`: applicazioni installate, aggiornate e rimosse dalle Impostazioni con un file
 - QEMU, `impostazioni-aggiornamenti`: nuova versione del sistema installata dalle Impostazioni con un file
-- da fare: ricerca giornaliera delle nuove versioni, con il consenso dell'utente
+- QEMU, `aggiornamento-rete`: ricerca giornaliera delle nuove versioni, solo con il consenso dell'utente
+- da fare: domanda al primo avvio, scelta nelle Impostazioni e avviso per la ricerca giornaliera
 - da fare: prima versione pubblicata su GitHub Releases, con licenza e chiave definitive
 - da fare: edizioni Light e Pro
 

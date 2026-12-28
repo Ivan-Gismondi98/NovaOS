@@ -62,6 +62,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `boot/nova-boot-protocol`: dati che il loader consegna al kernel e loro validazione;
 - `boot/nova-system-image` e `services/nova-update-protocol`: immagini firmate del sistema e loro installazione;
 - `services/nova-update-downloader`: ricerca e scaricamento delle nuove versioni;
+- `services/nova-update-search` e `services/nova-update-search-control`: ricerca giornaliera e messaggi che la comandano;
 - `boot/nova-loader` e `boot/nova-boot-loader`: [caricatore](../boot/protocollo-di-avvio.md#caricatore-in-prova) in Rust, ancora in prova, con le sue regole;
 - `boot/nova-boot-slots` e `boot/nova-boot-selector`: scelta della [versione del sistema](../boot/versioni-del-sistema.md);
 - `boot/nova-install-plan`: [piano di installazione](../boot/installazione.md);

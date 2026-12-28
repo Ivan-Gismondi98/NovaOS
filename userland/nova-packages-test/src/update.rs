@@ -2,14 +2,19 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nova_identity_client::Identity;
+use nova_net_client::{Access, Network};
 use nova_rt::ipc::Message;
 use nova_supervision::system;
 use nova_system_image::{PREFIX, head_length};
 use nova_update_client::{Error, Installer, Refusal, Request, SERVICE, Updates, Versions};
-use nova_update_downloader::{Source, install};
+use nova_update_search::command;
+use nova_update_search_control::{
+    Activity, Choice, Error as SearchError, Failure, Outcome, Request as Search, State,
+};
 
 use crate::session::{TIMEOUT, authorize, service};
 
@@ -93,33 +98,93 @@ pub(crate) fn run(identity: &Identity) {
     println!("Nuova versione installata: {major}.{minor}.{patch}");
 }
 
-/// Come [`run`], con l'immagine pubblicata da un server. `source` indica dove.
-pub(crate) fn run_online(identity: &Identity, source: &str) {
-    let source = Source::parse(source).unwrap();
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let now = now.as_secs();
+/// Come [`run`], con l'immagine pubblicata da un server e il programma che la cerca.
+pub(crate) fn run_online(identity: &Identity) {
     let updates = Updates(service(SERVICE));
-    let active = updates.versions(TIMEOUT).unwrap().active;
-    assert_eq!(source.check([1, 1, 0], now).unwrap(), None);
-    let announcement = source.check(active, now).unwrap().unwrap();
-    let [major, minor, patch] = announcement.version;
+    let versions = updates.versions(TIMEOUT).unwrap();
+    let network = Network(service(nova_net_client::SERVICE));
+    let start = || {
+        // Il server della prova sta nella rete locale.
+        let network = network.share(Access::ALL).unwrap();
+        command::start(network, updates.share(TIMEOUT).unwrap()).unwrap()
+    };
+    let (mut program, search) = start();
+    let state = search.state().unwrap();
+    assert!(state.is_configured);
+    assert_eq!(state.choice, Choice::Unasked);
+    // Senza una scelta non ha cercato nulla.
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(search.state().unwrap(), state);
+    let error = search.perform(&Search::Install([7; 16])).unwrap_err();
+    assert_eq!(error, SearchError::Refused);
+    println!("Nessuna ricerca senza consenso");
+
+    search.perform(&Search::SetDaily(true)).unwrap();
+    let state = wait_for(&search, |state| state.outcome.is_some());
+    assert_eq!(state.outcome, Some(Outcome::Found));
+    let found = state.found.unwrap();
+    let [major, minor, patch] = found.version;
     println!("Nuova versione disponibile: {major}.{minor}.{patch}");
 
-    let administrator = updates.administer(authorize(identity), TIMEOUT).unwrap();
-    let installer = administrator.installer(TIMEOUT).unwrap();
-    let mut received = 0;
-    install(
-        &source,
-        &announcement,
-        &administrator,
-        &installer,
-        |count| {
-            received = count;
-        },
-    )
-    .unwrap();
-    assert_eq!(received, announcement.length);
+    // La scelta e la versione trovata restano, e la ricerca non si ripete.
+    program.kill().unwrap();
+    program.wait().unwrap();
+    let (_program, first) = start();
+    let search = first.share().unwrap();
+    drop(first);
+    let kept = search.state().unwrap();
+    assert_eq!((kept.choice, kept.found), (Choice::Daily, state.found));
+    assert_eq!(kept.last_search, state.last_search);
+    assert_eq!(kept.activity, Activity::Idle);
+    println!("Scelta conservata");
+
+    let finish = |ticket| {
+        search.perform(&Search::Install(ticket)).unwrap();
+        wait_for(&search, |state| state.activity == Activity::Idle)
+    };
+    let failed = |failure| Some(Outcome::Failed(failure));
+    assert_eq!(finish([7; 16]).outcome, failed(Failure::Denied));
+
+    search
+        .perform(&Search::Install(authorize(identity)))
+        .unwrap();
+    wait_for(
+        &search,
+        |state| matches!(state.activity, Activity::Installing { done, .. } if done > 0),
+    );
+    search.perform(&Search::Cancel).unwrap();
+    let state = wait_for(&search, |state| state.activity == Activity::Idle);
+    assert_eq!(state.outcome, failed(Failure::Cancelled));
+    assert_eq!(state.found, Some(found));
+    assert_eq!(updates.versions(TIMEOUT).unwrap(), versions);
+    println!("Scaricamento interrotto dall'utente");
+
+    let state = finish(authorize(identity));
+    assert_eq!(state.outcome, Some(Outcome::Installed(found.version)));
+    assert_eq!(state.found, None);
     let ready = updates.versions(TIMEOUT).unwrap().ready;
-    assert_eq!(ready, Some(announcement.version));
+    assert_eq!(ready, Some(found.version));
+
+    // Pronta per il prossimo avvio: non va proposta di nuovo.
+    search.perform(&Search::Search).unwrap();
+    let state = wait_for(&search, |state| state.activity == Activity::Idle);
+    assert_eq!(state.outcome, Some(Outcome::Latest));
     println!("Nuova versione scaricata e installata");
+}
+
+/// Attende che lo stato sia quello voluto, come una finestra che lo mostra.
+#[track_caller]
+fn wait_for(
+    search: &nova_update_search_control::Search,
+    is_reached: impl Fn(&State) -> bool,
+) -> State {
+    let start = Instant::now();
+    loop {
+        let state = search.state().unwrap();
+        if is_reached(&state) {
+            return state;
+        }
+        assert!(start.elapsed() < Duration::from_secs(120), "{state:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
 }

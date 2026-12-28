@@ -141,6 +141,8 @@ members = [
     "services/nova-update-client",
     "services/nova-update-downloader",
     "services/nova-update-protocol",
+    "services/nova-update-search",
+    "services/nova-update-search-control",
     "services/nova-update-service",
     "storage/nova-backup",
     "storage/nova-backup-agent",

@@ -133,8 +133,8 @@ pub(crate) fn run() {
     if fs::exists(crate::update::IMAGE).unwrap() {
         return crate::update::run(&identity);
     }
-    if let Ok(source) = fs::read_to_string("/programmi/aggiornamenti.txt") {
-        return crate::update::run_online(&identity, &source);
+    if fs::exists("/programmi/aggiornamenti.txt").unwrap() {
+        return crate::update::run_online(&identity);
     }
     let packages = Packages(service(nova_package_client::SERVICE));
     if let Ok(source) = fs::read_to_string("/programmi/archivio.txt") {

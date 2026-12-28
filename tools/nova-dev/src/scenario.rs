@@ -2035,7 +2035,10 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "Versione del sistema: 1.0.0",
+            "Nessuna ricerca senza consenso",
             "Nuova versione disponibile: 1.1.0",
+            "Scelta conservata",
+            "Scaricamento interrotto dall'utente",
             "Nuova versione scaricata e installata",
             "Riavvio del computer",
             "Versione del sistema: 1.1.0, in prova",

@@ -1321,6 +1321,7 @@ fn prepare_real<'a>(
         ("scrivania", "scrivania-di-sistema"),
         ("sessione", "sessione"),
         ("copie", "copie"),
+        ("ricerca-aggiornamenti", "ricerca-aggiornamenti"),
         ("scelta-file", "scelta-file"),
         ("riparazione-dischi", "riparazione-dischi"),
     ]

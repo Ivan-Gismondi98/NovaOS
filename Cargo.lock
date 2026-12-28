@@ -787,6 +787,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
+ "nova-update-search-control",
  "nova-vpn-client",
 ]
 
@@ -1710,6 +1711,7 @@ dependencies = [
  "nova-app-manifest",
  "nova-identity-client",
  "nova-launcher",
+ "nova-net-client",
  "nova-package",
  "nova-package-client",
  "nova-permissions",
@@ -1719,7 +1721,8 @@ dependencies = [
  "nova-supervision",
  "nova-system-image",
  "nova-update-client",
- "nova-update-downloader",
+ "nova-update-search",
+ "nova-update-search-control",
 ]
 
 [[package]]
@@ -2100,6 +2103,8 @@ dependencies = [
  "nova-supervision",
  "nova-system-sounds-client",
  "nova-update-client",
+ "nova-update-search",
+ "nova-update-search-control",
  "nova-vpn-client",
 ]
 
@@ -2423,6 +2428,26 @@ version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
  "nova-system-image",
+]
+
+[[package]]
+name = "nova-update-search"
+version = "0.0.0"
+dependencies = [
+ "nova-net-client",
+ "nova-repository-client",
+ "nova-rt",
+ "nova-system-image",
+ "nova-update-client",
+ "nova-update-downloader",
+ "nova-update-search-control",
+]
+
+[[package]]
+name = "nova-update-search-control"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
 ]
 
 [[package]]

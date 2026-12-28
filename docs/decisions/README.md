@@ -128,7 +128,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | ID | Questione | Fonte |
 |---|---|---|
 | Q-01 | Chi può revocare la chiave persa o rubata di chi pubblica un'applicazione | [0118](0118-cambio-di-chiave.md) |
-| Q-02 | Frequenza della ricerca degli aggiornamenti e consenso dell'utente. Server scelto da Il Señor il 28 dicembre 2026: GitHub Releases, in un repository pubblico separato e gratuito | [0119](0119-ricerca-delle-versioni.md) |
+| Q-02 | Frequenza della ricerca degli aggiornamenti e consenso dell'utente: una al giorno, solo se l'utente lo sceglie, dal piano approvato il 28 dicembre 2026 ([0235](0235-ricerca-giornaliera.md)). Resta aperta la pubblicazione. Server scelto da Il Señor il 28 dicembre 2026: GitHub Releases, in un repository pubblico separato e gratuito | [0119](0119-ricerca-delle-versioni.md) |
 | Q-03 | Libreria vocale del lettore dello schermo. Scelta: `espeak-ng` in un programma separato, [0172](0172-voce-italiana.md) | REV20, cap. 3 |
 | Q-04 | Diritti sui formati exFAT e NTFS, prima di distribuire il sistema | [0116](0116-exfat.md), [0122](0122-ntfs.md) |
 | Q-05 | Prove su un computer reale e dispositivi da usare | REV20, cap. 3 |
@@ -405,3 +405,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0232](0232-pulseaudio-per-i-programmi-linux.md) | PulseAudio per i programmi Linux | Presa per delega, da rivedere |
 | [0233](0233-blocchi-sui-file.md) | Blocchi sui file tra programmi | Presa per delega, da rivedere |
 | [0234](0234-scaricamento-da-github.md) | Aggiornamenti da GitHub Releases | Approvata; dettagli da rivedere |
+| [0235](0235-ricerca-giornaliera.md) | Ricerca giornaliera delle nuove versioni | Approvata; dettagli da rivedere |
