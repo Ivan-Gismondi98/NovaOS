@@ -10,6 +10,8 @@ pub enum Paint {
     Solid(Color),
     /// Sfumatura lineare da sinistra a destra.
     Horizontal(Color, Color),
+    /// Sfumatura lineare dall'alto in basso.
+    Vertical(Color, Color),
 }
 
 /// Operazione di disegno, in pixel logici e nell'ordine di esecuzione.

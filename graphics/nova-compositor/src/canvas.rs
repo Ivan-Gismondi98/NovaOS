@@ -477,23 +477,34 @@ impl Canvas {
                     .get(&shown.key)
                     .is_some_and(|frame| frame.look == look);
             if !is_same_frame {
+                let mut previous = self.frames.remove(&shown.key);
                 let metrics = self.metrics();
-                for zone in metrics.zones(&look) {
-                    damage.add(zone.moved(shown.outer.left, shown.outer.top), area);
-                }
-                let frame = metrics.paint(look.clone(), painter).or_else(|_| {
-                    // Un titolo che non si può disegnare riguarda solo chi l'ha scelto.
-                    let title = String::new();
-                    let mut frame = metrics.paint(
-                        Look {
-                            title,
-                            ..look.clone()
-                        },
-                        painter,
-                    )?;
-                    frame.look = look;
-                    Ok::<_, String>(frame)
-                })?;
+                let (left, top) = (shown.outer.left, shown.outer.top);
+                // Il puntatore passa spesso sui pulsanti: il resto della cornice non si ridisegna.
+                let repainted = previous
+                    .as_mut()
+                    .and_then(|frame| metrics.repaint_buttons(frame, &look, painter).ok()?);
+                let frame = if let (Some(zone), Some(frame)) = (repainted, previous) {
+                    damage.add(zone.moved(left, top), area);
+                    frame
+                } else {
+                    for zone in metrics.zones(&look) {
+                        damage.add(zone.moved(left, top), area);
+                    }
+                    metrics.paint(look.clone(), painter).or_else(|_| {
+                        // Un titolo che non si può disegnare riguarda solo chi l'ha scelto.
+                        let title = String::new();
+                        let mut frame = metrics.paint(
+                            Look {
+                                title,
+                                ..look.clone()
+                            },
+                            painter,
+                        )?;
+                        frame.look = look;
+                        Ok::<_, String>(frame)
+                    })?
+                };
                 self.frames.insert(shown.key, frame);
             }
             let panel = shown.key;
@@ -720,6 +731,8 @@ impl Canvas {
             title_height: content.top - outer.top,
             is_focused: manager.focused() == Some(window.key()),
             is_maximized: window.is_maximized(),
+            buttons: manager.title_buttons(window.key()),
+            has_buttons_on_right: manager.style().has_buttons_on_right,
         };
         let panel = window.panel().map(|panel| {
             let (border, radius) = (panel.border.into(), panel.radius.into());

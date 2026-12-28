@@ -20,7 +20,7 @@ use nova_renderer::VelloEngine;
 use nova_theme::{
     Appearance as LookOf, MinuteOfDay, Preferences, ResolvedTheme, TextScale, themes,
 };
-use nova_window_manager::{Bounds, ClientId, MemoryId, Screen, WindowKey, WindowManager};
+use nova_window_manager::{Bounds, ClientId, MemoryId, Screen, Style, WindowKey, WindowManager};
 
 const NOW: Duration = Duration::from_secs(1);
 
@@ -62,6 +62,22 @@ impl Output for Memory {
 
     fn write(&mut self, offset: usize, pixels: &[u8]) {
         self.0[offset..offset + pixels.len()].copy_from_slice(pixels);
+    }
+}
+
+fn appearance() -> Appearance {
+    Appearance {
+        theme: ThemeName::new("pure").unwrap(),
+        is_dark: false,
+        accent: None,
+        increased_contrast: false,
+        motion: Motion::Full,
+        text_percent: 100,
+        is_transparent: false,
+        is_read_aloud: false,
+        utc_quarters: 0,
+        has_side_dock: false,
+        dock_percent: 100,
     }
 }
 
@@ -204,16 +220,12 @@ impl Computer {
             .unwrap();
         let appearance = Appearance {
             theme: ThemeName::new(self.theme.theme.id.0).unwrap(),
-            is_dark: false,
-            accent: None,
             increased_contrast: preferences.increased_contrast,
-            motion: Motion::Full,
             text_percent: preferences.text_scale.percent(),
             is_transparent: preferences.transparency,
-            is_read_aloud: false,
-            utc_quarters: 0,
             has_side_dock: self.theme.dock == nova_theme::DockPlacement::Side,
             dock_percent: self.theme.dock_size.percent(),
+            ..appearance()
         };
         self.manager.set_style(style(&self.theme), appearance);
     }
@@ -298,6 +310,12 @@ fn partial_updates_match_a_full_redraw() {
                     next(computer.pixels.1) as i32,
                 );
                 computer.cursor = image.map(|image| (image, place));
+                // I pulsanti dei titoli seguono il puntatore.
+                let point = Point {
+                    x: place.0 * 100 / i32::from(percent) * Point::UNIT,
+                    y: place.1 * 100 / i32::from(percent) * Point::UNIT,
+                };
+                computer.manager.pointer_moved(point, NOW);
             }
             if next(12) == 0 {
                 computer.restyle(&Preferences {
@@ -423,6 +441,52 @@ fn cursors_point_where_they_should() {
             images.push(image);
         }
         assert_eq!(draw_cursor(Cursor::Hidden, scale, &mut painter), Ok(None));
+    }
+}
+
+#[test]
+fn a_pointed_button_redraws_only_the_buttons() {
+    for has_buttons_on_right in [false, true] {
+        let mut computer = Computer::new((800, 600), 150);
+        computer.open(1, size(300, 200), "Prova");
+        let style = Style {
+            has_buttons_on_right,
+            ..style(&theme())
+        };
+        computer.manager.set_style(style, appearance());
+        computer.update();
+        let still = computer.memory.0.clone();
+        let bounds = computer.manager.window(computer.key(1)).unwrap();
+        let bounds = bounds.bounds(style);
+        let start = if has_buttons_on_right {
+            bounds.right() - style.buttons_width()
+        } else {
+            bounds.x
+        };
+        let point = |computer: &mut Computer, x| {
+            let position = Point {
+                x: x * Point::UNIT,
+                y: (bounds.y + 19) * Point::UNIT,
+            };
+            computer.manager.pointer_moved(position, NOW);
+            let damage = computer.update();
+            let whole = computer.redrawn();
+            assert!(computer.memory.0 == whole, "{x}");
+            damage
+                .zones()
+                .iter()
+                .map(|zone| zone.width() * zone.height())
+                .sum::<i32>()
+        };
+        let most = (style.buttons_width() + 1) * (style.title_height + 1) * 9 / 4;
+        for index in 0..3 {
+            let x = start + style.button_margin + style.button_width * index + 14;
+            let area = point(&mut computer, x);
+            assert!(area > 0 && area <= most, "{area} su {most}");
+            assert!(computer.memory.0 != still);
+        }
+        point(&mut computer, bounds.x + 150);
+        assert!(computer.memory.0 == still);
     }
 }
 

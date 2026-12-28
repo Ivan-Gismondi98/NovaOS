@@ -38,7 +38,9 @@ pub(crate) fn initial(page: Page) -> &'static str {
              scuro-dalle = 19:00\ncolore = tema\ncontrasto = normale\ntesto = 100%\nlettore-schermo = spento\nmovimento = completo\n\
              trasparenza = auto\n"
         }
-        Page::Desktop => "dock = tema\ndimensione-dock = 100%\nblocco-automatico = 10\n",
+        Page::Desktop => {
+            "dock = tema\ndimensione-dock = 100%\npulsanti-finestre = sinistra\nblocco-automatico = 10\n"
+        }
         Page::Screens => "ingrandimento = 100%\nspegni-schermo = 15\n",
         Page::Time => "fuso-orario = Europe/Rome\n",
         Page::Gestures
@@ -145,6 +147,16 @@ const DOCK: Choice = Choice {
         Some(DockPlacement::Side) => 2,
     },
 };
+const WINDOW_BUTTONS: Choice = Choice {
+    id: WidgetId::new("pulsanti-finestre"),
+    name: "pulsanti-finestre",
+    title: "Pulsanti delle finestre",
+    values: &[
+        ("sinistra", "A sinistra del titolo"),
+        ("destra", "A destra del titolo"),
+    ],
+    selected: |preferences| usize::from(preferences.has_buttons_on_right),
+};
 /// Minuti senza usare il computer, come nel file delle preferenze.
 const DELAYS: [(&str, &str); 6] = [
     ("1", "Dopo 1 minuto"),
@@ -188,6 +200,7 @@ pub(crate) const CHOICES: &[Choice] = &[
     MOTION,
     TRANSPARENCY,
     DOCK,
+    WINDOW_BUTTONS,
     LOCK,
     SLEEP,
 ];
@@ -362,6 +375,7 @@ impl Settings {
                     Operation::EditMode,
                     "",
                 ),
+                choice(&WINDOW_BUTTONS, preferences, theme, width),
                 choice(&LOCK, preferences, theme, width),
                 self.hint(
                     "Per bloccarlo subito",

@@ -19,6 +19,7 @@ const APPEARANCES: [(&str, Appearance); 3] = [
     ("automatico", Appearance::Automatic),
 ];
 const CONTRASTS: [(&str, bool); 2] = [("normale", false), ("aumentato", true)];
+const BUTTON_SIDES: [(&str, bool); 2] = [("sinistra", false), ("destra", true)];
 const SWITCHES: [(&str, bool); 2] = [("spento", false), ("acceso", true)];
 const MOTIONS: [(&str, Motion); 3] = [
     ("completo", Motion::Full),
@@ -233,6 +234,10 @@ impl Preferences {
                     self.sleep_after = find(&DELAYS, value)?;
                     16
                 }
+                "pulsanti-finestre" => {
+                    self.has_buttons_on_right = find(&BUTTON_SIDES, value)?;
+                    17
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -289,6 +294,8 @@ impl fmt::Display for Preferences {
         line("dock", format_args!("{}", name(&DOCKS, &self.dock)))?;
         let size = self.dock_size.percent();
         line("dimensione-dock", format_args!("{size}%"))?;
+        let side = name(&BUTTON_SIDES, &self.has_buttons_on_right);
+        line("pulsanti-finestre", format_args!("{side}"))?;
         let reader = name(&SWITCHES, &self.reads_aloud);
         line("lettore-schermo", format_args!("{reader}"))?;
         let minutes = name(&DELAYS, &self.lock_after);
