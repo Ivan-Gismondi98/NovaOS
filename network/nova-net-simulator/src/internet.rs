@@ -64,17 +64,26 @@ impl Internet {
         }
     }
 
-    /// Indirizzo di un sito. I nomi delle altre prove non lo sono.
-    pub(crate) fn find(&mut self, name: &str) -> Option<Ipv4Addr> {
+    /// Indirizzo di un sito, che manca se il sito non esiste. `None` per i nomi delle altre prove.
+    pub(crate) fn find(&mut self, name: &str) -> Option<Option<Ipv4Addr>> {
         if name == crate::sites::HOME || !name.contains('.') {
             return None;
+        }
+        // Gli altri nomi, fuori dalle prove, li conosce chi si collega.
+        if name.ends_with(".prova") && !crate::sites::Sites::has(name) {
+            return Some(None);
         }
         let known = self.names.iter().position(|known| known == name);
         let index = known.unwrap_or_else(|| {
             self.names.push(name.into());
             self.names.len() - 1
         });
-        Some(Ipv4Addr::new(203, 0, 113, u8::try_from(index).unwrap()))
+        Some(Some(Ipv4Addr::new(
+            203,
+            0,
+            113,
+            u8::try_from(index).unwrap(),
+        )))
     }
 
     /// Tempo massimo prima della prossima chiamata di [`Self::poll`].

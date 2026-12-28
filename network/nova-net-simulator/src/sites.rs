@@ -12,7 +12,7 @@ use rustls::server::Acceptor;
 use rustls::version::{TLS12, TLS13};
 use rustls::{ServerConfig, StreamOwned};
 
-use crate::tls::Certificates;
+use crate::tls::{Certificates, REFUSED};
 
 /// Dove si compra e si entra.
 pub const SHOP: &str = "negozio.prova";
@@ -95,6 +95,12 @@ impl Sites {
         serve(plain, move |stream| talk(stream, "http", &other));
         serve(encrypted, move |stream| secure(stream, &configs, &seen));
         Ok(sites)
+    }
+
+    /// Il nome è di un sito, anche se il suo certificato non va accettato.
+    #[must_use]
+    pub fn has(name: &str) -> bool {
+        NAMES.contains(&name) || REFUSED.contains(&name) || name == ANCIENT
     }
 
     /// Si collega al server di un nome, qualunque sia, come vuole [`crate::Router::with_internet`].

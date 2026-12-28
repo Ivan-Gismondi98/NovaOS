@@ -34,11 +34,12 @@ const A: u16 = 1;
 const CNAME: u16 = 5;
 const AAAA: u16 = 28;
 
-/// Risposta a una domanda. `None` se non bisogna rispondere. `find` può dare a un nome un indirizzo IPv4 diverso.
+/// Risposta a una domanda. `None` se non bisogna rispondere. `find` può dare a un nome un indirizzo IPv4 diverso,
+/// o dire che non esiste.
 pub(crate) fn answer(
     question: &[u8],
     router: Ipv4Addr,
-    find: impl FnOnce(&str) -> Option<Ipv4Addr>,
+    find: impl FnOnce(&str) -> Option<Option<Ipv4Addr>>,
 ) -> Option<Vec<u8>> {
     let mut name = String::new();
     let mut rest = question.get(HEADER..)?;
@@ -81,11 +82,15 @@ pub(crate) fn answer(
         let many = ADDRESSES.map(|address| address.octets().to_vec());
         (many.into(), router.octets().into())
     };
+    let mut is_missing = name == MISSING;
     match &*name {
         MISSING => {}
         ONLY_V6 if kind == A => {}
         name if let Some(address) = find(name) => {
-            if kind == A {
+            is_missing = address.is_none();
+            if let Some(address) = address
+                && kind == A
+            {
                 add(&QUESTION_NAME, kind, &address.octets());
             }
         }
@@ -103,7 +108,7 @@ pub(crate) fn answer(
     }
     let mut answer = question.to_vec();
     // Risposta, con ricerca completa; 3 indica un nome che non esiste.
-    let result = if name == MISSING { 3 } else { 0 };
+    let result = if is_missing { 3 } else { 0 };
     answer[2..4].copy_from_slice(&[0x81, 0x80 | result]);
     answer[6..8].copy_from_slice(&count.to_be_bytes());
     answer[8..HEADER].fill(0);

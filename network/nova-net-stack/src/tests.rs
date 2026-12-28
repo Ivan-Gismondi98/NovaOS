@@ -495,6 +495,48 @@ fn wrong_destinations_and_too_many_connections_are_refused() {
     assert_eq!(refusal, Some(Refusal::Full));
 }
 
+/// Ogni sito ha il proprio indirizzo, e risponde un server vero.
+#[test]
+fn simulated_sites_are_reachable() {
+    use nova_net_simulator::sites::{BANK, HOME, SHOP, Sites};
+
+    let sites = Sites::start().unwrap();
+    let mut network = Network::without_addresses(1);
+    let dial = sites.clone();
+    let dial = std::sync::Arc::new(move |_: &str, port| dial.dial(port));
+    network.router.inner = Simulated::with_internet(ROUTER, dial);
+    network.router.inner.has_v6 = false;
+    network.run_until("indirizzo", |network| {
+        network.computers[0].stack.configuration().is_some()
+    });
+    let shop = network.resolve(SHOP).unwrap();
+    assert_eq!(network.resolve(SHOP).unwrap(), shop);
+    assert_ne!(network.resolve(BANK).unwrap(), shop);
+    assert_eq!(network.resolve(HOME).unwrap(), [IpAddr::V4(ROUTER)]);
+    assert_eq!(network.resolve("inventato.prova"), Err(Refusal::NotFound));
+    for _ in 0..30 {
+        let connection = network.connect(SocketAddr::new(shop[0], 80));
+        let request = std::format!("GET /qui HTTP/1.1\r\nHost: {SHOP}\r\n\r\n");
+        let stack = &mut network.computers[0].stack;
+        assert_eq!(
+            stack.send(&connection, request.as_bytes()).unwrap(),
+            request.len()
+        );
+        let mut answer = Vec::new();
+        network.run_until("risposta", |network| {
+            // Il server è vero, e ha i propri tempi.
+            std::thread::sleep(Duration::from_micros(100));
+            let mut target = [0; 700];
+            let stack = &mut network.computers[0].stack;
+            let count = stack.receive(&connection, &mut target).unwrap();
+            answer.extend_from_slice(&target[..count]);
+            answer.ends_with(b"</html>") || answer.ends_with(b"</p>") || answer.ends_with(b"\n")
+        });
+        assert!(answer.starts_with(b"HTTP/1.1 200"));
+        network.computers[0].stack.close(connection);
+    }
+}
+
 impl Network {
     fn resolve(&mut self, name: &str) -> Result<Vec<IpAddr>, Refusal> {
         let mut query = self.computers[0].stack.resolve(name).ok();

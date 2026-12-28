@@ -1,6 +1,6 @@
 # Motore di NOVA Browser
 
-Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, senza modifiche, dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); siti veri e schede sono le tappe successive della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nella [decisione 0236](../decisions/0236-motore-di-nova-browser.md).
+Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, con [una modifica](../../third_party/README.md#servo-net-0001-connessioni-e-cookie) alla parte che usa la rete, dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); le schede sono la prossima tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nelle decisioni [0236](../decisions/0236-motore-di-nova-browser.md) e [0238](../decisions/0238-siti-veri.md).
 
 ## Parti
 
@@ -9,6 +9,7 @@ Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e resti
 | `browser/nova-engine` | Il motore, con Servo. Ha un elenco di librerie proprio e si compila a parte |
 | `browser/nova-engine-protocol` | I messaggi e i loro limiti |
 | `browser/nova-engine-client` | Avvia il motore, gli parla e lo chiude se sbaglia o non risponde |
+| `browser/nova-browser-network` | Le connessioni: le apre, le cifra e controlla con chi parla |
 | `browser/nova-browser` | La [finestra](nova-browser.md) |
 | `browser/nova-engine-test` | Il programma delle prove, al posto del browser |
 | `browser/nova-fake-engine` | Un motore finto che si comporta male a richiesta |
@@ -17,14 +18,14 @@ Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e resti
 
 ```text
 browser ── comandi: apri, indietro, clic, tasti, rotellina, dimensione ──> motore
-browser <── immagine pronta, titolo, indirizzo, "mi serve questa risorsa" ── motore
-browser ── contenuto della risorsa, oppure rifiuto ──> motore
+browser <── immagine pronta, titolo, indirizzo, "collegami a questo server" ── motore
+browser ── dati già decifrati, oppure rifiuto ──> motore
            memoria condivisa: il motore vi scrive l'immagine, il browser la copia
 ```
 
-Il browser tratta tutto ciò che arriva dal motore come se lo avesse scritto la pagina. Ogni testo ha una lunghezza massima, un'immagine non può superare la memoria preparata, e le risorse chieste insieme sono al massimo 512.
+Il browser tratta tutto ciò che arriva dal motore come se lo avesse scritto la pagina. Ogni testo ha una lunghezza massima, un'immagine non può superare la memoria preparata, e le connessioni chieste insieme sono al massimo 256.
 
-Il motore vede soltanto i file del proprio pacchetto, in sola lettura, e una cartella temporanea che si svuota a ogni avvio. **Non ha la rete**: chiede ogni risorsa al browser. Apre indirizzi `http`, `https`, `data`, `about` e `blob`, mai i file.
+Il motore vede soltanto i file del proprio pacchetto, in sola lettura, e una cartella temporanea che si svuota a ogni avvio. **Non ha la rete**: chiede ogni connessione al browser, che ne apre otto alla volta e consegna solo ciò che arriva da un server verificato. In ogni direzione attendono al massimo 256 KiB: chi ne manda di più viene interrotto. Apre indirizzi `http`, `https`, `data`, `about` e `blob`, mai i file.
 
 ## Preparare il pacchetto
 
@@ -74,10 +75,6 @@ All'inizio di questa tappa la prima pagina ne richiedeva 117 e il clic 11. Il te
 
 ## Limiti
 
-- Nessun sito vero: le pagine delle prove sono nei programmi.
-- Il contenuto dei moduli inviati (`POST`) non arriva al browser, perché Servo non lo consegna a chi intercetta le richieste. I WebSocket non passano da quella strada, quindi non funzionano.
-- Una risorsa resta tutta in memoria finché non è completa.
 - La cartella temporanea non ha un limite di spazio proprio.
-- Le pagine ricevono `en-US` come lingua preferita.
 - Audio, video, schede video e stampa non sono disponibili.
 - Servo non è ancora completo: alcuni siti si vedono male, vedere lo [studio](studio-servo.md#siti-veri-su-linux). **Non è pronto per l'uso quotidiano.**
