@@ -28,7 +28,7 @@ In QEMU, che simula il processore, la prima immagine della pagina è arrivata do
 
 ![Sei siti aperti da Servo: PyPI, Node.js, RubyGems, crates.io, GitHub e pub.dev](servo-siti-veri.jpg)
 
-*Servo su Linux, stesso programma. Da NOVA OS nessun sito vero è stato aperto.*
+*Servo su Linux, stesso programma. In questo studio nessun sito vero è stato aperto da NOVA OS: è successo dopo, vedere [NOVA Browser](nova-browser.md#siti-veri).*
 
 | Sito | Pagina pronta | Esito |
 |---|---|---|

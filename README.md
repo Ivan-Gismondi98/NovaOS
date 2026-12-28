@@ -591,11 +591,15 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva e si riprende da un disco esterno, ed è compreso nelle copie di sicurezza. **È una versione di prova:** la cifratura attende il controllo di un esperto.
 
-![NOVA Browser in NOVA OS: la un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
+![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
 
 *Schermate reali in QEMU, affiancate.*
 
-NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU con siti simulati e su Linux con siti veri. Sono pronti:
+![Un sito vero aperto in NOVA OS, e un sito con il certificato scaduto che non si apre](docs/design/prototipo/nova-os-siti.jpg)
+
+*A sinistra un sito vero, a destra uno simulato. In QEMU.*
+
+NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con otto siti veri su nove, uno dei quali si vede male e uno senza stili. Sono pronti:
 
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con DuckDuckGo;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;

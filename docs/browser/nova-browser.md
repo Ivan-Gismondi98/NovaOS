@@ -6,6 +6,10 @@ La finestra con cui si guardano i siti. È la terza tappa della [decisione 0229]
 
 *Schermate reali in QEMU, affiancate.*
 
+![Un sito vero aperto in NOVA OS, e un sito con il certificato scaduto che non si apre](../design/prototipo/nova-os-siti.jpg)
+
+*A sinistra un sito vero, a destra uno simulato. In QEMU.*
+
 ## Uso
 
 Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina iniziale si apre subito, mentre il motore si prepara. Nel campo in alto si scrive un indirizzo, oppure che cosa cercare. Ci sono anche tre pagine di prova, che funzionano senza rete.
@@ -86,16 +90,39 @@ cd graphics
 cargo run -p nova-browser --example siti -- <percorso di nova-engine> <cartella per le immagini>
 ```
 
+## Siti veri
+
+Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS dentro QEMU e su Linux. In QEMU una modifica temporanea, non conservata, faceva uscire le connessioni dalla rete simulata, e il computer aveva 4 GB di memoria. L'esito è di chi ha guardato le immagini.
+
+| Sito | In NOVA OS | Su Linux |
+|---|---|---|
+| hackage.haskell.org | Si vede bene | Si vede bene |
+| metacpan.org | Si vede bene | Si vede bene |
+| ubuntu.com | Si vede bene, con la domanda sui cookie | Si vede bene |
+| rubygems.org | Si vede bene | Si vede bene |
+| pub.dev | Si vede bene | Si vede bene |
+| archive.apache.org | Si vede bene, con HTTP/1.1 | Si vede bene |
+| nodejs.org | **Si usa, ma si vede male**: titolo in un riquadro scuro, righe del codice tutte con il numero 0, barra in alto vuota | Aperto, immagine non valutata |
+| packagist.org | Rifiutato: il certificato era più recente dell'orologio della prova, fermo al 26 dicembre | Si vede bene |
+| hex.pm | Senza stili: arrivano da un indirizzo che la rete delle prove non consente | Come in NOVA OS |
+
+- Gli altri siti non si sono potuti provare: la rete da cui si fanno le prove ne consente pochi. Mancano anche **DuckDuckGo**, di cui si è verificato solo che l'indirizzo della ricerca sia giusto, e i siti più usati.
+- Nove siti di fila non hanno interrotto il motore.
+- Un canale sempre aperto (WebSocket), senza cifratura, è stato provato su Linux con un programma temporaneo. Con la cifratura no.
+- Lo [studio su Servo](studio-servo.md#siti-veri-su-linux) ne elenca altri, provati prima di questa finestra.
+
 ## Misure
 
 28 dicembre 2026, finestra da 1000 × 680 punti, quattro processori emulati da QEMU: un computer vero è molto più veloce, ma non è ancora stato provato.
 
 | Misura | NOVA OS in QEMU |
 |---|---|
-| Motore pronto, dopo l'apertura della finestra | 10-13 s |
-| Prima pagina, a motore pronto | 21-25 s |
+| Motore pronto, dopo l'apertura della finestra | 10-18 s |
+| Prima pagina, a motore pronto | 10-25 s |
 | Installazione del pacchetto, provata una volta | 106 s |
 | Pagina successiva, compresi i controlli della prova | circa 5 s |
+| Memoria del motore: prima pagina, poi 23 pagine | circa 440 MiB, poi 456 |
+| Memoria più alta nello scenario `browser-siti` | 590 MiB |
 
 Il tempo della prima pagina scritto nel registro a volte è troppo breve, perché conta un'immagine ancora vuota: questi valori vengono dalle prove in cui era corretto.
 
