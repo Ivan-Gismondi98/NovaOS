@@ -158,9 +158,11 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `--new` | Cancella quel disco e ricomincia. Serve anche per provare i programmi appena compilati |
 | `--usb` | Parte da una [chiavetta simulata](../boot/avvio-da-chiavetta.md), con un disco tutto suo |
 | `--kvm` | Usa il processore del computer: molto più veloce, vedere [Con il processore reale](#con-il-processore-reale) |
-| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `sdl`, che si apre a 1280x800. Con `gtk` la finestra resta a 640x480 finché non la si allarga |
+| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `gtk`, che si apre a 1280x800; la finestra si può allargare. Con `sdl` i clic possono finire altrove, vedere sotto |
 
 La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e i suoni passano da PulseAudio o PipeWire, se rispondono. In WSL2 se ne occupa Windows, con la presa indicata da `PULSE_SERVER`. Se non risponde nessuno, il sistema si apre in silenzio e un messaggio lo dice.
+
+Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, il puntatore resta nell'area di prima: la freccia è in un punto e NOVA OS riceve il clic in un altro. È successo il 28 dicembre 2026 su un computer Windows, e si ripete su Linux con Weston e Xwayland. `gtk` non chiude il mouse. La sua finestra partirebbe da 640x480: `cargo nova desktop` le dà un tema con una dimensione minima di 1280x800, valido solo per quella finestra.
 
 ### Scenari
 
