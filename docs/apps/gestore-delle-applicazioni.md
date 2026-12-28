@@ -85,6 +85,8 @@ Un'applicazione con finestre può chiedere all'utente un file, senza alcun perme
 
 Un'[applicazione per Linux](pacchetti.md#applicazioni-per-linux) vede in più le cartelle della propria `radice`, in sola lettura, e una `/tmp` soltanto sua. Parte da `/dati`, che è anche la sua cartella personale, e può usare fino a 128 MiB di memoria in tutto. Non riceve segreti, che non saprebbe usare, e apre [finestre](../compat/programmi-linux.md#finestre) solo se il manifesto lo prevede. Se si usa da riga di comando parte al suo posto [RustyTerminal](rustyterminal.md), che ha in più la memoria per la finestra. La esegue il traduttore `/programmi/compatibilita/linux`: se manca, l'avvio viene rifiutato e il resto funziona.
 
+Un'applicazione con `motore = sì`, oggi solo [NOVA Browser](../browser/nova-browser.md), può eseguire il motore del proprio pacchetto. Si apre una volta sola, con fino a 112 thread, e soltanto se la sessione ha 700 MiB liberi: altrimenti la scrivania spiega che la memoria non basta.
+
 ## Prove
 
 Su Linux: messaggi, manifesto, programma e firma sostituiti, applicazione richiesta assente o troppo vecchia.

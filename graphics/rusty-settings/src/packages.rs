@@ -284,6 +284,12 @@ impl Settings {
         if manifest.platform == Platform::Linux {
             facts.push(fact("Tipo", "Programma per Linux"));
         }
+        if manifest.uses_engine {
+            facts.push(fact(
+                "Pagine web",
+                "Contiene un motore isolato, senza rete né documenti",
+            ));
+        }
         if !manifest.description.is_empty() {
             facts.push(caption(manifest.description.as_str()));
         }

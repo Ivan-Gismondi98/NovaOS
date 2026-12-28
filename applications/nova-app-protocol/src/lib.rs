@@ -232,9 +232,11 @@ pub enum Refusal {
     Unavailable,
     /// Le applicazioni aperte occupano quasi tutta la memoria.
     Memory,
+    /// Contiene il motore delle pagine, a cui serve più memoria di quella libera.
+    EngineMemory,
 }
 
-const REFUSALS: [Refusal; 9] = [
+const REFUSALS: [Refusal; 10] = [
     Refusal::Request,
     Refusal::NotFound,
     Refusal::Application,
@@ -244,6 +246,7 @@ const REFUSALS: [Refusal; 9] = [
     Refusal::Limit,
     Refusal::Unavailable,
     Refusal::Memory,
+    Refusal::EngineMemory,
 ];
 
 type Buffer = [u8; MAX_LENGTH];

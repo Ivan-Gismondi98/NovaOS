@@ -36,7 +36,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-identity-test`, `userland/nova-permissions-test` e `userland/nova-packages-test`: accesso, sessioni e applicazione di prova;
 - `applications/`: manifesto, formato, servizio e client dei [pacchetti](../apps/pacchetti.md), [archivi](../apps/archivi.md) e [gestore delle applicazioni](../apps/gestore-delle-applicazioni.md);
 - `compat/nova-linux-abi`, `compat/nova-linux-runtime` e `compat/nova-linux-test`: [programmi per Linux](../compat/programmi-linux.md) e programma di prova;
-- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-engine`, con Servo, si compila a parte;
+- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-browser`: la sua [finestra](../browser/nova-browser.md). `browser/nova-engine`, con Servo, si compila a parte;
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
@@ -104,7 +104,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova desktop` | Apre NOVA OS in una finestra, [per usarlo](#usare-nova-os) |
 | `cargo nova usb` | Crea il file di una [chiavetta avviabile](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con NOVA OS |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
-| `cargo nova engine` | Compila Servo e prepara il [pacchetto del motore](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
+| `cargo nova engine` | Compila Servo e prepara il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
 | `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
@@ -294,6 +294,9 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `linux-audio` | Un programma per Linux, `cat` e `aplay` [riproducono suoni](../compat/programmi-linux.md#suono), convertiti senza perdere campioni, anche con il protocollo di PulseAudio, e `arecord` registra dal microfono |
 | `motore-isolato` | Il [motore di NOVA Browser](../browser/motore.md) non raggiunge file, rete e dispositivi, e i suoi guasti non fermano il programma |
 | `motore` | Servo disegna pagine e risponde a clic, testo e rotellina. Richiede il pacchetto di `cargo nova engine --test`: `cargo nova scenarios` lo esegue solo se è pronto |
+| `browser` | [NOVA Browser](../browser/nova-browser.md) con Servo: pagine, moduli, siti esclusi, dita e ingrandimento. Richiede lo stesso pacchetto |
+| `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
+| `browser-memoria` | NOVA Browser su un computer senza memoria sufficiente: non si apre, e lo spiega |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
 | `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |
 | `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |

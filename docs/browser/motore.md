@@ -1,6 +1,6 @@
 # Motore di NOVA Browser
 
-Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, senza modifiche, dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). **Il browser non si può ancora usare**: finestra, siti veri e schede sono le tappe successive della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte di questa tappa sono nella [decisione 0236](../decisions/0236-motore-di-nova-browser.md).
+Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, senza modifiche, dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); siti veri e schede sono le tappe successive della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nella [decisione 0236](../decisions/0236-motore-di-nova-browser.md).
 
 ## Parti
 
@@ -8,7 +8,8 @@ Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e resti
 |---|---|
 | `browser/nova-engine` | Il motore, con Servo. Ha un elenco di librerie proprio e si compila a parte |
 | `browser/nova-engine-protocol` | I messaggi e i loro limiti |
-| `browser/nova-engine-client` | Avvia il motore, gli parla e lo chiude se sbaglia o non risponde. Lo userà il browser |
+| `browser/nova-engine-client` | Avvia il motore, gli parla e lo chiude se sbaglia o non risponde |
+| `browser/nova-browser` | La [finestra](nova-browser.md) |
 | `browser/nova-engine-test` | Il programma delle prove, al posto del browser |
 | `browser/nova-fake-engine` | Un motore finto che si comporta male a richiesta |
 
@@ -33,7 +34,7 @@ sudo apt install clang libclang-dev cmake pkg-config python3 m4 libfontconfig-de
 cargo nova engine --test
 ```
 
-La prima volta scarica le librerie da crates.io e compila Servo e SpiderMonkey: da mezz'ora a un'ora con quattro processori, e circa 15 GB di disco. Le volte successive bastano pochi secondi. Il risultato è `target/nova/motore/motore-browser.nova`, circa 383 MB, con dentro `licenze.txt`. Con `--test` è firmato con la chiave di prova, che chiunque conosce: non va pubblicato. Le librerie sono elencate in [LICENSES/motore-browser.md](../../LICENSES/motore-browser.md).
+La prima volta scarica le librerie da crates.io e compila Servo e SpiderMonkey: da mezz'ora a un'ora con quattro processori, e circa 15 GB di disco. Le volte successive bastano pochi secondi. Il risultato è `target/nova/motore/nova-browser.nova`, circa 390 MB: la finestra, il motore nella cartella `motore` e `licenze.txt`. Con `--test` è firmato con la chiave di prova, che chiunque conosce: non va pubblicato. Le librerie sono elencate in [LICENSES/motore-browser.md](../../LICENSES/motore-browser.md).
 
 ## Prove
 
@@ -73,7 +74,7 @@ All'inizio di questa tappa la prima pagina ne richiedeva 117 e il clic 11. Il te
 
 ## Limiti
 
-- Nessun sito vero: le pagine delle prove sono nel programma.
+- Nessun sito vero: le pagine delle prove sono nei programmi.
 - Il contenuto dei moduli inviati (`POST`) non arriva al browser, perché Servo non lo consegna a chi intercetta le richieste. I WebSocket non passano da quella strada, quindi non funzionano.
 - Una risorsa resta tutta in memoria finché non è completa.
 - La cartella temporanea non ha un limite di spazio proprio.

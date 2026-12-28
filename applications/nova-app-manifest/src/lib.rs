@@ -58,6 +58,8 @@ pub struct Manifest {
     pub uses_terminal: bool,
     /// Applicazione per Linux che apre finestre proprie, con il protocollo Wayland.
     pub opens_windows: bool,
+    /// Può avviare il motore delle pagine contenuto nel suo pacchetto, un programma per Linux isolato da tutto il resto.
+    pub uses_engine: bool,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
     /// Dalla più vecchia. Le firme non sono ancora controllate.
@@ -101,6 +103,8 @@ pub enum Error {
     Repeated(usize),
     /// Manca una chiave obbligatoria.
     Missing(&'static str),
+    /// Questa chiave non può stare con un'altra.
+    Conflict(&'static str),
     /// Il testo è troppo lungo.
     Length,
 }
@@ -119,6 +123,7 @@ impl Manifest {
         let mut platform = None;
         // Vero se si usa da un terminale, falso se apre finestre proprie: l'una o l'altra cosa.
         let mut terminal = None;
+        let mut engine = None;
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut permissions: Vec<Permission> = Vec::new();
         let mut previous_keys: Vec<PreviousKey> = Vec::new();
@@ -163,6 +168,10 @@ impl Manifest {
                     let value = (value == "sì").then_some(key == "terminale");
                     terminal.replace(value.ok_or(error)?).is_some()
                 }
+                "motore" => {
+                    let value = (value == "sì").then_some(());
+                    engine.replace(value.ok_or(error)?).is_some()
+                }
                 "richiede" => {
                     let new = requirement(value).ok_or(error)?;
                     if requirements.len() == MAX_REQUIREMENTS {
@@ -196,6 +205,10 @@ impl Manifest {
         if terminal.is_some() && platform.is_none() {
             return Err(Error::Missing("ambiente"));
         }
+        // Un programma per Linux ne ha già uno: quello che lo esegue.
+        if engine.is_some() && platform.is_some() {
+            return Err(Error::Conflict("motore"));
+        }
         Ok(Self {
             name: name.ok_or(Error::Missing("identificativo"))?,
             title: title.ok_or(Error::Missing("nome"))?,
@@ -206,6 +219,7 @@ impl Manifest {
             platform: platform.unwrap_or_default(),
             uses_terminal: terminal == Some(true),
             opens_windows: terminal == Some(false),
+            uses_engine: engine.is_some(),
             requirements,
             permissions,
             previous_keys,
@@ -327,6 +341,7 @@ mod tests {
             platform: Platform::Linux,
             uses_terminal: false,
             opens_windows: false,
+            uses_engine: false,
             requirements: [Requirement {
                 name: "dizionari".into(),
                 version: Version::parse("2.0.1").unwrap(),
@@ -365,6 +380,22 @@ mod tests {
         let windows = Manifest::parse(&windows).unwrap();
         assert!(windows.opens_windows && !windows.uses_terminal && windows.has_window());
         assert_eq!(Manifest::parse(&both), Err(Error::Repeated(7)));
+    }
+
+    #[test]
+    fn only_native_applications_start_an_engine() {
+        let engine = format!("{BASE}motore = sì\n");
+        assert!(Manifest::parse(&engine).unwrap().uses_engine);
+        assert!(!Manifest::parse(BASE).unwrap().uses_engine);
+        for (line, error) in [
+            ("motore = sì", Error::Repeated(6)),
+            ("ambiente = linux", Error::Conflict("motore")),
+        ] {
+            let text = format!("{engine}{line}\n");
+            assert_eq!(Manifest::parse(&text), Err(error), "{line}");
+        }
+        let other = format!("{BASE}motore = servo\n");
+        assert_eq!(Manifest::parse(&other), Err(Error::Line(5)));
     }
 
     #[test]

@@ -353,7 +353,7 @@ Peso 8, in corso.
 
 - QEMU, `motore`: Servo su NOVA OS come motore isolato di NOVA Browser, con immagine, clic, testo, scorrimento e collegamenti
 - QEMU, `motore-isolato`: guasti del motore, che il programma supera riavviandolo
-- da fare: interfaccia di NOVA Browser
+- QEMU, `browser`: finestra di NOVA Browser, con pagine proprie, moduli, cronologia, tocco e ingrandimento
 - da fare: schede isolate e permessi per sito
 - da fare: Web Shield
 - da fare: siti reali provati

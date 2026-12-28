@@ -9,10 +9,14 @@
 #[cfg(target_os = "nova")]
 mod engine;
 mod link;
+#[cfg(target_os = "linux")]
+mod local;
 
 #[cfg(target_os = "nova")]
 pub use engine::{Engine, LIMIT, Place};
 pub use link::{Broken, Link};
+#[cfg(target_os = "linux")]
+pub use local::Local;
 pub use nova_engine_protocol::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_CLIPBOARD, MAX_PART,
     MAX_SIDE, MAX_TEXT, Modifiers, PIXEL, Point, Question, SCALES, Size,

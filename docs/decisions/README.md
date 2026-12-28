@@ -411,4 +411,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0234](0234-scaricamento-da-github.md) | Aggiornamenti da GitHub Releases | Approvata; dettagli da rivedere |
 | [0235](0235-ricerca-giornaliera.md) | Ricerca giornaliera delle nuove versioni | Approvata; dettagli da rivedere |
 | [0236](0236-motore-di-nova-browser.md) | Motore di NOVA Browser in un processo isolato | Approvata; dettagli da rivedere |
+| [0237](0237-finestra-di-nova-browser.md) | Finestra di NOVA Browser | Approvata; dettagli da rivedere |
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |

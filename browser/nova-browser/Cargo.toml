@@ -1,0 +1,23 @@
+[package]
+name = "nova-browser"
+description = "NOVA Browser: la finestra che mostra le pagine disegnate dal motore isolato"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+workspace = "../../graphics"
+
+[dependencies]
+nova-engine-client = { path = "../nova-engine-client" }
+nova-ui = { path = "../../graphics/nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+
+[lints]
+workspace = true

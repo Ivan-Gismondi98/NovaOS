@@ -51,7 +51,7 @@ pub(super) struct PageState {
 
 impl PageState {
     fn inside(&self, at: Point) -> Point {
-        let (origin, scale) = self.place.map_or((Rect::default(), 1.0), |place| place);
+        let (origin, scale) = self.place.unwrap_or((Rect::default(), 1.0));
         Point {
             x: at.x * scale - origin.x,
             y: at.y * scale - origin.y,

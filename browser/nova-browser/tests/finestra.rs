@@ -1,0 +1,522 @@
+//! La finestra con un motore finto, che si comporta anche male.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "nelle prove un errore deve interrompere"
+)]
+
+mod comune;
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::io;
+use std::rc::Rc;
+
+use comune::Window;
+use nova_browser::{
+    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CONFIRM, FORWARD, LISTED, MUTE, Motor, PAGE, RELOAD,
+    REOPEN, RETURN,
+};
+use nova_display_protocol::{EventKind, Modifiers};
+use nova_engine_client::{
+    Answer, Area, Broken, Button, Choice, Command, Cursor, Event, Key, MAX_CLIPBOARD, Point,
+    Question, Size,
+};
+use nova_ui::{Application as _, ClipboardRequest};
+
+const SITE: &str = "https://prova.nova.invalid/";
+const CONTROL: Modifiers = Modifiers {
+    shift: false,
+    control: true,
+    alt: false,
+    system: false,
+};
+const PLAIN: Modifiers = Modifiers {
+    control: false,
+    ..CONTROL
+};
+const ALT: Modifiers = Modifiers { alt: true, ..PLAIN };
+/// La barra dei comandi, in punti.
+const BAR: f32 = 46.0;
+
+#[derive(Default)]
+struct World {
+    started: Vec<(Size, Size)>,
+    /// Il prossimo avvio non riesce.
+    refusal: Option<io::ErrorKind>,
+    commands: Vec<Command>,
+    events: VecDeque<Result<Event, Broken>>,
+    /// Colore delle immagini.
+    color: [u8; 4],
+}
+
+#[derive(Clone, Default)]
+struct Fake(Rc<RefCell<World>>);
+
+impl Motor for Fake {
+    fn send(&mut self, command: Command) -> Result<(), Broken> {
+        self.0.borrow_mut().commands.push(command);
+        Ok(())
+    }
+
+    fn next(&mut self) -> Result<Option<Event>, Broken> {
+        self.0.borrow_mut().events.pop_front().transpose()
+    }
+
+    fn take_image(&mut self, size: Size, target: &mut Vec<u8>) -> Result<(), Broken> {
+        target.clear();
+        let color = self.0.borrow().color;
+        target.resize(size.length(), 0);
+        target.as_chunks_mut::<4>().0.fill(color);
+        self.send(Command::Taken)
+    }
+}
+
+struct Test {
+    fake: Fake,
+    window: Window,
+}
+
+impl Test {
+    /// Il motore è avviato ma non ancora pronto.
+    fn new() -> Self {
+        let fake = Fake::default();
+        let other = fake.clone();
+        let window = Window::new(Box::new(move |size, largest| {
+            let mut world = other.0.borrow_mut();
+            if let Some(refusal) = world.refusal.take() {
+                return Err(refusal.into());
+            }
+            world.started.push((size, largest));
+            Ok(Box::new(other.clone()))
+        }));
+        Self { fake, window }
+    }
+
+    /// Mostra la pagina dei moduli.
+    fn with_page() -> Self {
+        let mut test = Self::new();
+        test.tell([Event::Ready]);
+        test.window.click(LISTED.item(1));
+        test.arrive("moduli.html", "Moduli", false);
+        test.commands();
+        test
+    }
+
+    fn tell(&mut self, events: impl IntoIterator<Item = Event>) {
+        let events = events.into_iter().map(Ok);
+        self.fake.0.borrow_mut().events.extend(events);
+        self.window.settle();
+    }
+
+    fn arrive(&mut self, name: &str, title: &str, has_back: bool) {
+        self.fake.0.borrow_mut().color = [200, 100, 50, 7];
+        self.tell([
+            Event::Address {
+                address: format!("{SITE}{name}"),
+                has_back,
+                has_forward: false,
+            },
+            Event::Title(title.into()),
+            Event::Loaded,
+            Event::Image(Size::new(1000, 628).unwrap()),
+        ]);
+    }
+
+    fn fail(&mut self, broken: Broken) {
+        self.fake.0.borrow_mut().events.push_back(Err(broken));
+        self.window.settle();
+    }
+
+    /// Comandi arrivati al motore dall'ultima volta, senza quelli che accompagnano ogni immagine.
+    fn commands(&mut self) -> Vec<Command> {
+        let mut commands = std::mem::take(&mut self.fake.0.borrow_mut().commands);
+        commands.retain(|command| *command != Command::Taken);
+        commands
+    }
+
+    fn request(&mut self, request: u32, is_page: bool, method: &str, address: &str) {
+        self.tell([Event::Request {
+            request,
+            is_page,
+            method: method.into(),
+            address: address.into(),
+            headers: Vec::new(),
+        }]);
+    }
+
+    fn title(&self) -> String {
+        self.window.browser.title().unwrap().into()
+    }
+
+    fn started(&self) -> usize {
+        self.fake.0.borrow().started.len()
+    }
+}
+
+#[test]
+fn the_start_page_does_not_wait_for_the_engine() {
+    let mut test = Test::new();
+    assert!(test.window.has("si sta preparando") && test.window.has("Testo e colori"));
+    let (_, largest) = test.fake.0.borrow().started[0];
+    assert_eq!((largest.width, largest.height), (1280, 800));
+    assert!(test.window.find(BACK).unwrap().disabled);
+    assert!(test.window.find(FORWARD).unwrap().disabled);
+    assert!(test.window.find(RELOAD).unwrap().disabled);
+    // La pagina si apre appena il motore è pronto.
+    test.window.click(LISTED.item(0));
+    assert!(test.window.has("Preparo il motore"));
+    let address = format!("{SITE}testo.html");
+    assert!(!test.commands().contains(&Command::Open(address.clone())));
+    test.tell([Event::Ready]);
+    assert!(test.commands().contains(&Command::Open(address)));
+    assert_eq!(test.window.address(), "nova:prova/testo.html");
+    test.arrive("testo.html", "Testo e colori", false);
+    assert!(!test.window.has("Apro la pagina"));
+    assert_eq!(test.title(), "Testo e colori - NOVA Browser");
+}
+
+#[test]
+fn a_page_is_shown_opaque_and_below_the_bar() {
+    let mut test = Test::with_page();
+    let page = test.window.find(PAGE).unwrap().bounds;
+    assert!(page.y >= BAR && page.x == 0.0 && page.width == 1000.0);
+    test.window.view.invalidate();
+    test.window.view.draw(&test.window.browser).unwrap();
+    let frame = test.window.view.image().unwrap();
+    let y = page.y as u32;
+    assert_eq!(frame.row(0, y, 1), [200, 100, 50, 255]);
+    assert_ne!(frame.row(0, y - 1, 1), [200, 100, 50, 255]);
+}
+
+#[test]
+fn pointer_keys_and_text_reach_the_page() {
+    let mut test = Test::with_page();
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    let at = Point { x: 100, y: 30 };
+    test.window.click_at(100.0, top + 30.0);
+    test.window.write("è");
+    test.window.key(0x28, PLAIN);
+    // Ctrl+A.
+    test.window.key(0x04, CONTROL);
+    let letter = Key::Character('è');
+    let none = nova_engine_client::Modifiers::default();
+    let control = nova_engine_client::Modifiers {
+        control: true,
+        ..none
+    };
+    let expected = [
+        Command::Move(at),
+        Command::Press(Button::Primary, at),
+        Command::Release(Button::Primary, at),
+        Command::KeyDown(letter, none),
+        Command::KeyUp(letter, none),
+        Command::KeyDown(Key::Enter, none),
+        Command::KeyUp(Key::Enter, none),
+        Command::KeyDown(Key::Character('a'), control),
+        Command::KeyUp(Key::Character('a'), control),
+    ];
+    assert_eq!(test.commands(), expected);
+    test.tell([Event::Cursor(Cursor::Text)]);
+    assert_eq!(test.window.browser.page_cursor(), nova_ui::Cursor::Text);
+    // Un tasto tenuto premuto si rilascia quando la finestra perde il focus.
+    test.window.send(EventKind::Key {
+        code: 0x4f,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: PLAIN,
+        time: std::time::Duration::ZERO,
+    });
+    test.window.send(EventKind::Focused(false));
+    let released = Command::KeyUp(Key::Right, none);
+    assert!(test.commands().contains(&released));
+}
+
+#[test]
+fn the_page_follows_the_window() {
+    let mut test = Test::with_page();
+    test.window.resize(800, 500, 150);
+    let commands = test.commands();
+    assert!(commands.contains(&Command::Scale(150)), "{commands:?}");
+    let size = commands.iter().rev().find_map(|command| match command {
+        Command::Resize(size) => Some(*size),
+        _ => None,
+    });
+    let page = test.window.find(PAGE).unwrap().bounds;
+    let expected = Size::new((page.width * 1.5) as u16, (page.height * 1.5) as u16);
+    assert_eq!(size, expected);
+    // Mai più grande della memoria preparata per le immagini.
+    test.window.resize(1280, 800, 200);
+    let largest = Command::Resize(Size::new(1280, 800).unwrap());
+    assert!(test.commands().contains(&largest));
+}
+
+#[test]
+fn sites_and_words_never_reach_the_network() {
+    let mut test = Test::with_page();
+    test.window.visit("esempio.it");
+    assert!(test.window.has("I siti arrivano con la prossima tappa"));
+    assert_eq!(test.window.address(), "https://esempio.it");
+    assert_eq!(test.commands(), []);
+    test.window.click(RETURN);
+    assert_eq!(test.window.address(), "nova:prova/moduli.html");
+    test.window.visit("che tempo fa");
+    assert!(test.window.has("Non è un indirizzo"));
+    test.window.click(BACK);
+    // Un collegamento della pagina.
+    test.request(7, true, "GET", "https://example.com/");
+    assert_eq!(test.commands(), [Command::Refuse(7)]);
+    assert!(test.window.has("«https://example.com/» non è stato aperto"));
+    test.window.click(RETURN);
+    // Una sua parte manca senza disturbare.
+    test.request(8, false, "GET", "https://example.com/spia.png");
+    assert_eq!(test.commands(), [Command::Refuse(8)]);
+    assert!(!test.window.has("example.com"));
+    test.request(9, true, "POST", &format!("{SITE}moduli.html"));
+    assert_eq!(test.commands(), [Command::Refuse(9)]);
+    assert!(test.window.has("voleva inviare dati"));
+}
+
+#[test]
+fn own_pages_come_from_the_program() {
+    let mut test = Test::with_page();
+    test.request(1, false, "GET", &format!("{SITE}stile.css"));
+    let commands = test.commands();
+    let [
+        Command::Respond { status: 200, .. },
+        Command::Part(1, part),
+        Command::Complete(1),
+    ] = &commands[..]
+    else {
+        panic!("{commands:?}");
+    };
+    assert!(part.starts_with(b":root"));
+    test.request(2, true, "GET", &format!("{SITE}assente.html"));
+    assert_eq!(test.commands(), [Command::Refuse(2)]);
+    assert!(test.window.has("«nova:prova/assente.html» non è tra"));
+}
+
+#[test]
+fn history_continues_to_the_start_page() {
+    let mut test = Test::with_page();
+    test.arrive("testo.html", "Testo e colori", true);
+    test.window.key(0x50, ALT);
+    assert_eq!(test.commands(), [Command::Back]);
+    test.arrive("moduli.html", "Moduli", false);
+    test.window.click(BACK);
+    assert!(test.window.has("Questa versione apre le pagine di prova"));
+    assert_eq!(test.commands(), []);
+    assert_eq!(test.window.address(), "");
+    test.window.click(FORWARD);
+    assert_eq!(test.window.address(), "nova:prova/moduli.html");
+    test.window.key(0x3e, PLAIN);
+    assert_eq!(test.commands(), [Command::Reload]);
+    // Durante l'arrivo lo stesso pulsante interrompe.
+    assert!(
+        test.window
+            .find(RELOAD)
+            .unwrap()
+            .name
+            .contains("Interrompi")
+    );
+    test.tell([Event::Loaded]);
+    assert!(test.window.find(RELOAD).unwrap().name.contains("Ricarica"));
+}
+
+#[test]
+fn the_address_bar_belongs_to_the_user() {
+    let mut test = Test::with_page();
+    test.window.key(0x3f, PLAIN);
+    assert!(test.window.find(ADDRESS).unwrap().focused);
+    test.window.write("esem");
+    test.arrive("testo.html", "Testo e colori", true);
+    assert_eq!(test.window.address(), "esem");
+    // Esc rinuncia.
+    test.window.key(0x29, PLAIN);
+    assert_eq!(test.window.address(), "nova:prova/testo.html");
+    // Un titolo non può imitare altre righe del browser, né cambiare verso al testo.
+    test.tell([Event::Title("Banca\u{202e}\n\n sicura".into())]);
+    assert_eq!(test.title(), "Banca sicura - NOVA Browser");
+}
+
+#[test]
+fn the_clipboard_opens_only_with_the_keyboard() {
+    let mut test = Test::with_page();
+    test.window.click(PAGE);
+    test.commands();
+    test.tell([Event::Copied("rubato".into())]);
+    assert_eq!(test.window.browser.take_copied_text(), None);
+    test.window.key(0x06, CONTROL);
+    assert_eq!(test.commands(), [Command::Copy]);
+    test.tell([
+        Event::Copied("scelto".into()),
+        Event::Copied("altro".into()),
+    ]);
+    let copied = test.window.browser.take_copied_text();
+    assert_eq!(copied.as_deref(), Some("scelto"));
+    test.window.key(0x19, CONTROL);
+    let request = test.window.view.take_clipboard_request();
+    let request = request.or_else(|| test.window.browser.take_clipboard_request());
+    assert!(matches!(request, Some(ClipboardRequest::Paste)));
+    test.window
+        .view
+        .paste(&mut test.window.browser, "prima\nseconda");
+    assert_eq!(test.commands(), [Command::Paste("prima\nseconda".into())]);
+    test.window.key(0x19, CONTROL);
+    test.window.view.take_clipboard_request();
+    let long = "a".repeat(MAX_CLIPBOARD + 1);
+    test.window.view.paste(&mut test.window.browser, &long);
+    test.window.settle();
+    assert_eq!(test.commands(), []);
+    assert!(test.window.has("troppo lungo"));
+    test.window.click(CONFIRM);
+    assert!(!test.window.has("troppo lungo"));
+}
+
+#[test]
+fn questions_say_who_asks_and_can_be_stopped() {
+    let mut test = Test::with_page();
+    let text = |value: &str| Question::Text {
+        message: "Nome?".into(),
+        value: value.into(),
+    };
+    test.tell([Event::Ask(1, text("An"))]);
+    assert!(test.window.has("La pagina dice:") && test.window.has("«Nome?»"));
+    test.window.click(ANSWER);
+    test.window.key(0x4d, PLAIN);
+    test.window.write("na");
+    test.window.click(CONFIRM);
+    assert_eq!(
+        test.commands(),
+        [Command::Answer(1, Answer::Text("Anna".into()))]
+    );
+    test.tell([Event::Ask(2, Question::Confirm("Sicuro?".into()))]);
+    assert!(test.window.find(MUTE).is_none());
+    test.window.click(CANCEL);
+    assert_eq!(test.commands(), [Command::Answer(2, Answer::Dismiss)]);
+    test.tell([Event::Ask(3, Question::Alert("Ancora".into()))]);
+    test.window.click(MUTE);
+    assert_eq!(test.commands(), [Command::Answer(3, Answer::Dismiss)]);
+    test.tell([Event::Ask(4, Question::Alert("Ancora".into()))]);
+    assert_eq!(test.commands(), [Command::Answer(4, Answer::Dismiss)]);
+    assert!(!test.window.has("La pagina dice:"));
+    // Una pagina nuova può chiedere di nuovo.
+    test.arrive("testo.html", "Testo e colori", true);
+    test.tell([Event::Ask(5, Question::Alert("Ciao".into()))]);
+    assert!(test.window.has("«Ciao»"));
+    test.tell([Event::Withdraw(5)]);
+    assert!(!test.window.has("«Ciao»") && test.commands().is_empty());
+}
+
+fn menu(is_multiple: bool, count: usize, y: i16) -> Question {
+    let mut choices = vec![Choice {
+        label: "Nord".into(),
+        is_title: true,
+        ..Choice::default()
+    }];
+    choices.extend((1..count).map(|index| Choice {
+        label: format!("Voce {index}"),
+        is_selected: index == 2,
+        is_disabled: index == 3,
+        ..Choice::default()
+    }));
+    Question::Choice {
+        area: Area {
+            start: Point { x: 40, y },
+            width: 300,
+            height: 40,
+        },
+        is_multiple,
+        choices,
+    }
+}
+
+#[test]
+fn menus_open_beside_their_field() {
+    let mut test = Test::with_page();
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.tell([Event::Ask(1, menu(false, 6, 60))]);
+    let first = test.window.find(CHOICE.item(1)).unwrap().bounds;
+    assert!(first.y > top + 100.0 && first.x >= 40.0 && first.x < 340.0);
+    assert!(test.window.find(CHOICE.item(0)).is_none());
+    assert!(test.window.find(CHOICE.item(3)).unwrap().disabled);
+    test.window.click(CHOICE.item(4));
+    assert_eq!(
+        test.commands(),
+        [Command::Answer(1, Answer::Choices(vec![4]))]
+    );
+    // In fondo alla pagina si apre verso l'alto, senza mai coprire la barra.
+    for (count, y) in [(6, 560), (400, 560), (400, -20), (400, 300)] {
+        test.tell([Event::Ask(2, menu(false, count, y))]);
+        let nodes = test.window.nodes();
+        let menu = nodes.iter().find(|node| node.name == "Scelte della pagina");
+        let area = menu.unwrap().bounds;
+        assert!(area.y >= top && area.y + area.height <= 680.0, "{area:?}");
+        test.window.key(0x29, PLAIN);
+        assert_eq!(test.commands(), [Command::Answer(2, Answer::Dismiss)]);
+    }
+    test.tell([Event::Ask(3, menu(true, 6, 60))]);
+    test.window.click(CHOICE.item(1));
+    test.window.click(CHOICE.item(2));
+    test.window.click(CHOICE.item(5));
+    test.window.click(CONFIRM);
+    let answer = Command::Answer(3, Answer::Choices(vec![1, 5]));
+    assert_eq!(test.commands(), [answer]);
+}
+
+#[test]
+fn another_engine_replaces_a_broken_one() {
+    let mut test = Test::with_page();
+    test.tell([Event::Ask(1, Question::Alert("Ciao".into()))]);
+    test.fail(Broken::Ended);
+    assert!(test.window.has("La pagina si è chiusa") && test.window.has("si è interrotto"));
+    assert_eq!(test.started(), 1);
+    test.window.click(REOPEN);
+    assert_eq!(test.started(), 2);
+    test.commands();
+    test.tell([Event::Ready]);
+    assert_eq!(
+        test.commands(),
+        [Command::Open(format!("{SITE}moduli.html"))]
+    );
+    test.arrive("moduli.html", "Moduli", false);
+    // Un motore che dice di essere in un posto che il browser non gli ha dato.
+    test.tell([Event::Address {
+        address: "https://banca.it/".into(),
+        has_back: false,
+        has_forward: false,
+    }]);
+    assert!(test.window.has("in modo inatteso"));
+    assert!(!test.window.has("banca.it"));
+    // Senza memoria non riparte, ma la pagina iniziale funziona.
+    test.fake.0.borrow_mut().refusal = Some(io::ErrorKind::OutOfMemory);
+    test.window.click(REOPEN);
+    assert!(test.window.has("Non c'è abbastanza memoria"));
+    test.window.click(RETURN);
+    assert!(test.window.has("Questa versione apre le pagine di prova"));
+    test.window.click(LISTED.item(2));
+    assert_eq!(test.started(), 3);
+}
+
+#[test]
+fn an_engine_lost_at_the_start_does_not_disturb() {
+    let mut test = Test::new();
+    test.fail(Broken::Silent);
+    assert!(test.window.has("Questa versione apre le pagine di prova"));
+    assert_eq!(test.started(), 1);
+    test.window.click(LISTED.item(0));
+    assert_eq!(test.started(), 2);
+}
+
+#[test]
+fn a_crashed_page_can_be_opened_again() {
+    let mut test = Test::with_page();
+    test.tell([Event::Crashed("motivo".into())]);
+    assert!(test.window.has("La pagina si è interrotta"));
+    test.window.click(REOPEN);
+    assert_eq!(test.started(), 1);
+    assert_eq!(
+        test.commands(),
+        [Command::Open(format!("{SITE}moduli.html"))]
+    );
+}

@@ -508,3 +508,14 @@ fn everything_fits_in_a_small_window_with_large_text() {
         window.press("Indietro");
     }
 }
+
+#[test]
+fn an_isolated_engine_is_declared_before_installing() {
+    let mut window = Window::new(|world| {
+        let engine = entry("pagine", "Pagine", "1.0.0", AUTHOR, "motore = sì\n");
+        world.online[0].1.as_mut().unwrap().entries.push(engine);
+    });
+    window.press("Pagine");
+    window.see("Pagine web");
+    window.see("Contiene un motore isolato, senza rete né documenti");
+}
