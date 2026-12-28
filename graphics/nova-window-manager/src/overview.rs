@@ -1,4 +1,5 @@
-//! Panoramica: una superficie della scrivania copre le finestre e ne mostra le anteprime.
+//! Anteprime delle finestre nelle superfici della scrivania. La panoramica copre le finestre, il pannello accanto al dock
+//! le lascia visibili.
 
 use nova_display_protocol::{Place, Slot};
 
@@ -20,7 +21,10 @@ impl WindowManager {
 
     /// Anteprime di una superficie: ogni finestra e dove va disegnata, in punti, con le sue proporzioni.
     pub fn previews(&self, panel: WindowKey) -> impl Iterator<Item = (&Window, Bounds)> {
-        let panel = self.overview().filter(|window| window.key == panel);
+        let panel = self.windows().find(|window| {
+            let place = window.panel().map(|panel| panel.place);
+            window.key == panel && place.is_some_and(Place::has_previews)
+        });
         let slots = panel.map(|panel| {
             let area = panel.content_bounds();
             let slots = panel.previews.slots();

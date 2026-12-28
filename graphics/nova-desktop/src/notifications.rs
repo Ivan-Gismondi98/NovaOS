@@ -213,6 +213,7 @@ impl State {
             .chain(self.hold_end())
             .chain(self.hold_frame())
             .chain(self.zoom_frame())
+            .chain(self.peek_change())
             .min()
     }
 
@@ -234,6 +235,7 @@ impl State {
         self.received.banner.take_if(|(_, end)| *end <= now);
         self.read_controls();
         self.ask_about_search();
+        self.update_peek();
     }
 
     /// L'elenco si è aperto.

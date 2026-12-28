@@ -50,7 +50,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-clock-protocol`, `services/nova-clock-service` e `services/nova-clock-client`: [data e ora del computer](../services/orologio.md);
 - `services/nova-screen-reader`: [lettore dello schermo](../design/componenti.md#lettore-schermo), a cui si dà una voce;
 - `voice/nova-voice`: [voce italiana](../decisions/0172-voce-italiana.md) del lettore, con un workspace proprio e licenza GPL-3.0-or-later;
-- `voice/nova-natural-voice` e `voice/nova-voice-protocol`: [voce naturale](../decisions/0255-voce-naturale.md) e messaggi con cui `nova-voice` la usa. La prima ha un workspace proprio e richiede un processore con AVX2;
+- `voice/nova-natural-voice` e `voice/nova-voice-protocol`: [voce naturale](../decisions/0265-voce-naturale.md) e messaggi con cui `nova-voice` la usa. La prima ha un workspace proprio e richiede un processore con AVX2;
 - `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio;
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
 - `storage/nova-vfs`, `storage/nova-filesystem`, `storage/nova-fat` e `storage/nova-ntfs`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT, exFAT e NTFS;
@@ -159,9 +159,11 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `--new` | Cancella quel disco e ricomincia. Serve anche per provare i programmi appena compilati |
 | `--usb` | Parte da una [chiavetta simulata](../boot/avvio-da-chiavetta.md), con un disco tutto suo |
 | `--kvm` | Usa il processore del computer: molto più veloce, vedere [Con il processore reale](#con-il-processore-reale) |
-| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `sdl`, che si apre a 1280x800. Con `gtk` la finestra resta a 640x480 finché non la si allarga |
+| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `gtk`, che si apre a 1280x800; la finestra si può allargare. Con `sdl` i clic possono finire altrove, vedere sotto |
 
 La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e i suoni passano da PulseAudio o PipeWire, se rispondono. In WSL2 se ne occupa Windows, con la presa indicata da `PULSE_SERVER`. Se non risponde nessuno, il sistema si apre in silenzio e un messaggio lo dice.
+
+Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, il puntatore resta nell'area di prima: la freccia è in un punto e NOVA OS riceve il clic in un altro. È successo il 28 dicembre 2026 su un computer Windows, e si ripete su Linux con Weston e Xwayland. `gtk` non chiude il mouse. La sua finestra partirebbe da 640x480: `cargo nova desktop` le dà un tema con una dimensione minima di 1280x800, valido solo per quella finestra.
 
 ### Scenari
 
@@ -285,11 +287,12 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |
 | `gesti` | [Gesti scelti da ogni utente](../design/NOVA_INTERACTION_SETTINGS.md), provati con uno schermo tattile virtuale e riportati al profilo Standard da tastiera |
 | `disposizione` | [Edit Mode](../design/NOVA_EDIT_MODE.md): dock spostato, ridimensionato e riordinato con mouse, tocco e tastiera; parti nascoste di barra e launcher |
+| `anteprime` | [Anteprime delle finestre](../decisions/0255-anteprime-dal-dock.md) accanto al dock in basso e a sinistra, con una finestra ridotta a icona e una in un altro desktop |
 | `desktop` | [Desktop virtuali](../display/finestre.md#desktop-virtuali) aperti, chiusi e raggiunti con mouse e tastiera, con finestre spostate dall'uno all'altro, [panoramica](../display/finestre.md#panoramica) e [finestre affiancate](../display/finestre.md#finestre-affiancate) |
 | `accesso` | [Schermata di accesso](../services/identita.md#schermata-di-accesso): primo utente, altri utenti e ospite, e [schermo bloccato](../display/finestre.md#schermo-bloccato) anche dopo due guasti |
 | `lettore` | [Lettore dello schermo](../design/componenti.md#lettore-schermo) con la sola tastiera, testo al 200% e contrasto aumentato, anche a schermo bloccato. Una voce di prova scrive nel registro ciò che direbbe |
 | `voce` | [Voce italiana](../decisions/0172-voce-italiana.md) del lettore, accesa prima dell'accesso e ascoltata da una scheda audio virtuale |
-| `voce-naturale` | [Voce naturale](../decisions/0255-voce-naturale.md) del lettore, ascoltata da una scheda audio virtuale e confrontata con quella prodotta su Linux. L'emulazione impiega molto a prepararla: qui il lettore la attende, su un computer vero no |
+| `voce-naturale` | [Voce naturale](../decisions/0265-voce-naturale.md) del lettore, ascoltata da una scheda audio virtuale e confrontata con quella prodotta su Linux. L'emulazione impiega molto a prepararla: qui il lettore la attende, su un computer vero no |
 | `voce-riserva` | Le stesse frasi di `voce`, dette da eSpeak NG perché la voce naturale non arriva in tempo |
 | `inattivita` | Lo schermo si blocca dopo un minuto senza usare il computer, e la password mostra di nuovo la finestra. Dura circa 90 secondi |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |

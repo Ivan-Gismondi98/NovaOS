@@ -694,8 +694,7 @@ impl Desktop<'_> {
                 shown.surface.view().invalidate();
                 let face = self.state.face(part);
                 shown.surface.draw(&self.display, &face)?;
-                if part == Part::Menu
-                    && let Some(previews) = self.state.previews(shown.surface.view())
+                if let Some(previews) = self.state.previews(part, shown.surface.view())
                     && previews != shown.previews
                 {
                     shown.previews = previews;
