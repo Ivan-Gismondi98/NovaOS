@@ -168,7 +168,7 @@ impl Applications {
         }
     }
 
-    /// Per le impostazioni, quando non hanno richieste in attesa: la pagina che l'utente ha chiesto altrove.
+    /// Per le impostazioni e RustyFiles, quando non hanno richieste in attesa: la pagina che l'utente ha chiesto altrove.
     pub fn page(&mut self) -> Result<Option<String>, Error> {
         loop {
             match self.receive(NOW) {

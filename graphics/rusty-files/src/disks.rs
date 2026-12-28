@@ -61,6 +61,17 @@ pub trait Disks {
         Ok(())
     }
 
+    /// Vero, una volta sola, dopo che l'utente ha chiesto altrove di vedere il Cestino.
+    fn wants_trash(&mut self) -> bool {
+        false
+    }
+
+    /// Da attendere per [`Self::wants_trash`].
+    #[cfg(target_os = "nova")]
+    fn handle(&self) -> Option<&nova_rt::ipc::Handle> {
+        None
+    }
+
     /// La cartella non serve più. Finché resta aperta altri programmi non possono modificare il disco, per esempio per
     /// una copia di sicurezza.
     fn close(&mut self, disk: &Disk);

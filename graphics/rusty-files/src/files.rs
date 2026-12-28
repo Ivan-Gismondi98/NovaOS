@@ -185,6 +185,8 @@ pub struct Files {
     /// Dischi che si stanno modificando.
     changing: Vec<Disk>,
     last_look: Instant,
+    /// L'utente ha chiesto il Cestino dal dock.
+    wants_trash: bool,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) current: usize,
     pub(crate) thumbnails: Thumbnails,
@@ -215,6 +217,7 @@ impl Files {
             can_repair: false,
             changing: Vec::new(),
             last_look: Instant::now(),
+            wants_trash: false,
             tabs: vec![Tab::new(Place::Folder(root.clone()))],
             current: 0,
             thumbnails: Thumbnails::default(),
@@ -553,6 +556,29 @@ impl Files {
             self.current = self.tabs.len() - 1;
             self.arrive();
         }
+    }
+
+    /// Mostra il Cestino. Se la finestra è già in uso, la cartella che mostrava resta nella sua scheda.
+    pub fn open_trash(&mut self) {
+        let trash = self.tabs.iter().position(|tab| tab.place == Place::Trash);
+        if let Some(index) = trash {
+            self.show_tab(index);
+            return;
+        }
+        if !self.is_untouched() {
+            self.add_tab();
+        }
+        self.open(Place::Trash);
+    }
+
+    /// Appena aperta: mostra i documenti e l'utente non ha ancora fatto nulla.
+    fn is_untouched(&self) -> bool {
+        let tab = self.tab();
+        self.tabs.len() == 1
+            && tab.place == Place::Folder(self.root.clone())
+            && tab.back.is_empty()
+            && tab.selected.is_empty()
+            && tab.search.text().is_empty()
     }
 
     fn close_tab(&mut self) {
@@ -1465,6 +1491,13 @@ impl Application for Files {
 
     fn work(&mut self) -> bool {
         let mut has_changed = self.last_look.elapsed() >= self.look_every() && self.look();
+        self.wants_trash |= self.disks.wants_trash();
+        // Una domanda riguarda ciò che si vede: prima la risposta.
+        if self.wants_trash && self.dialog.is_none() {
+            self.wants_trash = false;
+            self.open_trash();
+            has_changed = true;
+        }
         if let Some(mut job) = self.job.take() {
             match job.step() {
                 Ok(true) => self.job = Some(job),
@@ -1508,6 +1541,11 @@ impl Application for Files {
             has_changed |= self.thumbnails.step(&self.tabs[self.current].items);
         }
         has_changed
+    }
+
+    #[cfg(target_os = "nova")]
+    fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
+        self.disks.handle().into_iter().collect()
     }
 
     fn close(&mut self) -> bool {

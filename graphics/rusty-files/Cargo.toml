@@ -16,6 +16,7 @@ nova-volumes = { path = "../../storage/nova-volumes" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
+nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-partition = { path = "../../storage/nova-partition" }

@@ -59,6 +59,8 @@ pub enum Request<'a> {
     /// Apre le impostazioni sulla pagina con questo nome, o ce le porta se sono già aperte. Risposta:
     /// [`Reply::Started`].
     OpenSettings(&'a str),
+    /// Apre RustyFiles sul Cestino, o ce lo porta se è già aperto. Risposta: [`Reply::Started`].
+    OpenTrash,
     /// Applicazione avviata alla posizione indicata, in ordine di avvio.
     GetRunning(u32),
     /// Ferma subito l'applicazione avviata con questo numero, che può perdere ciò che non ha salvato.
@@ -318,6 +320,7 @@ impl<'a> Request<'a> {
             Self::GetUsage(id) => (10, write(buffer, &id.to_le_bytes(), "")),
             Self::ShowPicture(path) => (14, write(buffer, &[], path)),
             Self::OpenSettings(page) => (15, write(buffer, &[], page)),
+            Self::OpenTrash => (16, Some(0)),
         };
         Some((kind, length?))
     }
@@ -361,6 +364,7 @@ impl<'a> Request<'a> {
             13 if data.is_empty() => Self::KeepRestored,
             14 => Self::ShowPicture(str::from_utf8(data).ok()?),
             15 => Self::OpenSettings(str::from_utf8(data).ok()?),
+            16 if data.is_empty() => Self::OpenTrash,
             _ => return None,
         })
     }
@@ -482,8 +486,11 @@ impl Ended {
     }
 }
 
-/// Messaggio che il gestore invia alle impostazioni già aperte: la pagina da mostrare, scelta dall'utente altrove.
+/// Messaggio che il gestore invia alle impostazioni o a RustyFiles, già aperti: la pagina da mostrare, scelta dall'utente
+/// altrove.
 pub const SHOW_PAGE: u32 = 201;
+/// Pagina di RustyFiles con il Cestino.
+pub const TRASH: &str = "cestino";
 
 #[cfg(test)]
 mod tests {
@@ -516,6 +523,7 @@ mod tests {
             Request::GetUsage(7),
             Request::ShowPicture("Viaggi/Città/foto 1.jpg"),
             Request::OpenSettings("copie"),
+            Request::OpenTrash,
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -535,6 +543,7 @@ mod tests {
             (7, b"\x01\x02"),
             (8, b"\x00"),
             (14, b"foto\xff"),
+            (16, b"\x00"),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }
