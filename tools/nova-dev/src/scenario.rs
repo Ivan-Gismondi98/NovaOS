@@ -3142,6 +3142,73 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "browser",
+        description: "NOVA Browser con Servo: pagine, moduli, siti esclusi, dita e ingrandimento; serve prima `cargo nova engine --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Browser),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Motore pronto in",
+            "Prima pagina in",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Motore pronto in",
+            "Prima pagina in",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "browser-guasti",
+        description: "NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria: un altro riparte",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::BrowserFaults),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Motore isolato rifiutato a un'applicazione",
+            "Motore pronto in",
+            "motore perso",
+            "motore perso",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "motore perso",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "browser-memoria",
+        description: "NOVA Browser su un computer senza memoria per il motore: non si apre, e le altre applicazioni restano",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::BrowserMemory),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "linux-finestre",
         description: "un programma per Linux con una finestra propria: testo, puntatore, tocco, menu e dimensioni",
         program: Program::Kernel,
@@ -3632,9 +3699,11 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     let failed = Mutex::new(Vec::new());
     thread::scope(|scope| {
         for scenario in ALL {
-            if matches!(scenario.devices, Devices::Engine { is_real: true })
-                && engine::folder().is_err()
-            {
+            let needs_servo = matches!(
+                scenario.devices,
+                Devices::Engine { is_real: true } | Devices::Desktop(Script::Browser)
+            );
+            if needs_servo && engine::folder().is_err() {
                 // Compilare Servo richiede fino a un'ora: si fa solo a richiesta.
                 println!(
                     "Scenario {}: tralasciato, manca `cargo nova engine --test`.",

@@ -138,7 +138,7 @@ impl Surface {
         let Some(clipboard) = self.clipboard.take() else {
             return false;
         };
-        let limit = if self.view.is_pasting_into_grid(app) {
+        let limit = if self.view.uses_whole_clipboard(app) {
             MAX_CLIPBOARD
         } else {
             MAX_READ
@@ -412,6 +412,7 @@ fn show(
                 surface.window.resize(display, wanted)?;
             }
         }
+        surface.view().settle(app);
         surface.draw(display, app)?;
     }
 }

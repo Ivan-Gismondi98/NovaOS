@@ -75,6 +75,8 @@ const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
 const FREE_MEMORY: u64 = 32 << 20;
+/// Con il motore delle pagine, che ne può occupare fino a 640 MiB.
+const ENGINE_MEMORY: u64 = 700 << 20;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 6;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
@@ -625,7 +627,8 @@ impl Manager {
             || is_disks
             || is_security
             || is_store
-            || is_vault;
+            || is_vault
+            || application.manifest.uses_engine;
         let same = |running: &&Running| is_single && running.is_single && running.name == name;
         if let Some(running) = self.running.iter().find(same) {
             return Ok(running.id);
@@ -633,9 +636,10 @@ impl Manager {
         if self.running.len() >= MAX_RUNNING {
             return Err(Refusal::Limit);
         }
-        check_memory(name)?;
         let is_linux = application.manifest.platform == Platform::Linux;
-        if is_linux && !nova_launcher::supports_linux() {
+        let uses_engine = application.manifest.uses_engine;
+        check_memory(name, uses_engine)?;
+        if (is_linux || uses_engine) && !nova_launcher::supports_linux() {
             return Err(Refusal::Compatibility);
         }
         let Channels {
@@ -941,15 +945,20 @@ fn give_requests(command: &mut Command) -> io::Result<Channel> {
 }
 
 /// Rifiuta un'altra applicazione se la memoria della sessione è quasi piena.
-fn check_memory(name: &str) -> Result<(), Refusal> {
+fn check_memory(name: &str, uses_engine: bool) -> Result<(), Refusal> {
+    let (needed, refusal) = if uses_engine {
+        (ENGINE_MEMORY, Refusal::EngineMemory)
+    } else {
+        (FREE_MEMORY, Refusal::Memory)
+    };
     let usage = process::own_usage().map_err(|_| Refusal::Unavailable)?;
     let free = usage.limit.saturating_sub(usage.pages) * PAGE;
-    if free >= FREE_MEMORY {
+    if free >= needed {
         return Ok(());
     }
     let limit = usage.limit * PAGE;
-    eprintln!("{name} non avviata: liberi {free} byte su {limit}");
-    Err(Refusal::Memory)
+    eprintln!("{name} non avviata: liberi {free} byte su {limit}, ne servono {needed}");
+    Err(refusal)
 }
 
 fn usage(handle: &Handle) -> Result<Reply, Refusal> {

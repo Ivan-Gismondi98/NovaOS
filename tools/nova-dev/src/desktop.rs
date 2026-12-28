@@ -12,7 +12,7 @@ use crate::check::{POLL_INTERVAL, wait_for};
 use crate::interaction::User;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
-use crate::{Error, components, hotplug, usb, volume};
+use crate::{Error, components, engine, hotplug, linux, usb, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
@@ -57,6 +57,12 @@ pub(crate) enum Script {
     Monitor,
     /// Immagini dello schermo, salvate o scartate.
     Shot,
+    /// NOVA Browser con il motore vero e le pagine che contiene.
+    Browser,
+    /// NOVA Browser con un motore che si comporta male.
+    BrowserFaults,
+    /// NOVA Browser su un computer senza memoria per il motore.
+    BrowserMemory,
     /// Un programma per Linux con una finestra propria.
     LinuxWindows,
     /// Una shell per Linux in RustyTerminal.
@@ -131,6 +137,9 @@ impl Script {
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
             Self::Shot => "schermata",
+            Self::Browser => "browser",
+            Self::BrowserFaults => "browser-guasti",
+            Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
             Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
@@ -173,7 +182,17 @@ fn expected(directory: &Path) -> PathBuf {
 pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
     let path = expected(directory);
     let path = path.to_str().ok_or("percorso temporaneo non valido")?;
-    volume::reference_desktop(&["run", "--", path, script.name()])
+    let arguments = ["run", "--", path, script.name()];
+    match script {
+        Script::Browser => {
+            let (motor, fonts) = engine::reference(&directory.join("caratteri.xml"))?;
+            volume::reference_browser(&arguments, &motor, Some(&fonts))
+        }
+        Script::BrowserFaults => {
+            volume::reference_browser(&arguments, &linux::fake_engine()?, None)
+        }
+        _ => volume::reference_desktop(&arguments),
+    }
 }
 
 pub(crate) fn check_desktop(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -339,6 +358,26 @@ pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) ->
     check(Script::LinuxWindows, directory, log, end)
 }
 
+pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Browser, directory, log, end)
+}
+
+pub(crate) fn check_browser_faults(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::BrowserFaults, directory, log, end)
+}
+
+pub(crate) fn check_browser_memory(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::BrowserMemory, directory, log, end)
+}
+
 pub(crate) fn check_vault(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Vault, directory, log, end)
 }
@@ -453,6 +492,11 @@ fn run(
         // Con un altro ingrandimento il puntatore resta dov'era, ma i punti dello schermo sono altri.
         ["puntatore", x, y] => {
             user.set_pointer((x.parse()?, y.parse()?));
+            Ok(())
+        }
+        // Come sopra, per chi entra con il proprio ingrandimento.
+        ["schermo-ingrandito", percent] => {
+            user.enlarge(percent.parse()?);
             Ok(())
         }
         ["velocita", percent] => {

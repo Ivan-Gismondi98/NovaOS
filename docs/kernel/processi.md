@@ -77,7 +77,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 
 ## Thread
 
-Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): oggi li riceve solo il [motore di NOVA Browser](../browser/motore.md). Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
+Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): oggi ne riceve 96 solo il [motore di NOVA Browser](../browser/motore.md). Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
 
 - **Lo stack lo crea il kernel**, anche più grande della memoria del processo, che conta solo la parte usata. Sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
 - **La fine si attende** con l'handle restituito all'avvio.

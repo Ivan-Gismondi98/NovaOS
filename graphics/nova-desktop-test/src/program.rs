@@ -160,6 +160,15 @@ pub(crate) fn show_desktop() -> u32 {
     end.code()
 }
 
+/// Solo un pacchetto che lo dichiara può avviare un motore isolato. Il traduttore c'è quando l'applicazione sta accanto a
+/// NOVA Browser.
+fn check_no_engine() {
+    let translator = "/programmi/compatibilita/linux";
+    assert!(!std::path::Path::new(translator).exists());
+    std::process::Command::new(translator).spawn().unwrap_err();
+    println!("Motore isolato rifiutato a un'applicazione");
+}
+
 /// Un'applicazione non può mettersi sopra a tutte le finestre.
 fn check_refusal(display: &Display) {
     let size = Size::new(200, 100).unwrap();
@@ -190,6 +199,7 @@ fn check_refusal(display: &Display) {
 pub(crate) fn run_application() {
     let door = Door(service(SERVICE));
     check_refusal(&Display(door.open().unwrap()));
+    check_no_engine();
     let size = Size::new(SIZE.0, SIZE.1).unwrap();
     let options = nova_ui::Options {
         title: "Appunti",

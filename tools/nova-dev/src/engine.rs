@@ -1,5 +1,5 @@
-//! Pacchetto del motore di NOVA Browser: Servo, le librerie di Ubuntu che usa e i caratteri. Non fa parte del sistema:
-//! chi usa il browser lo installa a parte.
+//! Pacchetto di NOVA Browser: la finestra, e il motore con Servo, le librerie di Ubuntu che usa e i caratteri. Non fa
+//! parte del sistema: chi lo vuole lo installa a parte.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -10,10 +10,12 @@ use std::process::Command;
 use crate::package::{self, read_key};
 use crate::release::{add, add_libraries, write};
 use crate::screen::{self, Screenshot};
-use crate::{Error, cargo, dependencies, image, linux, progress, volume};
+use crate::{Error, cargo, dependencies, image, linux, progress, std_library, volume};
 
 /// Identificatore del pacchetto.
-const NAME: &str = "motore-browser";
+pub(crate) const NAME: &str = "nova-browser";
+/// Cartella del motore nel pacchetto. La conosce anche `browser/nova-browser`, `engine.rs`.
+pub(crate) const ENGINE: &str = "motore";
 const EXECUTABLE: &str = "nova-engine";
 /// Caratteri del sistema, per gli alfabeti che mancano ai successivi.
 const FONTS: &str = "graphics/nova-renderer/assets";
@@ -68,8 +70,6 @@ const FONT_SETTINGS: &str = r#"<?xml version="1.0"?>
   </match>
 </fontconfig>
 "#;
-const NOTICE: &str = "Componente di NOVA Browser: non si avvia da solo.\n";
-
 fn output() -> PathBuf {
     progress::root().join("target/nova/motore")
 }
@@ -80,17 +80,27 @@ pub(crate) fn folder() -> Result<PathBuf, Error> {
     if folder.join(nova_app_manifest::SEAL).exists() {
         return Ok(folder);
     }
-    Err("il motore del browser non è pronto: cargo nova engine --test".into())
+    Err("NOVA Browser non è pronto: cargo nova engine --test".into())
+}
+
+pub(crate) fn manifest() -> Result<String, Error> {
+    let path = progress::root().join("browser/nova-browser/applicazione.txt");
+    Ok(fs::read_to_string(path)?)
+}
+
+/// Il motore del pacchetto, da eseguire su Linux, e le impostazioni dei suoi caratteri, scritte in `settings`.
+pub(crate) fn reference(settings: &Path) -> Result<(PathBuf, PathBuf), Error> {
+    let folder = folder()?.join(ENGINE);
+    let shared = folder.join("usr/share/fonts");
+    let text = FONT_SETTINGS.replace("/usr/share/fonts", &shared.to_string_lossy());
+    fs::write(settings, text)?;
+    Ok((folder.join("usr/bin").join(EXECUTABLE), settings.into()))
 }
 
 /// Confronta la prima pagina della prova, in RGBA, con quella che lo stesso motore disegna su Linux. Le conserva accanto a
 /// `output`, da guardare.
 pub(crate) fn check_image(image: &[u8], output: &Path) -> Result<(), Error> {
-    let fonts = output.with_extension("caratteri.xml");
-    let folder = folder()?.join(nova_app_manifest::ROOT);
-    let shared = folder.join("usr/share/fonts");
-    let settings = FONT_SETTINGS.replace("/usr/share/fonts", &shared.to_string_lossy());
-    fs::write(&fonts, settings)?;
+    let (program, fonts) = reference(&output.with_extension("caratteri.xml"))?;
     let expected = output.with_extension("rgba");
     image::execute(
         cargo::command()
@@ -102,7 +112,7 @@ pub(crate) fn check_image(image: &[u8], output: &Path) -> Result<(), Error> {
                 "nova-engine-test",
                 "--",
             ])
-            .arg(folder.join("usr/bin").join(EXECUTABLE))
+            .arg(program)
             .arg(&expected)
             .env("FONTCONFIG_FILE", &fonts),
     )?;
@@ -160,7 +170,7 @@ pub(crate) fn create(path: Option<&Path>) -> Result<(), Error> {
     if folder.exists() {
         fs::remove_dir_all(&folder)?;
     }
-    let system = folder.join(nova_app_manifest::ROOT);
+    let system = folder.join(ENGINE);
     let program = system.join("usr/bin").join(EXECUTABLE);
     for path in [
         "usr/bin",
@@ -210,12 +220,12 @@ pub(crate) fn create(path: Option<&Path>) -> Result<(), Error> {
         &folder.join("licenze.txt"),
         licenses(&root, &system)?.as_bytes(),
     )?;
-    fs::write(folder.join(nova_app_manifest::PROGRAM), NOTICE)?;
-    let manifest = format!(
-        "identificativo = {NAME}\nnome = Motore di NOVA Browser\nversione = 0.1.0\n\
-         editore = NOVA OS\ndescrizione = Disegna le pagine web con Servo\n"
-    );
-    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    let programs = std_library::programs()?;
+    fs::copy(
+        volume::find(&programs, NAME)?,
+        folder.join(nova_app_manifest::PROGRAM),
+    )?;
+    fs::write(folder.join(nova_app_manifest::FILE), manifest()?)?;
 
     let target = output.join(format!("{NAME}.nova"));
     package::write(&folder, &key, &target)?;
@@ -255,7 +265,7 @@ fn certificates() -> Result<Vec<u8>, Error> {
 /// Condizioni di Servo, delle librerie in Rust, di quelle di Ubuntu e dei caratteri.
 fn licenses(root: &Path, system: &Path) -> Result<String, Error> {
     let mut text = String::new();
-    let missing = add_libraries(&mut text, root, &[dependencies::ENGINE])?;
+    let missing = add_libraries(&mut text, root, &["graphics", dependencies::ENGINE])?;
     for file in ["OFL.txt", "OFL-arabic.txt", "OFL-hebrew.txt"] {
         let path = Path::new(FONTS).join(file);
         add(&mut text, &root.join(&path), &path)?;

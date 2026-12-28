@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::env;
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write, stdin, stdout};
@@ -17,14 +18,39 @@ use nova_engine_protocol::{Command, Event, Fault, MEMORY, Size, receive, send};
 const LARGE: usize = 1 << 30;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let memory = OpenOptions::new().write(true).open(MEMORY)?;
+    // Su Linux il percorso lo sceglie chi lo avvia, come per il motore vero.
+    let place = env::args().nth(1);
+    let is_local = place.is_some();
+    let memory = OpenOptions::new()
+        .write(true)
+        .open(place.as_deref().unwrap_or(MEMORY))?;
     let mut size = Size::default();
     say(&Event::Ready);
     loop {
         match receive(&mut stdin().lock()) {
             Ok(Command::Resize(new)) => size = new,
             Ok(Command::Ping(number)) => say(&Event::Alive(number)),
-            Ok(Command::Open(task)) => perform(&task, &memory, size)?,
+            Ok(Command::Open(address)) => {
+                // NOVA Browser apre solo indirizzi interi: conta l'ultima parte.
+                let task = match address.rsplit_once('/') {
+                    Some((_, task)) => {
+                        if task != "silenzio" {
+                            say(&Event::Address {
+                                address: address.clone(),
+                                has_back: false,
+                                has_forward: false,
+                            });
+                        }
+                        task
+                    }
+                    None => &address,
+                };
+                // Lì non c'è un limite da superare.
+                if is_local && task == "memoria" {
+                    abort();
+                }
+                perform(task, &memory, size, is_local)?;
+            }
             Ok(_) => {}
             Err(Fault::Closed) => return Ok(()),
             Err(fault) => return Err(format!("{fault:?}").into()),
@@ -37,7 +63,7 @@ fn say(event: &Event) {
     let _ = send(event, &mut stdout().lock());
 }
 
-fn perform(task: &str, memory: &File, size: Size) -> io::Result<()> {
+fn perform(task: &str, memory: &File, size: Size, is_local: bool) -> io::Result<()> {
     let answer = match task {
         "isolamento" => escape().map_or_else(|| "isolato".into(), |way| format!("aperto: {way}")),
         "thread" => count_threads().to_string(),
@@ -54,8 +80,10 @@ fn perform(task: &str, memory: &File, size: Size) -> io::Result<()> {
             let image: Vec<u8> = (0..pixels).flat_map(|at| [at as u8, 1, 2, 255]).collect();
             memory.write_all_at(&image, 0)?;
             // Oltre la fine, e in lettura, no.
-            assert!(memory.write_all_at(&[0], 1 << 40).is_err());
-            assert!(File::open(MEMORY).is_err());
+            if !is_local {
+                assert!(memory.write_all_at(&[0], 1 << 40).is_err());
+                assert!(File::open(MEMORY).is_err());
+            }
             say(&Event::Image(size));
             return Ok(());
         }

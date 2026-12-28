@@ -166,6 +166,12 @@ pub(crate) enum Kind {
         grid: Arc<Grid>,
         cell: Cell,
     },
+    Page {
+        label: String,
+        picture: Option<Bitmap>,
+        /// Pixel dell'immagine per ogni punto.
+        scale: f32,
+    },
     Button {
         label: String,
         icon: Option<&'static str>,
@@ -415,6 +421,25 @@ impl Node {
             line: line.into(),
             grid,
             cell,
+        };
+        Self::with_kind(Some(id), kind)
+            .width(Length::Fill)
+            .height(Length::Fill)
+    }
+
+    /// Contenuto disegnato da altri, per esempio una pagina web, che riempie lo spazio disponibile. Riceve puntatore, tasti
+    /// e testo come la griglia. L'immagine parte dall'angolo in alto a sinistra, con un pixel per ogni pixel dello schermo
+    /// se `scale` è quella della finestra. Una schermata ne contiene al massimo una.
+    pub fn page(
+        id: WidgetId,
+        label: impl Into<String>,
+        picture: Option<Bitmap>,
+        scale: f32,
+    ) -> Self {
+        let kind = Kind::Page {
+            label: label.into(),
+            picture,
+            scale,
         };
         Self::with_kind(Some(id), kind)
             .width(Length::Fill)
