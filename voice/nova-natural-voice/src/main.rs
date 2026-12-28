@@ -6,8 +6,8 @@ use std::fmt::Display;
 use std::io;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::process::{self, ExitCode};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Instant;
 
@@ -39,20 +39,22 @@ fn run() -> Result<(), Box<dyn Error>> {
         .and_then(|text| text.to_str()?.parse().ok());
     xn::set_num_threads(threads.unwrap_or(1));
 
-    let voice = Voice::open(&folder)?;
-    let mut output = io::stdout().lock();
-    Reply::Ready(speed(&voice)?).write(&mut output)?;
-
     let (sender, phrases) = mpsc::channel();
+    // Prima del modello: chi ha avviato il programma può chiudersi in qualsiasi momento.
     thread::spawn(move || {
         let mut input = io::stdin().lock();
-        // Alla fine dell'ingresso `sender` si chiude, e il programma termina.
         while let Ok(Some(phrase)) = Phrase::read(&mut input) {
             if sender.send(phrase).is_err() {
                 break;
             }
         }
+        // Nessuno ascolta più: non si finisce il calcolo in corso.
+        process::exit(0);
     });
+
+    let voice = Voice::open(&folder)?;
+    let mut output = io::stdout().lock();
+    Reply::Ready(speed(&voice)?).write(&mut output)?;
 
     let mut next = phrases.recv().ok();
     while let Some(phrase) = next.take() {
@@ -76,14 +78,9 @@ fn say(
     let mut newer = None;
     let mut written = Ok(());
     let result = voice.say(&phrase.text, |samples| {
-        match phrases.try_recv() {
-            Ok(phrase) => {
-                newer = Some(phrase);
-                return ControlFlow::Break(());
-            }
-            // Chi ascoltava non c'è più.
-            Err(TryRecvError::Disconnected) => return ControlFlow::Break(()),
-            Err(TryRecvError::Empty) => {}
+        if let Ok(phrase) = phrases.try_recv() {
+            newer = Some(phrase);
+            return ControlFlow::Break(());
         }
         let samples = samples.iter().copied().map(integer).collect();
         written = Reply::Samples(phrase.number, samples).write(output);

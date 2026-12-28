@@ -184,7 +184,9 @@ mod tests {
             let (input, near) = io::pipe().unwrap();
             let (far, output) = io::pipe().unwrap();
             let (sender, news) = mpsc::channel();
-            let wake = move || drop(sender.send(()));
+            let wake = move || {
+                let _ = sender.send(());
+            };
             Self {
                 natural: Natural::start(move || Ok((near, far)), wake).unwrap(),
                 news,
@@ -248,7 +250,10 @@ mod tests {
 
         let failed = || Err::<(PipeWriter, io::PipeReader), _>(io::ErrorKind::NotFound.into());
         let (sender, news) = mpsc::channel();
-        let natural = Natural::start(failed, move || drop(sender.send(()))).unwrap();
+        let natural = Natural::start(failed, move || {
+            let _ = sender.send(());
+        })
+        .unwrap();
         news.recv().unwrap();
         assert!(!natural.say("prima"));
     }
