@@ -22,6 +22,6 @@ pub use nova_ui_core as core;
 pub use date::{calendar, first_second, short_date};
 pub use fold::fold;
 pub use size::size;
-pub use view::{Application, ClipboardRequest, Drag, GridEvent, Shortcut, View};
+pub use view::{Application, ClipboardRequest, Drag, GridEvent, Pinch, Shortcut, View};
 #[cfg(target_os = "nova")]
 pub use window::{Center, Options, Problem, Surface, run, run_centered};

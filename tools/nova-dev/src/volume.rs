@@ -1566,18 +1566,21 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
 /// Ogni utente trova nei propri documenti le immagini che ha salvato, e solo quelle.
 pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    for (user, shown) in [(1000, "mario-menu"), (1001, "anna-scartata")] {
+    for (user, shown, part) in [
+        (1000, "mario-menu", None),
+        (1001, "anna-scartata", Some("330,236,328,176")),
+    ] {
         let folder = format!("/utenti/{user}/documenti/Immagini");
         let saved = read_file(&volume, &format!("{folder}/Schermo 1.png"))?;
         let path = directory.join("schermata.png");
         fs::write(&path, saved)?;
-        crate::desktop::compare_shot(directory, &path, shown)?;
+        crate::desktop::compare_shot(directory, &path, shown, part)?;
         expect_file(&volume, &format!("{folder}/Schermo 2.png"), b"")?;
     }
     let saved = read_file(&volume, "/utenti/1000/documenti/Viaggi/Schermo 2.png")?;
     let path = directory.join("schermata.png");
     fs::write(&path, saved)?;
-    crate::desktop::compare_shot(directory, &path, "mario-chiusa")?;
+    crate::desktop::compare_shot(directory, &path, "mario-chiusa", None)?;
     Ok(())
 }
 

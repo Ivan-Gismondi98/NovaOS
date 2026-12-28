@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 267 voci, 8 sono complete, 196 funzionano solo in QEMU e 63 sono da fare.
+Su 269 voci, 8 sono complete, 198 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 267 voci, 8 sono complete, 196 funzionano solo in QEMU e 63 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 64 | 6 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 66 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -357,7 +357,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- RustyPhotos apre le immagini JPEG e PNG da RustyFiles o dal menu, le ingrandisce, le ruota e passa alle altre della stessa cartella. Vede solo quella cartella e non può cambiare nulla.
+- RustyPhotos apre le immagini JPEG e PNG da RustyFiles o dal menu, le ingrandisce, anche con due dita, le ruota e passa alle altre della stessa cartella. Vede solo quella cartella e non può cambiare nulla.
 
 ![RustyStore in NOVA OS: le applicazioni di un archivio con un aggiornamento, e una da installare con ciò che le serve](docs/design/prototipo/nova-os-rustystore.jpg)
 
@@ -375,7 +375,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- Il tasto Stamp apre RustyShot: mostra un'immagine dello schermo, menu aperti compresi, e la salva in PNG solo se lo si chiede. Vede soltanto la cartella Immagini; per salvare altrove è il sistema a chiedere dove, e RustyShot non vede le altre cartelle. In QEMU il file riletto dal disco coincide con lo schermo.
+- Il tasto Stamp apre RustyShot: mostra un'immagine dello schermo, menu aperti compresi, e la salva in PNG solo se lo si chiede, intera o solo nella parte scelta. Vede soltanto la cartella Immagini; per salvare altrove è il sistema a chiedere dove, e RustyShot non vede le altre cartelle. In QEMU il file riletto dal disco coincide con lo schermo.
 - Le applicazioni occupano la memoria solo quando serve: in QEMU con 1 GB se ne tengono aperte molte insieme. Se non ce n'è più, la scrivania lo dice invece di aprirne una che si interromperebbe.
 
 ![RustyTerminal in NOVA OS: bash di Ubuntu con testo colorato e una cornice in NOVA Pure, e un programma finito con un errore in NOVA Deep Blue](docs/design/prototipo/nova-os-terminale.jpg)

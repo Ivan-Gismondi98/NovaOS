@@ -353,13 +353,24 @@ impl<'a> User<'a> {
         count: u32,
         place: Option<(u32, u32)>,
     ) -> Result<(), Error> {
+        self.fingers_apart(kind, count, place, 50)
+    }
+
+    /// Come [`Self::fingers`], con le dita a `gap` pixel l'una dall'altra.
+    pub(crate) fn fingers_apart(
+        &mut self,
+        kind: &str,
+        count: u32,
+        place: Option<(u32, u32)>,
+        gap: u32,
+    ) -> Result<(), Error> {
         let mut events = Vec::new();
         for finger in 0..count {
             events.push(touch(kind, finger, "x", 0));
             if let Some((x, y)) = place {
                 // Il centro del punto, così l'arrotondamento non lo sposta.
                 let scaled = |value: u32, side: u32| (2 * value + 1) * (MAXIMUM + 1) / (2 * side);
-                let x = scaled(x + 50 * finger, SCREEN.0);
+                let x = scaled(x + gap * finger, SCREEN.0);
                 events.push(touch("data", finger, "x", x));
                 events.push(touch("data", finger, "y", scaled(y, SCREEN.1)));
             }

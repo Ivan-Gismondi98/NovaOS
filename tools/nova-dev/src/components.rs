@@ -105,6 +105,18 @@ pub(crate) fn act(user: &mut User<'_>, words: &[&str]) -> Result<(), Error> {
             user.fingers("update", 1, Some((x.parse()?, y.parse()?)))
         }
         ["dito-su"] => user.fingers("end", 1, None),
+        // La prima delle due dita, e quanto è lontana l'altra.
+        [action @ ("due-dita-giu" | "due-dita"), x, y, gap] => {
+            let kind = if *action == "due-dita" {
+                "update"
+            } else {
+                "begin"
+            };
+            thread::sleep(STEP);
+            let place = Some((x.parse()?, y.parse()?));
+            user.fingers_apart(kind, 2, place, gap.parse()?)
+        }
+        ["due-dita-su"] => user.fingers("end", 2, None),
         _ => Err("azione sconosciuta".into()),
     }
 }

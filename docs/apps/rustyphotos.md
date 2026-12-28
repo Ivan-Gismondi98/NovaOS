@@ -18,6 +18,10 @@ In [RustyFiles](rustyfiles.md) scegli un'immagine e premi **Apri**, oppure fai u
 | Vederla intera | «Adatta» | 0 |
 | Ruotare di un quarto di giro | «Ruota» | R |
 
+Su uno schermo tattile un dito sposta l'immagine ingrandita e due dita la ingrandiscono, la riducono e la spostano. Il punto tra le dita resta tra le dita.
+
+Le immagini aggiunte alla cartella compaiono dopo qualche secondo. Quella che stai guardando resta anche se viene eliminata.
+
 In basso si leggono nome, posizione nella cartella, dimensioni e ingrandimento. La rotazione non cambia il file.
 
 ## Permessi
@@ -26,14 +30,12 @@ Vede soltanto la cartella dell'immagine aperta, in sola lettura, e quelle che co
 
 ## Prove
 
-- **Su Linux:** la finestra con mouse e tastiera su immagini vere: ordine, file rovinato o assente, cartella vuota, ingrandimento, spostamento fino al bordo, rotazione, testo al 200% nella finestra più piccola. Lettura di immagini girate, progressive, trasparenti, troncate e alterate.
-- **In QEMU, scenario `rustyphotos`:** `mario` apre una fotografia da RustyFiles, la ingrandisce, la trascina, passa alla successiva e la ruota. `anna`, con testo grande, la apre dal dock. Ogni punto dello schermo si confronta con l'immagine attesa.
+- **Su Linux:** la finestra con mouse, dito e tastiera su immagini vere: ordine, file rovinato o assente, cartella vuota, ingrandimento, spostamento fino al bordo, rotazione, cartella che cambia, testo al 200% nella finestra più piccola. Lettura di immagini girate, progressive, trasparenti, troncate e alterate.
+- **In QEMU, scenario `rustyphotos`:** `mario` apre una fotografia da RustyFiles, la ingrandisce, la trascina, passa alla successiva e la ruota. `anna`, con testo grande, la apre dal dock e la ingrandisce con i pulsanti e con due dita. Ogni punto dello schermo si confronta con l'immagine attesa.
 
 ## Limiti attuali
 
 - Solo i documenti: un'immagine su un disco esterno va prima copiata.
 - Solo JPEG e PNG, con i [limiti dell'anteprima](rustyfiles.md#limiti-attuali).
 - Oltre 6 milioni di pixel l'immagine si vede ridotta, anche ingrandita.
-- Con il tocco si usano i pulsanti: l'immagine non si trascina e non si ingrandisce con due dita.
 - I profili di colore vengono ignorati, e le immagini animate restano ferme.
-- Le immagini aggiunte alla cartella mentre la finestra è aperta non compaiono.

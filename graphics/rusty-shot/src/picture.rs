@@ -1,7 +1,11 @@
 //! Dai pixel dello schermo al file PNG e all'anteprima.
 
+use std::io::Cursor;
+
 use nova_ui::core::Bitmap;
-use png::{BitDepth, ColorType, Compression};
+use png::{BitDepth, ColorType, Compression, Decoder};
+
+use crate::region::Region;
 
 /// Lato più lungo dell'anteprima, in pixel.
 const SIDE: usize = 1280;
@@ -53,6 +57,63 @@ impl Picture {
             file,
             preview,
         })
+    }
+
+    /// Una parte di quest'immagine. Assente se non si può leggere, o se `region` ne esce.
+    #[must_use]
+    pub fn cut(&self, region: Region) -> Option<Self> {
+        if region.right() > self.width || region.bottom() > self.height {
+            return None;
+        }
+        let mut reader = Decoder::new(Cursor::new(&self.file)).read_info().ok()?;
+        for _ in 0..region.y {
+            reader.next_row().ok()??;
+        }
+        let mut is_whole = true;
+        let first = region.x as usize;
+        let cut = Self::new(region.width, region.height, |_, row| {
+            let Ok(Some(line)) = reader.next_row() else {
+                is_whole = false;
+                return;
+            };
+            let pixels = &line.data().as_chunks::<3>().0[first..];
+            for (pixel, &[r, g, b]) in row.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
+                *pixel = [r, g, b, u8::MAX];
+            }
+        });
+        cut.ok().filter(|_| is_whole)
+    }
+
+    /// L'anteprima, con ciò che resta fuori da `region` più scuro e un bordo che si vede su ogni colore.
+    pub(crate) fn mark(&self, region: Region) -> Option<Bitmap> {
+        let (width, height) = (self.preview.width(), self.preview.height());
+        let place = |at: u32, side: u32, to: u16| {
+            (u64::from(at) * u64::from(to) / u64::from(side.max(1))) as usize
+        };
+        let columns = place(region.x, self.width, width)..place(region.right(), self.width, width);
+        let rows =
+            place(region.y, self.height, height)..place(region.bottom(), self.height, height);
+        let mut pixels = self.preview.pixels().to_vec();
+        for (y, line) in pixels.chunks_exact_mut(usize::from(width) * 4).enumerate() {
+            for (x, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                if !columns.contains(&x) || !rows.contains(&y) {
+                    for color in &mut pixel[..3] {
+                        *color /= 3;
+                    }
+                    continue;
+                }
+                let edge = (x - columns.start)
+                    .min(columns.end - 1 - x)
+                    .min(y - rows.start)
+                    .min(rows.end - 1 - y);
+                match edge {
+                    0..3 => *pixel = [u8::MAX; 4],
+                    3..6 => *pixel = [0, 0, 0, u8::MAX],
+                    _ => {}
+                }
+            }
+        }
+        Bitmap::new(width, height, pixels)
     }
 
     /// Il file PNG.

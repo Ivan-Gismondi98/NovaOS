@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use std::{fs, io, mem};
 
 use nova_pictures::{Limit, Loading, Step};
@@ -10,7 +10,7 @@ use nova_ui::core::{
     Action, Align, Bitmap, ButtonStyle, Layer, Length, Node, Point, Rect, TextRole, WidgetId,
 };
 use nova_ui::theme::{ResolvedTheme, base};
-use nova_ui::{Application, Drag, Shortcut, fold};
+use nova_ui::{Application, Drag, Pinch, Shortcut, fold};
 
 use crate::crop::{Zone, crop, turn};
 
@@ -35,6 +35,10 @@ const MAX_NAMES: usize = 10_000;
 /// Ingrandimento massimo, rispetto ai pixel dell'immagine in memoria.
 const MAX_ZOOM: f32 = 8.0;
 const ZOOM_STEP: f32 = 1.25;
+/// Ogni quanto si guarda se nella cartella ci sono immagini nuove.
+const LOOK: Duration = Duration::from_secs(2);
+/// Leggere i nomi non deve occupare più di una parte su tante del tempo.
+const LOOK_SHARE: u32 = 50;
 /// Parte della finestra percorsa da una freccia.
 const PAN: f32 = 0.2;
 /// Larghezza in cui i comandi stanno su una riga sola, e di una riga, con il testo al 100%.
@@ -70,6 +74,9 @@ pub struct Photos {
     shown: RefCell<((f32, f32), Option<Shown>)>,
     /// Dove si trovava il puntatore che trascina.
     dragged: Option<Point>,
+    /// Quando si guarda di nuovo che cosa contiene la cartella.
+    next_look: Instant,
+    look_every: Duration,
 }
 
 /// Immagini di una cartella, nell'ordine in cui si sfogliano, e quella modificata per ultima.
@@ -126,23 +133,63 @@ impl Photos {
             center: (0.5, 0.5),
             shown: RefCell::default(),
             dragged: None,
+            next_look: Instant::now(),
+            look_every: LOOK,
         };
-        let Ok((names, last)) = names(&photos.folder) else {
+        let Ok((names, last)) = photos.read_names() else {
             photos.content = Content::Nothing("La cartella non si può leggere.");
             return photos;
         };
         photos.names = names;
         let wanted = name.map(String::from).or(last);
+        photos.show(wanted);
+        photos
+    }
+
+    /// Legge i nomi, e sceglie quando farlo di nuovo: una cartella lenta si guarda più di rado.
+    fn read_names(&mut self) -> io::Result<(Vec<String>, Option<String>)> {
+        let start = Instant::now();
+        let result = names(&self.folder);
+        self.look_every = (start.elapsed() * LOOK_SHARE).max(LOOK);
+        self.next_look = Instant::now() + self.look_every;
+        result
+    }
+
+    /// Segue ciò che è cambiato nella cartella. Vero se c'è qualcosa di nuovo da mostrare.
+    pub fn look(&mut self) -> bool {
+        // Una cartella che per un momento non si legge non fa sparire nulla.
+        let Ok((mut names, last)) = self.read_names() else {
+            return false;
+        };
+        let Some(current) = self.names.get(self.current).cloned() else {
+            self.names = names;
+            self.show(last);
+            return !self.names.is_empty();
+        };
+        // Quella che si sta guardando resta, anche se il file non c'è più.
+        self.current = names
+            .iter()
+            .position(|name| *name == current)
+            .unwrap_or_else(|| {
+                let place = names.partition_point(|name| fold(name) < fold(&current));
+                names.insert(place, current);
+                place
+            });
+        let has_changed = names != self.names;
+        self.names = names;
+        has_changed
+    }
+
+    fn show(&mut self, wanted: Option<String>) {
         if let Some(wanted) = wanted {
-            let place = photos.names.iter().position(|name| *name == wanted);
+            let place = self.names.iter().position(|name| *name == wanted);
             // Il contenuto conta più del nome: il file richiesto si prova comunque.
-            photos.current = place.unwrap_or_else(|| {
-                photos.names.insert(0, wanted);
+            self.current = place.unwrap_or_else(|| {
+                self.names.insert(0, wanted);
                 0
             });
-            photos.open();
+            self.open();
         }
-        photos
     }
 
     fn open(&mut self) {
@@ -193,6 +240,13 @@ impl Photos {
     fn fitted(picture: &Bitmap, area: (f32, f32)) -> f32 {
         let (width, height) = (f32::from(picture.width()), f32::from(picture.height()));
         (area.0 / width).min(area.1 / height).min(1.0)
+    }
+
+    /// Ingrandimento con cui l'immagine si vede adesso.
+    fn shown_zoom(&self) -> Option<f32> {
+        let area = self.shown.borrow().0;
+        let picture = self.picture()?;
+        Some(self.zoom.unwrap_or_else(|| Self::fitted(picture, area)))
     }
 
     fn change_zoom(&mut self, factor: f32) {
@@ -396,6 +450,28 @@ impl Application for Photos {
         id == PICTURE && self.is_larger()
     }
 
+    fn can_pinch(&self, id: WidgetId) -> bool {
+        id == PICTURE
+    }
+
+    fn pinch(&mut self, pinch: Pinch) {
+        let Some(before) = self.shown_zoom() else {
+            return;
+        };
+        self.change_zoom(pinch.factor);
+        let factor = self.shown_zoom().unwrap_or(before) / before;
+        // Il punto tra le dita resta tra le dita.
+        let center = pinch.bounds.center();
+        self.move_by(
+            pinch.to.x - center.x - (pinch.from.x - center.x) * factor,
+            pinch.to.y - center.y - (pinch.from.y - center.y) * factor,
+        );
+    }
+
+    fn touch_drags(&self, id: WidgetId) -> bool {
+        self.can_drag(id)
+    }
+
     fn drag(&mut self, drag: Drag) {
         let before = self.dragged.take();
         if let Drag::Moved { at, .. } = drag {
@@ -451,7 +527,10 @@ impl Application for Photos {
     }
 
     fn pause(&self) -> Option<Duration> {
-        matches!(self.content, Content::Loading(_)).then_some(Duration::ZERO)
+        Some(match self.content {
+            Content::Loading(_) => Duration::ZERO,
+            _ => self.look_every,
+        })
     }
 
     fn work(&mut self) -> bool {
@@ -466,7 +545,7 @@ impl Application for Photos {
             },
             other => {
                 self.content = other;
-                return false;
+                return Instant::now() >= self.next_look && self.look();
             }
         };
         true

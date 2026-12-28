@@ -252,9 +252,11 @@ Peso 8, in corso.
 - QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
 - da fare: una shell di NOVA OS, da scegliere
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
+- QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera
 - QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file
 - QEMU, `schermata`: molte applicazioni aperte insieme, con la memoria occupata solo quando serve
 - QEMU, `rustyphotos`: RustyPhotos, finestra che mostra le immagini dei documenti, aperta anche da RustyFiles
+- QEMU, `rustyphotos`: immagini ingrandite con due dita
 - QEMU, `monitor`: RustyMonitor, con processore e memoria di ogni applicazione
 - QEMU, `rustysecurity`: RustySecurity, con le protezioni del computer e il registro delle operazioni letto da un amministratore
 - QEMU, `interazione`: riconoscimento dei gesti in un servizio separato, che può ripartire

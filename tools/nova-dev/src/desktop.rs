@@ -216,11 +216,19 @@ pub(crate) fn check_shot(directory: &Path, log: &Path, end: Instant) -> Result<(
     check(Script::Shot, directory, log, end)
 }
 
-/// Confronta un'immagine salvata da un utente con ciò che lo schermo doveva mostrare.
-pub(crate) fn compare_shot(directory: &Path, saved: &Path, name: &str) -> Result<(), Error> {
+/// Confronta un'immagine salvata da un utente con ciò che lo schermo doveva mostrare. `part` è il riquadro che l'utente
+/// ha scelto: `sinistra,alto,larghezza,altezza`.
+pub(crate) fn compare_shot(
+    directory: &Path,
+    saved: &Path,
+    name: &str,
+    part: Option<&str>,
+) -> Result<(), Error> {
     let path = expected(directory);
     let [path, saved] = [&*path, saved].map(|path| path.to_str().unwrap_or_default());
-    volume::reference_desktop(&["run", "--", path, "confronta", saved, name])
+    let mut arguments = vec!["run", "--", path, "confronta", saved, name];
+    arguments.extend(part);
+    volume::reference_desktop(&arguments)
 }
 
 pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
