@@ -2464,6 +2464,15 @@ fn advance_package(window: &mut Window, installation: Installation<PackageError>
 }
 
 #[test]
+fn an_isolated_engine_is_declared_before_installing() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    let browser = package("Pagine", "1.0.0", STRANGER, "motore = sì\n");
+    choose_package(&mut window, Ok(Some(browser)));
+    assert!(window.has("Pagine web"));
+    assert!(window.has("Contiene un motore isolato, senza rete né documenti"));
+}
+
+#[test]
 fn an_administrator_installs_an_application_from_a_file() {
     let mut window = managing_applications(rusty_settings::Role::Administrator);
     assert!(window.has("Versione 1.0.0"));

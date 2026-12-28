@@ -1,6 +1,7 @@
 //! Usa su Linux la stessa scrivania, con le stesse regole delle finestre, e scrive le azioni e le immagini attese da uno
 //! scenario: `scrivania -- <cartella> <scenario>`, per esempio `launcher` o `accesso`.
 
+mod browser;
 mod cards;
 #[path = "../../../nova-compositor/examples/comune/mod.rs"]
 mod comune;
@@ -31,8 +32,8 @@ use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
-    APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session, TOOLS,
-    VAULT, WINDOWS,
+    APPLICATIONS, BROWSER, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session,
+    TOOLS, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -51,6 +52,10 @@ const END: (u16, &str) = (0x4d, "end");
 const F2: (u16, &str) = (0x3b, "f2");
 const BACKSPACE: (u16, &str) = (0x2a, "backspace");
 const Z: (u16, &str) = (0x1d, "z");
+
+const F5: (u16, &str) = (0x3e, "f5");
+const A: (u16, &str) = (0x04, "a");
+const L: (u16, &str) = (0x0f, "l");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
 /// I pulsanti delle finestre stanno a destra del titolo.
@@ -241,10 +246,12 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("scrivania")?;
     session.click_in(Role::Radio, "A sinistra")?;
     session.look("dock-a-sinistra")?;
-    session.point_to(Part::Dock, "Impostazioni")?;
-    session.look("dock-a-sinistra-ingrandito")?;
+    session.rest_on("Impostazioni")?;
+    session.look("dock-a-sinistra-anteprima")?;
 
     session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
+    // Le anteprime si chiudono da sole.
+    session.await_change()?;
     session.look("permessi")?;
     session.click_in(Role::Switch, "Usare la rete")?;
     session.look("rete-concessa")?;
@@ -853,6 +860,209 @@ fn anna_vault(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "RustyVault")?;
     session.look("nuovo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Ogni punto dello schermo sono un pixel e mezzo.
+const LARGER: &str = "aspetto = scuro\ntema-scuro = cosmic\ningrandimento = 150%";
+
+const BROWSING: [Turn; 2] = [
+    ("mario", "", mario_browser, End::LogOut),
+    ("anna", LARGER, anna_browser, End::ShutDown),
+];
+const BROKEN_PAGES: [Turn; 2] = [
+    ("mario", "", mario_faults, End::LogOut),
+    ("anna", DEEP_BLUE, anna_faults, End::ShutDown),
+];
+const SMALL_MEMORY: [Turn; 1] = [("mario", "", mario_memory, End::ShutDown)];
+
+/// Scrive nella barra dell'indirizzo.
+fn visit(session: &mut Session, address: &str) -> Outcome {
+    session.control(L)?;
+    session.write(address)?;
+    session.key(ENTER)
+}
+
+/// Le pagine di NOVA Browser con il motore vero, mouse e tastiera. I punti sono quelli di `browser/nova-browser/pagine`.
+fn mario_browser(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("preparazione")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    session.click_in(Role::ListItem, "Testo e colori")?;
+    session.browse("Testo e colori - ")?;
+    session.look("testo")?;
+    session.click_page((65, 129))?;
+    session.browse("Moduli - ")?;
+    session.look("collegamento")?;
+    session.click_page((300, 265))?;
+    session.write("anna")?;
+    session.browse("Moduli - ")?;
+    session.look("nome")?;
+    session.control(A)?;
+    session.browse("Moduli - ")?;
+    session.look("selezionato")?;
+    session.control(COPY)?;
+    session.browse("Moduli - ")?;
+    session.key(END)?;
+    session.browse("Moduli - ")?;
+    // La pagina consegna il testo copiato prima di muovere il cursore.
+    session.look("copiato")?;
+    session.control(PASTE)?;
+    session.browse("Moduli - ")?;
+    session.look("incollato")?;
+    session.click_page((300, 357))?;
+    session.browse("Milano")?;
+    session.look("menu")?;
+    session.click_in(Role::Radio, "Milano")?;
+    session.browse("Moduli - ")?;
+    session.look("scelta")?;
+    session.click_page((240, 419))?;
+    session.browse("Come ti chiami?")?;
+    session.look("domanda")?;
+    session.key(ENTER)?;
+    session.browse("Ti chiami annaanna?")?;
+    session.look("conferma")?;
+    session.click_in(Role::Button, "OK")?;
+    session.browse("Moduli - ")?;
+    session.look("risposta")?;
+    session.click_page((110, 419))?;
+    session.browse("?nome=annaanna&citta=Milano")?;
+    session.look("inviato")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.browse("Moduli - ")?;
+    session.look("modulo")?;
+    session.alt(LEFT)?;
+    session.browse("Testo e colori - ")?;
+    session.point_page((500, 500))?;
+    session.look("indietro")?;
+    session.alt(RIGHT)?;
+    session.browse("Moduli - ")?;
+    session.look("avanti")?;
+    session.key(F5)?;
+    session.browse("Ricarica")?;
+    session.look("ricaricata")?;
+    mario_sites(session)?;
+    session.tile(Fill::LeftHalf)?;
+    session.browse("Testo e colori - ")?;
+    session.look("affiancata")?;
+    session.point_page((300, 300))?;
+    session.wheel(3)?;
+    session.browse("Testo e colori - ")?;
+    session.look("rotella")?;
+    session.slide_page((300, 300), 60)?;
+    session.browse("Testo e colori - ")?;
+    session.look("dito")?;
+    session.tile(Fill::LeftHalf)?;
+    session.maximize()?;
+    session.browse("Testo e colori - ")?;
+    session.look("schermo-intero")?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Nessun sito si apre, e nulla di ciò che si scrive esce dal computer.
+fn mario_sites(session: &mut Session) -> Outcome {
+    visit(session, "esempio.it")?;
+    session.look("sito")?;
+    session.click_in(Role::Button, "Torna indietro")?;
+    session.browse("Moduli - ")?;
+    visit(session, "che tempo fa")?;
+    session.look("parole")?;
+    visit(session, "nova:prova/testo.html")?;
+    session.browse("Testo e colori - ")?;
+    session.look("scritta")?;
+    session.click_page((650, 558))?;
+    session.browse("https://example.com/")?;
+    session.look("collegamento-esterno")?;
+    session.click_in(Role::Button, "Torna indietro")?;
+    session.browse("Testo e colori - ")?;
+    session.look("tornata")
+}
+
+/// Le dita, un altro tema e uno schermo con punti più grandi.
+fn anna_browser(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "NOVA Browser")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    session.click_in(Role::ListItem, "Moduli")?;
+    session.browse("Moduli - ")?;
+    session.look("moduli")?;
+    session.touch_page((65, 129))?;
+    session.browse("Testo e colori - ")?;
+    session.look("testo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Un motore che si comporta male, accanto a un'altra applicazione che non deve accorgersene.
+fn mario_faults(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    visit(session, "nova:prova/immagine")?;
+    session.browse("nova:prova/immagine")?;
+    session.look("immagine")?;
+    for fault in ["interruzione", "caso", "memoria", "immagine-enorme"] {
+        visit(session, &format!("nova:prova/{fault}"))?;
+        session.browse("La pagina si è chiusa")?;
+        // Ogni volta lo stesso messaggio, una volta in più.
+        session.line("attendi motore perso");
+        session.look(fault)?;
+        // Un altro motore riceve lo stesso indirizzo, e finisce nello stesso modo.
+        session.click_in(Role::Button, "Riapri")?;
+        session.browse("La pagina si è chiusa")?;
+        // Ogni volta lo stesso messaggio, una volta in più.
+        session.line("attendi motore perso");
+        session.look(&format!("{fault}-di-nuovo"))?;
+        visit(session, "nova:prova/immagine")?;
+        session.browse("nova:prova/immagine")?;
+        session.look(&format!("dopo-{fault}"))?;
+    }
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Il motore smette di rispondere.
+fn anna_faults(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    visit(session, "nova:prova/silenzio")?;
+    session.look("attesa")?;
+    session.browse("La pagina si è chiusa")?;
+    session.line("riposa 40");
+    session.line("attendi motore perso");
+    session.look("silenzio")?;
+    session.click_in(Role::Button, "Torna indietro")?;
+    session.look("inizio")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Un computer con poca memoria.
+fn mario_memory(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("rifiutata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -2254,6 +2464,56 @@ fn anna_hears(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Anteprime delle finestre accanto al dock. Le due applicazioni sono lo stesso programma, con lo stesso titolo.
+fn mario_previews(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("insieme")?;
+    session.minimize()?;
+    session.look("ridotta")?;
+    session.rest_on("Appunti")?;
+    session.look("anteprima")?;
+    // Da un'icona all'altra non si attende di nuovo.
+    session.point_to(Part::Dock, "Ricette")?;
+    session.look("anteprima-ridotta")?;
+    session.point_to(Part::Peek, "Appunti")?;
+    session.look("sul-pannello")?;
+    session.click(Part::Peek, "Appunti")?;
+    session.look("riaperta")?;
+    session.rest_on("Appunti")?;
+    session.look("di-nuovo-anteprima")?;
+    session.point_at(640, 300)?;
+    session.await_change()?;
+    session.look("chiusa")?;
+    // Dopo un clic sull'icona il pannello non copre la finestra.
+    session.click(Part::Dock, "Appunti")?;
+    session.line("riposa 1");
+    session.look("dopo-il-clic")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Accanto al dock laterale, una finestra di un altro desktop.
+fn anna_previews(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.next_desktop(true)?;
+    session.look("secondo")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("ricette")?;
+    session.rest_on("Appunti")?;
+    session.look("altro-desktop")?;
+    session.click(Part::Peek, "Appunti")?;
+    session.look("ritrovata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Due finestre in due desktop, spostate e ritrovate dal menu.
 fn mario_desktops(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2478,6 +2738,11 @@ const CONTROLS: [Turn; 2] = [
 const LAYOUTS: [Turn; 2] = [
     ("mario", "", mario_layout, End::LogOut),
     ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
+];
+
+const PREVIEWS: [Turn; 2] = [
+    ("mario", "", mario_previews, End::LogOut),
+    ("anna", COSMIC, anna_previews, End::ShutDown),
 ];
 
 const VIRTUAL_DESKTOPS: [Turn; 3] = [
@@ -2863,6 +3128,9 @@ fn main() -> Outcome {
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
         Some("scelta-file") => (CHOICES_OF_FILES.to_vec(), &[]),
+        Some("browser") => (BROWSING.to_vec(), &[BROWSER]),
+        Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
+        Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
         Some("ingrandimento") => (ZOOMS.to_vec(), &[]),
@@ -2886,6 +3154,7 @@ fn main() -> Outcome {
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
+        Some("anteprime") => (PREVIEWS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         Some("suoni-spenti") => (QUIET.to_vec(), &[]),

@@ -14,7 +14,9 @@ mod view;
 #[cfg(target_os = "nova")]
 mod window;
 
-pub use nova_display_protocol::{KeyboardLayout, Message, ScreenInfo, TransparencyCost};
+pub use nova_display_protocol::{
+    Button, Cursor, KeyboardLayout, Message, Modifiers, ScreenInfo, TransparencyCost,
+};
 pub use nova_icons::IconStore;
 pub use nova_theme as theme;
 pub use nova_ui_core as core;
@@ -22,6 +24,6 @@ pub use nova_ui_core as core;
 pub use date::{calendar, first_second, short_date};
 pub use fold::fold;
 pub use size::size;
-pub use view::{Application, ClipboardRequest, Drag, GridEvent, Pinch, Shortcut, View};
+pub use view::{Application, ClipboardRequest, Drag, GridEvent, PageEvent, Pinch, Shortcut, View};
 #[cfg(target_os = "nova")]
 pub use window::{Center, Options, Problem, Surface, run, run_centered};

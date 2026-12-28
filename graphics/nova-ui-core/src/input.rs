@@ -103,7 +103,8 @@ impl Interaction {
         self.focus_visible && !self.inactive
     }
 
-    pub(crate) fn is_active(&self) -> bool {
+    /// La finestra riceve la tastiera.
+    pub fn is_active(&self) -> bool {
         !self.inactive
     }
 
@@ -167,7 +168,10 @@ impl Interaction {
                 let element = frame.hit(point)?;
                 let activates = element.id == Some(pressed)
                     && element.accepts_input()
-                    && !matches!(element.kind, Kind::Slider { .. } | Kind::Field { .. });
+                    && !matches!(
+                        element.kind,
+                        Kind::Slider { .. } | Kind::Field { .. } | Kind::Page { .. }
+                    );
                 activates.then_some(Action::Activate(pressed))
             }
             UiEvent::PointerCancelled => {

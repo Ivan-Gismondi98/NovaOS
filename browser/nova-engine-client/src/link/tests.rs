@@ -9,12 +9,13 @@ const LONG: Duration = Duration::from_secs(10);
 fn connect() -> (Link, PipeReader, PipeWriter) {
     let (source, engine_output) = pipe().unwrap();
     let (engine_input, target) = pipe().unwrap();
-    let link = Link::new(source, target, LIMIT).unwrap();
+    let link = Link::new(source, target, LIMIT, || {}).unwrap();
     (link, engine_input, engine_output)
 }
 
 fn request(request: u32) -> Event {
     Event::Request {
+        is_page: false,
         request,
         method: "GET".into(),
         address: "https://nova.test/".into(),

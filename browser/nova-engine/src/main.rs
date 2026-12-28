@@ -11,6 +11,7 @@ mod drawing;
 mod fonts;
 mod input;
 mod page;
+mod questions;
 mod resources;
 
 use std::env;
@@ -23,7 +24,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, Sender, channel};
 use std::thread;
 
-use nova_engine_protocol::{Command, Event, Fault, MEMORY, receive};
+use nova_engine_protocol::{Button, Command, Event, Fault, MEMORY, receive};
 use servo::{EventLoopWaker, Preferences, Servo, ServoBuilder, WebView, WebViewBuilder};
 use url::Url;
 
@@ -137,6 +138,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let address = wait_address(&signals, &servo, &page, &mut canvas)?;
     let view = WebViewBuilder::new(&servo, canvas.context())
         .delegate(page.clone())
+        .clipboard_delegate(page.clone())
+        .hidpi_scale_factor(canvas.scale())
         .url(address)
         .build();
     view.show();
@@ -159,6 +162,7 @@ fn wait_address(
                 }
             }
             Signal::Command(Command::Resize(size)) => canvas.resize(None, size),
+            Signal::Command(Command::Scale(percent)) => canvas.rescale(None, percent),
             Signal::Command(Command::Ping(number)) => page.send(&Event::Alive(number)),
             // Senza una pagina non c'è altro da fare.
             Signal::Command(_) => {}
@@ -181,6 +185,7 @@ fn work(
             signals.recv().map_err(|_| RecvTimeoutError::Disconnected)
         }
     };
+    let mut is_pressed = false;
     loop {
         let first = match wait() {
             Ok(first) => first,
@@ -193,10 +198,24 @@ fn work(
         // Più risvegli insieme valgono come uno.
         for signal in std::iter::once(first).chain(signals.try_iter()) {
             if let Signal::Command(command) = signal {
+                match command {
+                    Command::Press(Button::Primary, point) => {
+                        is_pressed = true;
+                        page.press(point);
+                    }
+                    Command::Release(Button::Primary, _) => is_pressed = false,
+                    _ => {}
+                }
                 perform(command, view, page, &mut canvas);
             }
         }
         servo.spin_event_loop();
+        if let Some(point) = page.take_repeat() {
+            input::forward(&Command::Press(Button::Primary, point), view);
+            if !is_pressed {
+                input::forward(&Command::Release(Button::Primary, point), view);
+            }
+        }
         if let Some(size) = canvas.draw(view, page) {
             page.send(&Event::Image(size));
         }
@@ -213,7 +232,11 @@ fn perform(command: Command, view: &WebView, page: &Page, canvas: &mut Canvas) {
         Command::Back if view.can_go_back() => drop(view.go_back(1)),
         Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
         Command::Back | Command::Forward => {}
+        Command::Reload => view.reload(),
         Command::Resize(size) => canvas.resize(Some(view), size),
+        Command::Scale(percent) => canvas.rescale(Some(view), percent),
+        Command::Paste(text) => input::paste(text, view, page),
+        Command::Answer(number, answer) => page.answer(number, answer),
         Command::Taken => canvas.release(),
         Command::Ping(number) => page.send(&Event::Alive(number)),
         Command::Respond {
@@ -225,10 +248,13 @@ fn perform(command: Command, view: &WebView, page: &Page, canvas: &mut Canvas) {
         Command::Complete(request) => page.resources().complete(request),
         Command::Refuse(request) => page.resources().refuse(request),
         Command::Move(_)
+        | Command::Leave
+        | Command::Copy
+        | Command::Cut
         | Command::Press(..)
         | Command::Release(..)
         | Command::Scroll(..)
-        | Command::KeyDown(_)
-        | Command::KeyUp(_) => input::forward(&command, view),
+        | Command::KeyDown(..)
+        | Command::KeyUp(..) => input::forward(&command, view),
     }
 }

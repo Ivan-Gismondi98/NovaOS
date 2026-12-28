@@ -8,9 +8,12 @@ use std::path::Path;
 use std::rc::Rc;
 
 use dpi::PhysicalSize;
+use euclid::Scale;
 use euclid::default::{Box2D, Size2D};
 use nova_engine_protocol::Size;
-use servo::{RenderingContext, SoftwareRenderingContext, WebView};
+use servo::{
+    DeviceIndependentPixel, DevicePixel, RenderingContext, SoftwareRenderingContext, WebView,
+};
 
 use crate::page::Page;
 
@@ -18,6 +21,8 @@ pub(crate) struct Canvas {
     context: Rc<SoftwareRenderingContext>,
     memory: File,
     size: Size,
+    /// Pixel per ogni punto, in percentuale.
+    percent: u16,
     /// Il browser non ha ancora copiato l'ultima immagine.
     is_busy: Cell<bool>,
 }
@@ -38,6 +43,7 @@ impl Canvas {
             context: Rc::new(context),
             memory,
             size,
+            percent: 100,
             is_busy: Cell::new(false),
         })
     }
@@ -52,6 +58,19 @@ impl Canvas {
             match view {
                 Some(view) => view.resize(physical(size)),
                 None => self.context.resize(physical(size)),
+            }
+        }
+    }
+
+    pub(crate) fn scale(&self) -> Scale<f32, DeviceIndependentPixel, DevicePixel> {
+        Scale::new(f32::from(self.percent) / 100.0)
+    }
+
+    pub(crate) fn rescale(&mut self, view: Option<&WebView>, percent: u16) {
+        if self.percent != percent {
+            self.percent = percent;
+            if let Some(view) = view {
+                view.set_hidpi_scale_factor(self.scale());
             }
         }
     }

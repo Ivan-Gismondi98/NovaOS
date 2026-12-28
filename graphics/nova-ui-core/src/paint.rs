@@ -8,7 +8,7 @@ use crate::frame::{
 use crate::grid::whole;
 use crate::node::Kind;
 use crate::{
-    Availability, ButtonStyle, Cell, Command, Frame, Grid, GridCursorShape, Interaction,
+    Availability, Bitmap, ButtonStyle, Cell, Command, Frame, Grid, GridCursorShape, Interaction,
     LayerColor, Paint, Rect, Scene, Surface, TextRole,
 };
 
@@ -218,8 +218,8 @@ impl Painter<'_> {
             && let Some(focused) = elements
                 .iter()
                 .find(|e| e.id.is_some() && e.id == self.interaction.focus())
-            // Una griglia ha il proprio cursore.
-            && !matches!(focused.kind, Kind::Grid { .. })
+            // Una griglia ha il proprio cursore, e una pagina mostra da sé ciò che è in uso.
+            && !matches!(focused.kind, Kind::Grid { .. } | Kind::Page { .. })
         {
             // In una zona scorrevole il contorno ne esce al massimo quanto dal componente.
             let clip = focused.clip.map(|clip| clip.inset(-FOCUS_DISTANCE));
@@ -404,6 +404,11 @@ impl Painter<'_> {
                 rect,
             }),
             Kind::Grid { grid, cell, .. } => self.grid(rect, grid, *cell),
+            Kind::Page { picture, scale, .. } => {
+                if let Some(picture) = picture {
+                    self.page(rect, picture, *scale);
+                }
+            }
             Kind::Icon { icon, colored, .. } => {
                 self.icon(icon, rect, (!colored).then_some(colors.text));
             }
@@ -635,6 +640,31 @@ impl Painter<'_> {
             }
             Kind::Grip { selected, .. } => self.grip(rect, *selected),
         }
+    }
+
+    fn page(&mut self, area: Rect, picture: &Bitmap, scale: f32) {
+        // Un pixel dell'immagine cade su uno dello schermo, e nessuno resta a metà sul bordo.
+        let place = |start: f32| whole(start * scale + 0.5) / scale;
+        let (x, y) = (place(area.x), place(area.y));
+        self.push(Command::PushClip {
+            rect: Rect::new(
+                x,
+                y,
+                place(area.x + area.width) - x,
+                place(area.y + area.height) - y,
+            ),
+            radius: 0.0,
+        });
+        self.push(Command::Image {
+            bitmap: picture.clone(),
+            rect: Rect::new(
+                x,
+                y,
+                f32::from(picture.width()) / scale,
+                f32::from(picture.height()) / scale,
+            ),
+        });
+        self.push(Command::PopClip);
     }
 
     fn grid(&mut self, area: Rect, grid: &Grid, cell: Cell) {

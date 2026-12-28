@@ -195,6 +195,12 @@ impl Store {
         if manifest.platform == Platform::Linux {
             facts.push(fact("Tipo", "Programma per Linux"));
         }
+        if manifest.uses_engine {
+            facts.push(fact(
+                "Pagine web",
+                "Contiene un motore isolato, senza rete né documenti",
+            ));
+        }
         nodes.push(card(facts));
         match offer.status {
             Status::Installed => nodes.push(body(

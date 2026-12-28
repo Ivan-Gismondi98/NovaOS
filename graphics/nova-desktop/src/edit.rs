@@ -542,6 +542,7 @@ impl State {
         if part == Part::Dock {
             self.zoom_event(event);
         }
+        self.peek_event(part, event);
         let section = match part {
             Part::Dock => Section::Dock,
             Part::Bar => Section::Bar,

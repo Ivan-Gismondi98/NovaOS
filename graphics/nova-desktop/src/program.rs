@@ -694,8 +694,7 @@ impl Desktop<'_> {
                 shown.surface.view().invalidate();
                 let face = self.state.face(part);
                 shown.surface.draw(&self.display, &face)?;
-                if part == Part::Menu
-                    && let Some(previews) = self.state.previews(shown.surface.view())
+                if let Some(previews) = self.state.previews(part, shown.surface.view())
                     && previews != shown.previews
                 {
                     shown.previews = previews;
@@ -736,6 +735,7 @@ fn reason(refusal: Refusal) -> &'static str {
         }
         Refusal::Limit => "Ci sono troppe applicazioni aperte: chiudine una e riprova.",
         Refusal::Memory => "Non c'è memoria per un'altra applicazione: chiudine una e riprova.",
+        Refusal::EngineMemory => crate::NO_ENGINE_MEMORY,
         Refusal::Compatibility => "Questa applicazione non funziona su questo computer.",
         _ => "Questa applicazione non si è avviata.",
     }
