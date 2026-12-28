@@ -5,6 +5,7 @@ use std::vec::Vec;
 
 use nova_install_plan::{Mode, Plan, Role, Sizes};
 use nova_package::{PublicKey, SecretKey};
+use nova_partition::WINDOWS_DATA;
 
 use super::*;
 
@@ -337,4 +338,172 @@ fn damaged_data_is_repaired_only_when_asked() {
     let error = repair_data(&mut device, &report, || 1).unwrap_err();
     assert_eq!(error, Error::Data(nova_ext4_check::Error::Damaged));
     assert!(device.0 == damaged);
+}
+
+fn name(text: &str) -> nova_vfs::Name<'_> {
+    nova_vfs::Name::new(text.as_bytes()).unwrap()
+}
+
+/// Aggiunge un file in una cartella, che crea se manca.
+fn add_file(device: &mut Device, partition: Partition, [folder, file]: [&str; 2], data: &[u8]) {
+    let mut area = Area::new(device, partition);
+    let mut files = Ext4FileSystem::mount(&mut area, || 1).unwrap();
+    let root = files.root();
+    let folder = match files.find(root, name(folder)) {
+        Ok(found) => found.node,
+        Err(_) => {
+            let created = files.create(root, name(folder), nova_vfs::Kind::Directory);
+            created.unwrap().node
+        }
+    };
+    let file = files.create(folder, name(file), nova_vfs::Kind::File);
+    files.write(file.unwrap().node, 0, data).unwrap();
+    files.unmount().unwrap();
+}
+
+/// Contenuto di un file, se c'è.
+fn read_file(files: &mut dyn FileSystem, path: &[&str]) -> Option<Vec<u8>> {
+    let mut node = files.root();
+    let mut length = 0;
+    for part in path {
+        let found = files.find(node, name(part)).ok()?;
+        (node, length) = (found.node, found.length);
+    }
+    let mut data = vec![0; length as usize];
+    files.read(node, 0, &mut data).unwrap();
+    Some(data)
+}
+
+/// Un disco esterno vuoto. Con `kind` ha una tabella delle partizioni e una sola partizione di quel tipo.
+fn external(kind: Option<Guid>, format: impl Fn(&mut Area<'_, Device>)) -> Device {
+    let mut device = Device(BTreeMap::new(), usize::MAX);
+    let mut partition = Partition {
+        kind: WINDOWS_DATA,
+        id: Guid::new(5),
+        first: 0,
+        sectors: SIZE,
+    };
+    if let Some(kind) = kind {
+        partition = Partition {
+            kind,
+            first: 2048,
+            sectors: SIZE - 4096,
+            ..partition
+        };
+        let write = |sector, data: &Sector| device.write(sector, data);
+        nova_partition::create(SIZE, Guid::new(6), &[partition], write).unwrap();
+    }
+    format(&mut Area::new(&mut device, partition));
+    device
+}
+
+fn exfat(area: &mut Area<'_, Device>) {
+    nova_fat::format_exfat(area, 7).unwrap();
+}
+
+fn ext4(area: &mut Area<'_, Device>) {
+    nova_filesystem::format(area, || 1).unwrap();
+}
+
+/// Solo i documenti: né le applicazioni né le impostazioni del computer.
+#[test]
+fn documents_are_copied_before_any_repair() {
+    let mut device = installed();
+    let data = inspect(&mut device).unwrap().parts.data;
+    let letter = vec![7; 70_000];
+    add_file(&mut device, data, [HOMES, "lettera.txt"], &letter);
+    add_file(&mut device, data, ["account", "utenti.txt"], b"segreto");
+    for sector in 0..34 {
+        device.0.remove(&sector);
+    }
+    let report = inspect(&mut device).unwrap();
+    assert!(report.is_table_damaged());
+    let before = device.0.clone();
+
+    for (kind, format) in [
+        (None, exfat as fn(&mut Area<'_, Device>)),
+        (Some(WINDOWS_DATA), exfat),
+        (Some(LINUX_DATA), ext4),
+    ] {
+        let mut target = external(kind, format);
+        let untouched = target.0.clone();
+        let found = destinations(&mut target).unwrap();
+        assert!(target.0 == untouched);
+        let [destination] = found[..] else {
+            panic!("{found:?}");
+        };
+        assert!(destination.space.unwrap().free > 100 << 20);
+        let mut save = || {
+            let to = (&mut target, &destination);
+            save_documents(&mut device, &report, to, || 1, &mut |_| ()).unwrap()
+        };
+        let first = save();
+        assert_eq!(first.folder, "Documenti di NOVA OS");
+        assert_eq!((first.rescued.files, first.rescued.is_whole()), (1, true));
+        assert_eq!(save().folder, "Documenti di NOVA OS 2");
+        assert!(device.0 == before);
+
+        let area = &mut Area::new(&mut target, destination.partition);
+        let files: &mut dyn FileSystem = if kind == Some(LINUX_DATA) {
+            &mut Ext4FileSystem::mount(area, || 1).unwrap()
+        } else {
+            &mut nova_fat::FatFileSystem::mount(area).unwrap()
+        };
+        let mut read = |path: &[&str]| read_file(files, path);
+        let copy = &first.folder[..];
+        assert_eq!(
+            read(&[copy, CONTENT, HOMES, "lettera.txt"]),
+            Some(letter.clone())
+        );
+        assert_eq!(read(&[copy, CONTENT, "account"]), None);
+        assert_eq!(read(&["Documenti di NOVA OS (incompleto)"]), None);
+        assert!(read(&[copy, REPORT]).is_some());
+    }
+}
+
+#[test]
+fn unsuitable_disks_are_not_offered() {
+    // Vuoto, senza alcun filesystem.
+    let mut device = Device(BTreeMap::new(), usize::MAX);
+    assert!(destinations(&mut device).is_err());
+    let nothing = |_: &mut Area<'_, Device>| ();
+    let found = destinations(&mut external(Some(WINDOWS_DATA), nothing)).unwrap();
+    assert_eq!(found[0].space, None);
+    let found = destinations(&mut external(Some(Guid::new(77)), nothing)).unwrap();
+    assert_eq!(found, []);
+    // Un altro NOVA OS.
+    assert_eq!(destinations(&mut installed()), Ok(Vec::new()));
+}
+
+/// Una copia interrotta non sembra finita, e quella dopo non la tocca.
+#[test]
+fn an_interrupted_copy_is_recognizable() {
+    let mut device = installed();
+    let report = inspect(&mut device).unwrap();
+    let letter = [HOMES, "lettera.txt"];
+    add_file(&mut device, report.parts.data, letter, &[7; 70_000]);
+    let start = external(Some(WINDOWS_DATA), exfat);
+    let destination = destinations(&mut start.clone()).unwrap()[0];
+    let mut has_partial = false;
+    for left in 0.. {
+        let mut target = start.clone();
+        target.1 = left;
+        let to = (&mut target, &destination);
+        let result = save_documents(&mut device, &report, to, || 1, &mut |_| ());
+        target.1 = usize::MAX;
+        let mut area = Area::new(&mut target, destination.partition);
+        let mut files = nova_fat::FatFileSystem::mount(&mut area).unwrap();
+        let mut is_present = |path| {
+            let root = files.root();
+            files.find(root, name(path)).is_ok()
+        };
+        has_partial |= is_present("Documenti di NOVA OS (incompleto)");
+        if result.is_ok() {
+            assert!(is_present("Documenti di NOVA OS") && has_partial);
+            break;
+        }
+        let is_target = matches!(result, Err(Error::Data(nova_ext4_check::Error::Target(_))));
+        assert!(is_target, "{result:?}");
+        assert!(left < 10_000);
+    }
 }

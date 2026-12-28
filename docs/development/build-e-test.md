@@ -227,7 +227,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `vpn` | [VPN](../network/vpn-wireguard.md) con le conferme di un amministratore, un server che tace, l'orologio riportato indietro, servizi che si interrompono e controllo di ciò che passa sul cavo |
 | `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro |
 | `installazione-guidata` | [Installazione guidata](../boot/supporto.md#installazione-guidata) dal supporto, con mouse e tastiera, su un disco che contiene altro |
-| `riparazione-guidata` | [Riparazione guidata](../boot/supporto.md#riparazione-guidata) dal supporto, con mouse e tastiera, di un disco che non si avvia più |
+| `riparazione-guidata` | [Riparazione guidata](../boot/supporto.md#riparazione-guidata) dal supporto, con mouse e tastiera, di un disco che non si avvia più, dopo aver copiato i documenti su una chiavetta |
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |

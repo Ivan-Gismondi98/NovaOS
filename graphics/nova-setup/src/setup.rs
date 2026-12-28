@@ -10,6 +10,7 @@ use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, KeyboardLayout};
 
 use crate::repair::{Documents, Existing, Fix, Trouble};
+use crate::save::{Place, Save, Saved};
 use crate::view::{
     AGREE, BACK, BESIDE, CONTINUE, DISK, INSTALL, KEYBOARD, LIST, REPAIR, RESTART, RETRY,
     SHUT_DOWN, WHOLE,
@@ -75,6 +76,12 @@ pub enum News {
     Checked(Result<Documents, Trouble>),
     /// Esito di [`Computer::fix`], con il disco com'è adesso.
     Fixed(Result<Fix, Trouble>, Box<Drive>),
+    /// Esito di [`Computer::find_places`].
+    Places(Vec<Place>),
+    /// Byte copiati da [`Computer::save_documents`] dopo l'ultimo avviso.
+    Copied(u64),
+    /// Esito di [`Computer::save_documents`]. Le destinazioni vanno cercate di nuovo.
+    Saved(Result<Saved, Trouble>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +106,13 @@ pub trait Computer {
     /// Esegue una sola riparazione. **Solo dopo la conferma dell'utente.**
     fn fix(&mut self, number: usize, fix: Fix);
 
+    /// Cerca i dischi USB su cui si può copiare, senza modificarli.
+    fn find_places(&mut self);
+
+    /// Copia i documenti del disco `number` nella destinazione `place`, contata come in [`News::Places`]. Il primo disco
+    /// viene soltanto letto.
+    fn save_documents(&mut self, number: usize, place: usize);
+
     fn end(&mut self, end: End);
 }
 
@@ -120,6 +134,10 @@ pub(crate) enum Screen {
     Checked,
     Confirm(Fix),
     Fixing(Fix, f32),
+    /// Scelta del disco USB su cui copiare i documenti.
+    Places,
+    Saving,
+    Saved,
 }
 
 pub struct Setup {
@@ -137,6 +155,7 @@ pub struct Setup {
     pub(crate) documents: Option<Documents>,
     /// Esito dell'ultima operazione.
     pub(crate) message: Option<&'static str>,
+    pub(crate) save: Save,
     focus: (u32, WidgetId),
     /// Assente finché il servizio grafico non la dice.
     pub(crate) keyboard: Option<KeyboardLayout>,
@@ -157,6 +176,7 @@ impl Setup {
             scroll: 0.0,
             documents: None,
             message: None,
+            save: Save::default(),
             focus: (1, CONTINUE),
             keyboard: None,
             has_asked_keyboard: false,
@@ -241,6 +261,10 @@ impl Setup {
                     self.choose_broken();
                 } else {
                     self.choose_only();
+                    if self.screen == Screen::Disks && self.plan().is_some() {
+                        // Chi ha aperto l'elenco prima dell'esame aveva a disposizione solo «Indietro».
+                        self.show(Screen::Disks, CONTINUE);
+                    }
                 }
             }
             News::Progress { done, total } => {
@@ -252,6 +276,9 @@ impl Setup {
             News::Failed(failure) => self.show(Screen::Failed(failure), RESTART),
             News::Checked(result) => self.end_check(result),
             News::Fixed(result, drive) => self.end_fix(result, *drive),
+            News::Places(places) => self.end_search(places),
+            News::Copied(bytes) => self.save.add(bytes),
+            News::Saved(result) => self.end_save(result),
         }
     }
 
@@ -264,7 +291,7 @@ impl Setup {
     fn activate(&mut self, id: WidgetId) {
         match (self.screen, id) {
             // Un'operazione in corso non si interrompe: il disco resterebbe a metà.
-            (Screen::Working { .. } | Screen::Fixing(..), _) => {}
+            (Screen::Working { .. } | Screen::Fixing(..) | Screen::Saving, _) => {}
             (_, RESTART) => self.computer.end(End::Restart),
             (_, SHUT_DOWN) => self.computer.end(End::ShutDown),
             (Screen::Welcome, CONTINUE) => {
@@ -288,6 +315,7 @@ impl Setup {
             (Screen::Summary, INSTALL) => self.install(),
             (Screen::Summary, BACK) => self.show(Screen::Disks, CONTINUE),
             (Screen::Failed(failure), RETRY) if failure != Failure::Medium => self.look(),
+            (Screen::Places | Screen::Saved, id) => self.activate_save(id),
             (_, id) => self.activate_repair(id),
         }
     }
@@ -321,8 +349,9 @@ impl Application for Setup {
     fn pause(&self) -> Option<Duration> {
         let is_waiting = matches!(
             self.screen,
-            Screen::Working { .. } | Screen::Checking | Screen::Fixing(..)
-        ) || self.drives.is_none();
+            Screen::Working { .. } | Screen::Checking | Screen::Fixing(..) | Screen::Saving
+        ) || self.drives.is_none()
+            || self.screen == Screen::Places && self.save.is_searching();
         let is_over = matches!(self.screen, Screen::Failed(_) | Screen::Installed(_));
         (is_waiting && !is_over).then_some(CHECK)
     }

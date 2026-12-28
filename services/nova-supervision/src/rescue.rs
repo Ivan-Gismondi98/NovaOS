@@ -10,6 +10,13 @@ pub const MEDIUM: u32 = 1;
 pub const DISK: u32 = 2;
 /// Non c'è altro.
 pub const START: u32 = 3;
+/// Richiesta dell'assistente: i dischi USB su cui l'utente può copiare i documenti. **Prima vanno chiusi quelli ricevuti
+/// con la richiesta precedente**, altrimenti mancano.
+pub const FIND: u32 = 4;
+/// Disco USB, intero. Handle: un canale verso il disco. Non è mai il supporto.
+pub const EXTERNAL: u32 = 5;
+/// Fine della risposta a [`FIND`].
+pub const FOUND: u32 = 6;
 
 /// Nome del modulo che contiene l'assistente.
 pub const MODULE: &str = "assistente";

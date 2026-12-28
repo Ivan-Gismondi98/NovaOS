@@ -281,7 +281,10 @@ pub(crate) fn check_repair(directory: &Path, log: &Path, end: Instant) -> Result
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     // Il controller USB dei dischi può avere una tastiera.
-    let has_usb = matches!(script, Script::Files | Script::Copies | Script::Repairs);
+    let has_usb = matches!(
+        script,
+        Script::Files | Script::Copies | Script::Repairs | Script::Repair
+    );
     let count = if has_usb { 4 } else { 3 };
     wait_for(log, &format!("Dispositivi di input pronti: {count}"), end)?;
     let expected = expected(directory);

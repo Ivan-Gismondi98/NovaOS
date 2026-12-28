@@ -36,7 +36,7 @@ use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name};
 pub use eliminate::{Confirmed, Effect, Operation, eliminate, preview};
 pub use losses::{Damage, Loss, Losses, Path, losses};
 pub use overlay::Overlay;
-pub use rescue::{CONTENT, NAMELESS, REPORT, rescue};
+pub use rescue::{CONTENT, NAMELESS, REPORT, rescue, rescue_folder};
 pub use rescued::{Fate, Item, Rescued};
 
 use inode::Inode;

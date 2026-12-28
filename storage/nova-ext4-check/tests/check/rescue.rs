@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use nova_ext4_check::{CONTENT, Damage, Error, Fate, Item, NAMELESS, REPORT, Rescued, rescue};
+use nova_ext4_check::{
+    CONTENT, Damage, Error, Fate, Item, NAMELESS, REPORT, Rescued, rescue, rescue_folder,
+};
 use nova_fat::FatFileSystem;
 use nova_filesystem::Ext4FileSystem;
 use nova_vfs::{FileSystem, Kind, Name, SECTOR};
@@ -53,6 +55,24 @@ fn others(result: &Rescued) -> Vec<(String, Fate)> {
     let items = result.items.iter().filter(|item| !is_link(item));
     let path = |item: &Item| String::from_utf8_lossy(&item.path).into_owned();
     items.map(|item| (path(item), item.fate.clone())).collect()
+}
+
+/// Il resto non compare nemmeno tra ciò che ha perso il nome.
+#[test]
+fn one_folder_can_be_copied_alone() {
+    let data = linux(140 * MIB, &["-b", "4096"]);
+    let mut target = exfat(64 * MIB);
+    let folder = target.root();
+    let mut disk = Memory::new(data.clone());
+    let to = (&mut target as &mut dyn FileSystem, folder);
+    let result = rescue_folder(&mut disk, b"molti", to, now, &mut |_| ()).unwrap();
+    assert_eq!((result.items, result.nameless), (Vec::new(), 0));
+    let mut expected = expected(&data);
+    expected.retain(|path, _| path.starts_with(&format!("/{CONTENT}/molti/")));
+    assert!(!expected.is_empty());
+    let mut files: Files = contents_of(&mut target).into_iter().collect();
+    assert!(files.remove(&format!("/{REPORT}")).is_some());
+    assert!(files == expected);
 }
 
 #[test]

@@ -21,6 +21,7 @@ Ogni versione si può anche confrontare con l'immagine firmata da cui proviene: 
 
 | Riparazione | Effetto | Quando |
 |---|---|---|
+| Documenti, solo se si chiede | Li copia su un altro disco, leggendo soltanto | In qualunque situazione, anche prima delle altre |
 | Tabella delle partizioni | La ricostruisce dalla seconda copia | Prima di ogni altra, se è danneggiata. Mai se il disco usa ora un altro formato |
 | Versione precedente | La rende attiva. Quella attuale resta sul disco | Se in passato ha completato un avvio |
 | Dati | Corregge il filesystem senza eliminare nulla, oppure non scrive | Se il controllo trova solo danni di questo tipo |
@@ -40,6 +41,6 @@ In QEMU, `recupero`: il disco ha anche i dati danneggiati, che si riparano prima
 ## Limiti attuali
 
 - Una versione meno recente può non saper leggere dati scritti da quella successiva.
-- Se nei dati un file è irrecuperabile non si ripara nulla: si copiano su un altro disco i file leggibili, poi si eliminano le parti perse con una conferma per ogni file, oppure si usa una [copia di sicurezza](../storage/copie-di-sicurezza.md).
+- Se nei dati un file è irrecuperabile non si ripara nulla: si [copiano su un altro disco](supporto.md#copiare-i-documenti) i file leggibili, poi si eliminano le parti perse con una conferma per ogni file, oppure si usa una [copia di sicurezza](../storage/copie-di-sicurezza.md).
 - Le applicazioni installate, che stanno tra i dati, non vengono controllate.
 - Il programma di scelta della versione non è firmato.

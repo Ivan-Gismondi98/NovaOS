@@ -28,6 +28,9 @@ pub const CONTENT: &str = "File";
 pub const NAMELESS: &str = "Senza nome";
 pub const REPORT: &str = "Rapporto.txt";
 
+/// Dove un controllo mette ciò che non ha più un nome.
+const LOST: &[u8] = b"lost+found";
+
 const MAX_ITEMS: usize = 10_000;
 /// Byte letti e scritti insieme.
 const CHUNK: usize = 256 * 1024;
@@ -43,6 +46,28 @@ const MAX_NAMES: u32 = 1000;
 /// `target` non si trovi sul disco danneggiato.
 pub fn rescue<D: Disk>(
     disk: &mut D,
+    target: (&mut dyn FileSystem, Node),
+    now: Now,
+    show: &mut dyn FnMut(u64),
+) -> Result<Rescued, Error> {
+    copy(disk, None, target, now, show)
+}
+
+/// Come [`rescue`], ma delle cartelle principali copia soltanto `name`. Ciò che non ha più una posizione si copia
+/// comunque, perché non si sa a che cosa appartenga.
+pub fn rescue_folder<D: Disk>(
+    disk: &mut D,
+    name: &[u8],
+    target: (&mut dyn FileSystem, Node),
+    now: Now,
+    show: &mut dyn FnMut(u64),
+) -> Result<Rescued, Error> {
+    copy(disk, Some(name), target, now, show)
+}
+
+fn copy<D: Disk>(
+    disk: &mut D,
+    only: Option<&[u8]>,
     (target, folder): (&mut dyn FileSystem, Node),
     now: Now,
     show: &mut dyn FnMut(u64),
@@ -58,6 +83,7 @@ pub fn rescue<D: Disk>(
     let (mut volume, scan) = scan(&mut overlay)?;
 
     let mut rescue = Rescue {
+        only,
         system: volume.system_blocks()?,
         contested: None,
         damaged: BTreeSet::new(),
@@ -98,6 +124,7 @@ pub fn rescue<D: Disk>(
     let content = rescue.create_own(folder, CONTENT, Kind::Directory)?;
     if rescue.folders.contains_key(&ROOT) {
         rescue.tree(ROOT, content, Vec::new())?;
+        rescue.skip_unwanted()?;
     } else {
         rescue.note(b"/", Fate::Folder);
     }
@@ -127,6 +154,8 @@ struct Place<'a> {
 }
 
 struct Rescue<'a, 'b, D> {
+    /// Tra le cartelle principali si copia solo questa, con [`LOST`].
+    only: Option<&'a [u8]>,
     volume: &'a mut Volume<'b, D>,
     system: Used,
     /// Blocchi che appartengono a più file.
@@ -224,6 +253,9 @@ impl<D: Disk> Rescue<'_, '_, D> {
                 self.note(shown, Fate::Altered);
             }
             for (number, name) in names {
+                if folder == ROOT && !self.is_wanted(&name) {
+                    continue;
+                }
                 let path = [&path[..], b"/", &name].concat();
                 let place = Place {
                     folder: node,
@@ -240,6 +272,26 @@ impl<D: Disk> Rescue<'_, '_, D> {
                 } else {
                     self.note(&place.path, Fate::Missing);
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Una cartella principale da copiare.
+    fn is_wanted(&self, name: &[u8]) -> bool {
+        self.only.is_none_or(|only| name == only || name == LOST)
+    }
+
+    /// Ciò che non si è copiato di proposito ha comunque un posto, con tutto ciò che contiene. Va fatto dopo la copia: in
+    /// una cartella danneggiata può comparire anche qualcosa che si trova altrove.
+    fn skip_unwanted(&mut self) -> Result<(), Error> {
+        let (names, _) = self.names(ROOT)?;
+        let unwanted = names.into_iter().filter(|(_, name)| !self.is_wanted(name));
+        let mut next: Vec<_> = unwanted.map(|(number, _)| number).collect();
+        while let Some(number) = next.pop() {
+            if self.seen.insert(number) && self.folders.contains_key(&number) {
+                let (names, _) = self.names(number)?;
+                next.extend(names.into_iter().map(|(number, _)| number));
             }
         }
         Ok(())

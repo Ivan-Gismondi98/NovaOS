@@ -360,6 +360,7 @@ pub(crate) fn boot(
             installation::check(&work_dir.0, true)?;
             if medium == Medium::Window {
                 installation::check_untouched(&work_dir.0)?;
+                installation::check_saved(&work_dir.0)?;
             } else {
                 installation::check_rescued(&work_dir.0)?;
             }
@@ -1122,6 +1123,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_external_disks(&mut add, directory, 2)?;
             let devices = [external::DEVICES[0], external::UNREADABLE];
             add_usb(&mut add, port(13), 13, &devices);
+        }
+        if devices == Devices::Damaged(Medium::Window) {
+            add_external_disks(&mut add, directory, 1)?;
+            add_usb(&mut add, port(13), 13, &external::DEVICES);
         }
         if devices == Devices::Desktop(Script::Copies) {
             add_external_disks(&mut add, directory, 1)?;

@@ -45,7 +45,7 @@ Ogni file porta tutti i suoi percorsi. Se una cartella superiore è persa, il pe
 
 ## Recupero su un altro disco
 
-`rescue` copia in una cartella vuota di un altro disco tutto ciò che si legge ancora, poi lo rilegge e lo confronta. **Non scrive mai sul disco danneggiato.** Funziona anche quando la riparazione si rifiuta, e con un disco di destinazione ext4, FAT o exFAT. Chi lo usa deve scegliere davvero un altro disco.
+`rescue` copia in una cartella vuota di un altro disco tutto ciò che si legge ancora, poi lo rilegge e lo confronta. `rescue_folder` fa lo stesso con una sola cartella principale. **Non scrive mai sul disco danneggiato.** Funziona anche quando la riparazione si rifiuta, e con un disco di destinazione ext4, FAT o exFAT. Chi lo usa deve scegliere davvero un altro disco.
 
 | Nella cartella | Contenuto |
 |---|---|

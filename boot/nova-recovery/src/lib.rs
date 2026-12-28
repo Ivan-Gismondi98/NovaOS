@@ -10,14 +10,17 @@
 
 extern crate alloc;
 
+mod copy;
+
 use alloc::boxed::Box;
 use alloc::vec;
 use core::cell::RefCell;
 
+pub use copy::{Destination, HOMES, Saved, destinations, save_documents};
 use nova_boot_slots::{COPIES, STATE_PARTITION, Sector, Slot, State, Status, Version};
 pub use nova_ext4_check::{
-    CONTENT, Confirmed, Damage, Effect, Fate, Item, Loss, Losses, NAMELESS, Operation, Outcome,
-    Overlay, Path, Problem, REPORT, Report as DataReport, Rescued,
+    CONTENT, Confirmed, Damage, Effect, Error as DataError, Fate, Item, Loss, Losses, NAMELESS,
+    Operation, Outcome, Overlay, Path, Problem, REPORT, Report as DataReport, Rescued,
 };
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, Now};
 use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};

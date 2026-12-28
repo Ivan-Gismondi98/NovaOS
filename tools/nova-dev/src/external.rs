@@ -124,6 +124,26 @@ fn table(kind: u8, first: u32, sectors: u32) -> [u8; SECTOR] {
     record
 }
 
+/// Una chiavetta FAT con un nome e un file, in una partizione da `size` byte.
+pub(crate) fn create_stick(
+    directory: &Path,
+    index: u32,
+    (name, size): (&str, u64),
+    (file, text): (&str, &str),
+) -> Result<(), Error> {
+    let disk = path(directory, index);
+    let first = u64::from(FIRST) * SECTOR as u64;
+    File::create(&disk)?.set_len(first + size)?;
+    write_table(&disk, 6, first, size)?;
+    let source = directory.join("nota");
+    fs::write(&source, text)?;
+    let mut partition = disk.into_os_string();
+    partition.push(format!("@@{first}"));
+    let partition = Path::new(&partition);
+    format(partition, (size / SECTOR as u64) as u32, &["-v", name])?;
+    copy(partition, &source, &format!("::/{file}"))
+}
+
 /// Aggiunge a un disco una tabella con una sola partizione. Posizione e lunghezza sono in byte.
 pub(crate) fn write_table(path: &Path, kind: u8, first: u64, length: u64) -> Result<(), Error> {
     let [first, length] = [first, length].map(|bytes| (bytes / SECTOR as u64) as u32);
