@@ -14,6 +14,9 @@ use crate::services::{MARIO, Services};
 /// Indirizzo della cartella nella macchina virtuale.
 pub(crate) const ADDRESS: &str = "http://198.51.100.1/archivio";
 
+/// Lo stesso server con una connessione cifrata: il suo certificato è di un'autorità che NOVA OS non riconosce.
+pub(crate) const WRONG: &str = "https://198.51.100.1/archivio";
+
 /// Chiave di chi gestisce l'archivio, come la scrive l'utente.
 pub(crate) fn key(output: &Path) -> Outcome<String> {
     Ok(fs::read_to_string(output.with_file_name("chiave.txt"))?)
@@ -46,7 +49,11 @@ impl StoreServices for Shop {
     }
 
     fn fetch(&mut self, id: u32, archive: &Archive) {
-        let result = read(&self.output, &archive.key).map_err(|error| error.to_string());
+        let result = if archive.address == WRONG {
+            Err("Il certificato del server non è valido per questo indirizzo.".into())
+        } else {
+            read(&self.output, &archive.key).map_err(|error| error.to_string())
+        };
         self.arriving = Some((id, result));
     }
 

@@ -8,7 +8,7 @@ Cerca, installa e aggiorna le applicazioni degli [archivi](archivi.md) che l'ute
 
 ## Uso
 
-1. In **Archivi** scrivi indirizzo e chiave, che ricevi da chi gestisce l'archivio. L'archivio si aggiunge solo se il suo elenco è firmato con quella chiave.
+1. In **Archivi** scrivi indirizzo, `https` o `http`, e chiave, che ricevi da chi gestisce l'archivio. L'archivio si aggiunge solo se il suo elenco è firmato con quella chiave.
 2. Nella pagina iniziale scegli un'applicazione, anche con la ricerca. Vedi editore dichiarato, firma, grandezza, permessi che chiederà e che cos'altro serve.
 3. Con la password di un amministratore si installa insieme a ciò che le serve. Si può annullare.
 4. Se ci sono versioni nuove delle applicazioni installate, **Vedi gli aggiornamenti** le elenca e le installa insieme.
@@ -33,11 +33,11 @@ Di ogni archivio conserva il numero dell'ultimo elenco: il server non può offri
 ## Prove
 
 - **Su Linux:** la finestra con tastiera e mouse e con archivi finti. Campi errati, chiave sbagliata, server spento, disco pieno, password errata, utente non amministratore, applicazione di un altro autore, dipendenza mancante, aggiornamento interrotto a metà, annullamento, testo al 200% nella finestra più piccola.
-- **In QEMU, scenario `rustystore`:** `mario` aggiunge un archivio pubblicato da un server di prova, sbaglia la password, installa un'applicazione con ciò che le serve, ne aggiorna un'altra e apre quella nuova. `anna` non vede i suoi archivi. Ogni punto dello schermo si confronta con l'immagine attesa, poi Linux controlla il disco e il registro delle operazioni.
+- **In QEMU, scenario `rustystore`:** `mario` prova un server con un certificato sconosciuto, che viene rifiutato, aggiunge l'archivio pubblicato da un server di prova, sbaglia la password, installa un'applicazione con ciò che le serve, ne aggiorna un'altra e apre quella nuova. `anna` non vede i suoi archivi. Ogni punto dello schermo si confronta con l'immagine attesa, poi Linux controlla il disco e il registro delle operazioni.
 
 ## Limiti attuali
 
-- La connessione non è cifrata: chi la osserva può vedere che cosa si scarica, ma non cambiarlo.
+- Con un indirizzo `http` chi osserva la rete vede che cosa si scarica. Con `https` vede solo il nome del server e quanti dati passano.
 - Gli aggiornamenti si cercano solo quando la finestra è aperta, e nulla avvisa se ce ne sono.
 - Non ci sono immagini, categorie o valutazioni: gli elenchi non le contengono.
 - Al massimo otto archivi per utente.

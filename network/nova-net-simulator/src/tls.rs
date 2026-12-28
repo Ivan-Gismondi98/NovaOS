@@ -77,7 +77,12 @@ pub struct Session {
 #[expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 impl Session {
     /// Riceve byte dal client e restituisce quelli da inviargli.
-    pub fn receive(&mut self, mut data: &[u8]) -> Vec<u8> {
+    pub fn receive(&mut self, data: &[u8]) -> Vec<u8> {
+        self.respond(data, <[u8]>::to_vec)
+    }
+
+    /// Come [`Self::receive`], ma a ogni parte di testo risponde con `reply` invece di rimandarla indietro.
+    pub fn respond(&mut self, mut data: &[u8], mut reply: impl FnMut(&[u8]) -> Vec<u8>) -> Vec<u8> {
         let mut answer = Vec::new();
         while !data.is_empty() && !self.has_ended {
             self.connection.read_tls(&mut data).unwrap();
@@ -92,7 +97,10 @@ impl Session {
                     false
                 }
             };
-            self.connection.writer().write_all(&text).unwrap();
+            if !text.is_empty() {
+                let reply = reply(&text);
+                self.connection.writer().write_all(&reply).unwrap();
+            }
             let name = self.connection.server_name().map(str::to_owned);
             let is = |other: &str| !text.is_empty() && name.as_deref() == Some(other);
             if is_concluded {

@@ -1845,9 +1845,11 @@ name = "nova-repository-client"
 version = "0.0.0"
 dependencies = [
  "nova-app-manifest",
+ "nova-net-simulator",
  "nova-package",
  "nova-package-client",
  "nova-repository",
+ "nova-tls",
 ]
 
 [[package]]

@@ -374,8 +374,7 @@ impl Store {
         let archive = match Archive::parse(self.address.text(), self.key.text()) {
             Ok(archive) => archive,
             Err(WrongField::Address) => {
-                let problem =
-                    "Serve un indirizzo che comincia con http://, come http://esempio.it/app";
+                let problem = "Serve un indirizzo che comincia con https:// o http://, come https://esempio.it/app";
                 self.error = Some((ADDRESS, problem.into()));
                 return;
             }

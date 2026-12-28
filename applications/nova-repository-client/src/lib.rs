@@ -1,7 +1,8 @@
 //! Accesso a un archivio di pacchetti tramite la rete.
 //!
-//! L'archivio è una cartella pubblicata da un server HTTP qualsiasi. La connessione non è cifrata: chi la
-//! osserva può sapere che cosa si scarica, ma non può cambiarlo, perché indice e pacchetti sono firmati.
+//! L'archivio è una cartella pubblicata da un server qualsiasi. Con `https` la connessione è cifrata, con TLS 1.3
+//! e le autorità riconosciute da Mozilla. Con `http` chi la osserva può sapere che cosa si scarica, ma non può
+//! cambiarlo, perché indice e pacchetti sono comunque firmati.
 
 #![forbid(unsafe_code)]
 
@@ -10,7 +11,6 @@ mod http;
 mod install;
 
 use std::io::{self, Read};
-use std::net::TcpStream;
 
 use nova_package::{PREFIX, Package, PublicKey};
 use nova_repository::{Entry, FILE, Index, MAX_LENGTH};
@@ -98,7 +98,7 @@ impl Read for Download {
 }
 
 /// Connessione da cui leggere il contenuto di una risposta.
-pub type Body = io::Chain<io::Cursor<Vec<u8>>, TcpStream>;
+pub type Body = io::Chain<io::Cursor<Vec<u8>>, Box<dyn http::Stream>>;
 
 #[cfg(test)]
 mod tests;

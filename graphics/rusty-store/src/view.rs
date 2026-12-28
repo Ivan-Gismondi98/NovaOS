@@ -327,7 +327,7 @@ impl Store {
             ),
             self.field(ADDRESS, "Indirizzo", &self.address),
             self.field(KEY, "Chiave", &self.key),
-            caption("Chi osserva la rete può vedere che cosa scarichi, ma non cambiarlo."),
+            caption("Con http chi osserva la rete vede che cosa scarichi, ma non può cambiarlo. Con https non lo vede."),
             buttons([Node::button(ADD, label, ButtonStyle::Primary)
                 .disabled(is_full || self.adding.is_some())]),
         ]));

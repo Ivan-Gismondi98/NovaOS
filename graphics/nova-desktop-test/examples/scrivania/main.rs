@@ -700,12 +700,21 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.look("archivi")?;
     session.click_in(Role::TextField, "Indirizzo")?;
     session.look("indirizzo")?;
-    session.write(store::ADDRESS)?;
+    session.write(store::WRONG)?;
     session.reach(Role::TextField, "Chiave")?;
     session.look("chiave")?;
     let key = session.archive_key()?;
     session.write(&key)?;
     session.look("scritta")?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look("certificato-errato")?;
+    session.click_in(Role::TextField, "Indirizzo")?;
+    // Mouse e tastiera sono dispositivi diversi: il clic deve arrivare prima.
+    session.look("indirizzo-errato")?;
+    session.control((0x04, "a"))?;
+    session.write(store::ADDRESS)?;
+    session.look("senza-cifratura")?;
     session.key(ENTER)?;
     session.refresh()?;
     session.look("aggiunto")?;
@@ -723,6 +732,7 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.write(services::MARIO)?;
     session.key(ENTER)?;
     session.refresh()?;
+    session.line("con-calma");
     session.look("installata")?;
     session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
     session.look("aggiornamenti")?;
@@ -730,6 +740,7 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.write(services::MARIO)?;
     session.key(ENTER)?;
     session.refresh()?;
+    session.line("con-calma");
     session.look("aggiornata")?;
 
     session.applications_changed();

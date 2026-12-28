@@ -10,12 +10,14 @@ publish.workspace = true
 [dependencies]
 nova-package = { path = "../nova-package" }
 nova-repository = { path = "../nova-repository" }
+nova-tls = { path = "../../network/nova-tls" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-package-client = { path = "../nova-package-client" }
 
 [dev-dependencies]
 nova-app-manifest = { path = "../nova-app-manifest" }
+nova-net-simulator = { path = "../../network/nova-net-simulator" }
 
 [lints]
 workspace = true

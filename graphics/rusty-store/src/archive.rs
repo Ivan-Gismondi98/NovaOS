@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn wrong_fields_are_named() {
         let key = PublicKey([1; 32]).to_string();
-        for address in ["", "nova.test", "https://nova.test", "http://a b"] {
+        for address in ["", "nova.test", "ftp://nova.test", "http://a b"] {
             assert_eq!(Archive::parse(address, &key), Err(WrongField::Address));
         }
         assert_eq!(
