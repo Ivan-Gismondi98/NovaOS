@@ -16,6 +16,7 @@ use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Shortcut, View};
 
+use crate::cards::Warned;
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::installed::{SETTINGS, SHOT};
@@ -163,6 +164,8 @@ pub struct State {
     pub(crate) received: Received,
     pub(crate) quick: Quick,
     pub(crate) vpn: vpn::Quick,
+    /// Avvisi sulle schede.
+    pub(crate) warned: Vec<Warned>,
     /// Tempo trascorso dall'avvio della scrivania.
     pub(crate) now: Duration,
     /// Applicazioni avviate: numero e nome, in ordine di avvio.
@@ -817,7 +820,7 @@ impl State {
         }
     }
 
-    fn open_setting(&mut self, page: Page) {
+    pub(crate) fn open_setting(&mut self, page: Page) {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
         if self.is_starting(SETTINGS) {

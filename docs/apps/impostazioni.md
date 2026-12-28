@@ -123,6 +123,7 @@ Un amministratore, riscrivendo la propria password, può creare ed eliminare gli
 - la cartella `Documenti/Profili`, per i profili di interazione salvati, e nessun altro documento;
 - se il disco contiene due versioni, un canale verso il servizio degli aggiornamenti, che ne installa una solo con il biglietto di un amministratore;
 - un canale verso il servizio dei pacchetti, che installa e rimuove un'applicazione solo con il biglietto di un amministratore;
+- un canale verso l'elenco delle schede, che ne autorizza o revoca una solo con il biglietto di un amministratore;
 - in sola lettura, le applicazioni installate.
 
 Non può collegarsi alla rete, avviare o fermare un'applicazione, né leggere preferenze e permessi di un altro utente. Per gestire gli altri utenti serve la password di un amministratore, controllata dal servizio delle identità.
@@ -171,6 +172,13 @@ Nello scenario `impostazioni-aggiornamenti`, su un disco con due versioni:
 - `mario` sceglie un file rovinato e uno con la firma alterata, che vengono rifiutati, poi installa la 1.1.0 e riavvia;
 - la nuova versione parte, viene confermata e la pagina la mostra in uso;
 - `anna`, utente standard, la vede ma non può installarne.
+
+Nello scenario `impostazioni-schede`, con una scheda di rete e un disco NVMe collegati a computer acceso:
+
+- `mario` apre l'avviso, autorizza sempre la scheda di rete, la toglie e la ricollega: si attiva da sola. Poi la revoca;
+- il disco non ha un numero di serie, quindi si autorizza solo per una volta;
+- `anna`, utente standard, viene avvisata ma non può decidere;
+- alla fine l'elenco delle schede ricordate è vuoto, e il registro dice chi ha deciso che cosa.
 
 Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 
@@ -221,6 +229,22 @@ Mostra la versione in uso, quella pronta per il prossimo riavvio e quella che no
 Un amministratore può installarne una da un file `.nova`, anche su una chiavetta. La pagina mostra che cosa il file dichiara, chiede la password e copia la nuova versione accanto a quella in uso, mentre il computer resta utilizzabile. Firma e contenuto li controlla il [servizio degli aggiornamenti](../boot/versioni-del-sistema.md#installazione). Chiudere le Impostazioni o premere «Annulla» interrompe la copia, senza conseguenze.
 
 La nuova versione entra in uso dal riavvio, che sceglie l'utente. Le scelte sono nella [decisione 0218](../decisions/0218-pagina-aggiornamenti.md).
+
+## Schede collegate
+
+![Una scheda di rete collegata a NOVA OS a computer acceso: l'avviso sulla scrivania, e la pagina Schede collegate in cui autorizzarla](../design/prototipo/nova-os-schede.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Una scheda interna collegata a computer acceso [resta ferma](../drivers/autorizzazione-delle-schede.md) finché un amministratore non decide. La scrivania avvisa; qui si legge che cosa la scheda dichiara di essere e si sceglie:
+
+- **Non autorizzare**, già selezionata: resta ferma;
+- **Solo questa volta**: si usa finché resta collegata, o finché il computer si spegne;
+- **Autorizza sempre**: si riattiva da sola quando si ricollega. Manca se la scheda non ha un numero di serie.
+
+Per autorizzare serve la password. **Revoca** ferma una scheda in uso, dopo aver chiuso i suoi dischi, o dimentica una scheda che non è collegata. Se un disco non finisce di scrivere la pagina lo dice, e si può attendere o fermarlo lo stesso perdendo le ultime modifiche.
+
+Il disco del sistema non si può revocare. Le prese Thunderbolt non sono ancora gestite. Le scelte sono nella [decisione 0219](../decisions/0219-pagina-delle-schede.md).
 
 ## Limiti attuali
 

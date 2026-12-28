@@ -836,6 +836,8 @@ dependencies = [
  "nova-app-client",
  "nova-app-manifest",
  "nova-app-protocol",
+ "nova-device-access-client",
+ "nova-device-access-protocol",
  "nova-display-client",
  "nova-display-protocol",
  "nova-identity-client",
@@ -865,6 +867,8 @@ dependencies = [
  "nova-backup-control",
  "nova-compositor",
  "nova-desktop",
+ "nova-device-access-client",
+ "nova-device-access-protocol",
  "nova-disk-repair",
  "nova-display-client",
  "nova-display-protocol",
@@ -907,6 +911,18 @@ dependencies = [
  "rusty-shot",
  "rusty-terminal",
 ]
+
+[[package]]
+name = "nova-device-access-client"
+version = "0.0.0"
+dependencies = [
+ "nova-device-access-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-device-access-protocol"
+version = "0.0.0"
 
 [[package]]
 name = "nova-disk-format"
@@ -1889,6 +1905,8 @@ dependencies = [
  "nova-audio-protocol",
  "nova-backup-control",
  "nova-clock-client",
+ "nova-device-access-client",
+ "nova-device-access-protocol",
  "nova-display-client",
  "nova-display-protocol",
  "nova-file-choice",

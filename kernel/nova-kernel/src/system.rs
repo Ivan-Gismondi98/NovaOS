@@ -18,7 +18,7 @@ use crate::device::Device;
 use crate::object::{Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::wait::wait_for;
-use crate::{boot_data, device, memory};
+use crate::{boot_data, device, isolation, memory};
 
 /// Pagine dello stack del programma iniziale.
 const STACK_PAGES: u32 = 64;
@@ -72,7 +72,8 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         }
         for device in device::all() {
             device.set_announced();
-            send(&near, DEVICE, &[], Some(Object::Device(device)))?;
+            let place = place(&device);
+            send(&near, DEVICE, &place, Some(Object::Device(device)))?;
         }
         send(&near, MACHINE, &[], Some(Object::Machine))?;
         let mut data = [u8::from(device::has_slots()); 9];
@@ -121,9 +122,14 @@ pub(crate) fn offer(channel: &Endpoint, device: &Arc<Device>) -> Result<(), Send
     post(
         channel,
         DEVICE,
-        &[],
+        &place(device),
         Some(Object::Device(Arc::clone(device))),
     )
+}
+
+/// Dati che accompagnano un dispositivo, vedere [`DEVICE`].
+fn place(device: &Device) -> [u8; 2] {
+    [device.bay(), isolation::is_active().into()]
 }
 
 fn post(

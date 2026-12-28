@@ -47,7 +47,12 @@ impl Settings {
     pub(crate) fn act_on_unlock(&mut self, action: &Action) -> bool {
         if !matches!(
             self.page,
-            Page::Applications | Page::Network | Page::Vpn | Page::Updates | Page::Time
+            Page::Applications
+                | Page::Network
+                | Page::Vpn
+                | Page::Updates
+                | Page::Cards
+                | Page::Time
         ) {
             return false;
         }

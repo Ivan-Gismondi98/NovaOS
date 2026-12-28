@@ -60,6 +60,10 @@ impl Lock {
         self.guard.iter().flat_map(Guard::handles)
     }
 
+    pub(crate) fn is_locked(&self) -> bool {
+        self.is_locked
+    }
+
     /// Quando chiamare di nuovo [`Self::update`], anche senza avvisi.
     pub(crate) fn deadline(&self) -> Option<Duration> {
         (self.is_locked && self.guard.is_none()).then_some(self.next)

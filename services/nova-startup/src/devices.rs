@@ -5,8 +5,8 @@ use core::time::Duration;
 
 use nova_block::removable;
 use nova_driver_manifest::{
-    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CONNECT, CONNECT_FIXED, CONNECTED, Identity, LATER,
-    MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, REMOVED, UNAVAILABLE,
+    ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, Addition, CONNECT, CONNECT_FIXED, CONNECTED,
+    Identity, MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, RELEASE, REMOVED, UNAVAILABLE,
 };
 use nova_input_client::Input;
 use nova_rt::Rights;
@@ -38,15 +38,25 @@ pub enum News<'a> {
     /// canale verso il driver può mancare.
     Added {
         name: &'a [u8],
+        /// Vedere [`Owned::number`].
+        number: u32,
         is_new: bool,
         driver: Option<Channel>,
     },
-    /// Un dispositivo è stato tolto. Il nome è vuoto se non aveva un driver.
-    Removed(&'a [u8]),
+    /// Un dispositivo è stato tolto, o restituito con [`release`]. Il nome è vuoto se non aveva un driver.
+    Removed { name: &'a [u8], number: u32 },
 }
 
 /// Avvia il gestore e gli consegna tutti i dispositivi.
 pub fn start_devices(resources: &Resources) -> Result<Child, Error> {
+    start_some_devices(resources, |_| true)
+}
+
+/// Avvia il gestore e gli consegna solo i dispositivi scelti da `accept`. Gli altri restano fermi, senza driver.
+pub fn start_some_devices(
+    resources: &Resources,
+    accept: impl Fn(&Owned) -> bool,
+) -> Result<Child, Error> {
     let manager = Child::start(
         "gestore dei dispositivi",
         resources.program("dispositivi")?,
@@ -58,17 +68,28 @@ pub fn start_devices(resources: &Resources) -> Result<Child, Error> {
     for owned in resources.devices().iter() {
         // Ciò che resta dell'uso precedente non deve più raggiungere il dispositivo.
         owned.device.0.revoke_derived()?;
-        give(&manager, owned)?;
+        if accept(owned) {
+            give(&manager, owned, owned.is_late)?;
+        }
     }
     Ok(manager)
 }
 
-/// Consegna un dispositivo al gestore.
-pub fn give(manager: &Child, Owned { device, is_late }: &Owned) -> Result<(), Error> {
-    let data = if *is_late { LATER } else { &[] };
+/// Consegna un dispositivo al gestore, che con `is_late` avvisa quando il suo driver è pronto.
+pub fn give(manager: &Child, owned: &Owned, is_late: bool) -> Result<(), Error> {
+    let addition = Addition {
+        number: owned.number,
+        is_late,
+    };
     let rights =
         Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER | Rights::WAIT;
-    manager.send(ADD_DEVICE, data, Some(device.0.duplicate(rights)?))
+    let device = owned.device.0.duplicate(rights)?;
+    manager.send(ADD_DEVICE, &addition.encode(), Some(device))
+}
+
+/// Chiede al gestore di lasciare un dispositivo, che resta a chi lo ha affidato. Alla fine arriva [`News::Removed`].
+pub fn release(manager: &Child, number: u32) -> Result<(), Error> {
+    manager.send(RELEASE, &number.to_le_bytes(), None)
 }
 
 pub fn identity(device: &Device) -> Result<Identity, Error> {
@@ -101,7 +122,18 @@ pub fn connect_driver<E: From<Error>>(
     timeout: Duration,
     on_news: impl FnMut(News<'_>) -> Result<(), E>,
 ) -> Result<Option<Channel>, E> {
-    connect(manager, CONNECT, driver, skipped, timeout, on_news)
+    let found = connect(manager, CONNECT, driver, skipped, timeout, on_news)?;
+    Ok(found.map(|(_, channel)| channel))
+}
+
+/// Come [`connect_driver`] senza attesa, con il numero del dispositivo che il driver usa: vedere [`Owned::number`].
+pub fn connect_ready<E: From<Error>>(
+    manager: &Child,
+    driver: &Manifest<'_>,
+    skipped: u8,
+    on_news: impl FnMut(News<'_>) -> Result<(), E>,
+) -> Result<Option<(u32, Channel)>, E> {
+    connect(manager, CONNECT, driver, skipped, Duration::ZERO, on_news)
 }
 
 /// `kind` è [`CONNECT`] o [`CONNECT_FIXED`].
@@ -112,23 +144,25 @@ fn connect<E: From<Error>>(
     skipped: u8,
     timeout: Duration,
     mut on_news: impl FnMut(News<'_>) -> Result<(), E>,
-) -> Result<Option<Channel>, E> {
+) -> Result<Option<(u32, Channel)>, E> {
     let end = nova_rt::now() + timeout;
     let mut request = [skipped; 1 + MAX_NAME];
     let length = 1 + driver.name.len();
     request[1..length].copy_from_slice(driver.name.as_bytes());
     loop {
         manager.send(kind, &request[..length], None)?;
-        let received = loop {
+        let (received, number) = loop {
             let mut data = [0; MAX_NEWS];
             let mut received = manager.receive(&mut data)?;
             match read_news(&mut received, &data)? {
                 Some(news) => on_news(news)?,
-                None => break received,
+                None => break (received, data.first_chunk().copied().unwrap_or_default()),
             }
         };
         match (received.kind, received.handles) {
-            (CONNECTED, [Some(channel), ..]) => return Ok(Some(Channel(channel))),
+            (CONNECTED, [Some(channel), ..]) => {
+                return Ok(Some((u32::from_le_bytes(number), Channel(channel))));
+            }
             (UNAVAILABLE, _) if nova_rt::now() >= end => return Ok(None),
             (UNAVAILABLE, _) => nova_rt::sleep(RETRY).map_err(Error::Call)?,
             _ => return Err(Error::Reply.into()),
@@ -154,7 +188,7 @@ pub fn connect_all<E: From<Error>>(
             skipped,
             Duration::ZERO,
             |news| {
-                if let News::Abandoned(name) | News::Removed(name) = news {
+                if let News::Abandoned(name) | News::Removed { name, .. } = news {
                     *lost += u8::from(name == driver.name.as_bytes());
                 }
                 on_news(news)
@@ -174,7 +208,7 @@ pub fn connect_all<E: From<Error>>(
     }
     let mut channels = Vec::new();
     for skipped in 0..count {
-        channels.extend(connect(skipped, &mut 0)?);
+        channels.extend(connect(skipped, &mut 0)?.map(|(_, channel)| channel));
     }
     Ok(channels)
 }
@@ -213,15 +247,18 @@ pub fn read_news<'a>(
         return Ok(None);
     }
     let data = &data[..received.length];
-    let (number, name) = data.split_first_chunk::<8>().ok_or(Error::Reply)?;
+    let (first, rest) = data.split_first_chunk::<4>().ok_or(Error::Reply)?;
+    let (number, name) = rest.split_first_chunk().ok_or(Error::Reply)?;
+    let number = u32::from_le_bytes(*number);
     Ok(Some(match received.kind {
         ABANDONED => News::Abandoned(name),
         ADDED => News::Added {
             name,
-            is_new: *number == [0; 8],
+            number,
+            is_new: *first == [0; 4],
             driver: received.handles[0].take().map(Channel),
         },
-        _ => News::Removed(name),
+        _ => News::Removed { name, number },
     }))
 }
 

@@ -8,6 +8,8 @@ use nova_ui::core::{
 };
 use nova_ui::theme::{ResolvedTheme, base};
 
+use nova_settings_index::Page;
+
 use crate::State;
 use crate::layers::{BORDER, MENU, with_icon};
 
@@ -156,8 +158,8 @@ impl State {
         }
     }
 
-    /// Il sistema avvisa l'utente. `application` è quella di cui parla.
-    pub(crate) fn warn(&mut self, title: String, text: &str, application: Option<String>) {
+    /// Il sistema avvisa l'utente. `application` è quella di cui parla. Restituisce il numero della notifica.
+    pub(crate) fn warn(&mut self, title: String, text: &str, application: Option<String>) -> u32 {
         let entry = self.received.add(Entry {
             number: 0,
             source: Source::System,
@@ -166,7 +168,9 @@ impl State {
             time: self.time.clone(),
             application,
         });
+        let number = entry.number;
         self.show_banner(entry, "notifiche.avviso");
+        number
     }
 
     fn show_banner(&mut self, entry: Entry, sound: &'static str) {
@@ -238,6 +242,10 @@ impl State {
     /// Apre l'applicazione di cui parla una notifica, che così è stata letta.
     pub(crate) fn open_application(&mut self, entry: &Entry) {
         self.received.remove(entry.number);
+        if self.is_about_card(entry.number) && self.has_settings() {
+            self.open_setting(Page::Cards);
+            return;
+        }
         if let Some(index) = entry.application.as_ref().and_then(|name| self.find(name)) {
             self.close_menu();
             self.use_application(index);

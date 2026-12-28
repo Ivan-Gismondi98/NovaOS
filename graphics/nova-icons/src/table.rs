@@ -26,6 +26,7 @@ pub(crate) const SYSTEM: Table = table! { "icons/sistema":
     "bluetooth-off"
     "brightness"
     "calendar"
+    "card"
     "check"
     "chevron-down"
     "chevron-right"

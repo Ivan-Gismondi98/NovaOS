@@ -15,12 +15,13 @@ use nova_rt::{CallError, Rights};
 use nova_volume_name::volume_name;
 use nova_volumes::external::{Area, Disk, DiskState, Key, MAX_NAME};
 use nova_volumes::{
-    Ended, Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, State, Volume, external,
+    CARD_CLOSED, Ended, Id, MAX_ACTIVE, OpenRequest, Phase, Refusal, SOURCE_LOST, State, Volume,
+    external,
 };
 
 use crate::{
-    Manager, NOW, Preparation, Repair, Service, Slot, TAKE_TIMEOUT, Task, change_table, number,
-    read_table, resize_partition,
+    ClosingCard, Manager, NOW, Preparation, Repair, Service, Slot, TAKE_TIMEOUT, Task,
+    change_table, number, read_table, resize_partition,
 };
 
 /// Driver che consegna dischi.
@@ -28,6 +29,8 @@ pub(crate) struct Source {
     pub(crate) channel: Channel,
     /// Segnalato quando c'è un disco nuovo.
     pub(crate) event: Event,
+    /// Scheda che contiene i dischi, zero se non si può togliere.
+    card: u32,
 }
 
 impl Source {
@@ -54,10 +57,20 @@ pub(crate) struct Client {
 }
 
 impl Manager {
-    pub(crate) fn add_source(&mut self, channel: Channel, event: Event) -> Result<(), Refusal> {
+    pub(crate) fn add_source(
+        &mut self,
+        channel: Channel,
+        event: Event,
+        card: u32,
+    ) -> Result<(), Refusal> {
         let place = self.sources.iter().position(Option::is_none);
         let place = place.ok_or(Refusal::Limit)?;
-        self.sources[place] = Some(Source { channel, event });
+        self.sources[place] = Some(Source {
+            channel,
+            event,
+            card,
+        });
+        self.reopen(card);
         self.collect();
         Ok(())
     }
@@ -79,8 +92,9 @@ impl Manager {
                 let Some(source) = &self.sources[index] else {
                     break;
                 };
+                let card = source.card;
                 match source.take() {
-                    Ok(Some(disk)) => self.add_external_disk(free, disk),
+                    Ok(Some(disk)) => self.add_external_disk(free, disk, card),
                     Ok(None) => break,
                     Err(_) => {
                         self.sources[index] = None;
@@ -92,19 +106,21 @@ impl Manager {
     }
 
     /// Disco senza una [`Source`], consegnato da chi ha avviato il gestore.
-    pub(crate) fn add_single(&mut self, channel: Channel) -> Result<(), Refusal> {
+    pub(crate) fn add_single(&mut self, channel: Channel, card: u32) -> Result<(), Refusal> {
         let place = self.disks.iter().position(Option::is_none);
-        self.add_external_disk(place.ok_or(Refusal::Limit)?, channel);
+        let place = place.ok_or(Refusal::Limit)?;
+        self.reopen(card);
+        self.add_external_disk(place, channel, card);
         Ok(())
     }
 
-    fn add_external_disk(&mut self, place: usize, channel: Channel) {
+    fn add_external_disk(&mut self, place: usize, channel: Channel, card: u32) {
         let Ok(disk) = RemoteDisk::new(channel) else {
             // Già tolto.
             return;
         };
         // Anche quello non leggibile occupa un posto: altrimenti il driver lo consegnerebbe di nuovo.
-        self.disks[place] = Some(Slot::new(disk, true));
+        self.disks[place] = Some(Slot::new(disk, true, card));
         self.explore(place);
         self.announce();
     }
@@ -127,6 +143,75 @@ impl Manager {
             slot.is_readable = count > 0;
         }
         self.tell_ready(place as u32, count);
+    }
+
+    /// Smette di usare i dischi di una scheda.
+    pub(crate) fn close_card(&mut self, card: u32) {
+        // Una seconda richiesta riceve un'altra risposta.
+        self.closing.retain(|closing| closing.number != card);
+        self.closing.push(ClosingCard {
+            number: card,
+            is_reported: false,
+        });
+        for disk in 0..self.disks.len() {
+            if !self.disks[disk]
+                .as_ref()
+                .is_some_and(|slot| slot.card == card)
+            {
+                continue;
+            }
+            for entry in self.catalog.entries_mut() {
+                if let Phase::Active {
+                    service, closing, ..
+                } = &mut entry.phase
+                    && entry.disk == disk as u32
+                {
+                    *closing = true;
+                    service.owner = None;
+                }
+            }
+        }
+        self.announce();
+        self.check_cards();
+    }
+
+    /// Un disco nuovo di una scheda dice che si può usare di nuovo.
+    fn reopen(&mut self, card: u32) {
+        self.closing.retain(|closing| closing.number != card);
+    }
+
+    fn is_closing(&self, disk: u32) -> bool {
+        let slot = self.disks.get(disk as usize).and_then(Option::as_ref);
+        slot.is_some_and(|slot| {
+            let mut closing = self.closing.iter();
+            closing.any(|closing| closing.number == slot.card)
+        })
+    }
+
+    /// Comunica quali schede si possono fermare, e dimentica quelle che non ci sono più.
+    pub(crate) fn check_cards(&mut self) {
+        for index in 0..self.closing.len() {
+            let ClosingCard {
+                number,
+                is_reported,
+            } = self.closing[index];
+            let mut disks = (0..).zip(&self.disks);
+            let is_used = disks.any(|(disk, slot)| {
+                slot.as_ref().is_some_and(|slot| slot.card == number)
+                    && self.check_unused(disk).is_err()
+            });
+            if !is_used && !is_reported {
+                self.closing[index].is_reported = true;
+                self.send(CARD_CLOSED, &number.to_le_bytes(), None);
+            }
+        }
+        let is_here = |card| {
+            let mut disks = self.disks.iter().flatten().map(|slot| slot.card);
+            let mut sources = self.sources.iter().flatten().map(|source| source.card);
+            disks.any(|number| number == card) || sources.any(|number| number == card)
+        };
+        self.closing
+            .retain(|closing| !closing.is_reported || is_here(closing.number));
     }
 
     pub(crate) fn preparations(&self) -> impl Iterator<Item = &Service> {
@@ -348,7 +433,7 @@ impl Manager {
     /// Disco esterno con questa chiave.
     fn find_disk(&self, key: &Key) -> Result<Disk, Refusal> {
         let disks = (0..self.disks.len()).filter_map(|index| self.external_disk(index));
-        let mut disks = disks.filter(|disk| disk.key() == *key);
+        let mut disks = disks.filter(|disk| disk.key() == *key && !self.is_closing(disk.number));
         disks.next().ok_or(Refusal::Missing)
     }
 
@@ -583,7 +668,7 @@ impl Manager {
     fn find_external(&mut self, data: &[u8]) -> Result<Id, Refusal> {
         let id: Id = data.try_into().map_err(|_| Refusal::Request)?;
         let disk = self.catalog.find(&id).ok_or(Refusal::Missing)?.disk;
-        if self.is_external(disk) {
+        if self.is_external(disk) && !self.is_closing(disk) {
             Ok(id)
         } else {
             Err(Refusal::Missing)

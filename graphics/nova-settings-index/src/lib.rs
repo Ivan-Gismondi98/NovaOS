@@ -19,11 +19,12 @@ pub enum Page {
     Time,
     Backups,
     Updates,
+    Cards,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Look,
         Self::Desktop,
         Self::Screens,
@@ -37,6 +38,7 @@ impl Page {
         Self::Time,
         Self::Backups,
         Self::Updates,
+        Self::Cards,
         Self::About,
     ];
 
@@ -56,6 +58,7 @@ impl Page {
             Self::Time => "Data e ora",
             Self::Backups => "Copie di sicurezza",
             Self::Updates => "Aggiornamenti",
+            Self::Cards => "Schede collegate",
             Self::About => "Informazioni",
         }
     }
@@ -76,6 +79,7 @@ impl Page {
             Self::Time => "clock",
             Self::Backups => "drive",
             Self::Updates => "refresh",
+            Self::Cards => "card",
             Self::About => "info",
         }
     }
@@ -97,6 +101,7 @@ impl Page {
             Self::Time => "ora",
             Self::Backups => "copie",
             Self::Updates => "aggiornamenti",
+            Self::Cards => "schede",
             Self::About => "informazioni",
         }
     }
@@ -108,7 +113,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 43] = [
+const SETTINGS: [(&str, &str, Page); 44] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -246,6 +251,11 @@ const SETTINGS: [(&str, &str, Page); 43] = [
         "Installa una nuova versione",
         "aggiornamento aggiorna sistema file chiavetta",
         Page::Updates,
+    ),
+    (
+        "Schede collegate",
+        "thunderbolt pci express autorizza revoca periferica scheda disco sicurezza",
+        Page::Cards,
     ),
     (
         "VPN",

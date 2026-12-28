@@ -198,7 +198,9 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
 | `audio-hda` | Come sopra, con due schede Intel HDA simulate da QEMU |
 | `audio-usb` | Cuffie USB collegate, scelte e tolte mentre un programma suona. Ogni brano deve uscire dal dispositivo previsto |
-| `schede-a-caldo` | Una scheda audio, una di rete, un disco NVMe e un controller USB [collegati e tolti](../kernel/dispositivi.md#collegamento-a-computer-acceso) mentre il sistema è acceso, usati con suono, mouse, tastiera, file sul disco e su una chiavetta, e una connessione che riprende |
+| `schede-a-caldo` | Una scheda audio, una di rete, un disco NVMe e un controller USB [collegati e tolti](../kernel/dispositivi.md#collegamento-a-computer-acceso) mentre il sistema è acceso, [fermi](../drivers/autorizzazione-delle-schede.md) fino all'autorizzazione di un amministratore, poi usati con suono, mouse, tastiera, file sul disco e su una chiavetta, e una connessione che riprende |
+| `schede-ricordate` | Schede [autorizzate per sempre](../drivers/autorizzazione-delle-schede.md#ricordare-una-scheda), riconosciute all'avvio e quando si ricollegano, poi revocate; un disco viene revocato mentre un programma vi scrive |
+| `schede-non-isolate` | Una scheda che nessuno può autorizzare, perché il computer non ne limita la memoria |
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
@@ -251,6 +253,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
+| `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-aggiornamenti` | [Pagina Aggiornamenti](../apps/impostazioni.md#aggiornamenti): file rifiutati, una nuova versione installata, il riavvio e la conferma |
 | `impostazioni-copie` | [Pagina Copie di sicurezza](../apps/impostazioni.md#copie-di-sicurezza): disco scelto, chiave di recupero, documenti ripristinati |
 | `impostazioni-suoni` | [Pagina Suoni](../apps/impostazioni.md#suoni) con mouse, tastiera e tocco, e i suoni ascoltati |

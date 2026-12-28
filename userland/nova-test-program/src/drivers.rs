@@ -132,7 +132,7 @@ impl Session {
         };
         let rights = Rights::OPEN | Rights::USE_MEMORY | Rights::DUPLICATE | Rights::TRANSFER;
         let device = ok(device.0.duplicate(rights));
-        session.send(ADD_DEVICE, &[], Some(device));
+        session.send(ADD_DEVICE, &[0; 5], Some(device));
         session
     }
 
@@ -197,7 +197,8 @@ impl Session {
         let mut data = [skipped; 1 + MAX_NAME];
         data[1..=name.len()].copy_from_slice(name.as_bytes());
         self.send(CONNECT, &data[..=name.len()], None);
-        self.receive(&mut [])
+        // Il numero del dispositivo.
+        self.receive(&mut [0; 4])
     }
 
     /// Attende che il gestore rinunci al driver.
@@ -294,7 +295,7 @@ fn use_real_driver(resources: &Resources) {
     let copy = || Some(Resources::copy(&resources.random));
     session.send(ADD_DRIVER, &[1; 40], copy());
     session.send(ADD_DRIVER, &[], None);
-    session.send(ADD_DEVICE, &[], copy());
+    session.send(ADD_DEVICE, &[0; 5], copy());
     let other_framework = Manifest {
         framework: 9,
         ..MANIFEST

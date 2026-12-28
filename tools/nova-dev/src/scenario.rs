@@ -95,8 +95,13 @@ pub(crate) enum Devices {
     Interaction,
     /// Come [`Self::Interaction`], ma tastiera e mouse sono USB e lo schermo tattile manca.
     UsbInteraction,
-    /// Come [`Self::Interaction`], con schede PCI Express collegate e tolte a macchina accesa.
-    HotPlug,
+    /// Come [`Self::Interaction`], con schede PCI Express collegate e tolte a macchina accesa. Senza isolamento della
+    /// memoria nessuna si può usare.
+    HotPlug {
+        is_isolated: bool,
+    },
+    /// Come [`Self::System`], con schede PCI Express che il sistema ricorda da un avvio all'altro.
+    KnownCards,
     /// Copie automatiche su un disco USB.
     Backups,
     /// Riparazione di un disco USB.
@@ -215,7 +220,8 @@ impl Devices {
                 | Self::Windows
                 | Self::Interaction
                 | Self::UsbInteraction
-                | Self::HotPlug
+                | Self::HotPlug { .. }
+                | Self::KnownCards
                 | Self::Backups
                 | Self::Repairs
                 | Self::Vpn
@@ -2329,7 +2335,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::HotPlug,
+        devices: Devices::HotPlug { is_isolated: true },
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
@@ -2346,6 +2352,50 @@ pub(crate) const ALL: &[Scenario] = &[
             "Driver usb pronto",
             "Testo: chiusa",
             "Interazione provata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schede-non-isolate",
+        description: "scheda che non si può autorizzare, senza isolamento della memoria",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::HotPlug { is_isolated: false },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scheda ferma: 1b36:0010, il computer non può limitarne la memoria",
+            "Finestre pronte",
+            "Scheda non isolata rifiutata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schede-ricordate",
+        description: "schede autorizzate sempre, riconosciute e revocate mentre un disco è in uso",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::KnownCards,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Scheda riconosciuta",
+            "Schede presenti all'avvio riconosciute",
+            "Scheda revocata",
+            "Scheda autorizzata sempre",
+            "Scheda riconosciuta",
+            "Scheda diversa in attesa",
+            "Disco chiuso in ",
+            "Un disco di una scheda revocata non finisce di chiudersi",
+            "Scheda fermata",
+            "Chiavetta chiusa",
+            "Schede ricordate provate",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],
@@ -2622,6 +2672,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "Versione confermata",
             "Scrivania di mario",
             "Scrivania di anna",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "impostazioni-schede",
+        description: "schede collegate a computer acceso, autorizzate, ricordate e revocate dalle impostazioni",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Cards),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Driver rete pronto",
+            "Driver disco pronto",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
             "Sistema chiuso",
             "Spegnimento del computer",
         ],

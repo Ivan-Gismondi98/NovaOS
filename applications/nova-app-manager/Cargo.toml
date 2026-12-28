@@ -32,6 +32,7 @@ nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-clock-client = { path = "../../services/nova-clock-client" }
 nova-update-client = { path = "../../services/nova-update-client" }
 nova-package-client = { path = "../nova-package-client" }
+nova-device-access-client = { path = "../../services/nova-device-access-client" }
 nova-vpn-client = { path = "../../network/nova-vpn-client" }
 
 [lints]

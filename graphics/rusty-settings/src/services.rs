@@ -15,6 +15,7 @@ use nova_vpn_protocol::Summary;
 use crate::Page;
 use crate::account::{Question, Refusal, User};
 use crate::backups::BackupContents;
+use crate::cards::{CardChange, CardError, CardList};
 use crate::network::{Connection, FirewallChange};
 use crate::packages::{PackageError, PackageFile};
 use crate::updates::{Installation, UpdateError, UpdateFile};
@@ -166,6 +167,16 @@ pub trait Services {
 
     /// Rimuove un'applicazione, dopo una risposta positiva a [`Question::Administer`].
     fn remove_package(&mut self, name: &str) -> Result<(), PackageError>;
+
+    /// Le schede che si possono togliere a computer acceso, e quelle ricordate. Assenti se la sessione non le può usare.
+    fn cards(&mut self) -> Option<CardList>;
+
+    /// È pronto quando l'elenco è cambiato. Un'attesa riuscita lo riporta com'era: chi la fa deve leggere l'elenco.
+    #[cfg(target_os = "nova")]
+    fn cards_handle(&self) -> Option<&nova_rt::ipc::Handle>;
+
+    /// Per autorizzare e revocare serve una risposta positiva a [`Question::Administer`].
+    fn change_cards(&mut self, change: CardChange) -> Result<(), CardError>;
 
     /// Secondi dal 1970.
     fn date(&mut self) -> u64;

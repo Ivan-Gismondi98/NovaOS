@@ -17,6 +17,9 @@ use nova_backup_control::{
     Activity, Content, CopyId, Disk, Failure, Item, ItemKind, Outcome as BackupOutcome,
     Request as BackupRequest, Saved, State,
 };
+use nova_device_access_protocol::{
+    Card, Failure as CardFailure, Function, Known, MAX_FUNCTIONS, State as CardState,
+};
 use nova_display_protocol::{
     Button, Configuration, EventKind, KeyboardLayout, Modifiers, Point, Scale, ScreenInfo, Size,
     TransparencyCost,
@@ -39,10 +42,10 @@ use nova_ui::theme::MinuteOfDay;
 use nova_update_protocol::{Refusal as UpdateRefusal, Versions};
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, Summary};
 use rusty_settings::{
-    BackupContents, Connection, EVENTS, Entry, Event, FirewallChange, Grant, Installation,
-    PackageError, PackageFile, Page, Permission, Question, Refusal, SavedVpn, Services, Settings,
-    Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, heard,
-    list_profiles, read_profile, save_profile,
+    BackupContents, CardChange, CardError, CardList, Connection, EVENTS, Entry, Event,
+    FirewallChange, Grant, Installation, PackageError, PackageFile, Page, Permission, Question,
+    Refusal, SavedVpn, Services, Settings, Sounds, UpdateError, UpdateFile, User, VpnChange,
+    VpnError, Vpns, WRONG_SOUND, heard, list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -82,6 +85,12 @@ struct World {
     vpn_changes: Vec<VpnChange>,
     /// Perché il servizio della VPN rifiuta ogni modifica.
     vpn_error: Option<VpnError>,
+    /// Assenti se la sessione non le può usare.
+    cards: Option<CardList>,
+    /// L'elenco è cambiato, e la pagina non lo sa ancora.
+    card_changes: Vec<CardChange>,
+    /// Perché il sistema rifiuta ogni modifica.
+    card_error: Option<CardError>,
     /// Assenti se il disco non contiene due versioni.
     versions: Option<Versions>,
     /// La finestra per scegliere una versione è aperta.
@@ -427,6 +436,31 @@ impl Services for Fake {
             id: entries.len() as u32 + 1,
             name: name.into(),
         });
+        Ok(())
+    }
+
+    fn cards(&mut self) -> Option<CardList> {
+        self.0.borrow().cards.clone()
+    }
+
+    fn change_cards(&mut self, change: CardChange) -> Result<(), CardError> {
+        let mut world = self.0.borrow_mut();
+        if let Some(error) = world.card_error {
+            return Err(error);
+        }
+        world.card_changes.push(change);
+        let list = world.cards.as_mut().unwrap();
+        let (id, state) = match change {
+            CardChange::Allow { card, .. } => (card, CardState::Allowed),
+            CardChange::Refuse(card) | CardChange::Stop(card) => (card, CardState::Refused),
+            CardChange::Revoke(card) => (card, CardState::Closing),
+            CardChange::Forget(serial) => {
+                list.known.retain(|known| known.serial != serial);
+                return Ok(());
+            }
+        };
+        let mut cards = list.connected.iter_mut();
+        cards.find(|card| card.id == id).unwrap().state = state;
         Ok(())
     }
 
@@ -1925,6 +1959,171 @@ fn a_failed_vpn_says_why_and_a_guest_has_none() {
     window.world.borrow_mut().vpns = None;
     window.click(Role::NavigationItem, "VPN");
     assert!(window.has("Un ospite non può usare le VPN."));
+}
+
+fn functions(class: u8, subclass: u8) -> [Option<Function>; MAX_FUNCTIONS] {
+    let mut functions = [None; MAX_FUNCTIONS];
+    functions[0] = Some(Function {
+        vendor: 0x1b36,
+        model: 0x10,
+        class,
+        subclass,
+    });
+    functions
+}
+
+/// Un disco, con il numero indicato.
+fn card(id: u32, state: CardState) -> Card {
+    Card {
+        id,
+        state,
+        has_serial: true,
+        is_known: false,
+        is_system: false,
+        functions: functions(1, 8),
+    }
+}
+
+fn plugged(role: rusty_settings::Role, cards: CardList) -> Window {
+    let mut window = Window::new(World {
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        cards: Some(cards),
+        ..World::default()
+    });
+    window.settings.open(Page::Cards);
+    window
+}
+
+/// Il sistema ha cambiato lo stato di una scheda.
+fn become_state(window: &mut Window, id: u32, state: CardState) {
+    {
+        let mut world = window.world.borrow_mut();
+        let mut cards = world.cards.as_mut().unwrap().connected.iter_mut();
+        cards.find(|card| card.id == id).unwrap().state = state;
+    }
+    assert!(window.settings.work());
+    window.view.invalidate();
+}
+
+#[test]
+fn a_new_card_stays_still_until_an_administrator_decides() {
+    let list = CardList {
+        connected: vec![card(1, CardState::Waiting)],
+        known: Vec::new(),
+    };
+    let mut window = plugged(rusty_settings::Role::Administrator, list);
+    assert!(window.has("Scheda da autorizzare"));
+    assert!(window.has("Produttore 1b36, modello 0010"));
+    assert_eq!(
+        window.node(Role::Radio, "Non autorizzare").selected,
+        Some(true)
+    );
+    window.click(Role::Button, "Conferma");
+    assert_eq!(window.world.borrow().card_changes, [CardChange::Refuse(1)]);
+    // Si può cambiare idea, ma per autorizzare serve la password.
+    window.click(Role::Button, "Cambia scelta");
+    window.click(Role::Radio, "Autorizza sempre");
+    assert!(window.node(Role::Button, "Conferma").disabled);
+    unlock(&mut window, Ok(()));
+    window.world.borrow_mut().card_error = Some(CardError::Expired);
+    window.click(Role::Button, "Conferma");
+    assert!(window.node(Role::TextField, "La tua password").invalid);
+    window.world.borrow_mut().card_error = Some(CardError::Refused(CardFailure::NotSaved));
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Conferma");
+    assert!(window.has("L'elenco delle schede ricordate non si può scrivere."));
+    window.world.borrow_mut().card_error = None;
+    window.click(Role::Button, "Conferma");
+    assert_eq!(
+        window.world.borrow().card_changes[1..],
+        [CardChange::Allow {
+            card: 1,
+            is_permanent: true
+        }]
+    );
+    assert!(window.has("In uso"));
+    assert!(!window.has("Scheda da autorizzare"));
+}
+
+#[test]
+fn a_card_that_cannot_be_recognised_is_allowed_only_once() {
+    let mut unknown = card(1, CardState::Waiting);
+    unknown.has_serial = false;
+    let list = CardList {
+        connected: vec![unknown, card(2, CardState::NotIsolated)],
+        known: Vec::new(),
+    };
+    let mut window = plugged(rusty_settings::Role::Administrator, list.clone());
+    assert!(window.node(Role::Radio, "Autorizza sempre").disabled);
+    assert!(window.has("Non ha un numero di serie"));
+    assert!(window.has("Questo computer non può limitare la memoria"));
+    window.click(Role::Radio, "Solo questa volta");
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Conferma");
+    let change = window.world.borrow().card_changes[0];
+    let expected = CardChange::Allow {
+        card: 1,
+        is_permanent: false,
+    };
+    assert_eq!(change, expected);
+    // Gli altri utenti leggono soltanto.
+    let mut window = plugged(rusty_settings::Role::Standard, list);
+    assert!(window.has("Solo un amministratore può autorizzare una scheda o revocarla."));
+    assert!(!window.has("Conferma"));
+}
+
+#[test]
+fn an_allowed_card_is_revoked_after_a_confirmation() {
+    let mut system = card(1, CardState::Allowed);
+    system.is_system = true;
+    let known = |serial, class| Known {
+        serial,
+        added: 0,
+        functions: functions(class, 0),
+    };
+    let mut remembered = card(2, CardState::Allowed);
+    remembered.is_known = true;
+    remembered.functions = functions(2, 0);
+    let list = CardList {
+        connected: vec![system, remembered],
+        known: vec![known(7, 2), known(8, 3)],
+    };
+    let mut window = plugged(rusty_settings::Role::Administrator, list);
+    assert!(window.has("Contiene il disco del sistema: non si può fermare."));
+    // Quella collegata compare una volta sola.
+    let nodes = window.nodes();
+    let names = nodes.iter().map(|node| node.name.as_str());
+    let networks = names.filter(|name| *name == "Scheda di rete").count();
+    assert_eq!(networks, 1);
+    assert!(window.node(Role::Button, "Revoca").disabled);
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Revoca");
+    window.click(Role::Button, "Annulla");
+    window.click(Role::Button, "Revoca");
+    window.click(Role::Button, "Revoca l'autorizzazione");
+    assert!(window.has("Si sta chiudendo"));
+    become_state(&mut window, 2, CardState::Stuck);
+    assert!(window.has("le modifiche non ancora scritte sul disco si perdono"));
+    window.click(Role::Button, "Ferma lo stesso");
+    window.world.borrow_mut().cards.as_mut().unwrap().connected[1].is_known = false;
+    window.click(Role::NavigationItem, "Schede collegate");
+    unlock(&mut window, Ok(()));
+    let nodes = window.nodes();
+    let mut buttons = nodes.iter().filter(|node| node.name == "Revoca");
+    let center = buttons.next_back().unwrap().bounds.center();
+    window.click_at(center.x, center.y);
+    window.click(Role::Button, "Revoca l'autorizzazione");
+    assert_eq!(
+        window.world.borrow().card_changes,
+        [
+            CardChange::Revoke(2),
+            CardChange::Stop(2),
+            CardChange::Forget(8)
+        ]
+    );
 }
 
 /// Pagina "Aggiornamenti" di un computer con la versione 1.0.0.

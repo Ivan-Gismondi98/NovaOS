@@ -234,6 +234,29 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
     check_same(directory, 0..COUNT)
 }
 
+/// La copia sul primo disco è stata interrotta togliendo la sua autorizzazione: i file di prima ci sono ancora.
+pub(crate) fn check_interrupted(directory: &Path) -> Result<(), Error> {
+    const PART: usize = 64 << 10;
+    // La seconda volta il disco è stato fermato senza chiuderlo: gli errori sono ammessi, ma non nei file di prima.
+    let volume = fs::read(path(directory, 0))?.split_off(FIRST as usize * SECTOR);
+    let mut volume = FatFileSystem::mount(Image(volume)).map_err(debug)?;
+    let large = fs::read(directory.join("grande"))?;
+    for (path, expected) in [
+        ("Relazione finale.txt", TEXT.as_bytes()),
+        ("Vacanze al mare/foto.raw", &large),
+    ] {
+        if read(&mut volume, path)? != expected {
+            return Err(format!("disco revocato: {path} è diverso").into());
+        }
+    }
+    let copy = read(&mut volume, "copia.bin")?;
+    let mut parts = (1..).zip(copy.chunks(PART));
+    if !parts.all(|(number, part)| part.iter().all(|byte| *byte == number)) {
+        return Err("disco revocato: la copia contiene altri dati".into());
+    }
+    Ok(())
+}
+
 /// RustyFiles ha modificato il primo disco e preparato il secondo.
 pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
     check_same(directory, 2..COUNT)?;

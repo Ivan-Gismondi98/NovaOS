@@ -31,6 +31,7 @@ use rusty_security::Security;
 use rusty_settings::{Services as _, Settings, VpnChange};
 use rusty_terminal::Terminal;
 
+use crate::cards::Model;
 use crate::comune::{self, Desk, Outcome};
 use crate::copies;
 use crate::disks::{self, Asked, Images, Opener};
@@ -661,6 +662,7 @@ impl Session {
                 restyle(&mut self.desk, &preferences, self.computer.now)?;
                 self.enlarge(preferences.zoom);
             }
+            self.state.cards_read(&self.services.connected_cards());
             self.run_shell()?;
             self.run_guard()?;
             // La schermata di accesso può cambiarla, solo per chi scrive la password.
@@ -761,7 +763,7 @@ impl Session {
                 }
             }
             let has_answer = match &*running.name {
-                SETTINGS => self.services.has_chosen(),
+                SETTINGS => self.services.has_chosen() || self.services.are_cards_new(),
                 SHOT => self.services.has_saved(),
                 _ => false,
             };
@@ -1954,6 +1956,21 @@ impl Session {
     /// Collega il disco delle copie, che può contenere quelle di un altro utente.
     pub(crate) fn plug_copies(&self, is_used: bool) {
         self.services.plug_copies(is_used);
+    }
+
+    /// Qualcuno collega una scheda a computer acceso.
+    pub(crate) fn plug_card(&mut self, model: Model) -> Outcome {
+        self.line(&format!("scheda {}", model.name()));
+        self.services.plug_card(model);
+        self.settle()
+    }
+
+    pub(crate) fn unplug_card(&mut self, model: Model) -> Outcome {
+        self.line(&format!("togli-scheda {}", model.name()));
+        // La porta deve essere di nuovo vuota prima che ne arrivi un'altra.
+        self.line("attendi  libero");
+        self.services.unplug_card(model);
+        self.settle()
     }
 
     /// Il tempo con cui ogni finestra rilegge ciò che può cambiare da solo.

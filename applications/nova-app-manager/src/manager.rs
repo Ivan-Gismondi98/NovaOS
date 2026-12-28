@@ -16,6 +16,7 @@ use nova_app_protocol::{
 use nova_audio_client::Audio;
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_clock_client::Clock;
+use nova_device_access_client::Cards;
 use nova_display_client::{Door, Error as DisplayError, Program, ProgramRights};
 use nova_external_disks::ExternalDisks;
 use nova_launcher::{Application, OpenError};
@@ -109,6 +110,8 @@ pub struct Channels {
     /// Assenti se il servizio non funziona.
     pub packages: Option<Packages>,
     pub clock: Option<Clock>,
+    /// Schede che si possono togliere a computer acceso. Assente per un ospite.
+    pub cards: Option<Cards>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
     /// Dischi esterni con il diritto di ripararli, che va soltanto al servizio che ripara.
@@ -317,6 +320,7 @@ impl Manager {
         }
         given.push((SERVICE, far));
         given.extend(self.share_sounds(SystemSounds::share_service));
+        given.extend(self.share_cards());
         given.extend(channel.map(|channel| (nova_display_client::SERVICE, channel)));
         for (name, channel) in given {
             command.service(name, channel.0.raw());
@@ -799,6 +803,12 @@ impl Manager {
         }
     }
 
+    /// Le schede si possono autorizzare soltanto dalle impostazioni; la scrivania avvisa.
+    fn share_cards(&self) -> Option<(&'static str, Channel)> {
+        let cards = self.channels.cards.as_ref()?.share().ok()?;
+        Some((nova_device_access_client::SERVICE, cards.0))
+    }
+
     /// Consegna ciò che serve solo alle impostazioni, e restituisce il canale da cui arriveranno le loro richieste.
     fn give_settings(&mut self, command: &mut Command, id: u32) -> io::Result<Channel> {
         let no_memory = |_| io::Error::from(io::ErrorKind::OutOfMemory);
@@ -828,6 +838,7 @@ impl Manager {
         let updates = self.channels.updates.as_ref();
         let updates = updates.and_then(|updates| updates.share(TIMEOUT).ok());
         given.extend(updates.map(|updates| (nova_update_client::SERVICE, updates.0)));
+        given.extend(self.share_cards());
         for (name, channel) in given {
             command.service(name, channel.0.raw());
             // Ora appartiene al comando.

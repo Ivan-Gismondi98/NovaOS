@@ -51,6 +51,7 @@ pub(crate) fn initial(page: Page) -> &'static str {
         | Page::Account
         | Page::Backups
         | Page::Updates
+        | Page::Cards
         | Page::About => "",
     }
 }
@@ -402,6 +403,7 @@ impl Settings {
             (Page::Network, _) => self.show_network(theme, width),
             (Page::Vpn, _) => self.show_vpn(theme),
             (Page::Updates, _) => self.show_updates(theme),
+            (Page::Cards, _) => self.show_cards(theme),
             (Page::Account, _) => self.show_account(theme, width),
             (Page::About, _) => {
                 let facts = self.facts.iter().map(|(name, value)| fact(name, value));

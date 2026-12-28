@@ -12,6 +12,7 @@ use std::time::Duration;
 use nova_app_manager::Channels;
 use nova_audio_client::Audio;
 use nova_clock_client::Clock;
+use nova_device_access_client::Cards;
 use nova_display_client::Door;
 use nova_external_disks::ExternalDisks;
 use nova_identity_client::{Identity, Reply, Request, Role};
@@ -76,6 +77,7 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
             .as_ref()
             .and_then(|packages| packages.share(TIMEOUT).ok()),
         clock: service(nova_clock_client::SERVICE).map(Clock),
+        cards: service(nova_device_access_client::SERVICE).map(Cards),
         display: service(nova_display_client::SERVICE).map(Door),
         repairs: disks.as_ref().and_then(|disks| disks.share_repair().ok()),
         machine: take_service(MACHINE).and_then(Handle::from_raw),

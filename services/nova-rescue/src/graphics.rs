@@ -173,7 +173,7 @@ impl<'a> Graphics<'a> {
     fn connect(&mut self, driver: &Manifest<'_>, index: u8) -> Result<Option<Channel>, Error> {
         let lost = RefCell::new(Vec::new());
         let channel = connect_driver(self.devices, driver, index, Duration::ZERO, |news| {
-            if let News::Abandoned(name) | News::Removed(name) = news {
+            if let News::Abandoned(name) | News::Removed { name, .. } = news {
                 lost.borrow_mut()
                     .push(String::from_utf8_lossy(name).into_owned());
             }
@@ -187,7 +187,7 @@ impl<'a> Graphics<'a> {
 
     /// Avviso del gestore dei dispositivi.
     pub(crate) fn note(&mut self, news: &News<'_>) {
-        if let News::Abandoned(name) | News::Removed(name) = news {
+        if let News::Abandoned(name) | News::Removed { name, .. } = news {
             self.forget(&String::from_utf8_lossy(name));
         }
     }

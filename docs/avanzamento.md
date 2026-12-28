@@ -116,6 +116,10 @@ Peso 4, conclusa.
 - QEMU, `disco-sata`: dischi SATA
 - QEMU, `settori-grandi`: dischi NVMe e USB con settori da 4096 byte
 - QEMU, `schede-a-caldo`: dischi NVMe collegati e tolti a computer acceso
+- QEMU, `schede-a-caldo`: schede nuove ferme finché un amministratore non le autorizza
+- QEMU, `schede-ricordate`: schede autorizzate per sempre e revoca, anche mentre un disco è in uso
+- QEMU, `impostazioni-schede`: avviso e pagina per autorizzare e revocare le schede
+- da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 
 ## Fase 8: Archiviazione, filesystem e libreria standard

@@ -68,6 +68,7 @@ enum Purpose {
     Firewall,
     Clock,
     Vpn,
+    Device,
 }
 
 struct Pending {
@@ -197,6 +198,7 @@ impl Identity {
                 let session = Client::Session(user.id);
                 Ok((Reply::Session(user), Some(session)))
             }
+            Request::RedeemDevice(ticket) => self.redeem_administrator(ticket, Purpose::Device),
             _ => Err(Refusal::Denied),
         }
     }
@@ -358,6 +360,10 @@ impl Identity {
             }
             Request::AuthorizeVpn => {
                 let ticket = self.issue(administrator, Purpose::Vpn);
+                return Ok(ticket.map(Reply::Ticket));
+            }
+            Request::AuthorizeDevice => {
+                let ticket = self.issue(administrator, Purpose::Device);
                 return Ok(ticket.map(Reply::Ticket));
             }
             Request::GetUser(index) => {
