@@ -225,7 +225,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `vpn` | [VPN](../network/vpn-wireguard.md) con le conferme di un amministratore, un server che tace, l'orologio riportato indietro, servizi che si interrompono e controllo di ciò che passa sul cavo |
-| `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro |
+| `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro, e un volume ext4 [allungato](../storage/riparazione-dischi.md#allungare-un-volume) |
 | `supporto-usb` | [Installazione da una chiavetta](../boot/supporto.md) su un disco vuoto |
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |

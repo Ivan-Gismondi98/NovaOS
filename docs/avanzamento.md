@@ -133,7 +133,8 @@ Peso 3, conclusa.
 - QEMU, `riparazione-esterna`: servizio che esamina, recupera e ripara un disco esterno per conto di una finestra
 - da fare: finestra per esaminare, recuperare e riparare un disco
 - QEMU, `dischi-esterni`: volumi creati ed eliminati su un disco esterno
-- da fare: volumi ridimensionati, e programma per dividere un disco
+- QEMU, `riparazione-esterna`: volume ext4 allungato nello spazio libero che lo segue
+- da fare: programma per dividere un disco e allungare i suoi volumi
 
 ## Fase 9: Servizi di base, identità e sicurezza
 

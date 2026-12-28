@@ -13,12 +13,15 @@ use crate::sum::sum;
 pub(crate) const SUPERBLOCK: usize = 1024;
 
 const HAS_JOURNAL: u32 = 0x4;
+const RESIZE_FILE: u32 = 0x10;
+const CHOSEN_COPIES: u32 = 0x200;
 const ORPHAN_FILE: u32 = 0x1000;
 const RECOVER: u32 = 0x4;
 const WIDE: u32 = 0x80;
+const SCATTERED: u32 = 0x200;
 const HAS_SUM_SEED: u32 = 0x2000;
 /// Tipo negli elenchi, registro da completare, extent, 64 bit, gruppi uniti, seme delle somme.
-const SUPPORTED: u32 = 0x2 | RECOVER | 0x40 | WIDE | 0x200 | HAS_SUM_SEED;
+const SUPPORTED: u32 = 0x2 | RECOVER | 0x40 | WIDE | SCATTERED | HAS_SUM_SEED;
 const REQUIRED: u32 = 0x2;
 const FEW_COPIES: u32 = 0x1;
 const HUGE_FILES: u32 = 0x8;
@@ -271,6 +274,22 @@ impl Superblock {
         self.u32(0x60) & 0x40 != 0
     }
 
+    /// Le copie stanno in due gruppi scelti alla creazione.
+    pub(crate) fn has_chosen_copies(&self) -> bool {
+        self.u32(0x5c) & CHOSEN_COPIES != 0
+    }
+
+    /// Un file interno elenca i blocchi riservati per descrivere altri gruppi.
+    pub(crate) fn has_resize_file(&self) -> bool {
+        self.u32(0x5c) & RESIZE_FILE != 0
+    }
+
+    /// Le strutture di un gruppo possono stare in un altro.
+    pub(crate) fn set_scattered(&mut self) {
+        let value = self.u32(0x60) | SCATTERED;
+        put_u32(&mut self.raw, 0x60, value);
+    }
+
     pub(crate) fn has_errors(&self) -> bool {
         u16_at(&self.raw, STATE) & HAS_ERRORS != 0
     }
@@ -307,7 +326,12 @@ impl Superblock {
 
     /// Prima copia, pronta per il disco.
     pub(crate) fn encode(&mut self) -> &[u8] {
-        put_u16(&mut self.raw, 0x5a, 0);
+        self.encode_copy(0)
+    }
+
+    /// La copia che sta in un gruppo.
+    pub(crate) fn encode_copy(&mut self, group: u32) -> &[u8] {
+        put_u16(&mut self.raw, 0x5a, group as u16);
         if self.has_sums {
             let sum = sum(!0, &self.raw[..0x3fc]);
             put_u32(&mut self.raw, 0x3fc, sum);
@@ -366,6 +390,24 @@ impl Group {
         }
     }
 
+    fn set_wide(&mut self, low: usize, value: u64) {
+        put_u32(&mut self.raw, low, value as u32);
+        if self.raw.len() >= 64 {
+            put_u32(&mut self.raw, low + 0x20, (value >> 32) as u32);
+        }
+    }
+
+    pub(crate) fn set_map(&mut self, map: Map, block: u64) {
+        match map {
+            Map::Blocks => self.set_wide(0, block),
+            Map::Inodes => self.set_wide(4, block),
+        }
+    }
+
+    pub(crate) fn set_table(&mut self, block: u64) {
+        self.set_wide(8, block);
+    }
+
     pub(crate) fn table(&self) -> u64 {
         self.wide(8)
     }
@@ -385,7 +427,11 @@ impl Group {
     }
 
     pub(crate) fn clear_unused(&mut self) {
-        self.set_count(0x1c, 0x32, 0);
+        self.set_unused(0);
+    }
+
+    pub(crate) fn set_unused(&mut self, count: u32) {
+        self.set_count(0x1c, 0x32, count);
     }
 
     /// Blocchi liberi, file liberi e cartelle.

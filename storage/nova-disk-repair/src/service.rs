@@ -32,6 +32,9 @@ pub trait Places: Send + 'static {
     /// Prende un volume, che da allora nessun altro usa.
     fn take(&mut self, target: &Target) -> Result<Self::Disk, Failure>;
 
+    /// Allunga il volume preso, che poi è di nuovo preso.
+    fn extend(&mut self, disk: Self::Disk, sectors: u64) -> Result<Self::Disk, Failure>;
+
     /// Lascia il volume preso, che non si usa più.
     fn release(&mut self);
 
@@ -51,6 +54,7 @@ enum Command {
     Repair,
     Preview(u32),
     Eliminate(Loss),
+    Extend(u64),
     Close,
 }
 
@@ -187,6 +191,15 @@ impl Service {
                 let loss = status.loss(status.state.examination, index)?.clone();
                 (Phase::Eliminating, Command::Eliminate(loss))
             }
+            Request::Extend { sectors } => {
+                if status.state.examination == 0 {
+                    return Err(Failure::Changed);
+                }
+                if status.state.problems != 0 {
+                    return Err(Failure::Request);
+                }
+                (Phase::Extending, Command::Extend(sectors))
+            }
             Request::Close => {
                 *status = Status {
                     count: status.count,
@@ -268,6 +281,38 @@ impl<D: Disk> Disk for Stoppable<'_, D> {
     }
 }
 
+/// Disco che sembra già lungo `sectors` settori, ma si può solo leggere fin dove arriva.
+struct Longer<'a, D> {
+    disk: &'a mut D,
+    sectors: u64,
+}
+
+impl<D: Disk> Disk for Longer<'_, D> {
+    fn sectors(&self) -> u64 {
+        self.sectors
+    }
+
+    fn is_read_only(&self) -> bool {
+        self.disk.is_read_only()
+    }
+
+    fn block(&self) -> u32 {
+        self.disk.block()
+    }
+
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
+        self.disk.read(sector, target)
+    }
+
+    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), DiskError> {
+        Err(DiskError)
+    }
+
+    fn flush(&mut self) -> Result<(), DiskError> {
+        Ok(())
+    }
+}
+
 /// Secondi dal 1970.
 fn now() -> u64 {
     let elapsed = SystemTime::UNIX_EPOCH.elapsed();
@@ -285,7 +330,7 @@ impl From<Error> for Failure {
             Error::Damaged => Self::Damaged,
             Error::Unsupported => Self::Unsupported,
             Error::ReadOnly => Self::ReadOnly,
-            Error::Changed => Self::Changed,
+            Error::Changed | Error::Unrepaired => Self::Changed,
             Error::Full => Self::Full,
             Error::Target(_) => Self::Destination,
         }
@@ -339,6 +384,16 @@ impl<P: Places> Worker<P> {
                 (result, result == Err(Failure::Changed))
             }
             Command::Eliminate(loss) => (self.eliminate(loss), true),
+            Command::Extend(sectors) => {
+                let result = self.extend(sectors);
+                if self.disk.is_none() {
+                    let mut status = self.shared.status();
+                    status.state.failure = result.err();
+                    status.state.phase = Phase::Idle;
+                    return;
+                }
+                (result, true)
+            }
         };
         let examined = if must_examine {
             self.shared.status().state.phase = Phase::Examining;
@@ -441,6 +496,39 @@ impl<P: Places> Worker<P> {
     fn repair(&mut self) -> Result<(), Failure> {
         let disk = self.disk.as_mut().ok_or(Failure::Request)?;
         nova_ext4_check::repair(disk, now)?;
+        Ok(())
+    }
+
+    /// Prima controlla che il filesystem possa crescere, e solo allora allunga la partizione.
+    fn extend(&mut self, sectors: u64) -> Result<(), Failure> {
+        if self
+            .disk
+            .as_ref()
+            .is_none_or(|disk| sectors < disk.sectors())
+        {
+            return Err(Failure::Request);
+        }
+        let mut disk = self.disk.take().ok_or(Failure::Request)?;
+        let growth = nova_ext4_check::plan_growth(&mut Longer {
+            disk: &mut disk,
+            sectors,
+        });
+        // Di un volume già lungo così si può solo ripetere, dopo un'interruzione.
+        let is_useful = match growth {
+            Ok(Some(_)) => Ok(true),
+            Ok(None) if sectors == disk.sectors() => Ok(false),
+            Ok(None) => Err(Failure::Request),
+            Err(error) => Err(error.into()),
+        };
+        if is_useful != Ok(true) {
+            self.disk = Some(disk);
+            return is_useful.map(|_| ());
+        }
+        let disk = self.disk.insert(self.places.extend(disk, sectors)?);
+        // Nel frattempo il volume non era di nessuno.
+        if let Some(growth) = nova_ext4_check::plan_growth(disk)? {
+            growth.apply(disk)?;
+        }
         Ok(())
     }
 

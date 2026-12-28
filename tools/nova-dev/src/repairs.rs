@@ -19,14 +19,21 @@ use crate::{Error, image, volume};
 const SIZES: [u64; 3] = [64 << 20, 48 << 20, 8 << 20];
 /// Primo byte delle partizioni.
 const FIRST: u64 = 1 << 20;
-pub(crate) const COUNT: u32 = SIZES.len() as u32;
+/// Il disco vuoto che si aggiunge agli altri, e il suo volume alla fine.
+const EMPTY: u64 = 256 << 20;
+const LONG: u64 = EMPTY - 2 * FIRST;
+pub(crate) const COUNT: u32 = SIZES.len() as u32 + 1;
 /// Tipo delle partizioni di Linux.
 const LINUX: u8 = 0x83;
 
 const DAMAGED: (&str, &str) = ("danneggiato", "usb-storage,drive=esterno0");
 const OUTSIDE: (&str, &str) = ("esterno", "usb-storage,drive=esterno1");
-pub(crate) const DEVICES: [(&str, &str); 3] =
-    [DAMAGED, OUTSIDE, ("piccolo", "usb-storage,drive=esterno2")];
+pub(crate) const DEVICES: [(&str, &str); 4] = [
+    DAMAGED,
+    OUTSIDE,
+    ("piccolo", "usb-storage,drive=esterno2"),
+    ("vuoto", "usb-storage,drive=esterno3"),
+];
 
 /// File intatti e file danneggiati.
 const WHOLE: usize = 12;
@@ -73,6 +80,7 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
         file.write_all_at(&fs::read(&volume)?, FIRST)?;
         write_table(&disk, LINUX, FIRST, size)?;
     }
+    File::create(path(directory, COUNT - 1))?.set_len(EMPTY)?;
     Ok(())
 }
 
@@ -153,6 +161,32 @@ pub(crate) fn check(directory: &Path, output: &str) -> Result<(), Error> {
         if index == 1 && fs::read(extracted.join("nota.txt"))? != b"di qualcun altro\n" {
             return Err("un file che era sul disco del recupero è cambiato".into());
         }
+    }
+    check_extended(directory)
+}
+
+/// Il volume allungato occupa tutta la sua partizione, è sano e contiene i file di prima e quelli di dopo.
+fn check_extended(directory: &Path) -> Result<(), Error> {
+    let volume = directory.join("controllo.img");
+    let mut data = fs::read(path(directory, COUNT - 1))?.split_off(FIRST as usize);
+    data.truncate(LONG as usize);
+    fs::write(&volume, &data)?;
+    volume::check_filesystem(&volume)?;
+    let blocks = data[1028..].first_chunk().copied().map(u32::from_le_bytes);
+    if blocks != Some((LONG / 4096) as u32) {
+        return Err(format!("volume allungato: {blocks:?} blocchi").into());
+    }
+    let extracted = directory.join("estratti3");
+    fs::create_dir_all(&extracted)?;
+    debugfs(
+        &["-R", &format!("rdump / {}", extracted.display())],
+        &volume,
+    )?;
+    let after: Vec<_> = (0..70).flat_map(|index| [index; 1 << 20]).collect();
+    if fs::read(extracted.join("prima.txt"))? != b"scritto prima\n"
+        || fs::read(extracted.join("dopo.raw"))? != after
+    {
+        return Err("volume allungato: contenuto inatteso".into());
     }
     Ok(())
 }

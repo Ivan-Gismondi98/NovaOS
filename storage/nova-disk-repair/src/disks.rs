@@ -21,12 +21,15 @@ pub(crate) const DOCUMENTS: &str = "/riparazioni";
 const OUTSIDE: &str = "/esterno";
 /// Tempo concesso a un disco lento per rendere permanenti le modifiche.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Tempo in cui il gestore si accorge che un volume non è più preso.
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
 
 /// Volume preso dal gestore.
 struct Taken {
     /// Disco che lo contiene.
     disk: u32,
+    id: Id,
     /// Il gestore attende che si chiuda.
     _end: Channel,
 }
@@ -60,16 +63,27 @@ impl System {
         Err(Failure::Missing)
     }
 
-    fn state(&self, id: &Id) -> Result<Option<State>, Failure> {
+    fn volume(&self, id: &Id) -> Result<Option<Volume>, Failure> {
         for index in 0.. {
             let Some(volume) = self.disks.volume(index).map_err(convert)? else {
                 break;
             };
             if volume.id == *id {
-                return Ok(Some(volume.state));
+                return Ok(Some(volume));
             }
         }
         Ok(None)
+    }
+
+    fn take_volume(&mut self, volume: &Volume) -> Result<Partition, Failure> {
+        let repair = self.disks.repair(volume).map_err(convert)?;
+        let disk = RemoteDisk::new(repair.partition).map_err(|_| Failure::Disk)?;
+        self.taken = Some(Taken {
+            disk: volume.disk,
+            id: volume.id,
+            _end: repair.end,
+        });
+        Ok(Partition(disk))
     }
 }
 
@@ -88,13 +102,23 @@ impl Places for System {
 
     fn take(&mut self, target: &Target) -> Result<Partition, Failure> {
         let volume = self.find(target)?;
-        let repair = self.disks.repair(&volume).map_err(convert)?;
-        let disk = RemoteDisk::new(repair.partition).map_err(|_| Failure::Disk)?;
-        self.taken = Some(Taken {
-            disk: volume.disk,
-            _end: repair.end,
-        });
-        Ok(Partition(disk))
+        self.take_volume(&volume)
+    }
+
+    fn extend(&mut self, disk: Partition, sectors: u64) -> Result<Partition, Failure> {
+        let id = self.taken.take().ok_or(Failure::Request)?.id;
+        drop(disk);
+        let end = nova_rt::now() + RELEASE_TIMEOUT;
+        loop {
+            let volume = self.volume(&id)?.ok_or(Failure::Missing)?;
+            match self.disks.extend(&volume, sectors) {
+                // Il gestore non ha ancora visto che il volume è libero.
+                Err(Error::Refused(Refusal::Busy)) if nova_rt::now() < end => sleep(POLL),
+                result => break result.map_err(convert)?,
+            }
+        }
+        let volume = self.volume(&id)?.ok_or(Failure::Missing)?;
+        self.take_volume(&volume)
     }
 
     fn release(&mut self) {
@@ -135,7 +159,7 @@ impl Places for System {
         self.disks.close(&id).map_err(|_| Failure::Destination)?;
         let end = nova_rt::now() + CLOSE_TIMEOUT;
         loop {
-            match self.state(&id)? {
+            match self.volume(&id)?.map(|volume| volume.state) {
                 Some(State::Active | State::Closing) if nova_rt::now() < end => sleep(POLL),
                 Some(State::Idle) => return Ok(()),
                 // Tolto, bloccato, oppure alcune modifiche non sono permanenti.

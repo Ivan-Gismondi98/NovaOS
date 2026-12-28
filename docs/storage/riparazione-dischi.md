@@ -28,6 +28,7 @@ Ogni richiesta ha subito una risposta. Un lavoro prosegue per conto suo: la fine
 | `Preview` | Prova in memoria a eliminare una perdita e descrive che cosa resterebbe. Dà un biglietto |
 | `Eliminate` | **Elimina** ciò che il biglietto descrive, poi ripete l'esame |
 | `Repair` | Corregge ciò che si può senza perdere nulla, poi ripete l'esame |
+| `Extend` | [Allunga il volume](#allungare-un-volume), poi ripete l'esame |
 | `Stop` | Interrompe esame, recupero o anteprima. I lavori che scrivono sul disco danneggiato arrivano in fondo |
 | `Close` | Lascia il volume |
 | `Report`, `Folder` | Nome del rapporto e della cartella dell'ultimo recupero |
@@ -43,6 +44,19 @@ Ogni richiesta ha subito una risposta. Un lavoro prosegue per conto suo: la fine
 
 I percorsi possono contenere qualunque byte: vanno adattati prima di mostrarli.
 
+## Allungare un volume
+
+`Extend` porta un volume ext4 a una lunghezza nuova, usando lo spazio libero subito dopo. I file restano dove sono. I motivi delle scelte sono nella [decisione 0223](../decisions/0223-volumi-ext4-piu-lunghi.md).
+
+1. La finestra legge con `ExternalDisks::room` fin dove si può arrivare, **mostra volume e lunghezza nuova e chiede conferma**.
+2. `Examine` prende il volume. Se trova problemi `Extend` viene rifiutata: prima si ripara.
+3. `Extend` controlla che il filesystem possa crescere, allunga la partizione e poi [ingrandisce il filesystem](controllo-ext4.md#ingrandimento).
+
+- Gli altri volumi del disco devono essere chiusi. Il numero del collegamento cambia, l'identificatore no.
+- `Full` significa che non c'è posto per descrivere altro spazio: non è cambiato nulla.
+- Se alla fine `phase` è `Idle` il volume non è più preso: va esaminato di nuovo.
+- Se il disco viene tolto a metà, si ripetono `Examine`, `Repair` se serve, e `Extend` con la stessa lunghezza.
+
 ## Protezioni
 
 - Il biglietto vale una volta sola, solo per l'ultima anteprima, e scade a ogni nuovo lavoro. Se il disco è cambiato dopo l'anteprima, non si elimina nulla.
@@ -53,11 +67,11 @@ I percorsi possono contenere qualunque byte: vanno adattati prima di mostrarli.
 
 ## Prove
 
-Su Linux, con dischi danneggiati da `debugfs` e controllati da `e2fsck`: percorso completo, biglietti inventati, ripetuti o vecchi, disco cambiato dopo l'anteprima, disco che sparisce a ogni scrittura di un'eliminazione, recupero ed esame interrotti, rapporto che non si può scrivere, 700 file danneggiati insieme, file con parti in comune.
+Su Linux, con dischi danneggiati da `debugfs` e controllati da `e2fsck`: percorso completo, biglietti inventati, ripetuti o vecchi, disco cambiato dopo l'anteprima, disco che sparisce a ogni scrittura di un'eliminazione, recupero ed esame interrotti, rapporto che non si può scrivere, 700 file danneggiati insieme, file con parti in comune. Volumi allungati, anche dopo un'interruzione, e lunghezze errate.
 
 In QEMU:
 
-- `riparazione-esterna`: su tre dischi USB, richieste errate, destinazione troppo piccola, recupero con il disco tolto da una parte e poi dall'altra, eliminazione con il disco tolto, tre conferme, riparazione. Alla fine `e2fsck` controlla i tre dischi, e i file intatti e quelli recuperati sono uguali agli originali;
+- `riparazione-esterna`: su tre dischi USB, richieste errate, destinazione troppo piccola, recupero con il disco tolto da una parte e poi dall'altra, eliminazione con il disco tolto, tre conferme, riparazione. Su un quarto disco, un volume da 62 MiB allungato a 254 e poi riempito. Alla fine `e2fsck` controlla i dischi, e i file intatti e quelli recuperati sono uguali agli originali;
 - `dischi-esterni`: diritto di riparare, volume riservato e ripreso alla fine.
 
 ## Limiti attuali

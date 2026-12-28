@@ -67,6 +67,10 @@ pub enum Request {
     /// **Elimina** ciò che [`State::preview`] descrive, poi ripete l'esame. Va inviata solo dopo che l'utente ha visto e
     /// confermato. Il biglietto vale una volta sola.
     Eliminate { ticket: u32 },
+    /// Allunga il volume, integro secondo l'ultimo esame, fino a `sectors` settori: vedere `ExternalDisks::room`. I file
+    /// restano dove sono. Poi ripete l'esame. Il collegamento del volume cambia. Se resta [`Phase::Idle`] il volume non è
+    /// più preso. Dopo un'interruzione si ripete con la stessa lunghezza, se serve dopo [`Self::Repair`].
+    Extend { sectors: u64 },
     /// Interrompe un lavoro che legge soltanto. Quelli che scrivono sul disco danneggiato arrivano comunque in fondo.
     Stop,
     /// Lascia il volume, che si può di nuovo usare.
@@ -90,6 +94,7 @@ pub enum Phase {
     Repairing,
     Previewing,
     Eliminating,
+    Extending,
 }
 
 /// Perché una richiesta o un lavoro non è riuscito.
@@ -113,7 +118,7 @@ pub enum Failure {
     ReadOnly,
     /// L'esame non corrisponde più al disco: va ripetuto.
     Changed,
-    /// Sul disco non c'è posto per conservare ciò che resta.
+    /// Sul disco non c'è posto per conservare ciò che resta, o per descrivere un volume più lungo.
     Full,
     /// Il disco su cui si copia non si può usare.
     Destination,
@@ -313,6 +318,10 @@ impl Request {
             Self::Close => 10,
             Self::Report => 11,
             Self::Folder => 12,
+            Self::Extend { sectors } => {
+                writer.u64(sectors);
+                13
+            }
         };
         (kind, writer.0)
     }
@@ -352,6 +361,9 @@ impl Request {
             10 => Self::Close,
             11 => Self::Report,
             12 => Self::Folder,
+            13 => Self::Extend {
+                sectors: reader.u64()?,
+            },
             _ => return None,
         };
         reader.0.is_empty().then_some(request)
@@ -578,6 +590,7 @@ impl Reader<'_> {
             4 => Phase::Repairing,
             5 => Phase::Previewing,
             6 => Phase::Eliminating,
+            7 => Phase::Extending,
             _ => return None,
         };
         Some(State {
@@ -695,6 +708,7 @@ mod tests {
                 index: 2,
             },
             Request::Eliminate { ticket: 5 },
+            Request::Extend { sectors: 1 << 40 },
             Request::Stop,
             Request::Close,
             Request::Report,

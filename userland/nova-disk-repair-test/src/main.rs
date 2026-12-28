@@ -17,7 +17,9 @@ fn main() {
 mod program {
     use std::error::Error;
     use std::fs;
-    use std::os::nova::take_service;
+    use std::io::Write as _;
+    use std::mem::ManuallyDrop;
+    use std::os::nova::{attach_folder, detach_folder, take_service};
     use std::path::Path;
     use std::thread::sleep;
     use std::time::Duration;
@@ -26,7 +28,9 @@ mod program {
     use nova_disk_repair::protocol::{
         Destination, Failure, PROTOCOL, PathList, Phase, Reply, Request, State, Target,
     };
-    use nova_external_disks::{ExternalDisks, Refusal, Volume};
+    use nova_external_disks::{
+        Area, Disk, DiskState, ExternalDisks, Format, Refusal, State as VolumeState, Volume,
+    };
     use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 
     type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -37,6 +41,11 @@ mod program {
     const POLL: Duration = Duration::from_millis(5);
     /// Settori dei dischi: da riparare, su cui copiare, e troppo piccolo.
     const SIZES: [u64; 3] = [64 << 11, 48 << 11, 8 << 11];
+    const MIB: u64 = 1 << 11;
+    /// Settori del disco vuoto, da dividere, e del volume che vi si crea e poi si allunga.
+    const EMPTY: u64 = 256 * MIB;
+    const SHORT: u64 = 62 * MIB;
+    const LONG: u64 = EMPTY - 2 * MIB;
     /// File danneggiati, nell'ordine in cui vengono trovati.
     const DAMAGED: [&str; 3] = [
         "/lavoro/perso 0.txt",
@@ -219,6 +228,93 @@ mod program {
         Ok(state)
     }
 
+    /// Disco vuoto quando il lavoro in corso è finito.
+    fn wait_empty(window: &Window, state: DiskState) -> Result<Disk> {
+        loop {
+            for index in 0.. {
+                let disk = window.disks.disk(index);
+                let Some(disk) = disk.map_err(|error| format!("{error:?}"))? else {
+                    break;
+                };
+                if (disk.sectors, disk.state) == (EMPTY, state) {
+                    return Ok(disk);
+                }
+            }
+            wait(&[&window.event.0], Some(TIMEOUT)).map_err(|error| format!("{error:?}"))?;
+        }
+    }
+
+    /// Crea un volume ext4 in una parte del disco vuoto, vi scrive un file e lo allunga fino in fondo.
+    fn extend(window: &Window) -> Result {
+        let disks = &window.disks;
+        let external = |error: nova_external_disks::Error| format!("{error:?}");
+        let disk = wait_empty(window, DiskState::Unreadable)?;
+        disks.prepare(&disk, Format::ExFat).map_err(external)?;
+        let whole = window.volume(LONG)?;
+        assert_eq!(
+            disks.room(&whole),
+            Err(nova_external_disks::Error::Refused(Refusal::Unsupported))
+        );
+        disks.delete_volume(&whole).map_err(external)?;
+        let area = Area {
+            first: MIB,
+            sectors: SHORT,
+        };
+        let disk = wait_empty(window, DiskState::Unreadable)?;
+        let created = disks.create_volume(&disk, &area, Format::Ext4);
+        created.map_err(external)?;
+        let volume = window.volume(SHORT)?;
+        assert_eq!(disks.room(&volume), Ok(LONG));
+
+        let folder = ManuallyDrop::new(disks.open_to_change(&volume.id).map_err(external)?);
+        attach_folder("/nuovo", folder.0.raw())?;
+        fs::write("/nuovo/prima.txt", "scritto prima\n")?;
+        detach_folder("/nuovo")?;
+        // Finché qualcuno lo usa, la tabella non cambia.
+        let busy = Err(nova_external_disks::Error::Refused(Refusal::Busy));
+        assert_eq!(disks.extend(&volume, LONG), busy);
+        disks.close(&volume.id).map_err(external)?;
+        while window.volume(SHORT)?.state != VolumeState::Idle {
+            sleep(POLL);
+        }
+        let request = Err(nova_external_disks::Error::Refused(Refusal::Request));
+        for sectors in [0, SHORT - MIB, SHORT + 8, LONG + MIB, u64::MAX - MIB + 1] {
+            assert_eq!(disks.extend(&volume, sectors), request, "{sectors}");
+        }
+        // Un'applicazione non ha il diritto.
+        let application = disks.share().map_err(external)?;
+        assert_eq!(application.extend(&volume, LONG), request);
+
+        let state = window.work(Request::Examine(target(&volume)));
+        assert_eq!((state.failure, state.problems), (None, 0));
+        let state = window.work(Request::Extend { sectors: LONG });
+        assert_eq!((state.failure, state.problems), (None, 0), "{state:?}");
+        let long = window.volume(LONG)?;
+        assert_eq!(long.id, volume.id);
+        assert_eq!(disks.room(&long), Ok(LONG));
+        window.work(Request::Close);
+        while window.volume(LONG)?.state != VolumeState::Idle {
+            sleep(POLL);
+        }
+        let folder = ManuallyDrop::new(disks.open_to_change(&long.id).map_err(external)?);
+        attach_folder("/nuovo", folder.0.raw())?;
+        assert_eq!(fs::read("/nuovo/prima.txt")?, b"scritto prima\n");
+        // Più di quanto ci stesse prima.
+        let mut file = fs::File::create("/nuovo/dopo.raw")?;
+        for index in 0..70_u8 {
+            file.write_all(&vec![index; 1 << 20])?;
+        }
+        file.sync_all()?;
+        drop(file);
+        detach_folder("/nuovo")?;
+        disks.close(&long.id).map_err(external)?;
+        while window.volume(LONG)?.state != VolumeState::Idle {
+            sleep(POLL);
+        }
+        println!("Volume allungato e riempito");
+        Ok(())
+    }
+
     pub(crate) fn run() -> Result {
         let disks = take_service(nova_external_disks::SERVICE).and_then(Handle::from_raw);
         let disks = ExternalDisks(Channel(disks.ok_or("servizio assente")?));
@@ -311,8 +407,8 @@ mod program {
         assert_eq!((state.failure, state.problems), (None, 0));
         let report = Path::new(DOCUMENTS).join(window.text(Request::Report));
         println!("{}", fs::read_to_string(report)?);
-        window.start(Request::Close);
-        window.finish();
+        window.work(Request::Close);
+        extend(&window)?;
         drop(window.repairs);
         assert!(service.wait()?.success());
         println!("Riparazione provata");

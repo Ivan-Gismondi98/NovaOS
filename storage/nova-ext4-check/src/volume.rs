@@ -17,13 +17,17 @@ pub(crate) struct Volume<'a, D> {
 }
 
 impl<'a, D: Disk> Volume<'a, D> {
-    /// Restituisce anche i gruppi la cui descrizione è danneggiata, già sostituita con la sua seconda copia se è valida.
-    pub(crate) fn open(disk: &'a mut D, superblock: Superblock) -> Result<(Self, Vec<u32>), Error> {
-        let mut volume = Self {
+    pub(crate) fn new(disk: &'a mut D, superblock: Superblock, groups: Vec<Group>) -> Self {
+        Self {
             disk,
             superblock,
-            groups: Vec::new(),
-        };
+            groups,
+        }
+    }
+
+    /// Restituisce anche i gruppi la cui descrizione è danneggiata, già sostituita con la sua seconda copia se è valida.
+    pub(crate) fn open(disk: &'a mut D, superblock: Superblock) -> Result<(Self, Vec<u32>), Error> {
+        let mut volume = Self::new(disk, superblock, Vec::new());
         let first = volume.read_groups(0)?;
         let is_valid = |volume: &Self, (index, group): (usize, &Group)| {
             group.is_valid(&volume.superblock, index as u32)
@@ -69,6 +73,10 @@ impl<'a, D: Disk> Volume<'a, D> {
 
     /// Scrive le descrizioni dei gruppi, con le loro somme.
     pub(crate) fn write_groups(&mut self) -> Result<(), DiskError> {
+        self.write_groups_at(self.superblock.first_block + 1)
+    }
+
+    pub(crate) fn write_groups_at(&mut self, start: u64) -> Result<(), DiskError> {
         let superblock = &self.superblock;
         let mut data = vec![0; superblock.group_blocks() as usize * superblock.block_size];
         let groups = self.groups.iter_mut().enumerate();
@@ -76,7 +84,7 @@ impl<'a, D: Disk> Volume<'a, D> {
             group.seal(superblock, index as u32);
             raw.copy_from_slice(&group.raw);
         }
-        self.write_block(self.superblock.first_block + 1, &data)
+        self.write_block(start, &data)
     }
 
     pub(crate) fn write_superblock(&mut self) -> Result<(), DiskError> {
@@ -248,6 +256,32 @@ impl Used {
         for block in start - self.first..start - self.first + length {
             self.bits[(block / 8) as usize] |= 1 << (block % 8);
         }
+    }
+
+    /// Libera i blocchi, che esistono.
+    pub(crate) fn release(&mut self, start: u64, length: u64) {
+        for block in start - self.first..start - self.first + length {
+            self.bits[(block / 8) as usize] &= !(1 << (block % 8));
+        }
+    }
+
+    /// Primo di `length` blocchi liberi di seguito in un gruppo.
+    pub(crate) fn find(&self, superblock: &Superblock, group: u32, length: u64) -> Option<u64> {
+        let start = superblock.group_start(group);
+        let mut free = 0;
+        for block in start..start + u64::from(superblock.blocks_in(group)) {
+            free = if self.is_any(block, 1) { 0 } else { free + 1 };
+            if free == length {
+                return Some(block + 1 - length);
+            }
+        }
+        None
+    }
+
+    /// Aggiunge i blocchi, tutti liberi, di un filesystem ingrandito.
+    pub(crate) fn extend(&mut self, superblock: &Superblock) {
+        self.blocks = superblock.blocks - self.first;
+        self.bits.resize(self.blocks.div_ceil(8) as usize, 0);
     }
 
     /// Almeno uno dei blocchi, che esistono, appartiene a qualcuno.

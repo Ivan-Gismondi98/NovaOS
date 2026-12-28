@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 247 voci, 8 sono complete, 169 funzionano solo in QEMU e 70 sono da fare.
+Su 248 voci, 8 sono complete, 170 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 247 voci, 8 sono complete, 169 funzionano solo in QEMU e 70 sono da fare.
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 43% | 0 | 20 | 3 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `███░░░░░░░` 38% | 0 | 10 | 3 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 30% | 0 | 9 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 17 | 3 | 2 | conclusa |
@@ -129,6 +129,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
 - Controlla e ripara da solo un filesystem ext4 danneggiato: ricostruisce le mappe dello spazio libero, recupera le descrizioni perse dalla loro seconda copia e rimette in `lost+found` i file rimasti senza nome. Non elimina mai nulla: se rischia di perdere un file, si ferma e indica quale, dove si trova e quanto se ne legge ancora. Intanto copia su un altro disco tutto ciò che si legge, anche in parte e anche se alcuni settori sono guasti, e lascia un rapporto. Le parti irrecuperabili si eliminano solo dopo aver mostrato che cosa si perde, con una conferma per ogni file. Per i dischi esterni lo fa un programma separato, l'unico che può scrivere direttamente sul disco: se il disco viene tolto a metà si ferma e lo dice, e un recupero interrotto non sembra mai completo. Per ora lo usano solo le prove, manca la finestra. Lo giudica `e2fsck`, lo strumento ufficiale di Linux, su centinaia di danni casuali.
+- Un volume ext4 di un disco esterno si allunga nello spazio libero che lo segue, senza spostare i file. Se il disco viene tolto a metà non si perde nulla, e si può ripetere. Per ora lo usano solo le prove, manca la finestra.
 - Dopo uno spegnimento improvviso il filesystem resta coerente e conserva tutto ciò che era stato confermato.
 - Una volta al giorno, se il disco esterno scelto è collegato, una copia di sicurezza della cartella personale si fa da sola. Se il disco viene tolto a metà, le copie precedenti restano.
 - Le copie di sicurezza sono cifrate e si aprono anche con una chiave di recupero da conservare su carta. Una copia dura 90 giorni; l'ultima completa resta sempre.

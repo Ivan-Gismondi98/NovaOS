@@ -2283,7 +2283,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "riparazione-esterna",
-        description: "riparazione di un disco USB danneggiato, con i dischi tolti durante il lavoro",
+        description: "riparazione di un disco USB danneggiato, con i dischi tolti durante il lavoro, e volume ext4 allungato",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2300,6 +2300,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Disco in eliminazione tolto",
             "Eliminato /lavoro/perso 2.txt",
             "Eseguito: /lavoro/perso 2.txt",
+            "Volume allungato e riempito",
             "Riparazione provata",
             "Sistema chiuso",
             KERNEL_FINISHED,

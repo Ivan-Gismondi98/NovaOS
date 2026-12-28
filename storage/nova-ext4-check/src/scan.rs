@@ -14,7 +14,7 @@ use crate::volume::{Used, Volume};
 use crate::{Error, Problem, Report};
 
 pub(crate) const ROOT: u32 = 2;
-const RESIZE: u32 = 7;
+pub(crate) const RESIZE: u32 = 7;
 pub(crate) const FOUND: &[u8] = b"lost+found";
 /// Oltre questo numero di collegamenti una cartella ne dichiara uno solo.
 const MAX_LINKS: u32 = 65_000;
@@ -51,6 +51,8 @@ pub(crate) enum Fix {
         block: u64,
         data: Vec<u8>,
     },
+    /// Riscrive l'elenco dei blocchi riservati alle descrizioni dei gruppi.
+    Reserved,
 }
 
 pub(crate) enum Change {
@@ -99,6 +101,8 @@ pub(crate) struct Scan {
     pub(crate) broken: BTreeSet<u32>,
     /// Cartelle con più nomi, o che non si raggiungono dalla radice.
     pub(crate) misplaced: BTreeSet<u32>,
+    /// Blocchi in uso, se l'esame è arrivato alla fine.
+    pub(crate) used: Option<Used>,
 }
 
 /// Esamina il disco. In `volume` descrizione e gruppi sono già corretti, ma solo in memoria.
@@ -132,6 +136,7 @@ pub(crate) fn scan<D: Disk>(disk: &mut D) -> Result<(Volume<'_, D>, Scan), Error
     scan.tree();
     scan.links(&volume.superblock);
     scan.maps(&mut volume, &used, &system)?;
+    scan.used = Some(used);
     Ok((volume, scan))
 }
 
@@ -217,7 +222,7 @@ impl Scan {
             Err(Bad::Damaged)
         } else if number == RESIZE {
             // Indica i blocchi riservati alle descrizioni dei gruppi, già assegnati: suo è solo il blocco che li elenca.
-            let list = u32_at(&inode.raw, 0x28 + 13 * 4);
+            let list = inode.list_of_lists();
             match list {
                 0 => Ok(()),
                 _ => used.claim(list.into(), 1).map_err(Bad::from),
@@ -238,6 +243,10 @@ impl Scan {
                 return Ok(());
             }
         };
+        if number == RESIZE && !volume.is_reserved_listed(&inode)? {
+            self.report.add(Problem::Altered(number));
+            self.fixes.push(Fix::Reserved);
+        }
         let seed = inode.seed(&superblock);
         if !is_intact || !unsealed.is_empty() {
             self.report.add(Problem::Altered(number));

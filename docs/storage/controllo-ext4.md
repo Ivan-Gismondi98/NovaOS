@@ -94,6 +94,15 @@ Esame, recupero ed eliminazione sono le prime tre delle quattro tappe della deci
 
 Ogni correzione dipende solo da ciò che è sul disco, quindi dopo un'interruzione si ripete da capo. Intanto il filesystem risulta con errori e si apre in sola lettura.
 
+## Ingrandimento
+
+`plan_growth` controlla per intero il filesystem e prepara il suo ingrandimento fino alla fine del disco, senza scrivere. `apply` lo esegue. Lo usa il servizio che [allunga i volumi esterni](riparazione-dischi.md#allungare-un-volume). I motivi delle scelte sono nella [decisione 0223](../decisions/0223-volumi-ext4-piu-lunghi.md).
+
+- Si parte solo da un filesystem senza alcun problema.
+- Nessun file si sposta. Se manca il posto per le descrizioni dei gruppi nuovi si spostano le mappe e le tabelle che lo occupano. Se lo occupa un file, il filesystem cresce solo fin dove le descrizioni bastano.
+- Lo spazio nuovo conta solo quando tutto ciò che lo descrive, copie comprese, è sul disco.
+- Dopo un'interruzione il filesystem si apre in sola lettura. La riparazione lo sistema senza perdere nulla, alla lunghezza di prima o a quella nuova, e l'ingrandimento si può ripetere.
+
 ## Prove
 
 Su Linux, con `e2fsck` come giudice indipendente:
@@ -105,6 +114,7 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - percorsi, dimensioni e parti leggibili di file, cartelle e attributi danneggiati apposta;
 - recupero su ext4 e exFAT di dischi integri, con danni a caso, con settori illeggibili e con cartelle che si contengono a vicenda: ogni file è uguale all'originale oppure compare nel rapporto, e il disco di partenza non cambia mai;
 - eliminazione di ogni tipo di perdita, anche con danni a caso: poi `e2fsck` non trova errori e manca solo ciò che è stato confermato;
+- filesystem di cinque tipi ingranditi e poi riempiti, da 5 a 40 GiB con le strutture spostate, e interrotti in ogni fase;
 - un'interruzione a ogni scrittura dell'eliminazione, e conferme vecchie o già usate;
 - destinazione piena, che si interrompe o che non accetta un nome.
 
@@ -123,6 +133,7 @@ Su Linux, con `e2fsck` come giudice indipendente:
 - L'elenco delle perdite si ferma a 10 000 problemi, e a 64 percorsi per file. Se un settore non si legge, l'esame si interrompe: il recupero invece prosegue.
 - Le parti di un file mai scritte non si distinguono da quelle perse.
 - In memoria tiene le mappe dell'intero disco: circa 32 MiB per ogni TiB, più qualche decina di byte per file. La durata su un disco grande non è stata misurata.
+- Un filesystem si ingrandisce ma non si accorcia, e solo mentre nessuno lo usa.
 - Il recupero non conserva date, permessi e attributi. Un file con più nomi si copia una volta per ognuno.
 - Il recupero non può sapere se il contenuto di un file era già sbagliato, e non riprende da dove si era interrotto.
 - Se entrambe le copie della descrizione del filesystem sono perse, non si recupera nulla.
