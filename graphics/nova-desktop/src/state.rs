@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use nova_app_protocol::Volume;
 use nova_display_protocol::{
-    Desktops, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing, Shortcut as Call,
+    Desktops, Destination, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing,
+    Shortcut as Call,
 };
 use nova_interaction::Operation;
 use nova_permissions::Resource;
-use nova_preferences::{Applications, Gestures, MAX_FAVORITES, Notifications};
+use nova_preferences::{Applications, Folders, Gestures, MAX_FAVORITES, Notifications};
 use nova_settings_index::Page;
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
 use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
@@ -17,7 +18,7 @@ use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, Drag, Shortcut, View};
 
 use crate::cards::Warned;
-use crate::carry::{self, Carried};
+use crate::carry::{self, Carried, What};
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::dock::{self, ALL, TRASH};
 use crate::documents::{Document, Documents, MAX_DOCUMENTS, folded, matches as has_text};
@@ -26,8 +27,8 @@ use crate::find::{self, Found, QUERY};
 use crate::installed::{FILES, PHOTOS, SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD, LOCK,
-    LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FOLDER, FORCE,
+    KEYBOARD, LOCK, LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
@@ -43,6 +44,8 @@ use crate::{Installed, applications, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
 const ESCAPE: u16 = 0x29;
+/// Tasto Canc.
+const DELETE: u16 = 0x4c;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -146,6 +149,10 @@ pub enum Command {
     AskToClose(u64),
     /// Conserva applicazioni preferite e recenti.
     SaveApplications,
+    /// Conserva le cartelle del dock.
+    SaveFolders,
+    /// Accetta ciò che l'utente ha trascinato fuori da una finestra.
+    TakeCargo(Destination),
     /// Conserva come l'utente vuole ricevere le notifiche.
     SaveNotifications,
     /// Chiede lo stato del computer. Risponde [`State::controls_read`].
@@ -185,6 +192,8 @@ pub struct State {
     utc_quarters: i8,
     pub(crate) installed: Vec<Installed>,
     pub(crate) applications: Applications,
+    /// Cartelle del dock.
+    pub(crate) folders: Folders,
     pub(crate) notifications: Notifications,
     /// Gesti e scorciatoie dell'utente.
     gestures: Gestures,
@@ -229,7 +238,7 @@ pub struct State {
     pub(crate) hold: Option<Hold>,
     pub(crate) zoom: Zoom,
     pub(crate) peek: Peek,
-    /// Applicazione che l'utente trascina.
+    /// Ciò che l'utente trascina.
     pub(crate) carried: Option<Carried>,
     /// Posto dell'elenco delle applicazioni, finché resta aperto.
     pub(crate) menu_spot: Option<(u16, u16)>,
@@ -240,6 +249,8 @@ pub struct State {
     pub(crate) pointer: Point,
     /// Nome da mostrare accanto a un elemento del dock, e dove sta l'elemento nella sua superficie.
     pub(crate) pointed: Option<(String, Rect)>,
+    /// Cartella del dock che l'utente indica.
+    pointed_folder: Option<usize>,
     /// Parte della scrivania che ha la tastiera.
     keyboard: Option<Part>,
     /// Disposizione in uso, se si alterna con un'altra.
@@ -285,7 +296,8 @@ impl State {
         let names =
             |list: &[Installed]| -> Vec<String> { list.iter().map(|it| it.name.clone()).collect() };
         if names(&self.installed) != names(&installed) {
-            self.carried = None;
+            self.carried
+                .take_if(|carried| matches!(carried.what, What::Application(_)));
         }
         self.installed = installed;
     }
@@ -293,6 +305,15 @@ impl State {
     /// Preferite e recenti lette dal servizio.
     pub fn set_applications(&mut self, applications: Applications) {
         self.applications = applications;
+    }
+
+    pub fn set_folders(&mut self, folders: Folders) {
+        self.folders = folders;
+    }
+
+    #[must_use]
+    pub fn folders(&self) -> &Folders {
+        &self.folders
     }
 
     /// Vero una volta per ogni menu aperto: i menu mostrano le scorciatoie, che l'utente può aver cambiato, e le
@@ -413,6 +434,7 @@ impl State {
                     .find(|window| self.current == Some(window.number));
                 self.current = current.filter(is_here).map(|window| window.number);
             }
+            News::Cargo(cargo) => self.cargo_received(&cargo),
             News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
                 if window.is_minimized != self.is_minimized(window.number) {
@@ -548,11 +570,15 @@ impl State {
         }
         let pointed = view.pointed(&self.face(part));
         let pointed = pointed.filter(|_| self.carried.is_none());
+        let folder = |id| position(id, FOLDER, self.folders.paths().len());
+        let pointed_folder = pointed.and_then(|(id, _)| folder(id));
         let pointed = pointed.and_then(|(id, rect)| {
             let (name, title) = if id == ALL {
                 ("", "Applicazioni")
             } else if id == TRASH {
                 ("", "Cestino")
+            } else if let Some(index) = folder(id) {
+                ("", self.folder_name(index))
             } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
                 ("", self.window_name(index))
             } else {
@@ -569,6 +595,7 @@ impl State {
         });
         let (icon, pointed) = pointed.unzip();
         self.pointed = pointed;
+        self.pointed_folder = pointed_folder;
         self.peek_at(icon);
     }
 
@@ -853,6 +880,9 @@ impl State {
             self.toggle(Menu::Applications);
         } else if id == TRASH {
             self.open_trash();
+        } else if let Some(index) = position(id, FOLDER, self.folders.paths().len()) {
+            let path = self.folders.paths()[index].clone();
+            self.open_at(FILES, Command::ShowDocument(path));
         } else if id == CLOSE || id == CANCEL {
             self.close_menu();
         } else if id == SETTINGS_ITEM || id == ALL_SETTINGS {
@@ -1162,6 +1192,14 @@ impl Application for Face<'_> {
     }
 
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {
+        if shortcut.code == DELETE
+            && self.part == Part::Dock
+            && let Some(index) = self.state.pointed_folder.take()
+        {
+            self.state.pointed = None;
+            self.state.unpin_folder(index);
+            return true;
+        }
         let leaves = shortcut.code == ESCAPE && self.part != Part::Menu;
         if leaves {
             self.state.close_peek();

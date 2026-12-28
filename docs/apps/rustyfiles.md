@@ -37,6 +37,8 @@ Ciò che un'altra applicazione aggiunge ai documenti, come un'immagine di [Rusty
 Gli elementi scelti si trascinano su una cartella dell'elenco, una scheda, Documenti, un disco o il Cestino. Accanto al puntatore si legge che cosa succederà lasciandoli lì.
 
 - **Nello stesso disco si spostano, verso un altro si copiano.** Così l'originale non parte con una chiavetta.
+- **Fuori dalla finestra** si trascinano nel [dock](scrivania.md#trascinare-dalle-finestre): una cartella dei documenti accanto al Cestino, per ritrovarla con un clic, e qualsiasi elemento sul Cestino. Durante il passaggio nessun altro programma ne conosce il nome.
+- **Con le dita** si tiene fermo un elemento per un istante e poi lo si sposta. Se ci si muove subito, l'elenco scorre.
 - Dove non si può, per esempio dentro alla cartella stessa o su un disco in sola lettura, lasciarli non fa nulla.
 - Esc annulla. Dopo, vale il solito Annulla.
 
@@ -112,7 +114,7 @@ In QEMU, scenario `rustyfiles`, con la vera sessione e una chiavetta USB, confro
 
 - Si aprono soltanto le immagini dei documenti. Degli altri file, e di quelli sui dischi esterni, RustyFiles mostra i dettagli e l'anteprima.
 - Gli archivi con password e i formati diversi da ZIP non si aprono. Un archivio non si apre come una cartella.
-- Si trascina solo con il mouse e dentro alla stessa finestra. Con le dita l'elenco scorre: per spostare si usano Taglia e Incolla.
+- Si trascina dentro alla stessa finestra o nel dock, non verso altre applicazioni. Dai dischi esterni non si fissano cartelle nel dock.
 - I risultati di una ricerca hanno l'icona al posto della miniatura.
 - Non hanno un'anteprima i JPEG oltre 32 MiB né, oltre 8 milioni di pixel, quelli progressivi e i PNG a passaggi.
 - Un file copiato prende la data della copia: il sistema non sa ancora assegnarne un'altra.

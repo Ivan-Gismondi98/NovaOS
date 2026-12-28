@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
+use nova_app_manifest::Kind;
 use nova_package_protocol::{Application as Installed, Refusal};
 use nova_repository::{Entry, Index};
-use nova_ui::Application;
 use nova_ui::core::{Action, EditCommand, Layer, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
+use nova_ui::{Application, Cargo, Load};
 
 use crate::archive::{Archive, MAX_ARCHIVES, WrongField};
 use crate::text;
@@ -486,11 +487,16 @@ impl Store {
         }
     }
 
+    /// L'applicazione mostrata da un elemento dell'elenco.
+    fn offer_at(&self, id: WidgetId) -> Option<Offer<'_>> {
+        let mut offers = (0..).zip(self.offers());
+        let offer = offers.find(|(number, _)| id == OFFER.item(*number));
+        offer.map(|(_, offer)| offer)
+    }
+
     /// Un elemento di un elenco.
     fn choose(&mut self, id: WidgetId) {
-        let offers = self.offers();
-        let mut offers = (0..).zip(&offers);
-        if let Some((_, offer)) = offers.find(|(number, _)| id == OFFER.item(*number)) {
+        if let Some(offer) = self.offer_at(id) {
             let (source, name) = (offer.source.id, offer.entry.manifest.name.clone());
             return self.show(Screen::Details { source, name });
         }
@@ -537,6 +543,26 @@ impl Application for Store {
             Action::Scroll(LIST, offset) => self.scroll = offset,
             _ => {}
         }
+    }
+
+    /// Solo ciò che è installato può entrare nel dock.
+    fn can_drag(&self, id: WidgetId) -> bool {
+        let is_known = |offer: &Offer<'_>| {
+            let kind = offer.entry.manifest.kind;
+            // I caratteri non si aprono.
+            kind == Kind::Application
+                && matches!(offer.status, Status::Installed | Status::Update(_))
+        };
+        self.offer_at(id).as_ref().is_some_and(is_known)
+    }
+
+    fn hold_drags(&self, id: WidgetId) -> bool {
+        self.can_drag(id)
+    }
+
+    fn cargo(&self, source: WidgetId) -> Option<Cargo> {
+        let offer = self.offer_at(source)?;
+        Cargo::named(Load::Application, &offer.entry.manifest.name)
     }
 
     fn pause(&self) -> Option<Duration> {

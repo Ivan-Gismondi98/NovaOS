@@ -9,10 +9,10 @@ use core::time::Duration;
 
 use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
-    Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
-    KeyboardLayout, Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification,
-    Operation, Panel, Phase, Place, Point, Pointing, Previews, Refusal, Request, Scale, Shortcut,
-    Size, Slot, Speech, ThemeName, Title, WindowId,
+    Appearance, Button, Cargo, Configuration, Cursor, Damage, Denial, Desktops, Destination,
+    EventKind, Image, Images, KeyboardLayout, Layout, Load, MAX_EVENTS, Margins, Message,
+    Modifiers, Motion, News, Notification, Operation, Panel, Phase, Place, Point, Pointing,
+    Previews, Refusal, Request, Scale, Shortcut, Size, Slot, Speech, ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -2724,4 +2724,161 @@ fn title_buttons_are_named_for_who_needs_it() {
     manager.pointer_moved(at(300, 20), NOW);
     manager.pointer_moved(at(80, 20), NOW);
     assert_eq!(manager.take_description(), speech("Ripristina, pulsante"));
+}
+
+/// Eventi su ciò che si trascina, per la scrivania e per la finestra 1 del programma.
+fn cargo_events(
+    manager: &mut WindowManager,
+    desktop: &mut Program,
+    program: &mut Program,
+) -> (Vec<EventKind>, Vec<EventKind>) {
+    let is_cargo = |kind: &EventKind| {
+        matches!(
+            kind,
+            EventKind::CargoOut(_) | EventKind::CargoDropped | EventKind::CargoDiscarded
+        )
+    };
+    let mut take = |program: &mut Program, window| {
+        let events = program.take(manager, window);
+        events.into_iter().filter(is_cargo).collect()
+    };
+    (take(desktop, 0), take(program, 1))
+}
+
+#[test]
+fn a_window_hands_over_what_the_user_drops_on_the_desktop() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let window = program.show(&mut manager, 1);
+    let inside = at(window.x + 10, window.y + 10);
+    let folder = Cargo::named(Load::Folder, "Viaggi").unwrap();
+    let carry = |cargo| Request::Carry(WindowId(1), cargo);
+    let out = EventKind::CargoOut(Some(Load::Folder));
+    let back = EventKind::CargoOut(None);
+    news(&mut manager, desktop.client);
+
+    // Senza un pulsante premuto non esce nulla.
+    manager.pointer_moved(at(5, 500), NOW);
+    program.ask(&mut manager, &carry(Some(folder)));
+    let none = (vec![], vec![]);
+    assert_eq!(cargo_events(&mut manager, &mut desktop, &mut program), none);
+
+    // Dentro alla finestra la scrivania non sa nulla; fuori sa il genere, e non il nome.
+    manager.pointer_moved(inside, NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    program.ask(&mut manager, &carry(Some(folder)));
+    assert_eq!(cargo_events(&mut manager, &mut desktop, &mut program), none);
+    for (position, event) in [(at(5, 500), out), (inside, back), (at(5, 500), out)] {
+        manager.pointer_moved(position, NOW);
+        let expected = (vec![event], vec![event]);
+        assert_eq!(
+            cargo_events(&mut manager, &mut desktop, &mut program),
+            expected
+        );
+    }
+    // Prima del rilascio nemmeno se lo chiede.
+    desktop.ask(&mut manager, &Request::TakeCargo(Destination::Dock));
+    assert_eq!(news(&mut manager, desktop.client), []);
+    let still_out = (vec![out], vec![]);
+    assert_eq!(
+        cargo_events(&mut manager, &mut desktop, &mut program),
+        still_out
+    );
+    manager.pointer_button(Button::Primary, false, NOW);
+    program.ask(&mut manager, &carry(None));
+    let dropped = (vec![EventKind::CargoDropped], vec![]);
+    assert_eq!(
+        cargo_events(&mut manager, &mut desktop, &mut program),
+        dropped
+    );
+    desktop.ask(&mut manager, &Request::TakeCargo(Destination::Dock));
+    desktop.ask(&mut manager, &Request::TakeCargo(Destination::Dock));
+    assert_eq!(news(&mut manager, desktop.client), [News::Cargo(folder)]);
+    let over = (vec![back], vec![]);
+    assert_eq!(cargo_events(&mut manager, &mut desktop, &mut program), over);
+
+    // Con un dito, verso il Cestino: lo sa solo la finestra di partenza.
+    manager.touch(1, Phase::Down, inside);
+    program.ask(&mut manager, &carry(Some(Cargo::items())));
+    manager.touch(1, Phase::Moved, at(5, 500));
+    manager.touch(1, Phase::Up, at(5, 500));
+    desktop.ask(&mut manager, &Request::TakeCargo(Destination::Trash));
+    let out = EventKind::CargoOut(Some(Load::Items));
+    let expected = (
+        vec![out, EventKind::CargoDropped],
+        vec![out, EventKind::CargoDiscarded],
+    );
+    assert_eq!(
+        cargo_events(&mut manager, &mut desktop, &mut program),
+        expected
+    );
+    assert_eq!(news(&mut manager, desktop.client), []);
+
+    // Lasciato dentro, annullato, interrotto dal blocco dello schermo: non arriva nulla.
+    let press = |manager: &mut WindowManager| {
+        manager.pointer_moved(inside, NOW);
+        manager.pointer_button(Button::Primary, true, NOW);
+        let request = carry(Some(folder));
+        assert_eq!(manager.request(program.client, &request), Ok(()));
+        manager.pointer_moved(at(5, 500), NOW);
+    };
+    press(&mut manager);
+    manager.pointer_moved(inside, NOW);
+    manager.pointer_button(Button::Primary, false, NOW);
+    press(&mut manager);
+    manager.cancel_pointer(NOW);
+    press(&mut manager);
+    manager.pointer_moved(at(5, 400), NOW);
+    assert_eq!(manager.request(program.client, &carry(None)), Ok(()));
+    manager.pointer_button(Button::Primary, false, NOW);
+    press(&mut manager);
+    manager
+        .request(program.client, &Request::Close(WindowId(1)))
+        .unwrap();
+    manager.pointer_button(Button::Primary, false, NOW);
+    let (known, _) = cargo_events(&mut manager, &mut desktop, &mut program);
+    let out = EventKind::CargoOut(Some(Load::Folder));
+    assert_eq!(known, [out, back].repeat(4));
+    desktop.ask(&mut manager, &Request::TakeCargo(Destination::Dock));
+    assert_eq!(
+        news(&mut manager, desktop.client)
+            .iter()
+            .filter(|news| matches!(news, News::Cargo(_)))
+            .count(),
+        0
+    );
+
+    // Solo la scrivania può riceverlo.
+    let request = Request::TakeCargo(Destination::Dock);
+    assert_eq!(manager.request(program.client, &request), Err(Violation));
+}
+
+#[test]
+fn the_lock_and_other_programs_stop_what_is_carried() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let window = program.show(&mut manager, 1);
+    let mut other = Program::new(&mut manager);
+    other.open(&mut manager, 1);
+    let cargo = Cargo::named(Load::Application, "org.nova.prova");
+    manager.pointer_moved(at(window.x + 10, window.y + 10), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    // Non la finestra che l'utente sta usando.
+    other.ask(&mut manager, &Request::Carry(WindowId(1), cargo));
+    manager.pointer_moved(at(5, 500), NOW);
+    let none = (vec![], vec![]);
+    assert_eq!(cargo_events(&mut manager, &mut desktop, &mut other), none);
+    program.ask(&mut manager, &Request::Carry(WindowId(1), cargo));
+    manager.lock();
+    manager.pointer_button(Button::Primary, false, NOW);
+    let out = EventKind::CargoOut(Some(Load::Application));
+    let both = vec![out, EventKind::CargoOut(None)];
+    assert_eq!(
+        cargo_events(&mut manager, &mut desktop, &mut program),
+        (both.clone(), both)
+    );
 }

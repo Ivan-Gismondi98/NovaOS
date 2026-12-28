@@ -10,7 +10,7 @@ use nova_app_protocol::FilesPage;
 use nova_pictures::Step;
 use nova_ui::core::{Action, Layer, Point, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
-use nova_ui::{Application, Drag, Shortcut};
+use nova_ui::{Application, Cargo, Drag, Load, Shortcut};
 use nova_volumes::Label;
 
 use crate::archive::{Pack, Unpack, is_archive};
@@ -155,6 +155,8 @@ pub(crate) struct Dragged {
     pub(crate) at: Point,
     /// Che cosa succede lasciandoli qui.
     pub(crate) target: Option<Target>,
+    /// Fuori dalla finestra lo mostra la scrivania.
+    pub(crate) is_out: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +199,9 @@ pub struct Files {
     undo: Vec<Undo>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) dragged: Option<Dragged>,
+    /// Elementi lasciati fuori dalla finestra. Se la scrivania li mette nel Cestino vanno eliminati questi, anche se
+    /// intanto la scelta è cambiata.
+    dropped: Vec<PathBuf>,
     /// Si scelgono più elementi, un tocco alla volta.
     pub(crate) is_choosing: bool,
     /// Esito dell'ultima azione.
@@ -229,6 +234,7 @@ impl Files {
             undo: Vec::new(),
             dialog: None,
             dragged: None,
+            dropped: Vec::new(),
             is_choosing: false,
             message: None,
             has_failed: false,
@@ -284,6 +290,9 @@ impl Files {
         self.bring(Place::Folder(folder));
         let items = &self.tab().items;
         let Some(index) = items.iter().position(|item| item.path == path) else {
+            if !path.exists() {
+                self.say(format!("«{}» non c'è più.", text::name(&path)));
+            }
             return;
         };
         self.choose(path);
@@ -755,7 +764,7 @@ impl Files {
                     self.dialog = Some(Dialog::Rename(path, name, None));
                 }
             }
-            Command::Delete => self.delete(),
+            Command::Delete => self.delete(self.paths()),
             Command::Restore => self.restore(),
             Command::Destroy => {
                 let items = self.selected().filter_map(|item| item.trashed.clone());
@@ -862,8 +871,7 @@ impl Files {
         Some(Target::Folder(kind, folder))
     }
 
-    fn delete(&mut self) {
-        let paths = self.paths();
+    fn delete(&mut self, paths: Vec<PathBuf>) {
         if paths.iter().any(|path| self.disk_of(path).is_some()) {
             // Il Cestino è su un altro disco.
             self.ask(Dialog::Erase(paths));
@@ -1457,11 +1465,42 @@ impl Application for Files {
             && position(ITEM, id, self.tab().items.len().min(MAX_SHOWN)).is_some()
     }
 
+    /// Le dita scorrono l'elenco, se prima non restano ferme.
+    fn hold_drags(&self, id: WidgetId) -> bool {
+        self.can_drag(id)
+    }
+
+    /// Una cartella dei documenti può entrare nel dock. Il resto può solo finire nel Cestino.
+    fn cargo(&self, _source: WidgetId) -> Option<Cargo> {
+        self.dragged.as_ref()?;
+        let mut selected = self.selected();
+        let folder = match (selected.next()?, selected.next()) {
+            (item, None) if item.is_folder => item.path.strip_prefix(&self.root).ok(),
+            _ => None,
+        };
+        let folder = folder.and_then(Path::to_str);
+        let folder = folder.and_then(|path| Cargo::named(Load::Folder, path));
+        Some(folder.unwrap_or_else(Cargo::items))
+    }
+
+    fn discarded(&mut self) {
+        let paths = std::mem::take(&mut self.dropped);
+        // Nel frattempo può essere iniziato altro.
+        if self.job.is_none() && self.dialog.is_none() && !paths.is_empty() {
+            self.delete(paths);
+        }
+    }
+
     fn drag(&mut self, drag: Drag) {
+        self.dropped.clear();
         let was_dragging = self.dragged.take().is_some();
         match drag {
             Drag::Moved {
-                source, over, at, ..
+                source,
+                over,
+                at,
+                is_out,
+                ..
             } => {
                 let tab = &self.tabs[self.current];
                 let item = position(ITEM, source, tab.items.len()).map(|index| &tab.items[index]);
@@ -1474,15 +1513,16 @@ impl Application for Files {
                     self.show_preview();
                 }
                 let target = over.and_then(|over| self.target(over));
-                self.dragged = Some(Dragged { at, target });
+                self.dragged = Some(Dragged { at, target, is_out });
             }
+            Drag::Dropped { is_out: true, .. } => self.dropped = self.paths(),
             Drag::Dropped { over, .. } => match over.and_then(|over| self.target(over)) {
                 // Nel frattempo può essere iniziato altro.
                 _ if self.job.is_some() || self.dialog.is_some() => {}
                 Some(Target::Folder(kind, folder)) => {
                     self.transfer(kind, self.paths(), folder);
                 }
-                Some(Target::Trash) => self.delete(),
+                Some(Target::Trash) => self.delete(self.paths()),
                 None => {}
             },
             Drag::Cancelled => {}

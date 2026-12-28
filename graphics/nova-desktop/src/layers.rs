@@ -40,6 +40,8 @@ pub(crate) const DESKTOP: WidgetId = WidgetId::new("desktop");
 pub(crate) const MOVE_BACK: WidgetId = WidgetId::new("sposta-indietro");
 pub(crate) const MOVE_ON: WidgetId = WidgetId::new("sposta-avanti");
 pub(crate) const APPLICATION: WidgetId = WidgetId::new("applicazione");
+/// Cartella del dock.
+pub(crate) const FOLDER: WidgetId = WidgetId::new("cartella-del-dock");
 pub(crate) const SETTINGS_ITEM: WidgetId = WidgetId::new("impostazioni");
 pub(crate) const LOCK: WidgetId = WidgetId::new("blocca");
 pub(crate) const LOG_OUT: WidgetId = WidgetId::new("esci");

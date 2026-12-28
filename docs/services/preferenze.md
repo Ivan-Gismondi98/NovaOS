@@ -75,6 +75,10 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 
 `preferenze/<numero dell'utente>-applicazioni.txt` contiene le applicazioni preferite, quelle recenti e le [parti nascoste](../design/NOVA_EDIT_MODE.md#parti-nascoste) della scrivania, con il loro [ordine](../design/NOVA_EDIT_MODE.md#ordine-delle-parti), scritte e protette allo stesso modo. Raccontano che cosa usa una persona: le legge soltanto la sua sessione. Il programma iniziale, che pure conosce l'aspetto, riceve un rifiuto. Chi non ha ancora scelto trova RustyFiles e Impostazioni, se sono installate.
 
+### Cartelle del dock
+
+`preferenze/<numero dell'utente>-cartelle.txt` contiene i percorsi delle cartelle [trascinate nel dock](../apps/scrivania.md#trascinare-dalle-finestre), quattro al massimo, relativi ai documenti dell'utente. È scritto e protetto allo stesso modo, e lo legge soltanto la sessione.
+
 ### Notifiche
 
 `preferenze/<numero dell'utente>-notifiche.txt` contiene Non disturbare e le applicazioni silenziate, venti al massimo. Anche queste le legge soltanto la sessione. Le [notifiche](../apps/scrivania.md#notifiche) non si salvano.
@@ -102,6 +106,7 @@ Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.
 | Il servizio interrotto a metà di una richiesta torna con le stesse preferenze | QEMU |
 | Le scelte fatte nelle Impostazioni valgono subito e restano sul disco | QEMU, scenario `impostazioni` |
 | Le applicazioni preferite restano dopo un riavvio | QEMU, scenario `launcher` |
+| Le cartelle trascinate nel dock restano sul disco | QEMU, scenario `dock`, con controllo da Linux |
 | Non disturbare e applicazioni silenziate restano sul disco | QEMU, scenario `notifiche` |
 | I gesti scelti valgono subito, solo per quell'utente, e restano sul disco | QEMU, scenario `gesti` |
 | Un file rovinato dà i valori iniziali e lascia una nota nel registro | QEMU, con controllo del disco da Linux |
