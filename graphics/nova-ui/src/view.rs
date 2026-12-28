@@ -221,6 +221,12 @@ pub trait Application {
         false
     }
 
+    /// Freccia su o giù in un campo di testo. Chi mostra già un risultato scelto passa a un altro e lo restituisce, così
+    /// si continua a scrivere. Senza, il focus lascia il campo.
+    fn choose(&mut self, _field: WidgetId, _is_down: bool) -> Option<WidgetId> {
+        None
+    }
+
     /// Dopo quanto tempo senza eventi chiamare [`Self::work`]. Zero se c'è un lavoro in corso: tra un passo e l'altro la
     /// finestra continua a rispondere.
     fn pause(&self) -> Option<Duration> {
@@ -631,7 +637,7 @@ impl View {
                 ..
             } => match input::key(code, modifiers) {
                 // Un tasto che ai componenti non serve può essere una scorciatoia, come Canc in un elenco.
-                Some(key) if self.key(app, key) => {}
+                Some(key) if self.choose(app, key) || self.key(app, key) => {}
                 _ => {
                     if app.shortcut(Shortcut { code, modifiers }) {
                         self.frame = None;
@@ -648,6 +654,30 @@ impl View {
     /// Lo stato dell'applicazione è cambiato senza un'azione dell'utente.
     pub fn invalidate(&mut self) {
         self.frame = None;
+    }
+
+    /// Vero se l'applicazione ha scelto un altro risultato, che ora è in vista.
+    fn choose(&mut self, app: &mut dyn Application, key: Key) -> bool {
+        if !matches!(key, Key::Up | Key::Down) {
+            return false;
+        }
+        let Some(field) = self.interaction.focus() else {
+            return false;
+        };
+        let is_field = self
+            .frame(app)
+            .is_some_and(|frame| frame.edit(field).is_some());
+        if !is_field {
+            return false;
+        }
+        let Some(chosen) = app.choose(field, key == Key::Down) else {
+            return false;
+        };
+        self.frame = None;
+        if let Some(action) = self.frame(app).and_then(|frame| frame.reveal(chosen)) {
+            self.act(app, action);
+        }
+        true
     }
 
     /// Falso se il tasto non ha avuto effetto.

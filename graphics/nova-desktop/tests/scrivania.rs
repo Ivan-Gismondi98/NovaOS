@@ -306,6 +306,7 @@ fn a_screen_reader_finds_every_part() {
             vec![
                 "Applicazioni",
                 "Finestre",
+                "Cerca",
                 "Controlli rapidi",
                 "Notifiche",
                 "mario",
@@ -414,6 +415,186 @@ fn the_launcher_finds_single_settings() {
         commands.ends_with(&[Command::Activate(1), wanted]),
         "{commands:?}"
     );
+}
+
+fn key(code: u16) -> EventKind {
+    EventKind::Key {
+        time: Duration::ZERO,
+        code,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// Risultato scelto, che è uno solo, e ciò che ne sente chi non vede.
+fn chosen(desk: &mut Desk, view: &mut View) -> (String, String) {
+    view.invalidate();
+    let nodes = view.semantics(&desk.state.face(Part::Menu));
+    let mut chosen = nodes.iter().filter(|node| node.selected == Some(true));
+    let name = chosen.next().unwrap().name.clone();
+    assert!(chosen.next().is_none());
+    let field = nodes.iter().find(|node| node.focused).unwrap();
+    assert_eq!(field.role, Role::TextField);
+    (name, field.description.clone().unwrap())
+}
+
+/// Sistema+Spazio, poi un testo.
+fn find(desk: &mut Desk, text: &str) -> View {
+    assert_eq!(desk.state.called(Shortcut::Search), None);
+    assert_eq!(desk.state.menu(), Some(&Menu::Search));
+    let mut menu = desk.view(Part::Menu);
+    write(desk, &mut menu, text);
+    // Il pannello cresce con i risultati.
+    desk.view(Part::Menu)
+}
+
+const ENTER: u16 = 0x28;
+const DOWN: u16 = 0x51;
+const UP: u16 = 0x52;
+
+#[test]
+fn the_search_finds_applications_settings_and_commands() {
+    let mut desk = Desk::new("", &["Appunti", "Impostazioni", "Ricette", "RustyShot"]);
+    let mut menu = find(&mut desk, "");
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), [""; 0]);
+    write(&mut desk, &mut menu, "RI");
+    let found = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(found[0], "Ricette");
+    assert!(found.contains(&"Riavvia".into()), "{found:?}");
+    let (name, spoken) = chosen(&mut desk, &mut menu);
+    assert_eq!(name, "Ricette");
+    let count = found.len();
+    assert_eq!(
+        spoken,
+        format!("Invio per Ricette, Applicazioni, 1 di {count}")
+    );
+
+    // Le frecce scelgono, e intanto si continua a scrivere.
+    let mut press = |desk: &mut Desk, code| {
+        menu.handle(&mut desk.state.face(Part::Menu), key(code));
+        chosen(desk, &mut menu).0
+    };
+    assert_eq!(press(&mut desk, DOWN), found[1]);
+    assert_eq!(press(&mut desk, UP), found[0]);
+    assert_eq!(press(&mut desk, UP), found[count - 1]);
+    write(&mut desk, &mut menu, "c");
+    assert_eq!(chosen(&mut desk, &mut menu).0, "Ricette");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::ReturnKeyboard, Command::Launch("ricette".into())]
+    );
+    desk.state.launched(4);
+    desk.state.take_commands();
+
+    let mut menu = find(&mut desk, "fuso");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let wanted = [Command::ReturnKeyboard, Command::OpenSettings(Page::Time)];
+    assert_eq!(desk.state.take_commands(), wanted);
+    desk.state.launched(5);
+    desk.state.take_commands();
+
+    // Lo stesso con il mouse, e senza risultati Invio non fa nulla.
+    let mut menu = find(&mut desk, "cattura");
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Cattura lo schermo");
+    let wanted = [Command::ReturnKeyboard, Command::Launch("rustyshot".into())];
+    assert_eq!(commands, wanted);
+    let mut menu = find(&mut desk, "xyz");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(desk.state.menu(), Some(&Menu::Search));
+    assert_eq!(desk.state.take_commands(), []);
+    let texts = names(&mut desk, &mut menu, Role::Text);
+    assert_eq!(texts, ["Nessun risultato per «xyz»."]);
+}
+
+#[test]
+fn commands_in_the_search_follow_what_the_user_can_do() {
+    let mut desk = Desk::new("", &["Appunti"]);
+    for text in ["blocca", "cattura"] {
+        let mut menu = find(&mut desk, text);
+        assert_eq!(
+            names(&mut desk, &mut menu, Role::ListItem),
+            [""; 0],
+            "{text}"
+        );
+        desk.state.called(Shortcut::Search);
+        assert_eq!(desk.state.menu(), None);
+    }
+    desk.state.take_commands();
+    desk.state.set_can_lock(true);
+    let mut menu = find(&mut desk, "blocca");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::ReturnKeyboard, Command::Lock]);
+
+    for (title, is_quiet) in [
+        ("Attiva Non disturbare", true),
+        ("Disattiva Non disturbare", false),
+    ] {
+        let mut menu = find(&mut desk, "disturb");
+        assert_eq!(chosen(&mut desk, &mut menu).0, title);
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        assert_eq!(desk.state.notifications().is_quiet, is_quiet);
+    }
+    desk.state.take_commands();
+}
+
+#[test]
+fn the_search_never_turns_off_without_a_confirmation() {
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    for (text, end) in [
+        ("esci", End::LogOut),
+        ("riavvia", End::Restart),
+        ("spegni", End::ShutDown),
+    ] {
+        // Il nome esatto vince su un'impostazione che inizia allo stesso modo.
+        let mut menu = find(&mut desk, text);
+        for _ in 0..2 {
+            menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+            if desk.state.menu() == Some(&Menu::Confirm(end)) {
+                menu = desk.view(Part::Menu);
+            }
+        }
+        // Il secondo Invio ha annullato.
+        assert_eq!(desk.state.menu(), None);
+        assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+
+        let mut menu = find(&mut desk, text);
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        let mut menu = desk.view(Part::Menu);
+        let mut answer = text.to_string();
+        answer[..1].make_ascii_uppercase();
+        let commands = desk.click(Part::Menu, Some(&mut menu), &answer);
+        assert_eq!(commands, [Command::End(end)]);
+    }
+}
+
+/// Con molti risultati e il testo grande il pannello non cresce oltre, e il risultato scelto resta in vista.
+#[test]
+fn the_chosen_result_stays_in_view() {
+    for text in ["testo = 100%", "testo = 200%"] {
+        let mut desk = Desk::new(text, &["Impostazioni"]);
+        let mut menu = find(&mut desk, "s");
+        let (_, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert!(size.height() <= 480, "{}", size.height());
+        let count = names(&mut desk, &mut menu, Role::ListItem).len();
+        assert!(count > 5, "{count}");
+        // Una lettera sola non propone di spegnere.
+        let (_, spoken) = chosen(&mut desk, &mut menu);
+        assert!(!spoken.contains("Comandi"), "{spoken}");
+        for _ in 0..count {
+            menu.handle(&mut desk.state.face(Part::Menu), key(DOWN));
+            menu.invalidate();
+            let nodes = menu.semantics(&desk.state.face(Part::Menu));
+            let list = nodes.iter().find(|node| node.role == Role::List).unwrap();
+            let chosen = nodes.iter().find(|node| node.selected == Some(true));
+            let (list, chosen) = (list.bounds, chosen.unwrap().bounds);
+            assert!(chosen.y >= list.y - 0.5, "{chosen:?} {list:?}");
+            let bottom = list.y + list.height + 0.5;
+            assert!(chosen.y + chosen.height <= bottom, "{chosen:?} {list:?}");
+        }
+    }
 }
 
 #[test]
