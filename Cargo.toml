@@ -190,6 +190,7 @@ members = [
     "userland/nova-test-program",
     "userland/nova-vpn-test",
     "userland/nova-windows-test",
+    "voice/nova-voice-protocol",
 ]
 exclude = ["browser/nova-engine", "third_party"]
 

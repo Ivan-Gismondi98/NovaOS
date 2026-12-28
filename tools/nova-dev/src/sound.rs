@@ -10,8 +10,8 @@ use nova_audio_protocol::{Position, Tone};
 use nova_linux_abi::{Samples, SoundFormat, SoundReader};
 use nova_system_sounds::{Attenuation, Catalog, Wave};
 
-use crate::Error;
 use crate::volume::{self, SOUNDS};
+use crate::{Error, natural_voice};
 
 // Gli stessi valori sono in userland/nova-test-program, `sound.rs`: vanno cambiati insieme.
 const PERIOD: u32 = 240;
@@ -375,6 +375,30 @@ pub(crate) fn check_voice(directory: &Path, phrases: &[&str]) -> Result<(), Erro
             .map_err(|found| format!("«{phrase}» non detta per intero: {found}"))?;
         played = &played[range.end..];
     }
+    Ok(())
+}
+
+/// Frase che lo scenario `voce-naturale` lascia finire.
+const NATURAL_PHRASE: &str = PHRASES[1];
+
+/// La voce naturale deve dire una frase per intero, come su Linux. Ha metà dei campioni al secondo della scheda audio:
+/// quelli in mezzo li calcola la conversione, gli altri non cambiano.
+pub(crate) fn check_natural_voice(directory: &Path) -> Result<(), Error> {
+    let path = directory.join("frase-naturale.raw");
+    natural_voice::say(NATURAL_PHRASE, &path)?;
+    let samples = fs::read(&path)?;
+    let samples = samples.as_chunks::<2>().0.iter();
+    let expected: Vec<Near> = samples
+        .map(|sample| Near([i16::from_le_bytes(*sample); 2]))
+        .collect();
+    let played = read_played(directory)?;
+    let every_second = |start: usize| -> Vec<Near> {
+        let frames = played.iter().skip(start).step_by(2);
+        frames.copied().map(Near).collect()
+    };
+    find(&every_second(0), &expected)
+        .or_else(|_| find(&every_second(1), &expected))
+        .map_err(|found| format!("«{NATURAL_PHRASE}» non detta per intero: {found}"))?;
     Ok(())
 }
 

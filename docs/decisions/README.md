@@ -414,3 +414,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0237](0237-finestra-di-nova-browser.md) | Finestra di NOVA Browser | Approvata; dettagli da rivedere |
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |
 | [0254](0254-ingrandimento-del-dock.md) | Le icone del dock crescono al passaggio del puntatore | Approvata; dettagli da rivedere |
+| [0255](0255-voce-naturale.md) | Voce naturale del lettore dello schermo | Voce approvata, dettagli da rivedere |

@@ -1,7 +1,10 @@
 # Dice il componente in uso. Riceve dal servizio grafico solo la frase da dire: non vede finestre, tasti o altri file.
 pagine = 8000
+# Servono alla voce naturale, un programma a parte. Con poca memoria parla solo eSpeak NG.
+pagine-facoltative = 90112
 stack = 64
-thread = 1
+# Questo servizio, il thread che ascolta la voce naturale e quelli di quest'ultima.
+thread = 8
 # Occupa la memoria solo se qualcuno accende il lettore.
 avvio = richiesta
 # Dire una frase lunga senza accelerazione richiede qualche secondo.

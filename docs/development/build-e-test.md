@@ -50,6 +50,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-clock-protocol`, `services/nova-clock-service` e `services/nova-clock-client`: [data e ora del computer](../services/orologio.md);
 - `services/nova-screen-reader`: [lettore dello schermo](../design/componenti.md#lettore-schermo), a cui si dà una voce;
 - `voice/nova-voice`: [voce italiana](../decisions/0172-voce-italiana.md) del lettore, con un workspace proprio e licenza GPL-3.0-or-later;
+- `voice/nova-natural-voice` e `voice/nova-voice-protocol`: [voce naturale](../decisions/0255-voce-naturale.md) e messaggi con cui `nova-voice` la usa. La prima ha un workspace proprio e richiede un processore con AVX2;
 - `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio;
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
 - `storage/nova-vfs`, `storage/nova-filesystem`, `storage/nova-fat` e `storage/nova-ntfs`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT, exFAT e NTFS;
@@ -150,7 +151,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 ### Usare NOVA OS
 
-`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Si chiude con Spegni, dal menu dell'utente. La macchina ha 2 GiB di memoria, che occupa man mano che servono.
+`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Si chiude con Spegni, dal menu dell'utente. La macchina ha 4 GiB di memoria, che occupa man mano che servono.
 
 | Opzione | Effetto |
 |---|---|
@@ -288,6 +289,8 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `accesso` | [Schermata di accesso](../services/identita.md#schermata-di-accesso): primo utente, altri utenti e ospite, e [schermo bloccato](../display/finestre.md#schermo-bloccato) anche dopo due guasti |
 | `lettore` | [Lettore dello schermo](../design/componenti.md#lettore-schermo) con la sola tastiera, testo al 200% e contrasto aumentato, anche a schermo bloccato. Una voce di prova scrive nel registro ciò che direbbe |
 | `voce` | [Voce italiana](../decisions/0172-voce-italiana.md) del lettore, accesa prima dell'accesso e ascoltata da una scheda audio virtuale |
+| `voce-naturale` | [Voce naturale](../decisions/0255-voce-naturale.md) del lettore, ascoltata da una scheda audio virtuale e confrontata con quella prodotta su Linux. L'emulazione impiega molto a prepararla: qui il lettore la attende, su un computer vero no |
+| `voce-riserva` | Le stesse frasi di `voce`, dette da eSpeak NG perché la voce naturale non arriva in tempo |
 | `inattivita` | Lo schermo si blocca dopo un minuto senza usare il computer, e la password mostra di nuovo la finestra. Dura circa 90 secondi |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
@@ -401,7 +404,7 @@ Il repository è privato e ogni esecuzione su GitHub consuma una quota mensile. 
 - `cargo nova check` e `cargo nova scenarios --timeout 120`;
 - se cambia la grafica, anche i passaggi di `.github/workflows/grafica.yml`, dalla cartella `graphics/`;
 - se cambia la shell, dalla cartella `terminal/nova-brush/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --locked`;
-- se cambia la voce, dalla cartella `voice/nova-voice/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --locked --features supporto --lib --examples`.
+- se cambia la voce, dalla cartella `voice/nova-voice/`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` e `cargo test --locked --features supporto --lib --examples`; per quella naturale, da `voice/nova-natural-voice/`, gli stessi comandi senza `--features supporto`.
 
 I risultati si riportano nella pull request.
 

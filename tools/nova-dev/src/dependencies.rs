@@ -5,11 +5,12 @@ use std::process::Command;
 use crate::{Error, progress};
 
 /// Progetti del sistema con un proprio elenco di librerie.
-pub(crate) const PROJECTS: [&str; 5] = [
+pub(crate) const PROJECTS: [&str; 6] = [
     ".",
     "graphics",
     "terminal/nova-brush",
     "third_party/hexyl",
+    "voice/nova-natural-voice",
     "voice/nova-voice",
 ];
 /// Il motore di NOVA Browser, che non fa parte del sistema e si installa a parte.

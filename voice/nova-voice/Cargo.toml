@@ -31,6 +31,7 @@ supporto = ["dep:nova-file-protocol", "dep:nova-file-server", "dep:nova-vfs"]
 [dependencies]
 espeak-ng = { version = "=0.3.0", default-features = false }
 nova-vfs = { path = "../../storage/nova-vfs", optional = true }
+nova-voice-protocol = { path = "../nova-voice-protocol" }
 
 [dev-dependencies]
 # Regole e suoni dell'italiano: li copia `examples/dati.rs`, il programma non li contiene.

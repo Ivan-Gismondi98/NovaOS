@@ -30,11 +30,16 @@ const MAX_PROCESSOR: u32 = 6400;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration<'a> {
     pub definition: Definition<'a>,
+    /// Pagine che si aggiungono solo se il computer ne ha molte: vedere [`Self::add_optional`].
+    pub optional_pages: u64,
     /// Dispositivi di cui il servizio riceve i driver, prima delle cartelle.
     pub devices: Vec<Device>,
     /// Cartelle del volume di sistema consegnate al servizio, nell'ordine in cui sono scritte.
     pub folders: Vec<(Access, &'a str)>,
 }
+
+/// Parte delle pagine di tutto il sistema che un servizio può ricevere in più: un ottavo.
+const OPTIONAL_SHARE: u64 = 8;
 
 /// Tipo di dispositivo che si può affidare a un servizio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +75,7 @@ impl<'a> Declaration<'a> {
     pub fn parse(name: &'a str, text: &'a str) -> Result<Self, Error> {
         let mut definition = Definition::new(name, 0);
         definition.limits.threads = DEFAULT_THREADS;
+        let mut optional_pages = 0;
         let mut devices = Vec::new();
         let mut folders = Vec::new();
         let mut keys = Vec::new();
@@ -108,6 +114,7 @@ impl<'a> Declaration<'a> {
                     }
                 }
                 "pagine" => definition.pages = value.parse().map_err(|_| error)?,
+                "pagine-facoltative" => optional_pages = value.parse().map_err(|_| error)?,
                 "stack" => definition.stack_pages = value.parse().map_err(|_| error)?,
                 "thread" => definition.limits.threads = positive(value, u32::MAX).ok_or(error)?,
                 "processore" => {
@@ -155,9 +162,17 @@ impl<'a> Declaration<'a> {
         }
         Ok(Self {
             definition,
+            optional_pages,
             devices,
             folders,
         })
+    }
+
+    /// Aggiunge le pagine facoltative, se sono poche rispetto alle `limit` di tutto il sistema.
+    pub fn add_optional(&mut self, limit: u64) {
+        if self.optional_pages <= limit / OPTIONAL_SHARE {
+            self.definition.pages = self.definition.pages.saturating_add(self.optional_pages);
+        }
     }
 }
 
@@ -287,6 +302,19 @@ mod tests {
         definition.limits.threads = DEFAULT_THREADS;
         assert_eq!(declaration.definition, definition);
         assert!(declaration.folders.is_empty() && declaration.devices.is_empty());
+    }
+
+    #[test]
+    fn optional_pages_need_a_large_memory() {
+        let text = "pagine = 10\npagine-facoltative = 100";
+        for (limit, expected) in [(0, 10), (799, 10), (800, 110)] {
+            let mut declaration = Declaration::parse("prova", text).unwrap();
+            declaration.add_optional(limit);
+            assert_eq!(declaration.definition.pages, expected);
+        }
+        // Da sole non bastano.
+        let error = Declaration::parse("prova", "pagine-facoltative = 100").unwrap_err();
+        assert_eq!(error, Error::Pages);
     }
 
     #[test]

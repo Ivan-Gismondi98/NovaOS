@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::{env, fs, process};
 
-use nova_voice::sound::Converter;
+use nova_voice::sound::{Converter, SOURCE_RATE};
 use nova_voice::speech::Speech;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -14,8 +14,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         process::exit(2);
     };
     let samples = Speech::open(Path::new(data))?.say(phrase)?;
-    let converter = Converter::default();
-    let converted: Vec<u8> = (0..Converter::length(samples.len()))
+    let converter = Converter::new(SOURCE_RATE);
+    let converted: Vec<u8> = (0..converter.length(samples.len()))
         .flat_map(|index| converter.sample(&samples, index).to_le_bytes())
         .collect();
     Ok(fs::write(output, converted)?)

@@ -24,6 +24,13 @@ impl Speech {
     }
 }
 
+/// Vero per un solo carattere, scritto o cancellato, che si dice con il suo nome.
+pub fn is_character(text: &str) -> bool {
+    let word = text.strip_suffix(" cancellato").unwrap_or(text);
+    let mut characters = word.chars();
+    characters.next().is_some() && characters.next().is_none()
+}
+
 /// Toglie ciò che eSpeak NG interpreterebbe come un comando: i caratteri di controllo e i fonemi tra doppie parentesi
 /// quadre. Il nome di un file può contenerli.
 fn plain(text: &str) -> Cow<'_, str> {
@@ -158,6 +165,16 @@ mod tests {
             "spazio cancellato",
         ] {
             assert_eq!(spelled(text), text);
+        }
+    }
+
+    #[test]
+    fn characters_are_recognized() {
+        for text in ["a", "B", "?", "é", "7 cancellato", ". cancellato"] {
+            assert!(is_character(text), "{text}");
+        }
+        for text in ["", "ab", "a casa", "spazio cancellato", " cancellato"] {
+            assert!(!is_character(text), "{text}");
         }
     }
 

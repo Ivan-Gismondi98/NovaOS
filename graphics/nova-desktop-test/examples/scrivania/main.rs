@@ -2904,13 +2904,17 @@ fn lettore(output: &Path) -> Outcome<String> {
 const PHRASE: &str = "riposa 10";
 
 /// La voce del sistema. Le frasi da sentire per intero sono in `tools/nova-dev/src/sound.rs`.
-fn voce(output: &Path) -> Outcome<String> {
+/// Con `is_slow` c'è anche quella naturale, che non arriva mai in tempo: si devono sentire le stesse frasi.
+fn voce(output: &Path, is_slow: bool) -> Outcome<String> {
     let mut mario = Session::start_at_login("prima", None, output.into())?;
     let session = &mut mario;
     session.look("benvenuto")?;
     // Prima dell'accesso nessuno ha ancora scelto il lettore.
     session.line("tasti ctrl meta_l ret");
     session.line("attendi Lettore dello schermo pronto");
+    if is_slow {
+        session.line("attendi-con-calma Voce naturale pronta");
+    }
     session.line(PHRASE);
     session.write("mario")?;
     session.key(ENTER)?;
@@ -2946,6 +2950,41 @@ fn voce(output: &Path) -> Outcome<String> {
     let actions = actions
         .lines()
         .filter(|line| !line.starts_with("attendi Voce"));
+    Ok(actions.collect::<Vec<_>>().join("\n"))
+}
+
+/// La voce naturale, che in emulazione impiega molto a preparare una frase.
+fn voce_naturale(output: &Path) -> Outcome<String> {
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+
+    session.enter("mario", Some(MARIO), READER, applications())?;
+    session.look("vuota")?;
+    session.call(Shortcut::Launcher, "spc")?;
+    session.look("launcher")?;
+    session.write("app")?;
+    session.key(ENTER)?;
+    session.look("appunti")?;
+    session.line("attendi-con-calma Voce naturale pronta");
+    session.key(TAB)?;
+    session.line("attendi-con-calma Voce naturale: prima frase");
+    session.line(PHRASE);
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")?;
+    let actions = mario.end(End::ShutDown)?.0;
+    // Come in [`voce`].
+    let actions = actions
+        .lines()
+        .filter(|line| !line.starts_with("attendi Voce:"));
     Ok(actions.collect::<Vec<_>>().join("\n"))
 }
 
@@ -3038,7 +3077,15 @@ fn main() -> Outcome {
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("voce") => {
-            let actions = voce(&output)?;
+            let actions = voce(&output, false)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("voce-riserva") => {
+            let actions = voce(&output, true)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("voce-naturale") => {
+            let actions = voce_naturale(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("inattivita") => {
