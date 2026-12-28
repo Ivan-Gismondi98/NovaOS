@@ -335,6 +335,7 @@ impl Browser {
         self.forget_questions();
         self.is_loading = true;
         self.visit = None;
+        self.is_stopped = false;
         if self.is_ready {
             self.load(Command::Open(address.clone()));
         }
@@ -405,8 +406,9 @@ impl Browser {
         }
         if self.is_loading {
             self.is_loading = false;
-            self.opened = None;
-            self.is_stopped = self.visit.is_some();
+            // Il motore può non aver ancora cominciato: la fermerà appena la chiede.
+            self.is_stopped =
+                self.opened.take().is_some() || self.visit.is_some() || self.waiting.is_some();
             if let Some(motor) = &mut self.motor {
                 motor.stop();
             }
@@ -451,6 +453,7 @@ impl Browser {
     /// Chiede una pagina, che deve arrivare entro [`PATIENCE_FOR_PAGE`].
     fn load(&mut self, command: Command) {
         self.opened = Some(Instant::now());
+        self.is_stopped = false;
         self.failures.clear();
         if self.started.is_some() {
             self.opened_first = self.opened;
@@ -522,12 +525,23 @@ impl Browser {
             match report {
                 Report::Verified(server) => {
                     self.verified.insert(server);
+                    self.stop_again();
                 }
                 Report::Failed(server, reason) => {
                     eprintln!("nessuna connessione: {reason:?}");
                     self.failures.insert(server, reason);
                 }
             }
+        }
+    }
+
+    /// Una pagina già interrotta può aprire connessioni che allora non c'erano.
+    fn stop_again(&mut self) {
+        if self.is_stopped
+            && self.visit.is_some()
+            && let Some(motor) = &mut self.motor
+        {
+            motor.stop();
         }
     }
 
@@ -561,11 +575,13 @@ impl Browser {
                 if server(&address).is_none() {
                     return Err(Broken::Format);
                 }
-                self.is_stopped = false;
-                self.is_loading = true;
+                // Interrotta prima ancora di cominciare.
+                self.is_stopped &= self.visit.is_none();
+                self.is_loading = !self.is_stopped;
                 // Il motore ha fatto la sua parte: ora si attende il sito.
                 self.opened = None;
                 self.visit = Some((address, Instant::now()));
+                self.stop_again();
             }
             Event::Failed(address) => {
                 self.hear();
@@ -629,15 +645,17 @@ impl Browser {
                 self.hear();
                 // Se arriva un'altra parte della cronologia, la pagina attesa è ancora in arrivo.
                 self.visit.take_if(|(visited, _)| *visited == address);
+                self.is_stopped &= self.visit.is_some();
                 self.failures.clear();
                 self.page.address = address;
                 self.page.has_back = has_back;
                 self.page.has_forward = has_forward;
                 self.describe();
             }
-            Event::Loading => self.is_loading = true,
+            Event::Loading => self.is_loading = !self.is_stopped,
             Event::Loaded if self.waiting.is_none() => {
                 self.is_loading = false;
+                self.is_stopped &= self.visit.is_some();
                 self.opened = None;
             }
             Event::Loaded => {}

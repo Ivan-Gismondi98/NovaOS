@@ -1195,6 +1195,7 @@ fn mario_troubles(session: &mut Session) -> Outcome {
     open_site(session, "negozio.prova/tagliato", "Tagliato - ", "tagliato")?;
     visit(session, "negozio.prova/infinito")?;
     session.browse("Infinito - ")?;
+    session.look("in-arrivo")?;
     session.click_in(Role::Button, "Interrompi")?;
     session.browse("Ricarica")?;
     session.look("infinito")?;

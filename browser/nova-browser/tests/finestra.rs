@@ -391,6 +391,29 @@ fn a_slow_site_does_not_keep_the_window() {
 }
 
 #[test]
+fn a_page_can_be_stopped_before_it_starts() {
+    let mut test = Test::with_page();
+    let address = "https://lento.it/";
+    test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+    test.window.click(RETRY);
+    test.window.click(RELOAD);
+    assert_eq!(test.fake.0.borrow().stops, 1);
+    // Il motore la chiede solo ora, e può aprire altre connessioni.
+    test.tell([Event::Visit(address.into())]);
+    assert_eq!(test.fake.0.borrow().stops, 2);
+    test.report(Report::Verified(server("lento.it", 443)));
+    test.tell([Event::Loading]);
+    assert_eq!(test.fake.0.borrow().stops, 3);
+    test.tell([Event::Failed(address.into())]);
+    assert!(test.window.has("Hai interrotto la pagina"));
+    // La volta dopo si apre.
+    test.window.click(RETRY);
+    test.tell([Event::Visit(address.into()), Event::Failed(address.into())]);
+    assert!(test.window.has("La risposta si è interrotta"));
+    assert_eq!(test.fake.0.borrow().stops, 3);
+}
+
+#[test]
 fn the_data_of_the_sites_can_be_forgotten() {
     let mut test = Test::with_page();
     test.report(Report::Verified(server("esempio.it", 443)));

@@ -21,6 +21,7 @@ Fino alla seconda tappa il motore consegnava al browser ogni richiesta già pron
 | Cookie | Solo del sito nella barra dell'indirizzo, finché la finestra è aperta | Un inserzionista non riconosce la stessa persona su siti diversi |
 | Rete di casa | Nessun indirizzo privato o di questo computer, controllato **dopo** aver tradotto il nome | Un sito qualunque può dare al proprio nome l'indirizzo del router |
 | Connessioni | Otto insieme, sei per server, il limite del servizio di rete. Con HTTP/2 ne basta una per server. Le altre attendono | Bastano ai siti provati |
+| Memoria | Il motore può usare fino a 1 GiB invece di 640 MiB, e tiene pronte solo le due pagine più vicine nella cronologia | Dopo una ventina di pagine la memoria finiva e il motore si interrompeva |
 | Ricerca | DuckDuckGo, nella versione senza JavaScript, solo premendo Invio | Funziona meglio con Servo, e nulla parte mentre si scrive |
 | Nome del browser | Quello di Servo | Non si finge un altro browser, anche se qualche sito risponderà peggio |
 | Prova delle reti | Un'autorità di prova accanto al programma, che `tools/nova-dev` mette solo sui dischi degli scenari | Nessun pacchetto preparato con `cargo nova engine` la contiene |

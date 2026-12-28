@@ -75,7 +75,7 @@ const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
 const FREE_MEMORY: u64 = 32 << 20;
-/// Con il motore delle pagine, che ne può occupare fino a 640 MiB.
+/// Con il motore delle pagine: quanto basta per aprire un sito. Ne può occupare di più, se c'è.
 const ENGINE_MEMORY: u64 = 700 << 20;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 6;
