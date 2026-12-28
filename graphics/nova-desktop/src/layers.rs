@@ -5,7 +5,7 @@ use nova_interaction::Operation;
 use nova_preferences::{Component, Group, Movable};
 use nova_ui::View;
 use nova_ui::core::{
-    Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId,
+    Align, ButtonStyle, Layer, Length, Modality, Node, Rect, Surface, TextRole, WidgetId, Zoom,
     icon_factor,
 };
 use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
@@ -14,7 +14,9 @@ use crate::controls::{self, CONTROLS};
 use crate::edit::{self, DockLook, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
-use crate::{End, Installed, Menu, State, launcher, notifications, permissions, updates};
+use crate::{
+    End, Installed, Menu, State, launcher, notifications, peek, permissions, updates, zoom,
+};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
@@ -68,12 +70,20 @@ pub enum Part {
     Note,
     /// Nuova notifica, nell'angolo.
     Banner,
+    /// Anteprime delle finestre di un'applicazione del dock.
+    Peek,
 }
 
 impl Part {
-    pub const COUNT: usize = 5;
-    pub const ALL: [Self; Self::COUNT] =
-        [Self::Bar, Self::Dock, Self::Menu, Self::Note, Self::Banner];
+    pub const COUNT: usize = 6;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Bar,
+        Self::Dock,
+        Self::Menu,
+        Self::Note,
+        Self::Banner,
+        Self::Peek,
+    ];
 }
 
 impl State {
@@ -84,7 +94,7 @@ impl State {
         let radius = match part {
             Part::Bar => 0.0,
             Part::Dock => theme.theme.dock_radius,
-            Part::Menu | Part::Note | Part::Banner => base::RADIUS_XL,
+            Part::Menu | Part::Note | Part::Banner | Part::Peek => base::RADIUS_XL,
         };
         let (place, border, gap, (width, height)) = match part {
             Part::Bar => {
@@ -161,6 +171,28 @@ impl State {
                 let size = bar.measure(notifications::banner(self, &theme)?);
                 (Place::Corner, BORDER, base::SPACE_3, size)
             }
+            Part::Peek => {
+                let icon = self.peeked().filter(|_| self.menu.is_none())?;
+                let (x, y) = icon.spot;
+                let size = bar.measure(peek::layer(self, &theme)?);
+                let place = match theme.dock {
+                    // Il posto non dipende da quanto sono ingrandite le icone: tornano piccole quando il puntatore va
+                    // sul pannello.
+                    DockPlacement::Bottom => {
+                        let (x, y) = self.above_dock(bar, &theme, x, self.zooms());
+                        Place::PreviewsAbove { x, y }
+                    }
+                    DockPlacement::Side => {
+                        let (x, y) = self.beside_dock(&theme, y, size.1);
+                        let bar = bar_height(&theme) - self.low_bar(&theme) + MENU_GAP;
+                        Place::Previews {
+                            x,
+                            y: y.max(bar as u16),
+                        }
+                    }
+                };
+                (place, BORDER, 0.0, size)
+            }
             Part::Note => {
                 let note = self.noted().filter(|_| self.menu.is_none())?;
                 let (part, (x, y)) = (note.part, note.spot);
@@ -186,23 +218,12 @@ impl State {
                         y: (bar_height(&theme) + MENU_GAP).round() as u16,
                     },
                     DockPlacement::Bottom => {
-                        let dock = bar.measure(dock(self, &theme)).0;
-                        Place::NoteAbove {
-                            x: ((self.width - dock) / 2.0 - BORDER + x).round() as u16,
-                            y: (low_bar
-                                + base::SPACE_3
-                                + sized(base::SIZE_DOCK, theme.dock_size)
-                                + base::SPACE_2) as u16,
-                        }
+                        let (x, y) = self.above_dock(bar, &theme, x, self.is_zoomed());
+                        Place::NoteAbove { x, y }
                     }
                     DockPlacement::Side => {
-                        let top = bar_height(&theme) - low_bar + base::SPACE_4 - BORDER;
-                        Place::Note {
-                            x: (base::SPACE_4
-                                + sized(base::SIZE_DOCK_SIDE, theme.dock_size)
-                                + base::SPACE_2) as u16,
-                            y: (top + y - height / 2.0).round() as u16,
-                        }
+                        let (x, y) = self.beside_dock(&theme, y, height);
+                        Place::Note { x, y }
                     }
                 };
                 (place, BORDER, 0.0, (width, height))
@@ -230,9 +251,47 @@ impl State {
         }
     }
 
+    /// Centro e distanza dal lato inferiore di ciò che sta sopra al punto `x` del dock in basso.
+    fn above_dock(
+        &self,
+        bar: &mut View,
+        theme: &ResolvedTheme,
+        x: f32,
+        is_zoomed: bool,
+    ) -> (u16, u16) {
+        let dock = bar.measure(dock(self, theme)).0;
+        let x = (self.width - dock) / 2.0 - BORDER + x;
+        let y = self.low_bar(theme)
+            + base::SPACE_3
+            + sized(base::SIZE_DOCK, theme.dock_size)
+            + self.overhang(theme, is_zoomed)
+            + base::SPACE_2;
+        (x.round() as u16, y as u16)
+    }
+
+    /// Angolo di ciò che sta accanto al punto `y` del dock laterale, alto `height`.
+    fn beside_dock(&self, theme: &ResolvedTheme, y: f32, height: f32) -> (u16, u16) {
+        let top = bar_height(theme) - self.low_bar(theme) + base::SPACE_4 - BORDER;
+        let x = base::SPACE_4 + sized(base::SIZE_DOCK_SIDE, theme.dock_size) + base::SPACE_2;
+        (x as u16, (top + y - height / 2.0).round() as u16)
+    }
+
+    /// Quanto le icone ingrandite escono dal dock in basso.
+    fn overhang(&self, theme: &ResolvedTheme, is_zoomed: bool) -> f32 {
+        if !is_zoomed {
+            return 0.0;
+        }
+        let icon = sized(base::SIZE_DOCK_ICON, theme.dock_size);
+        let above = (sized(base::SIZE_DOCK, theme.dock_size) - icon) / 2.0;
+        (icon * zoom::growth(DockPlacement::Bottom).0 - above)
+            .max(0.0)
+            .ceil()
+    }
+
     fn noted(&self) -> Option<Note> {
         self.hold_note().or_else(|| {
-            let (name, item) = self.pointed.as_ref()?;
+            // Il pannello con le anteprime ha già il nome.
+            let (name, item) = self.pointed.as_ref().filter(|_| self.peeked().is_none())?;
             let center = item.center();
             Some(Note {
                 text: name.clone(),
@@ -387,13 +446,22 @@ fn sized(length: f32, size: DockSize) -> f32 {
 /// a contare.
 pub(crate) fn dock_item_at(look: DockLook, position: Point) -> i32 {
     let pitch = sized(base::SIZE_DOCK_PITCH, look.size);
-    let space = pitch - sized(base::SIZE_DOCK_ICON, look.size);
-    let (length, start) = match look.placement {
-        DockPlacement::Bottom => (position.x, BORDER + base::SPACE_2 / 2.0),
-        DockPlacement::Side => (position.y, BORDER + base::SPACE_4 - space / 2.0),
+    let length = match look.placement {
+        DockPlacement::Bottom => position.x,
+        DockPlacement::Side => position.y,
     };
     let length = length as f32 / Point::UNIT as f32;
-    ((length - start) / pitch).floor() as i32
+    ((length - dock_start(look)) / pitch).floor() as i32
+}
+
+/// Dove comincia il primo posto del dock nella sua superficie: ogni icona sta al centro del proprio.
+fn dock_start(look: DockLook) -> f32 {
+    let space = sized(base::SIZE_DOCK_PITCH, look.size) - sized(base::SIZE_DOCK_ICON, look.size);
+    BORDER
+        + match look.placement {
+            DockPlacement::Bottom => base::SPACE_2 / 2.0,
+            DockPlacement::Side => base::SPACE_4 - space / 2.0,
+        }
 }
 
 pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
@@ -427,7 +495,25 @@ pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
         "Applicazioni",
         false,
     );
-    let items: Vec<Node> = [launcher].into_iter().chain(applications).collect();
+    let start = dock_start(DockLook {
+        placement: theme.dock,
+        size: theme.dock_size,
+    });
+    let (growth, from) = zoom::growth(theme.dock);
+    let zoomed = |(index, item): (usize, Node)| {
+        if !state.zooms() {
+            return item;
+        }
+        let center = start + (index as f32 + 0.5) * pitch;
+        item.zoomed(Zoom {
+            factor: state.zoom_at(theme.dock, center, pitch),
+            largest: 1.0 + growth,
+            from,
+            reach: space / 2.0,
+        })
+    };
+    let items = [launcher].into_iter().chain(applications).enumerate();
+    let items: Vec<Node> = items.map(zoomed).collect();
     let count = items.len() as f32;
     let (size, root) = match theme.dock {
         DockPlacement::Bottom => (

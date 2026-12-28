@@ -644,6 +644,9 @@ impl Desktop<'_> {
                 .is_none_or(|shown| wanted.is_some_and(|(panel, _)| panel == shown.panel));
             if !is_same && let Some(shown) = slot.take() {
                 shown.surface.close(&self.display)?;
+                if part == Part::Dock {
+                    self.state.forget_zoom();
+                }
             }
             let Some((panel, size)) = wanted else {
                 continue;
@@ -691,8 +694,7 @@ impl Desktop<'_> {
                 shown.surface.view().invalidate();
                 let face = self.state.face(part);
                 shown.surface.draw(&self.display, &face)?;
-                if part == Part::Menu
-                    && let Some(previews) = self.state.previews(shown.surface.view())
+                if let Some(previews) = self.state.previews(part, shown.surface.view())
                     && previews != shown.previews
                 {
                     shown.previews = previews;
@@ -710,6 +712,7 @@ impl Desktop<'_> {
         self.parts = [const { None }; Part::COUNT];
         self.margins = Margins::default();
         self.state.forget_windows();
+        self.state.forget_zoom();
         self.state.set_width(0.0);
         Ok(())
     }
@@ -732,6 +735,7 @@ fn reason(refusal: Refusal) -> &'static str {
         }
         Refusal::Limit => "Ci sono troppe applicazioni aperte: chiudine una e riprova.",
         Refusal::Memory => "Non c'è memoria per un'altra applicazione: chiudine una e riprova.",
+        Refusal::EngineMemory => crate::NO_ENGINE_MEMORY,
         Refusal::Compatibility => "Questa applicazione non funziona su questo computer.",
         _ => "Questa applicazione non si è avviata.",
     }

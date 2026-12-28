@@ -56,6 +56,7 @@ impl Resources {
         self.last = self.last.wrapping_add(1);
         let event = Event::Request {
             request: self.last,
+            is_page: load.request.is_for_main_frame,
             method: load.request.method.to_string(),
             address,
             headers: headers.collect(),

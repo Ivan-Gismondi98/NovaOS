@@ -63,6 +63,16 @@ impl Element {
         self.id.is_some() && !self.disabled && !matches!(self.kind, Kind::Scroll { .. })
     }
 
+    /// Dove si può premere.
+    fn sensitive(&self) -> Rect {
+        match self.kind {
+            Kind::DockItem {
+                zoom: Some(zoom), ..
+            } => self.rect.inset(-zoom.reach),
+            _ => self.rect,
+        }
+    }
+
     pub(crate) fn accepts_input(&self) -> bool {
         self.is_focusable() && self.availability.accepts_input()
     }
@@ -263,6 +273,14 @@ impl Frame {
         }
     }
 
+    /// La pagina della schermata, dove si trova e se può ricevere puntatore e tastiera. Vedere [`Node::page`].
+    pub fn page(&self) -> Option<(WidgetId, Rect, bool)> {
+        let mut elements = self.elements.iter();
+        let element = elements.find(|element| matches!(element.kind, Kind::Page { .. }))?;
+        let is_reachable = element.accepts_input() && self.is_reachable(element.layer);
+        Some((element.id?, element.rect, is_reachable))
+    }
+
     /// Campo in cui si preme e posizione nel suo testo.
     pub fn text_at(&self, point: Point, measurer: &dyn TextMeasurer) -> Option<(WidgetId, usize)> {
         let id = self.hit(point)?.id?;
@@ -325,7 +343,7 @@ impl Frame {
         self.elements.iter().rev().find(|e| {
             e.layer == layer
                 && e.id.is_some()
-                && e.rect.contains(point)
+                && e.sensitive().contains(point)
                 && e.clip.is_none_or(|clip| clip.contains(point))
         })
     }
@@ -532,6 +550,7 @@ impl Metrics<'_> {
             Kind::Separator => 1.0,
             Kind::Grip { .. }
             | Kind::Scroll { .. }
+            | Kind::Page { .. }
             | Kind::Switch { .. }
             | Kind::Radio { .. }
             | Kind::Tile { .. }
@@ -592,6 +611,8 @@ impl Metrics<'_> {
             Kind::Text { role, .. } => self.style(*role).line_height,
             Kind::Image { bitmap, limit, .. } => fitted(bitmap, *limit).1,
             Kind::Grid { grid, cell, .. } => grid.rows.len() as f32 * cell.height,
+            // Occupa solo lo spazio che avanza.
+            Kind::Page { .. } => 0.0,
             Kind::Icon { size, .. } | Kind::Ring { size, .. } => size * icon_factor(self.theme),
             Kind::Button {
                 icon_only: true, ..
@@ -818,6 +839,7 @@ impl Metrics<'_> {
             | Kind::Ring { .. }
             | Kind::Image { .. }
             | Kind::Grid { .. }
+            | Kind::Page { .. }
             | Kind::DockItem { .. }
             | Kind::Grip { .. }
             | Kind::Scroll { .. }

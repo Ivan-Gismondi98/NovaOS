@@ -52,11 +52,13 @@ pub struct Link {
 }
 
 impl Link {
-    /// Con un motore che risponde entro `limit` anche mentre disegna.
+    /// Con un motore che risponde entro `limit` anche mentre disegna. `arrived` viene chiamata, da un altro thread, dopo ogni
+    /// messaggio e alla fine.
     pub fn new(
         mut source: impl Read + Send + 'static,
         mut target: impl Write + Send + 'static,
         limit: Duration,
+        arrived: impl Fn() + Send + 'static,
     ) -> io::Result<Self> {
         let (commands, waiting) = sync_channel::<Command>(MAX_COMMANDS);
         let (sender, events) = sync_channel(MAX_EVENTS);
@@ -64,7 +66,9 @@ impl Link {
             loop {
                 let event = receive(&mut source);
                 let is_last = event.is_err();
-                if sender.send(event).is_err() || is_last {
+                let is_over = sender.send(event).is_err() || is_last;
+                arrived();
+                if is_over {
                     return;
                 }
             }

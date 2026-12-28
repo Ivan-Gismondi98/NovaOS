@@ -17,6 +17,7 @@ impl Role {
             Self::Heading => "titolo",
             Self::Image => "immagine",
             Self::Terminal => "terminale",
+            Self::Page => "pagina",
             Self::Button => "pulsante",
             Self::Switch => "interruttore",
             Self::Radio => "scelta",

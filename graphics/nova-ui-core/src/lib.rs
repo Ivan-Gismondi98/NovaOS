@@ -39,7 +39,7 @@ pub use grid::{Cell, Grid, GridCursor, GridCursorShape, GridRun};
 pub use input::{Action, Interaction, Key, UiEvent};
 pub use node::{
     Align, Availability, ButtonStyle, Layer, LayerColor, LayerStyle, Length, Modality, Node,
-    Placement, Surface, TextRole, WidgetId,
+    Placement, Surface, TextRole, WidgetId, Zoom, ZoomFrom,
 };
 pub use scene::{Command, Paint, Scene};
 pub use semantics::{Position, Role, SemanticNode, Toggled};

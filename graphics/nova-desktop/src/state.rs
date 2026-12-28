@@ -30,9 +30,11 @@ use crate::notifications::{
     QUIET, Received,
 };
 use crate::overview::{self, OPEN_OVERVIEW};
+use crate::peek::{self, Icon, Peek};
 use crate::permissions::{self, Asking};
 use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
+use crate::zoom::Zoom;
 use crate::{Installed, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
@@ -199,6 +201,8 @@ pub struct State {
     /// Presente finché è aperto [`Menu::Editing`].
     pub(crate) editing: Option<Editing>,
     pub(crate) hold: Option<Hold>,
+    pub(crate) zoom: Zoom,
+    pub(crate) peek: Peek,
     pub(crate) pointing: Pointing,
     /// Ultima posizione del puntatore nel dock.
     pub(crate) pointer: Point,
@@ -298,6 +302,8 @@ impl State {
         // La sua finestra può arrivare prima della risposta del gestore.
         if self.running.iter().all(|(running, _)| *running != id) {
             self.running.push((id, name.into()));
+            // Le icone del dock cambiano posto.
+            self.close_peek();
         }
     }
 
@@ -339,6 +345,7 @@ impl State {
             self.warn(title, text, Some(name));
         }
         self.running.retain(|(running, _)| *running != id);
+        self.close_peek();
     }
 
     pub fn apply(&mut self, news: News) {
@@ -422,6 +429,7 @@ impl State {
         self.menu = None;
         self.leaving = None;
         self.pointed = None;
+        self.forget_peek();
         self.keyboard = None;
     }
 
@@ -490,22 +498,34 @@ impl State {
             return;
         }
         let pointed = view.pointed(&self.face(part));
-        self.pointed = pointed.and_then(|(id, rect)| {
-            let name = if id == LAUNCHER {
-                "Applicazioni"
+        let pointed = pointed.and_then(|(id, rect)| {
+            let (name, title) = if id == LAUNCHER {
+                ("", "Applicazioni")
             } else {
                 let index = position(id, APPLICATION, self.installed.len())?;
-                &self.installed[index].title
+                let installed = &self.installed[index];
+                (installed.name.as_str(), installed.title.as_str())
             };
-            Some((name.into(), rect))
+            let center = rect.center();
+            let icon = Icon {
+                name: name.into(),
+                spot: (center.x, center.y),
+            };
+            Some((icon, (title.into(), rect)))
         });
+        let (icon, pointed) = pointed.unzip();
+        self.pointed = pointed;
+        self.peek_at(icon);
     }
 
     /// Una parte ha ricevuto o perso la tastiera. Vero se deve mostrare quale componente la usa.
     pub fn focused(&mut self, part: Part, is_focused: bool) -> bool {
         if is_focused {
             self.keyboard = Some(part);
-            return self.hold.is_none() && (part != Part::Menu || self.is_menu_called);
+            // Il pannello delle anteprime la riceve soltanto con un clic.
+            return self.hold.is_none()
+                && part != Part::Peek
+                && (part != Part::Menu || self.is_menu_called);
         }
         if self.keyboard == Some(part) {
             self.keyboard = None;
@@ -769,6 +789,7 @@ impl State {
             self.commands.push(Command::MoveToDesktop(number, index));
         } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
             self.menu = None;
+            self.close_peek();
             let number = self.windows[index].number;
             self.commands.push(Command::Activate(number));
         } else if let Some(index) = position(id, APPLICATION, self.installed.len()) {
@@ -919,6 +940,7 @@ impl Application for Face<'_> {
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),
             Part::Banner => notifications::banner(self.state, theme),
+            Part::Peek => peek::layer(self.state, theme),
         };
         layer.into_iter().collect()
     }
@@ -938,6 +960,9 @@ impl Application for Face<'_> {
 
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {
         let leaves = shortcut.code == ESCAPE && self.part != Part::Menu;
+        if leaves {
+            self.state.close_peek();
+        }
         if leaves && self.state.end_hold().is_none() {
             self.state.commands.push(Command::ReturnKeyboard);
         }

@@ -268,6 +268,12 @@ impl<'a> User<'a> {
         self.pointer = position;
     }
 
+    /// Il puntatore resta dov'era, ma con questo ingrandimento, in percentuale, ogni punto occupa più pixel.
+    pub(crate) fn enlarge(&mut self, percent: i64) {
+        let (x, y) = self.pointer;
+        self.pointer = (x * 100 / percent, y * 100 / percent);
+    }
+
     /// Di quanto il puntatore segue il mouse, in percentuale. Deve dividere 100, o le mosse si arrotondano.
     pub(crate) fn set_speed(&mut self, percent: i64) {
         self.speed = percent;

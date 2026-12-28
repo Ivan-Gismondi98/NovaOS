@@ -2,7 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{Command, DockLook, End, Installed, Part, State};
@@ -33,6 +34,7 @@ use rusty_store::Store;
 use rusty_terminal::Terminal;
 use rusty_vault::Vault;
 
+use crate::browser;
 use crate::cards::Model;
 use crate::comune::{self, Desk, Outcome};
 use crate::copies;
@@ -58,6 +60,8 @@ const DATE: u64 = 1_798_243_200;
 /// Con il fuso orario iniziale.
 const SHOWN: &str = "10:30";
 const MINUTES: u64 = 6;
+/// Con il motore vero di NOVA Browser, che in QEMU è lento.
+const MANY_MINUTES: u64 = 20;
 /// Applicazioni installate, che sono lo stesso programma.
 pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
 /// Applicazione del sistema, con la descrizione del suo manifesto.
@@ -79,6 +83,8 @@ const VAULT_DESCRIPTION: &str = "Conserva le tue password in un archivio cifrato
 const STORE_DESCRIPTION: &str = "Cerca, installa e aggiorna le applicazioni";
 pub(crate) const SHOT: &str = "rustyshot";
 const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
+pub(crate) const BROWSER: &str = "nova-browser";
+const BROWSER_DESCRIPTION: &str = "Pagine web con un motore isolato";
 /// Finestra di sistema per scegliere un file, che non è un'applicazione.
 const CHOOSER: &str = "scelta-file";
 /// Programmi per Linux, con la loro shell.
@@ -399,6 +405,7 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
     }
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [
+        (BROWSER, nova_browser::TITLE, BROWSER_DESCRIPTION, "browser"),
         (FILES, rusty_files::TITLE, FILES_DESCRIPTION, "files"),
         (DISKS, rusty_disks::TITLE, DISKS_DESCRIPTION, "disks"),
         (
@@ -487,8 +494,13 @@ impl Session {
             .changed(preferences)
             .map_err(|error| format!("{error:?}"))?;
         restyle(&mut desk, &preferences, computer.now)?;
+        let zoom = preferences.zoom;
+        let is_larger = desk.enlarge(zoom);
         let mut session = Self::new(desk, name, preferences, applications, computer, output);
         session.open()?;
+        if is_larger {
+            session.line(&format!("schermo-ingrandito {zoom}"));
+        }
         Ok(session)
     }
 
@@ -846,6 +858,10 @@ impl Session {
                     running.picture.view.paste(&mut *running.app, &text);
                 }
             }
+            if let Some(text) = running.app.take_copied_text() {
+                let copied = Some(ClipboardRequest::Copy(text));
+                exchange(&mut self.desk, running.client, copied)?;
+            }
             let has_answer = match &*running.name {
                 SETTINGS => self.services.has_chosen() || self.services.are_cards_new(),
                 SHOT | VAULT => self.services.has_saved(),
@@ -865,6 +881,7 @@ impl Session {
                 std::thread::sleep(pause);
                 running.app.work();
             }
+            running.picture.view.settle(&mut *running.app);
             running
                 .picture
                 .draw(&mut self.desk, running.client, configuration, &*running.app)?;
@@ -1011,6 +1028,8 @@ impl Session {
             self.desk.windows.news_sent(client, &news);
             self.state.apply(news);
         }
+        // La macchina virtuale si guarda quando le icone del dock sono ferme.
+        self.state.end_zoom();
         if let Some((part, event)) = self.state.check_hold()
             && let Some((picture, ..)) = &mut shell.parts[part as usize]
         {
@@ -1079,12 +1098,20 @@ impl Session {
                         Command::Launch(name) => name,
                         _ => SETTINGS.into(),
                     };
+                    if name == BROWSER && browser::engine().is_none() {
+                        self.state.refused(nova_desktop::NO_ENGINE_MEMORY);
+                        continue;
+                    }
                     self.last_number += 1;
                     let number = self.last_number;
                     let (title, size_of_window, minimum) = match &*name {
                         SETTINGS => {
                             let minimum = rusty_settings::MINIMUM;
                             (rusty_settings::TITLE, rusty_settings::SIZE, minimum)
+                        }
+                        BROWSER => {
+                            let minimum = nova_browser::MINIMUM;
+                            (nova_browser::TITLE, nova_browser::SIZE, minimum)
                         }
                         DISKS => (rusty_disks::TITLE, rusty_disks::SIZE, rusty_disks::MINIMUM),
                         FILES => (rusty_files::TITLE, rusty_files::SIZE, rusty_files::MINIMUM),
@@ -1180,6 +1207,7 @@ impl Session {
                             let folder = folder.map_or(own, Path::to_path_buf);
                             Box::new(Photos::new(folder, name.and_then(|name| name.to_str())))
                         }
+                        BROWSER => Box::new(browser::open(browser::engine().ok_or("motore")?)),
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),
                         SHOT => {
@@ -1212,8 +1240,10 @@ impl Session {
                         picture,
                         app,
                         name: name.clone(),
-                        title: if [DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, VAULT]
-                            .contains(&&*name)
+                        title: if [
+                            BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, VAULT,
+                        ]
+                        .contains(&&*name)
                         {
                             title.into()
                         } else {
@@ -1284,9 +1314,7 @@ impl Session {
             {
                 let face = self.state.face(part);
                 picture.draw(&mut self.desk, client, configurations[part as usize], &face)?;
-                if part == Part::Menu
-                    && let Some(previews) = self.state.previews(&mut picture.view)
-                {
+                if let Some(previews) = self.state.previews(part, &mut picture.view) {
                     let request = Request::ShowPreviews(picture.window, previews);
                     self.desk.request(client, &request)?;
                 }
@@ -1322,6 +1350,9 @@ impl Session {
                     _ => {
                         self.desk.request(client, &Request::Close(picture.window))?;
                         *slot = None;
+                        if part == Part::Dock {
+                            self.state.forget_zoom();
+                        }
                         configurations[part as usize] = None;
                     }
                 }
@@ -1518,6 +1549,25 @@ impl Session {
     pub(crate) fn click_secondary_inside(&mut self, place: (i32, i32)) -> Outcome {
         let (x, y) = self.inside(place)?;
         self.click_secondary_at(x, y)
+    }
+
+    /// Porta il puntatore su un componente, senza premere.
+    pub(crate) fn point_to(&mut self, part: Part, label: &str) -> Outcome {
+        let (x, y) = self.center(part, label)?;
+        self.point_at(x, y)
+    }
+
+    /// Ferma il puntatore su un'icona del dock finché compaiono le anteprime.
+    pub(crate) fn rest_on(&mut self, label: &str) -> Outcome {
+        self.point_to(Part::Dock, label)?;
+        self.await_change()
+    }
+
+    /// Lascia passare il tempo che serve alla scrivania. Chi guarda la macchina virtuale attende già l'immagine giusta.
+    pub(crate) fn await_change(&mut self) -> Outcome {
+        let next = self.state.next_change().ok_or("niente da attendere")?;
+        self.state.set_now(next);
+        self.settle()
     }
 
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {
@@ -1783,6 +1833,7 @@ impl Session {
                 '.' => self.line("tasti dot"),
                 // Sulla tastiera italiana.
                 ':' => self.line("tasti shift dot"),
+                '-' => self.line("tasti slash"),
                 '/' => self.line("tasti shift 7"),
                 _ => self.line(&format!("tasti {letter}")),
             }
@@ -1886,6 +1937,100 @@ impl Session {
         let key = self.desk.windows.active().ok_or("nessuna finestra")?;
         self.desk.windows.toggle_maximized(key);
         self.settle()
+    }
+
+    /// Lascia lavorare il motore di NOVA Browser finché la finestra mostra `text`, nel titolo o altrove, e per un altro
+    /// po'. In QEMU serve più tempo.
+    pub(crate) fn browse(&mut self, text: &str) -> Outcome {
+        const QUIET: Duration = Duration::from_millis(600);
+        const LIMIT: Duration = Duration::from_secs(30);
+        let begin = Instant::now();
+        let mut found = None;
+        while found.is_none_or(|found: Instant| found.elapsed() < QUIET) {
+            let mut applications = self.applications.iter_mut();
+            let running = applications.find(|running| running.name == BROWSER);
+            let running = running.ok_or("NOVA Browser è chiuso")?;
+            running.app.work();
+            running.picture.view.invalidate();
+            let nodes = running.picture.view.semantics(&*running.app);
+            let has_text = running
+                .app
+                .title()
+                .is_some_and(|title| title.contains(text))
+                || nodes.iter().any(|node| {
+                    let value = node.value.as_deref().unwrap_or_default();
+                    node.name.contains(text) || value.contains(text)
+                });
+            if !has_text {
+                found = None;
+            } else if found.is_none() {
+                found = Some(Instant::now());
+            }
+            if begin.elapsed() > LIMIT {
+                self.look("errore")?;
+                return Err(format!("NOVA Browser non mostra «{text}»").into());
+            }
+            self.settle()?;
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.expect_work();
+        Ok(())
+    }
+
+    /// Un punto della pagina mostrata da NOVA Browser, sullo schermo.
+    fn page_point(&mut self, (x, y): (i32, i32)) -> Outcome<(i32, i32)> {
+        let mut applications = self.applications.iter_mut();
+        let running = applications.find(|running| running.name == BROWSER);
+        let running = running.ok_or("NOVA Browser è chiuso")?;
+        let nodes = running.picture.view.semantics(&*running.app);
+        let page = nodes.iter().find(|node| node.role == Role::Page);
+        let page = page.ok_or("nessuna pagina")?.bounds;
+        self.inside((page.x as i32 + x, page.y as i32 + y))
+    }
+
+    pub(crate) fn click_page(&mut self, place: (i32, i32)) -> Outcome {
+        let (x, y) = self.page_point(place)?;
+        self.click_at(x, y)
+    }
+
+    pub(crate) fn point_page(&mut self, place: (i32, i32)) -> Outcome {
+        let (x, y) = self.page_point(place)?;
+        self.point_at(x, y)
+    }
+
+    pub(crate) fn touch_page(&mut self, place: (i32, i32)) -> Outcome {
+        let (x, y) = self.page_point(place)?;
+        self.touch_at(x, y)
+    }
+
+    /// Fa scorrere la pagina con un dito, verso l'alto se `by` è negativo.
+    pub(crate) fn slide_page(&mut self, place: (i32, i32), by: i32) -> Outcome {
+        const STEPS: i32 = 4;
+        let (x, y) = self.page_point(place)?;
+        for step in 0..=STEPS {
+            let y = y + by * step / STEPS;
+            let (action, phase) = match step {
+                0 => ("dito-giu", Phase::Down),
+                _ => ("dito", Phase::Moved),
+            };
+            self.line(&format!("{action} {} {}", self.pixels(x), self.pixels(y)));
+            self.desk.windows.touch(1, phase, finger_at(x, y));
+            self.desk.windows.touch_frame(NOW);
+            self.settle()?;
+        }
+        self.line("dito-su");
+        let end = finger_at(x, y + by);
+        self.desk.windows.touch(1, Phase::Up, end);
+        self.desk.windows.touch_frame(NOW);
+        self.settle()
+    }
+
+    pub(crate) fn alt(&mut self, key: (u16, &str)) -> Outcome {
+        let modifiers = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        self.key_with("alt", modifiers, key)
     }
 
     /// Sistema+Sinistra o Destra: la finestra in uso prende metà dello schermo.
@@ -2083,6 +2228,12 @@ impl Session {
 
     /// Disegna la parte con l'orologio per ogni minuto in cui la prova può trovarsi.
     fn write_clock(&mut self) -> Outcome {
+        let mut favorites = self.state.applications().favorites().iter();
+        let minutes = if favorites.any(|name| name == BROWSER) {
+            MANY_MINUTES
+        } else {
+            MINUTES
+        };
         // Lo stesso utente può essere già entrato prima, nella stessa prova.
         let clock = loop {
             let clock = format!("{}-{}", self.name, self.clocks);
@@ -2096,7 +2247,7 @@ impl Session {
             }
         };
         let path = self.output.join("orologio.tmp");
-        for minute in (0..MINUTES).rev() {
+        for minute in (0..minutes).rev() {
             self.state.set_time(self.computer.now + minute);
             self.settle()?;
             self.desk.save(&path)?;
@@ -2112,7 +2263,7 @@ impl Session {
             ..
         } = self.clock;
         self.line(&format!(
-            "orologio {clock} {MINUTES} {left} 0 {width} {height}"
+            "orologio {clock} {minutes} {left} 0 {width} {height}"
         ));
         Ok(())
     }

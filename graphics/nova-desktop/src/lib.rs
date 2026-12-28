@@ -16,6 +16,7 @@ mod launcher;
 mod layers;
 mod notifications;
 mod overview;
+mod peek;
 mod permissions;
 #[cfg(target_os = "nova")]
 mod program;
@@ -27,11 +28,17 @@ mod updates_link;
 mod vpn;
 #[cfg(target_os = "nova")]
 mod vpn_link;
+mod zoom;
+
+/// Perché un'applicazione con il motore delle pagine non si apre.
+pub const NO_ENGINE_MEMORY: &str =
+    "Per questa applicazione servono 700 MB di memoria liberi: chiudine altre e riprova.";
 
 pub use edit::DockLook;
 pub use installed::{Installed, read_installed};
 pub use layers::{BAR, DOCK, MENU, NOTE, Part};
 pub use notifications::{BANNER, Entry, Source};
+pub use peek::PEEK;
 #[cfg(target_os = "nova")]
 pub use program::{Options, run};
 pub use search::search;

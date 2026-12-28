@@ -8,7 +8,7 @@ use crate::frame::{
 use crate::grid::whole;
 use crate::node::Kind;
 use crate::{
-    Availability, ButtonStyle, Cell, Command, Frame, Grid, GridCursorShape, Interaction,
+    Availability, Bitmap, ButtonStyle, Cell, Command, Frame, Grid, GridCursorShape, Interaction,
     LayerColor, Paint, Rect, Scene, Surface, TextRole,
 };
 
@@ -169,10 +169,20 @@ impl Painter<'_> {
     fn layer(&mut self, layer: &PlacedLayer, elements: &[Element]) {
         let surface = elements.first().map_or(Surface::None, |e| e.surface);
         let radius = self.layer_surface(layer, surface);
-        self.push(Command::PushClip {
-            rect: layer.rect,
-            radius,
-        });
+        // Le icone che crescono escono dal dock, davanti al suo bordo.
+        let is_open = elements
+            .iter()
+            .any(|element| matches!(element.kind, Kind::DockItem { zoom: Some(_), .. }));
+        let border = self.theme.theme.colors.border.with_opacity(0.75);
+        let has_border = !matches!(surface, Surface::None | Surface::Bar);
+        if !is_open {
+            self.push(Command::PushClip {
+                rect: layer.rect,
+                radius,
+            });
+        } else if has_border {
+            self.stroke(layer.rect, radius, border);
+        }
         let mut clip = None;
         for (index, element) in elements.iter().enumerate() {
             if element.clip != clip {
@@ -196,19 +206,20 @@ impl Painter<'_> {
         if clip.is_some() {
             self.push(Command::PopClip);
         }
-        self.push(Command::PopClip);
-        // Per ultimo: titolo e barra laterale arrivano fino al bordo.
-        if !matches!(surface, Surface::None | Surface::Bar) {
-            let border = self.theme.theme.colors.border.with_opacity(0.75);
-            self.stroke(layer.rect, radius, border);
+        if !is_open {
+            self.push(Command::PopClip);
+            // Per ultimo: titolo e barra laterale arrivano fino al bordo.
+            if has_border {
+                self.stroke(layer.rect, radius, border);
+            }
         }
         // Il contorno del focus può uscire dal livello, quindi si disegna senza ritaglio.
         if self.interaction.focus_visible()
             && let Some(focused) = elements
                 .iter()
                 .find(|e| e.id.is_some() && e.id == self.interaction.focus())
-            // Una griglia ha il proprio cursore.
-            && !matches!(focused.kind, Kind::Grid { .. })
+            // Una griglia ha il proprio cursore, e una pagina mostra da sé ciò che è in uso.
+            && !matches!(focused.kind, Kind::Grid { .. } | Kind::Page { .. })
         {
             // In una zona scorrevole il contorno ne esce al massimo quanto dal componente.
             let clip = focused.clip.map(|clip| clip.inset(-FOCUS_DISTANCE));
@@ -328,10 +339,16 @@ impl Painter<'_> {
             }
             _ => 0.0,
         };
-        let rect = Rect {
+        let mut rect = Rect {
             height: element.rect.height - below,
             ..element.rect
         };
+        if let Kind::DockItem {
+            zoom: Some(zoom), ..
+        } = element.kind
+        {
+            rect = zoom.applied(rect);
+        }
         self.push(Command::Stroke {
             rect: rect.inset(-distance),
             radius: radius + distance,
@@ -387,6 +404,11 @@ impl Painter<'_> {
                 rect,
             }),
             Kind::Grid { grid, cell, .. } => self.grid(rect, grid, *cell),
+            Kind::Page { picture, scale, .. } => {
+                if let Some(picture) = picture {
+                    self.page(rect, picture, *scale);
+                }
+            }
             Kind::Icon { icon, colored, .. } => {
                 self.icon(icon, rect, (!colored).then_some(colors.text));
             }
@@ -594,10 +616,23 @@ impl Painter<'_> {
                 icon,
                 initial,
                 running,
+                zoom,
                 ..
             } => {
-                self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
-                self.icon(icon, rect, None);
+                let rest = rect;
+                let rect = zoom.map_or(rest, |zoom| zoom.applied(rest));
+                // Mentre cresce, l'icona indicata si riconosce già.
+                if zoom.is_none() || self.interaction.is_pressed(element.id) {
+                    self.feedback(element, rect.inset(-4.0), base::RADIUS_LG);
+                }
+                match zoom {
+                    Some(zoom) if zoom.factor > 1.0 => self.push(Command::ScaledIcon {
+                        name: icon,
+                        rect,
+                        side: rest.width * zoom.largest,
+                    }),
+                    _ => self.icon(icon, rest, None),
+                }
                 self.initial(initial.as_deref(), rect);
                 if *running {
                     self.running_indicator(rect);
@@ -605,6 +640,31 @@ impl Painter<'_> {
             }
             Kind::Grip { selected, .. } => self.grip(rect, *selected),
         }
+    }
+
+    fn page(&mut self, area: Rect, picture: &Bitmap, scale: f32) {
+        // Un pixel dell'immagine cade su uno dello schermo, e nessuno resta a metà sul bordo.
+        let place = |start: f32| whole(start * scale + 0.5) / scale;
+        let (x, y) = (place(area.x), place(area.y));
+        self.push(Command::PushClip {
+            rect: Rect::new(
+                x,
+                y,
+                place(area.x + area.width) - x,
+                place(area.y + area.height) - y,
+            ),
+            radius: 0.0,
+        });
+        self.push(Command::Image {
+            bitmap: picture.clone(),
+            rect: Rect::new(
+                x,
+                y,
+                f32::from(picture.width()) / scale,
+                f32::from(picture.height()) / scale,
+            ),
+        });
+        self.push(Command::PopClip);
     }
 
     fn grid(&mut self, area: Rect, grid: &Grid, cell: Cell) {

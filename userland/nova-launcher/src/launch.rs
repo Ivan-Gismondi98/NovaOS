@@ -23,6 +23,10 @@ use crate::application::Application;
 
 /// Thread di un'applicazione e dei programmi che avvia: la metà di quelli della sessione.
 const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
+/// Con il motore delle pagine, che da solo ne ha 96. Il resto è per la finestra.
+const ENGINE_THREADS: NonZero<u32> = NonZero::new(112).unwrap();
+/// Memoria in più per il motore: la sua, e le immagini della pagina che scambia con il browser. È un limite.
+const ENGINE_MEMORY: u64 = (640 + 128) << 20;
 /// Attesa del servizio dei suoni, senza il quale l'applicazione parte comunque.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
@@ -73,6 +77,9 @@ pub fn supports_linux() -> bool {
 /// processo. In più vede le cartelle di [`Application::roots`] e `/tmp`, e parte dalla cartella `/dati`. Tra i
 /// servizi riceve soltanto la rete: non saprebbe usare gli altri. Se si usa da un terminale parte RustyTerminal, con
 /// ciò che spetta all'applicazione e una finestra: la avvia lui, e tiene per sé lo schermo.
+///
+/// Un'applicazione con il motore delle pagine riceve anche quel traduttore, per avviarlo: il motore vede solo ciò che lei
+/// gli dà, e consuma i suoi thread e la sua memoria.
 pub fn command(
     application: &Application,
     home: &Path,
@@ -96,8 +103,15 @@ pub fn command(
         command.env_clear();
         command
     };
+    let uses_engine = application.manifest.uses_engine;
+    if uses_engine {
+        command
+            .many_threads(ENGINE_THREADS)
+            .folder(COMPATIBILITY, COMPATIBILITY, false);
+    } else {
+        command.max_threads(MAX_THREADS);
+    }
     command
-        .max_threads(MAX_THREADS)
         .folder("/dati", private, true)
         .folder("/applicazione", &application.directory, false);
     for (requirement, directory) in application
@@ -131,7 +145,12 @@ pub fn command(
         give(&mut command, nova_system_sounds_client::SERVICE, sounds.0);
     }
     if let Some(display) = display.filter(|_| application.manifest.has_window()) {
-        command.share_memory(DISPLAY_MEMORY + if is_linux { LINUX_MEMORY } else { 0 });
+        let other = match (is_linux, uses_engine) {
+            (true, _) => LINUX_MEMORY,
+            (_, true) => ENGINE_MEMORY,
+            _ => 0,
+        };
+        command.share_memory(DISPLAY_MEMORY + other);
         give(&mut command, nova_display_client::SERVICE, display);
     }
     let access = Access {

@@ -45,6 +45,13 @@ pub enum Command {
         rect: Rect,
         color: Option<Color>,
     },
+    /// Icona a colori che cambia dimensione a ogni immagine: si prepara una volta sola, con il lato `side`, e poi si
+    /// adatta al rettangolo.
+    ScaledIcon {
+        name: &'static str,
+        rect: Rect,
+        side: f32,
+    },
     /// Immagine che riempie il rettangolo.
     Image {
         bitmap: Bitmap,

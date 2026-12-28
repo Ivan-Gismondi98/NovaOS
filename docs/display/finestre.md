@@ -97,7 +97,7 @@ Solo la scrivania conosce i desktop e può spostare le finestre: per le applicaz
 
 Sistema+Tab, il gesto del profilo in uso o il menu Finestre mostrano insieme le finestre del desktop. Un clic, un tocco o Invio porta davanti quella scelta; Esc chiude. In alto si passa a un altro desktop o se ne apre uno.
 
-La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la sua superficie `Place::Free`. Le scelte sono nella [decisione 0133](../decisions/0133-panoramica.md).
+La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci disegna le finestre: il loro contenuto non arriva alla scrivania. La richiesta vale solo per la panoramica, `Place::Free`, e per il pannello accanto al [dock](../apps/scrivania.md), `Place::Previews` e `Place::PreviewsAbove`, che non copre le finestre e non prende la tastiera. Le scelte sono nelle decisioni [0133](../decisions/0133-panoramica.md) e [0255](../decisions/0255-anteprime-dal-dock.md).
 
 ## Schermo bloccato
 

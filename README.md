@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 32% fatto, 68% da fare.**
+**Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 279 voci, 8 sono complete, 207 funzionano solo in QEMU e 64 sono da fare.
+Su 282 voci, 8 sono complete, 210 funzionano solo in QEMU e 64 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,11 +49,11 @@ Su 279 voci, 8 sono complete, 207 funzionano solo in QEMU e 64 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 70 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 72 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
-| 16 | Browser e gestore delle password | `█░░░░░░░░░` 15% | 0 | 3 | 7 | 8 | in corso |
+| 16 | Browser e gestore delle password | `██░░░░░░░░` 20% | 0 | 4 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -237,6 +237,18 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate: la scrivania di tre utenti, ciascuno con il proprio tema. Le due applicazioni nel dock sono di prova.*
 
 - La barra mostra l'elenco delle finestre, l'ora e il menu dell'utente. Il dock avvia le applicazioni e porta davanti quelle aperte.
+- Passando il puntatore sul dock le icone crescono, quella indicata più delle vicine, e tornano com'erano quando esce. Chi riduce le animazioni le vede ferme.
+
+![Il dock di NOVA OS in basso e a sinistra: l'icona sotto al puntatore è la più grande, le vicine crescono meno](docs/design/prototipo/nova-os-dock.jpg)
+
+*Schermate reali in QEMU, ritagliate e affiancate.*
+
+- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Chi sta scrivendo può continuare: il pannello non prende la tastiera.
+
+![Le anteprime accanto al dock: in NOVA Pure sopra l'icona, in NOVA Cosmic alla sua destra con la finestra di un altro desktop](docs/design/prototipo/nova-os-anteprime.jpg)
+
+*Schermate dello scenario `anteprime`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
+
 - Il launcher cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
 - Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
@@ -573,20 +585,21 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva e si riprende da un disco esterno, ed è compreso nelle copie di sicurezza. **È una versione di prova:** la cifratura attende il controllo di un esperto.
 
-NOVA Browser non si può ancora usare. Sono pronti:
+![NOVA Browser in NOVA OS: la un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
 
-- la scelta di NOVA Browser, in Rust, con Servo come motore isolato;
-- il motore: Servo disegna una pagina con JavaScript dentro NOVA OS, identica a quella che disegna su Linux, e risponde a clic, testo, rotellina e collegamenti;
-- il suo isolamento: il motore non vede rete, documenti né altri programmi, e se si blocca o si comporta male viene chiuso e riavviato;
+*Schermate reali in QEMU, affiancate.*
+
+NOVA Browser ha una finestra e apre le pagine di prova che contiene. **Non apre ancora i siti:** arrivano con la prossima tappa. Sono pronti:
+
+- la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera;
+- il motore, Servo, che disegna testo, moduli e JavaScript come su Linux;
+- il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
+- la riservatezza: il browser non chiede permessi, non conserva nulla e non invia ciò che scrivi. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
-![Pagina di prova disegnata dal motore di NOVA Browser dentro NOVA OS](docs/browser/motore-in-nova-os.png)
+**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Mancano siti veri, schede, preferiti e scaricamenti. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 
-*Immagine prodotta dal motore in NOVA OS, in QEMU, ancora senza una finestra.*
-
-**Limiti:** il motore non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 383 MB, non ancora distribuito. Mancano l'interfaccia, i siti veri e le schede. In QEMU la prima pagina richiede circa 25 secondi, avvio del motore compreso. Le password di altri programmi non si importano.
-
-**Approfondimenti:** [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
+**Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->
 
 ## Direzione visiva

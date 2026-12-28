@@ -107,11 +107,15 @@ impl WindowManager {
             Place::Menu { x, y }
             | Place::MenuAbove { x, y }
             | Place::Note { x, y }
-            | Place::NoteAbove { x, y } => {
+            | Place::NoteAbove { x, y }
+            | Place::Previews { x, y }
+            | Place::PreviewsAbove { x, y } => {
                 let (x, y) = (i32::from(x), i32::from(y));
                 let above = area.height - y - (height - 2 * border);
                 let (x, y) = match panel.place {
-                    Place::NoteAbove { .. } => (x - (width - 2 * border) / 2, above),
+                    Place::NoteAbove { .. } | Place::PreviewsAbove { .. } => {
+                        (x - (width - 2 * border) / 2, above)
+                    }
                     Place::MenuAbove { .. } => (x, above),
                     _ => (x, y),
                 };
