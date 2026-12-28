@@ -351,7 +351,8 @@ Peso 3, in corso.
 
 Peso 8, in corso.
 
-- da fare: Servo funzionante su NOVA OS
+- QEMU, `motore`: Servo su NOVA OS come motore isolato di NOVA Browser, con immagine, clic, testo, scorrimento e collegamenti
+- QEMU, `motore-isolato`: guasti del motore, che il programma supera riavviandolo
 - da fare: interfaccia di NOVA Browser
 - da fare: schede isolate e permessi per sito
 - da fare: Web Shield

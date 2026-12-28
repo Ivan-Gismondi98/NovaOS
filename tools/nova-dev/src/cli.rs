@@ -28,6 +28,7 @@ Comandi:
   package    Crea il pacchetto firmato di un'applicazione
   repository Crea l'indice firmato di una cartella di pacchetti
   release    Prepara i file di una nuova versione del sistema, senza pubblicarli
+  engine     Compila il motore di NOVA Browser e ne prepara il pacchetto
   dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
   fingerprints Scrive le impronte dei file del sistema, per confrontarle
   progress   Ricalcola la statistica di avanzamento del README
@@ -38,6 +39,10 @@ Uso di key, package e repository:
   cargo nova change-key <cartella> --key <file della vecchia chiave> --new <nuova chiave pubblica>
   cargo nova package <cartella> --key <file> --output <file.nova>
   cargo nova repository <cartella> --key <file> --name <nome> --days <validità>
+
+Uso di engine:
+  cargo nova engine --key <file>
+  cargo nova engine --test
 
 Uso di release:
   cargo nova release <cartella> --version <1.2.3> --key <file> [--days <validità, predefiniti 90>]
@@ -116,6 +121,8 @@ pub(crate) enum Command {
     Package(PackageOptions),
     Repository(RepositoryOptions),
     Release(ReleaseOptions),
+    /// Compila il motore di NOVA Browser e ne prepara il pacchetto, firmato con questa chiave o con quella di prova.
+    Engine(Option<PathBuf>),
     Dependencies,
     Fingerprints,
     /// Ricalcola la statistica del README.
@@ -244,6 +251,18 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
         Some("release") => return parse_release(args),
+        Some("engine") => {
+            let missing = "manca --key o --test";
+            let option = args.next().ok_or(missing)?;
+            match option.to_str() {
+                Some("--key") => {
+                    let key = args.next().ok_or("manca il file della chiave")?;
+                    Command::Engine(Some(key.into()))
+                }
+                Some("--test") => Command::Engine(None),
+                _ => return Err(missing.into()),
+            }
+        }
         Some("dependencies") => Command::Dependencies,
         Some("fingerprints") => Command::Fingerprints,
         Some("progress") => Command::Progress,
@@ -603,6 +622,10 @@ mod tests {
             parse_text(&["key", "firma"]),
             Ok(Command::Key("firma".into()))
         );
+        assert_eq!(parse_text(&["engine", "--test"]), Ok(Command::Engine(None)));
+        let key = Command::Engine(Some("chiave".into()));
+        assert_eq!(parse_text(&["engine", "--key", "chiave"]), Ok(key));
+        assert!(parse_text(&["engine", "chiave"]).is_err());
         assert_eq!(parse_text(&["sdk", "kit"]), Ok(Command::Kit("kit".into())));
         assert_eq!(
             parse_text(&["package", "editor", "--output", "e.nova", "--key", "firma"]),

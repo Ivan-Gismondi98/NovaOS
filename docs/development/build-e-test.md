@@ -36,6 +36,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-identity-test`, `userland/nova-permissions-test` e `userland/nova-packages-test`: accesso, sessioni e applicazione di prova;
 - `applications/`: manifesto, formato, servizio e client dei [pacchetti](../apps/pacchetti.md), [archivi](../apps/archivi.md) e [gestore delle applicazioni](../apps/gestore-delle-applicazioni.md);
 - `compat/nova-linux-abi`, `compat/nova-linux-runtime` e `compat/nova-linux-test`: [programmi per Linux](../compat/programmi-linux.md) e programma di prova;
+- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-engine`, con Servo, si compila a parte;
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
@@ -83,7 +84,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
@@ -103,6 +104,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova desktop` | Apre NOVA OS in una finestra, [per usarlo](#usare-nova-os) |
 | `cargo nova usb` | Crea il file di una [chiavetta avviabile](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con NOVA OS |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
+| `cargo nova engine` | Compila Servo e prepara il [pacchetto del motore](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
 | `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
@@ -290,6 +292,8 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
 | `linux-audio` | Un programma per Linux, `cat` e `aplay` [riproducono suoni](../compat/programmi-linux.md#suono), convertiti senza perdere campioni, anche con il protocollo di PulseAudio, e `arecord` registra dal microfono |
+| `motore-isolato` | Il [motore di NOVA Browser](../browser/motore.md) non raggiunge file, rete e dispositivi, e i suoi guasti non fermano il programma |
+| `motore` | Servo disegna pagine e risponde a clic, testo e rotellina. Richiede il pacchetto di `cargo nova engine --test`: `cargo nova scenarios` lo esegue solo se è pronto |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
 | `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |
 | `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |

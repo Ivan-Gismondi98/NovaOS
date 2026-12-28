@@ -1155,6 +1155,29 @@ name = "nova-elf"
 version = "0.0.0"
 
 [[package]]
+name = "nova-engine-client"
+version = "0.0.0"
+dependencies = [
+ "nova-engine-protocol",
+ "nova-linux-abi",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-engine-protocol"
+version = "0.0.0"
+
+[[package]]
+name = "nova-engine-test"
+version = "0.0.0"
+dependencies = [
+ "nova-engine-client",
+ "nova-identity-client",
+ "nova-rt",
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-ethernet"
 version = "0.0.0"
 dependencies = [
@@ -1209,6 +1232,13 @@ version = "0.0.0"
 dependencies = [
  "nova-rt",
  "nova-volumes",
+]
+
+[[package]]
+name = "nova-fake-engine"
+version = "0.0.0"
+dependencies = [
+ "nova-engine-protocol",
 ]
 
 [[package]]

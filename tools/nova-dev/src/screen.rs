@@ -135,8 +135,8 @@ fn check_positions(trace: &str) -> Result<(), Error> {
 /// Immagine salvata da QEMU: tre byte per punto, rosso, verde e blu.
 #[derive(PartialEq, Eq)]
 pub(crate) struct Screenshot {
-    size: Size,
-    pixels: Vec<u8>,
+    pub(crate) size: Size,
+    pub(crate) pixels: Vec<u8>,
 }
 
 /// Zona di uno schermo, in pixel.

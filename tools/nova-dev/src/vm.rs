@@ -131,6 +131,9 @@ pub(crate) fn boot(
             volume::create_repairs(&work_dir.0, &std_library::programs()?)?;
             repairs::create(&work_dir.0)?;
         }
+        Devices::Engine { is_real } => {
+            volume::create_engine(&work_dir.0, &std_library::programs()?, is_real)?;
+        }
         Devices::Vpn => {
             volume::create_vpn(&work_dir.0, &std_library::programs()?)?;
             network::start_vpn(&work_dir.0)?;
@@ -351,6 +354,9 @@ pub(crate) fn boot(
         Devices::KnownCards => known_cards::check_result(&work_dir.0)?,
         Devices::Backups => backups::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
         Devices::Repairs => repairs::check(&work_dir.0, &String::from_utf8_lossy(&output))?,
+        Devices::Engine { is_real: true } => {
+            volume::check_engine(&work_dir.0, &log.with_extension(""))?;
+        }
         Devices::Vpn => {
             network::check_vpn(&work_dir.0)?;
             volume::check_vpn(&work_dir.0)?;
@@ -677,6 +683,8 @@ fn qemu_args(
     args.push("chardev:serial0".into());
     // Mebibyte. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
     let memory = match image.map(|(_, scenario)| scenario.devices) {
+        // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria.
+        Some(Devices::Engine { is_real: true }) => "2048",
         // Chi lo usa tiene aperte più applicazioni di una prova.
         Some(Devices::Desktop(Script::Real)) => "2048",
         Some(
@@ -699,6 +707,7 @@ fn qemu_args(
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
             | Devices::LinuxSound(_)
+            | Devices::Engine { is_real: false }
             | Devices::Restored,
         ) => "512",
         _ => "256",
@@ -831,6 +840,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Slots(_)
             | Devices::Backups
             | Devices::Repairs
+            | Devices::Engine { .. }
             | Devices::Vpn
             | Devices::Installed(_)
             | Devices::Portable { .. }
@@ -1006,6 +1016,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::KnownCards
         | Devices::Backups
         | Devices::Repairs
+        | Devices::Engine { .. }
         | Devices::Vpn
         | Devices::Timing
         | Devices::Components

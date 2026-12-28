@@ -5,7 +5,7 @@
 
 use alloc::sync::Arc;
 
-use nova_abi::Outcome;
+use nova_abi::{Outcome, PROCESS_THREADS};
 use nova_boot_protocol::BootInfo;
 use nova_memory::Budget;
 use nova_scheduler::Class;
@@ -42,6 +42,7 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
     let launch = Launch {
         arguments: [0; 2],
         capability: Some(capability(Object::Endpoint(far))),
+        max_threads: PROCESS_THREADS,
         class: Class::Interactive,
         is_supervisor: true,
         limits: None,

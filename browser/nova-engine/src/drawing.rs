@@ -1,0 +1,82 @@
+//! Immagini della pagina, nella memoria condivisa.
+
+use std::cell::Cell;
+use std::error::Error;
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+use std::rc::Rc;
+
+use dpi::PhysicalSize;
+use euclid::default::{Box2D, Size2D};
+use nova_engine_protocol::Size;
+use servo::{RenderingContext, SoftwareRenderingContext, WebView};
+
+use crate::page::Page;
+
+pub(crate) struct Canvas {
+    context: Rc<SoftwareRenderingContext>,
+    memory: File,
+    size: Size,
+    /// Il browser non ha ancora copiato l'ultima immagine.
+    is_busy: Cell<bool>,
+}
+
+fn physical(size: Size) -> PhysicalSize<u32> {
+    PhysicalSize::new(size.width.into(), size.height.into())
+}
+
+impl Canvas {
+    pub(crate) fn new(memory: &Path, size: Size) -> Result<Self, Box<dyn Error>> {
+        let memory = OpenOptions::new().write(true).open(memory)?;
+        let context = SoftwareRenderingContext::new(physical(size))
+            .map_err(|error| format!("nessun contesto grafico: {error:?}"))?;
+        context
+            .make_current()
+            .map_err(|error| format!("contesto grafico non utilizzabile: {error:?}"))?;
+        Ok(Self {
+            context: Rc::new(context),
+            memory,
+            size,
+            is_busy: Cell::new(false),
+        })
+    }
+
+    pub(crate) fn context(&self) -> Rc<SoftwareRenderingContext> {
+        self.context.clone()
+    }
+
+    pub(crate) fn resize(&mut self, view: Option<&WebView>, size: Size) {
+        if self.size != size {
+            self.size = size;
+            match view {
+                Some(view) => view.resize(physical(size)),
+                None => self.context.resize(physical(size)),
+            }
+        }
+    }
+
+    pub(crate) fn release(&self) {
+        self.is_busy.set(false);
+    }
+
+    /// Disegna, se la pagina è cambiata e la memoria è libera.
+    pub(crate) fn draw(&self, view: &WebView, page: &Page) -> Option<Size> {
+        if self.is_busy.get() || !page.take_change() {
+            return None;
+        }
+        view.paint();
+        let [width, height] = [self.size.width, self.size.height].map(i32::from);
+        let area = Box2D::from_size(Size2D::new(width, height));
+        let image = self.context.read_to_image(area.cast_unit())?;
+        if image.as_raw().len() != self.size.length() {
+            return None;
+        }
+        if let Err(error) = self.memory.write_all_at(image.as_raw(), 0) {
+            eprintln!("immagine non consegnata: {error}");
+            return None;
+        }
+        self.is_busy.set(true);
+        Some(self.size)
+    }
+}

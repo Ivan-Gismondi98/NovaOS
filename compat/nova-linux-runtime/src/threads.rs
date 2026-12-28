@@ -235,7 +235,7 @@ impl Lock {
     /// Solo dopo [`Self::lock`].
     pub(crate) fn unlock(&self) {
         if self.0.swap(FREE, Ordering::Release) == WANTED {
-            thread::wake(&self.0);
+            thread::wake_one(&self.0);
         }
     }
 }
@@ -331,6 +331,16 @@ impl Futexes {
             if Rc::ptr_eq(&waiter.thread, thread) && !waiter.uses_alarm {
                 waiter.flag.store(AGAIN, Ordering::Release);
                 thread::wake(&waiter.flag);
+            }
+        }
+    }
+
+    /// Come [`Self::notify`], per chi può attendere un file: chi attende un indirizzo prosegue.
+    pub(crate) fn notify_files(&self, threads: &[Rc<ThreadSignals>]) {
+        for thread in threads {
+            let is_here = |waiter: &Waiter| Rc::ptr_eq(&waiter.thread, thread);
+            if !self.0.iter().any(is_here) {
+                thread.ring();
             }
         }
     }

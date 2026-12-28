@@ -1,0 +1,18 @@
+[package]
+name = "nova-engine-client"
+description = "Avvia il motore di NOVA Browser, gli parla e lo chiude se non risponde"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-engine-protocol = { path = "../nova-engine-protocol" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-linux-abi = { path = "../../compat/nova-linux-abi" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

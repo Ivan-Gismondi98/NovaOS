@@ -4,9 +4,11 @@ use alloc::vec::Vec;
 
 use nova_audio_client::Audio;
 use nova_display_client::Door;
+use nova_linux_abi::SHARED_SERVICE;
 use nova_net_client::{Network, SERVICE};
 use nova_program::startup::{Kind, MAX_LENGTH, receive};
 use nova_rt::ipc::{Channel, Handle};
+use nova_rt::memory::SharedMemory;
 use nova_rt::pipe::{Reader, Writer};
 
 use crate::files::Source;
@@ -32,6 +34,8 @@ pub(crate) struct Environment {
     pub(crate) display: Option<Door>,
     /// Terminale, se il programma ne ha uno.
     pub(crate) terminal: Option<Channel>,
+    /// Memoria condivisa con chi ha avviato il programma, vedere [`SHARED_SERVICE`].
+    pub(crate) shared: Option<SharedMemory>,
     /// Vedere `Link::receive`.
     pub(crate) signals: Vec<Handle>,
     /// Ingresso, uscita ed errori.
@@ -53,6 +57,7 @@ impl Environment {
             audio: None,
             display: None,
             terminal: None,
+            shared: None,
             streams: [const { Source::Null }; 3],
         };
         let mut buffer = [0; MAX_LENGTH];
@@ -88,6 +93,9 @@ impl Environment {
                 }
                 Kind::Service if data == nova_terminal_client::SERVICE.as_bytes() => {
                     environment.terminal = Some(Channel(handle?));
+                }
+                Kind::Service if data == SHARED_SERVICE.as_bytes() => {
+                    environment.shared = Some(SharedMemory(handle?));
                 }
                 // Il programma non saprebbe usare gli altri servizi di NOVA OS.
                 Kind::Part | Kind::Service => {}

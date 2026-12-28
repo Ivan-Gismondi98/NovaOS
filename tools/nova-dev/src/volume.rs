@@ -15,7 +15,7 @@ use nova_sdk::project::copy_folder;
 
 use crate::desktop::Script;
 use crate::std_library;
-use crate::{Error, cargo, disk, image, known_cards, linux, package, repository, sdk};
+use crate::{Error, cargo, disk, engine, image, known_cards, linux, package, repository, sdk};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 184 * MIB;
@@ -25,6 +25,8 @@ const VOLUME: std::ops::Range<u64> = MIB..177 * MIB;
 const NEIGHBOR: std::ops::Range<u64> = 177 * MIB..178 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
+/// Spazio in più per il motore del browser.
+const ENGINE: u64 = 400 * MIB;
 const PATTERN: u8 = 0xa5;
 
 // Gli stessi valori sono in userland/nova-test-program, `files.rs`: vanno cambiati insieme.
@@ -50,6 +52,11 @@ fn volume_path(directory: &Path) -> PathBuf {
 
 /// `programs` indica nome e file dei programmi da aggiungere.
 pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    create_larger(directory, programs, 0)
+}
+
+/// Come [`create`], con un disco più grande di `extra` byte.
+fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> Result<(), Error> {
     let content = content_path(directory);
     for folder in ["documenti", "dati", "programmi"] {
         fs::create_dir_all(content.join(folder))?;
@@ -59,14 +66,14 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
     }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
     let volume = volume_path(directory);
-    format(&content, &volume, VOLUME.end - VOLUME.start)?;
+    format(&content, &volume, VOLUME.end - VOLUME.start + extra)?;
 
     let disk = File::create(disk::path(directory, 0))?;
-    disk.set_len(DISK)?;
-    write_table(&disk, 1)?;
+    disk.set_len(DISK + extra)?;
+    write_table(&disk, 1, extra)?;
     disk.write_all_at(&fs::read(&volume)?, VOLUME.start)?;
     let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
-    disk.write_all_at(&neighbor, NEIGHBOR.start)?;
+    disk.write_all_at(&neighbor, NEIGHBOR.start + extra)?;
     Ok(())
 }
 
@@ -76,18 +83,20 @@ pub(crate) fn use_large_sectors(directory: &Path) -> Result<(), Error> {
     let start = vec![0; VOLUME.start as usize];
     disk.write_all_at(&start, 0)?;
     disk.write_all_at(&start[..64 << 10], DISK - (64 << 10))?;
-    write_table(&disk, 8)
+    write_table(&disk, 8, 0)
 }
 
 /// `block` indica quanti [`SECTOR`] contiene ogni settore del disco.
-fn write_table(disk: &File, block: u32) -> Result<(), Error> {
-    let partitions = [(VOLUME, 1), (NEIGHBOR, 2)].map(|(range, id)| Partition {
+fn write_table(disk: &File, block: u32, extra: u64) -> Result<(), Error> {
+    let volume = VOLUME.start..VOLUME.end + extra;
+    let neighbor = NEIGHBOR.start + extra..NEIGHBOR.end + extra;
+    let partitions = [(volume, 1), (neighbor, 2)].map(|(range, id)| Partition {
         kind: LINUX_DATA,
         id: Guid::new(id),
         first: range.start / SECTOR as u64,
         sectors: (range.end - range.start) / SECTOR as u64,
     });
-    let sectors = DISK / SECTOR as u64;
+    let sectors = (DISK + extra) / SECTOR as u64;
     let size = Size { sectors, block };
     nova_partition::create(size, Guid::new(3), &partitions, |sector, data| {
         disk.write_all_at(data, sector * SECTOR as u64)
@@ -210,6 +219,39 @@ pub(crate) fn create_repairs(directory: &Path, programs: &[(&str, PathBuf)]) -> 
             ("riparazione-dischi", repair.clone()),
         ],
     )
+}
+
+/// Come [`create`], con il motore del browser e il programma che lo prova. Con `is_real` è quello vero, altrimenti uno che
+/// si comporta male.
+pub(crate) fn create_engine(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    is_real: bool,
+) -> Result<(), Error> {
+    add_services(directory)?;
+    add_translator(directory, &linux::translator()?)?;
+    let folder = content_path(directory).join("programmi");
+    let extra = if is_real {
+        let source = engine::folder()?.join(nova_app_manifest::ROOT);
+        // Solo collegamenti: sono centinaia di MiB, e nessuno li cambia.
+        let target = folder.join("motore");
+        image::execute(Command::new("cp").arg("-al").arg(source).arg(target))?;
+        ENGINE
+    } else {
+        let target = folder.join("motore-finto/usr/bin");
+        fs::create_dir_all(&target)?;
+        fs::copy(linux::fake_engine()?, target.join("nova-engine"))?;
+        0
+    };
+    let test = find(programs, "prova-motore")?;
+    let programs = ["accesso", "sessione"].map(|name| (name, test.clone()));
+    create_larger(directory, &programs, extra)
+}
+
+/// La prima pagina deve coincidere con quella attesa, tranne piccole differenze di calcolo tra processori.
+pub(crate) fn check_engine(directory: &Path, output: &Path) -> Result<(), Error> {
+    let image = read_file(&extract(directory)?, "/utenti/1000/motore.rgba")?;
+    engine::check_image(&image, output)
 }
 
 /// Come [`create`], con il programma che prova la VPN, e due servizi che si interrompono a comando.
@@ -2518,12 +2560,16 @@ pub(crate) fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
 /// Copia la partizione in un file, dopo aver controllato tutto il resto del disco.
 fn extract(directory: &Path) -> Result<PathBuf, Error> {
     let data = fs::read(disk::path(directory, 0))?;
-    let neighbor = &data[NEIGHBOR.start as usize..NEIGHBOR.end as usize];
+    let extra = data.len() - DISK as usize;
+    let neighbor = &data[NEIGHBOR.start as usize + extra..NEIGHBOR.end as usize + extra];
     if neighbor.iter().any(|byte| *byte != PATTERN) {
         return Err("la partizione vicina è stata modificata".into());
     }
     let volume = volume_path(directory);
-    fs::write(&volume, &data[VOLUME.start as usize..VOLUME.end as usize])?;
+    fs::write(
+        &volume,
+        &data[VOLUME.start as usize..VOLUME.end as usize + extra],
+    )?;
     check_filesystem(&volume)?;
     Ok(volume)
 }

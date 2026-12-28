@@ -111,7 +111,7 @@ fn check(path: &Path, version: [u32; 3], key: &SecretKey) -> Result<u64, Error> 
 }
 
 /// Un errore a metà non deve lasciare un file incompleto con il nome definitivo.
-fn write(path: &Path, content: &[u8]) -> Result<(), Error> {
+pub(crate) fn write(path: &Path, content: &[u8]) -> Result<(), Error> {
     let partial = path.with_extension("parziale");
     fs::write(&partial, content)?;
     Ok(fs::rename(&partial, path)?)
@@ -134,8 +134,18 @@ fn licenses(root: &Path) -> Result<(String, Vec<String>), Error> {
         add(&mut text, &file, file.strip_prefix(root)?)?;
     }
 
+    let missing = add_libraries(&mut text, root, &dependencies::PROJECTS)?;
+    Ok((text, missing))
+}
+
+/// Aggiunge le condizioni delle librerie di alcuni progetti. Restituisce quelle di cui non si trova il testo.
+pub(crate) fn add_libraries(
+    text: &mut String,
+    root: &Path,
+    projects: &[&str],
+) -> Result<Vec<String>, Error> {
     let mut libraries = BTreeSet::new();
-    for project in dependencies::PROJECTS {
+    for project in projects {
         let lock = fs::read_to_string(root.join(project).join("Cargo.lock"))?;
         libraries.extend(dependencies::libraries(&lock));
     }
@@ -154,13 +164,13 @@ fn licenses(root: &Path) -> Result<(String, Vec<String>), Error> {
         }
         for file in files {
             let name = Path::new(&library).join(file.file_name().unwrap_or_default());
-            add(&mut text, &file, &name)?;
+            add(text, &file, &name)?;
         }
     }
-    Ok((text, missing))
+    Ok(missing)
 }
 
-fn add(text: &mut String, file: &Path, name: &Path) -> Result<(), Error> {
+pub(crate) fn add(text: &mut String, file: &Path, name: &Path) -> Result<(), Error> {
     let content = fs::read(file)?;
     text.push_str(&format!("===== {} =====\n\n", name.display()));
     text.push_str(String::from_utf8_lossy(&content).trim_end());

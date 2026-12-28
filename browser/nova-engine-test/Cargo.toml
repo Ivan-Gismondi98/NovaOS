@@ -1,0 +1,24 @@
+[package]
+name = "nova-engine-test"
+description = "Prova del motore di NOVA Browser, al posto del browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-engine-test"
+test = false
+bench = false
+
+[dependencies]
+nova-engine-client = { path = "../nova-engine-client" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+
+[lints]
+workspace = true

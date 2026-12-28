@@ -75,6 +75,7 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         audio,
         display,
         terminal,
+        shared,
         streams,
     } = environment;
     // Senza un terminale il programma può comunque funzionare.
@@ -90,6 +91,7 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         network,
         audio: audio.map(Rc::new),
         display,
+        shared: shared.and_then(|memory| memory.map(true).ok()).map(Rc::new),
     };
     let Ok(mut files) = Files::new(folders, &directory, streams, services, terminal.clone()) else {
         panic!("cartelle non utilizzabili");

@@ -610,7 +610,7 @@ impl Linux {
         // Una chiamata che attende ancora non ha cambiato nulla: avvisare gli altri potrebbe non finire mai.
         let has_used = self.files.used.take() && pause.is_none();
         if (self.files.changed.take() || has_used) && self.threads > 1 {
-            self.wake_all();
+            self.futexes.notify_files(&self.signals.threads);
         }
         self.arm();
         match pause {

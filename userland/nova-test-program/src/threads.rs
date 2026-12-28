@@ -111,6 +111,7 @@ pub(crate) fn use_threads() {
     share_channel();
     reach_limit();
     wait_for_values();
+    wake_only_some();
     refuse_bad_requests();
     use_large_stacks();
 }
@@ -217,6 +218,47 @@ fn wait_for_values() {
         ok(thread::wait(&VALUE, 5, LIMIT));
     }
     join(&changer);
+}
+
+/// Un risveglio riguarda solo chi attende lo stesso indirizzo, e al massimo il numero indicato.
+fn wake_only_some() {
+    const THREADS: u32 = 4;
+    /// Il kernel divide le attese in gruppi: qui ci sono tutti.
+    static VALUES: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
+    static READY: AtomicU32 = AtomicU32::new(0);
+    static WOKEN: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn attend(_: usize) -> ! {
+        READY.fetch_add(1, Ordering::SeqCst);
+        ok(thread::wait(&VALUES[0], 0, LIMIT));
+        WOKEN.fetch_add(1, Ordering::SeqCst);
+        finish()
+    }
+    let pause = || ok(nova_rt::sleep(Duration::from_millis(50)));
+    let threads = [(); THREADS as usize].map(|()| start(attend, 0));
+    while READY.load(Ordering::SeqCst) < THREADS {
+        pause();
+    }
+    pause();
+    VALUES[1..].iter().for_each(thread::wake);
+    pause();
+    assert_eq!(
+        WOKEN.load(Ordering::SeqCst),
+        0,
+        "risveglio di un altro indirizzo"
+    );
+    thread::wake_one(&VALUES[0]);
+    while WOKEN.load(Ordering::SeqCst) == 0 {
+        pause();
+    }
+    pause();
+    assert_eq!(
+        WOKEN.load(Ordering::SeqCst),
+        1,
+        "un solo risveglio richiesto"
+    );
+    VALUES[0].store(1, Ordering::SeqCst);
+    thread::wake(&VALUES[0]);
+    threads.iter().for_each(join);
 }
 
 fn refuse_bad_requests() {

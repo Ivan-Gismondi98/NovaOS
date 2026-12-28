@@ -47,7 +47,7 @@ Chi avvia un processo ne sceglie i limiti, che non possono superare i propri.
 | Risorsa | Limite | Per chi |
 |---|---|---|
 | Pagine di memoria | Obbligatorio, sottratto a chi avvia. Con `SHARE_PAGES` non si sottrae: ogni pagina usata conta per entrambi, e un sedicesimo del limite di chi avvia, al massimo 4 MiB, resta soltanto a lui | Processo e discendenti |
-| Thread nello stesso momento | Facoltativo, più i 32 di ogni processo | Processo e discendenti |
+| Thread nello stesso momento | Facoltativo, più i 32 di ogni processo, o fino a 128 se chi avvia li concede | Processo e discendenti |
 | Tempo di processore | Facoltativo, in millesimi di un processore | Processo e discendenti |
 | Urgenza | Uguale a chi avvia, in secondo piano o a riposo. In tempo reale solo se chi avvia ha il permesso | Processo e discendenti |
 | Handle e oggetti del kernel | 256 e 256 | Ogni processo |
@@ -77,11 +77,11 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 
 ## Thread
 
-Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
+Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): oggi li riceve solo il [motore di NOVA Browser](../browser/motore.md). Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
 
 - **Lo stack lo crea il kernel**, anche più grande della memoria del processo, che conta solo la parte usata. Sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
 - **La fine si attende** con l'handle restituito all'avvio.
-- **Le attese tra thread** usano un valore in memoria: `WaitAddress` attende solo se contiene ancora quanto previsto, `WakeAddress` risveglia. Così un cambiamento appena prima dell'attesa non va perso.
+- **Le attese tra thread** usano un valore in memoria: `WaitAddress` attende solo se contiene ancora quanto previsto, `WakeAddress` risveglia chi attende quell'indirizzo, tutti o al massimo il numero indicato. Così un cambiamento appena prima dell'attesa non va perso.
 - **I dati propri di un thread** si raggiungono con il registro `fs`, che il kernel ripristina a ogni ripresa.
 - `Exit` e ogni errore terminano tutto il processo. `ExitThread` termina solo il thread; con l'ultimo finisce il processo.
 
@@ -130,7 +130,7 @@ QEMU 8.2 senza KVM segnala un errore di pagina, e non di protezione generale, qu
 ## Limiti attuali
 
 - Le [difese dall'esecuzione speculativa](esecuzione-speculativa.md) dipendono dal processore e hanno limiti propri.
-- Un risveglio può riguardare più thread del necessario: con molta contesa costa tempo, non correttezza.
+- La libreria standard di Rust risveglia tutti i thread che attendono lo stesso blocco: con molta contesa costa tempo, non correttezza.
 - Un processo senza gruppo proprio ottiene più tempo se ha più thread: riguarda solo i componenti di base.
 - I limiti si scelgono all'avvio e non si possono cambiare dopo. Non riguardano disco e rete.
 - Tra le istruzioni vettoriali i programmi possono usare quelle fino ad AVX2, non AVX-512. Su alcuni processori Intel con il microcodice non aggiornato anche AVX è [vietato](../decisions/0129-istruzioni-avx.md).
