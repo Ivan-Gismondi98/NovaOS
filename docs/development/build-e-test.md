@@ -225,7 +225,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `vpn` | [VPN](../network/vpn-wireguard.md) con le conferme di un amministratore, un server che tace, l'orologio riportato indietro, servizi che si interrompono e controllo di ciò che passa sul cavo |
-| `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro |
+| `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro, e un volume ext4 [allungato](../storage/riparazione-dischi.md#allungare-un-volume) |
 | `installazione-guidata` | [Installazione guidata](../boot/supporto.md#installazione-guidata) dal supporto, con mouse e tastiera, su un disco che contiene altro |
 | `installazione-voce` | La stessa installazione con la sola tastiera, ascoltando il [lettore dello schermo](../boot/supporto.md#lettore-dello-schermo) da una scheda audio |
 | `riparazione-guidata` | [Riparazione guidata](../boot/supporto.md#riparazione-guidata) dal supporto, con mouse e tastiera, di un disco che non si avvia più, dopo aver copiato i documenti su una chiavetta |
@@ -260,7 +260,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
 | `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
-| `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti |
+| `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, e il volume di un altro allungato |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |
 | `rustyphotos` | [RustyPhotos](../apps/rustyphotos.md): immagini aperte da RustyFiles e dal dock, ingrandite, trascinate e ruotate |
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |

@@ -5,6 +5,7 @@
 
 mod disk;
 mod eliminate;
+mod grow;
 mod rescue;
 
 use disk::{Memory, block_of, contents, debugfs, e2fsck, linux, nova, now};

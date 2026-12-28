@@ -614,6 +614,34 @@ fn change_table(
     );
     // Una scrittura non riuscita lascia comunque valida una delle due copie.
     let flushed = disk.borrow_mut().flush();
+    table_result(result, flushed)
+}
+
+/// Cambia la lunghezza di una partizione, con le stesse regole di [`change_table`].
+fn resize_partition(
+    disk: &mut RemoteDisk,
+    expected: &Table,
+    place: usize,
+    sectors: u64,
+) -> Result<(), Refusal> {
+    let size = table_size(disk);
+    let disk = RefCell::new(disk);
+    let result = nova_partition::resize(
+        size,
+        expected,
+        place,
+        sectors,
+        |sector, data| disk.borrow_mut().read(sector, data),
+        |sector, data| disk.borrow_mut().write(sector, data),
+    );
+    let flushed = disk.borrow_mut().flush();
+    table_result(result, flushed)
+}
+
+fn table_result<E, F>(
+    result: Result<(), nova_partition::Error<E>>,
+    flushed: Result<(), F>,
+) -> Result<(), Refusal> {
     match result {
         Ok(()) => flushed.map_err(|_| Refusal::Missing),
         Err(nova_partition::Error::Disk(_) | nova_partition::Error::Changed) => {

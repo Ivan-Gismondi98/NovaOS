@@ -1,6 +1,6 @@
 # RustyDisks
 
-Controlla e ripara i dischi esterni in formato ext4. Le scelte e i motivi sono nella [decisione 0211](../decisions/0211-rustydisks.md); il lavoro sul disco lo fa un [servizio separato](../storage/riparazione-dischi.md). Il nome è provvisorio.
+Controlla e ripara i dischi esterni in formato ext4, e ne allunga i volumi. Le scelte e i motivi sono nelle decisioni [0211](../decisions/0211-rustydisks.md) e [0244](../decisions/0244-finestra-per-allungare.md); il lavoro sul disco lo fa un [servizio separato](../storage/riparazione-dischi.md). Il nome è provvisorio.
 
 ![RustyDisks in NOVA OS: la domanda su una parte irrecuperabile di un file in NOVA Pure, con «Non eliminare» già scelto, e l'esito della riparazione con testo grande in NOVA Deep Blue](../design/prototipo/nova-os-dischi.jpg)
 
@@ -17,11 +17,23 @@ Controlla e ripara i dischi esterni in formato ext4. Le scelte e i motivi sono n
 | **Copia i file…** | Copia tutto ciò che si legge nei Documenti o su un altro disco, in una cartella nuova. Un rapporto elenca i file non uguali agli originali |
 | **Correggi** | Corregge senza eliminare nulla |
 | **Rivedi le parti…** | Mostra le parti irrecuperabili una alla volta: dove si trovano, quanto si legge ancora e che cosa resterebbe |
+| **Allunga…** | [Allunga il volume](#allungare-un-volume). Compare se è integro e ha spazio libero dopo di sé |
+| **Completa…** | Finisce un allungamento interrotto |
 | **Lascia il disco** | Finisce, e il disco si può usare o togliere |
 
 **Nulla si elimina senza una conferma.** Per ogni parte «Non eliminare» è già scelto, e un comando per eliminarle tutte non c'è. Se i file non sono ancora stati copiati altrove, RustyDisks propone prima di farlo.
 
 Ogni eliminazione è annotata in un rapporto nei Documenti, `Riparazione 1.txt` e seguenti, prima e dopo averla eseguita.
+
+## Allungare un volume
+
+1. Controlla il volume. Se ha problemi, prima si correggono.
+2. Premi **Allunga…** e scegli la lunghezza nuova con il cursore. All'inizio comprende tutto lo spazio libero che segue il volume.
+3. Chiudi gli altri volumi dello stesso disco e premi **Allunga**.
+
+I file restano dove sono. Un volume allungato non si può più accorciare. Se il disco viene tolto a metà, controllalo di nuovo: RustyDisks propone di correggerlo, se serve, e poi di completare.
+
+Non si propone per i dischi senza una tabella GPT e per meno di 8 MiB liberi.
 
 ## Permessi
 
@@ -32,9 +44,9 @@ Ogni eliminazione è annotata in un rapporto nei Documenti, `Riparazione 1.txt` 
 
 ## Prove
 
-- **Su Linux:** la finestra con mouse e tastiera e un servizio simulato: conferme ripetute, disco cambiato dopo l'anteprima, copia incompleta, interruzioni, servizio che si ferma, testo al 200% nella finestra più piccola.
+- **Su Linux:** la finestra con mouse e tastiera e un servizio simulato: conferme ripetute, disco cambiato dopo l'anteprima, copia incompleta, interruzioni, servizio che si ferma, volumi allungati, completati o rifiutati, testo al 200% nella finestra più piccola.
 - **Su Linux, con la scrivania e il servizio veri:** lo stesso percorso della prova in QEMU, su copie degli stessi dischi.
-- **In QEMU, scenario `rustydisks`:** `mario` parte da RustyFiles, copia i file nei Documenti, conferma una perdita su tre e lascia il disco. `anna`, con testo grande, sola tastiera e lettore dello schermo, conferma le altre due e corregge. Dopo lo spegnimento `nova-dev` controlla il disco con `e2fsck`, confronta i file rimasti e quelli copiati con gli originali, e controlla che gli altri due dischi non siano cambiati.
+- **In QEMU, scenario `rustydisks`:** `mario` parte da RustyFiles, copia i file nei Documenti, conferma una perdita su tre e lascia il disco. Poi allunga il volume di un altro disco. `anna`, con testo grande, sola tastiera e lettore dello schermo, conferma le altre due e corregge. Dopo lo spegnimento `nova-dev` controlla il disco con `e2fsck`, confronta i file rimasti e quelli copiati con gli originali, e controlla che il volume allungato occupi tutta la sua partizione e conservi il suo file.
 
 ## Limiti attuali
 

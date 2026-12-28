@@ -320,6 +320,82 @@ fn wrong_additions_write_nothing() {
     }
 }
 
+/// Cambia la lunghezza di una partizione e si ferma dopo `limit` scritture.
+fn resize_in(disk: &mut Disk, index: usize, sectors: u64, limit: usize) -> Result<(), Error<()>> {
+    let expected = read_disk(disk).unwrap();
+    let disk = RefCell::new(disk);
+    let mut count = 0;
+    resize(
+        SECTORS,
+        &expected,
+        index,
+        sectors,
+        |position, target| {
+            let disk = disk.borrow();
+            *target = disk.get(&position).copied().unwrap_or([0; SECTOR]);
+            Ok(())
+        },
+        |position, source| {
+            if count == limit {
+                return Err(());
+            }
+            count += 1;
+            disk.borrow_mut().insert(position, *source);
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn a_resized_partition_changes_only_its_end() {
+    let old = read_disk(&foreign_disk()).unwrap();
+    let index = old.partitions.iter().position(|slot| *slot == Some(BOOT));
+    let index = index.unwrap();
+    let mut new = old.clone();
+    new.partitions[index].as_mut().unwrap().sectors = BOOT.sectors + 2048;
+    let mut results = [0; 2];
+    for limit in 0..=2 * (ENTRY_SECTORS as usize + 1) {
+        let mut disk = foreign_disk();
+        let result = resize_in(&mut disk, index, BOOT.sectors + 2048, limit);
+        let is_complete = limit == 2 * (ENTRY_SECTORS as usize + 1);
+        assert_eq!(result.is_ok(), is_complete);
+        let table = read_disk(&disk).unwrap();
+        let is_new = table.partitions == new.partitions;
+        assert!(is_new || table.partitions == old.partitions, "{limit}");
+        results[usize::from(is_new)] += 1;
+        if is_complete {
+            // Restano nome, attributi e ogni altra partizione.
+            let mut entries = disk[&2];
+            let end = index * ENTRY + 40;
+            entries[end..end + 8].copy_from_slice(&foreign_disk()[&2][end..end + 8]);
+            assert_eq!(entries, foreign_disk()[&2]);
+            assert_eq!(disk[&2], disk[&(SECTORS - 33)]);
+        }
+    }
+    assert!(results[0] > 0 && results[1] > 0, "{results:?}");
+}
+
+#[test]
+fn wrong_lengths_write_nothing() {
+    let table = read_disk(&foreign_disk()).unwrap();
+    let index = table.partitions.iter().position(|slot| *slot == Some(BOOT));
+    let index = index.unwrap();
+    let to_next = DATA.first - BOOT.first;
+    for (index, sectors) in [
+        (index, 0),
+        (index, to_next + 1),
+        (index, SECTORS),
+        (index, u64::MAX),
+        (MAX_PARTITIONS - 1, 2048),
+        (MAX_PARTITIONS, 2048),
+    ] {
+        let mut disk = foreign_disk();
+        let result = resize_in(&mut disk, index, sectors, usize::MAX);
+        assert_eq!(result, Err(Error::Layout), "{index}, {sectors}");
+        assert_eq!(disk, foreign_disk());
+    }
+}
+
 #[test]
 fn small_disks_have_no_table() {
     for sectors in 0..40 {

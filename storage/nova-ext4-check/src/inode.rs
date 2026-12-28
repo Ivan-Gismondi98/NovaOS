@@ -184,7 +184,7 @@ impl Inode {
     }
 
     /// Spazio occupato, in blocchi del filesystem. `None` se non è un numero intero di blocchi.
-    fn occupied(&self, superblock: &Superblock) -> Option<u64> {
+    pub(crate) fn occupied(&self, superblock: &Superblock) -> Option<u64> {
         if !superblock.has_huge_files() {
             let sectors = u64::from(u32_at(&self.raw, 0x1c));
             return whole(sectors, superblock);
@@ -196,6 +196,11 @@ impl Inode {
         } else {
             whole(value, superblock)
         }
+    }
+
+    /// Blocco che elenca altri elenchi di blocchi, nei file senza extent.
+    pub(crate) fn list_of_lists(&self) -> u32 {
+        u32_at(&self.raw, 0x28 + 13 * 4)
     }
 
     pub(crate) fn set_occupied(&mut self, blocks: u64, superblock: &Superblock) {

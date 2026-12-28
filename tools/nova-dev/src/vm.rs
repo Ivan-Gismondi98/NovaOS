@@ -1165,8 +1165,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_usb(&mut add, port(13), 13, &backups::DEVICES[..1]);
         }
         if devices == Devices::Desktop(Script::Repairs) {
-            add_external_disks(&mut add, directory, repairs::COUNT)?;
-            add_usb(&mut add, port(13), 13, &repairs::DEVICES);
+            let disks = &repairs::DEVICES[..repairs::IN_WINDOW];
+            add_external_disks(&mut add, directory, disks.len() as u32)?;
+            add_usb(&mut add, port(13), 13, disks);
         }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));

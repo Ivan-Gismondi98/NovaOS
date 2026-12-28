@@ -464,6 +464,20 @@ fn mario_repairs(session: &mut Session) -> Outcome {
     session.look("rapporto")?;
     session.click_in(Role::Button, "Lascia il disco")?;
     session.look("lasciato")?;
+
+    // Il secondo volume è integro, e ha spazio libero dopo di sé.
+    session.click_in(Role::ListItem, "COPIE")?;
+    session.look("scelto-copie")?;
+    session.click_in(Role::Button, "Controlla")?;
+    session.look("integro")?;
+    session.click_in(Role::Button, "Allunga…")?;
+    session.look("quanto")?;
+    session.slide_in("Lunghezza nuova", 0.5)?;
+    session.look("meno")?;
+    session.click_in(Role::Button, "Allunga")?;
+    session.look("allungato")?;
+    session.click_in(Role::Button, "Lascia il disco")?;
+    session.look("lasciato-copie")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")

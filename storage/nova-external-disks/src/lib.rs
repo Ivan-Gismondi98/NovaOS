@@ -12,9 +12,9 @@ use core::time::Duration;
 use nova_rt::MAX_HANDLES;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_volumes::external::{
-    CHANGE, CLOSE, CLOSING, CREATE, DELETE, DELETED, DISK, END, FREE_AREA, LIST, LIST_DISKS,
-    LIST_FREE, LOSSES, LOST, MAX_NAME, NAME, NAMED, OPEN, OPENED, PREPARE, PREPARING, PROTOCOL,
-    REFUSED, REPAIR, REPAIRING, SHARE, SHARE_REPAIR, VOLUME, WATCH, WATCHING,
+    CHANGE, CLOSE, CLOSING, CREATE, DELETE, DELETED, DISK, END, EXTEND, EXTENDED, FREE_AREA, LIST,
+    LIST_DISKS, LIST_FREE, LOSSES, LOST, MAX_NAME, NAME, NAMED, OPEN, OPENED, PREPARE, PREPARING,
+    PROTOCOL, REFUSED, REPAIR, REPAIRING, ROOM, SHARE, SHARE_REPAIR, VOLUME, WATCH, WATCHING,
 };
 
 pub use nova_volumes::external::{Area, Disk, DiskState, Format, Losses, SERVICE};
@@ -193,6 +193,36 @@ impl ExternalDisks {
     pub fn delete_volume(&self, volume: &Volume) -> Result<(), Error> {
         match self.ask(DELETE, &key(volume), &mut [0; Volume::LENGTH])? {
             (DELETED, ..) => Ok(()),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// Lunghezza massima, in settori, a cui si può portare un volume ext4: uguale a quella attuale se dopo non c'è spazio
+    /// libero. Il rifiuto è [`Refusal::Unsupported`] se il volume non è di Linux e [`Refusal::Table`] se il disco non ha
+    /// una tabella GPT intatta.
+    pub fn room(&self, volume: &Volume) -> Result<u64, Error> {
+        let mut answer = [0; Volume::LENGTH];
+        match self.ask(ROOM, &key(volume), &mut answer)? {
+            (FREE_AREA, length, _) => {
+                let area = Area::decode(&answer[..length]);
+                area.map(|area| area.sectors).ok_or(Error::Unavailable)
+            }
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    /// Allunga la partizione di un volume ext4 fino a `sectors` settori, un multiplo di 1 MiB non oltre [`Self::room`]. Poi
+    /// spetta a chi chiama ingrandire il filesystem, che ha preso con [`Self::repair`]: il volume ha lo stesso
+    /// identificatore e un altro collegamento.
+    ///
+    /// Il rifiuto è [`Refusal::Request`] se la lunghezza è errata o il collegamento non lo permette, come per
+    /// [`Self::repair`], e [`Refusal::Busy`] se un volume del disco è in uso.
+    pub fn extend(&self, volume: &Volume, sectors: u64) -> Result<(), Error> {
+        let mut data = [0; 28];
+        data[..20].copy_from_slice(&key(volume));
+        data[20..].copy_from_slice(&sectors.to_le_bytes());
+        match self.ask(EXTEND, &data, &mut [0; Volume::LENGTH])? {
+            (EXTENDED, ..) => Ok(()),
             _ => Err(Error::Unavailable),
         }
     }

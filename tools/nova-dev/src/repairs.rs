@@ -9,6 +9,8 @@ use std::process::Command;
 use std::thread;
 use std::time::Instant;
 
+use nova_partition::{Guid, LINUX_DATA, Partition, Size};
+
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::external::{path, write_table};
 use crate::qmp::{self, Qmp};
@@ -19,14 +21,26 @@ use crate::{Error, image, volume};
 const SIZES: [u64; 3] = [64 << 20, 48 << 20, 8 << 20];
 /// Primo byte delle partizioni.
 const FIRST: u64 = 1 << 20;
-pub(crate) const COUNT: u32 = SIZES.len() as u32;
+/// Il secondo disco ha dello spazio libero dopo la partizione, e una tabella che permette di usarlo.
+const ROOMY: u64 = 128 << 20;
+/// Il disco vuoto che si aggiunge agli altri, e il suo volume alla fine.
+const EMPTY: u64 = 256 << 20;
+const LONG: u64 = EMPTY - 2 * FIRST;
+pub(crate) const COUNT: u32 = SIZES.len() as u32 + 1;
+/// La prova con la finestra non lo usa.
+pub(crate) const IN_WINDOW: usize = SIZES.len();
 /// Tipo delle partizioni di Linux.
 const LINUX: u8 = 0x83;
+const SECTOR: usize = 512;
 
 const DAMAGED: (&str, &str) = ("danneggiato", "usb-storage,drive=esterno0");
 const OUTSIDE: (&str, &str) = ("esterno", "usb-storage,drive=esterno1");
-pub(crate) const DEVICES: [(&str, &str); 3] =
-    [DAMAGED, OUTSIDE, ("piccolo", "usb-storage,drive=esterno2")];
+pub(crate) const DEVICES: [(&str, &str); 4] = [
+    DAMAGED,
+    OUTSIDE,
+    ("piccolo", "usb-storage,drive=esterno2"),
+    ("vuoto", "usb-storage,drive=esterno3"),
+];
 
 /// Nomi dei volumi. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/disks.rs`.
 const NAMES: [&str; 3] = ["FOTO", "COPIE", "PICCOLO"];
@@ -74,10 +88,35 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
         }
         let disk = path(directory, index);
         let file = File::create(&disk)?;
-        file.set_len(FIRST + size)?;
+        file.set_len(if index == 1 { ROOMY } else { FIRST + size })?;
         file.write_all_at(&fs::read(&volume)?, FIRST)?;
-        write_table(&disk, LINUX, FIRST, size)?;
+        if index == 1 {
+            write_modern_table(&file, size)?;
+        } else {
+            write_table(&disk, LINUX, FIRST, size)?;
+        }
     }
+    File::create(path(directory, COUNT - 1))?.set_len(EMPTY)?;
+    Ok(())
+}
+
+/// Tabella GPT con una sola partizione, sul secondo disco.
+fn write_modern_table(disk: &File, size: u64) -> Result<(), Error> {
+    let sector = SECTOR as u64;
+    let partition = Partition {
+        kind: LINUX_DATA,
+        id: Guid::new(1),
+        first: FIRST / sector,
+        sectors: size / sector,
+    };
+    let length = Size {
+        sectors: ROOMY / sector,
+        block: 1,
+    };
+    nova_partition::create(length, Guid::new(2), &[partition], |place, data| {
+        disk.write_all_at(data, place * sector)
+    })
+    .map_err(|error| format!("tabella delle partizioni non creata: {error:?}"))?;
     Ok(())
 }
 
@@ -159,11 +198,37 @@ pub(crate) fn check(directory: &Path, output: &str) -> Result<(), Error> {
             return Err("un file che era sul disco del recupero è cambiato".into());
         }
     }
+    check_extended(directory)
+}
+
+/// Il volume allungato occupa tutta la sua partizione, è sano e contiene i file di prima e quelli di dopo.
+fn check_extended(directory: &Path) -> Result<(), Error> {
+    let volume = directory.join("controllo.img");
+    let mut data = fs::read(path(directory, COUNT - 1))?.split_off(FIRST as usize);
+    data.truncate(LONG as usize);
+    fs::write(&volume, &data)?;
+    volume::check_filesystem(&volume)?;
+    let blocks = data[1028..].first_chunk().copied().map(u32::from_le_bytes);
+    if blocks != Some((LONG / 4096) as u32) {
+        return Err(format!("volume allungato: {blocks:?} blocchi").into());
+    }
+    let extracted = directory.join("estratti3");
+    fs::create_dir_all(&extracted)?;
+    debugfs(
+        &["-R", &format!("rdump / {}", extracted.display())],
+        &volume,
+    )?;
+    let after: Vec<_> = (0..70).flat_map(|index| [index; 1 << 20]).collect();
+    if fs::read(extracted.join("prima.txt"))? != b"scritto prima\n"
+        || fs::read(extracted.join("dopo.raw"))? != after
+    {
+        return Err("volume allungato: contenuto inatteso".into());
+    }
     Ok(())
 }
 
 /// Dopo la prova con la finestra: il disco è sano per Linux e conserva gli altri file, che mario ha anche tra i documenti
-/// insieme al rapporto. Gli altri dischi non sono cambiati.
+/// insieme al rapporto. Il volume del secondo disco è stato allungato.
 pub(crate) fn check_window(directory: &Path) -> Result<(), Error> {
     let volume = directory.join("controllo.img");
     let partition = &fs::read(path(directory, 0))?[FIRST as usize..];
@@ -188,6 +253,34 @@ pub(crate) fn check_window(directory: &Path) -> Result<(), Error> {
     let done = reports.map(|report| report.matches("Eseguito: ").count());
     if done != [1, 2] {
         return Err(format!("eliminazioni nei rapporti: {done:?}").into());
+    }
+    check_chosen_length(directory)
+}
+
+/// Il volume che mario ha allungato con la finestra è sano per Linux, conserva il suo file e occupa tutta la partizione.
+fn check_chosen_length(directory: &Path) -> Result<(), Error> {
+    let disk = fs::read(path(directory, 1))?;
+    // La prima voce della tabella: primo e ultimo settore.
+    let number = |place: usize| disk[place..].first_chunk().copied().map(u64::from_le_bytes);
+    let entry = 2 * SECTOR + 32;
+    let (Some(first), Some(last)) = (number(entry), number(entry + 8)) else {
+        return Err("tabella delle partizioni assente".into());
+    };
+    let length = (last + 1 - first) * SECTOR as u64;
+    let volume = directory.join("controllo.img");
+    let start = FIRST as usize;
+    fs::write(&volume, &disk[start..start + length as usize])?;
+    volume::check_filesystem(&volume)?;
+    let blocks = disk[start + 1028..].first_chunk().copied();
+    let blocks = blocks.map(u32::from_le_bytes).map(u64::from);
+    if length <= SIZES[1] || blocks != Some(length / 4096) {
+        return Err(format!("volume di {length} byte, filesystem di {blocks:?} blocchi").into());
+    }
+    let kept = directory.join("allungato");
+    fs::create_dir_all(&kept)?;
+    debugfs(&["-R", &format!("rdump / {}", kept.display())], &volume)?;
+    if fs::read(kept.join("nota.txt"))? != b"di qualcun altro\n" {
+        return Err("volume allungato: contenuto inatteso".into());
     }
     Ok(())
 }

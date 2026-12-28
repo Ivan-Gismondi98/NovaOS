@@ -20,7 +20,7 @@ use nova_volumes::{
 
 use crate::{
     Manager, NOW, Preparation, Repair, Service, Slot, TAKE_TIMEOUT, Task, change_table, number,
-    read_table,
+    read_table, resize_partition,
 };
 
 /// Driver che consegna dischi.
@@ -278,6 +278,12 @@ impl Manager {
                 None => (external::END, 0, None),
             }),
             external::CREATE => self.create(data).map(|()| (external::PREPARING, 0, None)),
+            external::ROOM => self
+                .room(data)
+                .map(|area| (external::FREE_AREA, describe(&area.encode()), None)),
+            external::EXTEND if client.can_repair => {
+                self.extend(data).map(|()| (external::EXTENDED, 0, None))
+            }
             external::DELETE => self.delete(data).map(|()| (external::DELETED, 0, None)),
             external::SHARE if data.is_empty() => self
                 .share_client(false)
@@ -458,6 +464,58 @@ impl Manager {
             };
             (Task::Format(format, *seed), Some((table, partition)))
         })
+    }
+
+    /// Un volume di Linux, con la tabella del suo disco e la lunghezza massima che può avere.
+    fn growable(&mut self, data: &[u8]) -> Result<(Volume, Box<Table>, Partition, u64), Refusal> {
+        let volume = self.find_connected(data)?;
+        if volume.kind != LINUX_DATA.0 {
+            return Err(Refusal::Unsupported);
+        }
+        let table = self.whole_table(volume.disk)?;
+        let partition = table.partitions.get(volume.number as usize).copied();
+        let partition = partition.flatten().filter(|found| found.id.0 == volume.id);
+        let partition = partition.ok_or(Refusal::Missing)?;
+        let slot = self.disks[volume.disk as usize].as_ref();
+        let sectors = slot.ok_or(Refusal::Missing)?.disk.description().sectors;
+        let end = partition.first + partition.sectors;
+        let next = (table.free_areas(sectors))
+            .find(|(first, _)| *first == end.next_multiple_of(ALIGNMENT));
+        let room = next.map_or(partition.sectors, |(first, length)| {
+            first + length - partition.first
+        });
+        Ok((volume, table, partition, room))
+    }
+
+    fn room(&mut self, data: &[u8]) -> Result<Area, Refusal> {
+        let (_, _, partition, room) = self.growable(data)?;
+        Ok(Area {
+            first: partition.first,
+            sectors: room,
+        })
+    }
+
+    /// Allunga una partizione nello spazio libero che la segue.
+    fn extend(&mut self, data: &[u8]) -> Result<(), Refusal> {
+        let (data, sectors) = data.split_last_chunk().ok_or(Refusal::Request)?;
+        let sectors = u64::from_le_bytes(*sectors);
+        let (volume, table, partition, room) = self.growable(data)?;
+        self.check_unused(volume.disk)?;
+        if sectors == partition.sectors {
+            return Ok(());
+        }
+        if !(partition.sectors..=room).contains(&sectors) || !sectors.is_multiple_of(ALIGNMENT) {
+            return Err(Refusal::Request);
+        }
+        let slot = self.disks[volume.disk as usize].as_mut();
+        let slot = slot.ok_or(Refusal::Missing)?;
+        if slot.disk.description().read_only {
+            return Err(Refusal::Unsupported);
+        }
+        let result = resize_partition(&mut slot.disk, &table, volume.number as usize, sectors);
+        self.explore(volume.disk as usize);
+        self.announce();
+        result
     }
 
     /// Affida un volume a chi lo ripara: un canale verso la partizione, e uno che dirà quando ha finito.

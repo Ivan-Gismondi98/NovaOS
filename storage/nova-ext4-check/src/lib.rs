@@ -5,6 +5,8 @@
 //! perché potrebbe considerarli liberi. Si può ripetere dopo un'interruzione. In quel caso [`losses`] dice quali file
 //! sono coinvolti e quanto se ne legge ancora, anche questa volta senza scrivere. [`rescue`] copia su un altro disco
 //! tutto ciò che si legge, ed [`eliminate`] toglie ciò che è perso, un file alla volta e solo con una conferma.
+//!
+//! [`plan_growth`] ingrandisce un filesystem integro.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -13,6 +15,7 @@ extern crate alloc;
 
 mod directory;
 mod eliminate;
+mod grow;
 mod hash;
 mod inode;
 mod layout;
@@ -34,6 +37,7 @@ use nova_filesystem::{Ext4FileSystem, Now};
 use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name};
 
 pub use eliminate::{Confirmed, Effect, Operation, eliminate, preview};
+pub use grow::{Growth, is_short, plan_growth};
 pub use losses::{Damage, Loss, Losses, Path, losses};
 pub use overlay::Overlay;
 pub use rescue::{CONTENT, NAMELESS, REPORT, rescue, rescue_folder};
@@ -163,6 +167,8 @@ pub enum Error {
     ReadOnly,
     /// L'esame non corrisponde più al disco, o restano modifiche in sospeso: va ripetuto.
     Changed,
+    /// Prima vanno riparati i problemi trovati.
+    Unrepaired,
     /// Lo spazio libero non basta per conservare ciò che resta.
     Full,
     /// Il disco su cui si copia non permette di continuare.
@@ -358,6 +364,7 @@ impl Fix {
                 (*block, data)
             }
             Self::Map { block, data } => (*block, data.clone()),
+            Self::Reserved => return volume.list_reserved(),
         };
         volume.write_block(block, &data)
     }

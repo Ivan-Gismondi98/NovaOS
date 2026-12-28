@@ -11,8 +11,8 @@ use nova_ui::{Application, size};
 
 use crate::text;
 use crate::view::{
-    ANYWAY, BACK, CHECK, CLOSE, CONFIRM, COPY, DETAILS, DISK, END, FIX, KEEP, LIST, NEXT, RESCUE,
-    REVIEW, STOP, TARGET,
+    ANYWAY, BACK, CHECK, CLOSE, CONFIRM, COPY, DETAILS, DISK, END, EXTEND, FIX, KEEP, LENGTH, LIST,
+    LONGER, NEXT, RESCUE, REVIEW, STOP, TARGET,
 };
 
 pub const TITLE: &str = "RustyDisks";
@@ -26,6 +26,10 @@ const LOOK: Duration = Duration::from_secs(1);
 const FOLLOW: Duration = Duration::from_millis(100);
 /// Percorsi di una perdita da mostrare: degli altri si dice quanti sono.
 const MAX_PATHS: u32 = 4;
+const SECTOR: u64 = 512;
+const MIB: u64 = 1 << 20;
+/// Di meno non si propone: può non bastare per descrivere lo spazio nuovo.
+const LEAST: u64 = 8 * MIB;
 const LOST: &str = "Il servizio che ripara i dischi si è interrotto. Chiudi RustyDisks, aprilo di nuovo e ripeti il controllo.";
 
 /// Volume di un disco esterno collegato.
@@ -46,6 +50,9 @@ pub struct Volume {
 pub trait Disks {
     fn volumes(&mut self) -> Vec<Volume>;
 
+    /// Byte a cui si può portare un volume nello spazio libero che lo segue. `None` se non si può allungare.
+    fn room(&mut self, target: &Target) -> Option<u64>;
+
     /// `None` se il servizio non risponde più.
     fn ask(&mut self, request: &Request) -> Option<Reply>;
 }
@@ -58,6 +65,7 @@ pub(crate) enum Work {
     Repair,
     Preview,
     Eliminate,
+    Extend,
 }
 
 /// Una perdita che l'utente ha deciso di conservare com'è.
@@ -95,6 +103,8 @@ pub(crate) enum Screen {
     /// Prima di eliminare conviene copiare.
     Warning,
     Loss(Shown),
+    /// Scelta della lunghezza nuova, in byte.
+    Length(u64),
 }
 
 pub struct Repair {
@@ -104,6 +114,8 @@ pub struct Repair {
     /// Volume affidato al servizio.
     pub(crate) current: Option<Volume>,
     pub(crate) state: State,
+    /// Lunghezze a cui si può portare il volume integro, in byte: da un multiplo di 1 MiB a un altro.
+    pub(crate) lengths: Option<(u64, u64)>,
     pub(crate) screen: Screen,
     /// Lavori iniziati.
     pub(crate) works: u32,
@@ -133,6 +145,7 @@ impl Repair {
             chosen: None,
             current: None,
             state: State::default(),
+            lengths: None,
             screen: Screen::Disks,
             works: 0,
             pending: None,
@@ -222,6 +235,7 @@ impl Repair {
             let _ = self.disks.ask(&Request::Close);
         }
         self.state = State::default();
+        self.lengths = None;
         self.screen = Screen::Disks;
         self.pending = None;
         self.kept.clear();
@@ -244,9 +258,59 @@ impl Repair {
         self.start(Work::Examine, &Request::Examine(target));
     }
 
+    /// Un volume allungato ha un altro collegamento.
+    fn find_again(&mut self) {
+        if let Some(current) = &mut self.current
+            && let Some(volume) =
+                (self.volumes.iter()).find(|new| new.target.id == current.target.id)
+        {
+            *current = volume.clone();
+            self.chosen = Some(current.target);
+        }
+    }
+
+    /// Vero se il volume è integro.
+    pub(crate) fn is_healthy(&self) -> bool {
+        self.state.examination != 0 && self.state.problems == 0 && !self.state.is_pending
+    }
+
+    fn measure(&mut self) {
+        self.lengths = None;
+        let volume = self.current.as_ref().filter(|_| self.is_healthy());
+        let Some((target, size)) = volume.map(|volume| (volume.target, volume.size)) else {
+            return;
+        };
+        let least = (size + LEAST).next_multiple_of(MIB);
+        let most = self.disks.room(&target).map(|room| room / MIB * MIB);
+        self.lengths = most.filter(|most| *most >= least).map(|most| (least, most));
+    }
+
+    /// Vero se si può proporre di allungare il volume, o di completare un allungamento.
+    pub(crate) fn can_extend(&self) -> bool {
+        self.is_healthy() && (self.state.is_short || self.lengths.is_some())
+    }
+
+    fn set_length(&mut self, position: f32) {
+        if let (Screen::Length(length), Some((least, most))) = (&mut self.screen, self.lengths) {
+            let steps = (most - least) / MIB;
+            let step = (steps as f64 * f64::from(position)).round() as u64;
+            *length = least + step.min(steps) * MIB;
+        }
+    }
+
     /// Un lavoro è finito.
     fn end(&mut self, work: Work, failure: Option<Failure>) {
         self.look();
+        if work == Work::Extend {
+            self.find_again();
+        }
+        self.settle(work, failure);
+        if self.screen == Screen::Outcome {
+            self.measure();
+        }
+    }
+
+    fn settle(&mut self, work: Work, failure: Option<Failure>) {
         let target = self.current.as_ref().map(|volume| volume.target);
         let is_there = self
             .volumes
@@ -257,6 +321,9 @@ impl Repair {
             let mut message = failure.to_owned();
             if work == Work::Eliminate {
                 message.push_str(" L'ultima eliminazione può non essere finita: il rapporto nei Documenti dice quale era.");
+            }
+            if work == Work::Extend {
+                message.push_str(" Se il volume non è stato allungato del tutto, dopo il controllo potrai completarlo.");
             }
             return self.leave(Some(message));
         }
@@ -288,6 +355,20 @@ impl Repair {
             (Work::Repair, _) => {
                 self.screen = Screen::Outcome;
                 self.message = message.or_else(|| Some("Correzione finita.".into()));
+            }
+            (Work::Extend, None) => {
+                self.screen = Screen::Outcome;
+                let length = self.current.as_ref().map_or(0, |volume| volume.size);
+                self.message = Some(format!("Fatto: il volume adesso è di {}.", size(length)));
+            }
+            (Work::Extend, Some(failure)) => {
+                let message = Some(text::extension(failure).to_owned());
+                // Il servizio può averlo dovuto lasciare.
+                if self.state.phase == Phase::Idle {
+                    return self.leave(message);
+                }
+                self.screen = Screen::Outcome;
+                self.message = message;
             }
             (Work::Preview, None) => self.show_preview(),
             (Work::Preview, Some(Failure::Unsupported | Failure::Full)) => {
@@ -474,12 +555,24 @@ impl Repair {
                     self.review();
                 }
             }
+            (Screen::Outcome, LONGER) => {
+                let size = self.current.as_ref().map_or(0, |volume| volume.size);
+                self.message = None;
+                self.scroll = 0.0;
+                self.screen = Screen::Length(self.lengths.map_or(size, |(_, most)| most));
+            }
+            (Screen::Length(length), EXTEND) => {
+                // Senza altro spazio si completa fino alla lunghezza attuale.
+                let sectors = *length / SECTOR;
+                self.start(Work::Extend, &Request::Extend { sectors });
+            }
             (Screen::Outcome, CLOSE) => self.leave(None),
             (Screen::Warning, ANYWAY) => {
                 self.is_warned = true;
                 self.review();
             }
-            (Screen::Warning | Screen::Rescue, BACK) | (Screen::Loss(_), END) => {
+            (Screen::Warning | Screen::Rescue | Screen::Length(_), BACK)
+            | (Screen::Loss(_), END) => {
                 self.screen = Screen::Outcome;
                 self.message = None;
             }
@@ -525,12 +618,13 @@ impl Application for Repair {
     fn act(&mut self, action: Action) {
         match action {
             Action::Activate(id) => self.activate(id),
+            Action::SetValue(LENGTH, position) => self.set_length(position),
             Action::Scroll(LIST | DETAILS, offset) => self.scroll = offset,
             // Uscire da una domanda non conferma nulla.
             Action::Dismiss(_) => match self.screen {
                 Screen::Outcome => self.activate(CLOSE),
                 Screen::Loss(_) => self.activate(END),
-                Screen::Warning | Screen::Rescue => self.activate(BACK),
+                Screen::Warning | Screen::Rescue | Screen::Length(_) => self.activate(BACK),
                 Screen::Working(_) | Screen::Disks => {}
             },
             _ => {}
