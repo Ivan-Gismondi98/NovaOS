@@ -16,10 +16,12 @@ mod load;
 mod memory;
 mod polls;
 mod processes;
+mod shared;
 mod sockets;
 mod sound;
 mod startup;
 mod threads;
+mod wayland;
 
 use alloc::rc::Rc;
 use core::arch::naked_asm;
@@ -30,7 +32,7 @@ use nova_rt::log_format;
 use nova_terminal_client::Terminal;
 
 use calls::Linux;
-use files::Files;
+use files::{Files, Services};
 use load::Refusal;
 use nova_linux_signals::{FIRST, Link};
 use processes::Processes;
@@ -61,7 +63,7 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     drop(channel);
     let Environment {
         arguments,
-        variables,
+        mut variables,
         folders,
         directory,
         inherited,
@@ -69,13 +71,21 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         signals,
         network,
         audio,
+        display,
         terminal,
         streams,
     } = environment;
     // Senza un terminale il programma può comunque funzionare.
     let terminal = terminal.and_then(|channel| Terminal::connect(channel).ok());
     let terminal = terminal.map(Rc::new);
-    let services = (network, audio.map(Rc::new));
+    if display.is_some() {
+        variables.extend(wayland::VARIABLES.map(|text| text.as_bytes().to_vec()));
+    }
+    let services = Services {
+        network,
+        audio: audio.map(Rc::new),
+        display,
+    };
     let Ok(mut files) = Files::new(folders, &directory, streams, services, terminal.clone()) else {
         panic!("cartelle non utilizzabili");
     };

@@ -319,7 +319,11 @@ impl Server {
     /// Fa vedere all'utente chi ha appena letto lo schermo.
     fn warn(&mut self) -> Result<(), Problem> {
         let now = nova_rt::now();
-        self.notice_end = self.windows.next_reader_end(now);
+        let ends = [
+            self.windows.next_reader_end(now),
+            self.windows.next_clipboard_end(now),
+        ];
+        self.notice_end = ends.into_iter().flatten().min();
         let mut readers = self.windows.readers(now);
         let text = readers.next().map(|name| match readers.count() {
             0 => format!("«{name}» sta leggendo lo schermo"),

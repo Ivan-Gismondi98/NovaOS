@@ -272,6 +272,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Store) => Some(desktop::check_store),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
+        Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),

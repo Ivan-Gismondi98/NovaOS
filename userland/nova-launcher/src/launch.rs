@@ -31,8 +31,9 @@ const COMPATIBILITY: &str = "/programmi/compatibilita";
 const TRANSLATOR: &str = "/programmi/compatibilita/linux";
 /// RustyTerminal, per le applicazioni che si usano da un terminale.
 const TERMINAL: &str = "/programmi/compatibilita/terminale";
-/// Memoria di un'applicazione per Linux, che di solito carica anche le proprie librerie.
-const LINUX_MEMORY: u64 = 64 << 20;
+/// Memoria di un'applicazione per Linux, che di solito carica anche le proprie librerie. È un limite, da dividere tra i
+/// suoi processi.
+const LINUX_MEMORY: u64 = 128 << 20;
 
 /// Memoria di un programma con finestre: due immagini di un intero schermo 4K occupano 64 MiB, leggerlo altri
 /// 32. È un limite: la memoria si occupa solo quando serve, così restano aperte molte applicazioni.

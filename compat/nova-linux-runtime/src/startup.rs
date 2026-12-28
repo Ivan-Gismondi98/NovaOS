@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use nova_audio_client::Audio;
+use nova_display_client::Door;
 use nova_net_client::{Network, SERVICE};
 use nova_program::startup::{Kind, MAX_LENGTH, receive};
 use nova_rt::ipc::{Channel, Handle};
@@ -27,6 +28,8 @@ pub(crate) struct Environment {
     pub(crate) network: Option<Network>,
     /// Servizio audio, se il computer lo ha.
     pub(crate) audio: Option<Audio>,
+    /// Servizio grafico, se il programma può aprire finestre.
+    pub(crate) display: Option<Door>,
     /// Terminale, se il programma ne ha uno.
     pub(crate) terminal: Option<Channel>,
     /// Vedere `Link::receive`.
@@ -48,6 +51,7 @@ impl Environment {
             signals: Vec::new(),
             network: None,
             audio: None,
+            display: None,
             terminal: None,
             streams: [const { Source::Null }; 3],
         };
@@ -78,6 +82,9 @@ impl Environment {
                 }
                 Kind::Service if data == nova_audio_client::SERVICE.as_bytes() => {
                     environment.audio = Some(Audio(Channel(handle?)));
+                }
+                Kind::Service if data == nova_display_client::SERVICE.as_bytes() => {
+                    environment.display = Some(Door(Channel(handle?)));
                 }
                 Kind::Service if data == nova_terminal_client::SERVICE.as_bytes() => {
                     environment.terminal = Some(Channel(handle?));

@@ -149,6 +149,19 @@ pub(crate) fn copy_shell(root: &Path) -> Result<(), Error> {
     copy_libraries(&sources, root)
 }
 
+/// Mette nella cartella di un'applicazione il programma di prova che apre una finestra.
+pub(crate) fn copy_window(folder: &Path) -> Result<(), Error> {
+    let target = folder.join(nova_app_manifest::ROOT).join("usr/bin");
+    fs::create_dir_all(&target)?;
+    let programs = programs()?;
+    let program = programs.iter().find(|(name, _)| *name == "prova-linux");
+    let (name, source) = program.ok_or("programma di prova assente")?;
+    volume::copy_program(source, &target.join(name))?;
+    let script = format!("#!/usr/bin/{name} finestre\n");
+    fs::write(folder.join(nova_app_manifest::PROGRAM), script)?;
+    Ok(())
+}
+
 /// Copia nella radice `root` di un'applicazione i programmi di Ubuntu da provare, con le loro librerie.
 pub(crate) fn copy_tools(root: &Path) -> Result<(), Error> {
     let programs = root.join("usr/bin");

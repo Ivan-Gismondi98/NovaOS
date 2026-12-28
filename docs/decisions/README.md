@@ -398,3 +398,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0227](0227-appunti-e-schermo-per-le-applicazioni.md) | Appunti e schermo per chi scrive applicazioni | Approvata per delega, da rivedere |
 | [0228](0228-servizi-ritrovati.md) | Servizi ritrovati dopo un'interruzione | Approvata per delega, da rivedere |
 | [0229](0229-servo-in-nova-os.md) | Servo in NOVA OS | **Proposta**, decide Il Señor |
+| [0231](0231-finestre-dei-programmi-linux.md) | Finestre dei programmi per Linux | Presa per delega, da rivedere |

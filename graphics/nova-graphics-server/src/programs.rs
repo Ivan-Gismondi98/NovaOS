@@ -8,7 +8,8 @@ use core::time::Duration;
 use nova_compositor::Contents;
 use nova_display_protocol::control;
 use nova_display_protocol::{
-    EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request, encode_events,
+    BRIEF_COPY, EVENTS, MAX_CLIPBOARD, MAX_EVENTS, News, PIXEL_LENGTH, PROTOCOL, Request,
+    encode_events,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
@@ -260,7 +261,7 @@ impl Program {
                     memories.0.insert(id, memory);
                 }
             }
-            (Request::Copy(length), Some(memory)) => {
+            (Request::Copy(length) | Request::CopyBriefly(length), Some(memory)) => {
                 let length = length as usize;
                 let memory = SharedMemory(memory).map(false).map_err(|_| Reason::Wrong)?;
                 if length > MAX_CLIPBOARD || length > memory.length() {
@@ -271,7 +272,11 @@ impl Program {
                     memory.read(0, &mut text);
                     text
                 };
-                windows.copy(self.client, read).map_err(|_| Reason::Wrong)?;
+                let is_brief = matches!(request, Request::CopyBriefly(_));
+                let until = is_brief.then(|| nova_rt::now() + BRIEF_COPY);
+                windows
+                    .copy(self.client, until, read)
+                    .map_err(|_| Reason::Wrong)?;
             }
             (Request::Paste, Some(memory)) => {
                 let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;

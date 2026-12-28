@@ -56,6 +56,8 @@ pub struct Manifest {
     pub platform: Platform,
     /// Si usa da un terminale, e si apre nella sua finestra. Per ora riguarda solo le applicazioni per Linux.
     pub uses_terminal: bool,
+    /// Applicazione per Linux che apre finestre proprie, con il protocollo Wayland.
+    pub opens_windows: bool,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
     /// Dalla più vecchia. Le firme non sono ancora controllate.
@@ -115,6 +117,7 @@ impl Manifest {
         let mut description = None;
         let mut system = None;
         let mut platform = None;
+        // Vero se si usa da un terminale, falso se apre finestre proprie: l'una o l'altra cosa.
         let mut terminal = None;
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut permissions: Vec<Permission> = Vec::new();
@@ -156,9 +159,10 @@ impl Manifest {
                     let value = (value == "linux").then_some(Platform::Linux);
                     platform.replace(value.ok_or(error)?).is_some()
                 }
-                "terminale" => terminal
-                    .replace((value == "sì").then_some(()).ok_or(error)?)
-                    .is_some(),
+                key @ ("terminale" | "finestre") => {
+                    let value = (value == "sì").then_some(key == "terminale");
+                    terminal.replace(value.ok_or(error)?).is_some()
+                }
                 "richiede" => {
                     let new = requirement(value).ok_or(error)?;
                     if requirements.len() == MAX_REQUIREMENTS {
@@ -200,17 +204,18 @@ impl Manifest {
             description: description.unwrap_or_default(),
             system: system.unwrap_or_default(),
             platform: platform.unwrap_or_default(),
-            uses_terminal: terminal.is_some(),
+            uses_terminal: terminal == Some(true),
+            opens_windows: terminal == Some(false),
             requirements,
             permissions,
             previous_keys,
         })
     }
 
-    /// Si può aprire dalla scrivania. Le applicazioni per Linux hanno solo la finestra del terminale.
+    /// Si può aprire dalla scrivania.
     #[must_use]
     pub fn has_window(&self) -> bool {
-        self.platform == Platform::Nova || self.uses_terminal
+        self.platform == Platform::Nova || self.uses_terminal || self.opens_windows
     }
 
     /// Può soddisfare una richiesta di `other`: è adatta la versione, e il sistema è lo stesso.
@@ -321,6 +326,7 @@ mod tests {
             system: Version::parse("0.4.0").unwrap(),
             platform: Platform::Linux,
             uses_terminal: false,
+            opens_windows: false,
             requirements: [Requirement {
                 name: "dizionari".into(),
                 version: Version::parse("2.0.1").unwrap(),
@@ -346,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn only_linux_applications_use_a_terminal() {
+    fn only_linux_applications_choose_their_window() {
         let linux = format!("{BASE}terminale = sì\nambiente = linux\n");
         let linux = Manifest::parse(&linux).unwrap();
         assert!(linux.uses_terminal && linux.has_window());
@@ -354,6 +360,11 @@ mod tests {
         assert_eq!(Manifest::parse(&nova), Err(Error::Missing("ambiente")));
         let other = format!("{BASE}ambiente = linux\nterminale = no\n");
         assert_eq!(Manifest::parse(&other), Err(Error::Line(6)));
+        let windows = format!("{BASE}ambiente = linux\nfinestre = sì\n");
+        let both = format!("{windows}terminale = sì\n");
+        let windows = Manifest::parse(&windows).unwrap();
+        assert!(windows.opens_windows && !windows.uses_terminal && windows.has_window());
+        assert_eq!(Manifest::parse(&both), Err(Error::Repeated(7)));
     }
 
     #[test]

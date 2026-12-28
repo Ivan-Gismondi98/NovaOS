@@ -35,6 +35,8 @@ const MAX_PASTED: usize = 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipboardRequest {
     Copy(String),
+    /// Una password: dopo un minuto sparisce dagli appunti.
+    CopyBriefly(String),
     /// Il testo va consegnato a [`View::paste`].
     Paste,
 }
@@ -142,7 +144,7 @@ pub trait Application {
         None
     }
 
-    /// Ciò che una griglia chiede agli appunti. Il testo arriva con [`GridEvent::Pasted`].
+    /// Ciò che un componente appena usato, o una griglia, chiede agli appunti. Il testo arriva con [`GridEvent::Pasted`].
     fn take_clipboard_request(&mut self) -> Option<ClipboardRequest> {
         None
     }
@@ -376,6 +378,10 @@ impl View {
     fn grid_event(&mut self, app: &mut dyn Application, event: GridEvent) {
         app.grid(event);
         self.frame = None;
+        self.take_request(app);
+    }
+
+    fn take_request(&mut self, app: &mut dyn Application) {
         if let Some(request) = app.take_clipboard_request() {
             if request == ClipboardRequest::Paste {
                 self.pasting = self.interaction.focus();
@@ -838,6 +844,7 @@ impl View {
     fn act(&mut self, app: &mut dyn Application, action: Action) {
         app.act(action);
         self.frame = None;
+        self.take_request(app);
     }
 
     /// Porta in vista il componente che ha appena ricevuto il focus dalla tastiera.

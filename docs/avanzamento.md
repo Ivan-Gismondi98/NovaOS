@@ -315,7 +315,8 @@ Peso 3, conclusa.
 - QEMU, `linux-strumenti`: strumenti come `git` e `python`
 - QEMU, `linux-pacchetti`: programmi Linux installati come applicazioni
 - QEMU, `linux-terminale`: shell ed editor da un terminale
-- da fare: programmi con finestre
+- QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
+- da fare: appunti, trascinamento e accelerazione grafica per i programmi con finestre
 - QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA e OSS
 - da fare: PulseAudio e altre periferiche
 

@@ -7,6 +7,7 @@ mod comune;
 mod copies;
 mod disks;
 mod files;
+mod linux;
 mod login;
 mod monitor;
 mod security;
@@ -30,6 +31,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session, TOOLS,
+    WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -766,6 +768,11 @@ fn anna_store(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+const LINUX: [Turn; 2] = [
+    ("mario", "", mario_linux, End::LogOut),
+    ("anna", DEEP_BLUE, anna_linux, End::ShutDown),
+];
+
 const STORES: [Turn; 2] = [
     ("mario", "", mario_store, End::LogOut),
     ("anna", DEEP_BLUE, anna_store, End::ShutDown),
@@ -874,6 +881,45 @@ fn mario_terminal(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Un programma per Linux con una finestra propria: testo, puntatore, menu e dimensioni.
+fn mario_linux(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Finestre")?;
+    session.look("aperta")?;
+    session.write("prova")?;
+    session.look("scritta")?;
+    session.click_inside((200, 150))?;
+    session.look("segno")?;
+    session.click_secondary_inside((100, 100))?;
+    session.look("menu")?;
+    // Fuori dal menu: si chiude, e il clic arriva alla finestra.
+    session.click_inside((300, 200))?;
+    session.look("menu-chiuso")?;
+    session.tile(Fill::LeftHalf)?;
+    session.look("affiancata")?;
+    session.click_secondary_inside((100, 100))?;
+    session.look("di-nuovo")?;
+    // «Cancella», nella metà inferiore.
+    session.click_inside((150, 150))?;
+    session.look("cancellata")?;
+    session.close_window()?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+fn anna_linux(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Finestre")?;
+    session.look("aperta")?;
+    session.touch_inside((200, 150))?;
+    session.look("segno")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// La finestra si chiude con la shell, ma dopo un errore resta da leggere.
@@ -2636,6 +2682,7 @@ fn main() -> Outcome {
             return shot::check(Path::new(&saved), &output.join(format!("{name}.bgrx")));
         }
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
+        Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),

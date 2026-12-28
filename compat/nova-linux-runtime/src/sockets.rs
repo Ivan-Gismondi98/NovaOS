@@ -12,6 +12,7 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use core::time::Duration;
 
 use nova_audio_client as audio;
+use nova_display_client::Display;
 use nova_linux_abi::{Errno, Failure, Question};
 use nova_net_client::{Accepted, Connection, Error, Listener, Lookup, Network, Port, Refusal};
 use nova_rt::CallError;
@@ -77,6 +78,7 @@ struct News {
 /// Ciò che si può attendere di una presa. Resta valido anche se intanto un altro thread la chiude.
 pub(crate) enum Waited {
     Channel(Rc<Channel>),
+    Display(Rc<Display>),
     Listener(Rc<Listener>),
     Lookup(Rc<Lookup>),
     /// Di un dispositivo audio.
@@ -87,6 +89,7 @@ impl Waited {
     pub(crate) fn handles(&self) -> [Option<&Handle>; 2] {
         let channel = match self {
             Self::Channel(channel) => channel,
+            Self::Display(display) => &display.0,
             Self::Listener(listener) => listener.channel(),
             Self::Lookup(lookup) => lookup.channel(),
             Self::Sound(news) => return news.handles().map(Some),

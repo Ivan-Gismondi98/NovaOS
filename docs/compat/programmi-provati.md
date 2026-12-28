@@ -24,6 +24,8 @@ Programmi di Ubuntu 24.04, copiati senza modifiche in un [pacchetto](../apps/pac
 | curl | 8.5.0 | `curl` | Pagina scaricata da `python3.12`, senza TLS | Riuscito |
 | alsa-utils | 1.2.9 | `aplay`, `arecord` | [Suono e microfono](programmi-linux.md#suono) senza configurazione, scenario `linux-audio` | Riuscito |
 | mpg123 | 1.32.5 | `mpg123` | Un file MP3, con `-o oss` | Riuscito, provato a mano |
+| l3afpad | 0.8.18 | `l3afpad`, editor con GTK 3 | Testo scritto e salvato, menu, chiusura | Riuscito, provato a mano |
+| galculator | 2.1.4 | `galculator`, calcolatrice con GTK 3 | Un conto dalla tastiera | Riuscito, provato a mano |
 
 La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
 
@@ -31,7 +33,7 @@ La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
 
 | Programmi | Motivo |
 |---|---|
-| Con finestre, X11 o Wayland | Mancano le finestre |
+| Con finestre che usano solo X11, OpenGL o Vulkan | C'è solo [Wayland](programmi-linux.md#finestre), senza accelerazione |
 | Che dipendono da permessi e proprietari dei file | `chmod` riesce senza effetto, e i valori letti sono fittizi |
 | Che creano collegamenti, come `ln` | I volumi non li offrono |
 | Demoni che copiano sé stessi per ogni connessione | Le prese restano a un solo processo |

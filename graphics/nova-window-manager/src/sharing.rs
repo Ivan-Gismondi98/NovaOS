@@ -20,6 +20,8 @@ const PASTE: u16 = 0x19;
 struct Clipboard {
     owner: ClientId,
     text: Vec<u8>,
+    /// Quando sparisce, se è una password.
+    until: Option<Duration>,
 }
 
 /// Programma che ha letto lo schermo da poco. Resta anche se nel frattempo è finito.
@@ -53,10 +55,12 @@ impl Sharing {
 }
 
 impl WindowManager {
-    /// Copia un testo negli appunti, se l'utente sta usando il programma. Solo allora chiama `read`.
+    /// Copia un testo negli appunti, se l'utente sta usando il programma. Solo allora chiama `read`. Con `until` il testo
+    /// sparisce in quel momento, vedere [`Self::next_clipboard_end`].
     pub fn copy(
         &mut self,
         client: ClientId,
+        until: Option<Duration>,
         read: impl FnOnce() -> Vec<u8>,
     ) -> Result<(), Violation> {
         if !self.is_in_use(client) {
@@ -69,6 +73,7 @@ impl WindowManager {
         self.sharing.clipboard = Some(Clipboard {
             owner: client,
             text,
+            until,
         });
         Ok(())
     }
@@ -100,6 +105,13 @@ impl WindowManager {
             EventKind::Pasted(text.len() as u32)
         };
         self.answer(client, answer)
+    }
+
+    /// Svuota gli appunti se il loro tempo è scaduto, e dice quando scadrà.
+    pub fn next_clipboard_end(&mut self, time: Duration) -> Option<Duration> {
+        let clipboard = &mut self.sharing.clipboard;
+        clipboard.take_if(|clipboard| clipboard.until.is_some_and(|until| until <= time));
+        clipboard.as_ref()?.until
     }
 
     /// Svuota gli appunti, per esempio quando finisce la sessione di un utente.

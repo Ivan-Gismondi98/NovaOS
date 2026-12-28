@@ -2,7 +2,7 @@
 
 NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificarli e senza un kernel Linux. Il motivo delle scelte è nella decisione [0067](../decisions/0067-programmi-linux.md).
 
-**Stato:** funzionano programmi statici da riga di comando anche con più thread e librerie dinamiche, che usano file e avviano altri programmi. Una shell può eseguire script o ricevere comandi da un [terminale](terminale.md), e con il permesso i programmi usano la rete. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md), quelle sui thread nella [0069](../decisions/0069-thread-dei-programmi-linux.md), quelle su librerie e memoria nella [0070](../decisions/0070-librerie-e-memoria-dei-programmi-linux.md), quelle su `fork` nella [0071](../decisions/0071-copia-dei-processi-linux.md), quelle sui segnali nella [0072](../decisions/0072-segnali-dei-programmi-linux.md), quelle sulla rete nella [0073](../decisions/0073-rete-dei-programmi-linux.md), quelle sui pacchetti nella [0074](../decisions/0074-applicazioni-linux.md), quelle su terminale e interruzioni nelle [0161](../decisions/0161-terminale.md) e [0162](../decisions/0162-interruzione-dei-programmi.md). Un programma si può installare come [applicazione](../apps/pacchetti.md#applicazioni-per-linux). Ecco [quelli provati](programmi-provati.md).
+**Stato:** funzionano programmi statici da riga di comando anche con più thread e librerie dinamiche, che usano file e avviano altri programmi. Una shell può eseguire script o ricevere comandi da un [terminale](terminale.md), e con il permesso i programmi usano la rete. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md), quelle sui thread nella [0069](../decisions/0069-thread-dei-programmi-linux.md), quelle su librerie e memoria nella [0070](../decisions/0070-librerie-e-memoria-dei-programmi-linux.md), quelle su `fork` nella [0071](../decisions/0071-copia-dei-processi-linux.md), quelle sui segnali nella [0072](../decisions/0072-segnali-dei-programmi-linux.md), quelle sulla rete nella [0073](../decisions/0073-rete-dei-programmi-linux.md), quelle sui pacchetti nella [0074](../decisions/0074-applicazioni-linux.md), quelle su terminale e interruzioni nelle [0161](../decisions/0161-terminale.md) e [0162](../decisions/0162-interruzione-dei-programmi.md). Un programma può aprire [finestre](#finestre), decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md). Si può installare come [applicazione](../apps/pacchetti.md#applicazioni-per-linux). Ecco [quelli provati](programmi-provati.md).
 
 ## Come funziona
 
@@ -10,6 +10,7 @@ NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificar
 |---|---|
 | Kernel | Non conosce Linux. Offre memoria a indirizzi scelti e rimanda le istruzioni `syscall` a una funzione dello stesso processo, vedere [Processi](../kernel/processi.md#programmi-di-altri-sistemi) |
 | `compat/nova-linux-runtime` | Carica il programma, ne prepara lo stack e ne traduce le chiamate |
+| `compat/nova-linux-wayland` | La parte del servizio grafico nel protocollo Wayland. Non chiama il sistema: si prova su Linux, anche con programmi veri |
 | `compat/nova-linux-abi` | Formato dei programmi, stack iniziale, regole della memoria, numeri e nomi delle chiamate. Si prova su Linux |
 | `compat/nova-linux-test` | Programma Rust ordinario per Linux, usato nelle prove |
 
@@ -27,14 +28,14 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun blocco dei file. `fallocate` dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
+| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `ioctl` | 64 file aperti insieme per cartella concessa. Nessun blocco dei file. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
 | Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture |
-| Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi |
+| Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi, e la presa delle [finestre](#finestre) |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
-| Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
+| Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`, tranne che con `memfd_create`, dentro lo stesso processo. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
-| Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
+| Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
 | Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
 | Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
 | Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
@@ -111,6 +112,27 @@ Limiti:
 - riducendo i campioni al secondo, per esempio da 96000 a 48000, i suoni più acuti possono lasciare un disturbo, perché manca un filtro;
 - mancano PulseAudio e PipeWire.
 
+## Finestre
+
+Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre finestre con il protocollo Wayland, versione stabile di `xdg-shell`. Trova la presa da sé, con le variabili `XDG_RUNTIME_DIR` e `WAYLAND_DISPLAY`. I motivi sono nella decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md).
+
+| Aspetto | Come funziona |
+|---|---|
+| Immagini | Memoria condivisa con `memfd_create`, 32 bit per pixel. Si copiano appena consegnate |
+| Cornice | Quella di NOVA OS, con i suoi pulsanti. Le superfici interne e i menu si disegnano dentro la finestra |
+| Tastiera | Il carattere scritto è quello della disposizione scelta dall'utente, le scorciatoie seguono la tastiera americana |
+| Puntatore e tocco | Pulsanti, rotellina e dita. Chi non conosce il tocco riceve i movimenti del puntatore |
+| Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
+
+Limiti:
+
+- niente X11, OpenGL, Vulkan, appunti, trascinamento e blocco del puntatore;
+- un menu non può uscire dalla finestra: si sposta o si accorcia;
+- le finestre appartengono al processo che si è collegato, non a quelli che avvia;
+- se il servizio grafico si interrompe, il programma perde la connessione;
+- la forma del puntatore è una di quelle di NOVA OS;
+- `inotify` manca: un programma non si accorge dei file cambiati da altri.
+
 ## Prove
 
 - `cargo test --package nova-linux-abi`: programmi malformati, stack, regole della memoria confrontate pagina per pagina con un modello, nomi delle chiamate;
@@ -119,6 +141,8 @@ Limiti:
 - `cargo nova run --scenario linux-pacchetti`: la shell e le sue librerie installate come applicazione, con e senza il permesso di usare la rete;
 - `cargo nova run --scenario linux-comandi` e `linux-strumenti`: i [programmi di Ubuntu](programmi-provati.md), avviati da `bash`;
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
+- `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, e mille connessioni con richieste a caso, che non devono interrompere nulla;
+- `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
 - `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat` e da `aplay`, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;

@@ -6,13 +6,14 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::{ptr, slice};
 
+use crate::shared::View;
 use nova_linux_abi::{Access, Action, Area, Areas, Errno, MAX_PATH, PAGE, round_up};
 use nova_rt::placed::{place, protect, remove};
 use nova_rt::{PLACED_END, PLACED_START, PlacedAccess};
 
-const FIXED: u64 = 0x10;
+pub(crate) const FIXED: u64 = 0x10;
 pub(crate) const ANONYMOUS: u64 = 0x20;
-const FIXED_NO_REPLACE: u64 = 0x10_0000;
+pub(crate) const FIXED_NO_REPLACE: u64 = 0x10_0000;
 pub(crate) const SHARING: u64 = 3;
 
 pub(crate) const READ_WRITE: Access = Access {
@@ -25,6 +26,7 @@ pub(crate) struct Memory {
     pub(crate) areas: Areas,
     /// Memoria che cresce con `brk`, subito dopo il programma.
     heap: Range<u64>,
+    pub(crate) views: Vec<View>,
 }
 
 fn encode(access: Access) -> PlacedAccess {
@@ -50,6 +52,7 @@ impl Memory {
         Self {
             areas: Areas::new(PLACED_START..end),
             heap: 0..0,
+            views: Vec::new(),
         }
     }
 
@@ -76,6 +79,8 @@ impl Memory {
         Some(Self {
             areas: Areas::from_areas(PLACED_START..end, areas.collect::<Option<_>>()?)?,
             heap: heap_start..heap_end,
+            // Questo processo ha una copia sua di ciò che vedeva l'altro.
+            views: Vec::new(),
         })
     }
 
@@ -133,7 +138,7 @@ impl Memory {
         self.apply(actions)
     }
 
-    fn remove(&mut self, range: &Range<u64>) -> Result<(), Errno> {
+    pub(crate) fn remove(&mut self, range: &Range<u64>) -> Result<(), Errno> {
         let actions = self.areas.remove(range);
         self.apply(actions)
     }
@@ -240,7 +245,7 @@ impl Memory {
         Ok(range.start)
     }
 
-    fn find(&self, length: u64) -> Result<Range<u64>, Errno> {
+    pub(crate) fn find(&self, length: u64) -> Result<Range<u64>, Errno> {
         let start = self.areas.find_free(length).map_err(|_| Errno::NoMemory)?;
         Ok(start..start + length)
     }
@@ -250,7 +255,10 @@ impl Memory {
         if range.is_empty() || !self.areas.contains(&range) {
             return Err(Errno::Invalid);
         }
-        self.remove(&range).map(|()| 0)
+        for part in self.hide(&range)? {
+            self.remove(&part)?;
+        }
+        Ok(0)
     }
 
     pub(crate) fn change(
@@ -272,7 +280,9 @@ impl Memory {
 
     /// Toglie tutto ciò che appartiene al programma, prima di eseguirne un altro.
     pub(crate) fn clear(&mut self) -> Result<(), Errno> {
-        self.remove(&(PLACED_START..PLACED_END))
+        let all = PLACED_START..PLACED_END;
+        self.hide(&all)?;
+        self.remove(&all)
     }
 
     /// Restituisce sempre la fine attuale: se non è quella chiesta, l'operazione non è riuscita.
@@ -304,6 +314,14 @@ impl Memory {
         // Con zero byte Linux duplica la memoria condivisa.
         if flags & !MAY_MOVE != 0 || old.is_empty() || new.is_empty() {
             return Err(Errno::Invalid);
+        }
+        if let Some((file, position)) = self.seen_at(address) {
+            if flags & MAY_MOVE == 0 {
+                return Err(Errno::NoMemory);
+            }
+            let target = self.show(&file, position, new_length)?;
+            self.unmap(address, old_length)?;
+            return Ok(target);
         }
         let mut access = None;
         for area in self.areas.all() {

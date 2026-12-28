@@ -188,6 +188,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustyphotos"
         | "rustystore"
         | "terminale"
+        | "linux-finestre"
         | "primo-avvio"
         | "scorciatoie"
         | "fuso-orario"

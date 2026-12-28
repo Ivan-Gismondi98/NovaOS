@@ -43,6 +43,8 @@ pub mod reader;
 mod request;
 mod title;
 
+use core::time::Duration;
+
 pub use desktop::{
     Desktops, MAX_PREVIEWS, Margins, News, Notification, OpenWindow, Panel, Place, Previews,
     Shortcut, Slot,
@@ -67,6 +69,8 @@ pub const EVENTS: u32 = 1;
 
 /// Byte di un testo negli appunti, al massimo.
 pub const MAX_CLIPBOARD: usize = 1 << 20;
+/// Quanto resta negli appunti un testo copiato con [`Request::CopyBriefly`].
+pub const BRIEF_COPY: Duration = Duration::from_secs(60);
 
 /// Finestra di un programma. Il numero lo sceglie il programma e vale solo sul suo canale. Dopo la chiusura
 /// non va riusato: gli eventi già in viaggio sembrerebbero della nuova finestra.
