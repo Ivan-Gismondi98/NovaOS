@@ -264,7 +264,7 @@ pub(crate) struct Session {
     exit: Option<Exit>,
 }
 
-fn point(x: i32, y: i32) -> Point {
+pub(crate) fn point(x: i32, y: i32) -> Point {
     Point {
         x: x * Point::UNIT,
         y: y * Point::UNIT,

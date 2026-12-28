@@ -8,8 +8,8 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::scenario::{self, Devices, Program, Scenario};
-use crate::{Error, cargo, limine, volume};
+use crate::scenario::{self, Devices, Medium, Program, Scenario};
+use crate::{Error, cargo, limine, std_library, volume};
 
 const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 /// Volume di avvio di una versione installata.
@@ -33,13 +33,8 @@ const MODULE_FILE: &str = "::/nova/prova.txt";
 const MODULE: &str = "modulo di prova di NOVA OS\n";
 
 /// Programmi del supporto di installazione: nome, percorso e nome del modulo.
-const MEDIUM_PROGRAMS: [(&str, &str, &str); 6] = [
+const MEDIUM_PROGRAMS: [(&str, &str, &str); 5] = [
     ("nova-rescue", "::/nova/recupero.elf", "sistema"),
-    (
-        "nova-rescue-test",
-        "::/nova/assistente.elf",
-        nova_supervision::rescue::MODULE,
-    ),
     (
         "nova-device-manager",
         "::/nova/dispositivi.elf",
@@ -53,6 +48,31 @@ const MEDIUM_PROGRAMS: [(&str, &str, &str); 6] = [
     ("nova-sata-driver", "::/nova/driver-sata.elf", "driver-sata"),
     ("nova-usb-driver", "::/nova/driver-usb.elf", "driver-usb"),
 ];
+
+/// Assistente senza schermo, che non fa domande.
+const TEST_ASSISTANT: &str = "nova-rescue-test";
+/// Assistente vero, disegnato allo stesso modo su ogni processore.
+const WINDOW_ASSISTANT: &str = "prova-installazione";
+const ASSISTANT_FILE: &str = "::/nova/assistente.elf";
+/// Programmi che il supporto contiene in più se l'assistente ha una finestra. Schermo e input si guastano a comando.
+const WINDOW_PROGRAMS: [(&str, &str, &str); 3] = [
+    (
+        "nova-faulty-input-driver",
+        "::/nova/driver-input.elf",
+        "driver-input",
+    ),
+    (
+        "nova-faulty-screen-driver",
+        "::/nova/driver-schermo.elf",
+        "driver-schermo",
+    ),
+    (
+        "nova-boot-screen-driver",
+        "::/nova/driver-schermo-avvio.elf",
+        "driver-schermo-avvio",
+    ),
+];
+const GRAPHICS_FILE: &str = "::/nova/grafica.elf";
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
@@ -294,18 +314,19 @@ impl Builder {
                     let config = image.with_extension("supporto.conf");
                     let mut content = loader_start(scenario.name);
                     content.push('\n');
-                    add_modules(&mut content, &MEDIUM_PROGRAMS);
+                    let medium = medium_programs(scenario, &programs)?;
+                    for (_, path, name) in &medium {
+                        add_module(&mut content, path, name);
+                    }
                     let config_file =
                         self.write_config(scenario, &config, &content, LIMINE_FILE)?;
-                    let programs =
-                        MEDIUM_PROGRAMS.map(|(name, path, _)| (programs.join(name), path));
                     let mut files = vec![
                         (loader.as_path(), BOOT_FILE),
                         (config.as_path(), config_file),
                         (kernel.as_path(), KERNEL_FILE),
                     ];
-                    let programs = programs.iter();
-                    files.extend(programs.map(|(source, path)| (source.as_path(), *path)));
+                    let medium = medium.iter();
+                    files.extend(medium.map(|(source, path, _)| (source.as_path(), *path)));
                     write_smaller(&medium_path(&image), INSTALLED_BYTES, &files)?;
                 }
                 let size = if is_installed {
@@ -374,9 +395,35 @@ fn loader_start(scenario: &str) -> String {
 
 fn add_modules(config: &mut String, programs: &[(&str, &str, &str)]) {
     for (_, path, name) in programs {
-        let path = path.trim_start_matches("::");
-        config.push_str(&format!("modulo = {name} {path}\n"));
+        add_module(config, path, name);
     }
+}
+
+fn add_module(config: &mut String, path: &str, name: &str) {
+    let path = path.trim_start_matches("::");
+    config.push_str(&format!("modulo = {name} {path}\n"));
+}
+
+/// Programmi del supporto di installazione: file, percorso e nome del modulo.
+fn medium_programs(
+    scenario: &Scenario,
+    directory: &Path,
+) -> Result<Vec<(PathBuf, &'static str, &'static str)>, Error> {
+    use nova_supervision::rescue::{GRAPHICS, MODULE};
+
+    let find = |(name, path, module)| (directory.join(name), path, module);
+    let mut programs: Vec<_> = MEDIUM_PROGRAMS.map(find).into();
+    if scenario.devices != Devices::Blank(Medium::Window) {
+        programs.push((directory.join(TEST_ASSISTANT), ASSISTANT_FILE, MODULE));
+        return Ok(programs);
+    }
+    programs.extend(WINDOW_PROGRAMS.map(find));
+    let mut others = std_library::programs()?.into_iter();
+    let assistant = others.find(|(name, _)| *name == WINDOW_ASSISTANT);
+    let (_, assistant) = assistant.ok_or("assistente non compilato")?;
+    programs.push((assistant, ASSISTANT_FILE, MODULE));
+    programs.push((std_library::graphics_server(), GRAPHICS_FILE, GRAPHICS));
+    Ok(programs)
 }
 
 /// Come [`write_image`], senza i dati per il debugger: un aggiornamento trasporta tutto il contenuto, e il kernel

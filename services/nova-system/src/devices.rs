@@ -10,21 +10,19 @@ use nova_disk_driver::MANIFEST as DISK;
 use nova_driver_manifest::{Identity, Manifest, removable};
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_gpu_manager::{Driver, GpuManager, Support};
-use nova_input_client::Input;
 use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::MAX_HANDLES;
-use nova_rt::ipc::{Channel, Event, Handle, Message};
+use nova_rt::ipc::{Channel, Event, Message};
 use nova_sata_driver::MANIFEST as SATA;
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
 use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
-    Child, MAX_NEWS, News, Owned, Resources, connect_all, connect_driver, identity, read_news,
-    take_disks,
+    Child, MAX_NEWS, News, Owned, Resources, connect_all, connect_driver, group, identity,
+    read_news, restrict_to_input, take_disks,
 };
 
-use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 use nova_usb_driver::MANIFEST as USB;
 
 use crate::Problem;
@@ -402,7 +400,9 @@ impl Devices {
         for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
             for index in 0..count.get() {
                 match self.connect(driver, index, Duration::ZERO)? {
-                    Some(channel) => channels.extend(restrict(channel).map(|channel| channel.0)),
+                    Some(channel) => {
+                        channels.extend(restrict_to_input(channel).map(|channel| channel.0))
+                    }
                     None => break,
                 }
             }
@@ -413,7 +413,7 @@ impl Devices {
             .iter()
             .map(Cell::get)
             .fold(0, u8::saturating_add);
-        group(count, channels)
+        Ok(group(count, channels)?)
     }
 
     /// Canale con il driver della scheda di rete, se è pronto. Il servizio di rete ne usa una sola.
@@ -425,7 +425,7 @@ impl Devices {
         };
         let driver = self.connect(&NETWORK, 0, timeout)?;
         let channels = driver.map(|driver| driver.0).into_iter().collect();
-        group(self.has_network.into(), channels)
+        Ok(group(self.has_network.into(), channels)?)
     }
 
     /// Canale con i driver USB pronti che possono consegnare schede audio, tranne quelli che il servizio audio ha già.
@@ -440,7 +440,7 @@ impl Devices {
                 channels.push(driver.0);
             }
         }
-        group(self.usb_controllers(), channels)
+        Ok(group(self.usb_controllers(), channels)?)
     }
 
     /// Il gestore ha rinunciato a un driver. Se era del disco del sistema se ne accorge chi lo usa.
@@ -452,24 +452,6 @@ impl Devices {
             // Il servizio grafico chiede di nuovo un driver finché non lo ottiene.
             let next = self.screen_driver().map_or("nessuno", |driver| driver.name);
             log!("Driver dello schermo: {next}");
-        }
-    }
-}
-
-/// Riunisce più canali in una sola risorsa, vedere [`GROUP`].
-fn group(count: u8, channels: Vec<Handle>) -> Result<Channel, Problem> {
-    let [near, far] = Channel::pair()?;
-    let mut channels = channels.into_iter().peekable();
-    loop {
-        let mut message = Message {
-            protocol: SUPERVISION,
-            kind: GROUP,
-            data: &[count],
-            handles: core::array::from_fn(|_| channels.next()),
-        };
-        near.send(&mut message, Some(Duration::ZERO))?;
-        if channels.peek().is_none() {
-            return Ok(far);
         }
     }
 }
@@ -488,12 +470,4 @@ pub(crate) fn watch(driver: &Channel, protocol: u32) -> Option<Event> {
     let [event, ..] = received.handles;
     let event = event.filter(|_| received.kind == removable::WATCHING)?;
     Some(Event(event))
-}
-
-/// Limita all'input un canale nuovo. Chi riceve i tasti non deve raggiungere i dischi USB, che hanno lo stesso
-/// driver: la prima richiesta decide a che cosa serve il canale. `None` se il driver non c'è più.
-fn restrict(channel: Channel) -> Option<Channel> {
-    let input = Input::new(channel);
-    input.describe().ok()?;
-    Some(input.into_channel())
 }

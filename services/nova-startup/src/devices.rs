@@ -8,10 +8,12 @@ use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, CONNECT, CONNECT_FIXED, CONNECTED, Identity, LATER,
     MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, REMOVED, UNAVAILABLE,
 };
+use nova_input_client::Input;
 use nova_rt::Rights;
 use nova_rt::device::Device;
-use nova_rt::ipc::{Channel, Message, Received};
+use nova_rt::ipc::{Channel, Handle, Message, Received};
 use nova_rt::process::Priority;
+use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 
 use crate::{Child, Error, Owned, Resources};
 
@@ -219,4 +221,30 @@ pub fn read_news<'a>(
         },
         _ => News::Removed(name),
     }))
+}
+
+/// Riunisce più canali in una sola risorsa, vedere [`GROUP`].
+pub fn group(count: u8, channels: Vec<Handle>) -> Result<Channel, Error> {
+    let [near, far] = Channel::pair()?;
+    let mut channels = channels.into_iter().peekable();
+    loop {
+        let mut message = Message {
+            protocol: SUPERVISION,
+            kind: GROUP,
+            data: &[count],
+            handles: core::array::from_fn(|_| channels.next()),
+        };
+        near.send(&mut message, Some(Duration::ZERO))?;
+        if channels.peek().is_none() {
+            return Ok(far);
+        }
+    }
+}
+
+/// Limita all'input un canale nuovo. Chi riceve i tasti non deve raggiungere i dischi USB, che hanno lo stesso
+/// driver: la prima richiesta decide a che cosa serve il canale. `None` se il driver non c'è più.
+pub fn restrict_to_input(channel: Channel) -> Option<Channel> {
+    let input = Input::new(channel);
+    input.describe().ok()?;
+    Some(input.into_channel())
 }

@@ -88,6 +88,8 @@ pub(crate) enum Script {
     Repairs,
     /// Immagini in una finestra, aperte da RustyFiles e dal launcher.
     Photos,
+    /// Installazione dal supporto.
+    Setup,
     /// Il sistema vero, usato da una persona con `cargo nova desktop`. Non è una prova.
     Real,
 }
@@ -123,6 +125,7 @@ impl Script {
             Self::Idle => "inattivita",
             Self::Repairs => "rustydisks",
             Self::Photos => "rustyphotos",
+            Self::Setup => "installazione-guidata",
             Self::Real => "desktop-vero",
         }
     }
@@ -264,6 +267,10 @@ pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result
 
 pub(crate) fn check_repairs(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Repairs, directory, log, end)
+}
+
+pub(crate) fn check_setup(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Setup, directory, log, end)
 }
 
 fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

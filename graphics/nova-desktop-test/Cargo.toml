@@ -23,6 +23,7 @@ nova-identity-client = { path = "../../services/nova-identity-client" }
 nova-login = { path = "../nova-login" }
 nova-preferences-client = { path = "../../services/nova-preferences-client" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-setup = { path = "../nova-setup" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 
@@ -35,13 +36,16 @@ nova-desktop = { path = "../nova-desktop" }
 nova-disk-repair = { path = "../../storage/nova-disk-repair" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-input-manager = { path = "../nova-input-manager" }
+nova-install-plan = { path = "../../boot/nova-install-plan" }
 nova-interaction = { path = "../nova-interaction" }
 nova-login = { path = "../nova-login" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
+nova-partition = { path = "../../storage/nova-partition" }
 nova-permissions = { path = "../../services/nova-permissions" }
 nova-preferences = { path = "../../services/nova-preferences" }
 nova-time-zone = { path = "../../services/nova-time-zone" }
 nova-renderer = { path = "../nova-renderer" }
+nova-setup = { path = "../nova-setup" }
 nova-sound = { path = "../../drivers/nova-sound" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-theme = { path = "../nova-theme" }

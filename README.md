@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 30% fatto, 70% da fare.**
+**Totale: `██░░░░░░░░` 29% fatto, 71% da fare.**
 
-Su 248 voci, 8 sono complete, 174 funzionano solo in QEMU e 66 sono da fare.
+Su 250 voci, 8 sono complete, 175 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 248 voci, 8 sono complete, 174 funzionano solo in QEMU e 66 sono da fare.
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 61 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 30% | 0 | 6 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 40% | 0 | 9 | 2 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `███░░░░░░░` 38% | 0 | 10 | 3 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
@@ -462,14 +462,19 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 <!-- area: installazione -->
 ### Installazione, aggiornamenti e riparazione
 
-- Si installa su un disco intero o nello spazio libero accanto a un altro sistema, dopo aver mostrato che cosa andrebbe perso.
+- Un programma con finestra e mouse lo installa da un supporto avviabile: si sceglie il disco, si legge che cosa si perde e che cosa resta, e si conferma. Se lo spazio basta, propone di installare accanto a ciò che c'è già.
+
+![Riepilogo prima dell'installazione: la partizione che verrà cancellata, quelle nuove e la spunta di conferma](docs/design/prototipo/nova-os-installazione.jpg)
+
+*Riepilogo prima di installare, in QEMU.*
+
 - Conserva due versioni del sistema. Se quella nuova non riesce ad avviarsi, torna da sola alla precedente.
 - Cerca le nuove versioni su un server, le scarica e controlla che siano autentiche prima di installarle.
 - Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
 - Un supporto avviabile installa il sistema oppure ripara un disco che non parte più, conservando i dati e correggendoli se sono danneggiati. Funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega.
 
-**Limiti:** tutto funziona soltanto con dischi virtuali e con un assistente di prova. Manca il programma per l'utente e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
+**Limiti:** tutto funziona soltanto con dischi virtuali. La riparazione dal supporto non ha ancora una finestra, e nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
 
 **Approfondimenti:** [installazione](docs/boot/installazione.md) · [versioni del sistema](docs/boot/versioni-del-sistema.md) · [supporto](docs/boot/supporto.md) · [avvio da una chiavetta](docs/boot/avvio-da-chiavetta.md) · [riparazione](docs/boot/riparazione.md)
 <!-- fine area: installazione -->

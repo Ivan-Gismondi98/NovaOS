@@ -21,7 +21,7 @@ use nova_window_manager::{Changed, ClientId, MemoryId, WindowKey, WindowManager}
 pub(crate) type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 pub(crate) type Pixel = fn(u32, u32) -> [u8; 4];
 
-const SCREEN: (u32, u32) = (1280, 800);
+pub(crate) const SCREEN: (u32, u32) = (1280, 800);
 pub(crate) const WINDOW: WindowId = WindowId(1);
 
 struct Memories(HashMap<MemoryId, Vec<u8>>);
@@ -69,7 +69,8 @@ pub(crate) struct Desk {
     /// Schermi e ciò che mostrano, da sinistra a destra.
     canvases: Vec<(Canvas, Memory)>,
     theme: ResolvedTheme,
-    wallpaper: Wallpaper,
+    /// Manca quando il computer parte dal supporto di installazione.
+    wallpaper: Option<Wallpaper>,
     /// Quanto l'utente ingrandisce tutto.
     zoom: u16,
     /// Cambiamenti che gli schermi non hanno ancora disegnato.
@@ -78,18 +79,24 @@ pub(crate) struct Desk {
 
 impl Desk {
     pub(crate) fn new() -> Outcome<Self> {
+        let mut desk = Self::without_wallpaper()?;
+        desk.wallpaper = Some(read_wallpaper(&desk.theme)?);
+        desk.set_screens(&[]);
+        Ok(desk)
+    }
+
+    pub(crate) fn without_wallpaper() -> Outcome<Self> {
         let noon = MinuteOfDay::new(12, 0).ok_or("ora")?;
         let theme = Preferences::default()
             .resolve(themes::ALL, noon)
             .map_err(|error| error.to_string())?;
-        let wallpaper = read_wallpaper(&theme)?;
         let mut desk = Self {
             windows: WindowManager::new(style(&theme), Vec::new()),
             memories: Memories(HashMap::new()),
             painter: VelloEngine::new(true),
             canvases: Vec::new(),
             theme,
-            wallpaper,
+            wallpaper: None,
             zoom: 100,
             changed: Vec::new(),
         };
@@ -100,9 +107,9 @@ impl Desk {
     /// L'utente ha scelto un altro aspetto.
     pub(crate) fn restyle(&mut self, theme: ResolvedTheme, appearance: Appearance) -> Outcome {
         self.theme = theme;
-        self.wallpaper = read_wallpaper(&theme)?;
+        self.wallpaper = Some(read_wallpaper(&theme)?);
         for (canvas, _) in &mut self.canvases {
-            canvas.set_theme(theme, Some(Some(&self.wallpaper)));
+            canvas.set_theme(theme, Some(self.wallpaper.as_ref()));
         }
         self.windows.set_style(style(&theme), appearance);
         Ok(())
@@ -126,7 +133,7 @@ impl Desk {
             let width_mm = if index == 0 { 0 } else { size.0 * 254 / 2000 };
             let screen = arrange(screens.last().copied(), size.0, size.1, width_mm, self.zoom);
             screens.push(screen);
-            let canvas = Canvas::new(screen, *size, self.theme, Some(&self.wallpaper));
+            let canvas = Canvas::new(screen, *size, self.theme, self.wallpaper.as_ref());
             let memory = Memory(vec![0; (size.0 * size.1 * 4) as usize]);
             self.canvases.push((canvas, memory));
         }

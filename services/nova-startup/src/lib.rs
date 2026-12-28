@@ -11,8 +11,8 @@ mod resources;
 
 pub use child::{Child, stop};
 pub use devices::{
-    DEVICE_PAGES, MAX_NEWS, News, add_driver, connect_all, connect_driver, give, identity,
-    read_news, start_devices, take_disks,
+    DEVICE_PAGES, MAX_NEWS, News, add_driver, connect_all, connect_driver, give, group, identity,
+    read_news, restrict_to_input, start_devices, take_disks,
 };
 use nova_rt::CallError;
 use nova_rt::process::Outcome;

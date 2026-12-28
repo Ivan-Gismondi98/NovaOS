@@ -53,6 +53,24 @@ impl Child {
         })
     }
 
+    /// Un processo già avviato, che riceve i messaggi su `channel`.
+    #[must_use]
+    pub fn adopt(
+        name: &'static str,
+        process: Process,
+        channel: Channel,
+        protocol: u32,
+        close_timeout: Duration,
+    ) -> Self {
+        Self {
+            name,
+            process,
+            channel: Some(channel),
+            protocol,
+            close_timeout,
+        }
+    }
+
     fn channel(&self) -> &Channel {
         match &self.channel {
             Some(channel) => channel,

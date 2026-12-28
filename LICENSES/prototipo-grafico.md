@@ -11,21 +11,30 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | sì | https://github.com/bluss/arrayvec |
 | `autocfg` | 1.5.2 | Apache-2.0 OR MIT |  | https://github.com/cuviper/autocfg |
 | `bitflags` | 2.13.2 | MIT OR Apache-2.0 | sì | https://github.com/bitflags/bitflags |
+| `block-buffer` | 0.12.3 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/utils |
 | `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | sì | https://github.com/Lokathor/bytemuck |
 | `bytemuck_derive` | 1.12.1 | Zlib OR Apache-2.0 OR MIT | sì | https://github.com/Lokathor/bytemuck |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |  | https://github.com/rust-lang/cfg-if |
 | `color` | 0.3.3 | Apache-2.0 OR MIT | sì | https://github.com/linebender/color |
 | `core_maths` | 0.1.1 | MIT | sì | https://github.com/robertbastian/core_maths |
 | `cosmic-text` | 0.19.0 | MIT OR Apache-2.0 |  | https://github.com/pop-os/cosmic-text |
+| `cpufeatures` | 0.3.2 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/utils |
 | `crc32fast` | 1.5.6 | MIT OR Apache-2.0 |  | https://github.com/srijs/rust-crc32fast |
+| `crypto-common` | 0.2.2 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/traits |
+| `curve25519-dalek` | 5.1.0 | BSD-3-Clause |  | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek |
+| `curve25519-dalek-derive` | 0.1.1 | MIT OR Apache-2.0 |  | https://github.com/dalek-cryptography/curve25519-dalek |
 | `data-url` | 0.3.2 | MIT OR Apache-2.0 |  | https://github.com/servo/rust-url |
+| `digest` | 0.11.3 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/traits |
 | `displaydoc` | 0.2.7 | MIT OR Apache-2.0 | sì | https://github.com/yaahc/displaydoc |
 | `dlmalloc` | 0.2.14 | MIT OR Apache-2.0 |  | https://github.com/alexcrichton/dlmalloc-rs |
+| `ed25519` | 3.0.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/signatures |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause |  | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek |
 | `etagere` | 0.3.1 | MIT OR Apache-2.0 | sì | https://github.com/nical/etagere |
 | `euclid` | 0.22.14 | MIT OR Apache-2.0 | sì | https://github.com/servo/euclid |
 | `fdeflate` | 0.3.7 | MIT OR Apache-2.0 |  | https://github.com/image-rs/fdeflate |
 | `fearless_simd` | 1.4.0 | Apache-2.0 OR MIT | sì | https://github.com/linebender/fearless_simd |
 | `fearless_simd_macros` | 0.1.0 | Apache-2.0 OR MIT | sì | https://github.com/linebender/fearless_simd |
+| `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause |  | https://github.com/mit-plv/fiat-crypto |
 | `filtra` | 0.1.1 | Apache-2.0 OR MIT |  | https://github.com/LaurenzV/filtra |
 | `filtra_core` | 0.1.1 | Apache-2.0 OR MIT |  | https://github.com/LaurenzV/filtra |
 | `filtra_kernels` | 0.1.1 | Apache-2.0 OR MIT |  | https://github.com/LaurenzV/filtra |
@@ -43,6 +52,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `harfrust` | 0.16.2 | MIT | sì | https://github.com/harfbuzz/harfrust |
 | `harfrust` | 0.5.2 | MIT |  | https://github.com/harfbuzz/harfrust |
 | `hashbrown` | 0.17.2 | MIT OR Apache-2.0 | sì | https://github.com/rust-lang/hashbrown |
+| `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/hybrid-array |
 | `icu_collections` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `icu_locale_core` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `icu_locale_fallback` | 2.4.0 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
@@ -94,10 +104,14 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `roxmltree` | 0.21.3 | MIT OR Apache-2.0 |  | https://github.com/RazrFalcon/roxmltree |
 | `rsext4` | 0.9.2 | Apache-2.0 |  | https://github.com/Starry-OS/rsext4 |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT |  | https://github.com/rust-lang/rustc-hash |
+| `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |  | https://github.com/djc/rustc-version-rs |
 | `self_cell` | 1.3.0 | Apache-2.0 OR GPL-2.0-only |  | https://github.com/Voultapher/self_cell |
+| `semver` | 1.0.28 | MIT OR Apache-2.0 |  | https://github.com/dtolnay/semver |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
 | `serde_core` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
 | `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |  | https://github.com/serde-rs/serde |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/hashes |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/traits |
 | `simd-adler32` | 0.3.10 | MIT |  | https://github.com/mcountryman/simd-adler32 |
 | `simplecss` | 0.2.2 | Apache-2.0 OR MIT |  | https://github.com/linebender/simplecss |
 | `siphasher` | 1.0.6 | MIT OR Apache-2.0 |  | https://github.com/jedisct1/rust-siphash |
@@ -109,8 +123,10 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `spin` | 0.12.3 | MIT | sì | https://codeberg.org/zesterer/spin |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 | sì | https://github.com/storyyeller/stable_deref_trait |
 | `strict-num` | 0.1.1 | MIT |  | https://github.com/RazrFalcon/strict-num |
+| `subtle` | 2.6.1 | BSD-3-Clause |  | https://github.com/dalek-cryptography/subtle |
 | `svgtypes` | 0.16.2 | Apache-2.0 OR MIT |  | https://github.com/linebender/svgtypes |
 | `swash` | 0.2.11 | Apache-2.0 OR MIT |  | https://github.com/dfrg/swash |
+| `syn` | 2.0.119 | MIT OR Apache-2.0 |  | https://github.com/dtolnay/syn |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | sì | https://github.com/dtolnay/syn |
 | `synstructure` | 0.14.0 | MIT | sì | https://github.com/mystor/synstructure |
 | `sys-locale` | 0.3.2 | MIT OR Apache-2.0 |  | https://github.com/1Password/sys-locale |
@@ -121,6 +137,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `tinystr` | 0.8.5 | Unicode-3.0 | sì | https://github.com/unicode-org/icu4x |
 | `tinyvec` | 1.13.3 | Zlib OR Apache-2.0 OR MIT |  | https://github.com/Lokathor/tinyvec |
 | `ttf-parser` | 0.25.1 | MIT OR Apache-2.0 |  | https://github.com/harfbuzz/ttf-parser |
+| `typenum` | 1.20.1 | MIT OR Apache-2.0 |  | https://github.com/paholg/typenum |
 | `unicode-bidi` | 0.3.18 | MIT OR Apache-2.0 |  | https://github.com/servo/unicode-bidi |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | sì | https://github.com/dtolnay/unicode-ident |
 | `unicode-linebreak` | 0.1.5 | Apache-2.0 |  | https://github.com/axelf4/unicode-linebreak |

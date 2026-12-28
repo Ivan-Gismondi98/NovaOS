@@ -4,6 +4,9 @@
 //! che si trova sugli altri dischi. Avvia i driver e consegna i dischi all'assistente, che decide con
 //! l'utente che cosa fare. Il supporto resta in sola lettura e non compare tra i dischi da modificare, e nemmeno
 //! gli altri dischi USB.
+//!
+//! Se il supporto contiene il servizio grafico, l'assistente ha uno schermo, una tastiera e un mouse, vedere
+//! [`graphics`]. Altrimenti è un programma senza schermo, che serve alle prove.
 
 #![no_std]
 #![no_main]
@@ -19,6 +22,7 @@ use nova_block_client::RemoteDisk;
 use nova_disk_driver::MANIFEST as DISK_DRIVER;
 use nova_install_medium::MEDIUM_PARTITION;
 use nova_partition::{Partition, Table};
+use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::{Outcome, Priority};
@@ -29,6 +33,8 @@ use nova_startup::{
 };
 use nova_supervision::{rescue, system};
 use nova_usb_driver::MANIFEST as USB_DRIVER;
+
+use crate::graphics::Graphics;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -50,6 +56,8 @@ macro_rules! log {
         let _ = nova_rt::log_format(format_args!($($argument)*));
     };
 }
+
+mod graphics;
 
 /// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
 #[unsafe(no_mangle)]
@@ -86,6 +94,7 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     log!("Ambiente di recupero avviato");
     let devices = start_devices(resources)?;
     add_driver(&devices, resources, "driver-disco", &DISK_DRIVER)?;
+    let mut graphics = Graphics::new(resources, &devices)?;
     let mut count = 0;
     let mut controllers = 0;
     let mut usb_controllers = 0;
@@ -103,14 +112,18 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
     }
 
     let pages = resources.pages.saturating_sub(OWN_PAGES + DEVICE_PAGES);
-    let assistant = Child::start(
-        rescue::MODULE,
-        resources.program(rescue::MODULE)?,
-        (pages, STACK_PAGES),
-        Priority::Inherited,
-        rescue::PROTOCOL,
-        CLOSE_TIMEOUT,
-    )?;
+    let assistant = match &mut graphics {
+        // Prima dei dischi: l'utente vede qualcosa mentre si attendono quelli lenti.
+        Some(graphics) => graphics.start_assistant(pages)?,
+        None => Child::start(
+            rescue::MODULE,
+            resources.program(rescue::MODULE)?,
+            (pages, STACK_PAGES),
+            Priority::Inherited,
+            rescue::PROTOCOL,
+            CLOSE_TIMEOUT,
+        )?,
+    };
     let mut has_medium = false;
     let abandoned = |news: News<'_>| {
         if !matches!(news, News::Added { .. }) {
@@ -145,17 +158,20 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
             abandoned,
         )?
     };
-    if let Some(medium) = find_usb_medium(&usb)? {
+    if let Some(medium) = find_usb_medium(&usb, graphics.as_mut())? {
         log!("Supporto trovato su un disco USB");
         assistant.send(rescue::MEDIUM, &[], Some(medium.0))?;
     }
     assistant.send(rescue::START, &[], None)?;
-    attend(&devices, &assistant)
+    attend(&devices, &assistant, graphics)
 }
 
 /// Cerca il supporto tra i dischi USB, che possono comparire più tardi degli altri. Quelli che non lo sono restano
 /// intatti: di solito sono chiavette con i file dell'utente.
-fn find_usb_medium(drivers: &[Channel]) -> Result<Option<Channel>, Error> {
+fn find_usb_medium(
+    drivers: &[Channel],
+    mut graphics: Option<&mut Graphics<'_>>,
+) -> Result<Option<Channel>, Error> {
     let end = nova_rt::now() + USB_TIMEOUT;
     let mut others = Vec::new();
     while !drivers.is_empty() && nova_rt::now() < end {
@@ -166,6 +182,9 @@ fn find_usb_medium(drivers: &[Channel]) -> Result<Option<Channel>, Error> {
                 Some(Found::Disk(disk)) => others.push(disk),
                 None => {}
             }
+        }
+        if let Some(graphics) = &mut graphics {
+            graphics.turn();
         }
         nova_rt::sleep(USB_RETRY).map_err(Error::Call)?;
     }
@@ -205,8 +224,12 @@ fn recognize(channel: Channel, has_medium: bool) -> Option<Found> {
     shared.ok().map(Found::Medium)
 }
 
-/// Attende l'assistente, controllando anche il gestore dei dispositivi.
-fn attend(devices: &Child, assistant: &Child) -> Result<Outcome, Error> {
+/// Attende l'assistente, controllando anche il gestore dei dispositivi e il servizio grafico.
+fn attend(
+    devices: &Child,
+    assistant: &Child,
+    mut graphics: Option<Graphics<'_>>,
+) -> Result<Outcome, Error> {
     loop {
         if let Some(outcome) = assistant.outcome()? {
             return Ok(outcome);
@@ -214,13 +237,28 @@ fn attend(devices: &Child, assistant: &Child) -> Result<Outcome, Error> {
         let mut data = [0; MAX_NEWS];
         while let Some(mut received) = devices.news(&mut data)? {
             let news = read_news(&mut received, &data)?.ok_or(Error::Reply)?;
+            if let Some(graphics) = &mut graphics {
+                graphics.note(&news);
+            }
             if !matches!(news, News::Added { .. }) {
-                // L'assistente se ne accorge dal canale di quel disco.
-                log!("Un disco non risponde più");
+                // Chi lo usa se ne accorge dal suo canale.
+                log!("Un dispositivo non risponde più");
             }
         }
-        let [process, _] = assistant.handles();
-        let [manager, news] = devices.handles();
-        wait(&[process, manager, news], None)?;
+        let mut timeout = None;
+        let mut handles = Vec::from(assistant.handles());
+        // Il canale serve solo a inviare: l'assistente può averlo già chiuso.
+        handles.truncate(1);
+        handles.extend(devices.handles());
+        if let Some(graphics) = &mut graphics {
+            timeout = graphics.turn();
+        }
+        if let Some(graphics) = &graphics {
+            handles.extend(graphics.handles());
+        }
+        match wait(&handles, timeout) {
+            Ok(_) | Err(CallError::TimedOut) => {}
+            Err(error) => return Err(error.into()),
+        }
     }
 }

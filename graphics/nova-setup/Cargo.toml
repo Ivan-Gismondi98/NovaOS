@@ -1,0 +1,30 @@
+[package]
+name = "nova-setup"
+description = "Installazione di NOVA OS dal supporto: sceglie il disco, mostra il piano e attende la conferma"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-install-plan = { path = "../../boot/nova-install-plan" }
+nova-partition = { path = "../../storage/nova-partition" }
+nova-ui = { path = "../nova-ui" }
+
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-block-client = { path = "../../drivers/nova-block-client" }
+nova-display-client = { path = "../../display/nova-display-client" }
+nova-filesystem = { path = "../../storage/nova-filesystem" }
+nova-install-medium = { path = "../../boot/nova-install-medium" }
+nova-installer = { path = "../../boot/nova-installer" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+nova-system-image = { path = "../../boot/nova-system-image" }
+
+[dev-dependencies]
+nova-display-protocol = { path = "../../display/nova-display-protocol" }
+
+[lints]
+workspace = true
