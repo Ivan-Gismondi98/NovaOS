@@ -113,7 +113,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 44] = [
+const SETTINGS: [(&str, &str, Page); 45] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -148,6 +148,11 @@ const SETTINGS: [(&str, &str, Page); 44] = [
     (
         "Dimensione del dock",
         "scrivania grande piccolo icone",
+        Page::Desktop,
+    ),
+    (
+        "Pulsanti delle finestre",
+        "chiudi riduci ingrandisci titolo sinistra destra",
         Page::Desktop,
     ),
     (
