@@ -381,25 +381,71 @@ pub(crate) fn check_voice(directory: &Path, phrases: &[&str]) -> Result<(), Erro
 /// Frase che lo scenario `voce-naturale` lascia finire.
 const NATURAL_PHRASE: &str = PHRASES[1];
 
-/// La voce naturale deve dire una frase per intero, come su Linux. Ha metà dei campioni al secondo della scheda audio:
-/// quelli in mezzo li calcola la conversione, gli altri non cambiano.
+/// Somiglianza richiesta, dove 1 è lo stesso suono. Le funzioni matematiche di Linux e di NOVA OS arrotondano in modo
+/// diverso, e il modello parte ogni volta da ciò che ha già detto: i campioni non sono identici.
+const NATURAL_LIKENESS: f64 = 0.95;
+/// Campioni con cui si trova l'inizio della frase.
+const PROBE: usize = 1920;
+
+/// La voce naturale deve dire una frase per intero e senza pause, come su Linux.
 pub(crate) fn check_natural_voice(directory: &Path) -> Result<(), Error> {
     let path = directory.join("frase-naturale.raw");
     natural_voice::say(NATURAL_PHRASE, &path)?;
     let samples = fs::read(&path)?;
     let samples = samples.as_chunks::<2>().0.iter();
-    let expected: Vec<Near> = samples
-        .map(|sample| Near([i16::from_le_bytes(*sample); 2]))
-        .collect();
+    let expected: Vec<i16> = samples.map(|sample| i16::from_le_bytes(*sample)).collect();
     let played = read_played(directory)?;
-    let every_second = |start: usize| -> Vec<Near> {
-        let frames = played.iter().skip(start).step_by(2);
-        frames.copied().map(Near).collect()
-    };
-    find(&every_second(0), &expected)
-        .or_else(|_| find(&every_second(1), &expected))
-        .map_err(|found| format!("«{NATURAL_PHRASE}» non detta per intero: {found}"))?;
+    let likeness = natural_likeness(&played, &expected);
+    if likeness < NATURAL_LIKENESS {
+        return Err(format!(
+            "«{NATURAL_PHRASE}» non detta per intero: somiglianza {likeness:.3}, minima {NATURAL_LIKENESS}"
+        )
+        .into());
+    }
     Ok(())
+}
+
+/// Quanto somiglia a `expected` la parte di `played` che gli somiglia di più. La voce naturale ha metà dei campioni al
+/// secondo della scheda audio: quelli in mezzo li calcola la conversione.
+fn natural_likeness(played: &[Frame], expected: &[i16]) -> f64 {
+    let loudness = |part: &[i16]| {
+        part.iter()
+            .map(|&sample| i64::from(sample).pow(2))
+            .sum::<i64>()
+    };
+    let parts = expected.chunks_exact(PROBE).enumerate();
+    let Some((number, probe)) = parts.max_by_key(|(_, part)| loudness(part)) else {
+        return 0.0;
+    };
+    let whole = [0, 1].map(|start| {
+        let frames = played.iter().skip(start).step_by(2);
+        let samples: Vec<i16> = frames.map(|frame| frame[0]).collect();
+        let place = samples
+            .windows(PROBE)
+            .map(|part| likeness(part, probe))
+            .enumerate()
+            .max_by(|one, other| one.1.total_cmp(&other.1));
+        let start = place.and_then(|(place, _)| place.checked_sub(number * PROBE));
+        start
+            .and_then(|start| samples.get(start..start + expected.len()))
+            .map_or(0.0, |part| likeness(part, expected))
+    });
+    whole[0].max(whole[1])
+}
+
+/// Somiglianza tra due suoni della stessa durata, da -1 a 1. Un volume diverso non conta.
+fn likeness(one: &[i16], other: &[i16]) -> f64 {
+    let (mut product, mut first, mut second) = (0, 0, 0);
+    for (&one, &other) in one.iter().zip(other) {
+        let (one, other) = (i64::from(one), i64::from(other));
+        product += one * other;
+        first += one * one;
+        second += other * other;
+    }
+    if first == 0 || second == 0 {
+        return 0.0;
+    }
+    product as f64 / (first as f64 * second as f64).sqrt()
 }
 
 /// Campione uguale a un altro se la differenza è di pochi valori su 65.536.
@@ -551,6 +597,8 @@ fn find_together(frames: &[Frame]) -> Result<usize, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::*;
 
     /// I due brani insieme sono sfasati di un periodo.
@@ -578,6 +626,23 @@ mod tests {
     #[test]
     fn whole_pieces_are_found() {
         assert_eq!(find_pieces(&pieces()), Ok(()));
+    }
+
+    #[test]
+    fn a_natural_phrase_may_differ_slightly_but_not_stop() {
+        let expected: Vec<i16> = (0..PROBE as i32 * 4)
+            .map(|index| (index * index % 7919) as i16 - 3959)
+            .collect();
+        let play = |phrase: &[i16]| -> Vec<Frame> {
+            let frames = phrase.iter().flat_map(|&sample| [[sample + 9; 2], [0; 2]]);
+            iter::repeat_n([0; 2], 101).chain(frames).collect()
+        };
+        assert!(natural_likeness(&play(&expected), &expected) > 0.99);
+
+        let (first, rest) = expected.split_at(PROBE);
+        let paused = [first, &[0; 500], rest, &[0; 500]].concat();
+        assert!(natural_likeness(&play(&paused), &expected) < NATURAL_LIKENESS);
+        assert!(natural_likeness(&play(first), &expected) < NATURAL_LIKENESS);
     }
 
     #[test]
