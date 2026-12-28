@@ -1,0 +1,64 @@
+# 0255 — Anteprime delle finestre dal dock
+
+- **Stato:** Approvata la prima tappa; i dettagli sono da rivedere
+- **Data:** 28 dicembre 2026
+- **Approvata da:** Il Señor, con il piano, il 28 dicembre 2026. La seconda tappa richiede un'altra approvazione
+- **Riferimenti:** [panoramica](0133-panoramica.md), [ingrandimento del dock](0254-ingrandimento-del-dock.md), [barra e dock](0102-barra-dock-e-ripartenza.md)
+
+## Contesto
+
+Il dock indicava le applicazioni aperte, ma non le loro finestre. Per riconoscerne una servivano il menu Finestre o la panoramica, che copre tutto lo schermo.
+
+## Decisione
+
+| Tema | Scelta | Motivo |
+|---|---|---|
+| Quando compare | Dopo mezzo secondo con il mouse sulla stessa icona | Chi attraversa il dock vede solo i nomi |
+| Da un'icona all'altra | Con il pannello aperto si passa subito, senza attendere | L'attenzione è già sulle anteprime |
+| Quando si chiude | 0,3 secondi dopo che il mouse ha lasciato sia l'icona sia il pannello | È il tempo per attraversare lo spazio che li separa |
+| Che cosa contiene | Un'anteprima con il titolo per ogni finestra dell'applicazione, anche ridotta a icona o in un altro desktop, e in quel caso lo scrive | Il dock raggiunge già quelle finestre |
+| Ordine | Quello di apertura | Le anteprime non cambiano posto quando si usa una finestra |
+| Quante | Sei, o quelle che entrano nella larghezza dello schermo: le ultime usate. Delle altre si indica il numero | Più piccole non si riconoscerebbero |
+| Clic su un'anteprima | Porta davanti la finestra, e mostra il suo desktop | Come dal dock e dal menu |
+| Clic sull'icona | Funziona come prima. Il pannello si chiude e non torna finché non si indica un'altra icona | Non deve coprire la finestra appena scelta |
+| Dita, tastiera, menu aperti, Edit Mode | Nessun pannello | Un dito copre l'icona; la tastiera ha la panoramica e Alt+Tab |
+| Chi disegna le anteprime | Il servizio grafico, come nella panoramica | Il contenuto delle finestre non arriva alla scrivania |
+
+## Una superficie nuova
+
+La panoramica copre le finestre e prende la tastiera. Qui non deve accadere: chi sta scrivendo continua a farlo mentre guarda le anteprime. `Place::Previews` e `Place::PreviewsAbove` ricevono i clic, non prendono la tastiera quando compaiono e lasciano visibili le finestre. Le può aprire solo la scrivania, e `ShowPreviews` vale solo per queste e per la panoramica.
+
+## Costo
+
+Un'anteprima è la media dei punti che rappresenta. Su uno schermo denso se ne leggevano sedici per ogni pixel, cioè sessantaquattro per ogni punto al 200%. Ora il numero dipende dall'ingrandimento e la qualità, a parità di dimensioni, resta quella di uno schermo normale. Vale anche per la panoramica.
+
+Tempo mediano per immagine del servizio grafico, su Linux nel contenitore di sviluppo, con uno schermo 3840×2160 al 200% e finestre di 3200×1800 pixel:
+
+| Anteprime | Pannello ridisegnato per intero | Finestra che cambia per intero sotto al pannello |
+|---|---|---|
+| Nessuna | 7,4 ms | 21,1 ms |
+| Una | 8,8 ms | 22,5 ms |
+| Due | 10,1 ms | 23,9 ms |
+| Sei | 16,3 ms | 29,5 ms |
+
+A 60 immagini al secondo il limite è 16,7 ms. Il pannello, misurato sempre con la larghezza di sei anteprime, si ridisegna per intero solo mentre compare o scompare, per 200 ms: con sei finestre così grandi è al limite. Una finestra che cambia per intero lo superava già senza anteprime. **Su un computer fisico non è ancora misurato.**
+
+## Alternative
+
+- **Mostrare il pannello solo con due o più finestre.** Più discreto, ma non si vedrebbe che cosa contiene una finestra ridotta a icona.
+- **Solo le finestre del desktop visibile.** Il dock porterebbe però a finestre che il pannello non mostra.
+- **Un interruttore nelle Impostazioni.** Si può aggiungere.
+
+## Conseguenze
+
+- Chi guarda lo schermo può vedere il contenuto di una finestra ridotta a icona, come già nella panoramica.
+- Se la scrivania si interrompe, il pannello sparisce con lei e le finestre continuano.
+- Non si chiude con la tastiera: basta spostare il mouse o premere l'icona.
+
+## Seconda tappa, da approvare
+
+Un pulsante per chiudere una finestra dalla sua anteprima, e il pannello aperto dalla tastiera quando il dock ha il focus.
+
+## Verifica
+
+Su Linux, prove di `nova-desktop` (attese, passaggio tra icona e pannello, più finestre, finestre nascoste, clic, dito, tastiera, menu) e di `nova-window-manager` (posto, clic, tastiera, diritti). In QEMU gli scenari `anteprime` (in basso e a sinistra) e `impostazioni` (a sinistra) confrontano ogni punto dello schermo.

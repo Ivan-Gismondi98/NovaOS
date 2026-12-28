@@ -1243,6 +1243,10 @@ fn prepare_desktop<'a>(
             &[(1001, COSMIC), (1002, DEEP_BLUE)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::Previews => (
+            &[(1001, COSMIC)][..],
+            "preferita = appunti\npreferita = ricette\n",
+        ),
         Script::Launcher => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Settings => (&[(1001, GLASS)][..], ""),
         Script::Network | Script::Shortcuts | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),

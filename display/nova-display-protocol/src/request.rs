@@ -143,7 +143,7 @@ pub enum Request {
     ShowDesktop(u8),
     /// Sposta la finestra con questo numero in un desktop, e lo mostra.
     MoveToDesktop(u64, u8),
-    /// Anteprime da mostrare in una superficie [`crate::Place::Free`], al posto di quelle di prima.
+    /// Anteprime da mostrare in una superficie che può averne, vedere [`crate::Place::has_previews`], al posto di quelle di prima.
     ShowPreviews(WindowId, Previews),
     /// Blocca lo schermo, se l'utente può poi sbloccarlo.
     Lock,

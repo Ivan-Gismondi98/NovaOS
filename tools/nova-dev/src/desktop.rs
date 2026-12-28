@@ -71,6 +71,7 @@ pub(crate) enum Script {
     Zone,
     /// Tutto più grande, a scelta di ogni utente.
     Zoom,
+    Previews,
     /// Scorciatoie scelte da ogni utente.
     Shortcuts,
     /// Gesti scelti dall'utente.
@@ -136,6 +137,7 @@ impl Script {
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
             Self::Zoom => "ingrandimento",
+            Self::Previews => "anteprime",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
             Self::Gestures => "gesti",
@@ -251,6 +253,10 @@ pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Res
 
 pub(crate) fn check_zoom(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Zoom, directory, log, end)
+}
+
+pub(crate) fn check_previews(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Previews, directory, log, end)
 }
 
 pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

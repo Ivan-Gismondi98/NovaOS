@@ -11,8 +11,8 @@ use nova_display_protocol::control::{Program as Access, Rights};
 use nova_display_protocol::{
     Appearance, Button, Configuration, Cursor, Damage, Denial, Desktops, EventKind, Image, Images,
     KeyboardLayout, Layout, MAX_EVENTS, Margins, Message, Modifiers, Motion, News, Notification,
-    Operation, Panel, Phase, Place, Point, Pointing, Refusal, Request, Scale, Shortcut, Size,
-    Speech, ThemeName, Title, WindowId,
+    Operation, Panel, Phase, Place, Point, Pointing, Previews, Refusal, Request, Scale, Shortcut,
+    Size, Slot, Speech, ThemeName, Title, WindowId,
 };
 
 use crate::*;
@@ -1891,6 +1891,66 @@ fn notes_are_only_seen() {
     assert_eq!(manager.focused(), Some(window));
     let hit = manager.hit(at(100, 210));
     assert!(hit.is_none_or(|(key, _)| key.client == program.client));
+}
+
+#[test]
+fn previews_beside_the_dock_leave_windows_and_keyboard_alone() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let window = program.show_key(&mut manager, 1);
+    let mut place = |manager: &mut WindowManager, number, place| {
+        let panel = Panel {
+            place,
+            border: 2,
+            gap: 0,
+            radius: 0,
+        };
+        desktop.panel(manager, number, panel, size(204, 104));
+        let key = desktop.key(number);
+        (key, manager.window(key).unwrap().content_bounds())
+    };
+    let (_, beside) = place(&mut manager, 8, Place::Previews { x: 90, y: 200 });
+    assert_eq!(beside, Bounds::new(88, 198, 204, 104));
+    let (key, above) = place(&mut manager, 9, Place::PreviewsAbove { x: 960, y: 90 });
+    assert_eq!(above, Bounds::new(960 - 102, 1080 - 90 - 102, 204, 104));
+    assert_eq!(manager.focused(), Some(window));
+    assert!(!manager.is_covered(manager.screens()[0]));
+    assert_eq!(manager.hit(at(960, 950)), Some((key, Part::Content)));
+
+    let number = manager.window(window).unwrap().number;
+    let slot = Slot {
+        number,
+        x: 10,
+        y: 10,
+        width: 90,
+        height: 90,
+    };
+    let previews = Previews::new([slot]);
+    // Anche di una finestra che non si vede.
+    manager.minimize(window);
+    for (panel, count) in [(key.window, 1), (WindowId(BAR), 0)] {
+        desktop.ask(&mut manager, &Request::ShowPreviews(panel, previews));
+        assert_eq!(manager.previews(desktop.key(panel.0)).count(), count);
+    }
+
+    // Un programma qualsiasi non può aprire una superficie così.
+    let request = Request::OpenPanel {
+        window: WindowId(9),
+        panel: Panel {
+            place: Place::Previews { x: 0, y: 0 },
+            border: 0,
+            gap: 0,
+            radius: 0,
+        },
+        size: size(100, 100),
+    };
+    program.ask(&mut manager, &request);
+    let refused = EventKind::Refused(Refusal::Forbidden);
+    assert!(program.take(&mut manager, 9).contains(&refused));
+    let request = Request::ShowPreviews(window.window, previews);
+    assert_eq!(manager.request(program.client, &request), Err(Violation));
 }
 
 #[test]

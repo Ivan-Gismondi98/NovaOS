@@ -239,10 +239,12 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("scrivania")?;
     session.click_in(Role::Radio, "A sinistra")?;
     session.look("dock-a-sinistra")?;
-    session.point_to(Part::Dock, "Impostazioni")?;
-    session.look("dock-a-sinistra-ingrandito")?;
+    session.rest_on("Impostazioni")?;
+    session.look("dock-a-sinistra-anteprima")?;
 
     session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
+    // Le anteprime si chiudono da sole.
+    session.await_change()?;
     session.look("permessi")?;
     session.click_in(Role::Switch, "Usare la rete")?;
     session.look("rete-concessa")?;
@@ -2252,6 +2254,56 @@ fn anna_hears(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Anteprime delle finestre accanto al dock. Le due applicazioni sono lo stesso programma, con lo stesso titolo.
+fn mario_previews(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("insieme")?;
+    session.minimize()?;
+    session.look("ridotta")?;
+    session.rest_on("Appunti")?;
+    session.look("anteprima")?;
+    // Da un'icona all'altra non si attende di nuovo.
+    session.point_to(Part::Dock, "Ricette")?;
+    session.look("anteprima-ridotta")?;
+    session.point_to(Part::Peek, "Appunti")?;
+    session.look("sul-pannello")?;
+    session.click(Part::Peek, "Appunti")?;
+    session.look("riaperta")?;
+    session.rest_on("Appunti")?;
+    session.look("di-nuovo-anteprima")?;
+    session.point_at(640, 300)?;
+    session.await_change()?;
+    session.look("chiusa")?;
+    // Dopo un clic sull'icona il pannello non copre la finestra.
+    session.click(Part::Dock, "Appunti")?;
+    session.line("riposa 1");
+    session.look("dopo-il-clic")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Accanto al dock laterale, una finestra di un altro desktop.
+fn anna_previews(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.next_desktop(true)?;
+    session.look("secondo")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("ricette")?;
+    session.rest_on("Appunti")?;
+    session.look("altro-desktop")?;
+    session.click(Part::Peek, "Appunti")?;
+    session.look("ritrovata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Due finestre in due desktop, spostate e ritrovate dal menu.
 fn mario_desktops(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2467,6 +2519,11 @@ const CONTROLS: [Turn; 2] = [
 const LAYOUTS: [Turn; 2] = [
     ("mario", "", mario_layout, End::LogOut),
     ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
+];
+
+const PREVIEWS: [Turn; 2] = [
+    ("mario", "", mario_previews, End::LogOut),
+    ("anna", COSMIC, anna_previews, End::ShutDown),
 ];
 
 const VIRTUAL_DESKTOPS: [Turn; 3] = [
@@ -2872,6 +2929,7 @@ fn main() -> Outcome {
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
+        Some("anteprime") => (PREVIEWS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         Some("suoni-spenti") => (QUIET.to_vec(), &[]),

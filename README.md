@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 32% fatto, 68% da fare.**
 
-Su 280 voci, 8 sono complete, 208 funzionano solo in QEMU e 64 sono da fare.
+Su 282 voci, 8 sono complete, 209 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 280 voci, 8 sono complete, 208 funzionano solo in QEMU e 64 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 71 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 72 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -241,6 +241,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![Il dock di NOVA OS in basso e a sinistra: l'icona sotto al puntatore è la più grande, le vicine crescono meno](docs/design/prototipo/nova-os-dock.jpg)
 
 *Schermate reali in QEMU, ritagliate e affiancate.*
+
+- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Chi sta scrivendo può continuare: il pannello non prende la tastiera.
+
+![Le anteprime accanto al dock: in NOVA Pure sopra l'icona, in NOVA Cosmic alla sua destra con la finestra di un altro desktop](docs/design/prototipo/nova-os-anteprime.jpg)
+
+*Schermate dello scenario `anteprime`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
 - Il launcher cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.

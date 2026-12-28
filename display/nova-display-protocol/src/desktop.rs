@@ -31,6 +31,11 @@ pub enum Place {
     Center,
     /// Come [`Self::Menu`], ma `y` è la distanza della parte utile dal lato inferiore: cresce verso l'alto.
     MenuAbove { x: u16, y: u16 },
+    /// Accanto a un punto come [`Self::Note`], ma riceve i clic e può mostrare anteprime. Non riceve la tastiera quando
+    /// compare e lascia visibili le finestre sotto.
+    Previews { x: u16, y: u16 },
+    /// Come [`Self::Previews`], ma nel posto di [`Self::NoteAbove`].
+    PreviewsAbove { x: u16, y: u16 },
 }
 
 impl Place {
@@ -38,6 +43,15 @@ impl Place {
     #[must_use]
     pub fn is_note(self) -> bool {
         matches!(self, Self::Note { .. } | Self::NoteAbove { .. })
+    }
+
+    /// Può mostrare [`Previews`].
+    #[must_use]
+    pub fn has_previews(self) -> bool {
+        matches!(
+            self,
+            Self::Free | Self::Previews { .. } | Self::PreviewsAbove { .. }
+        )
     }
 }
 
@@ -68,6 +82,8 @@ impl Panel {
             Place::Free => (7, 0, 0),
             Place::Center => (8, 0, 0),
             Place::MenuAbove { x, y } => (9, x, y),
+            Place::Previews { x, y } => (10, x, y),
+            Place::PreviewsAbove { x, y } => (11, x, y),
         };
         let mut data = [kind; Self::LENGTH];
         let numbers = [x, y, self.border, self.gap, self.radius];
@@ -94,6 +110,8 @@ impl Panel {
             (7, 0, 0) => Place::Free,
             (8, 0, 0) => Place::Center,
             (9, ..) => Place::MenuAbove { x, y },
+            (10, ..) => Place::Previews { x, y },
+            (11, ..) => Place::PreviewsAbove { x, y },
             _ => return None,
         };
         Some(Self {
@@ -440,6 +458,13 @@ mod tests {
         let data = panel.encode();
         assert_eq!(Panel::decode(&data), Some(panel));
         assert_eq!(Panel::decode(&data[1..]), None);
+        for place in [
+            Place::Previews { x: 1, y: 2 },
+            Place::PreviewsAbove { x: 1, y: 2 },
+        ] {
+            let panel = Panel { place, ..panel };
+            assert_eq!(Panel::decode(&panel.encode()), Some(panel));
+        }
         for kind in [0, 1, 2, 6, 7, 8] {
             let mut data = data;
             data[0] = kind;
