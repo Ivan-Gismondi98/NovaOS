@@ -1,5 +1,6 @@
 //! Frase in corso, inviata al servizio audio.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use nova_audio_client::{Audio, CHANNELS, Error, PERIOD, Playback, SERVICE, SILENCE};
@@ -11,46 +12,62 @@ use nova_voice::sound::Converter;
 const NOW: Option<Duration> = Some(Duration::ZERO);
 
 struct Phrase {
+    converter: Rc<Converter>,
     samples: Vec<i16>,
+    /// Falso se arriveranno altri campioni.
+    is_complete: bool,
     /// Prossimo campione da inviare, dopo la conversione.
     next: usize,
     playback: Playback,
 }
 
+#[derive(Default)]
 pub(crate) struct Player {
-    converter: Converter,
     audio: Option<Audio>,
     phrase: Option<Phrase>,
 }
 
 impl Player {
-    pub(crate) fn new() -> Self {
-        Self {
-            converter: Converter::default(),
-            audio: None,
-            phrase: None,
-        }
-    }
-
     pub(crate) fn handles(&self) -> impl Iterator<Item = &Handle> {
         self.phrase
             .iter()
             .flat_map(|phrase| phrase.playback.handles())
     }
 
-    /// Falso se non si può sentire.
-    pub(crate) fn start(&mut self, manager: &mut Manager, samples: Vec<i16>) -> bool {
+    /// Prepara una frase i cui campioni arriveranno con [`Self::change`]. Falso se non si può sentire.
+    pub(crate) fn start(&mut self, manager: &mut Manager, converter: &Rc<Converter>) -> bool {
         self.stop();
-        let Some(playback) = self.open(manager) else {
-            return false;
-        };
-        self.phrase = Some(Phrase {
-            samples,
+        self.phrase = self.open(manager).map(|playback| Phrase {
+            converter: Rc::clone(converter),
+            samples: Vec::new(),
+            is_complete: false,
             next: 0,
             playback,
         });
-        self.advance();
         self.phrase.is_some()
+    }
+
+    /// Vero se una frase non è ancora uscita per intero.
+    pub(crate) fn is_speaking(&self) -> bool {
+        self.phrase.is_some()
+    }
+
+    /// `change` aggiunge campioni alla frase in corso e dice se ora è completa.
+    pub(crate) fn change(&mut self, change: impl FnOnce(&mut Vec<i16>) -> bool) {
+        if let Some(phrase) = &mut self.phrase {
+            phrase.is_complete = change(&mut phrase.samples);
+        }
+        self.advance();
+    }
+
+    /// Dice la frase in corso, di cui non è uscito ancora nulla, con un'altra voce.
+    pub(crate) fn replace(&mut self, converter: &Rc<Converter>, samples: Vec<i16>) {
+        if let Some(phrase) = &mut self.phrase {
+            phrase.converter = Rc::clone(converter);
+            phrase.samples = samples;
+            phrase.is_complete = true;
+        }
+        self.advance();
     }
 
     /// Il suono non ancora uscito va perso.
@@ -60,9 +77,7 @@ impl Player {
 
     /// Invia ciò per cui c'è posto.
     pub(crate) fn advance(&mut self) {
-        let converter = &self.converter;
-        self.phrase
-            .take_if(|phrase| phrase.advance(converter) != Ok(false));
+        self.phrase.take_if(|phrase| phrase.advance() != Ok(false));
     }
 
     fn open(&mut self, manager: &mut Manager) -> Option<Playback> {
@@ -90,13 +105,20 @@ impl Player {
 
 impl Phrase {
     /// Vero se la frase è uscita per intero.
-    fn advance(&mut self, converter: &Converter) -> Result<bool, Error> {
-        let length = Converter::length(self.samples.len());
+    fn advance(&mut self) -> Result<bool, Error> {
+        let length = if self.is_complete {
+            self.converter.length(self.samples.len())
+        } else {
+            // Solo periodi interi: gli altri si completano con i campioni che arriveranno.
+            let ready = self.converter.ready(self.samples.len());
+            self.next + ready.saturating_sub(self.next) / PERIOD * PERIOD
+        };
         while self.next < length {
             let mut period = SILENCE;
             let count = PERIOD.min(length - self.next);
             for (index, frame) in period.iter_mut().take(count).enumerate() {
-                *frame = [converter.sample(&self.samples, self.next + index); CHANNELS];
+                let sample = self.converter.sample(&self.samples, self.next + index);
+                *frame = [sample; CHANNELS];
             }
             match self.playback.write(&period, NOW) {
                 Ok(()) => self.next += count,
@@ -104,6 +126,6 @@ impl Phrase {
                 Err(error) => return Err(error),
             }
         }
-        Ok(self.playback.waiting()? == 0)
+        Ok(self.is_complete && self.playback.waiting()? == 0)
     }
 }

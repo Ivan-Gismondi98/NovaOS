@@ -1,4 +1,4 @@
-//! Dal formato di eSpeak NG a quello del servizio audio.
+//! Dal formato delle voci a quello del servizio audio.
 
 use std::f32::consts::PI;
 
@@ -6,22 +6,25 @@ use std::f32::consts::PI;
 pub const SOURCE_RATE: usize = 22_050;
 /// Campioni al secondo del servizio audio.
 pub const RATE: usize = 48_000;
-/// Tra due campioni di partenza ci sono tante posizioni quante ne indica il rapporto ridotto, 320 a 147.
-const POSITIONS: usize = 320;
-const STEP: usize = 147;
-const _: () = assert!(RATE * STEP == SOURCE_RATE * POSITIONS);
 
 /// Campioni di partenza che contribuiscono a ciascuno di quelli d'arrivo.
 const TAPS: usize = 16;
 
-/// Pesi dei campioni di partenza per ogni posizione. Con la sola interpolazione tra i due campioni vicini si sente un
-/// fruscio acuto.
-pub struct Converter(Vec<[f32; TAPS]>);
+pub struct Converter {
+    /// Pesi dei campioni di partenza per ogni posizione tra due di loro. Con la sola interpolazione tra i due vicini si
+    /// sente un fruscio acuto.
+    weights: Vec<[f32; TAPS]>,
+    /// Posizioni da un campione d'arrivo al successivo.
+    step: usize,
+}
 
-impl Default for Converter {
-    fn default() -> Self {
-        let rows = (0..POSITIONS).map(|position| {
-            let fraction = position as f32 / POSITIONS as f32;
+impl Converter {
+    /// Per una voce con `rate` campioni al secondo.
+    pub fn new(rate: usize) -> Self {
+        let common = common_divisor(RATE, rate);
+        let positions = RATE / common;
+        let rows = (0..positions).map(|position| {
+            let fraction = position as f32 / positions as f32;
             let row: [f32; TAPS] = std::array::from_fn(|tap| {
                 let distance = tap as f32 - (TAPS / 2 - 1) as f32 - fraction;
                 let window = 0.5 + 0.5 * (PI * distance / (TAPS / 2) as f32).cos();
@@ -31,22 +34,29 @@ impl Default for Converter {
             let total: f32 = row.iter().sum();
             row.map(|weight| weight / total)
         });
-        Self(rows.collect())
+        Self {
+            weights: rows.collect(),
+            step: rate / common,
+        }
     }
-}
 
-impl Converter {
     /// Quanti campioni diventano `length` campioni di partenza.
-    pub fn length(length: usize) -> usize {
-        length * POSITIONS / STEP
+    pub fn length(&self, length: usize) -> usize {
+        length * self.weights.len() / self.step
+    }
+
+    /// Come [`Self::length`], se altri campioni di partenza devono ancora arrivare: quelli d'arrivo che ne dipendono non
+    /// si contano.
+    pub fn ready(&self, length: usize) -> usize {
+        self.length(length.saturating_sub(TAPS / 2))
     }
 
     /// Campione d'arrivo numero `index`. Oltre i due estremi c'è silenzio.
     pub fn sample(&self, source: &[i16], index: usize) -> i16 {
-        let position = index * STEP;
-        let weights = &self.0[position % POSITIONS];
+        let position = index * self.step;
+        let weights = &self.weights[position % self.weights.len()];
         // `first` è avanti di TAPS / 2 - 1, così non diventa mai negativo.
-        let first = position / POSITIONS;
+        let first = position / self.weights.len();
         let mut total = 0.0;
         for (tap, weight) in weights.iter().enumerate() {
             let sample = (first + tap)
@@ -57,6 +67,13 @@ impl Converter {
         // La conversione si ferma ai valori estremi.
         total.round() as i16
     }
+}
+
+fn common_divisor(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
 }
 
 fn sinc(x: f32) -> f32 {
@@ -71,27 +88,31 @@ fn sinc(x: f32) -> f32 {
 mod tests {
     use super::*;
 
-    fn convert(source: &[i16]) -> Vec<i16> {
-        let converter = Converter::default();
-        (0..Converter::length(source.len()))
+    /// Frequenze delle due voci.
+    const RATES: [usize; 2] = [SOURCE_RATE, 24_000];
+
+    fn convert(rate: usize, source: &[i16]) -> Vec<i16> {
+        let converter = Converter::new(rate);
+        (0..converter.length(source.len()))
             .map(|index| converter.sample(source, index))
             .collect()
     }
 
     #[test]
     fn duration_is_preserved() {
-        assert_eq!(Converter::length(SOURCE_RATE), RATE);
-        assert_eq!(convert(&[]), []);
+        for rate in RATES {
+            assert_eq!(Converter::new(rate).length(rate), RATE);
+            assert_eq!(convert(rate, &[]), []);
+        }
     }
 
     #[test]
     fn constant_sound_stays_constant() {
-        let result = convert(&[1000; 200]);
-        assert!(
-            result[20..400]
-                .iter()
-                .all(|sample| (999..=1001).contains(sample))
-        );
+        for rate in RATES {
+            let result = convert(rate, &[1000; 220]);
+            let mut middle = result[20..400].iter();
+            assert!(middle.all(|sample| (999..=1001).contains(sample)));
+        }
     }
 
     #[test]
@@ -99,12 +120,14 @@ mod tests {
         let tone = |rate: usize, index: usize| {
             (2.0 * PI * 1000.0 * index as f32 / rate as f32).sin() * 20_000.0
         };
-        let source: Vec<_> = (0..SOURCE_RATE / 10)
-            .map(|index| tone(SOURCE_RATE, index) as i16)
-            .collect();
-        let result = convert(&source);
-        for (index, sample) in result.iter().enumerate().skip(50).take(4500) {
-            assert!((f32::from(*sample) - tone(RATE, index)).abs() < 100.0);
+        for rate in RATES {
+            let source: Vec<_> = (0..rate / 10)
+                .map(|index| tone(rate, index) as i16)
+                .collect();
+            let result = convert(rate, &source);
+            for (index, sample) in result.iter().enumerate().skip(50).take(4500) {
+                assert!((f32::from(*sample) - tone(RATE, index)).abs() < 100.0);
+            }
         }
     }
 
@@ -113,9 +136,27 @@ mod tests {
         let source: Vec<_> = (0..400)
             .map(|index| if index % 40 < 20 { i16::MAX } else { i16::MIN })
             .collect();
-        let result = convert(&source);
-        // A metà di ogni semionda il segno è quello giusto.
-        assert!(result[Converter::length(210)] > 30_000);
-        assert!(result[Converter::length(230)] < -30_000);
+        for rate in RATES {
+            let result = convert(rate, &source);
+            let length = |length| Converter::new(rate).length(length);
+            // A metà di ogni semionda il segno è quello giusto.
+            assert!(result[length(210)] > 30_000);
+            assert!(result[length(230)] < -30_000);
+        }
+    }
+
+    #[test]
+    fn ready_samples_do_not_change() {
+        let source: Vec<_> = (0..300).map(|index| (index * 97 % 5000) as i16).collect();
+        for rate in RATES {
+            let converter = Converter::new(rate);
+            assert_eq!(converter.ready(0), 0);
+            for length in [9, 10, 150] {
+                for index in 0..converter.ready(length) {
+                    let expected = converter.sample(&source, index);
+                    assert_eq!(converter.sample(&source[..length], index), expected);
+                }
+            }
+        }
     }
 }

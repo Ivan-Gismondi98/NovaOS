@@ -5,6 +5,8 @@
 //! file. Senza audio resta muto e il computer funziona lo stesso.
 
 #[cfg(target_os = "nova")]
+mod launch;
+#[cfg(target_os = "nova")]
 mod player;
 #[cfg(target_os = "nova")]
 mod service;

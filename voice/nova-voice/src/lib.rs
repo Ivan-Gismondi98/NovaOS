@@ -4,5 +4,6 @@
 
 #[cfg(feature = "supporto")]
 pub mod folder;
+pub mod natural;
 pub mod sound;
 pub mod speech;

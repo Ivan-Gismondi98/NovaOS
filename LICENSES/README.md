@@ -103,6 +103,8 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 `voice/nova-voice` usa eSpeak NG, con licenza **GPL-3.0-or-later**, in un programma separato: l'elenco completo e ciò che comporta sono in [voce.md](voce.md).
 
+`voice/nova-natural-voice` usa Pocket TTS: librerie con licenze permissive e un modello di Kyutai con licenza **CC BY 4.0**, che chiede di citare l'autore. L'elenco completo è in [voce-naturale.md](voce-naturale.md).
+
 ### Programmi di terze parti
 
 [hexyl](hexyl.md) 0.17.0, MIT OR Apache-2.0, sul disco di prova dello scenario `std`.

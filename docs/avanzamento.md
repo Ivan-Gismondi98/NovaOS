@@ -276,6 +276,7 @@ Peso 8, in corso.
 - QEMU, `gesti`: tempo del doppio clic e movimento tollerato in ogni applicazione, a scelta dell'utente
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
 - QEMU, `voce`: voce italiana del lettore dello schermo, che si accende anche prima dell'accesso
+- QEMU, `voce-naturale`: voce naturale del lettore dello schermo, con quella di prima come riserva
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `scorciatoie`: tastiera italiana o americana, a scelta di ogni utente e alla schermata di accesso
 - QEMU, `scorciatoie`: tastiere britannica, francese, spagnola e tedesca, con i tasti morti

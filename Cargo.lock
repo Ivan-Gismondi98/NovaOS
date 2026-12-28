@@ -2562,6 +2562,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-voice-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-volume-manager"
 version = "0.0.0"
 dependencies = [

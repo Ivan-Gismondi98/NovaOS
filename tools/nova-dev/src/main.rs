@@ -25,6 +25,7 @@ mod interactive;
 mod known_cards;
 mod limine;
 mod linux;
+mod natural_voice;
 mod network;
 mod portable;
 mod preferences;

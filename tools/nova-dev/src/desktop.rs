@@ -109,6 +109,10 @@ pub(crate) enum Script {
     Reader,
     /// La voce del sistema, ascoltata da una scheda audio.
     Voice,
+    /// Come sopra, con la voce naturale.
+    NaturalVoice,
+    /// Come [`Self::Voice`], con una voce naturale troppo lenta.
+    SlowVoice,
     /// Lo schermo si blocca da solo se nessuno usa il computer.
     Idle,
     /// Controllo e riparazione di un disco esterno, anche con il lettore dello schermo.
@@ -172,6 +176,8 @@ impl Script {
             Self::Login => "accesso",
             Self::Reader => "lettore",
             Self::Voice => "voce",
+            Self::NaturalVoice => "voce-naturale",
+            Self::SlowVoice => "voce-riserva",
             Self::Idle => "inattivita",
             Self::Repairs => "rustydisks",
             Self::Security => "rustysecurity",
@@ -360,6 +366,24 @@ pub(crate) fn check_reader(directory: &Path, log: &Path, end: Instant) -> Result
 
 pub(crate) fn check_voice(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Voice, directory, log, end)?;
+    check_uninterrupted(log)
+}
+
+pub(crate) fn check_natural_voice(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::NaturalVoice, directory, log, end)?;
+    check_uninterrupted(log)
+}
+
+pub(crate) fn check_slow_voice(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::SlowVoice, directory, log, end)?;
+    check_uninterrupted(log)?;
+    if fs::read_to_string(log)?.contains("Voce naturale: prima frase") {
+        return Err("la voce naturale non doveva arrivare in tempo".into());
+    }
+    Ok(())
+}
+
+fn check_uninterrupted(log: &Path) -> Result<(), Error> {
     if fs::read_to_string(log)?.contains("Lettore dello schermo interrotto") {
         return Err("la voce si è interrotta".into());
     }
@@ -500,6 +524,11 @@ fn run(
         ["con-calma"] => {
             user.expect_work();
             Ok(())
+        }
+        // Il lavoro di cui si attende la fine può durare quanto tutta la prova.
+        ["attendi-con-calma", ..] => {
+            let message = line.split_once(' ').map_or("", |(_, message)| message);
+            user.wait_patiently(message)
         }
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),

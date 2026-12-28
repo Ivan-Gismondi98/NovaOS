@@ -64,6 +64,8 @@ const SHOWN: &str = "10:30";
 const MINUTES: u64 = 6;
 /// Con il motore vero di NOVA Browser, che in QEMU è lento.
 const MANY_MINUTES: u64 = 20;
+/// Con la voce naturale, che in emulazione prepara una frase in un quarto d'ora.
+const NATURAL_VOICE_MINUTES: u64 = 40;
 /// Applicazioni installate, che sono lo stesso programma.
 pub(crate) const APPLICATIONS: [&str; 2] = ["appunti", "ricette"];
 /// Applicazione del sistema, con la descrizione del suo manifesto.
@@ -340,6 +342,8 @@ pub(crate) struct Session {
     page: Wanted,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
+    /// La voce naturale è in emulazione.
+    pub(crate) is_natural_voice: bool,
     /// La parte con l'orologio, com'era l'ultima volta.
     clock: Strip,
     /// Come è finita la sessione.
@@ -560,6 +564,7 @@ impl Session {
             opener: Opener::default(),
             page: Wanted::default(),
             clocks: 0,
+            is_natural_voice: false,
             clock: Strip::default(),
             end: None,
             guard: None,
@@ -2406,7 +2411,9 @@ impl Session {
     /// Disegna la parte con l'orologio per ogni minuto in cui la prova può trovarsi.
     fn write_clock(&mut self) -> Outcome {
         let mut favorites = self.state.applications().favorites().iter();
-        let minutes = if favorites.any(|name| name == BROWSER) {
+        let minutes = if self.is_natural_voice {
+            NATURAL_VOICE_MINUTES
+        } else if favorites.any(|name| name == BROWSER) {
             MANY_MINUTES
         } else {
             MINUTES

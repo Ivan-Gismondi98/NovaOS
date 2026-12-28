@@ -6,7 +6,7 @@ use std::thread;
 
 use crate::cli::VmOptions;
 use crate::desktop::Script;
-use crate::{Error, engine, image, linux, std_library, vm, volume};
+use crate::{Error, engine, image, linux, natural_voice, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -3613,6 +3613,42 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "voce-naturale",
+        description: "voce naturale del lettore dello schermo, ascoltata da una scheda audio",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::NaturalVoice),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Lettore dello schermo pronto",
+            "Voce naturale pronta",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "voce-riserva",
+        description: "eSpeak NG quando la voce naturale non arriva in tempo",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::SlowVoice),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Lettore dello schermo pronto",
+            "Voce naturale pronta",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "inattivita",
         description: "blocco dello schermo dopo un minuto senza usare il computer",
         program: Program::Kernel,
@@ -3773,6 +3809,7 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     linux::programs()?;
+    natural_voice::build()?;
     volume::reference_program(&["build"])?;
     volume::reference_windows("schermate", &["build"])?;
     volume::reference_windows("interazione", &["build"])?;
@@ -3798,6 +3835,12 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                     "Scenario {}: tralasciato, manca `cargo nova engine --test`.",
                     scenario.name
                 );
+                continue;
+            }
+            let is_natural = scenario.devices == Devices::Desktop(Script::NaturalVoice);
+            if is_natural && !options.kvm {
+                // In emulazione dura un quarto d'ora.
+                println!("Scenario {}: tralasciato, richiede --kvm.", scenario.name);
                 continue;
             }
             // Uno scenario più grande della macchina reale si esegue da solo.

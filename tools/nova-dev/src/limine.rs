@@ -28,14 +28,7 @@ pub(crate) fn program(output_dir: &Path) -> Result<PathBuf, Error> {
     let url = format!(
         "https://github.com/Limine-Bootloader/Limine/releases/download/v{VERSION}/limine-binary.tar.gz"
     );
-    image::execute(
-        Command::new("curl")
-            .args(["--proto", "=https", "--fail", "--location"])
-            .args(["--silent", "--show-error"])
-            .args(["--retry", "3", "--max-time", "120", "--output"])
-            .arg(&archive)
-            .arg(url),
-    )?;
+    download(&url, &archive)?;
     // L'archivio si apre solo dopo averne controllato l'impronta.
     verify(&archive, ARCHIVE_SHA256)?;
     image::execute(
@@ -77,7 +70,21 @@ pub(crate) fn config(content: &str) -> String {
     text
 }
 
-fn verify(file: &Path, expected: &str) -> Result<(), Error> {
+/// Chi chiama deve poi controllare l'impronta con [`verify`].
+pub(crate) fn download(url: &str, file: &Path) -> Result<(), Error> {
+    image::execute(
+        Command::new("curl")
+            .args(["--proto", "=https", "--fail", "--location"])
+            .args(["--silent", "--show-error"])
+            .args(["--retry", "3", "--connect-timeout", "30"])
+            // Un collegamento quasi fermo si interrompe, uno lento no.
+            .args(["--speed-limit", "10000", "--speed-time", "60", "--output"])
+            .arg(file)
+            .arg(url),
+    )
+}
+
+pub(crate) fn verify(file: &Path, expected: &str) -> Result<(), Error> {
     let actual = sha256(file)?;
     if actual != expected {
         return Err(format!(

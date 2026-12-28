@@ -159,6 +159,10 @@ const VPN: &str = "nova-vpn-service";
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
 const VOICE: &str = "nova-voice";
 const MEDIUM_VOICE: &str = "nova-voice-medium";
+const NATURAL_VOICE: &str = "nova-natural-voice";
+pub(crate) const NATURAL_VOICE_DIRECTORY: &str = "voice/nova-natural-voice";
+/// Istruzioni di cui la voce naturale ha bisogno per stare al passo. Chi la avvia controlla che il processore le abbia.
+pub(crate) const NATURAL_VOICE_PROCESSOR: &str = "-Ctarget-cpu=x86-64-v3";
 pub(crate) const VOICE_DIRECTORY: &str = "voice/nova-voice";
 
 /// Il servizio grafico, compilato da [`programs`].
@@ -217,6 +221,18 @@ pub(crate) fn medium_voice() -> Result<PathBuf, Error> {
     Ok(service(MEDIUM_VOICE))
 }
 
+/// Compila la voce naturale, con una cartella propria perché usa istruzioni che gli altri programmi non possono usare.
+pub(crate) fn natural_voice() -> Result<PathBuf, Error> {
+    let root = root()?;
+    let output = root.join("target/nova/voce-naturale");
+    let mut compile = compiler_with(&root, &output, &[NATURAL_VOICE_PROCESSOR])?;
+    compile
+        .args(["--bin", NATURAL_VOICE])
+        .current_dir(root.join(NATURAL_VOICE_DIRECTORY));
+    image::execute(&mut compile)?;
+    Ok(output.join(TARGET).join("release").join(NATURAL_VOICE))
+}
+
 fn root() -> Result<PathBuf, Error> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     Ok(root.canonicalize()?)
@@ -224,6 +240,11 @@ fn root() -> Result<PathBuf, Error> {
 
 /// `cargo build` per NOVA OS, da eseguire nella cartella di un programma.
 fn compiler(root: &Path, output: &Path) -> Result<Command, Error> {
+    compiler_with(root, output, &[])
+}
+
+/// Come [`compiler`], con altre opzioni per i soli programmi di NOVA OS.
+fn compiler_with(root: &Path, output: &Path, options: &[&str]) -> Result<Command, Error> {
     let sysroot = library(root)?;
     // Un elenco vuoto di funzioni ammesse tiene i programmi sul Rust stabile.
     let flags = [
@@ -235,6 +256,7 @@ fn compiler(root: &Path, output: &Path) -> Result<Command, Error> {
         "-Cstrip=symbols".into(),
         // Chi usa `getrandom` riceve i numeri casuali da userland/nova-getrandom.
         "--cfg=getrandom_backend=\"custom\"".into(),
+        options.join(" "),
     ];
     // Riguardano solo i programmi, non ciò che Cargo esegue durante la compilazione.
     let name = format!(

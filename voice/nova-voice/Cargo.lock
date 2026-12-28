@@ -173,7 +173,12 @@ dependencies = [
  "nova-screen-reader",
  "nova-service",
  "nova-vfs",
+ "nova-voice-protocol",
 ]
+
+[[package]]
+name = "nova-voice-protocol"
+version = "0.0.0"
 
 [[package]]
 name = "proc-macro2"
