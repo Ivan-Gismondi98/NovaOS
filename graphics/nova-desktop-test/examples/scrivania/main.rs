@@ -1045,11 +1045,11 @@ fn mario_visits(session: &mut Session) -> Outcome {
         open_site(session, address, title, name)?;
     }
     session.click_page((120, 88))?;
-    session.write("Anna")?;
+    session.write("anna")?;
     session.browse("Entra - ")?;
     session.look("nome")?;
     session.key(ENTER)?;
-    session.browse("Ciao Anna - ")?;
+    session.browse("Ciao anna - ")?;
     session.look("accesso")?;
     // Che cosa un sito può fare con un altro.
     for (address, title, name) in [
@@ -1115,7 +1115,7 @@ fn mario_troubles(session: &mut Session) -> Outcome {
     )?;
     session.plug_browser(true);
     session.click_in(Role::Button, "Riprova")?;
-    session.browse("Ciao Anna - ")?;
+    session.browse("Ciao anna - ")?;
     session.look("rete-tornata")
 }
 
