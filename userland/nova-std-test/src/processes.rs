@@ -152,9 +152,22 @@ pub(crate) fn check() -> Result {
 fn check_thread_limit(mut command: Command) -> Result {
     use std::os::nova::CommandExt;
 
-    let limit = std::num::NonZero::new(3).ok_or("limite nullo")?;
-    let output = command.max_threads(limit).output()?;
+    // Gli stack di 127 thread occupano più della memoria predefinita.
+    command.share_memory(64 << 20);
+    let mut start = |count, has_many| -> Result<Vec<u8>> {
+        let count = std::num::NonZero::new(count).ok_or("limite nullo")?;
+        if has_many {
+            command.many_threads(count);
+        } else {
+            command.max_threads(count);
+        }
+        Ok(command.output()?.stdout)
+    };
     // Il primo thread è quello principale.
-    assert_eq!(output.stdout, b"2\n");
+    assert_eq!(start(3, false)?, b"2\n");
+    // Un solo processo ne ha comunque pochi, se chi lo avvia non chiede altro.
+    assert_eq!(start(100, false)?, b"31\n");
+    assert_eq!(start(100, true)?, b"99\n");
+    assert_eq!(start(u32::MAX, true)?, b"127\n");
     Ok(())
 }

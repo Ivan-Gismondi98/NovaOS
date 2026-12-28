@@ -76,6 +76,11 @@ pub fn wake(value: &AtomicU32) {
     let _ = simple(Call::WakeAddress, value.as_ptr().addr() as u64, 0);
 }
 
+/// Come [`wake`], ma risveglia un solo thread.
+pub fn wake_one(value: &AtomicU32) {
+    let _ = simple(Call::WakeAddress, value.as_ptr().addr() as u64, 1);
+}
+
 /// Stabilisce la base di `fs` per il thread corrente.
 ///
 /// # Safety

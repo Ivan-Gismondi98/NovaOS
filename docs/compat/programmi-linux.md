@@ -89,7 +89,7 @@ Limiti:
 
 ## File
 
-Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, [`/dev/dsp`](#suono), se c'è il servizio audio, `/dev/null`, `/dev/zero`, `/dev/random`, `/dev/urandom` e `/proc/self/exe`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
+Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, [`/dev/dsp`](#suono), se c'è il servizio audio, `/dev/null`, `/dev/zero`, `/dev/nova/memoria`, se chi avvia il programma gli consegna una memoria condivisa, `/dev/random`, `/dev/urandom` e `/proc/self/exe`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
 
 ## Suono
 

@@ -51,6 +51,7 @@ pub struct Command {
     pages: u64,
     /// `pages` è solo un limite, vedere [`Launch::share_pages`].
     share_pages: bool,
+    many_threads: bool,
     can_place: bool,
 }
 
@@ -90,6 +91,7 @@ impl Command {
             limits: Limits::NONE,
             pages: PAGES,
             share_pages: false,
+            many_threads: false,
             can_place: false,
         }
     }
@@ -116,6 +118,12 @@ impl Command {
 
     pub fn max_threads(&mut self, count: u32) {
         self.limits.threads = count;
+        self.many_threads = false;
+    }
+
+    pub fn many_threads(&mut self, count: u32) {
+        self.max_threads(count);
+        self.many_threads = true;
     }
 
     pub fn max_memory(&mut self, bytes: u64) {
@@ -231,6 +239,7 @@ impl Command {
         let mut launch = Launch {
             pages: self.pages,
             share_pages: self.share_pages,
+            many_threads: self.many_threads,
             stack_pages: startup::STACK_PAGES,
             limits: self.limits,
             can_place: self.can_place,

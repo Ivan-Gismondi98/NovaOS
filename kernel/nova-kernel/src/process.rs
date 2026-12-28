@@ -6,7 +6,7 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use nova_abi::{DEFAULT_STACK_PAGES, Outcome, PLACED_END, PLACED_START, Usage};
 use nova_capability::{CapabilityError, HandleTable};
@@ -17,7 +17,7 @@ use nova_scheduler::{Affinity, Class, Limits, ThreadId};
 use crate::memory::{MemoryError, UserSpace};
 use crate::object::{Account, Capability, Charge, Object, ThreadEnd};
 use crate::threads::{self, SpawnError};
-use crate::wait::{Waiters, wait_for};
+use crate::wait::{AddressWaiters, Waiters, wait_for};
 use nova_memory::Budget;
 
 mod calls;
@@ -45,8 +45,8 @@ pub(crate) struct Process {
     threads: Lock<Vec<ThreadId>>,
     /// Come sopra, più quelli che stanno per partire.
     thread_count: AtomicUsize,
-    /// Attese su un indirizzo, divise secondo l'indirizzo.
-    addresses: [AddressWaiters; ADDRESS_GROUPS],
+    max_threads: usize,
+    addresses: AddressWaiters,
     kill_requested: AtomicBool,
     outcome: Lock<Option<Outcome>>,
     /// Vero quando memoria e handle sono stati restituiti.
@@ -56,22 +56,13 @@ pub(crate) struct Process {
     _charge: Charge,
 }
 
-const MAX_PROCESS_THREADS: usize = 32;
-const ADDRESS_GROUPS: usize = 16;
-
-/// Thread in attesa a uno degli indirizzi di un gruppo. Un risveglio li riguarda tutti: chi non era
-/// atteso ricontrolla il proprio valore.
-struct AddressWaiters {
-    /// Aumenta a ogni risveglio.
-    round: AtomicU32,
-    waiters: Waiters,
-}
-
 /// Risorse e argomenti di un nuovo processo.
 pub(crate) struct Launch {
     pub(crate) arguments: [u64; 2],
     /// Primo handle del processo, che lo riceve come terzo argomento. Senza, riceve zero.
     pub(crate) capability: Option<Capability>,
+    /// Thread del solo processo. I limiti valgono comunque.
+    pub(crate) max_threads: u32,
     pub(crate) class: Class,
     /// Può avviare processi in tempo reale, vedere [`nova_abi::Priority::Supervisor`].
     pub(crate) is_supervisor: bool,
@@ -162,12 +153,8 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         account: Account::new(),
         threads: Lock::new(Vec::with_capacity(1)),
         thread_count: AtomicUsize::new(1),
-        addresses: [const {
-            AddressWaiters {
-                round: AtomicU32::new(0),
-                waiters: Waiters::new(),
-            }
-        }; ADDRESS_GROUPS],
+        max_threads: launch.max_threads as usize,
+        addresses: AddressWaiters::new(),
         kill_requested: AtomicBool::new(false),
         outcome: Lock::new(None),
         ended: AtomicBool::new(false),
@@ -245,7 +232,7 @@ impl Process {
     ) -> Result<(), MemoryError> {
         self.thread_count
             .try_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
-                (count < MAX_PROCESS_THREADS).then_some(count + 1)
+                (count < self.max_threads).then_some(count + 1)
             })
             .map_err(|_| MemoryError::OutOfFrames)?;
         let result = self.spawn_thread(entry, arguments, stack_size, end);
@@ -288,11 +275,6 @@ impl Process {
             return Err(MemoryError::OutOfFrames);
         }
         Ok(())
-    }
-
-    fn address_waiters(&self, address: u64) -> &AddressWaiters {
-        // Le strutture vicine non devono finire tutte nello stesso gruppo.
-        &self.addresses[(address >> 2 ^ address >> 6) as usize % ADDRESS_GROUPS]
     }
 
     /// Restituisce memoria e handle, che altri processi possono attendere.

@@ -5,6 +5,11 @@ pub const DEFAULT_STACK_PAGES: u32 = 16;
 /// Numero massimo di pagine di stack.
 pub const MAX_STACK_PAGES: u32 = 2048;
 
+/// Thread di un solo processo, al massimo.
+pub const PROCESS_THREADS: u32 = 32;
+/// Come sopra, per un processo avviato con [`StartHeader::MANY_THREADS`].
+pub const MANY_THREADS: u32 = 128;
+
 /// Urgenza dei thread di un processo. Non può superare quella di chi lo avvia, se non con il permesso
 /// dato da [`Self::Supervisor`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,7 +86,7 @@ pub struct StartHeader {
     pub threads: u32,
     pub processor: u32,
     pub priority: u32,
-    /// Unione di [`Self::CAN_PLACE`], [`Self::COPY_PLACED`] e [`Self::SHARE_PAGES`].
+    /// Unione di [`Self::CAN_PLACE`], [`Self::COPY_PLACED`], [`Self::SHARE_PAGES`] e [`Self::MANY_THREADS`].
     pub flags: u32,
 }
 
@@ -96,6 +101,9 @@ impl StartHeader {
     /// Le pagine non si sottraggono in anticipo: quelle che il processo usa contano anche per chi lo avvia, che
     /// può quindi restarne senza.
     pub const SHARE_PAGES: u32 = 4;
+    /// Il processo può avere da solo tutti i thread indicati da [`Self::threads`], fino a [`MANY_THREADS`] invece che a
+    /// [`PROCESS_THREADS`]. Non vale per quelli che avvierà.
+    pub const MANY_THREADS: u32 = 8;
 
     /// Contenuto della struttura in memoria.
     #[must_use]

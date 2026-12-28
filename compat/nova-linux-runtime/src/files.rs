@@ -9,7 +9,9 @@ use core::time::Duration;
 
 use nova_audio_client::{self as audio, Audio};
 use nova_display_client::Door;
-use nova_linux_abi::{Errno, FileKind, FileRecord, PAGE, Paths, Place, absolute, push_entry};
+use nova_linux_abi::{
+    Errno, FileKind, FileRecord, PAGE, Paths, Place, SHARED_PATH, absolute, push_entry,
+};
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
     self, Access, Bytes, FileError, Folder, Info, Kind, Lock, Options, Position, Refusal, Scope,
@@ -17,6 +19,7 @@ use nova_program::files::{
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
+use nova_rt::memory::Mapping;
 use nova_rt::pipe::{self, Reader, Writer};
 use nova_terminal_client::Terminal;
 
@@ -88,6 +91,8 @@ pub(crate) enum Source {
     Pcm(Pcm),
     /// Descrizione della scheda audio.
     SoundCard,
+    /// Memoria condivisa con chi ha avviato il programma.
+    Shared(Rc<Mapping>),
     /// Creato da `epoll_create`.
     Poll(Poll),
     /// Numero creato da `eventfd`, e vero se ogni lettura ne toglie solo uno.
@@ -141,6 +146,7 @@ pub(crate) struct Services {
     pub(crate) audio: Option<Rc<Audio>>,
     /// Per aprire finestre.
     pub(crate) display: Option<Door>,
+    pub(crate) shared: Option<Rc<Mapping>>,
 }
 
 pub(crate) struct Files {
@@ -541,6 +547,12 @@ impl Files {
                 Device::Card => Source::SoundCard,
                 _ => Source::Pcm(Pcm::open(audio, access, device == Device::Capture)?),
             }
+        } else if path == SHARED_PATH.as_bytes() {
+            let memory = self.services.shared.as_ref().ok_or(Errno::NotFound)?;
+            if access != flags::WRITE_ONLY {
+                return Err(Errno::Access);
+            }
+            Source::Shared(Rc::clone(memory))
         } else if let Some(source) = device(&path) {
             source
         } else {
@@ -604,6 +616,7 @@ impl Files {
         let path = self.follow(path);
         let is_device = device(&path).is_some()
             || path == TERMINAL && self.terminal.is_some()
+            || path == SHARED_PATH.as_bytes() && self.services.shared.is_some()
             || (path == SOUND || Device::from_path(&path).is_some())
                 && self.services.audio.is_some();
         if is_device {
@@ -630,7 +643,8 @@ impl Files {
             | Source::Terminal(_)
             | Source::Sound(_)
             | Source::Pcm(_)
-            | Source::SoundCard => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
+            | Source::SoundCard
+            | Source::Shared(_) => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
             Source::Memory(file, _) => {
                 let node = Rc::as_ptr(file).addr() as u64;
                 Ok(record(FileKind::Regular, 0, node, file.length(), 0))
@@ -687,6 +701,7 @@ impl Files {
             Source::Sound(sound) => sound.read(target),
             Source::Pcm(pcm) => pcm.read(target),
             Source::SoundCard => Err(Errno::BadState),
+            Source::Shared(_) => Err(Errno::BadFile),
             Source::Socket(socket) => socket.receive(self.network()?, target, false, &self.changed),
             Source::Local(local) => {
                 let local = local.get().ok_or(Errno::NotConnected)?;
@@ -835,7 +850,8 @@ impl Files {
     pub(crate) fn count(&self, open: &Open, direction: usize) {
         let count = &open.operations[direction];
         count.set(count.get() + 1);
-        if self.has_polls {
+        // Un file è sempre pronto, quindi nessuno ne attende novità.
+        if self.has_polls && !matches!(open.source, Source::File { .. } | Source::Memory(..)) {
             self.used.set(true);
         }
     }
@@ -926,7 +942,7 @@ impl Files {
             Source::Reader(_) | Source::Directory { .. } => Err(Errno::BadFile),
             Source::Sound(sound) => sound.write(source),
             Source::Pcm(pcm) => pcm.write(source),
-            Source::SoundCard => Err(Errno::Invalid),
+            Source::SoundCard | Source::Shared(_) => Err(Errno::Invalid),
             Source::Socket(socket) => socket.send(self.network()?, source, None, &self.changed),
             // Se ne occupa `Linux::write_file`, che conosce la memoria del programma.
             Source::Local(_) | Source::Memory(..) => Err(Errno::Io),
@@ -1010,6 +1026,15 @@ impl Files {
         position: u64,
         source: &[u8],
     ) -> Result<usize, Errno> {
+        if let Source::Shared(memory) = &self.get(file)?.source {
+            let start = usize::try_from(position).map_err(|_| Errno::TooLarge)?;
+            let end = start.checked_add(source.len()).ok_or(Errno::TooLarge)?;
+            if end > memory.length() {
+                return Err(Errno::NoSpace);
+            }
+            memory.write(start, source);
+            return Ok(source.len());
+        }
         let (folder, number) = self.positioned(file)?;
         self.write_file(folder, number, position, source)
     }
@@ -1291,6 +1316,7 @@ impl Files {
             if let Source::Socket(_)
             | Source::Local(_)
             | Source::Memory(..)
+            | Source::Shared(_)
             | Source::Poll(_)
             | Source::Counter(..) = open.source
             {

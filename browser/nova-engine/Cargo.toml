@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "nova-engine"
+description = "Motore di NOVA Browser: Servo in un processo isolato, compilato per Linux"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+[dependencies]
+nova-engine-protocol = { path = "../nova-engine-protocol" }
+servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "harfrust"] }
+# Un solo processo: il canale tra processi di Servo usa funzioni che il traduttore di NOVA OS non offre.
+ipc-channel = { version = "0.23.2", features = ["force-inprocess"] }
+dpi = "0.1"
+euclid = "0.22"
+http = "1"
+libc = "0.2"
+url = "2"
+
+[profile.release]
+debug = false
+codegen-units = 16
+opt-level = 2
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

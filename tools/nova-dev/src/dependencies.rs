@@ -4,8 +4,10 @@ use std::process::Command;
 
 use crate::{Error, progress};
 
-/// Progetti con un proprio elenco di librerie.
+/// Progetti del sistema con un proprio elenco di librerie.
 pub(crate) const PROJECTS: [&str; 4] = [".", "graphics", "third_party/hexyl", "voice/nova-voice"];
+/// Il motore di NOVA Browser, che non fa parte del sistema e si installa a parte.
+pub(crate) const ENGINE: &str = "browser/nova-engine";
 const INSTALL: &str = "cargo install --locked cargo-deny --version 0.22.3";
 
 /// Scarica l'elenco delle vulnerabilità note, quindi serve la rete.
@@ -16,7 +18,7 @@ pub(crate) fn check() -> Result<(), Error> {
         return Err(format!("manca cargo-deny: {INSTALL}").into());
     }
     let mut failed = Vec::new();
-    for project in PROJECTS {
+    for project in PROJECTS.into_iter().chain([ENGINE]) {
         println!("Librerie di {project}");
         let status = Command::new("cargo-deny")
             .arg("--locked")
@@ -75,7 +77,7 @@ mod tests {
             let table = fs::read_to_string(file.unwrap().path()).unwrap();
             inventory.extend(entries(&table));
         }
-        for project in PROJECTS {
+        for project in PROJECTS.into_iter().chain([ENGINE]) {
             let lock = fs::read_to_string(root.join(project).join("Cargo.lock")).unwrap();
             let libraries = libraries(&lock);
             assert!(!libraries.is_empty(), "{project}");

@@ -61,7 +61,7 @@ JavaScript funziona senza il compilatore al volo, cioè senza memoria che il pro
 - Il traduttore perdeva un avviso: `eventfd` scritto due volte senza letture, con `EPOLLET`, risvegliava il programma una volta sola. Servo restava fermo in metà degli avvii. È corretto, e lo prova lo scenario `linux-rete`.
 - Il canale con cui Servo parla tra processi diversi usa messaggi e file inviati attraverso `socketpair`, che il traduttore non offre. Nella prova si usa la variante in un solo processo.
 - Servo chiede anche `clone3`, `fstatfs`, `link` e `timerfd_create`, che mancano; prosegue lo stesso.
-- Il limite di 32 thread per processo basta per una pagina, non per passare a un'altra. Va rivisto, insieme alla memoria che ogni thread occupa nel kernel, nella prima tappa.
+- Il limite di 32 thread per processo bastava per una pagina, non per passare a un'altra. Nella prima tappa il motore ne riceve di più: vedere [Motore](motore.md).
 
 ## Limiti della prova
 

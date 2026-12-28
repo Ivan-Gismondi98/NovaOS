@@ -221,8 +221,12 @@ pub(crate) fn copy_sound_tools(root: &Path) -> Result<(), Error> {
     copy_libraries(&[source], root)
 }
 
+pub(crate) fn library(name: &str) -> PathBuf {
+    Path::new(LIBRARIES).join(name)
+}
+
 /// Copia le librerie che servono ai programmi `sources`, e chi le carica.
-fn copy_libraries(sources: &[PathBuf], root: &Path) -> Result<(), Error> {
+pub(crate) fn copy_libraries(sources: &[PathBuf], root: &Path) -> Result<(), Error> {
     let loader = root.join("lib64").join(NEEDED[0]);
     fs::copy(Path::new(LIBRARIES).join(NEEDED[0]), loader)?;
     let libraries = root.join("lib/x86_64-linux-gnu");
@@ -259,6 +263,22 @@ pub(crate) fn translator() -> Result<PathBuf, Error> {
     let smaller = output()?.join("linux");
     volume::copy_program(&runtime, &smaller)?;
     Ok(smaller)
+}
+
+/// Il programma che nelle prove prende il posto del motore del browser.
+pub(crate) fn fake_engine() -> Result<PathBuf, Error> {
+    let name = "nova-fake-engine";
+    let directory = output()?.join(name);
+    image::execute(
+        cargo::command()
+            .args(["build", "--release", "--locked", "--quiet"])
+            .args(["--package", name, "--target", TARGET])
+            .arg("--target-dir")
+            .arg(&directory)
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env("RUSTFLAGS", "-Ctarget-feature=+crt-static -Cstrip=symbols"),
+    )?;
+    Ok(directory.join(TARGET).join("release").join(name))
 }
 
 /// Come [`programs`], con quelli che usano un terminale.

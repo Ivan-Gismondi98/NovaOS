@@ -73,6 +73,11 @@ pub trait CommandExt {
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command;
 
+    /// Come [`Self::max_threads`], ma il programma può averli tutti in un solo processo, fino a 128. Senza, un processo
+    /// ne ha al massimo 32.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn many_threads(&mut self, count: NonZero<u32>) -> &mut process::Command;
+
     /// Concede al programma e a quelli che avvierà fino a `bytes` di memoria, sottratti a questo finché
     /// non terminano. Se non ci sono ne concede meno, ma mai meno di quella predefinita.
     #[stable(feature = "nova_services", since = "1.100.0")]
@@ -118,6 +123,11 @@ impl CommandExt for process::Command {
 
     fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command {
         self.as_inner_mut().max_threads(count.get());
+        self
+    }
+
+    fn many_threads(&mut self, count: NonZero<u32>) -> &mut process::Command {
+        self.as_inner_mut().many_threads(count.get());
         self
     }
 

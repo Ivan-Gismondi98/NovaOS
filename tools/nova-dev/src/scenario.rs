@@ -6,7 +6,7 @@ use std::thread;
 
 use crate::cli::VmOptions;
 use crate::desktop::Script;
-use crate::{Error, image, linux, std_library, vm, volume};
+use crate::{Error, engine, image, linux, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -110,6 +110,10 @@ pub(crate) enum Devices {
     Repairs,
     /// Come [`Self::Identity`], con un programma che usa la VPN e una scheda di rete.
     Vpn,
+    /// Come [`Self::Identity`], con un programma che usa il motore del browser: quello vero o uno finto.
+    Engine {
+        is_real: bool,
+    },
     /// Come [`Self::Interaction`], con una finestra di cui si misurano i tempi.
     Timing,
     /// Come [`Self::Interaction`], con un'applicazione fatta di componenti.
@@ -231,6 +235,7 @@ impl Devices {
                 | Self::KnownCards
                 | Self::Backups
                 | Self::Repairs
+                | Self::Engine { .. }
                 | Self::Vpn
                 | Self::Timing
                 | Self::Components
@@ -2471,6 +2476,53 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "motore-isolato",
+        description: "motore del browser che si comporta male: resta isolato e si riavvia",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Engine { is_real: false },
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Motore isolato da file, rete e programmi",
+            "Thread del motore: 95",
+            "Immagine ricevuta dalla memoria condivisa",
+            "Motore riavviato dopo: immagine-enorme",
+            "Motore riavviato dopo: caso",
+            "Motore riavviato dopo: silenzio",
+            "Motore riavviato dopo: interruzione",
+            "Motore riavviato dopo: memoria",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "motore",
+        description: "pagine mostrate da Servo; serve prima `cargo nova engine --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Engine { is_real: true },
+        processor: Processor::Modern,
+        processors: 4,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Motore pronto in",
+            "Prima pagina mostrata, con testo, sfumature e JavaScript",
+            "Clic arrivato alla pagina",
+            "Testo scritto nella pagina",
+            "Pagina fatta scorrere",
+            "Collegamento seguito, e ritorno alla prima pagina",
+            "Dimensione cambiata",
+            "Pagina che non arriva abbandonata per un'altra",
+            "Un file non si apre come pagina",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "riparazione-esterna",
         description: "riparazione di un disco USB danneggiato, con i dischi tolti durante il lavoro, e volume ext4 allungato",
         program: Program::Kernel,
@@ -3513,6 +3565,16 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     let failed = Mutex::new(Vec::new());
     thread::scope(|scope| {
         for scenario in ALL {
+            if matches!(scenario.devices, Devices::Engine { is_real: true })
+                && engine::folder().is_err()
+            {
+                // Compilare Servo richiede fino a un'ora: si fa solo a richiesta.
+                println!(
+                    "Scenario {}: tralasciato, manca `cargo nova engine --test`.",
+                    scenario.name
+                );
+                continue;
+            }
             // Uno scenario più grande della macchina reale si esegue da solo.
             let needed = (scenario.processors as usize).min(processors);
             let mut available = free.lock().unwrap_or_else(PoisonError::into_inner);

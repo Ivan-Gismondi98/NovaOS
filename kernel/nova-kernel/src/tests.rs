@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use core::time::Duration;
 
-use nova_abi::Outcome as ProgramOutcome;
+use nova_abi::{Outcome as ProgramOutcome, PROCESS_THREADS};
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_iommu::Tables;
@@ -130,6 +130,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "schede-ricordate"
         | "copie"
         | "riparazione-esterna"
+        | "motore"
+        | "motore-isolato"
         | "vpn"
         | "riservatezza"
         | "due-schermi"
@@ -925,6 +927,7 @@ impl<'a> Setup<'a> {
         let launch = Launch {
             arguments: [self.behavior as u64, self.argument],
             capability: self.capability,
+            max_threads: PROCESS_THREADS,
             class: self.class,
             is_supervisor: self.is_supervisor,
             limits: self.limits,

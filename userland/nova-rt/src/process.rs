@@ -58,6 +58,7 @@ impl Program {
                     StartHeader::CAN_PLACE | StartHeader::COPY_PLACED,
                 ),
                 (launch.share_pages, StartHeader::SHARE_PAGES),
+                (launch.many_threads, StartHeader::MANY_THREADS),
             ]
             .iter()
             .filter(|(is_set, _)| *is_set)
@@ -82,6 +83,8 @@ pub struct Launch {
     pub pages: u64,
     /// `pages` è solo un limite: quelle usate contano anche per chi lo avvia, che può restarne senza.
     pub share_pages: bool,
+    /// Il processo può avere da solo tutti i thread di `limits`, vedere [`StartHeader::MANY_THREADS`].
+    pub many_threads: bool,
     /// Pagine dello stack, comprese in `pages`. Zero indica la dimensione predefinita.
     pub stack_pages: u32,
     pub arguments: [u64; 2],
@@ -97,6 +100,7 @@ impl Launch {
     pub const ORDINARY: Self = Self {
         pages: 0,
         share_pages: false,
+        many_threads: false,
         stack_pages: 0,
         arguments: [0; 2],
         limits: Limits::NONE,

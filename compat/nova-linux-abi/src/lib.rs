@@ -35,6 +35,11 @@ pub use wake::WakeRule;
 /// Byte di una pagina.
 pub const PAGE: u64 = 4096;
 
+/// Nome con cui chi avvia un programma gli consegna una memoria condivisa.
+pub const SHARED_SERVICE: &str = "memoria-condivisa";
+/// Dispositivo in cui il programma la trova. Si scrive soltanto, con `pwrite`.
+pub const SHARED_PATH: &str = "/dev/nova/memoria";
+
 /// Permessi di una parte della memoria.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Access {

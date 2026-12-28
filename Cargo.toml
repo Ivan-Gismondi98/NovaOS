@@ -98,6 +98,10 @@ members = [
     "network/nova-vpn-service",
     "network/nova-wireguard",
     "services/nova-accounts",
+    "browser/nova-fake-engine",
+    "browser/nova-engine-client",
+    "browser/nova-engine-protocol",
+    "browser/nova-engine-test",
     "compat/nova-linux-abi",
     "compat/nova-linux-pulse",
     "compat/nova-linux-runtime",
@@ -187,7 +191,7 @@ members = [
     "userland/nova-vpn-test",
     "userland/nova-windows-test",
 ]
-exclude = ["third_party"]
+exclude = ["browser/nova-engine", "third_party"]
 
 [workspace.package]
 version = "0.0.0"

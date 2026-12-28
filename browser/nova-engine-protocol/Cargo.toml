@@ -1,0 +1,11 @@
+[package]
+name = "nova-engine-protocol"
+description = "Messaggi tra NOVA Browser e il processo isolato del motore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

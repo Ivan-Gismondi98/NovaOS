@@ -6,14 +6,13 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MAX_DATA, MAX_HANDLES, MAX_LOG,
-    MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Outcome,
-    PlacedAccess, Priority, Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION,
-    ThreadHeader, Usage, encode,
+    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MANY_THREADS, MAX_DATA,
+    MAX_HANDLES, MAX_LOG, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION,
+    MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Rights, START_VERSION,
+    ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -194,9 +193,11 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         Call::CreateThread => process.create_thread(first),
         Call::WaitAddress => process.wait_address(first, second, third),
         Call::WakeAddress => {
-            let group = process.address_waiters(first);
-            group.round.fetch_add(1, Ordering::SeqCst);
-            group.waiters.wake_all();
+            let limit = match second {
+                0 => usize::MAX,
+                limit => usize::try_from(limit).unwrap_or(usize::MAX),
+            };
+            process.addresses.wake(first, limit);
             Ok(0)
         }
         Call::CreatePipe => process.create_pipe(first),
@@ -246,8 +247,14 @@ fn wait<T>(
 ) -> Result<T, CallError> {
     match wait_for(objects, timeout(nanoseconds), check) {
         Ok(result) => result,
-        Err(WaitError::TimedOut | WaitError::Stopped) => Err(CallError::TimedOut),
-        Err(WaitError::Busy) => Err(CallError::Busy),
+        Err(error) => Err(wait_error(error)),
+    }
+}
+
+fn wait_error(error: WaitError) -> CallError {
+    match error {
+        WaitError::TimedOut | WaitError::Stopped => CallError::TimedOut,
+        WaitError::Busy => CallError::Busy,
     }
 }
 
@@ -328,8 +335,10 @@ impl Process {
     /// Avvia un programma con risorse sottratte a questo processo. In caso di errore l'handle da
     /// consegnare resta al suo posto, tranne se il primo thread non parte.
     fn start(&self, program: u64, address: u64) -> Result<u64, CallError> {
-        const KNOWN: u32 =
-            StartHeader::CAN_PLACE | StartHeader::COPY_PLACED | StartHeader::SHARE_PAGES;
+        const KNOWN: u32 = StartHeader::CAN_PLACE
+            | StartHeader::COPY_PLACED
+            | StartHeader::SHARE_PAGES
+            | StartHeader::MANY_THREADS;
         let mut bytes = [0; StartHeader::SIZE];
         self.read(address, &mut bytes)?;
         let header = StartHeader::from_bytes(&bytes);
@@ -343,6 +352,8 @@ impl Process {
             || header.handle != 0 && header.handle == program
             || header.flags & !KNOWN != 0
             || is_copy && !can_place
+            // Chi chiede più thread dice quanti.
+            || has(StartHeader::MANY_THREADS) && header.threads == 0
         {
             return Err(CallError::Argument);
         }
@@ -408,6 +419,11 @@ impl Process {
             Launch {
                 arguments: header.arguments,
                 capability,
+                max_threads: if has(StartHeader::MANY_THREADS) {
+                    header.threads.min(MANY_THREADS)
+                } else {
+                    PROCESS_THREADS
+                },
                 class,
                 is_supervisor,
                 limits,
@@ -459,19 +475,15 @@ impl Process {
         nanoseconds: u64,
     ) -> Result<u64, CallError> {
         let expected = u32::try_from(expected).map_err(|_| CallError::Argument)?;
-        let group = self.address_waiters(address);
-        // Prima di leggere il valore: chi lo cambia lo fa prima di aumentare il numero.
-        let round = group.round.load(Ordering::SeqCst);
-        wait(&[&group.waiters], nanoseconds, || {
-            if group.round.load(Ordering::SeqCst) != round {
-                return Some(Ok(0));
-            }
-            match self.space.lock().read_atomic(address) {
-                Ok(value) if value == expected => None,
-                Ok(_) => Some(Ok(0)),
-                Err(error) => Some(Err(address_error(error))),
-            }
-        })
+        let check = || match self.space.lock().read_atomic(address) {
+            Ok(value) if value == expected => None,
+            Ok(_) => Some(Ok(0)),
+            Err(error) => Some(Err(address_error(error))),
+        };
+        match self.addresses.wait(address, timeout(nanoseconds), check) {
+            Ok(result) => result.unwrap_or(Ok(0)),
+            Err(error) => Err(wait_error(error)),
+        }
     }
 
     fn open_device(&self, handle: u64) -> Result<u64, CallError> {

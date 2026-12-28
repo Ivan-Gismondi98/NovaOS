@@ -11,6 +11,7 @@ mod debugger;
 mod dependencies;
 mod desktop;
 mod disk;
+mod engine;
 mod external;
 mod fingerprints;
 mod fuzz;
@@ -88,6 +89,7 @@ fn main() -> ExitCode {
         }
         Command::Repository(options) => repository::create(&options),
         Command::Release(options) => release::create(&options),
+        Command::Engine(key) => engine::create(key.as_deref()),
         Command::Dependencies => dependencies::check(),
         Command::Fingerprints => fingerprints::print(),
         Command::Progress => progress::update(),

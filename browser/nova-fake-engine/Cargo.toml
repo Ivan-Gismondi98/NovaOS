@@ -1,0 +1,19 @@
+[package]
+name = "nova-fake-engine"
+description = "Motore finto per Linux, che si comporta male a richiesta: prova l'isolamento di NOVA Browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-fake-engine"
+test = false
+bench = false
+
+[dependencies]
+nova-engine-protocol = { path = "../nova-engine-protocol" }
+
+[lints]
+workspace = true

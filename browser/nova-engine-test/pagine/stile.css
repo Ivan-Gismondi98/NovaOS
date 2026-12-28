@@ -1,0 +1,12 @@
+/* Posizioni fisse: la prova preme in punti stabiliti, vedere `src/pages.rs`. */
+html { height: 2000px; }
+body { margin: 0; font: 18px sans-serif; background: linear-gradient(#ffffff, #c8dcff 480px); color: #102040; }
+h1, p, #scritto, #bottone, #campo, #seconda { position: absolute; left: 24px; margin: 0; }
+h1 { top: 16px; font-size: 36px; }
+p { top: 76px; width: 580px; }
+#scritto { top: 120px; width: 590px; height: 90px; border-radius: 16px; color: white;
+  background: linear-gradient(90deg, #7030e0, #20b0e0); text-align: center; line-height: 90px; }
+#bottone, #campo { top: 240px; width: 160px; height: 40px; box-sizing: border-box; font-size: 18px; }
+#campo { left: 220px; }
+#seconda { top: 310px; }
+#fondo { position: absolute; top: 1990px; height: 10px; width: 10px; }

@@ -99,6 +99,8 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 ### Voce del lettore dello schermo
 
+`browser/nova-engine` usa Servo, con licenza MPL-2.0, e oltre 500 librerie, alcune in C e C++, anche con licenza LGPL. Restano in un programma e in un pacchetto separati da NOVA OS: l'elenco completo e ciò che comporta sono in [motore-browser.md](motore-browser.md).
+
 `voice/nova-voice` usa eSpeak NG, con licenza **GPL-3.0-or-later**, in un programma separato: l'elenco completo e ciò che comporta sono in [voce.md](voce.md).
 
 ### Programmi di terze parti

@@ -17,7 +17,8 @@ mod usage;
 
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
 pub use process::{
-    DEFAULT_STACK_PAGES, Limits, MAX_STACK_PAGES, Outcome, Priority, START_VERSION, StartHeader,
+    DEFAULT_STACK_PAGES, Limits, MANY_THREADS, MAX_STACK_PAGES, Outcome, PROCESS_THREADS, Priority,
+    START_VERSION, StartHeader,
 };
 pub use rights::Rights;
 pub use thread::{THREAD_VERSION, ThreadHeader};
@@ -125,7 +126,8 @@ pub enum Call {
     /// contiene il valore indicato. Può finire anche senza motivo. Argomenti: indirizzo, multiplo di
     /// 4, valore su 32 bit e nanosecondi.
     WaitAddress = 30,
-    /// Risveglia i thread del processo in attesa a un indirizzo. Argomento: indirizzo.
+    /// Risveglia i thread del processo in attesa a un indirizzo. Argomenti: indirizzo e numero massimo di
+    /// thread, zero per tutti.
     WakeAddress = 31,
     /// Stabilisce la base del registro `fs` per questo thread, che la usa per i propri dati.
     /// Argomento: indirizzo.
