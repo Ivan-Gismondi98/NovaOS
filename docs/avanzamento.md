@@ -316,7 +316,7 @@ Peso 3, conclusa.
 - QEMU, `linux-pacchetti`: programmi Linux installati come applicazioni
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
-- da fare: appunti, trascinamento e accelerazione grafica per i programmi con finestre
+- da fare: trascinamento e accelerazione grafica per i programmi con finestre
 - QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA e OSS
 - da fare: PulseAudio e altre periferiche
 

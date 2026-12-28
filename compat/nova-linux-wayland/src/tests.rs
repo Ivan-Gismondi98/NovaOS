@@ -58,14 +58,20 @@ impl Client {
     }
 
     fn send(&mut self, object: u32, kind: u32, values: &[u32]) {
+        // Le richieste di tipo zero portano un file: chi non lo vuole lo ignora.
+        self.send_all(object, kind, values, (kind == 0).then_some(()));
+    }
+
+    fn send_with_file(&mut self, object: u32, kind: u32, values: &[u32]) {
+        self.send_all(object, kind, values, Some(()));
+    }
+
+    fn send_all(&mut self, object: u32, kind: u32, values: &[u32], file: Option<()>) {
         let length = 8 + 4 * values.len() as u32;
         let words = [object, length << 16 | kind];
         let words = words.iter().chain(values);
         let data: Vec<u8> = words.flat_map(|word| word.to_le_bytes()).collect();
-        // Ogni richiesta porta un file: chi non lo vuole lo ignora.
-        let has_file = kind == 0;
-        self.server
-            .receive(&data, has_file.then_some(()), NOW, &read);
+        self.server.receive(&data, file, NOW, &read);
         self.collect();
     }
 
@@ -179,6 +185,9 @@ const PLACE: u32 = 17;
 const MENU_SURFACE: u32 = 18;
 const MENU_SHELL: u32 = 19;
 const MENU: u32 = 20;
+const CLIPBOARD: u32 = 21;
+const DEVICE: u32 = 22;
+const OFFER: u32 = 0xff00_0000;
 
 #[test]
 fn a_window_opens_and_closes() {
@@ -241,6 +250,57 @@ fn the_system_draws_the_frame() {
         client.send(FRAME, 1, &[1]);
         assert_eq!(client.take(FRAME), by_the_system);
     }
+}
+
+#[test]
+fn text_moves_through_the_clipboard() {
+    const FIRST: u32 = 202;
+    const SECOND: u32 = 203;
+    let mut client = Client::with_window();
+    client.send(1, 1, &[REGISTRY + 100]);
+    let globals = client.take(REGISTRY + 100);
+    client.bind(&globals, &text("wl_data_device_manager"), 3, CLIPBOARD);
+    client.send(CLIPBOARD, 1, &[DEVICE, SEAT]);
+    assert_eq!(client.take(DEVICE), [(0, vec![OFFER]), (5, vec![OFFER])]);
+
+    // Il programma incolla.
+    client.send_with_file(OFFER, 1, &text("text/plain"));
+    assert_eq!(client.server.take_paste(), Some(()));
+    client.send_with_file(OFFER, 1, &text("image/png"));
+    assert_eq!(client.server.take_paste(), None);
+    client.send(OFFER, 2, &[]);
+
+    // Il programma copia, con due nomi: si usa il migliore.
+    client.actions.clear();
+    client.send(CLIPBOARD, 0, &[FIRST]);
+    client.send(FIRST, 0, &text("text/plain"));
+    client.send(FIRST, 0, &text("UTF8_STRING"));
+    client.send(DEVICE, 1, &[FIRST, 0]);
+    let copy = |source, is_secret| Action::Copy { source, is_secret };
+    assert_eq!(client.actions, [copy(FIRST, false)]);
+    assert_eq!(client.take(DEVICE).len(), 2);
+    client.server.collect(FIRST, ());
+    client.collect();
+    assert_eq!(client.take(FIRST), [(1, text("UTF8_STRING"))]);
+
+    // Una password, al posto del testo di prima.
+    client.actions.clear();
+    client.send(CLIPBOARD, 0, &[SECOND]);
+    client.send(SECOND, 0, &text("text/plain"));
+    client.send(SECOND, 0, &text("x-kde-passwordManagerHint"));
+    client.send(DEVICE, 1, &[SECOND, 0]);
+    assert_eq!(client.actions, [copy(SECOND, true)]);
+    assert_eq!(client.take(FIRST), [(2, vec![])]);
+
+    // Nel frattempo un altro programma può aver copiato.
+    client.event(&EventKind::Focused(false));
+    client.event(&EventKind::Focused(true));
+    assert_eq!(client.take(SECOND), [(2, vec![])]);
+    client.send(SECOND, 1, &[]);
+    client.server.collect(SECOND, ());
+    client.collect();
+    assert_eq!(client.take(SECOND), []);
+    assert!(!client.server.is_broken());
 }
 
 #[test]
@@ -307,7 +367,11 @@ fn a_finger_acts_as_the_pointer_for_programs_without_touch() {
 }
 
 /// Oggetto, richiesta e valori: nuovo oggetto, superficie, immagine, scala, formato, misura e numero qualsiasi.
-const REQUESTS: [(u32, u32, &str); 34] = [
+const REQUESTS: [(u32, u32, &str); 38] = [
+    (CLIPBOARD, 0, "n"),
+    (CLIPBOARD, 1, "n"),
+    (DEVICE, 1, "xx"),
+    (OFFER, 1, "x"),
     (COMPOSITOR, 0, "n"),
     (COMPOSITOR, 1, "n"),
     (MEMORY, 0, "nx"),
@@ -360,6 +424,9 @@ fn hostile_programs_only_break_their_connection() {
         client.send(1, 1, &[REGISTRY + 100]);
         let globals = client.take(REGISTRY + 100);
         client.bind(&globals, &text("wl_subcompositor"), 1, LAYERS);
+        let clipboard = text("wl_data_device_manager");
+        client.bind(&globals, &clipboard, 3, CLIPBOARD);
+        client.send(CLIPBOARD, 1, &[DEVICE, SEAT]);
         for (object, kind, values) in [
             (COMPOSITOR, 0, &[LAYER_SURFACE][..]),
             (LAYERS, 1, &[LAYER, LAYER_SURFACE, SURFACE]),
@@ -378,7 +445,7 @@ fn hostile_programs_only_break_their_connection() {
             assert_eq!(kind, 0);
             client.send(MENU_SHELL, 4, &values);
         }
-        let mut next = MENU + 1;
+        let mut next = DEVICE + 1;
         let mut count = 0;
         while !client.server.is_broken() && count < 60 {
             count += 1;

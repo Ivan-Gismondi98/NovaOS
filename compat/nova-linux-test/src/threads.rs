@@ -1,10 +1,13 @@
 //! Thread della libreria standard, che usa blocchi e attese di Linux.
 
+use std::ffi::{c_int, c_long};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
-use std::{cell, env, io, process, thread};
+use std::{cell, env, io, process, ptr, thread};
+
+use crate::syscall;
 
 const THREADS: usize = 6;
 
@@ -21,6 +24,7 @@ pub(crate) fn check() -> io::Result<()> {
     share_a_lock()?;
     exchange()?;
     use_calls_together()?;
+    wake_and_change()?;
 
     // Un errore di un thread non coinvolge gli altri.
     let failed = builder().spawn(|| {
@@ -37,6 +41,45 @@ pub(crate) fn check() -> io::Result<()> {
     }
     assert_eq!(ended.load(Ordering::Relaxed), 100);
     println!("Thread provati");
+    Ok(())
+}
+
+/// Una sola chiamata modifica un numero e sveglia chi lo attende, come fanno le librerie Qt.
+fn wake_and_change() -> io::Result<()> {
+    const FUTEX: c_long = 202;
+    const WAIT: c_int = 128;
+    const WAKE_AND_CHANGE: c_int = 128 | 5;
+    /// Scrive 7, e sveglia se prima c'era 1.
+    const RULE: u32 = 7 << 12 | 1;
+    let numbers = Arc::new([const { AtomicU32::new(1) }; 2]);
+    let shared = Arc::clone(&numbers);
+    let waiter = builder().spawn(move || {
+        while shared[1].load(Ordering::Acquire) == 1 {
+            // SAFETY: il numero esiste per tutta l'attesa.
+            unsafe { syscall(FUTEX, shared[1].as_ptr(), WAIT, 1, ptr::null::<()>()) };
+        }
+    })?;
+    thread::sleep(Duration::from_millis(20));
+    let [first, second] = &*numbers;
+    let change = || {
+        // SAFETY: i due numeri esistono per tutta la chiamata.
+        unsafe {
+            syscall(
+                FUTEX,
+                first.as_ptr(),
+                WAKE_AND_CHANGE,
+                1,
+                1_usize,
+                second.as_ptr(),
+                RULE,
+            )
+        }
+    };
+    let woken = change();
+    assert!((0..=1).contains(&woken), "{woken}");
+    assert_eq!(second.load(Ordering::Relaxed), 7);
+    waiter.join().unwrap();
+    assert_eq!(change(), 0);
     Ok(())
 }
 

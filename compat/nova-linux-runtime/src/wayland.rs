@@ -1,30 +1,43 @@
 //! Finestre del programma: la presa del protocollo Wayland, dietro cui ci sono il traduttore e il servizio grafico di
 //! NOVA OS.
 //!
+//! Passano da qui anche gli appunti: il servizio grafico decide quando il programma li può leggere.
+//!
 //! Gli eventi si elaborano quando il programma legge o attende: finché calcola senza farlo, la sua finestra non risponde.
 
+use alloc::collections::VecDeque;
 use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
 use nova_display_client::{
-    Area, Display, Door, EVENTS_LENGTH, Error, EventKind, Size, Window, WindowId,
+    Area, Clipboard, Display, Door, EVENTS_LENGTH, Error, EventKind, MAX_CLIPBOARD, Operation,
+    Size, Window, WindowId,
 };
 use nova_display_protocol::Request;
 use nova_linux_abi::Errno;
 use nova_linux_wayland::{Action, Rect, Server};
 
-use crate::files::{ENDED, HUNG_UP, INPUT, OUTPUT};
+use crate::files::{ENDED, HUNG_UP, INPUT, OUTPUT, Open};
 use crate::memory::Memory;
 use crate::shared::MemoryFile;
 use crate::sockets::Waited;
 
 /// Con cui i programmi trovano la presa. La cartella esiste sempre, e la possono usare anche per altro.
-pub(crate) const VARIABLES: [&str; 2] = ["XDG_RUNTIME_DIR=/tmp", "WAYLAND_DISPLAY=wayland-0"];
+pub(crate) const VARIABLES: [&str; 3] = [
+    "XDG_RUNTIME_DIR=/tmp",
+    "WAYLAND_DISPLAY=wayland-0",
+    // Senza, le librerie Qt cercano X11.
+    "XDG_SESSION_TYPE=wayland",
+];
 /// La presa, che non è un file vero.
 pub(crate) const SOCKET: &[u8] = b"/tmp/wayland-0";
 const NOW: Option<Duration> = Some(Duration::ZERO);
+/// Attesa degli appunti. Il servizio grafico risponde subito, ma può avere altro da fare.
+const PATIENCE: Duration = Duration::from_secs(2);
 const EMPTY: Rect = Rect {
     x: 0,
     y: 0,
@@ -37,8 +50,15 @@ pub(crate) struct Screen(RefCell<State>);
 
 struct State {
     display: Rc<Display>,
-    server: Server<Rc<MemoryFile>>,
+    /// I file scambiati con il programma: memoria oppure flussi.
+    server: Server<Rc<Open>>,
     windows: Vec<Shown>,
+    /// Eventi arrivati mentre si attendevano gli appunti.
+    postponed: VecDeque<(WindowId, EventKind)>,
+    /// Testi che il programma sta copiando, e se sono password.
+    copied: Vec<(Rc<Open>, bool)>,
+    /// Testi che il programma sta incollando, e quanti byte ha già ricevuto.
+    pasted: Vec<(Rc<Open>, Vec<u8>, usize)>,
     /// Il servizio grafico non c'è più.
     is_over: bool,
 }
@@ -60,6 +80,9 @@ impl Screen {
             display: Rc::new(Display(channel)),
             server: Server::default(),
             windows: Vec::new(),
+            postponed: VecDeque::new(),
+            copied: Vec::new(),
+            pasted: Vec::new(),
             is_over: false,
         })))
     }
@@ -69,14 +92,15 @@ impl Screen {
         &self,
         memory: &Memory,
         data: &[u8],
-        files: Vec<Rc<MemoryFile>>,
+        files: Vec<Rc<Open>>,
     ) -> Result<usize, Errno> {
         let state = &mut *self.0.borrow_mut();
         if state.is_over || state.server.is_broken() {
             return Err(Errno::Pipe);
         }
-        let read = |file: &Rc<MemoryFile>, position: u64, target: &mut [u8]| {
-            file.copy_to(memory, position, target).is_ok()
+        let read = |file: &Rc<Open>, position: u64, target: &mut [u8]| {
+            file.memory()
+                .is_some_and(|file| file.copy_to(memory, position, target).is_ok())
         };
         state.server.receive(data, files, nova_rt::now(), &read);
         state.settle();
@@ -88,7 +112,7 @@ impl Screen {
         &self,
         limit: usize,
         changed: &Cell<bool>,
-    ) -> Result<(Vec<u8>, Vec<Rc<MemoryFile>>), Errno> {
+    ) -> Result<(Vec<u8>, Vec<Rc<Open>>), Errno> {
         let state = &mut *self.0.borrow_mut();
         state.update(changed);
         let (data, files) = state.server.take_output(limit);
@@ -124,6 +148,14 @@ impl State {
 
     /// Elabora gli eventi già arrivati. `changed` diventa vero se altri thread potrebbero attenderli.
     fn update(&mut self, changed: &Cell<bool>) {
+        if self.move_texts() {
+            changed.set(true);
+        }
+        while let Some((window, event)) = self.postponed.pop_front() {
+            self.handle(window, event);
+            self.settle();
+            changed.set(true);
+        }
         let mut buffer = [0; EVENTS_LENGTH];
         let display = Rc::clone(&self.display);
         while !self.is_over {
@@ -173,15 +205,84 @@ impl State {
     fn settle(&mut self) {
         if let Some(text) = self.server.wanted_keymap() {
             let length = text.len() as u32;
-            let file = Rc::new(MemoryFile::new(text));
+            let file = Open::in_memory(Rc::new(MemoryFile::new(text)));
             self.server.give_keymap(length, || Rc::clone(&file));
         }
         while let Some(action) = self.server.take_action() {
             self.is_over |= self.execute(action).is_err();
         }
+        while let Some(file) = self.server.take_paste() {
+            match self.clipboard() {
+                Ok(text) => self.pasted.push((file, text, 0)),
+                Err(_) => self.is_over = true,
+            }
+        }
+        self.move_texts();
         for shown in &mut self.windows {
             self.is_over |= shown.draw(&self.display, &self.server).is_err();
         }
+    }
+
+    /// Il testo degli appunti, vuoto se il programma non li può leggere. Attende la risposta: spesso chi incolla guarda
+    /// solo il proprio flusso, e non farebbe arrivare gli eventi.
+    fn clipboard(&mut self) -> Result<Vec<u8>, Error> {
+        let clipboard = Clipboard::request(&self.display)?;
+        let end = nova_rt::now() + PATIENCE;
+        let mut buffer = [0; EVENTS_LENGTH];
+        loop {
+            let left = end.saturating_sub(nova_rt::now());
+            let mut answer = None;
+            for event in self.display.receive(&mut buffer, Some(left))? {
+                match event.kind {
+                    EventKind::Pasted(length) => answer = Some(length as usize),
+                    EventKind::Denied(Operation::Paste, _) => answer = Some(0),
+                    kind => self.postponed.push_back((event.window, kind)),
+                }
+            }
+            if let Some(length) = answer {
+                let mut text = vec![0; length.min(MAX_CLIPBOARD)];
+                clipboard.read(&mut text);
+                return Ok(text);
+            }
+        }
+    }
+
+    /// Fa proseguire i testi copiati e incollati. Vero se il programma ha qualcosa di nuovo da leggere.
+    fn move_texts(&mut self) -> bool {
+        let mut is_new = false;
+        // Quando il programma chiude il file, il testo è completo.
+        for (file, is_secret) in self
+            .copied
+            .extract_if(.., |(file, _)| Rc::strong_count(file) == 1)
+        {
+            let length = file.memory().map_or(0, |file| file.length());
+            let mut text = vec![0; length.min(MAX_CLIPBOARD as u64 + 1) as usize];
+            if let Some(file) = file.memory() {
+                file.read(0, &mut text);
+            }
+            let text = String::from_utf8_lossy(&text);
+            let copy = if is_secret {
+                Clipboard::copy_briefly
+            } else {
+                Clipboard::copy
+            };
+            // Un testo troppo lungo non si copia.
+            self.is_over |= !text.is_empty() && copy(&self.display, &text).is_err();
+        }
+        self.pasted.retain_mut(|(file, text, sent)| {
+            while *sent < text.len() {
+                match file.try_write(&text[*sent..]) {
+                    Ok(count) if count > 0 => *sent += count,
+                    Err(Errno::TryAgain) => return true,
+                    _ => break,
+                }
+                is_new = true;
+            }
+            // Finito il testo, o se il programma non legge più, il flusso si chiude.
+            is_new = true;
+            false
+        });
+        is_new
     }
 
     fn execute(&mut self, action: Action) -> Result<(), Error> {
@@ -220,6 +321,11 @@ impl State {
                     shown.is_waiting = true;
                 }
             }
+            Action::Copy { source, is_secret } => {
+                let file = Open::in_memory(Rc::default());
+                self.server.collect(source, Rc::clone(&file));
+                self.copied.push((file, is_secret));
+            }
             Action::SetCursor(id, cursor) => {
                 display.send(&Request::SetCursor(id, cursor), None)?;
             }
@@ -238,7 +344,7 @@ impl State {
 }
 
 impl Shown {
-    fn draw(&mut self, display: &Display, server: &Server<Rc<MemoryFile>>) -> Result<(), Error> {
+    fn draw(&mut self, display: &Display, server: &Server<Rc<Open>>) -> Result<(), Error> {
         if !self.is_waiting {
             return Ok(());
         }

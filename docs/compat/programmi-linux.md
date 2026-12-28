@@ -37,7 +37,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
 | Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
-| Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
+| Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, anche con una modifica, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
 | Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
 
 Ogni altra chiamata restituisce `ENOSYS` e compare una volta nel registro, con nome e numero.
@@ -114,7 +114,7 @@ Limiti:
 
 ## Finestre
 
-Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre finestre con il protocollo Wayland, versione stabile di `xdg-shell`. Trova la presa da sé, con le variabili `XDG_RUNTIME_DIR` e `WAYLAND_DISPLAY`. I motivi sono nella decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md).
+Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre finestre con il protocollo Wayland, versione stabile di `xdg-shell`. Trova la presa da sé, con le variabili `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` e `XDG_SESSION_TYPE`. I motivi sono nella decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md).
 
 | Aspetto | Come funziona |
 |---|---|
@@ -122,11 +122,13 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Cornice | Quella di NOVA OS, con i suoi pulsanti. Le superfici interne e i menu si disegnano dentro la finestra |
 | Tastiera | Il carattere scritto è quello della disposizione scelta dall'utente, le scorciatoie seguono la tastiera americana |
 | Puntatore e tocco | Pulsanti, rotellina e dita. Chi non conosce il tocco riceve i movimenti del puntatore |
+| Appunti | Testi fino a 1 MiB, copiati e incollati con Ctrl+V. «Incolla» da un menu richiede il permesso di leggere gli appunti |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 
 Limiti:
 
-- niente X11, OpenGL, Vulkan, appunti, trascinamento e blocco del puntatore;
+- niente X11, OpenGL, Vulkan, trascinamento e blocco del puntatore;
+- immagini e testi con formattazione si copiano solo dentro lo stesso programma;
 - un menu non può uscire dalla finestra: si sposta o si accorcia;
 - le finestre appartengono al processo che si è collegato, non a quelli che avvia;
 - se il servizio grafico si interrompe, il programma perde la connessione;
@@ -141,8 +143,8 @@ Limiti:
 - `cargo nova run --scenario linux-pacchetti`: la shell e le sue librerie installate come applicazione, con e senza il permesso di usare la rete;
 - `cargo nova run --scenario linux-comandi` e `linux-strumenti`: i [programmi di Ubuntu](programmi-provati.md), avviati da `bash`;
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
-- `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, e mille connessioni con richieste a caso, che non devono interrompere nulla;
-- `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
+- `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, e mille connessioni con richieste a caso, che non devono interrompere nulla;
+- `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
 - `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat` e da `aplay`, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;

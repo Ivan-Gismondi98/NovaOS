@@ -22,7 +22,7 @@ pub(crate) struct Input {
     /// Pulsanti premuti: finché ce n'è uno gli eventi restano alla stessa superficie.
     buttons: Vec<Button>,
     /// Finestra che riceve la tastiera.
-    focused: Option<WindowId>,
+    pub(crate) focused: Option<WindowId>,
     /// Superficie che la riceve, al suo interno.
     typed: Option<u32>,
     keymap: Keymap,
@@ -400,6 +400,7 @@ impl<F> Server<F> {
     fn focus(&mut self, window: WindowId, is_focused: bool) {
         if is_focused {
             self.input.focused = Some(window);
+            self.renew_clipboard();
         } else if self.input.focused == Some(window) {
             self.input.focused = None;
         }

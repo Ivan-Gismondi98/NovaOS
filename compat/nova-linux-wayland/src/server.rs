@@ -10,6 +10,7 @@ use core::time::Duration;
 
 use nova_display_protocol::{Cursor, Scale, Size, Title, WindowId};
 
+use crate::clipboard::{Copied, is_text};
 use crate::input::Input;
 use crate::objects::{DISPLAY, Global, LAST, MAX_OBJECTS, Object};
 use crate::pixels::{Format, PIXEL, Picture, Rect, background};
@@ -33,6 +34,11 @@ pub enum Action {
     Present(WindowId, Rect),
     SetCursor(WindowId, Cursor),
     Close(WindowId),
+    /// Il programma ha copiato un testo, da chiedergli con [`Server::collect`].
+    Copy {
+        source: u32,
+        is_secret: bool,
+    },
 }
 
 /// Legge la memoria del programma: file, posizione e destinazione. Falso se non è possibile.
@@ -59,7 +65,7 @@ const DEPTH: usize = 16;
 
 /// Il servizio grafico, visto da un programma. `F` rappresenta un file condiviso con lui.
 pub struct Server<F> {
-    objects: BTreeMap<u32, (u32, Object<F>)>,
+    pub(crate) objects: BTreeMap<u32, (u32, Object<F>)>,
     pub(crate) surfaces: BTreeMap<u32, Surface>,
     received: Vec<u8>,
     files: VecDeque<F>,
@@ -75,6 +81,11 @@ pub struct Server<F> {
     is_broken: bool,
     /// File per le descrizioni della tastiera, che crea chi usa il servizio.
     pub(crate) wants_keymap: Vec<u32>,
+    /// Ciò che il programma ha copiato, finché nessun altro copia.
+    pub(crate) selection: Option<u32>,
+    /// Numero dell'ultima offerta degli appunti.
+    pub(crate) last_offer: u32,
+    pub(crate) pastes: VecDeque<F>,
 }
 
 impl Failure {
@@ -114,6 +125,9 @@ impl<F> Default for Server<F> {
             now: Duration::ZERO,
             is_broken: false,
             wants_keymap: Vec::new(),
+            selection: None,
+            last_offer: LAST,
+            pastes: VecDeque::new(),
         }
     }
 }
@@ -405,13 +419,60 @@ impl<F> Server<F> {
                 self.create(arguments.number()?, version, Object::Shape)
             }
             Object::DataManager => match code {
-                0 => self.create(arguments.number()?, version, Object::DataSource),
-                1 => self.create(arguments.number()?, version, Object::DataDevice),
+                0 => {
+                    let source = Object::DataSource(Copied::default());
+                    self.create(arguments.number()?, version, source)
+                }
+                1 => {
+                    let new = arguments.number()?;
+                    self.create(new, version, Object::DataDevice)?;
+                    if self.input.focused.is_some() {
+                        self.offer_to(new, version);
+                    }
+                    Ok(())
+                }
                 _ => Err(unknown(id)),
             },
-            Object::DataSource if code == 0 || code == 2 => Ok(()),
+            Object::DataSource(_) => match code {
+                0 => {
+                    let format = arguments.text()?;
+                    if let Some((_, Object::DataSource(copied))) = self.objects.get_mut(&id) {
+                        copied.add(format);
+                    }
+                    Ok(())
+                }
+                1 => {
+                    self.selection.take_if(|selection| *selection == id);
+                    self.remove(id);
+                    Ok(())
+                }
+                2 => Ok(()),
+                _ => Err(unknown(id)),
+            },
+            Object::DataOffer => match code {
+                1 => {
+                    let format = arguments.text()?;
+                    let file = self.file()?;
+                    if is_text(format) {
+                        self.pastes.push_back(file);
+                    }
+                    Ok(())
+                }
+                2 => {
+                    // Il numero è del servizio: il programma non deve riaverlo.
+                    self.objects.remove(&id);
+                    Ok(())
+                }
+                0 | 3 | 4 => Ok(()),
+                _ => Err(unknown(id)),
+            },
             Object::DataDevice => match code {
-                0 | 1 => Ok(()),
+                0 => Ok(()),
+                1 => {
+                    let source = arguments.number()?;
+                    self.select(source);
+                    Ok(())
+                }
                 2 => {
                     self.remove(id);
                     Ok(())
@@ -430,10 +491,6 @@ impl<F> Server<F> {
             | Object::Shape
                 if code == 0 =>
             {
-                self.remove(id);
-                Ok(())
-            }
-            Object::DataSource if code == 1 => {
                 self.remove(id);
                 Ok(())
             }

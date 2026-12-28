@@ -10,6 +10,20 @@ Servo 0.9.0, compilato per Linux e mai modificato, ha mostrato una pagina dentro
 
 *Immagine prodotta da Servo in NOVA OS, in QEMU. La pagina usa griglie, sfumature, ombre, lettere accentate e JavaScript, che crea i riquadri e scrive la data.*
 
+## In una finestra
+
+![Pagina di prova di Servo in una finestra di NOVA OS: il pulsante risulta premuto una volta e la parola scritta nel campo appare al contrario](servo-in-una-finestra.jpg)
+
+*Lo stesso motore in una finestra della scrivania, in QEMU, con le [finestre dei programmi per Linux](../compat/programmi-linux.md).*
+
+| Azione | Su Linux | In NOVA OS |
+|---|---|---|
+| Clic su un pulsante della pagina | Riuscito | Riuscito |
+| Testo in un campo, letto da JavaScript | Riuscito | Riuscito |
+| Collegamento a un'altra pagina | Riuscito | **Non riuscito**: Servo chiede un altro thread, il kernel ne concede 32 per processo e il motore si interrompe |
+
+In QEMU, che simula il processore, la prima immagine della pagina è arrivata dopo 41 secondi, le successive hanno richiesto da 0,8 a 4,4 secondi. L'uso non è ancora scorrevole.
+
 ## Siti veri, su Linux
 
 ![Sei siti aperti da Servo: PyPI, Node.js, RubyGems, crates.io, GitHub e pub.dev](servo-siti-veri.jpg)
@@ -46,10 +60,11 @@ JavaScript funziona senza il compilatore al volo, cioè senza memoria che il pro
 
 - Il traduttore perdeva un avviso: `eventfd` scritto due volte senza letture, con `EPOLLET`, risvegliava il programma una volta sola. Servo restava fermo in metà degli avvii. È corretto, e lo prova lo scenario `linux-rete`.
 - Il canale con cui Servo parla tra processi diversi usa messaggi e file inviati attraverso `socketpair`, che il traduttore non offre. Nella prova si usa la variante in un solo processo.
-- Servo chiede anche `memfd_create`, `clone3`, `fallocate`, `fstatfs`, `link`, `sysinfo` e `getrusage`, che mancano; prosegue lo stesso.
+- Servo chiede anche `clone3`, `fstatfs`, `link` e `timerfd_create`, che mancano; prosegue lo stesso.
+- Il limite di 32 thread per processo basta per una pagina, non per passare a un'altra. Va rivisto, insieme alla memoria che ogni thread occupa nel kernel, prima della prima tappa della proposta.
 
 ## Limiti della prova
 
-- Nessuna finestra, nessun clic, nessuna rete da dentro NOVA OS.
+- Nessuna rete da dentro NOVA OS, e una sola pagina per avvio.
 - La memoria concessa e il disco dello scenario erano più grandi del normale, solo per la prova.
 - Il programma di prova non è nel repository: aggiungere Servo alle dipendenze spetta all'approvazione della proposta.

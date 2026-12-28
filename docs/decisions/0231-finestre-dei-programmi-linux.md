@@ -22,6 +22,7 @@ I programmi per Linux funzionavano solo da riga di comando. Quelli con finestre 
 | Menu | Dentro la finestra | Il servizio grafico non ha ancora finestre legate a un'altra |
 | Tastiera | Il carattere lo decide NOVA OS. Il programma riceve una tastiera americana, più un tasto inesistente per ogni altro carattere | Funzionano la disposizione scelta dall'utente e i tasti morti, e le scorciatoie restano quelle previste dal programma |
 | Memoria | 128 MiB invece di 64, più quella per le immagini | È un limite: si occupa solo ciò che serve. `python3` e `curl` insieme lo superavano, e un programma con GTK ne usa di più |
+| Appunti | Solo testi, con le regole delle altre applicazioni: senza permesso il programma legge ciò che l'utente incolla con Ctrl+V. Al programma si offre sempre un testo, anche se gli appunti sono vuoti | Il programma non deve sapere che cosa c'è negli appunti prima che l'utente voglia incollarlo |
 | Tocco | Chi non lo conosce riceve i movimenti del puntatore | Altrimenti la finestra non risponderebbe al dito |
 
 ## Alternative
@@ -33,6 +34,8 @@ I programmi per Linux funzionavano solo da riga di comando. Quelli con finestre 
 ## Conseguenze
 
 - Un programma che calcola a lungo senza chiamare il sistema non risponde alla finestra, come accade su Linux.
-- Mancano gli appunti, il trascinamento, l'accelerazione grafica, le immagini del puntatore disegnate dal programma e il blocco del puntatore per i giochi.
+- «Incolla» scelto da un menu del programma non funziona senza il permesso di leggere gli appunti: vale solo Ctrl+V.
+- Un testo copiato si ritira subito e per intero, fino a 1 MiB. Le immagini e i testi con formattazione restano dentro il programma.
+- Mancano il trascinamento, l'accelerazione grafica, le immagini del puntatore disegnate dal programma e il blocco del puntatore per i giochi.
 - Un processo avviato dal programma non può aprire finestre: la presa resta a chi l'ha aperta.
 - Le richieste possono essere ostili. Una prova ne invia a caso a mille connessioni: una sbagliata chiude solo la propria.
