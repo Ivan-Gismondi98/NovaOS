@@ -220,6 +220,8 @@ Peso 8, in corso.
 - QEMU, `impostazioni`: trasparenza di finestre e pannelli, automatica secondo la velocità del computer
 - QEMU, `scrivania`: barra, dock, menu e ripartenza della scrivania dopo un guasto
 - QEMU, `scrivania`: icone del dock che crescono al passaggio del puntatore
+- QEMU, `anteprime`: anteprime delle finestre di un'applicazione fermandosi sulla sua icona nel dock
+- da fare: chiusura di una finestra dalla sua anteprima nel dock, e anteprime aperte dalla tastiera
 - QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania
 - QEMU, `launcher`: ricerca delle singole impostazioni dal launcher, che apre la pagina giusta
 - QEMU, `notifiche`: notifiche delle applicazioni e del sistema, silenziose a scelta

@@ -183,10 +183,13 @@ impl Window {
         let mut bounds = Bounds::new(self.target.x, self.target.y, width, height);
         if let Some((panel, _)) = self.panel {
             // Mentre cambia dimensioni resta attaccata al suo lato.
-            if panel.place == Place::Bottom {
+            if matches!(panel.place, Place::Bottom | Place::PreviewsAbove { .. }) {
                 bounds.x += (self.target.width - width) / 2;
             }
-            if matches!(panel.place, Place::Bottom | Place::MenuAbove { .. }) {
+            if matches!(
+                panel.place,
+                Place::Bottom | Place::MenuAbove { .. } | Place::PreviewsAbove { .. }
+            ) {
                 bounds.y = self.target.bottom() - height;
             }
             return bounds;

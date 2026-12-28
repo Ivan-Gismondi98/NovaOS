@@ -52,9 +52,16 @@ struct Shown {
     /// Superficie della scrivania: niente cornice, e lascia vedere ciò che ha dietro. Vale la sua parte utile.
     panel: Option<Shape>,
     /// Finestra rimpicciolita nella panoramica: solo il contenuto, con gli angoli arrotondati.
-    preview: Option<Shape>,
+    preview: Option<Preview>,
     /// Sta comparendo.
     entrance: Option<Entrance>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Preview {
+    shape: Shape,
+    /// Pixel della finestra, per lato, letti al massimo per ogni pixel.
+    samples: i32,
 }
 
 /// Parti di [`Canvas`] che servono a disegnare la riga `y` delle superfici, a partire dalla colonna `start`.
@@ -75,8 +82,51 @@ const PREVIEW_RADIUS: i32 = 6;
 const LANDING_RADIUS: i32 = 12;
 const LANDING_BORDER: i32 = 2;
 const LANDING_OPACITY: u16 = 64;
-/// Pixel della finestra, per lato, letti per ogni pixel di un'anteprima.
+/// Pixel della finestra letti in ogni punto di un'anteprima, per lato: su uno schermo denso bastano meno per pixel.
 const MAX_SAMPLES: i32 = 4;
+
+/// Punti distribuiti in modo uniforme su un lato: il numero `index` di `count` sta nel pixel
+/// `(2 * index + 1) * limit / (2 * count)`.
+#[derive(Clone, Copy)]
+struct Samples {
+    limit: u64,
+    count: u64,
+}
+
+impl Samples {
+    fn new(limit: u32, count: i32) -> Self {
+        Self {
+            limit: limit.into(),
+            count: count.max(1).cast_unsigned().into(),
+        }
+    }
+
+    fn position(self, index: i32) -> usize {
+        (self.numerator(index) / (2 * self.count)) as usize
+    }
+
+    fn numerator(self, index: i32) -> u64 {
+        (2 * u64::from(index.cast_unsigned()) + 1) * self.limit
+    }
+
+    /// Le posizioni da `index` in poi, senza una divisione per ciascuna: un'anteprima ne legge milioni.
+    fn from(self, index: i32) -> impl Iterator<Item = usize> {
+        let whole = 2 * self.count;
+        let (step, part) = (2 * self.limit / whole, 2 * self.limit % whole);
+        let numerator = self.numerator(index);
+        let (mut position, mut rest) = (numerator / whole, numerator % whole);
+        core::iter::repeat_with(move || {
+            let current = position as usize;
+            position += step;
+            rest += part;
+            if rest >= whole {
+                rest -= whole;
+                position += 1;
+            }
+            current
+        })
+    }
+}
 
 /// Sfondo di uno schermo, in pixel.
 fn background(
@@ -520,7 +570,8 @@ impl Canvas {
                 None => continue,
             };
             let elapsed = now.saturating_sub(started);
-            let duration = if shown.panel.is_some() {
+            // Un'anteprima compare insieme alla superficie che la contiene.
+            let duration = if shown.panel.is_some() || shown.preview.is_some() {
                 base::MOTION_BASE
             } else {
                 base::MOTION_SLOW
@@ -594,9 +645,12 @@ impl Canvas {
             source,
             is_exact: false,
             panel: None,
-            preview: Some(Shape {
-                zone,
-                radius: self.pixels(PREVIEW_RADIUS).min(shortest / 2),
+            preview: Some(Preview {
+                shape: Shape {
+                    zone,
+                    radius: self.pixels(PREVIEW_RADIUS).min(shortest / 2),
+                },
+                samples: (MAX_SAMPLES * 100 / i32::from(self.screen.scale.percent())).max(2),
             }),
             entrance: None,
         })
@@ -812,7 +866,7 @@ impl Row<'_> {
             });
             return;
         }
-        if let Some(shape) = &window.preview {
+        if let Some(Preview { shape, samples }) = &window.preview {
             let Zone { left, top, .. } = window.content;
             if y < top || y >= window.content.bottom {
                 return;
@@ -820,9 +874,13 @@ impl Row<'_> {
             let Color { r, g, b, .. } = theme.theme.colors.surface;
             spans.cover(left, window.content.right, false, |span| {
                 let source = &mut line[..(span.end - span.start) as usize * PIXEL];
-                window.read_small(contents, y - top, span.start - left, source, wide, sums);
+                let start = span.start - left;
+                window.read_small(contents, (start, y - top), *samples, source, wide, sums);
                 make_opaque(source, [r, g, b]);
-                mask(source, (span.start..span.end).map(|x| shape.coverage(x, y)));
+                // Lontano dagli angoli la riga è intera.
+                if (y - shape.zone.top).min(shape.zone.bottom - 1 - y) < shape.radius {
+                    mask(source, (span.start..span.end).map(|x| shape.coverage(x, y)));
+                }
                 under(&mut row[bytes(span)], source);
             });
             return;
@@ -958,8 +1016,8 @@ impl Shown {
     fn read_small(
         &self,
         contents: &dyn Contents,
-        y: i32,
-        x: i32,
+        (x, y): (i32, i32),
+        limit: i32,
         target: &mut [u8],
         wide: &mut Vec<u8>,
         sums: &mut Vec<u16>,
@@ -974,39 +1032,37 @@ impl Shown {
         let (width, height) = (self.content.width(), self.content.height());
         let samples = |from: u32, to: i32| {
             let ratio = from.div_ceil(to.cast_unsigned()).cast_signed();
-            ratio.clamp(1, MAX_SAMPLES)
+            ratio.clamp(1, limit)
         };
         let (across, down) = (samples(size.width(), width), samples(size.height(), height));
-        // Punto `index` di `count * samples`, distribuiti in modo uniforme.
-        let position = |index: i32, count: i32, limit: u32| {
-            let center = (2 * i64::from(index) + 1) * i64::from(limit) / (2 * i64::from(count));
-            center as usize
-        };
-        let column = |index: i32| position(index, width * across, size.width());
+        let columns = Samples::new(size.width(), width * across);
+        let rows = Samples::new(size.height(), height * down);
         let pixels = target.as_chunks_mut::<PIXEL>().0;
         let count = pixels.len() as i32;
-        let first = column(x * across);
-        let last = column((x + count) * across - 1);
+        let first = columns.position(x * across);
+        let last = columns.position((x + count) * across - 1);
         wide.resize((last - first + 1) * PIXEL, 0);
         sums.clear();
         sums.resize(pixels.len() * PIXEL, 0);
         for sample in 0..down {
-            let row = position(y * down + sample, height * down, size.height());
+            let row = rows.position(y * down + sample);
             let offset = layout.offset(image) + row * layout.stride() + first * PIXEL;
             contents.read(memory, offset, wide);
             let source = wide.as_chunks::<PIXEL>().0;
-            for (x, sum) in (x..).zip(sums.as_chunks_mut::<PIXEL>().0) {
-                for sample in 0..across {
-                    let color = source[column(x * across + sample) - first];
+            let mut columns = columns.from(x * across);
+            for sum in sums.as_chunks_mut::<PIXEL>().0 {
+                for column in columns.by_ref().take(across as usize) {
+                    let color = source[column - first];
                     for (sum, value) in sum.iter_mut().zip(color) {
                         *sum += u16::from(value);
                     }
                 }
             }
         }
-        let total = (across * down) as u16;
+        // Divide senza divisioni: con somme sotto 4096 e fino a sedici campioni il risultato è esatto.
+        let share = 65536 / (across * down).cast_unsigned() + 1;
         for (pixel, sum) in pixels.iter_mut().zip(sums.as_chunks::<PIXEL>().0) {
-            *pixel = sum.map(|sum| (sum / total) as u8);
+            *pixel = sum.map(|sum| ((u32::from(sum) * share) >> 16) as u8);
         }
     }
 
@@ -1038,6 +1094,24 @@ impl Shown {
         let source = wide.as_chunks::<PIXEL>().0;
         for (x, pixel) in (x..).zip(pixels) {
             *pixel = source[column(x) - first];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_are_the_same_with_and_without_divisions() {
+        for (limit, count) in [(3200, 736), (400, 1600), (1, 1), (1367, 1366), (7680, 97)] {
+            let samples = Samples::new(limit, count);
+            for start in [0, count / 3] {
+                let expected = (start..count).map(|index| samples.position(index));
+                let found = samples.from(start).take((count - start) as usize);
+                assert!(found.eq(expected), "{limit} {count}");
+            }
+            assert!(samples.position(count - 1) < limit as usize);
         }
     }
 }

@@ -290,6 +290,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
         Devices::Desktop(Script::Zone) => Some(desktop::check_zone),
         Devices::Desktop(Script::Zoom) => Some(desktop::check_zoom),
+        Devices::Desktop(Script::Previews) => Some(desktop::check_previews),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),

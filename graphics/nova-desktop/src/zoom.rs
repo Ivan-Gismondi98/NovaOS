@@ -86,6 +86,10 @@ impl State {
         self.shown.is_some_and(|shown| shown.has_motion()) && !self.is_editing()
     }
 
+    pub(crate) fn is_pointer_in_dock(&self) -> bool {
+        self.zoom.is_inside
+    }
+
     /// Il mouse è sul dock, e le icone sono o saranno più grandi.
     pub(crate) fn is_zoomed(&self) -> bool {
         self.zooms() && self.zoom.is_inside
@@ -130,6 +134,7 @@ impl State {
     /// Il dock non è più sullo schermo, e quello nuovo riceverà i propri eventi.
     pub fn forget_zoom(&mut self) {
         self.zoom = Zoom::default();
+        self.forget_peek();
     }
 
     /// Porta il movimento alla fine: serve a chi confronta le immagini.

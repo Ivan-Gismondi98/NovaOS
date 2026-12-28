@@ -206,6 +206,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "controlli"
         | "gesti"
         | "disposizione"
+        | "anteprime"
         | "desktop"
         | "accesso"
         | "lettore"
