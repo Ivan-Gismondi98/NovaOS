@@ -599,7 +599,10 @@ impl Services {
                     log!("Servizio {name} escluso: nessun dispositivo utilizzabile");
                     note(name, State::NoDevice);
                 }
-                Ok(declaration) => declarations.push(declaration),
+                Ok(mut declaration) => {
+                    declaration.add_optional(limit);
+                    declarations.push(declaration);
+                }
                 Err(error) => {
                     log!("Dichiarazione di {name} errata: {error:?}");
                     refuse(name);

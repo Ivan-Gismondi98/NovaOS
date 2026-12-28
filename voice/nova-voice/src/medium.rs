@@ -4,6 +4,8 @@
 //! risponde come farebbe il servizio dei file.
 
 #[cfg(target_os = "nova")]
+mod launch;
+#[cfg(target_os = "nova")]
 mod player;
 #[cfg(target_os = "nova")]
 mod server;

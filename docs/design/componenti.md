@@ -64,6 +64,8 @@ La frase passa dal servizio grafico, che accetta solo quelle della finestra in u
 
 La voce è in italiano, `voice/nova-voice`, un programma a parte per la sua licenza: vedere la [decisione 0172](../decisions/0172-voce-italiana.md). Un carattere da solo si dice con il suo nome, come «punto» o «B maiuscola».
 
+Su un computer con AVX2 e almeno 4 GB le frasi le dice una voce naturale, `voice/nova-natural-voice`, a cui `nova-voice` le passa. Se non è pronta entro 700 millisecondi parla eSpeak NG: vedere la [decisione 0275](../decisions/0275-voce-naturale.md).
+
 Il lettore si accende nelle Impostazioni, pagina Aspetto, oppure con Ctrl+Sistema+Invio, anche prima dell'accesso e dal [supporto di installazione](../boot/supporto.md#lettore-dello-schermo). Lo scenario `voce` ascolta le frasi da una scheda audio; `lettore` usa invece una voce che scrive nel registro ciò che direbbe.
 
 ## Testo nei campi

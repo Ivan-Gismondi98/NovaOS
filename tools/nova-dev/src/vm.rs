@@ -306,6 +306,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Login) => Some(desktop::check_login),
         Devices::Desktop(Script::Reader) => Some(desktop::check_reader),
         Devices::Desktop(Script::Voice) => Some(desktop::check_voice),
+        Devices::Desktop(Script::SlowVoice) => Some(desktop::check_slow_voice),
+        Devices::Desktop(Script::NaturalVoice) => Some(desktop::check_natural_voice),
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
         Devices::Blank(Medium::Window) => Some(desktop::check_setup),
         Devices::Blank(Medium::Voice) => Some(desktop::check_spoken_setup),
@@ -324,6 +326,9 @@ pub(crate) fn boot(
     let rest = match scenario.devices {
         Devices::Desktop(Script::Idle) => 60,
         Devices::Desktop(Script::Heard | Script::Voice) => 30,
+        // L'emulazione prepara la voce naturale molto più lentamente di un processore vero.
+        Devices::Desktop(Script::NaturalVoice) => 1500,
+        Devices::Desktop(Script::SlowVoice) => 300,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
         Devices::Desktop(Script::Browser) => 240,
@@ -419,7 +424,10 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
-        Devices::Desktop(Script::Voice) => sound::check_voice(&work_dir.0, &sound::PHRASES)?,
+        Devices::Desktop(Script::Voice | Script::SlowVoice) => {
+            sound::check_voice(&work_dir.0, &sound::PHRASES)?;
+        }
+        Devices::Desktop(Script::NaturalVoice) => sound::check_natural_voice(&work_dir.0)?,
         Devices::Desktop(Script::Sounds) => {
             volume::check_sounds(&work_dir.0)?;
             sound::check_settings(&work_dir.0)?;
@@ -704,8 +712,9 @@ fn qemu_args(
             Devices::Engine { is_real: true }
             | Devices::Desktop(Script::Browser | Script::BrowserFaults),
         ) => "2048",
-        // Chi lo usa tiene aperte più applicazioni di una prova.
-        Some(Devices::Desktop(Script::Real)) => "2048",
+        // Chi lo usa tiene aperte più applicazioni di una prova. La voce naturale richiede molta memoria: vedere
+        // `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
+        Some(Devices::Desktop(Script::Real | Script::NaturalVoice | Script::SlowVoice)) => "4096",
         Some(
             Devices::Windows
             | Devices::Interaction
@@ -1457,6 +1466,8 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::Heard
                     | Script::Quiet
                     | Script::Voice
+                    | Script::NaturalVoice
+                    | Script::SlowVoice
                     | Script::Layout
                     | Script::Vpn
                     | Script::Updates

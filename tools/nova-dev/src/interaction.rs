@@ -122,6 +122,11 @@ impl<'a> User<'a> {
         wait_count(self.log, message, count, end)
     }
 
+    /// Come [`Self::wait`], fino alla fine del tempo della prova.
+    pub(crate) fn wait_patiently(&self, message: &str) -> Result<(), Error> {
+        wait_for(self.log, message, self.end)
+    }
+
     /// Attende un messaggio che può comparire anche prima di un altro, dopo il quale lo si aspetta.
     pub(crate) fn wait_after(&self, first: &str, message: &str) -> Result<(), Error> {
         self.wait(first)?;

@@ -9,6 +9,7 @@
 
 use core::fmt::Debug;
 use core::iter;
+use core::time::Duration;
 
 use nova_display_protocol::Speech;
 use nova_display_protocol::reader::{PROTOCOL, SAY, STOP, reply};
@@ -36,6 +37,11 @@ pub trait Voice: Sized {
         iter::empty()
     }
 
+    /// Tempo massimo prima della prossima chiamata a [`Self::advance`], se non succede altro.
+    fn timeout(&self) -> Option<Duration> {
+        None
+    }
+
     /// Prosegue ciò che sta dicendo.
     fn advance(&mut self) {}
 }
@@ -58,6 +64,10 @@ impl<V: Voice> Service for ScreenReader<V> {
 
     fn events(&self) -> impl Iterator<Item = &Handle> {
         self.0.events()
+    }
+
+    fn timeout(&mut self) -> Option<Duration> {
+        self.0.timeout()
     }
 
     fn update(&mut self, _: &mut Manager) -> Result<(), V::Error> {

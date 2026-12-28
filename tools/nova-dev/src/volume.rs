@@ -15,7 +15,9 @@ use nova_sdk::project::copy_folder;
 
 use crate::desktop::Script;
 use crate::std_library;
-use crate::{Error, cargo, disk, engine, image, known_cards, linux, package, repository, sdk};
+use crate::{
+    Error, cargo, disk, engine, image, known_cards, linux, natural_voice, package, repository, sdk,
+};
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 200 * MIB;
@@ -1254,7 +1256,11 @@ pub(crate) fn create_desktop(
     script: Script,
 ) -> Result<(), Error> {
     let programs = prepare_desktop(directory, programs, script)?;
-    let extra = if script == Script::Browser { ENGINE } else { 0 };
+    let extra = match script {
+        Script::Browser => ENGINE,
+        Script::Real | Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
+        _ => 0,
+    };
     create_larger(directory, &programs, extra)
 }
 
@@ -1427,6 +1433,8 @@ fn prepare_desktop<'a>(
         | Script::Login
         | Script::Reader
         | Script::Voice
+        | Script::NaturalVoice
+        | Script::SlowVoice
         | Script::Idle
         | Script::Setup
         | Script::SpokenSetup
@@ -1498,7 +1506,12 @@ fn prepare_desktop<'a>(
     }
     if !matches!(
         script,
-        Script::Login | Script::Reader | Script::Voice | Script::Idle
+        Script::Login
+            | Script::Reader
+            | Script::Voice
+            | Script::NaturalVoice
+            | Script::SlowVoice
+            | Script::Idle
     ) {
         if script == Script::Copies {
             fs::copy(find(programs, "copie")?, content.join("programmi/copie"))?;
@@ -1522,9 +1535,19 @@ fn prepare_desktop<'a>(
         write("1000.txt".into(), READER)?;
         add_reader(&content)?;
     }
-    if script == Script::Voice {
-        write("1000.txt".into(), READER)?;
+    let limits = match script {
+        Script::NaturalVoice => Some(EVERY_SPEED),
+        Script::SlowVoice => Some(NO_PATIENCE),
+        _ => None,
+    };
+    if script == Script::Voice || limits.is_some() {
+        // In emulazione la voce naturale prepara una frase in più tempo di quello dopo cui lo schermo si blocca.
+        let preferences = format!("{READER}blocco-automatico = mai\nspegni-schermo = mai\n");
+        write("1000.txt".into(), &preferences)?;
         add_voice(&content)?;
+    }
+    if limits.is_some() {
+        natural_voice::add(&content, limits)?;
     }
     let content = [
         ("accesso", "prova-accesso"),
@@ -1549,6 +1572,11 @@ fn add_reader(content: &Path) -> Result<(), Error> {
         &service.join("programma"),
     )
 }
+
+/// Usa la voce naturale anche in emulazione: comincia quando la frase è pronta per intero.
+const EVERY_SPEED: &str = "velocita = 0\nattesa = 1500000\nanticipo = 1500000\n";
+/// Chiede ogni frase alla voce naturale, che non arriva mai in tempo.
+const NO_PATIENCE: &str = "velocita = 0\nattesa = 0\n";
 
 /// Aggiunge il lettore dello schermo con la voce del sistema.
 fn add_voice(content: &Path) -> Result<(), Error> {
@@ -1604,6 +1632,7 @@ fn prepare_real<'a>(
     }
     add_services(directory)?;
     add_voice(&content)?;
+    natural_voice::add(&content, None)?;
     let content = [
         ("accesso", "accesso-di-sistema"),
         ("scrivania", "scrivania-di-sistema"),

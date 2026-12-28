@@ -51,6 +51,7 @@ cartella = scrittura registro
 | Chiave | Valori | Se manca |
 |---|---|---|
 | `pagine` | Numero di pagine da 4 KiB | È obbligatoria |
+| `pagine-facoltative` | Pagine in più, per ciò di cui il servizio può fare a meno. Si aggiungono solo se sono al massimo un ottavo di quelle di tutto il sistema | Nessuna |
 | `stack` | Pagine dello stack | Dimensione predefinita |
 | `thread` | Thread nello stesso momento, compresi i programmi che avvia | 8 |
 | `processore` | Percentuale di un processore: 200 ne indica due | Nessun limite |

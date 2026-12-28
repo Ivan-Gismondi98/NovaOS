@@ -214,6 +214,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "accesso"
         | "lettore"
         | "voce"
+        | "voce-naturale"
+        | "voce-riserva"
         | "inattivita"
         | "portatile" => {
             check_sessions(info);

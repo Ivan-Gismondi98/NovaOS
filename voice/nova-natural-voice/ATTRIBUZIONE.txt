@@ -1,0 +1,11 @@
+Voce italiana naturale di NOVA OS
+
+Modello: Pocket TTS, versione italiana, e voce "giovanni"
+Autore: Kyutai (https://kyutai.org)
+Fonte: https://huggingface.co/kyutai/pocket-tts-without-voice-cloning
+Licenza: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+Modifiche di NOVA OS: i pesi dei livelli principali sono stati ridotti a 8 bit, le parti che NOVA OS non usa sono state
+tolte e la voce si trova nello stesso file del modello. Kyutai non ha approvato queste modifiche né NOVA OS.
+
+La voce è generata da un computer. Kyutai vieta di usare Pocket TTS per imitare persone senza il loro consenso.
