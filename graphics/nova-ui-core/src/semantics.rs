@@ -168,7 +168,10 @@ impl Element {
                 Availability::Error(reason) | Availability::Unavailable(reason) => {
                     Some(reason.clone())
                 }
-                Availability::Ready | Availability::Busy => None,
+                Availability::Ready | Availability::Busy => match &self.kind {
+                    Kind::Field { hint, .. } => hint.clone(),
+                    _ => None,
+                },
             }),
             bounds: self.rect,
             focused: self.id.is_some() && self.id == interaction.focus(),

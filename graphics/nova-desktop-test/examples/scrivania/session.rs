@@ -1320,9 +1320,7 @@ impl Session {
             {
                 let face = self.state.face(part);
                 picture.draw(&mut self.desk, client, configurations[part as usize], &face)?;
-                if part == Part::Menu
-                    && let Some(previews) = self.state.previews(&mut picture.view)
-                {
+                if let Some(previews) = self.state.previews(part, &mut picture.view) {
                     let request = Request::ShowPreviews(picture.window, previews);
                     self.desk.request(client, &request)?;
                 }
@@ -1563,6 +1561,19 @@ impl Session {
     pub(crate) fn point_to(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
         self.point_at(x, y)
+    }
+
+    /// Ferma il puntatore su un'icona del dock finché compaiono le anteprime.
+    pub(crate) fn rest_on(&mut self, label: &str) -> Outcome {
+        self.point_to(Part::Dock, label)?;
+        self.await_change()
+    }
+
+    /// Lascia passare il tempo che serve alla scrivania. Chi guarda la macchina virtuale attende già l'immagine giusta.
+    pub(crate) fn await_change(&mut self) -> Outcome {
+        let next = self.state.next_change().ok_or("niente da attendere")?;
+        self.state.set_now(next);
+        self.settle()
     }
 
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {

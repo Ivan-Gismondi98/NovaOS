@@ -158,9 +158,11 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | `--new` | Cancella quel disco e ricomincia. Serve anche per provare i programmi appena compilati |
 | `--usb` | Parte da una [chiavetta simulata](../boot/avvio-da-chiavetta.md), con un disco tutto suo |
 | `--kvm` | Usa il processore del computer: molto più veloce, vedere [Con il processore reale](#con-il-processore-reale) |
-| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `sdl`, che si apre a 1280x800. Con `gtk` la finestra resta a 640x480 finché non la si allarga |
+| `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `gtk`, che si apre a 1280x800; la finestra si può allargare. Con `sdl` i clic possono finire altrove, vedere sotto |
 
 La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre sul desktop di Windows. La rete è quella simulata da QEMU, senza accessi dall'esterno, e i suoni passano da PulseAudio o PipeWire, se rispondono. In WSL2 se ne occupa Windows, con la presa indicata da `PULSE_SERVER`. Se non risponde nessuno, il sistema si apre in silenzio e un messaggio lo dice.
+
+Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, il puntatore resta nell'area di prima: la freccia è in un punto e NOVA OS riceve il clic in un altro. È successo il 28 dicembre 2026 su un computer Windows, e si ripete su Linux con Weston e Xwayland. `gtk` non chiude il mouse. La sua finestra partirebbe da 640x480: `cargo nova desktop` le dà un tema con una dimensione minima di 1280x800, valido solo per quella finestra.
 
 ### Scenari
 
@@ -255,6 +257,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `preferenze` | Due finestre, cornici e sfondo seguono le [preferenze](../services/preferenze.md) dell'utente, anche dopo un guasto del servizio, un riavvio improvviso e il cambio di utente |
 | `scrivania` | Tre utenti usano [barra, dock e menu](../apps/scrivania.md) con mouse, tastiera e tocco; la scrivania si interrompe e riparte |
 | `launcher` | [Launcher](../apps/scrivania.md#launcher), applicazioni preferite, riavvio e spegnimento veri della macchina virtuale |
+| `ricerca` | [Ricerca](../apps/scrivania.md#ricerca) di applicazioni, impostazioni e comandi sopra a ogni finestra, con la conferma prima di uscire o spegnere |
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
@@ -284,6 +287,7 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |
 | `gesti` | [Gesti scelti da ogni utente](../design/NOVA_INTERACTION_SETTINGS.md), provati con uno schermo tattile virtuale e riportati al profilo Standard da tastiera |
 | `disposizione` | [Edit Mode](../design/NOVA_EDIT_MODE.md): dock spostato, ridimensionato e riordinato con mouse, tocco e tastiera; parti nascoste di barra e launcher |
+| `anteprime` | [Anteprime delle finestre](../decisions/0255-anteprime-dal-dock.md) accanto al dock in basso e a sinistra, con una finestra ridotta a icona e una in un altro desktop |
 | `desktop` | [Desktop virtuali](../display/finestre.md#desktop-virtuali) aperti, chiusi e raggiunti con mouse e tastiera, con finestre spostate dall'uno all'altro, [panoramica](../display/finestre.md#panoramica) e [finestre affiancate](../display/finestre.md#finestre-affiancate) |
 | `accesso` | [Schermata di accesso](../services/identita.md#schermata-di-accesso): primo utente, altri utenti e ospite, e [schermo bloccato](../display/finestre.md#schermo-bloccato) anche dopo due guasti |
 | `lettore` | [Lettore dello schermo](../design/componenti.md#lettore-schermo) con la sola tastiera, testo al 200% e contrasto aumentato, anche a schermo bloccato. Una voce di prova scrive nel registro ciò che direbbe |

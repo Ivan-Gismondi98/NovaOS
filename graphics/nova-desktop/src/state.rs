@@ -19,17 +19,19 @@ use nova_ui::{Application, Shortcut, View};
 use crate::cards::Warned;
 use crate::controls::{self, ALL_SETTINGS, CONTROLS, Quick, SILENCE, VOLUME};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
+use crate::find::{self, Found, QUERY};
 use crate::installed::{SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
-    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, DESKTOP, FORCE, KEYBOARD, LAUNCHER, LOCK,
-    LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FORCE, KEYBOARD,
+    LAUNCHER, LOCK, LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
     QUIET, Received,
 };
 use crate::overview::{self, OPEN_OVERVIEW};
+use crate::peek::{self, Icon, Peek};
 use crate::permissions::{self, Asking};
 use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
@@ -43,6 +45,8 @@ const ESCAPE: u16 = 0x29;
 pub enum Menu {
     /// Tutte le applicazioni, con la ricerca.
     Launcher,
+    /// Ricerca di applicazioni, impostazioni e comandi, sopra a qualsiasi finestra.
+    Search,
     Windows,
     /// Tutte le notifiche.
     Notifications,
@@ -53,6 +57,8 @@ pub enum Menu {
     /// Edit Mode: si modifica il dock.
     Editing,
     User,
+    /// Un'uscita scelta dalla ricerca, dove si può arrivare per errore con Invio.
+    Confirm(End),
     /// L'utente vuole uscire, e alcune applicazioni sono ancora aperte.
     Leaving,
     /// Un'applicazione chiede un permesso, prima di avviarsi.
@@ -190,8 +196,10 @@ pub struct State {
     pub(crate) menu: Option<Menu>,
     /// Il menu è stato aperto con la tastiera.
     is_menu_called: bool,
-    /// Testo cercato nel launcher.
+    /// Testo cercato nel launcher o nella ricerca.
     pub(crate) search: TextEdit,
+    /// Risultato scelto con le frecce. Assente finché vale il migliore.
+    pub(crate) chosen: Option<Found>,
     /// Parte dell'elenco nascosta in alto.
     pub(crate) scroll: f32,
     pub(crate) leaving: Option<Leaving>,
@@ -201,6 +209,7 @@ pub struct State {
     pub(crate) editing: Option<Editing>,
     pub(crate) hold: Option<Hold>,
     pub(crate) zoom: Zoom,
+    pub(crate) peek: Peek,
     pub(crate) pointing: Pointing,
     /// Ultima posizione del puntatore nel dock.
     pub(crate) pointer: Point,
@@ -300,6 +309,8 @@ impl State {
         // La sua finestra può arrivare prima della risposta del gestore.
         if self.running.iter().all(|(running, _)| *running != id) {
             self.running.push((id, name.into()));
+            // Le icone del dock cambiano posto.
+            self.close_peek();
         }
     }
 
@@ -341,6 +352,7 @@ impl State {
             self.warn(title, text, Some(name));
         }
         self.running.retain(|(running, _)| *running != id);
+        self.close_peek();
     }
 
     pub fn apply(&mut self, news: News) {
@@ -424,6 +436,7 @@ impl State {
         self.menu = None;
         self.leaving = None;
         self.pointed = None;
+        self.forget_peek();
         self.keyboard = None;
     }
 
@@ -492,22 +505,34 @@ impl State {
             return;
         }
         let pointed = view.pointed(&self.face(part));
-        self.pointed = pointed.and_then(|(id, rect)| {
-            let name = if id == LAUNCHER {
-                "Applicazioni"
+        let pointed = pointed.and_then(|(id, rect)| {
+            let (name, title) = if id == LAUNCHER {
+                ("", "Applicazioni")
             } else {
                 let index = position(id, APPLICATION, self.installed.len())?;
-                &self.installed[index].title
+                let installed = &self.installed[index];
+                (installed.name.as_str(), installed.title.as_str())
             };
-            Some((name.into(), rect))
+            let center = rect.center();
+            let icon = Icon {
+                name: name.into(),
+                spot: (center.x, center.y),
+            };
+            Some((icon, (title.into(), rect)))
         });
+        let (icon, pointed) = pointed.unzip();
+        self.pointed = pointed;
+        self.peek_at(icon);
     }
 
     /// Una parte ha ricevuto o perso la tastiera. Vero se deve mostrare quale componente la usa.
     pub fn focused(&mut self, part: Part, is_focused: bool) -> bool {
         if is_focused {
             self.keyboard = Some(part);
-            return self.hold.is_none() && (part != Part::Menu || self.is_menu_called);
+            // Il pannello delle anteprime la riceve soltanto con un clic.
+            return self.hold.is_none()
+                && part != Part::Peek
+                && (part != Part::Menu || self.is_menu_called);
         }
         if self.keyboard == Some(part) {
             self.keyboard = None;
@@ -529,6 +554,11 @@ impl State {
             Call::Dock => Some(Part::Dock),
             Call::Launcher => {
                 self.toggle(Menu::Launcher);
+                self.is_menu_called = true;
+                None
+            }
+            Call::Search => {
+                self.toggle(Menu::Search);
                 self.is_menu_called = true;
                 None
             }
@@ -589,7 +619,10 @@ impl State {
         }
         match menu {
             Menu::Editing => self.start_editing(),
-            Menu::Launcher => self.search = TextEdit::default(),
+            Menu::Launcher | Menu::Search => {
+                self.search = TextEdit::default();
+                self.chosen = None;
+            }
             Menu::Notifications => self.see_all(),
             _ => {}
         }
@@ -672,8 +705,9 @@ impl State {
                 self.close_menu();
                 return;
             }
-            Action::Edit(SEARCH, command) => {
+            Action::Edit(SEARCH | QUERY, command) => {
                 self.search.apply(command);
+                self.chosen = None;
                 self.scroll = 0.0;
                 return;
             }
@@ -682,6 +716,12 @@ impl State {
                     self.open_from_launcher(*first);
                 } else if let Some((_, page)) = self.found_settings().first() {
                     self.open_setting(*page);
+                }
+                return;
+            }
+            Action::Submit(QUERY) => {
+                if let Some(found) = self.chosen_result() {
+                    self.open_found(found);
                 }
                 return;
             }
@@ -702,7 +742,17 @@ impl State {
         if self.edit(id) || self.answer(id) || self.answer_about_search(id) || self.switch_vpn(id) {
             return;
         }
-        if id == OPEN_OVERVIEW {
+        if self.menu == Some(Menu::Search)
+            && let Some(found) = self.found_at(id)
+        {
+            self.open_found(found);
+        } else if let Some(Menu::Confirm(end)) = self.menu
+            && id == CONFIRM
+        {
+            self.leave(end);
+        } else if id == FIND {
+            self.toggle(Menu::Search);
+        } else if id == OPEN_OVERVIEW {
             self.open_menu(Menu::Overview);
         } else if id == WINDOWS {
             self.toggle(Menu::Windows);
@@ -717,8 +767,7 @@ impl State {
         } else if id == SILENCE {
             self.toggle_silence();
         } else if id == QUIET {
-            self.notifications.is_quiet = !self.notifications.is_quiet;
-            self.commands.push(Command::SaveNotifications);
+            self.toggle_quiet();
         } else if id == CLEAR {
             self.received.entries.clear();
         } else if id == BANNER_CLOSE {
@@ -771,6 +820,7 @@ impl State {
             self.commands.push(Command::MoveToDesktop(number, index));
         } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
             self.menu = None;
+            self.close_peek();
             let number = self.windows[index].number;
             self.commands.push(Command::Activate(number));
         } else if let Some(index) = position(id, APPLICATION, self.installed.len()) {
@@ -797,6 +847,11 @@ impl State {
                 self.open_setting(found[index].1);
             }
         }
+    }
+
+    pub(crate) fn toggle_quiet(&mut self) {
+        self.notifications.is_quiet = !self.notifications.is_quiet;
+        self.commands.push(Command::SaveNotifications);
     }
 
     /// Numero della notifica a cui appartiene un pulsante.
@@ -846,13 +901,13 @@ impl State {
     }
 
     /// Avvia chi legge lo schermo. Lo fa prima di mostrare la propria finestra, quindi un menu aperto resta visibile.
-    fn take_screenshot(&mut self) {
+    pub(crate) fn take_screenshot(&mut self) {
         if self.installed.iter().any(|it| it.name == SHOT) {
             self.launch(SHOT.into());
         }
     }
 
-    fn open_from_launcher(&mut self, index: usize) {
+    pub(crate) fn open_from_launcher(&mut self, index: usize) {
         // La tastiera torna alla finestra di prima finché non compare quella nuova.
         self.close_menu();
         self.use_application(index);
@@ -902,6 +957,9 @@ impl Application for Face<'_> {
             Part::Menu if self.state.menu == Some(Menu::Launcher) => {
                 Some(launcher::layer(self.state, theme))
             }
+            Part::Menu if self.state.menu == Some(Menu::Search) => {
+                Some(find::layer(self.state, theme, Some(height)))
+            }
             Part::Menu if self.state.menu == Some(Menu::Notifications) => {
                 Some(notifications::list(self.state, theme))
             }
@@ -921,6 +979,7 @@ impl Application for Face<'_> {
             Part::Menu => layers::menu(self.state, theme),
             Part::Note => layers::note(self.state, width),
             Part::Banner => notifications::banner(self.state, theme),
+            Part::Peek => peek::layer(self.state, theme),
         };
         layer.into_iter().collect()
     }
@@ -938,8 +997,15 @@ impl Application for Face<'_> {
         self.state.shown = Some(Shown::new(theme));
     }
 
+    fn choose(&mut self, field: WidgetId, is_down: bool) -> Option<WidgetId> {
+        (field == QUERY).then(|| self.state.choose_result(is_down))?
+    }
+
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {
         let leaves = shortcut.code == ESCAPE && self.part != Part::Menu;
+        if leaves {
+            self.state.close_peek();
+        }
         if leaves && self.state.end_hold().is_none() {
             self.state.commands.push(Command::ReturnKeyboard);
         }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use std::{env, fs, io, process, thread};
+use std::{env, fs, io, path, process, thread};
 
 use crate::check::{Check, Function};
 use crate::cli::{DesktopOptions, VmOptions};
@@ -268,6 +268,7 @@ pub(crate) fn boot(
         Devices::Components => Some(components::check),
         Devices::Desktop(Script::Desktop) => Some(desktop::check_desktop),
         Devices::Desktop(Script::Launcher) => Some(desktop::check_launcher),
+        Devices::Desktop(Script::Finder) => Some(desktop::check_finder),
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
@@ -294,6 +295,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
         Devices::Desktop(Script::Zone) => Some(desktop::check_zone),
         Devices::Desktop(Script::Zoom) => Some(desktop::check_zoom),
+        Devices::Desktop(Script::Previews) => Some(desktop::check_previews),
         Devices::Desktop(Script::Notifications) => Some(desktop::check_notifications),
         Devices::Desktop(Script::Controls) => Some(desktop::check_controls),
         Devices::Desktop(Script::Gestures) => Some(desktop::check_gestures),
@@ -510,7 +512,7 @@ fn start(
     log: &Path,
     image: Option<(&Path, &Scenario)>,
 ) -> Result<Qemu, Error> {
-    start_in(options, &work_dir.0, log, image, |args| args)
+    start_in(options, &work_dir.0, log, image, |_, args| args)
 }
 
 fn start_in(
@@ -518,7 +520,7 @@ fn start_in(
     directory: &Path,
     log: &Path,
     image: Option<(&Path, &Scenario)>,
-    changes: impl FnOnce(Vec<OsString>) -> Vec<OsString>,
+    changes: impl FnOnce(&mut Command, Vec<OsString>) -> Vec<OsString>,
 ) -> Result<Qemu, Error> {
     let firmware = Firmware::locate(
         options
@@ -551,8 +553,9 @@ fn start_in(
         let socket = format!("unix:{},server=on,wait=off", option_value(socket)?);
         args.extend(["-S", "-gdb", &socket].map(OsString::from));
     }
+    let args = changes(&mut command, args);
     let child = command
-        .args(changes(args))
+        .args(args)
         .stdin(Stdio::null())
         .spawn()
         .map_err(|error| {
@@ -1518,7 +1521,13 @@ pub(crate) fn open(
     if sound.is_none() {
         println!("Non trovo l'audio di questo computer: NOVA OS resta in silenzio.");
     }
-    let changes = |args: Vec<OsString>| for_a_person(args, &options.display, sound.as_deref());
+    let window = is_gtk(&options.display)
+        .then(|| window_settings(directory, env::var_os("XDG_DATA_DIRS")))
+        .transpose()?;
+    let changes = |command: &mut Command, args: Vec<OsString>| {
+        command.envs(window.into_iter().flatten());
+        for_a_person(args, &options.display, sound.as_deref())
+    };
     let image = Some((image, scenario));
     let mut qemu = start_in(&options.vm, directory, &log, image, changes)?;
     let status = qemu.0.wait()?;
@@ -1526,6 +1535,34 @@ pub(crate) fn open(
         return Ok(());
     }
     Err(format!("QEMU è terminato ({status}){}", log_tail(&read_log(&log)?)).into())
+}
+
+fn is_gtk(display: &str) -> bool {
+    display.split(',').next() == Some("gtk")
+}
+
+/// Con `gtk` la finestra partirebbe da 640x480, e il sistema si adatterebbe a quella misura. QEMU non ha un'opzione per
+/// cambiarla: la dà un tema, uguale a quello normale tranne che per la dimensione minima. Restituisce le variabili
+/// d'ambiente che lo scelgono.
+fn window_settings(
+    directory: &Path,
+    data: Option<OsString>,
+) -> Result<[(&'static str, OsString); 2], Error> {
+    const THEME: &str = "NovaOS";
+    const CONTENT: &str = "@import url(\"resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css\");\n\
+                           window notebook { min-width: 1280px; min-height: 800px; }\n";
+    let root = path::absolute(directory.join("finestra"))?;
+    let folder = root.join("themes").join(THEME).join("gtk-3.0");
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join("gtk.css"), CONTENT)?;
+    // Senza la variabile valgono queste due cartelle, che contengono anche icone e tipi di file.
+    let data = data
+        .filter(|data| !data.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let mut folders = root.into_os_string();
+    folders.push(":");
+    folders.push(data);
+    Ok([("GTK_THEME", THEME.into()), ("XDG_DATA_DIRS", folders)])
 }
 
 /// Dove risponde il servizio audio del computer, PulseAudio o PipeWire. WSL ne indica uno proprio. QEMU non parte se glielo
@@ -1787,6 +1824,25 @@ mod tests {
         let output = args.iter().position(|arg| arg == "-audiodev").unwrap() + 1;
         let output = args[output].to_str().unwrap();
         assert!(output.starts_with("pa,id=casse,server=unix:/mnt/wslg/PulseServer,"));
+    }
+
+    #[test]
+    fn the_window_opens_large_without_hiding_the_other_folders() {
+        assert!(is_gtk("gtk") && is_gtk("gtk,zoom-to-fit=on"));
+        assert!(!is_gtk("sdl") && !is_gtk("vnc=:1"));
+        let directory = WorkDir::create().unwrap();
+        for (data, expected) in [
+            (None, ":/usr/local/share:/usr/share"),
+            (Some(""), ":/usr/local/share:/usr/share"),
+            (Some("/altro"), ":/altro"),
+        ] {
+            let [(_, theme), (_, folders)] =
+                window_settings(&directory.0, data.map(OsString::from)).unwrap();
+            let folders = folders.to_str().unwrap();
+            let own = Path::new(folders.strip_suffix(expected).unwrap());
+            let file = own.join("themes").join(theme).join("gtk-3.0/gtk.css");
+            assert!(fs::read_to_string(file).unwrap().contains("1280px"));
+        }
     }
 
     #[test]

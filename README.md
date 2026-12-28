@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 280 voci, 8 sono complete, 209 funzionano solo in QEMU e 63 sono da fare.
+Su 284 voci, 8 sono complete, 211 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 280 voci, 8 sono complete, 209 funzionano solo in QEMU e 63 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 71 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 43% | 0 | 73 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -197,6 +197,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Funzionano su più schermi, ciascuno con il proprio ingrandimento, fino al 4K.
 - Un programma non vede le finestre degli altri. Per incollare testo copiato altrove o leggere lo schermo serve un permesso.
 - Se un driver o il servizio grafico si interrompe, le finestre tornano con il loro contenuto.
+- Lo schermo segue la finestra di QEMU quando la si ingrandisce, e i clic arrivano dove si vede la freccia. Provato in QEMU anche su un computer Windows.
 - I gesti con tre o più dita li riconosce un servizio a parte: se si ferma, clic, tasti e tocchi continuano e il servizio riparte. Provato in QEMU con uno schermo tattile virtuale; resta da provare con dita vere.
 - Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
 - Una finestra si riduce a icona con il suo pulsante o con Sistema+Giù, e torna dov'era dal dock, dal menu Finestre o dalla panoramica.
@@ -242,7 +243,19 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, ritagliate e affiancate.*
 
-- Il launcher cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
+- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Chi sta scrivendo può continuare: il pannello non prende la tastiera.
+
+![Le anteprime accanto al dock: in NOVA Pure sopra l'icona, in NOVA Cosmic alla sua destra con la finestra di un altro desktop](docs/design/prototipo/nova-os-anteprime.jpg)
+
+*Schermate dello scenario `anteprime`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
+
+- La ricerca si apre sopra a ogni finestra con Sistema+Spazio o con la lente nella barra. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera. I documenti non ci sono ancora.
+
+![La ricerca di NOVA OS: in NOVA Pure applicazioni, impostazioni e comandi per «ri», e in NOVA Deep Blue, con il testo grande, un comando scelto con le frecce](docs/design/prototipo/nova-os-ricerca.jpg)
+
+*Schermate reali in QEMU, affiancate: la ricerca di due utenti. Due applicazioni sono di prova.*
+
+- Il launcher si apre dalla barra, dal dock o con Maiusc+Sistema+Spazio. Cerca le applicazioni e le singole impostazioni, tiene quelle preferite nel dock e ricorda le recenti. La ricerca resta nel computer.
 - All'accensione si crea il primo utente o si accede con nome e password. Lo schermo si blocca con Sistema+L, dal menu o da solo dopo dieci minuti senza usare il computer, che si possono cambiare: le applicazioni continuano a lavorare, ma niente di ciò che mostrano si vede finché non si scrive la password.
 - Accesso e blocco sono un programma separato dalla sessione. Se si interrompe, o se si interrompe il servizio grafico, lo schermo resta bloccato.
 - Da menu si esce, si riavvia e si spegne. Prima si chiede alle applicazioni aperte di chiudersi, così il lavoro non salvato non si perde senza avviso.

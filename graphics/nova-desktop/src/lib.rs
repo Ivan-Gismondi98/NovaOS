@@ -11,11 +11,13 @@ mod cards;
 mod cards_link;
 mod controls;
 mod edit;
+mod find;
 mod installed;
 mod launcher;
 mod layers;
 mod notifications;
 mod overview;
+mod peek;
 mod permissions;
 #[cfg(target_os = "nova")]
 mod program;
@@ -37,6 +39,7 @@ pub use edit::DockLook;
 pub use installed::{Installed, read_installed};
 pub use layers::{BAR, DOCK, MENU, NOTE, Part};
 pub use notifications::{BANNER, Entry, Source};
+pub use peek::PEEK;
 #[cfg(target_os = "nova")]
 pub use program::{Options, run};
 pub use search::search;

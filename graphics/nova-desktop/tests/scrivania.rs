@@ -306,6 +306,7 @@ fn a_screen_reader_finds_every_part() {
             vec![
                 "Applicazioni",
                 "Finestre",
+                "Cerca",
                 "Controlli rapidi",
                 "Notifiche",
                 "mario",
@@ -414,6 +415,186 @@ fn the_launcher_finds_single_settings() {
         commands.ends_with(&[Command::Activate(1), wanted]),
         "{commands:?}"
     );
+}
+
+fn key(code: u16) -> EventKind {
+    EventKind::Key {
+        time: Duration::ZERO,
+        code,
+        is_pressed: true,
+        is_repeated: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// Risultato scelto, che è uno solo, e ciò che ne sente chi non vede.
+fn chosen(desk: &mut Desk, view: &mut View) -> (String, String) {
+    view.invalidate();
+    let nodes = view.semantics(&desk.state.face(Part::Menu));
+    let mut chosen = nodes.iter().filter(|node| node.selected == Some(true));
+    let name = chosen.next().unwrap().name.clone();
+    assert!(chosen.next().is_none());
+    let field = nodes.iter().find(|node| node.focused).unwrap();
+    assert_eq!(field.role, Role::TextField);
+    (name, field.description.clone().unwrap())
+}
+
+/// Sistema+Spazio, poi un testo.
+fn find(desk: &mut Desk, text: &str) -> View {
+    assert_eq!(desk.state.called(Shortcut::Search), None);
+    assert_eq!(desk.state.menu(), Some(&Menu::Search));
+    let mut menu = desk.view(Part::Menu);
+    write(desk, &mut menu, text);
+    // Il pannello cresce con i risultati.
+    desk.view(Part::Menu)
+}
+
+const ENTER: u16 = 0x28;
+const DOWN: u16 = 0x51;
+const UP: u16 = 0x52;
+
+#[test]
+fn the_search_finds_applications_settings_and_commands() {
+    let mut desk = Desk::new("", &["Appunti", "Impostazioni", "Ricette", "RustyShot"]);
+    let mut menu = find(&mut desk, "");
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), [""; 0]);
+    write(&mut desk, &mut menu, "RI");
+    let found = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(found[0], "Ricette");
+    assert!(found.contains(&"Riavvia".into()), "{found:?}");
+    let (name, spoken) = chosen(&mut desk, &mut menu);
+    assert_eq!(name, "Ricette");
+    let count = found.len();
+    assert_eq!(
+        spoken,
+        format!("Invio per Ricette, Applicazioni, 1 di {count}")
+    );
+
+    // Le frecce scelgono, e intanto si continua a scrivere.
+    let mut press = |desk: &mut Desk, code| {
+        menu.handle(&mut desk.state.face(Part::Menu), key(code));
+        chosen(desk, &mut menu).0
+    };
+    assert_eq!(press(&mut desk, DOWN), found[1]);
+    assert_eq!(press(&mut desk, UP), found[0]);
+    assert_eq!(press(&mut desk, UP), found[count - 1]);
+    write(&mut desk, &mut menu, "c");
+    assert_eq!(chosen(&mut desk, &mut menu).0, "Ricette");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(
+        desk.state.take_commands(),
+        [Command::ReturnKeyboard, Command::Launch("ricette".into())]
+    );
+    desk.state.launched(4);
+    desk.state.take_commands();
+
+    let mut menu = find(&mut desk, "fuso");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let wanted = [Command::ReturnKeyboard, Command::OpenSettings(Page::Time)];
+    assert_eq!(desk.state.take_commands(), wanted);
+    desk.state.launched(5);
+    desk.state.take_commands();
+
+    // Lo stesso con il mouse, e senza risultati Invio non fa nulla.
+    let mut menu = find(&mut desk, "cattura");
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Cattura lo schermo");
+    let wanted = [Command::ReturnKeyboard, Command::Launch("rustyshot".into())];
+    assert_eq!(commands, wanted);
+    let mut menu = find(&mut desk, "xyz");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(desk.state.menu(), Some(&Menu::Search));
+    assert_eq!(desk.state.take_commands(), []);
+    let texts = names(&mut desk, &mut menu, Role::Text);
+    assert_eq!(texts, ["Nessun risultato per «xyz»."]);
+}
+
+#[test]
+fn commands_in_the_search_follow_what_the_user_can_do() {
+    let mut desk = Desk::new("", &["Appunti"]);
+    for text in ["blocca", "cattura"] {
+        let mut menu = find(&mut desk, text);
+        assert_eq!(
+            names(&mut desk, &mut menu, Role::ListItem),
+            [""; 0],
+            "{text}"
+        );
+        desk.state.called(Shortcut::Search);
+        assert_eq!(desk.state.menu(), None);
+    }
+    desk.state.take_commands();
+    desk.state.set_can_lock(true);
+    let mut menu = find(&mut desk, "blocca");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::ReturnKeyboard, Command::Lock]);
+
+    for (title, is_quiet) in [
+        ("Attiva Non disturbare", true),
+        ("Disattiva Non disturbare", false),
+    ] {
+        let mut menu = find(&mut desk, "disturb");
+        assert_eq!(chosen(&mut desk, &mut menu).0, title);
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        assert_eq!(desk.state.notifications().is_quiet, is_quiet);
+    }
+    desk.state.take_commands();
+}
+
+#[test]
+fn the_search_never_turns_off_without_a_confirmation() {
+    let mut desk = Desk::new("", &["Impostazioni"]);
+    for (text, end) in [
+        ("esci", End::LogOut),
+        ("riavvia", End::Restart),
+        ("spegni", End::ShutDown),
+    ] {
+        // Il nome esatto vince su un'impostazione che inizia allo stesso modo.
+        let mut menu = find(&mut desk, text);
+        for _ in 0..2 {
+            menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+            if desk.state.menu() == Some(&Menu::Confirm(end)) {
+                menu = desk.view(Part::Menu);
+            }
+        }
+        // Il secondo Invio ha annullato.
+        assert_eq!(desk.state.menu(), None);
+        assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+
+        let mut menu = find(&mut desk, text);
+        menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+        let mut menu = desk.view(Part::Menu);
+        let mut answer = text.to_string();
+        answer[..1].make_ascii_uppercase();
+        let commands = desk.click(Part::Menu, Some(&mut menu), &answer);
+        assert_eq!(commands, [Command::End(end)]);
+    }
+}
+
+/// Con molti risultati e il testo grande il pannello non cresce oltre, e il risultato scelto resta in vista.
+#[test]
+fn the_chosen_result_stays_in_view() {
+    for text in ["testo = 100%", "testo = 200%"] {
+        let mut desk = Desk::new(text, &["Impostazioni"]);
+        let mut menu = find(&mut desk, "s");
+        let (_, size) = desk.state.place(Part::Menu, &mut desk.bar).unwrap();
+        assert!(size.height() <= 480, "{}", size.height());
+        let count = names(&mut desk, &mut menu, Role::ListItem).len();
+        assert!(count > 5, "{count}");
+        // Una lettera sola non propone di spegnere.
+        let (_, spoken) = chosen(&mut desk, &mut menu);
+        assert!(!spoken.contains("Comandi"), "{spoken}");
+        for _ in 0..count {
+            menu.handle(&mut desk.state.face(Part::Menu), key(DOWN));
+            menu.invalidate();
+            let nodes = menu.semantics(&desk.state.face(Part::Menu));
+            let list = nodes.iter().find(|node| node.role == Role::List).unwrap();
+            let chosen = nodes.iter().find(|node| node.selected == Some(true));
+            let (list, chosen) = (list.bounds, chosen.unwrap().bounds);
+            assert!(chosen.y >= list.y - 0.5, "{chosen:?} {list:?}");
+            let bottom = list.y + list.height + 0.5;
+            assert!(chosen.y + chosen.height <= bottom, "{chosen:?} {list:?}");
+        }
+    }
 }
 
 #[test]
@@ -1392,7 +1573,7 @@ fn the_overview_places_the_windows_of_the_visible_desktop() {
     let size = Size::new(1300, 700).unwrap();
     view.handle(&mut desk.state.face(Part::Menu), configured(size));
 
-    let previews = desk.state.previews(&mut view).unwrap();
+    let previews = desk.state.previews(Part::Menu, &mut view).unwrap();
     let slots: Vec<_> = previews.slots().collect();
     let mut numbers: Vec<u64> = slots.iter().map(|slot| slot.number).collect();
     numbers.sort_unstable();
@@ -1413,14 +1594,14 @@ fn the_overview_places_the_windows_of_the_visible_desktop() {
         count: 2,
     }));
     view.invalidate();
-    let previews = desk.state.previews(&mut view).unwrap();
+    let previews = desk.state.previews(Part::Menu, &mut view).unwrap();
     assert_eq!(previews.slots().map(|slot| slot.number).next(), Some(9));
     assert_eq!(
         desk.click(Part::Menu, Some(&mut view), "Finestra 9"),
         [Command::Activate(9)]
     );
     assert_eq!(desk.state.menu(), None);
-    assert_eq!(desk.state.previews(&mut view), None);
+    assert_eq!(desk.state.previews(Part::Menu, &mut view), None);
 
     // Esc la chiude senza scegliere.
     desk.state.called(Shortcut::Overview);
@@ -1914,4 +2095,232 @@ fn icons_stay_still_for_those_who_want_it_and_under_a_finger() {
     assert!(!grows("dock = basso", true));
     assert!(!grows("movimento = ridotto", false));
     assert!(!grows("movimento = spento", false));
+}
+
+/// Muove il mouse sull'icona dell'applicazione in questo posto del dock: lo zero è il launcher.
+fn move_to_icon(desk: &mut Desk, dock: &mut View, place: f32) {
+    move_to(desk, dock, 28.0 + (place + 0.5) * 60.0, 55.0);
+}
+
+fn leave(desk: &mut Desk, dock: &mut View) {
+    send(desk, dock, EventKind::PointerLeft);
+}
+
+fn millis(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+/// Finestre nel pannello delle anteprime, se è aperto.
+fn previewed(desk: &mut Desk) -> Option<Vec<u64>> {
+    desk.state.place(Part::Peek, &mut desk.bar)?;
+    let mut view = desk.view(Part::Peek);
+    let previews = desk.state.previews(Part::Peek, &mut view)?;
+    Some(previews.slots().map(|slot| slot.number).collect())
+}
+
+/// Agenda ha due finestre, Banca una e Carte nessuna.
+fn peeking_desk(preferences: &str) -> (Desk, View) {
+    let mut desk = Desk::new(preferences, &["Agenda", "Banca", "Carte"]);
+    desk.state.started(1, "agenda");
+    desk.state.started(2, "banca");
+    for (number, application) in [(10, 1), (20, 2), (11, 1)] {
+        desk.state.apply(open(
+            number,
+            application,
+            &format!("Finestra {number}"),
+            false,
+        ));
+    }
+    let dock = desk.view(Part::Dock);
+    (desk, dock)
+}
+
+#[test]
+fn a_still_pointer_shows_the_windows_of_an_application() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    desk.state.set_now(millis(1000));
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    assert!(desk.state.place(Part::Note, &mut desk.bar).is_some());
+    desk.state.set_now(millis(1499));
+    assert_eq!(previewed(&mut desk), None);
+    assert!(desk.state.next_change().unwrap() <= millis(1500));
+    desk.state.set_now(millis(1500));
+    assert_eq!(previewed(&mut desk), Some(vec![10, 11]));
+    // Il nome lascia il posto al pannello, che sta sullo stesso lato del dock.
+    assert_eq!(desk.state.place(Part::Note, &mut desk.bar), None);
+    let (panel, _) = desk.state.place(Part::Peek, &mut desk.bar).unwrap();
+    assert!(matches!(panel.place, Place::PreviewsAbove { .. }));
+
+    // Un'altra icona non fa attendere, e una senza finestre mostra solo il nome.
+    move_to_icon(&mut desk, &mut dock, 2.0);
+    assert_eq!(previewed(&mut desk), Some(vec![20]));
+    move_to_icon(&mut desk, &mut dock, 3.0);
+    assert_eq!(previewed(&mut desk), None);
+    assert!(desk.state.place(Part::Note, &mut desk.bar).is_some());
+    desk.state.set_now(millis(9000));
+    assert_eq!(previewed(&mut desk), None);
+    assert_eq!(desk.state.take_commands(), []);
+}
+
+#[test]
+fn a_passing_pointer_shows_only_names() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    for step in 0..20 {
+        desk.state.set_now(millis(1000 + 400 * step));
+        move_to_icon(&mut desk, &mut dock, 1.0 + (step % 2) as f32);
+        assert_eq!(previewed(&mut desk), None);
+    }
+}
+
+#[test]
+fn the_pointer_can_reach_the_previews_and_choose_one() {
+    for preferences in ["dock = basso", "dock = lato", "movimento = spento"] {
+        let (mut desk, mut dock) = peeking_desk(preferences);
+        if preferences == "dock = lato" {
+            move_to(&mut desk, &mut dock, 55.0, 24.0 + 16.0 + 60.0 + 20.0);
+        } else {
+            move_to_icon(&mut desk, &mut dock, 1.0);
+        }
+        desk.state.set_now(millis(500));
+        let before = desk.state.place(Part::Peek, &mut desk.bar).unwrap();
+        let mut view = desk.view(Part::Peek);
+        leave(&mut desk, &mut dock);
+        // Le icone tornano piccole, ma il pannello non si sposta.
+        desk.state.set_now(millis(799));
+        assert_eq!(desk.state.place(Part::Peek, &mut desk.bar), Some(before));
+        let moved = EventKind::PointerMoved {
+            time: Duration::ZERO,
+            position: Point {
+                x: 40 * Point::UNIT,
+                y: 40 * Point::UNIT,
+            },
+        };
+        desk.state.pressed(Part::Peek, moved);
+        desk.state.set_now(millis(5000));
+        assert_eq!(previewed(&mut desk), Some(vec![10, 11]), "{preferences}");
+        assert_eq!(
+            desk.click(Part::Peek, Some(&mut view), "Finestra 11"),
+            [Command::Activate(11)]
+        );
+        assert_eq!(previewed(&mut desk), None);
+    }
+}
+
+#[test]
+fn previews_close_when_the_pointer_goes_away() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    desk.state.set_now(millis(500));
+    leave(&mut desk, &mut dock);
+    // Se torna in tempo resta aperto.
+    desk.state.set_now(millis(700));
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    desk.state.set_now(millis(3000));
+    assert!(previewed(&mut desk).is_some());
+    leave(&mut desk, &mut dock);
+    assert!(desk.state.next_change().unwrap() <= millis(3300));
+    desk.state.set_now(millis(3300));
+    assert_eq!(previewed(&mut desk), None);
+    assert_eq!(desk.state.next_change(), None);
+}
+
+#[test]
+fn a_press_a_finger_or_a_menu_hide_the_previews() {
+    let finger = EventKind::Touch {
+        finger: 1,
+        phase: Phase::Down,
+        position: Point::default(),
+    };
+    let lifted = EventKind::Touch {
+        finger: 1,
+        phase: Phase::Up,
+        position: Point::default(),
+    };
+    let press = [true, false].map(|is_pressed| button(Button::Primary, is_pressed));
+    for events in [press, [finger, lifted]] {
+        let (mut desk, mut dock) = peeking_desk("dock = basso");
+        move_to_icon(&mut desk, &mut dock, 1.0);
+        desk.state.set_now(millis(500));
+        assert!(previewed(&mut desk).is_some());
+        for event in events {
+            send(&mut desk, &mut dock, event);
+        }
+        // Restando sull'icona il pannello non torna davanti alla finestra appena scelta, nemmeno se il servizio ripete
+        // il posto del mouse.
+        move_to_icon(&mut desk, &mut dock, 1.0);
+        desk.state.set_now(millis(5000));
+        assert_eq!(previewed(&mut desk), None);
+        // Indicandone un'altra sì.
+        move_to_icon(&mut desk, &mut dock, 2.0);
+        desk.state.set_now(millis(5500));
+        assert_eq!(previewed(&mut desk), Some(vec![20]));
+    }
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    desk.state.called(Shortcut::Launcher);
+    desk.state.set_now(millis(5000));
+    assert_eq!(previewed(&mut desk), None);
+}
+
+#[test]
+fn the_keyboard_alone_does_not_open_previews() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    dock.show_focus(&mut desk.state.face(Part::Dock));
+    desk.state.observe(Part::Dock, &mut dock);
+    desk.state.set_now(millis(5000));
+    assert_eq!(previewed(&mut desk), None);
+}
+
+#[test]
+fn previews_follow_the_windows_of_the_application() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    desk.state.set_now(millis(500));
+    desk.state.apply(News::Closed(10));
+    desk.state.set_now(millis(501));
+    assert_eq!(previewed(&mut desk), Some(vec![11]));
+    // In 1280 punti ne entrano cinque: quelle usate per ultime, nell'ordine in cui sono state aperte.
+    for number in 12..=19 {
+        desk.state.apply(open(number, 1, "", false));
+    }
+    let shown = previewed(&mut desk).unwrap();
+    assert_eq!(shown, [15, 16, 17, 18, 19]);
+    assert!(texts(&mut desk, Part::Peek).contains(&"Altre 4 nella panoramica".into()));
+    let (_, size) = desk.state.place(Part::Peek, &mut desk.bar).unwrap();
+    assert!(size.width() <= 1280 + 48, "{size:?}");
+    for number in 11..=19 {
+        desk.state.apply(News::Closed(number));
+    }
+    desk.state.set_now(millis(502));
+    assert_eq!(previewed(&mut desk), None);
+    assert!(
+        desk.state
+            .next_change()
+            .is_none_or(|next| next > millis(502))
+    );
+}
+
+#[test]
+fn hidden_windows_say_where_they_are() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    desk.state.apply(News::Desktops(Desktops {
+        current: 0,
+        count: 2,
+    }));
+    desk.state.apply(News::Open(OpenWindow {
+        number: 10,
+        application: 1,
+        is_focused: false,
+        is_maximized: false,
+        is_minimized: true,
+        desktop: 1,
+        title: Title::new("Finestra 10"),
+    }));
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    desk.state.set_now(millis(500));
+    let texts = texts(&mut desk, Part::Peek);
+    assert!(
+        texts.contains(&"Ridotta a icona, Desktop 2".into()),
+        "{texts:?}"
+    );
 }

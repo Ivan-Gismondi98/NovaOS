@@ -14,7 +14,9 @@ use crate::controls::{self, CONTROLS};
 use crate::edit::{self, DockLook, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
-use crate::{End, Installed, Menu, State, launcher, notifications, permissions, updates, zoom};
+use crate::{
+    End, Installed, Menu, State, find, launcher, notifications, peek, permissions, updates, zoom,
+};
 
 pub const BAR: WidgetId = WidgetId::new("barra");
 pub const DOCK: WidgetId = WidgetId::new("dock");
@@ -23,6 +25,8 @@ pub const MENU: WidgetId = WidgetId::new("menu");
 pub const NOTE: WidgetId = WidgetId::new("nome");
 /// Pulsante che apre il launcher, nella barra e nel dock.
 pub(crate) const APPLICATIONS: WidgetId = WidgetId::new("applicazioni");
+/// Pulsante della barra che apre la ricerca.
+pub(crate) const FIND: WidgetId = WidgetId::new("apri-la-ricerca");
 pub(crate) const LAUNCHER: WidgetId = WidgetId::new("launcher");
 /// Pulsante con l'elenco delle finestre.
 /// Disposizione dei tasti in uso.
@@ -43,6 +47,8 @@ pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
 pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
 /// Esce senza attendere le applicazioni.
 pub(crate) const FORCE: WidgetId = WidgetId::new("comunque");
+/// Conferma un'uscita scelta dalla ricerca.
+pub(crate) const CONFIRM: WidgetId = WidgetId::new("conferma");
 pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
 pub(crate) const CLOSE: WidgetId = WidgetId::new("chiudi");
 
@@ -68,12 +74,20 @@ pub enum Part {
     Note,
     /// Nuova notifica, nell'angolo.
     Banner,
+    /// Anteprime delle finestre di un'applicazione del dock.
+    Peek,
 }
 
 impl Part {
-    pub const COUNT: usize = 5;
-    pub const ALL: [Self; Self::COUNT] =
-        [Self::Bar, Self::Dock, Self::Menu, Self::Note, Self::Banner];
+    pub const COUNT: usize = 6;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Bar,
+        Self::Dock,
+        Self::Menu,
+        Self::Note,
+        Self::Banner,
+        Self::Peek,
+    ];
 }
 
 impl State {
@@ -84,7 +98,7 @@ impl State {
         let radius = match part {
             Part::Bar => 0.0,
             Part::Dock => theme.theme.dock_radius,
-            Part::Menu | Part::Note | Part::Banner => base::RADIUS_XL,
+            Part::Menu | Part::Note | Part::Banner | Part::Peek => base::RADIUS_XL,
         };
         let (place, border, gap, (width, height)) = match part {
             Part::Bar => {
@@ -117,6 +131,7 @@ impl State {
             Part::Menu => {
                 let layer = match self.menu()? {
                     Menu::Launcher => launcher::layer(self, &theme),
+                    Menu::Search => find::layer(self, &theme, None),
                     Menu::Notifications => notifications::list(self, &theme),
                     Menu::Controls => controls::layer(self, &theme),
                     Menu::Editing => edit::layer(self, &theme)?,
@@ -124,7 +139,11 @@ impl State {
                     Menu::Updates => updates::layer(self, &theme),
                     _ => menu(self, &theme)?,
                 };
-                let size = bar.measure(layer);
+                let mut size = bar.measure(layer);
+                if self.menu == Some(Menu::Search) {
+                    // Cresce con i risultati, poi scorrono.
+                    size.1 = size.1.min(base::SIZE_LAUNCHER_HEIGHT);
+                }
                 let opener = match self.menu()? {
                     Menu::Launcher => Some(APPLICATIONS),
                     Menu::Windows => Some(WINDOWS),
@@ -133,6 +152,8 @@ impl State {
                     Menu::Controls => Some(CONTROLS),
                     Menu::Editing
                     | Menu::Overview
+                    | Menu::Search
+                    | Menu::Confirm(_)
                     | Menu::Leaving
                     | Menu::Permission
                     | Menu::Updates
@@ -149,8 +170,15 @@ impl State {
                 };
                 let x = x.max(0.0).round() as u16;
                 let y = (bar_height(&theme) + MENU_GAP).round() as u16;
-                // Edit Mode resta in alto: mentre si prova la posizione della barra non deve spostarsi.
-                let place = if self.is_bar_low() && self.menu != Some(Menu::Editing) {
+                // Edit Mode resta in alto: mentre si prova la posizione della barra non deve spostarsi. La ricerca ha un
+                // posto suo, in cui cresce verso il basso.
+                let is_high = matches!(self.menu, Some(Menu::Editing | Menu::Search));
+                let y = if self.menu == Some(Menu::Search) {
+                    y + base::SPACE_8 as u16
+                } else {
+                    y
+                };
+                let place = if self.is_bar_low() && !is_high {
                     Place::MenuAbove { x, y }
                 } else {
                     Place::Menu { x, y }
@@ -160,6 +188,28 @@ impl State {
             Part::Banner => {
                 let size = bar.measure(notifications::banner(self, &theme)?);
                 (Place::Corner, BORDER, base::SPACE_3, size)
+            }
+            Part::Peek => {
+                let icon = self.peeked().filter(|_| self.menu.is_none())?;
+                let (x, y) = icon.spot;
+                let size = bar.measure(peek::layer(self, &theme)?);
+                let place = match theme.dock {
+                    // Il posto non dipende da quanto sono ingrandite le icone: tornano piccole quando il puntatore va
+                    // sul pannello.
+                    DockPlacement::Bottom => {
+                        let (x, y) = self.above_dock(bar, &theme, x, self.zooms());
+                        Place::PreviewsAbove { x, y }
+                    }
+                    DockPlacement::Side => {
+                        let (x, y) = self.beside_dock(&theme, y, size.1);
+                        let bar = bar_height(&theme) - self.low_bar(&theme) + MENU_GAP;
+                        Place::Previews {
+                            x,
+                            y: y.max(bar as u16),
+                        }
+                    }
+                };
+                (place, BORDER, 0.0, size)
             }
             Part::Note => {
                 let note = self.noted().filter(|_| self.menu.is_none())?;
@@ -186,24 +236,12 @@ impl State {
                         y: (bar_height(&theme) + MENU_GAP).round() as u16,
                     },
                     DockPlacement::Bottom => {
-                        let dock = bar.measure(dock(self, &theme)).0;
-                        Place::NoteAbove {
-                            x: ((self.width - dock) / 2.0 - BORDER + x).round() as u16,
-                            y: (low_bar
-                                + base::SPACE_3
-                                + sized(base::SIZE_DOCK, theme.dock_size)
-                                + self.overhang(&theme)
-                                + base::SPACE_2) as u16,
-                        }
+                        let (x, y) = self.above_dock(bar, &theme, x, self.is_zoomed());
+                        Place::NoteAbove { x, y }
                     }
                     DockPlacement::Side => {
-                        let top = bar_height(&theme) - low_bar + base::SPACE_4 - BORDER;
-                        Place::Note {
-                            x: (base::SPACE_4
-                                + sized(base::SIZE_DOCK_SIDE, theme.dock_size)
-                                + base::SPACE_2) as u16,
-                            y: (top + y - height / 2.0).round() as u16,
-                        }
+                        let (x, y) = self.beside_dock(&theme, y, height);
+                        Place::Note { x, y }
                     }
                 };
                 (place, BORDER, 0.0, (width, height))
@@ -231,9 +269,34 @@ impl State {
         }
     }
 
+    /// Centro e distanza dal lato inferiore di ciò che sta sopra al punto `x` del dock in basso.
+    fn above_dock(
+        &self,
+        bar: &mut View,
+        theme: &ResolvedTheme,
+        x: f32,
+        is_zoomed: bool,
+    ) -> (u16, u16) {
+        let dock = bar.measure(dock(self, theme)).0;
+        let x = (self.width - dock) / 2.0 - BORDER + x;
+        let y = self.low_bar(theme)
+            + base::SPACE_3
+            + sized(base::SIZE_DOCK, theme.dock_size)
+            + self.overhang(theme, is_zoomed)
+            + base::SPACE_2;
+        (x.round() as u16, y as u16)
+    }
+
+    /// Angolo di ciò che sta accanto al punto `y` del dock laterale, alto `height`.
+    fn beside_dock(&self, theme: &ResolvedTheme, y: f32, height: f32) -> (u16, u16) {
+        let top = bar_height(theme) - self.low_bar(theme) + base::SPACE_4 - BORDER;
+        let x = base::SPACE_4 + sized(base::SIZE_DOCK_SIDE, theme.dock_size) + base::SPACE_2;
+        (x as u16, (top + y - height / 2.0).round() as u16)
+    }
+
     /// Quanto le icone ingrandite escono dal dock in basso.
-    fn overhang(&self, theme: &ResolvedTheme) -> f32 {
-        if !self.is_zoomed() {
+    fn overhang(&self, theme: &ResolvedTheme, is_zoomed: bool) -> f32 {
+        if !is_zoomed {
             return 0.0;
         }
         let icon = sized(base::SIZE_DOCK_ICON, theme.dock_size);
@@ -245,7 +308,8 @@ impl State {
 
     fn noted(&self) -> Option<Note> {
         self.hold_note().or_else(|| {
-            let (name, item) = self.pointed.as_ref()?;
+            // Il pannello con le anteprime ha già il nome.
+            let (name, item) = self.pointed.as_ref().filter(|_| self.peeked().is_none())?;
             let center = item.center();
             Some(Note {
                 text: name.clone(),
@@ -330,6 +394,7 @@ pub(crate) fn bar(state: &State, theme: &ResolvedTheme, width: f32) -> Layer {
             .layout
             .map(|layout| Node::button(KEYBOARD, layout.label(), ButtonStyle::Plain)),
     );
+    content.push(Node::icon_button(FIND, "search", "Cerca"));
     for movable in state.order().of(Group::Bar) {
         match movable {
             Movable::Clock => {
@@ -554,6 +619,7 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     let (name, items) = match state.menu()? {
         // Hanno una forma propria.
         Menu::Launcher
+        | Menu::Search
         | Menu::Notifications
         | Menu::Controls
         | Menu::Updates
@@ -656,6 +722,20 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
                 ]
             };
             ("Uscita", items)
+        }
+        Menu::Confirm(end) => {
+            let (question, answer) = match end {
+                End::LogOut => ("Vuoi uscire?", "Esci"),
+                End::Restart => ("Vuoi riavviare il computer?", "Riavvia"),
+                End::ShutDown => ("Vuoi spegnere il computer?", "Spegni"),
+            };
+            // La prima voce ha il focus: chi preme Invio due volte non spegne.
+            let items = vec![
+                note(question.into()),
+                Node::menu_item(CANCEL, "Annulla", None),
+                Node::menu_item(CONFIRM, answer, None),
+            ];
+            ("Conferma", items)
         }
         Menu::Notice(text) => {
             let items = vec![note(text.clone()), Node::menu_item(CLOSE, "Chiudi", None)];

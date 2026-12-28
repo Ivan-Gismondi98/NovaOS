@@ -304,12 +304,7 @@ pub fn find(text: &str) -> Vec<(&'static str, Page)> {
     if words.is_empty() {
         return Vec::new();
     }
-    // Conta l'inizio delle parole: due lettere in mezzo a una parola non dicono nulla.
-    let has_all = |text: &str| {
-        let parts = text.split(|letter: char| !letter.is_alphanumeric());
-        let starts = |word: &&str| parts.clone().any(|part| part.starts_with(*word));
-        words.iter().all(starts)
-    };
+    let has_all = |text: &str| has_words(text, &words);
     let mut found: Vec<_> = SETTINGS
         .iter()
         .filter_map(|(name, others, page)| {
@@ -324,6 +319,15 @@ pub fn find(text: &str) -> Vec<(&'static str, Page)> {
         .into_iter()
         .map(|(_, name, page)| (name, page))
         .collect()
+}
+
+/// Vero se ogni parola cercata inizia una parola del testo: due lettere in mezzo a una parola non dicono nulla. Testo e
+/// parole sono già senza accenti e maiuscole, vedere [`fold`].
+#[must_use]
+pub fn has_words(text: &str, words: &[&str]) -> bool {
+    let parts = text.split(|letter: char| !letter.is_alphanumeric());
+    let starts = |word: &&str| parts.clone().any(|part| part.starts_with(*word));
+    words.iter().all(starts)
 }
 
 #[cfg(test)]

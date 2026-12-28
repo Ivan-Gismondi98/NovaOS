@@ -173,6 +173,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "sistema-usb" => check_sessions(info),
         "spegnimento"
         | "launcher"
+        | "ricerca"
         | "impostazioni"
         | "impostazioni-rete"
         | "impostazioni-schede"
@@ -207,6 +208,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "controlli"
         | "gesti"
         | "disposizione"
+        | "anteprime"
         | "desktop"
         | "accesso"
         | "lettore"

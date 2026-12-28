@@ -42,6 +42,7 @@ const TAB: (u16, &str) = (0x2b, "tab");
 const ENTER: (u16, &str) = (0x28, "ret");
 const COPY: (u16, &str) = (0x06, "c");
 const PASTE: (u16, &str) = (0x19, "v");
+const UP: (u16, &str) = (0x52, "up");
 const DOWN: (u16, &str) = (0x51, "down");
 const ESCAPE: (u16, &str) = (0x29, "esc");
 const DELETE: (u16, &str) = (0x4c, "delete");
@@ -126,7 +127,7 @@ fn anna(session: &mut Session) -> Outcome {
     session.maximize()?;
     session.look("ingrandita")?;
     session.call(Shortcut::Bar, "b")?;
-    for _ in 0..4 {
+    for _ in 0..5 {
         session.key(TAB)?;
     }
     session.key(ENTER)?;
@@ -151,6 +152,101 @@ fn luca(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// La ricerca sopra a una finestra: un'impostazione, un comando, un'applicazione scelta con le frecce, poi l'uscita con
+/// la sua conferma.
+fn mario_finder(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    // Fermo sul dock mostrerebbe le anteprime.
+    session.point_at(100, 600)?;
+    session.look("appunti")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("fuso")?;
+    session.look("impostazione")?;
+    session.key(ENTER)?;
+    session.look("fuso-orario")?;
+    session.click(Part::Bar, "Cerca")?;
+    session.look("dalla-barra")?;
+    session.write("disturb")?;
+    session.look("comando")?;
+    session.key(ENTER)?;
+    session.look("non-disturbare")?;
+    session.call(Shortcut::Search, "f")?;
+    session.look("da-capo")?;
+    session.write("ri")?;
+    session.look("gruppi")?;
+    session.key(DOWN)?;
+    session.look("seconda")?;
+    session.key(UP)?;
+    session.look("di-nuovo-la-prima")?;
+    session.key(ENTER)?;
+    session.look("ricette")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ancora")?;
+    session.write("esci")?;
+    session.look("uscita")?;
+    session.key(ENTER)?;
+    session.look("conferma")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Senza risultati, chiusa con Esc e con la stessa scorciatoia. Il launcher ha la sua. Poi con il tocco.
+fn anna_finder(session: &mut Session) -> Outcome {
+    // Il puntatore resta dove lo ha lasciato mario, sopra a ciò che si toccherà.
+    session.point_at(640, 600)?;
+    session.look("vuota")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("zz")?;
+    session.look("nessuna")?;
+    session.key(ESCAPE)?;
+    session.look("chiusa")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("riaperta")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("chiusa-di-nuovo")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
+    session.look("launcher")?;
+    session.key(ESCAPE)?;
+    session.look("launcher-chiuso")?;
+    session.touch(Part::Bar, "Cerca")?;
+    session.look("toccata")?;
+    session.write("uscita")?;
+    session.look("uscita")?;
+    session.touch(Part::Menu, "Esci")?;
+    session.look("conferma")?;
+    session.touch(Part::Menu, "Esci")
+}
+
+/// Con il testo grande i risultati scorrono, e le frecce portano in vista quello scelto. Due volte Invio non spegne.
+fn luca_finder(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ricerca")?;
+    session.write("s")?;
+    session.look("molti")?;
+    session.key(UP)?;
+    session.look("ultimo")?;
+    session.key(ESCAPE)?;
+    session.look("chiusa")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("da-capo")?;
+    session.write("spegni")?;
+    session.look("spegni")?;
+    session.key(ENTER)?;
+    session.look("conferma")?;
+    session.key(ENTER)?;
+    session.look("annullato")?;
+    session.call(Shortcut::Search, "spc")?;
+    session.look("ancora")?;
+    session.write("spegni")?;
+    session.look("spegni-di-nuovo")?;
+    session.key(ENTER)?;
+    session.look("conferma-di-nuovo")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Applicazioni aggiunte al dock, ricerca, e un riavvio rimandato da chi non ha salvato.
@@ -202,7 +298,7 @@ fn mario_again(session: &mut Session) -> Outcome {
 /// Il launcher con la sola tastiera e con il testo grande, poi lo spegnimento.
 fn anna_launcher(session: &mut Session) -> Outcome {
     session.look("vuota")?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.write("zz")?;
     session.look("nessuna")?;
@@ -246,10 +342,12 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("scrivania")?;
     session.click_in(Role::Radio, "A sinistra")?;
     session.look("dock-a-sinistra")?;
-    session.point_to(Part::Dock, "Impostazioni")?;
-    session.look("dock-a-sinistra-ingrandito")?;
+    session.rest_on("Impostazioni")?;
+    session.look("dock-a-sinistra-anteprima")?;
 
     session.click_in(Role::NavigationItem, "Applicazioni e permessi")?;
+    // Le anteprime si chiudono da sole.
+    session.await_change()?;
     session.look("permessi")?;
     session.click_in(Role::Switch, "Usare la rete")?;
     session.look("rete-concessa")?;
@@ -295,7 +393,7 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.shift(HOME)?;
     session.look("selezione")?;
     session.control(C)?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.control(V)?;
     session.look("incollato")?;
@@ -550,7 +648,7 @@ fn mario_repairs(session: &mut Session) -> Outcome {
 fn anna_repairs(session: &mut Session) -> Outcome {
     session.line("attendi Lettore dello schermo pronto");
     session.look("vuota")?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.write("rustyd")?;
     session.key(ENTER)?;
@@ -627,7 +725,7 @@ fn mario_security(session: &mut Session) -> Outcome {
 fn anna_security(session: &mut Session) -> Outcome {
     session.line("attendi Lettore dello schermo pronto");
     session.look("vuota")?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.write("rustyse")?;
     session.key(ENTER)?;
@@ -685,7 +783,7 @@ fn mario_pictures(session: &mut Session) -> Outcome {
 /// Dal launcher, con la sola tastiera e il testo grande: l'ultima immagine, poi le altre.
 fn anna_pictures(session: &mut Session) -> Outcome {
     session.look("vuota")?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.write("rustyph")?;
     session.look("cercata")?;
@@ -2166,7 +2264,7 @@ fn mario_shortcuts(session: &mut Session) -> Outcome {
     session.look("arabo-cancellato")?;
     session.click_in(Role::Radio, "Americana")?;
     session.look("di-nuovo-americana")?;
-    session.click_in(Role::Button, "Applicazioni: Sistema+Spazio")?;
+    session.click_in(Role::Button, "Applicazioni: Maiusc+Sistema+Spazio")?;
     session.look("scelta")?;
     session.click_in(Role::TextField, "Lettera o cifra")?;
     session.look("campo")?;
@@ -2179,7 +2277,7 @@ fn mario_shortcuts(session: &mut Session) -> Outcome {
     session.click_in(Role::Button, "Usa Ctrl+Alt+B")?;
     session.look("cambiata")?;
     // La nuova funziona subito, la precedente non fa più nulla.
-    session.press_shortcut("sistema+tasto:spazio", "meta_l spc")?;
+    session.press_shortcut("maiusc+sistema+tasto:spazio", "meta_l shift spc")?;
     session.look("senza-effetto")?;
     session.press_shortcut("ctrl+alt+tasto:b", "ctrl alt b")?;
     session.look("launcher")?;
@@ -2195,7 +2293,7 @@ fn anna_shortcuts(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.press_shortcut("ctrl+alt+tasto:b", "ctrl alt b")?;
     session.look("senza-effetto")?;
-    session.press_shortcut("sistema+tasto:spazio", "meta_l spc")?;
+    session.press_shortcut("maiusc+sistema+tasto:spazio", "meta_l shift spc")?;
     session.look("launcher")?;
     session.key(ESCAPE)?;
     session.look("launcher-chiuso")?;
@@ -2210,7 +2308,7 @@ fn anna_shortcuts(session: &mut Session) -> Outcome {
     session.look("accento")?;
     session.key(BACKSPACE)?;
     session.look("di-nuovo-la-tastiera")?;
-    session.point_in(Role::Button, "Barra: Sistema+B")?;
+    session.point_in(Role::Button, "Cerca: Sistema+Spazio")?;
     session.wheel(4)?;
     session.look("scorciatoie")?;
     session.touch_in(Role::Button, "Impostazioni: Sistema+I")?;
@@ -2604,6 +2702,56 @@ fn anna_hears(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Anteprime delle finestre accanto al dock. Le due applicazioni sono lo stesso programma, con lo stesso titolo.
+fn mario_previews(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("insieme")?;
+    session.minimize()?;
+    session.look("ridotta")?;
+    session.rest_on("Appunti")?;
+    session.look("anteprima")?;
+    // Da un'icona all'altra non si attende di nuovo.
+    session.point_to(Part::Dock, "Ricette")?;
+    session.look("anteprima-ridotta")?;
+    session.point_to(Part::Peek, "Appunti")?;
+    session.look("sul-pannello")?;
+    session.click(Part::Peek, "Appunti")?;
+    session.look("riaperta")?;
+    session.rest_on("Appunti")?;
+    session.look("di-nuovo-anteprima")?;
+    session.point_at(640, 300)?;
+    session.await_change()?;
+    session.look("chiusa")?;
+    // Dopo un clic sull'icona il pannello non copre la finestra.
+    session.click(Part::Dock, "Appunti")?;
+    session.line("riposa 1");
+    session.look("dopo-il-clic")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Accanto al dock laterale, una finestra di un altro desktop.
+fn anna_previews(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.next_desktop(true)?;
+    session.look("secondo")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("ricette")?;
+    session.rest_on("Appunti")?;
+    session.look("altro-desktop")?;
+    session.click(Part::Peek, "Appunti")?;
+    session.look("ritrovata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Due finestre in due desktop, spostate e ritrovate dal menu.
 fn mario_desktops(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2719,6 +2867,11 @@ const DESKTOP: [Turn; 3] = [
     ("anna", COSMIC, anna, End::LogOut),
     ("luca", DEEP_BLUE, luca, End::LogOut),
 ];
+const FINDER: [Turn; 3] = [
+    ("mario", "", mario_finder, End::LogOut),
+    ("anna", COSMIC, anna_finder, End::LogOut),
+    ("luca", DEEP_BLUE, luca_finder, End::ShutDown),
+];
 const LAUNCHER: [Turn; 3] = [
     ("mario", "", mario_launcher, End::Restart),
     ("mario", "", mario_again, End::LogOut),
@@ -2819,6 +2972,11 @@ const CONTROLS: [Turn; 2] = [
 const LAYOUTS: [Turn; 2] = [
     ("mario", "", mario_layout, End::LogOut),
     ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
+];
+
+const PREVIEWS: [Turn; 2] = [
+    ("mario", "", mario_previews, End::LogOut),
+    ("anna", COSMIC, anna_previews, End::ShutDown),
 ];
 
 const VIRTUAL_DESKTOPS: [Turn; 3] = [
@@ -3002,7 +3160,7 @@ fn lettore(output: &Path) -> Outcome<String> {
     session.enter("mario", Some(MARIO), READER, applications())?;
     session.line("attendi Lettore dello schermo pronto");
     session.look("vuota")?;
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.write("app")?;
     session.key(ENTER)?;
@@ -3026,7 +3184,7 @@ fn lettore(output: &Path) -> Outcome<String> {
     session.key(ENTER)?;
     session.look("sbloccata")?;
 
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("cerca")?;
     session.write(SILENCE)?;
     // Il giro torna al campo, e la voce lo legge intero.
@@ -3068,7 +3226,7 @@ fn voce(output: &Path) -> Outcome<String> {
     session.look("vuota")?;
     // Finisce il suono dell'accesso.
     session.line("pausa");
-    session.call(Shortcut::Launcher, "spc")?;
+    session.call(Shortcut::Launcher, "shift spc")?;
     session.look("launcher")?;
     session.line(PHRASE);
     session.write("app")?;
@@ -3190,6 +3348,7 @@ fn main() -> Outcome {
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("scrivania") => (DESKTOP.to_vec(), &APPLICATIONS),
+        Some("ricerca") => (FINDER.to_vec(), &["appunti"]),
         Some("launcher") => (LAUNCHER.to_vec(), &[]),
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
@@ -3231,6 +3390,7 @@ fn main() -> Outcome {
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
+        Some("anteprime") => (PREVIEWS.to_vec(), &APPLICATIONS),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),
         Some("suoni-spenti") => (QUIET.to_vec(), &[]),

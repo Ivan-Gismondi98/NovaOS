@@ -108,29 +108,42 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme, width: f32, height: f3
     Layer::new(OVERVIEW, "Panoramica delle finestre", area, content).modality(Modality::Dialog)
 }
 
+/// Posto delle anteprime in una parte, date le finestre: posto nell'elenco di tutte e numero.
+pub(crate) fn slots(
+    state: &mut State,
+    part: Part,
+    view: &mut View,
+    windows: Vec<(u32, u64)>,
+) -> Option<Previews> {
+    let theme = *view.theme();
+    let face = state.face(part);
+    let (frame, _) = view.state(&face)?;
+    let slots = windows.into_iter().filter_map(|(index, number)| {
+        let area = preview_area(&theme, frame.rect(WINDOW.item(index))?);
+        Some(Slot {
+            number,
+            x: area.x.ceil() as u16,
+            y: area.y.ceil() as u16,
+            width: area.width as u16,
+            height: area.height as u16,
+        })
+    });
+    Some(Previews::new(slots))
+}
+
 impl State {
-    /// Dove il servizio deve disegnare le anteprime, se la panoramica è aperta. `view` è la schermata del menu.
-    pub fn previews(&mut self, view: &mut View) -> Option<Previews> {
-        if self.menu != Some(Menu::Overview) {
+    /// Dove il servizio deve disegnare le anteprime di una parte, se ne mostra. `view` è la sua schermata.
+    pub fn previews(&mut self, part: Part, view: &mut View) -> Option<Previews> {
+        if part == Part::Peek {
+            return self.peek_previews(view);
+        }
+        if part != Part::Menu || self.menu != Some(Menu::Overview) {
             return None;
         }
-        let theme = *view.theme();
-        let shown: Vec<(u32, u64)> = windows(self)
+        let shown = windows(self)
             .take(MAX_PREVIEWS)
             .map(|(index, window)| (index, window.number))
             .collect();
-        let face = self.face(Part::Menu);
-        let (frame, _) = view.state(&face)?;
-        let slots = shown.into_iter().filter_map(|(index, number)| {
-            let area = preview_area(&theme, frame.rect(WINDOW.item(index))?);
-            Some(Slot {
-                number,
-                x: area.x.ceil() as u16,
-                y: area.y.ceil() as u16,
-                width: area.width as u16,
-                height: area.height as u16,
-            })
-        });
-        Some(Previews::new(slots))
+        slots(self, part, view, shown)
     }
 }
