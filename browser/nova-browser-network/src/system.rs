@@ -118,7 +118,7 @@ impl System for Internet {
     fn addresses(&mut self, lookup: &mut Lookup) -> Option<Result<Vec<IpAddr>, Reason>> {
         match lookup.wait(Some(Duration::ZERO)) {
             Err(Error::TimedOut) => None,
-            Ok(addresses) => Some(Ok(addresses.into_iter().collect())),
+            Ok(addresses) => Some(Ok(addresses.as_slice().to_vec())),
             Err(error) => Some(Err(self.reason(error))),
         }
     }
