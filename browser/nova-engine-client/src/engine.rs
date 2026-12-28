@@ -83,6 +83,8 @@ impl Engine {
             .args([PROGRAM, PROGRAM])
             .env_clear()
             .env("LANG", "C.UTF-8")
+            // Senza un limite ogni thread terrebbe da parte memoria propria.
+            .env("MALLOC_ARENA_MAX", "2")
             // Disegna il processore, senza schermo.
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
             .env("EGL_PLATFORM", "surfaceless")
