@@ -25,7 +25,7 @@ Un programma per Linux deve potersi installare, avviare e fermare come ogni altr
 
 ## Conseguenze
 
-- Un'applicazione per Linux ha 64 MiB in tutto, comunque li divida tra i propri processi.
+- Un'applicazione per Linux ha 64 MiB in tutto, comunque li divida tra i propri processi. Dalla decisione [0231](0231-finestre-dei-programmi-linux.md) sono 128.
 - Il kernel offre l'opzione `SHARE_PAGES`: ogni pagina usata conta anche per chi ha avviato il processo. Il limite complessivo non cambia.
 - Chi prepara un pacchetto deve verificare le licenze delle librerie che vi copia. Il repository non ne contiene: le prove le prendono dal computer su cui si eseguono.
 - `radice` non può contenere le cartelle che il sistema già offre all'applicazione, per esempio `dati` e `applicazione`.

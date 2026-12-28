@@ -3,11 +3,12 @@
 use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::{Cell, RefCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::net::SocketAddr;
 use core::time::Duration;
 
 use nova_audio_client::{self as audio, Audio};
+use nova_display_client::Door;
 use nova_linux_abi::{Errno, FileKind, FileRecord, PAGE, Paths, Place, absolute, push_entry};
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
@@ -20,11 +21,13 @@ use nova_terminal_client::Terminal;
 
 use crate::calls::USER;
 use crate::polls::Poll;
+use crate::shared::MemoryFile;
 use crate::sockets::{Socket, Waited};
 use crate::sound::Sound;
 use crate::sound::pcm::{Device, Pcm};
 use crate::startup::Inherited;
 use crate::threads::{Event, Pause};
+use crate::wayland::Screen;
 
 /// Memoria per i contenuti dei file, per ogni cartella concessa.
 const TRANSFER: usize = 256 * 1024;
@@ -69,6 +72,10 @@ pub(crate) enum Source {
     /// Capo di una coppia di prese collegate: due flussi, uno per verso.
     Pair(Reader, Writer),
     Socket(Socket),
+    /// Presa verso altri programmi di questo computer. Si collega solo a quella delle finestre.
+    Local(OnceCell<Screen>),
+    /// Memoria senza nome, e posizione.
+    Memory(Rc<MemoryFile>, Cell<u64>),
     Terminal(Rc<Terminal>),
     Sound(Sound),
     Pcm(Pcm),
@@ -118,16 +125,22 @@ pub(crate) struct Saved {
     current: Vec<u8>,
 }
 
+/// Servizi di NOVA OS che il programma può usare.
+pub(crate) struct Services {
+    pub(crate) network: Option<Network>,
+    /// Se il computer ne ha uno.
+    pub(crate) audio: Option<Rc<Audio>>,
+    /// Per aprire finestre.
+    pub(crate) display: Option<Door>,
+}
+
 pub(crate) struct Files {
     pub(crate) paths: Paths,
     folders: Vec<Folder>,
     table: Vec<Option<Descriptor>>,
     /// Percorso del programma in esecuzione.
     program: Vec<u8>,
-    /// Servizio di rete, se il programma può usarlo.
-    network: Option<Network>,
-    /// Servizio audio, se il computer lo ha.
-    audio: Option<Rc<Audio>>,
+    services: Services,
     terminal: Option<Rc<Terminal>>,
     /// Qualcosa che un altro thread può attendere è cambiato senza un avviso del kernel.
     pub(crate) changed: Cell<bool>,
@@ -186,7 +199,7 @@ impl Files {
         folders: Vec<(Vec<u8>, Channel)>,
         current: &[u8],
         streams: [Source; 3],
-        (network, audio): (Option<Network>, Option<Rc<Audio>>),
+        services: Services,
         terminal: Option<Rc<Terminal>>,
     ) -> Result<Self, Errno> {
         let mut names = Vec::new();
@@ -222,8 +235,7 @@ impl Files {
             folders: clients,
             table: table.into(),
             program: Vec::new(),
-            network,
-            audio,
+            services,
             terminal,
             changed: Cell::new(false),
             used: Cell::new(false),
@@ -430,10 +442,10 @@ impl Files {
             let terminal = self.terminal.as_ref().ok_or(Errno::NoTerminal)?;
             Source::Terminal(Rc::clone(terminal))
         } else if path == SOUND {
-            let audio = self.audio.as_ref().ok_or(Errno::NotFound)?;
+            let audio = self.services.audio.as_ref().ok_or(Errno::NotFound)?;
             Source::Sound(Sound::open(Rc::clone(audio), access)?)
         } else if let Some(device) = Device::from_path(&path) {
-            let audio = Rc::clone(self.audio.as_ref().ok_or(Errno::NotFound)?);
+            let audio = Rc::clone(self.services.audio.as_ref().ok_or(Errno::NotFound)?);
             match device {
                 Device::Card => Source::SoundCard,
                 _ => Source::Pcm(Pcm::open(audio, access, device == Device::Capture)?),
@@ -496,7 +508,8 @@ impl Files {
         let path = self.follow(path);
         let is_device = device(&path).is_some()
             || path == TERMINAL && self.terminal.is_some()
-            || (path == SOUND || Device::from_path(&path).is_some()) && self.audio.is_some();
+            || (path == SOUND || Device::from_path(&path).is_some())
+                && self.services.audio.is_some();
         if is_device {
             return Ok(record(FileKind::Characters, 0, 2, 0, 0));
         }
@@ -522,8 +535,13 @@ impl Files {
             | Source::Sound(_)
             | Source::Pcm(_)
             | Source::SoundCard => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
+            Source::Memory(file, _) => {
+                let node = Rc::as_ptr(file).addr() as u64;
+                Ok(record(FileKind::Regular, 0, node, file.length(), 0))
+            }
             Source::Reader(_)
             | Source::Writer(_)
+            | Source::Local(_)
             | Source::Pair(..)
             | Source::Socket(_)
             | Source::Poll(_)
@@ -574,6 +592,18 @@ impl Files {
             Source::Pcm(pcm) => pcm.read(target),
             Source::SoundCard => Err(Errno::BadState),
             Source::Socket(socket) => socket.receive(self.network()?, target, false, &self.changed),
+            Source::Local(screen) => {
+                let screen = screen.get().ok_or(Errno::NotConnected)?;
+                // I file che li accompagnano si perdono, come su Linux.
+                let (data, _) = screen.receive(target.len(), &self.changed)?;
+                target[..data.len()].copy_from_slice(&data);
+                Ok(data.len())
+            }
+            Source::Memory(file, position) => {
+                let count = file.read(position.get(), target);
+                position.set(position.get() + count as u64);
+                Ok(count)
+            }
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, is_single) => {
                 let target = target.first_chunk_mut::<8>().ok_or(Errno::Invalid)?;
@@ -653,9 +683,13 @@ impl Files {
             Source::Pcm(pcm) => pcm.events(),
             // Nulla cambia mai.
             Source::SoundCard => 0,
-            Source::Socket(socket) => match &self.network {
+            Source::Socket(socket) => match &self.services.network {
                 Some(network) => socket.events(network, &self.changed),
                 None => BROKEN,
+            },
+            Source::Local(screen) => match screen.get() {
+                Some(screen) => screen.events(&self.changed),
+                None => OUTPUT | HUNG_UP,
             },
             Source::Poll(poll) if poll.collect(self, 1, true).is_empty() => 0,
             Source::Poll(_) => INPUT,
@@ -682,6 +716,11 @@ impl Files {
             for (open, wanted) in list {
                 match &open.source {
                     Source::Socket(socket) => socket.waited(others),
+                    Source::Local(screen) => {
+                        if let Some(screen) = screen.get() {
+                            screen.waited(others);
+                        }
+                    }
                     Source::Sound(sound) => sound.waited(others),
                     Source::Pcm(pcm) => pcm.waited(others),
                     Source::Poll(poll) if depth > 0 => {
@@ -706,17 +745,30 @@ impl Files {
     }
 
     pub(crate) fn network(&self) -> Result<&Network, Errno> {
-        self.network.as_ref().ok_or(Errno::Access)
+        self.services.network.as_ref().ok_or(Errno::Access)
+    }
+
+    pub(crate) fn display(&self) -> Option<&Door> {
+        self.services.display.as_ref()
     }
 
     /// Un canale verso il servizio di rete per un altro processo, se può averlo.
     pub(crate) fn share_network(&self) -> Option<Network> {
-        self.network.as_ref()?.share(network::Access::ALL).ok()
+        self.services
+            .network
+            .as_ref()?
+            .share(network::Access::ALL)
+            .ok()
     }
 
     /// Come sopra, verso il servizio audio. I permessi restano quelli di questo programma.
     pub(crate) fn share_audio(&self) -> Option<Audio> {
-        let (audio, _) = self.audio.as_ref()?.share(audio::Access::ALL).ok()?;
+        let (audio, _) = self
+            .services
+            .audio
+            .as_ref()?
+            .share(audio::Access::ALL)
+            .ok()?;
         Some(audio)
     }
 
@@ -781,6 +833,8 @@ impl Files {
             Source::Pcm(pcm) => pcm.write(source),
             Source::SoundCard => Err(Errno::Invalid),
             Source::Socket(socket) => socket.send(self.network()?, source, None, &self.changed),
+            // Se ne occupa `Linux::write_file`, che conosce la memoria del programma.
+            Source::Local(_) | Source::Memory(..) => Err(Errno::Io),
             Source::Poll(_) => Err(Errno::Invalid),
             Source::Counter(value, _) => {
                 let added = u64::from_le_bytes(*source.first_chunk().ok_or(Errno::Invalid)?);
@@ -848,6 +902,9 @@ impl Files {
         position: u64,
         target: &mut [u8],
     ) -> Result<usize, Errno> {
+        if let Source::Memory(file, _) = &self.get(file)?.source {
+            return Ok(file.read(position, target));
+        }
         let (folder, number) = self.positioned(file)?;
         self.read_file(folder, number, position, target)
     }
@@ -885,6 +942,17 @@ impl Files {
                 let new = new.filter(|new| *new <= i64::MAX as u64);
                 position.set(new.ok_or(Errno::Invalid)?);
                 Ok(position.get())
+            }
+            Source::Memory(file, position) => {
+                let base = match origin {
+                    0 => 0,
+                    CURRENT => position.get(),
+                    END => file.length(),
+                    _ => return Err(Errno::Invalid),
+                };
+                let new = base.checked_add_signed(offset).ok_or(Errno::Invalid)?;
+                position.set(new);
+                Ok(new)
             }
             // Le posizioni sono quelle comunicate da `list`.
             Source::Directory { entries, position } if origin == 0 && offset >= 0 => {
@@ -1125,7 +1193,12 @@ impl Files {
                 continue;
             }
             // Lo stato di queste prese appartiene a un solo processo.
-            if let Source::Socket(_) | Source::Poll(_) | Source::Counter(..) = open.source {
+            if let Source::Socket(_)
+            | Source::Local(_)
+            | Source::Memory(..)
+            | Source::Poll(_)
+            | Source::Counter(..) = open.source
+            {
                 continue;
             }
             let copy_failed = |_| Errno::TooManyFiles;
@@ -1283,7 +1356,10 @@ impl Open {
     }
 
     pub(crate) fn is_socket(&self) -> bool {
-        matches!(self.source, Source::Pair(..) | Source::Socket(_))
+        matches!(
+            self.source,
+            Source::Pair(..) | Source::Socket(_) | Source::Local(_)
+        )
     }
 
     /// Una chiamata attende i dati o lo spazio che mancano.

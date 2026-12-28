@@ -36,6 +36,7 @@ use crate::comune::{self, Desk, Outcome};
 use crate::copies;
 use crate::disks::{self, Asked, Images, Opener};
 use crate::files::{self, Sticks};
+use crate::linux::{self, Foreign};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::security::Protections;
@@ -77,6 +78,8 @@ const SHOT_DESCRIPTION: &str = "Immagini dello schermo";
 const CHOOSER: &str = "scelta-file";
 /// Programmi per Linux, con la loro shell.
 pub(crate) const TOOLS: &str = "strumenti";
+/// Programma per Linux che apre una propria finestra.
+pub(crate) const WINDOWS: &str = "finestre";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -101,6 +104,8 @@ pub(crate) struct Picture {
     size: Option<Size>,
     /// Ultima immagine consegnata, e dove.
     last: (Image, Vec<u8>),
+    /// Programma per Linux, che disegna da sé.
+    foreign: Option<Foreign>,
 }
 
 impl Picture {
@@ -111,6 +116,7 @@ impl Picture {
             memory: None,
             size: None,
             last: (Image::First, Vec::new()),
+            foreign: None,
         }
     }
 
@@ -126,6 +132,10 @@ impl Picture {
         configuration: Option<Configuration>,
         app: &dyn Application,
     ) -> Outcome {
+        if let Some(foreign) = &self.foreign {
+            let pixels = foreign.pixels();
+            return self.show(desk, client, configuration, &pixels);
+        }
         self.view.invalidate();
         if let Some(text) = self.view.take_description(app) {
             let request = Request::Describe(self.window, Speech::new(&text));
@@ -133,6 +143,17 @@ impl Picture {
         }
         self.view.draw(app)?;
         let pixels = self.view.image().ok_or("immagine assente")?.frame();
+        let pixels = pixels.to_vec();
+        self.show(desk, client, configuration, &pixels)
+    }
+
+    fn show(
+        &mut self,
+        desk: &mut Desk,
+        client: ClientId,
+        configuration: Option<Configuration>,
+        pixels: &[u8],
+    ) -> Outcome {
         match (configuration, self.memory) {
             (Some(configuration), _) => {
                 self.size = configuration.size.scaled(configuration.scale);
@@ -321,8 +342,10 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         },
         installed(second, None),
     ];
-    if state.applications().favorites() == [TOOLS] {
-        all.push(installed(TOOLS, None));
+    for name in [TOOLS, WINDOWS] {
+        if state.applications().favorites() == [name] {
+            all.push(installed(name, None));
+        }
     }
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [
@@ -753,6 +776,10 @@ impl Session {
                 if let EventKind::Configured(new) = event {
                     configuration = Some(new);
                 }
+                if let Some(foreign) = &mut running.picture.foreign {
+                    foreign.handle(event);
+                    continue;
+                }
                 running.picture.view.handle(&mut *running.app, event);
                 let request = running.picture.view.take_clipboard_request();
                 if let Some(text) = exchange(&mut self.desk, running.client, request)? {
@@ -1013,6 +1040,10 @@ impl Session {
                         }
                         SHOT => (rusty_shot::TITLE, rusty_shot::SIZE, rusty_shot::MINIMUM),
                         STORE => (rusty_store::TITLE, rusty_store::SIZE, rusty_store::MINIMUM),
+                        WINDOWS => {
+                            let size = |(width, height)| (width as u32, height as u32);
+                            ("Finestre", size(linux::SIZE), size(linux::MINIMUM))
+                        }
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
@@ -1106,10 +1137,12 @@ impl Session {
                     if let Some(font) = app.grid_font() {
                         view.set_grid_font(font);
                     }
+                    let mut picture = Picture::new(comune::WINDOW, view);
+                    picture.foreign = (name == WINDOWS).then(Foreign::default);
                     self.applications.push(Running {
                         number,
                         client,
-                        picture: Picture::new(comune::WINDOW, view),
+                        picture,
                         app,
                         name: name.clone(),
                         title: if [DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT].contains(&&*name)
@@ -1390,6 +1423,29 @@ impl Session {
         self.hold_button(false)
     }
 
+    /// Punto dello schermo, dato quello dentro la finestra in uso.
+    fn inside(&mut self, (x, y): (i32, i32)) -> Outcome<(i32, i32)> {
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        let place = self.desk.windows.window(key).ok_or("finestra")?;
+        let place = place.content_bounds();
+        Ok((place.x + x, place.y + y))
+    }
+
+    pub(crate) fn click_inside(&mut self, place: (i32, i32)) -> Outcome {
+        let (x, y) = self.inside(place)?;
+        self.click_at(x, y)
+    }
+
+    pub(crate) fn touch_inside(&mut self, place: (i32, i32)) -> Outcome {
+        let (x, y) = self.inside(place)?;
+        self.touch_at(x, y)
+    }
+
+    pub(crate) fn click_secondary_inside(&mut self, place: (i32, i32)) -> Outcome {
+        let (x, y) = self.inside(place)?;
+        self.click_secondary_at(x, y)
+    }
+
     pub(crate) fn click(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
         self.click_at(x, y)
@@ -1398,6 +1454,10 @@ impl Session {
     /// Preme un componente con il pulsante secondario.
     pub(crate) fn click_secondary(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;
+        self.click_secondary_at(x, y)
+    }
+
+    fn click_secondary_at(&mut self, x: i32, y: i32) -> Outcome {
         self.point_at(x, y)?;
         for (is_pressed, line) in [(true, "premi-destro"), (false, "rilascia-destro")] {
             self.line(line);

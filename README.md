@@ -6,7 +6,7 @@
 
 NOVA OS è un sistema operativo desktop originale, scritto principalmente in Rust. Non è una distribuzione Linux: ha un kernel proprio, ibrido e modulare, e affida driver, file, rete, audio e finestre a programmi separati, ciascuno con i soli permessi che gli servono. Si parte da x86-64; ARM64 verrà dopo.
 
-**È in sviluppo e non è ancora utilizzabile ogni giorno.** Oggi si avvia in una macchina virtuale, mostra finestre vere, installa applicazioni firmate ed esegue programmi Linux da riga di comando. Mancano il desktop, le applicazioni per l'utente e il supporto per i computer fisici.
+**È in sviluppo e non è ancora utilizzabile ogni giorno.** Oggi si avvia in una macchina virtuale, mostra finestre vere, installa applicazioni firmate ed esegue programmi Linux. Mancano il desktop, le applicazioni per l'utente e il supporto per i computer fisici.
 
 ![Due finestre di NOVA OS in QEMU: una finestra Colori e trasparenze davanti a una chiamata Appunti, su uno sfondo di montagne e lago](docs/design/prototipo/nova-os-finestre.jpg)
 
@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 31% fatto, 69% da fare.**
 
-Su 266 voci, 8 sono complete, 195 funzionano solo in QEMU e 63 sono da fare.
+Su 267 voci, 8 sono complete, 196 funzionano solo in QEMU e 63 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 266 voci, 8 sono complete, 195 funzionano solo in QEMU e 63 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 64 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 36% | 0 | 11 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 7 | 2 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
 | 16 | Browser e gestore delle password | `░░░░░░░░░░` 0% | 0 | 0 | 8 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -493,11 +493,14 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - `less` e l'editor `nano`, a tutto schermo;
 - i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
 - `git`, `python3.12`, `perl` e `curl`;
-- `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS. Il microfono richiede il permesso.
+- `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS. Il microfono richiede il permesso;
+- programmi con finestre che usano Wayland, come l'editor `l3afpad` e la calcolatrice `galculator`, scritti con GTK. La cornice è quella di NOVA OS, e il testo segue la tastiera scelta nel sistema.
+
+![Un editor di Ubuntu, scritto con GTK, in una finestra di NOVA OS](docs/design/prototipo/nova-os-programma-linux.jpg)
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
 
-**Limiti:** non funzionano i programmi con finestre e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
+**Limiti:** non funzionano i programmi con finestre che usano solo X11 o l'accelerazione grafica, e quelli che richiedono il kernel Linux, come i contenitori. Gli appunti non passano ancora tra un programma Linux e gli altri. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
 
 **Approfondimenti:** [funzionamento e chiamate tradotte](docs/compat/programmi-linux.md), [terminale](docs/compat/terminale.md)
 <!-- fine area: linux -->

@@ -2991,6 +2991,27 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "linux-finestre",
+        description: "un programma per Linux con una finestra propria: testo, puntatore, tocco, menu e dimensioni",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::LinuxWindows),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Finestra chiusa",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "terminale",
         description: "bash di Ubuntu in RustyTerminal: colori, copia e incolla, Ctrl+C, chiusura",
         program: Program::Kernel,

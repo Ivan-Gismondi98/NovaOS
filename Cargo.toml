@@ -101,6 +101,7 @@ members = [
     "compat/nova-linux-runtime",
     "compat/nova-linux-signals",
     "compat/nova-linux-test",
+    "compat/nova-linux-wayland",
     "services/nova-audit",
     "services/nova-audit-log",
     "services/nova-clock-client",

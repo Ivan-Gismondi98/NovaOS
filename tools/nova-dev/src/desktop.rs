@@ -55,6 +55,8 @@ pub(crate) enum Script {
     Monitor,
     /// Immagini dello schermo, salvate o scartate.
     Shot,
+    /// Un programma per Linux con una finestra propria.
+    LinuxWindows,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
     /// Permessi chiesti al primo avvio di un'applicazione.
@@ -123,6 +125,7 @@ impl Script {
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
             Self::Shot => "schermata",
+            Self::LinuxWindows => "linux-finestre",
             Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
@@ -306,6 +309,10 @@ pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result
 
 pub(crate) fn check_security(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Security, directory, log, end)
+}
+
+pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::LinuxWindows, directory, log, end)
 }
 
 pub(crate) fn check_store(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

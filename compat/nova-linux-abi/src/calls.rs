@@ -261,6 +261,8 @@ numbers! {
     GETPPID = 110 "getppid",
     GETPGRP = 111 "getpgrp",
     SETSID = 112 "setsid",
+    GETRESUID = 118 "getresuid",
+    GETRESGID = 120 "getresgid",
     GETPGID = 121 "getpgid",
     GETSID = 124 "getsid",
     RT_SIGPENDING = 127 "rt_sigpending",
@@ -310,6 +312,7 @@ numbers! {
     SENDMMSG = 307 "sendmmsg",
     RENAMEAT2 = 316 "renameat2",
     GETRANDOM = 318 "getrandom",
+    MEMFD_CREATE = 319 "memfd_create",
     STATX = 332 "statx",
     FACCESSAT2 = 439 "faccessat2",
 }

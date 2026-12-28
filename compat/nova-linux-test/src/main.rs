@@ -3,12 +3,14 @@
 
 #![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 
+mod drawing;
 mod files;
 mod network;
 mod processes;
 mod signals;
 mod sound;
 mod threads;
+mod window;
 
 use std::collections::HashMap;
 use std::ffi::{c_int, c_long, c_void};
@@ -87,6 +89,10 @@ fn main() -> ExitCode {
         }
         Some("suono") => {
             sound::check().unwrap();
+            ExitCode::SUCCESS
+        }
+        Some("finestre") => {
+            window::run().unwrap();
             ExitCode::SUCCESS
         }
         Some("rete") => {

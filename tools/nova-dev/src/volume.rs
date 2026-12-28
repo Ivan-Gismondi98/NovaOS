@@ -1107,6 +1107,16 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
+        Script::LinuxWindows => {
+            let folder = content.join("programmi/applicazioni/finestre");
+            linux::copy_window(&folder)?;
+            let manifest = "identificativo = finestre\nnome = Finestre\nversione = 1.0.0\n\
+                            editore = Prova\nambiente = linux\nfinestre = sì\n";
+            fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+            package::seal(&folder, &SecretKey::new(&[1; 32]))?;
+            add_translator(directory, &linux::translator()?)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
+        }
         Script::Terminal => {
             install_tools(directory, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = strumenti\n")

@@ -10,6 +10,7 @@ use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
+use core::cell::Cell;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
@@ -20,7 +21,7 @@ use nova_rt::{log_format, placed, thread};
 
 use crate::files::{Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
 use crate::load::{self, Entry, Refusal, STACK};
-use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
+use crate::memory::{ANONYMOUS, FIXED, FIXED_NO_REPLACE, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
 use crate::sound::pcm::{self, Pcm};
 use crate::threads::{
@@ -1031,12 +1032,18 @@ impl Linux {
                 linux.write(first, address, length)
             }),
             number::PREAD64 => {
+                self.refresh(first)?;
                 let target = self.memory.write(second, third)?;
                 let count = self.files.read_at(first, fourth, target)?;
                 Ok(count as u64)
             }
             number::PWRITE64 => {
                 let source = self.memory.read(second, third)?;
+                if let Source::Memory(file, _) = &self.files.get(first)?.source {
+                    let source = source.to_vec();
+                    let count = file.write(&mut self.memory, fourth, &source)?;
+                    return Ok(count as u64);
+                }
                 let count = self.files.write_at(first, fourth, source)?;
                 Ok(count as u64)
             }
@@ -1148,7 +1155,13 @@ impl Linux {
                 self.files.close(file)?;
                 result.map(|()| 0)
             }
-            number::FTRUNCATE => self.files.set_length(first, second).map(|()| 0),
+            number::FTRUNCATE => {
+                if let Source::Memory(file, _) = &self.files.get(first)?.source {
+                    return file.set_length(&self.memory, second).map(|()| 0);
+                }
+                self.files.set_length(first, second).map(|()| 0)
+            }
+            number::MEMFD_CREATE => self.create_memory(first, second),
             number::FSYNC | number::FDATASYNC => self.files.sync(first).map(|()| 0),
             number::SYNC => self.files.sync_all().map(|()| 0),
             number::POLL => self.poll(first, second, Self::milliseconds(third)),
@@ -1250,6 +1263,13 @@ impl Linux {
             number::GETSID => Ok(self.session()),
             number::SETPGID => self.set_group(first, second),
             number::GETUID | number::GETGID | number::GETEUID | number::GETEGID => Ok(USER),
+            number::GETRESUID | number::GETRESGID => {
+                let user = (USER as u32).to_le_bytes();
+                for address in [first, second, third] {
+                    self.memory.write(address, 4)?.copy_from_slice(&user);
+                }
+                Ok(0)
+            }
             number::ARCH_PRCTL => self.set_thread_data(first, second),
             // Riguarda i blocchi lasciati da un thread interrotto, che qui non esistono.
             number::SET_ROBUST_LIST => Ok(0),
@@ -1265,7 +1285,7 @@ impl Linux {
             number::GETRUSAGE => self.write_usage(first, second),
             number::SYSINFO => self.describe_computer(first),
             // Lo spazio non si può riservare. Le librerie C, con questo errore, lo occupano scrivendo.
-            number::FALLOCATE => self.files.get(first).and(Err(Errno::NotSupported)),
+            number::FALLOCATE => self.reserve(first, second, third, fourth),
             number::UNAME => self.describe_system(first),
             number::GETRLIMIT => self.write_limit(first, second),
             number::PRLIMIT64 if third != 0 => Err(Errno::Access),
@@ -1318,6 +1338,7 @@ impl Linux {
             let terminal = Rc::clone(terminal);
             return self.read_terminal(&terminal, open, address, length, waits);
         }
+        self.refresh(file)?;
         let target = self.memory.write(address, length)?;
         match self.files.read(file, target) {
             Err(Errno::TryAgain) if open.waits() && waits => {
@@ -1343,7 +1364,20 @@ impl Linux {
     ) -> Result<u64, Errno> {
         let open = self.files.get(file)?;
         // Prima di trasferire qualcosa.
-        self.memory.read(address, length)?;
+        let data = self.memory.read(address, length)?;
+        match &open.source {
+            Source::Memory(file, position) => {
+                let data = data.to_vec();
+                let count = file.write(&mut self.memory, position.get(), &data)? as u64;
+                position.set(position.get() + count);
+                return Ok(count);
+            }
+            Source::Local(_) => {
+                let data = data.to_vec();
+                return self.send_local(&open, &data, Vec::new());
+            }
+            _ => {}
+        }
         let mut done = self.thread.progress.done;
         loop {
             let source = self.memory.read(address + done, length - done)?;
@@ -1372,6 +1406,45 @@ impl Linux {
                 result => break result.map(|count| count as u64),
             }
         }
+    }
+
+    /// Riprende ciò che il programma ha scritto in un file che vede nella propria memoria, prima di leggerlo.
+    fn refresh(&self, file: u64) -> Result<(), Errno> {
+        match &self.files.get(file)?.source {
+            Source::Memory(file, _) => file.refresh(&self.memory),
+            _ => Ok(()),
+        }
+    }
+
+    /// Un file senza nome, che esiste solo in memoria.
+    fn create_memory(&mut self, name: u64, options: u64) -> Result<u64, Errno> {
+        const CLOSE_ON_EXEC: u64 = 1;
+        /// Permette di vietare le modifiche. Due opzioni riguardano l'esecuzione, qui mai possibile.
+        const HARMLESS: u64 = 2 | 8 | 0x10;
+        if options & !(CLOSE_ON_EXEC | HARMLESS) != 0 {
+            return Err(Errno::Invalid);
+        }
+        self.memory.read_path(name)?;
+        let source = Source::Memory(Rc::default(), Cell::new(0));
+        let closes = options & CLOSE_ON_EXEC != 0;
+        self.files
+            .add(source, if closes { flags::CLOSE_ON_EXEC } else { 0 })
+    }
+
+    /// Riserva spazio. Solo un file in memoria sa farlo.
+    fn reserve(&mut self, file: u64, mode: u64, start: u64, length: u64) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
+        let Source::Memory(file, _) = &open.source else {
+            return Err(Errno::NotSupported);
+        };
+        if mode != 0 {
+            return Err(Errno::NotSupported);
+        }
+        let end = start.checked_add(length).ok_or(Errno::TooLarge)?;
+        if end > file.length() {
+            file.set_length(&self.memory, end)?;
+        }
+        Ok(0)
     }
 
     fn read(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
@@ -1504,6 +1577,16 @@ impl Linux {
             return Ok(start);
         }
         let is_shared = options & SHARING != PRIVATE;
+        if let Source::Memory(memory, _) = &self.files.get(file)?.source {
+            if is_shared {
+                let is_placed = options & (FIXED | FIXED_NO_REPLACE) != 0;
+                if is_placed || access.execute {
+                    return Err(Errno::NotSupported);
+                }
+                return self.memory.show(memory, position, length);
+            }
+            memory.refresh(&self.memory)?;
+        }
         if is_shared && protection & WRITE != 0 {
             return Err(Errno::NoDevice);
         }
@@ -1651,6 +1734,7 @@ impl Linux {
         const GET_FLAGS: u64 = 3;
         const SET_FLAGS: u64 = 4;
         const DUPLICATE_AND_CLOSE: u64 = 1030;
+        const ADD_SEALS: u64 = 1033;
         let open = self.files.get(file)?;
         match command {
             DUPLICATE | DUPLICATE_AND_CLOSE => {
@@ -1663,6 +1747,8 @@ impl Linux {
                 self.files.set_closes_on_exec(file, closes).map(|()| 0)
             }
             GET_FLAGS => Ok(open.flags()),
+            // Il divieto vale per chi riceve il file: qui nessuno lo modifica.
+            ADD_SEALS if matches!(open.source, Source::Memory(..)) => Ok(0),
             SET_FLAGS => {
                 open.set_flags(value);
                 Ok(0)

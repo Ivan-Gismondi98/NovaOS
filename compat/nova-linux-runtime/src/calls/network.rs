@@ -1,7 +1,9 @@
 //! Prese: collegamento, messaggi e opzioni.
 
+use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::{Cell, OnceCell};
 use core::net::SocketAddr;
 use core::time::Duration;
 
@@ -9,8 +11,10 @@ use nova_linux_abi::{Errno, IPV4, IPV6, MAX_ADDRESS, address_family, read_addres
 
 use super::signals::PIPE;
 use super::{Linux, MAX_PARTS};
-use crate::files::{Files, INPUT, OUTPUT, Source, flags};
+use crate::files::{Files, INPUT, OUTPUT, Open, Source, flags};
+use crate::shared::MemoryFile;
 use crate::sockets::Socket;
+use crate::wayland::{self, Screen};
 
 const LOCAL: u64 = 1;
 const STREAM: u64 = 1;
@@ -22,8 +26,11 @@ const PEEK: u64 = 2;
 const TRUNCATED: u64 = 0x20;
 const NO_WAIT: u64 = 0x40;
 const NO_SIGNAL: u64 = 0x4000;
-/// Riguarda i descrittori ricevuti, qui mai presenti.
+/// Riguarda i descrittori ricevuti.
 const CLOSE_ON_EXEC: u64 = 0x4000_0000;
+
+/// Livello e tipo dei dati di controllo che consegnano file.
+const FILES: u64 = 1 << 32 | 1;
 
 /// Livelli delle opzioni.
 const SOCKET: u64 = 1;
@@ -40,6 +47,11 @@ impl Linux {
         protocol: u64,
     ) -> Result<u64, Errno> {
         const UDP: u64 = 17;
+        if family == LOCAL && options & 0xf == STREAM {
+            return self
+                .files
+                .add(Source::Local(OnceCell::new()), options & !0xf);
+        }
         let is_ipv6 = match u16::try_from(family) {
             Ok(IPV4) => false,
             Ok(IPV6) => true,
@@ -123,6 +135,9 @@ impl Linux {
     pub(super) fn connect(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
         /// Al posto di un indirizzo annulla il collegamento.
         const NONE: u16 = 0;
+        if let Source::Local(screen) = &self.files.get(file)?.source {
+            return self.connect_local(screen, address, length);
+        }
         let family = address_family(self.memory.read(address, length.min(2))?);
         let remote = match family {
             Some(NONE) => None,
@@ -137,6 +152,144 @@ impl Linux {
             }
             result => result.map(|()| 0),
         }
+    }
+
+    /// L'unica presa che esiste è quella delle finestre.
+    fn connect_local(
+        &self,
+        screen: &OnceCell<Screen>,
+        address: u64,
+        length: u64,
+    ) -> Result<u64, Errno> {
+        /// `sockaddr_un`.
+        const LONGEST: u64 = 110;
+        let data = self.memory.read(address, length.min(LONGEST))?;
+        let (family, path) = data.split_first_chunk().ok_or(Errno::Invalid)?;
+        if u64::from(u16::from_le_bytes(*family)) != LOCAL {
+            return Err(Errno::NoFamily);
+        }
+        let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
+        if path != wayland::SOCKET {
+            return Err(Errno::NotFound);
+        }
+        if screen.get().is_some() {
+            return Err(Errno::AlreadyConnected);
+        }
+        let new = Screen::open(self.files.display().ok_or(Errno::NotFound)?)?;
+        screen.get_or_init(|| new);
+        Ok(0)
+    }
+
+    /// Invia byte e file alla presa delle finestre, che prende sempre tutto.
+    pub(super) fn send_local(
+        &self,
+        open: &Open,
+        data: &[u8],
+        files: Vec<Rc<MemoryFile>>,
+    ) -> Result<u64, Errno> {
+        let Source::Local(screen) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        self.files.count(open, 1);
+        let screen = screen.get().ok_or(Errno::NotConnected)?;
+        let count = screen.send(&self.memory, data, files)?;
+        // Un altro thread può attendere la risposta.
+        self.files.count(open, 0);
+        self.files.changed.set(true);
+        Ok(count as u64)
+    }
+
+    /// File indicati dai dati di controllo di un messaggio.
+    fn attached(&self, address: u64, length: u64) -> Result<Vec<Rc<MemoryFile>>, Errno> {
+        /// Lunghezza, livello e tipo.
+        const HEAD: usize = 16;
+        const LONGEST: u64 = 4096;
+        if length > LONGEST {
+            return Err(Errno::Invalid);
+        }
+        let mut files = Vec::new();
+        let mut rest = self.memory.read(address, length)?;
+        while let Some((head, _)) = rest.split_first_chunk::<HEAD>() {
+            let words = head.as_chunks::<8>().0;
+            let [size, kind] = [words[0], words[1]].map(u64::from_le_bytes);
+            let size = usize::try_from(size).map_err(|_| Errno::Invalid)?;
+            let part = rest.get(HEAD..size).ok_or(Errno::Invalid)?;
+            if kind != FILES {
+                return Err(Errno::Invalid);
+            }
+            for number in part.as_chunks().0 {
+                let open = self.files.get(u32::from_le_bytes(*number).into())?;
+                let Source::Memory(file, _) = &open.source else {
+                    // La memoria di un altro file non si può condividere.
+                    return Err(Errno::NotSupported);
+                };
+                files.push(Rc::clone(file));
+            }
+            rest = rest.get(size.next_multiple_of(8)..).unwrap_or_default();
+        }
+        Ok(files)
+    }
+
+    fn receive_local(
+        &mut self,
+        file: u64,
+        address: u64,
+        mut header: Header,
+        options: u64,
+    ) -> Result<u64, Errno> {
+        /// Mancava lo spazio per alcuni file.
+        const LOST_FILES: u64 = 8;
+        let open = self.files.get(file)?;
+        let Source::Local(screen) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        let [_, _, list, count, control, room, _] = header;
+        let parts = self.parts(list, count)?;
+        let mut limit = 0;
+        for [start, length] in &parts {
+            self.memory.write(*start, *length)?;
+            limit += *length as usize;
+        }
+        self.files.count(&open, 0);
+        let screen = screen.get().ok_or(Errno::NotConnected)?;
+        let (data, files) = match screen.receive(limit, &self.files.changed) {
+            Err(Errno::TryAgain) if options & NO_WAIT == 0 && open.waits() => {
+                return self.pause_for(file, INPUT, None);
+            }
+            result => result?,
+        };
+        let mut rest = &data[..];
+        for [start, length] in parts {
+            let part;
+            (part, rest) = rest.split_at(rest.len().min(length as usize));
+            self.memory
+                .write(start, part.len() as u64)?
+                .copy_from_slice(part);
+        }
+        (header[1], header[5], header[6]) = (0, 0, 0);
+        if !files.is_empty() {
+            let fitting = room.saturating_sub(16) as usize / 4;
+            if fitting < files.len() {
+                header[6] = LOST_FILES;
+            }
+            let closes = options & CLOSE_ON_EXEC != 0;
+            let mut numbers = Vec::new();
+            for file in files.into_iter().take(fitting) {
+                let source = Source::Memory(file, Cell::new(0));
+                let options = if closes { flags::CLOSE_ON_EXEC } else { 0 };
+                numbers.extend((self.files.add(source, options)? as u32).to_le_bytes());
+            }
+            if !numbers.is_empty() {
+                let length = 16 + numbers.len() as u64;
+                self.memory.write_words(control, &[length, FILES])?;
+                self.memory
+                    .write(control + 16, numbers.len() as u64)?
+                    .copy_from_slice(&numbers);
+                header[5] = length.next_multiple_of(8).min(room);
+            }
+        }
+        self.memory.write_words(address, &header)?;
+        Ok(data.len() as u64)
     }
 
     /// Ripete la chiamata quando il file è pronto, o alla scadenza.
@@ -227,7 +380,7 @@ impl Linux {
         let open = self.files.get(file)?;
         match &open.source {
             Source::Socket(socket) => Ok(!socket.is_stream),
-            Source::Pair(..) => Ok(false),
+            Source::Pair(..) | Source::Local(_) => Ok(false),
             _ => Err(Errno::NotSocket),
         }
     }
@@ -374,7 +527,18 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         let header: Header = self.memory.read_words(address)?;
-        let [name, name_length, list, count, _, control, _] = header;
+        let [name, name_length, list, count, files, control, _] = header;
+        let open = self.files.get(file)?;
+        if let Source::Local(_) = &open.source {
+            let files = self.attached(files, control)?;
+            let mut data = Vec::new();
+            for [start, length] in self.parts(list, count)? {
+                // Ciò che non trova posto si invia con la prossima chiamata.
+                let room = (LONGEST - data.len()) as u64;
+                data.extend_from_slice(self.memory.read(start, length.min(room))?);
+            }
+            return self.send_local(&open, &data, files);
+        }
         if !self.has_messages(file)? {
             // File da consegnare all'altra parte: nessuno potrebbe riceverli.
             if control != 0 {
@@ -408,6 +572,9 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         let mut header: Header = self.memory.read_words(address)?;
+        if let Source::Local(_) = &self.files.get(file)?.source {
+            return self.receive_local(file, address, header, options);
+        }
         let [name, _, list, count, ..] = header;
         // Nessun dato di controllo.
         (header[5], header[6]) = (0, 0);
@@ -529,7 +696,7 @@ impl Linux {
                 if socket.is_ipv6 { IPV6 } else { IPV4 }.into(),
                 socket.is_listening(),
             ),
-            Source::Pair(..) => (STREAM, LOCAL, false),
+            Source::Pair(..) | Source::Local(_) => (STREAM, LOCAL, false),
             _ => return Err(Errno::NotSocket),
         };
         let value = match (level, name) {
