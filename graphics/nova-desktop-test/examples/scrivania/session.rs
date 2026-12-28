@@ -415,6 +415,7 @@ impl Session {
     ) -> Self {
         let mut services = Services::new(preferences, name, computer.now, START);
         computer.tell(&mut services);
+        services.set_output(output.clone());
         let is_favorite = |wanted| applications.favorites().iter().any(|name| name == wanted);
         let (has_disks, has_pictures) = (is_favorite(DISKS), is_favorite(PHOTOS));
         Self {
@@ -800,6 +801,9 @@ impl Session {
         let documents = match &request {
             nova_file_choice::Request::Open(wanted) if wanted.accepts(files::VPN.0) => {
                 files::create_with_vpn(&place, self.name)?
+            }
+            nova_file_choice::Request::OpenParts(_) if self.services.is_choosing_package() => {
+                files::create_with_packages(&place, self.name, &self.output)?
             }
             nova_file_choice::Request::OpenParts(_) => {
                 files::create_with_versions(&place, self.name, &self.output)?
@@ -1882,6 +1886,42 @@ impl Session {
             system.ready = Some([1, 1, 0]);
         }
         self.refresh()
+    }
+
+    /// Le applicazioni sono quelle della sessione precedente.
+    pub(crate) fn inherit_packages(&mut self) -> Outcome {
+        self.services.inherit_packages()?;
+        self.applications_changed();
+        Ok(())
+    }
+
+    /// Il launcher rilegge le applicazioni quando si apre.
+    pub(crate) fn applications_changed(&mut self) {
+        let mut all: Vec<_> = self
+            .services
+            .installed()
+            .into_iter()
+            .map(|(name, title)| Installed {
+                title,
+                // Come nel manifesto scritto da `tools/nova-dev`, `volume.rs`.
+                description: match &*name {
+                    "diario" => "Una pagina per ogni giorno.".into(),
+                    _ => String::new(),
+                },
+                name,
+                icon: None,
+                permissions: Vec::new(),
+            })
+            .collect();
+        all.push(Installed {
+            name: SETTINGS.into(),
+            title: rusty_settings::TITLE.into(),
+            description: SETTINGS_DESCRIPTION.into(),
+            icon: Some("settings"),
+            permissions: Vec::new(),
+        });
+        all.sort_by(|one, other| one.title.cmp(&other.title));
+        self.state.set_installed(all);
     }
 
     /// Il computer si riavvia con la versione appena installata.

@@ -20,6 +20,9 @@ use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
     Request as IdentityRequest, Role as IdentityRole, User as Account,
 };
+use nova_package_client::{
+    Application, Packages, Refusal as PackageRefusal, Request as PackageRequest,
+};
 use nova_permissions::firewall::{Firewall, Place};
 use nova_permissions::{Evaluation, Resource};
 use nova_permissions_client::{
@@ -37,15 +40,15 @@ use nova_system_sounds_client::{
     Request as SoundRequest, SystemSounds, Volume,
 };
 use nova_ui::Options;
-use nova_update_client::{Updates, Versions};
+use nova_update_client::{Refusal as UpdateRefusal, Updates, Versions};
 use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
 
-use crate::installation::{Worker, describe};
+use crate::installation::{PackageSource, Worker, describe, open_package};
 use crate::{
-    BackupContents, Connection, Entry, FirewallChange, Grant, Installation, MINIMUM, Permission,
-    Question, Refusal as UserRefusal, Role, SIZE, SavedVpn, Services, Sounds, TITLE, UpdateError,
-    UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard, list_profiles,
-    read_profile, save_profile,
+    BackupContents, Connection, Entry, FirewallChange, Grant, InstallError, Installation, MINIMUM,
+    PackageError, PackageFile, Permission, Question, Refusal as UserRefusal, Role, SIZE, SavedVpn,
+    Services, Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND,
+    facts, heard, list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -109,7 +112,12 @@ pub struct System {
     updates: Option<Updates>,
     /// Versione che l'utente ha scelto, da installare.
     update: Option<Parts>,
-    installation: Option<Worker>,
+    installation: Option<Worker<UpdateRefusal>>,
+    /// Assente dopo un'interruzione del servizio.
+    packages: Option<Packages>,
+    /// Applicazione che l'utente ha scelto, da installare.
+    package: Option<PackageSource>,
+    package_installation: Option<Worker<PackageRefusal>>,
 }
 
 impl System {
@@ -136,6 +144,9 @@ impl System {
             updates: service(nova_update_client::SERVICE).map(Updates),
             update: None,
             installation: None,
+            packages: service(nova_package_client::SERVICE).map(Packages),
+            package: None,
+            package_installation: None,
         }
     }
 
@@ -239,6 +250,40 @@ impl System {
             Ok((PermissionReply::Administration, protection)) => protection,
             _ => None,
         }
+    }
+
+    /// Apre la finestra per scegliere un file `.nova`, che può essere grande.
+    fn choose_large(&mut self) -> Result<(), String> {
+        let wanted = Wanted::new(&["nova"], MAX_FILE).ok_or(NO_WINDOW)?;
+        let channel = self.open_chooser()?;
+        self.file = Some(Pending::in_parts(channel, &wanted).map_err(|_| NO_WINDOW)?);
+        Ok(())
+    }
+
+    /// Dopo [`Self::choose_large`]: il file, o niente se l'utente ha rinunciato. Assente finché non ha deciso.
+    fn chosen_large(&mut self) -> Option<Option<Parts>> {
+        match self.file.take()?.take_parts() {
+            Err(pending) => {
+                self.file = Some(pending);
+                None
+            }
+            Ok(file) => Some(file),
+        }
+    }
+
+    /// Un biglietto per installare o rimuovere, che vale una volta sola.
+    fn authorize_installation<R>(&self) -> Result<[u8; 16], InstallError<R>> {
+        let administration = self.administration.as_ref().ok_or(InstallError::Expired)?;
+        match administration.ask(&IdentityRequest::AuthorizeInstallation, TIMEOUT) {
+            Ok((IdentityReply::Ticket(ticket), _)) => Ok(ticket.0),
+            _ => Err(InstallError::Expired),
+        }
+    }
+
+    fn open_packages(&self) -> Result<Packages, PackageError> {
+        let ticket = self.authorize_installation()?;
+        let packages = self.packages.as_ref().ok_or(PackageError::Unavailable)?;
+        Ok(packages.administer(ticket, TIMEOUT)?)
     }
 
     /// Come [`Self::open_protection`], per regolare la data.
@@ -718,25 +763,16 @@ impl Services for System {
 
     fn choose_update(&mut self) -> Result<(), String> {
         self.update = None;
-        let wanted = Wanted::new(&["nova"], MAX_FILE).ok_or(NO_WINDOW)?;
-        let channel = self.open_chooser()?;
-        self.file = Some(Pending::in_parts(channel, &wanted).map_err(|_| NO_WINDOW)?);
-        Ok(())
+        self.choose_large()
     }
 
     fn chosen_update(&mut self) -> Option<Result<Option<UpdateFile>, UpdateError>> {
-        match self.file.take()?.take_parts() {
-            Err(pending) => {
-                self.file = Some(pending);
-                None
-            }
-            Ok(None) => Some(Ok(None)),
-            Ok(Some(file)) => {
-                let described = describe(&file);
-                self.update = described.is_ok().then_some(file);
-                Some(described.map(Some))
-            }
-        }
+        let Some(file) = self.chosen_large()? else {
+            return Some(Ok(None));
+        };
+        let described = describe(&file);
+        self.update = described.is_ok().then_some(file);
+        Some(described.map(Some))
     }
 
     fn forget_update(&mut self) {
@@ -744,15 +780,11 @@ impl Services for System {
     }
 
     fn install_update(&mut self) -> Result<(), UpdateError> {
-        let administration = self.administration.as_ref().ok_or(UpdateError::Expired)?;
-        let answer = administration.ask(&IdentityRequest::AuthorizeInstallation, TIMEOUT);
-        let Ok((IdentityReply::Ticket(ticket), _)) = answer else {
-            return Err(UpdateError::Expired);
-        };
+        let ticket = self.authorize_installation()?;
         let updates = self.updates.as_ref().ok_or(UpdateError::Unavailable)?;
-        let administrator = updates.administer(ticket.0, TIMEOUT)?;
+        let administrator = updates.administer(ticket, TIMEOUT)?;
         let file = self.update.take().ok_or(UpdateError::Unreadable)?;
-        self.installation = Some(Worker::start(file, administrator)?);
+        self.installation = Some(Worker::update(file, administrator)?);
         Ok(())
     }
 
@@ -769,6 +801,67 @@ impl Services for System {
         if let Some(worker) = &self.installation {
             worker.stop();
         }
+    }
+
+    fn packages(&mut self) -> Option<Vec<Application>> {
+        let mut found = Vec::new();
+        loop {
+            match self.packages.as_ref()?.get(found.len() as u32, TIMEOUT) {
+                Ok(Some(application)) => found.push(application),
+                Ok(None) => return Some(found),
+                Err(_) => {
+                    // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+                    self.packages = None;
+                    return None;
+                }
+            }
+        }
+    }
+
+    fn choose_package(&mut self) -> Result<(), String> {
+        self.package = None;
+        self.choose_large()
+    }
+
+    fn chosen_package(&mut self) -> Option<Result<Option<PackageFile>, PackageError>> {
+        let Some(file) = self.chosen_large()? else {
+            return Some(Ok(None));
+        };
+        Some(open_package(file).map(|(source, described)| {
+            self.package = Some(source);
+            Some(described)
+        }))
+    }
+
+    fn forget_package(&mut self) {
+        self.package = None;
+    }
+
+    fn install_package(&mut self) -> Result<(), PackageError> {
+        let administrator = self.open_packages()?;
+        let source = self.package.take().ok_or(PackageError::Unreadable)?;
+        self.package_installation = Some(Worker::package(source, administrator)?);
+        Ok(())
+    }
+
+    fn package_installation(&mut self) -> Installation<PackageError> {
+        let state = self.package_installation.as_mut().map(Worker::state);
+        let state = state.unwrap_or(Installation::Ended(Err(PackageError::Unavailable)));
+        if matches!(state, Installation::Ended(_)) {
+            self.package_installation = None;
+        }
+        state
+    }
+
+    fn stop_package(&mut self) {
+        if let Some(worker) = &self.package_installation {
+            worker.stop();
+        }
+    }
+
+    fn remove_package(&mut self, name: &str) -> Result<(), PackageError> {
+        let administrator = self.open_packages()?;
+        Ok(administrator.perform(&PackageRequest::Uninstall(name), TIMEOUT)?)
     }
 
     fn date(&mut self) -> u64 {

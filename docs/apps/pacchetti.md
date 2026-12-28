@@ -126,11 +126,12 @@ Nel [registro delle operazioni](../services/registro-delle-operazioni.md) compai
 
 Su Linux: ogni bit alterato e ogni file interrotto dell'intestazione vengono rifiutati, così come una chiave sostituita, percorsi pericolosi, manifesti errati e cartelle con collegamenti. L'installazione, l'aggiornamento e la rimozione si interrompono in ogni punto.
 
-In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro.
+In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro. Lo scenario `impostazioni-applicazioni` lo ripete con la [pagina delle Impostazioni](impostazioni.md#installare-applicazioni).
 
 ## Limiti attuali
 
-- Non c'è ancora un programma con cui l'utente possa installare: serve l'interfaccia grafica.
+- Dalle Impostazioni si installa solo da un file. Per cercare in un [archivio](archivi.md) manca il programma.
+- I dati di un'applicazione rimossa restano sul disco, e non c'è ancora un modo per eliminarli.
 - Nessuna compressione.
 - **Una chiave persa non si può sostituire, e una rubata non si può revocare.** Chi la ruba può anche cederla a sé stesso. Serve un'autorità riconosciuta da ogni computer, ancora da scegliere.
 - Solo x86-64: il manifesto non indica ancora l'architettura.

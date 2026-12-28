@@ -857,6 +857,7 @@ name = "nova-desktop-test"
 version = "0.0.0"
 dependencies = [
  "nova-app-client",
+ "nova-app-manifest",
  "nova-app-protocol",
  "nova-audio-protocol",
  "nova-backup-control",
@@ -873,6 +874,8 @@ dependencies = [
  "nova-interaction",
  "nova-login",
  "nova-net-protocol",
+ "nova-package",
+ "nova-package-protocol",
  "nova-partition",
  "nova-permissions",
  "nova-preferences",
@@ -1170,6 +1173,22 @@ dependencies = [
  "ed25519-dalek",
  "nova-app-manifest",
  "sha2",
+]
+
+[[package]]
+name = "nova-package-client"
+version = "0.0.0"
+dependencies = [
+ "nova-package-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-package-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-package",
 ]
 
 [[package]]
@@ -1847,6 +1866,9 @@ dependencies = [
  "nova-identity-client",
  "nova-interaction",
  "nova-net-protocol",
+ "nova-package",
+ "nova-package-client",
+ "nova-package-protocol",
  "nova-permissions",
  "nova-permissions-client",
  "nova-preferences",

@@ -20,6 +20,7 @@ use nova_display_client::{Door, Error as DisplayError, Program, ProgramRights};
 use nova_external_disks::ExternalDisks;
 use nova_launcher::{Application, OpenError};
 use nova_net_client::Network;
+use nova_package_client::Packages;
 use nova_permissions_client::{
     Error as PermissionError, Permissions, Refusal as PermissionRefusal, Request as Permission,
 };
@@ -102,7 +103,8 @@ pub struct Channels {
     pub sounds: Option<SystemSounds>,
     /// Assente se il computer si avvia da un supporto di installazione, o se il servizio non funziona.
     pub updates: Option<Updates>,
-    /// Assente se il servizio non funziona.
+    /// Assenti se il servizio non funziona.
+    pub packages: Option<Packages>,
     pub clock: Option<Clock>,
     /// Ingresso al servizio grafico. Anche la scrivania ne riceve uno, per le proprie finestre.
     pub display: Option<Door>,
@@ -774,6 +776,9 @@ impl Manager {
         let clock = self.channels.clock.as_ref();
         let clock = clock.and_then(|clock| clock.share(TIMEOUT).ok());
         given.extend(clock.map(|clock| (nova_clock_client::SERVICE, clock.0)));
+        let packages = self.channels.packages.as_ref();
+        let packages = packages.and_then(|packages| packages.share(TIMEOUT).ok());
+        given.extend(packages.map(|packages| (nova_package_client::SERVICE, packages.0)));
         // Presente solo se il disco può contenere due versioni.
         let updates = self.channels.updates.as_ref();
         let updates = updates.and_then(|updates| updates.share(TIMEOUT).ok());

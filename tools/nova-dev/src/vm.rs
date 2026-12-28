@@ -235,6 +235,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
         Devices::Desktop(Script::Updates) => Some(desktop::check_updates),
+        Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
@@ -326,6 +327,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => volume::check_settings(&work_dir.0)?,
         Devices::Desktop(Script::Network) => volume::check_network(&work_dir.0)?,
         Devices::Desktop(Script::Updates) => installed::check(&work_dir.0, Second::Chosen)?,
+        Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
         Devices::Desktop(Script::Vpn) => {
             network::check_vpn(&work_dir.0)?;
             volume::check_vpn_page(&work_dir.0)?;

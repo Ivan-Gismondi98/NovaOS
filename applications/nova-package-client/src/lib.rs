@@ -52,6 +52,14 @@ impl Packages {
         }
     }
 
+    /// Un altro canale della sessione, per un suo programma.
+    pub fn share(&self, timeout: Option<Duration>) -> Result<Self, Error> {
+        match self.ask(&Request::Share, timeout)? {
+            (Reply::Shared, Some(handle)) => Ok(Self(Channel(handle))),
+            _ => Err(Error::Protocol),
+        }
+    }
+
     /// Prepara l'installazione di un pacchetto con un canale di amministrazione.
     pub fn installer(&self, timeout: Option<Duration>) -> Result<Installer<'_>, Error> {
         let (Reply::Memory, Some(handle)) = self.ask(&Request::Attach, timeout)? else {

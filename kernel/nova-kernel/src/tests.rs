@@ -169,6 +169,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "impostazioni-rete"
         | "impostazioni-vpn"
         | "impostazioni-aggiornamenti"
+        | "impostazioni-applicazioni"
         | "impostazioni-copie"
         | "impostazioni-suoni"
         | "scelta-file"

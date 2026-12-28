@@ -15,7 +15,7 @@ const INSTALL: WidgetId = WidgetId::new("installa-versione");
 const CANCEL: WidgetId = WidgetId::new("annulla-versione");
 const STOP: WidgetId = WidgetId::new("ferma-installazione");
 /// Ogni quanto si aggiorna l'avanzamento.
-const REFRESH: Duration = Duration::from_millis(500);
+pub(crate) const REFRESH: Duration = Duration::from_millis(500);
 
 /// Numero di una versione del sistema.
 pub type Version = [u32; 3];
@@ -28,10 +28,11 @@ pub struct UpdateFile {
     pub version: Version,
 }
 
+/// Perché un file non si installa. `R` è il motivo del servizio che lo riceve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UpdateError {
-    Refused(Refusal),
-    /// Il file non contiene una versione di NOVA OS.
+pub enum InstallError<R> {
+    Refused(R),
+    /// Il file non contiene ciò che serve.
     Format,
     /// Il file non si legge più, per esempio perché il disco è stato tolto.
     Unreadable,
@@ -43,11 +44,13 @@ pub enum UpdateError {
     Stopped,
 }
 
+pub type UpdateError = InstallError<Refusal>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Installation {
+pub enum Installation<E = UpdateError> {
     /// Byte copiati.
     Running(u64),
-    Ended(Result<(), UpdateError>),
+    Ended(Result<(), E>),
 }
 
 #[derive(Debug, Default)]
@@ -145,7 +148,10 @@ impl Settings {
         };
         let mut nodes = vec![show_versions(versions)];
         match (&self.updates.file, self.updates.copied) {
-            (Some(file), Some(copied)) => nodes.push(show_installation(file, copied)),
+            (Some(file), Some(copied)) => {
+                let name = format!("la {}", number(file.version));
+                nodes.push(show_installation(&name, copied, file.length, STOP));
+            }
             (Some(file), None) => nodes.extend(self.show_file(file, versions, theme)),
             (None, _) => nodes.push(self.show_source()),
         }
@@ -296,18 +302,18 @@ impl Settings {
     }
 }
 
-fn show_installation(file: &UpdateFile, copied: u64) -> Node {
-    let percent = copied.min(file.length) * 100 / file.length.max(1);
-    let text = format!("Installo la {}: {percent}%", number(file.version));
+/// A che punto è la copia di un file.
+pub(crate) fn show_installation(name: &str, copied: u64, length: u64, stop: WidgetId) -> Node {
+    let percent = copied.min(length) * 100 / length.max(1);
     group([
         Node::row([
             Node::icon("refresh", 20.0),
-            Node::paragraph(text, TextRole::Body),
+            Node::paragraph(format!("Installo {name}: {percent}%"), TextRole::Body),
         ])
         .gap(base::SPACE_2),
         caption(
             "Puoi continuare a usare il computer, ma non chiudere le Impostazioni e non togliere il disco del file.",
         ),
-        Node::row([Node::button(STOP, "Annulla", ButtonStyle::Secondary)]),
+        Node::row([Node::button(stop, "Annulla", ButtonStyle::Secondary)]),
     ])
 }

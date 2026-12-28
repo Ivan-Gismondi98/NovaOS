@@ -237,8 +237,8 @@ impl State {
         self.applications = applications;
     }
 
-    /// Vero una volta per ogni menu aperto: i menu mostrano le scorciatoie, che l'utente può aver cambiato. Risponde
-    /// [`Self::set_gestures`].
+    /// Vero una volta per ogni menu aperto: i menu mostrano le scorciatoie, che l'utente può aver cambiato, e le
+    /// applicazioni. Rispondono [`Self::set_gestures`] e [`Self::set_installed`].
     pub fn needs_gestures(&mut self) -> bool {
         mem::take(&mut self.are_gestures_old)
     }

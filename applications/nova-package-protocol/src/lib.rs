@@ -38,6 +38,8 @@ pub enum Request<'a> {
     Get(u32),
     /// Chiede un canale di amministrazione, che vale per [`ADMINISTRATION`].
     Administer([u8; 16]),
+    /// Chiede un altro canale della sessione, con gli stessi diritti, per un suo programma.
+    Share,
 
     // Amministrazione.
     /// Chiede la memoria in cui scrivere il pacchetto. Finché il canale resta aperto, nessun altro può
@@ -203,6 +205,7 @@ impl<'a> Request<'a> {
                 writer.bytes(ticket)?;
                 11
             }
+            Self::Share => 12,
             Self::Attach => 20,
             Self::Begin(length) => {
                 writer.number(*length)?;
@@ -232,6 +235,7 @@ impl<'a> Request<'a> {
             1 => Self::OpenSession,
             10 => Self::Get(reader.number()?),
             11 => Self::Administer(reader.bytes()?),
+            12 => Self::Share,
             20 => Self::Attach,
             21 => Self::Begin(reader.number()?),
             22 => Self::Receive(reader.number()?),
@@ -386,6 +390,7 @@ mod tests {
             Request::OpenSession,
             Request::Get(7),
             Request::Administer([5; 16]),
+            Request::Share,
             Request::Attach,
             Request::Begin(1000),
             Request::Receive(MEMORY as u32),

@@ -3,6 +3,7 @@
 use nova_audio_protocol::Device;
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_file_choice::{Chosen, Wanted};
+use nova_package_protocol::Application;
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
 use nova_sound::Direction;
@@ -14,6 +15,7 @@ use nova_vpn_protocol::Summary;
 use crate::account::{Question, Refusal, User};
 use crate::backups::BackupContents;
 use crate::network::{Connection, FirewallChange};
+use crate::packages::{PackageError, PackageFile};
 use crate::updates::{Installation, UpdateError, UpdateFile};
 use crate::vpn::{VpnChange, VpnError, Vpns};
 
@@ -138,6 +140,28 @@ pub trait Services {
 
     /// Chiede di fermarsi: l'installazione finisce poco dopo.
     fn stop_update(&mut self);
+
+    /// Applicazioni che si possono aggiornare e rimuovere. Assenti se il loro servizio non risponde.
+    fn packages(&mut self) -> Option<Vec<Application>>;
+
+    /// Come [`Self::choose_update`], per un'applicazione.
+    fn choose_package(&mut self) -> Result<(), String>;
+
+    /// Come [`Self::chosen_update`], dopo [`Self::choose_package`].
+    fn chosen_package(&mut self) -> Option<Result<Option<PackageFile>, PackageError>>;
+
+    fn forget_package(&mut self);
+
+    /// Comincia a installare l'ultimo file scelto, dopo una risposta positiva a [`Question::Administer`].
+    fn install_package(&mut self) -> Result<(), PackageError>;
+
+    /// A che punto è, dopo [`Self::install_package`]. La fine arriva una volta sola.
+    fn package_installation(&mut self) -> Installation<PackageError>;
+
+    fn stop_package(&mut self);
+
+    /// Rimuove un'applicazione, dopo una risposta positiva a [`Question::Administer`].
+    fn remove_package(&mut self, name: &str) -> Result<(), PackageError>;
 
     /// Secondi dal 1970.
     fn date(&mut self) -> u64;
