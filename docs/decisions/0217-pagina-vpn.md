@@ -1,8 +1,8 @@
 # 0217 — Le VPN nelle Impostazioni e nei Controlli rapidi
 
-- **Stato:** Scelte prese durante la delega della notte del 27 dicembre, da rivedere
+- **Stato:** Scelte prese durante la delega della notte del 27 dicembre, da rivedere. «Chi» è confermato
 - **Data:** 27 dicembre 2026
-- **Approvata da:** Il piano della VPN da Il Señor il 27 dicembre 2026; questi dettagli sono da approvare
+- **Approvata da:** Il piano della VPN da Il Señor il 27 dicembre 2026; «Chi» il 28 dicembre 2026; gli altri dettagli sono da approvare
 - **Riferimenti:** decisioni [0195](0195-vpn-wireguard.md), [0198](0198-servizio-vpn.md), [0199](0199-chiavi-e-conferme-vpn.md) e [0205](0205-finestra-per-scegliere-un-file.md)
 
 ## Contesto
