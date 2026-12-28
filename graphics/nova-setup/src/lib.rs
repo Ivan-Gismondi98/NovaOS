@@ -5,11 +5,12 @@
 //! [`Computer`], che riceve lo stesso piano mostrato all'utente.
 //!
 //! Con la stessa finestra si ripara un'installazione che non si avvia, vedere [`Fix`]. **Nessuna riparazione elimina
-//! dei documenti:** di quelli danneggiati si vede soltanto l'elenco.
+//! dei documenti:** di quelli danneggiati si vede soltanto l'elenco. Prima di riparare si possono copiare su un disco USB.
 
 #![forbid(unsafe_code)]
 
 mod repair;
+mod save;
 mod setup;
 #[cfg(target_os = "nova")]
 mod system;
@@ -18,6 +19,7 @@ mod view;
 
 pub use nova_install_plan as plan;
 pub use repair::{Documents, Existing, Fix, Trouble};
+pub use save::{Place, Saved};
 pub use setup::{BORDER, Computer, Drive, End, Failure, News, Setup};
 #[cfg(target_os = "nova")]
 pub use system::{Options, run};

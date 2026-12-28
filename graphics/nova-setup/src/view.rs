@@ -75,6 +75,9 @@ impl Setup {
                 "Riparazione in corso",
                 crate::repair::fixing(fix, share),
             ),
+            Screen::Places => (12, "Scelta del disco USB", self.places(theme)),
+            Screen::Saving => (13, "Copia dei documenti in corso", self.saving()),
+            Screen::Saved => (14, "Esito della copia", self.saved()),
         };
         let root = Node::column(rows)
             .gap(base::SPACE_3)

@@ -1836,6 +1836,8 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Ambiente di recupero avviato",
             "Dischi esaminati: 2",
+            "Dischi USB trovati: 1",
+            "Documenti copiati: 1 file",
             "Correzione confermata: Table",
             "Correzione riuscita: Table",
             "Documenti controllati: ",

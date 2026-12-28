@@ -2,8 +2,10 @@
 //!
 //! Dischi e supporto appartengono a un thread a parte: la schermata risponde anche durante la copia.
 
+use std::cell::RefCell;
 use std::os::nova::take_service;
 use std::process::exit;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,11 +18,12 @@ use nova_install_medium::Medium;
 use nova_install_plan::{Content, Mode, Plan, Refusal, Sizes};
 use nova_installer::Source;
 use nova_partition::{Guid, SECTOR};
-use nova_recovery::Report;
-use nova_rt::ipc::{Channel, Handle};
+use nova_recovery::{Destination, Report};
+use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::rescue;
 
 use crate::repair::{Documents, Existing, Fix, Trouble};
+use crate::save::{Place, Saved};
 use crate::setup::{BORDER, Computer, Drive, End, Failure, News, Setup};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -29,6 +32,10 @@ const DISPLAY_LIMIT: Duration = Duration::from_secs(60);
 const DISPLAY_DELAY: Duration = Duration::from_millis(200);
 /// Tabelle delle partizioni e blocchi del filesystem stanno anche nello stack.
 const STACK: usize = 512 << 10;
+/// Quanto spesso si aggiorna ciò che si è copiato.
+const SHOW_EVERY: Duration = Duration::from_millis(500);
+/// Byte del nome di un volume.
+const MAX_NAME: usize = 96;
 
 pub struct Options {
     /// Lo stesso disegno su ogni processore, ma più lento: serve alle prove.
@@ -71,6 +78,8 @@ enum Order {
     Install(usize, Box<Plan>),
     Check(usize),
     Fix(usize, Fix),
+    Find,
+    Save(usize, usize),
 }
 
 struct System {
@@ -107,6 +116,14 @@ impl Computer for System {
 
     fn fix(&mut self, number: usize, fix: Fix) {
         self.order(Order::Fix(number, fix));
+    }
+
+    fn find_places(&mut self) {
+        self.order(Order::Find);
+    }
+
+    fn save_documents(&mut self, number: usize, place: usize) {
+        self.order(Order::Save(number, place));
     }
 
     fn end(&mut self, end: End) {
@@ -189,6 +206,8 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
         .into_iter()
         .map(|disk| Examined { disk, report: None })
         .collect();
+    // Aperti solo tra la scelta e la copia: prima e dopo si possono togliere.
+    let mut places = Vec::new();
     for order in orders {
         match order {
             Order::Look => tell(News::Drives(examine(&mut disks, &release))),
@@ -226,6 +245,22 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
                 });
                 tell(News::Fixed(result, Box::new(drive)));
             }
+            Order::Find => {
+                // Chi li consegna deve trovarli liberi.
+                places.clear();
+                places = find(owner);
+                tell(News::Places(
+                    places.iter().map(External::describe).collect(),
+                ));
+            }
+            Order::Save(number, place) => {
+                let result = match (disks.get_mut(number), places.get_mut(place)) {
+                    (Some(disk), Some(place)) => save(disk, place, &tell),
+                    _ => Err(Trouble::NotAllowed),
+                };
+                places.clear();
+                tell(News::Saved(result));
+            }
         }
     }
 }
@@ -245,6 +280,96 @@ fn receive(owner: &Channel) -> Option<(Option<Remote>, Vec<Remote>)> {
             _ => return None,
         }
     }
+}
+
+/// Volume di un disco USB. Più volumi dello stesso disco lo usano a turno.
+struct External {
+    disk: Rc<RefCell<Remote>>,
+    destination: Destination,
+    name: String,
+}
+
+impl External {
+    fn describe(&self) -> Place {
+        let partition = self.destination.partition;
+        Place {
+            name: self.name.clone(),
+            bytes: partition.sectors.saturating_mul(SECTOR as u64),
+            free: self.destination.space.map(|space| space.free),
+        }
+    }
+}
+
+/// Chiede i dischi USB e ne elenca i volumi. Un disco che non si legge manca.
+fn find(owner: &Channel) -> Vec<External> {
+    let mut request = Message {
+        protocol: rescue::PROTOCOL,
+        kind: rescue::FIND,
+        ..Message::default()
+    };
+    if let Err(error) = owner.send(&mut request, TIMEOUT) {
+        log!("Dischi USB non chiesti: {error:?}");
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    while let Ok(received) = owner.receive(&mut [], TIMEOUT) {
+        let [handle, ..] = received.handles;
+        let (rescue::EXTERNAL, Some(handle)) = (received.kind, handle) else {
+            break;
+        };
+        let Ok(mut disk) = RemoteDisk::new(Channel(handle)).map(Remote) else {
+            continue;
+        };
+        let Ok(destinations) = nova_recovery::destinations(&mut disk) else {
+            continue;
+        };
+        let names: Vec<_> = destinations
+            .iter()
+            .map(|Destination { partition, .. }| {
+                let read = |sector, data: &mut [u8]| disk.read(partition.first + sector, data);
+                nova_volume_name::volume_name(partition.sectors, MAX_NAME, read)
+            })
+            .collect();
+        let disk = Rc::new(RefCell::new(disk));
+        let volumes = destinations.into_iter().zip(names);
+        found.extend(volumes.map(|(destination, name)| External {
+            disk: Rc::clone(&disk),
+            destination,
+            name,
+        }));
+    }
+    log!("Dischi USB trovati: {}", found.len());
+    found
+}
+
+/// Copia i documenti dopo che l'utente ha scelto dove.
+fn save(examined: &mut Examined, place: &External, tell: &dyn Fn(News)) -> Result<Saved, Trouble> {
+    let Examined { disk, report } = examined;
+    let report = report.as_ref().ok_or(Trouble::NotAllowed)?;
+    log!("Copia dei documenti richiesta");
+    let mut target = place.disk.borrow_mut();
+    let mut last = Instant::now();
+    let mut waiting = 0;
+    let mut show = |bytes| {
+        waiting += bytes;
+        if last.elapsed() >= SHOW_EVERY {
+            tell(News::Copied(std::mem::take(&mut waiting)));
+            last = Instant::now();
+        }
+    };
+    let to = (&mut *target, &place.destination);
+    let saved = nova_recovery::save_documents(disk, report, to, now, &mut show).map_err(trouble)?;
+    let rescued = &saved.rescued;
+    log!("Documenti copiati: {} file", rescued.files);
+    Ok(Saved {
+        files: rescued.files,
+        bytes: rescued.bytes,
+        to_check: rescued.items.len() as u64
+            + rescued.unlisted
+            + u64::from(!rescued.is_current && rescued.items.is_empty()),
+        too_large: rescued.too_large,
+        folder: saved.folder,
+    })
 }
 
 fn open(mut medium: Remote) -> Result<Release, String> {
@@ -380,6 +505,7 @@ fn trouble(error: nova_recovery::Error) -> Trouble {
     log!("Riparazione non riuscita: {error:?}");
     match error {
         Error::Changed => Trouble::Changed,
+        Error::Data(nova_recovery::DataError::Target(_)) => Trouble::Place,
         Error::Missing | Error::NotAllowed | Error::Data(_) => Trouble::NotAllowed,
         Error::Install(nova_installer::Error::Size | nova_installer::Error::Table) => {
             Trouble::NotAllowed

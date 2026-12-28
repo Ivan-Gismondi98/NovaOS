@@ -15,10 +15,10 @@ use nova_install_medium::MEDIUM_PARTITION;
 use nova_install_plan::{Content, EFI_SYSTEM, Mode, Plan, Sizes};
 use nova_installer::{Area, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
-use nova_vfs::{FileSystem, Kind, Name};
+use nova_vfs::{FileSystem, Kind, Name, Position};
 
 use crate::scenario::{Devices, Medium};
-use crate::{Error, disk, image, installed, volume};
+use crate::{Error, disk, external, image, installed, volume};
 
 const MIB: u64 = 1 << 20;
 const SECTORS_PER_MIB: u64 = MIB / SECTOR as u64;
@@ -192,10 +192,13 @@ pub(crate) fn create(
     match devices {
         Devices::Repaired => repair(&mut disk, &release)?,
         Devices::Damaged(medium) => {
-            // Vuoto, per i dati recuperati. L'assistente con le finestre non lo tocca.
+            // Vuoto, per i dati recuperati. L'assistente con le finestre non lo tocca, e copia su una chiavetta.
             create_disk(directory, RESCUE_DISK)?;
             if medium == Medium::Disk {
                 add_files(&mut disk)?;
+            } else {
+                add_letter(&mut disk)?;
+                external::create_stick(directory, 0, (STICK_NAME, STICK), NOTE)?;
             }
             damage_data(&mut disk)?;
             damage(&mut disk)?;
@@ -283,6 +286,87 @@ fn damage(disk: &mut Image) -> Result<(), Error> {
 /// Contenuto del file da recuperare, più lungo di una singola lettura.
 fn letter() -> Vec<u8> {
     (0..700_001_u32).map(|at| (at / 251) as u8).collect()
+}
+
+/// Documento di un utente, e la cartella che lo contiene tra quelle di tutti.
+const LETTER: [&str; 2] = ["1099", "lettera.txt"];
+/// File che si trova già sulla chiavetta.
+const NOTE: (&str, &str) = ("nota.txt", "di qualcun altro\n");
+/// Nome e spazio libero compaiono in `graphics/nova-desktop-test`, `examples/scrivania/setup.rs`.
+const STICK_NAME: &str = "COPIE";
+const STICK: u64 = 64 * MIB;
+
+fn add_letter(disk: &mut Image) -> Result<(), Error> {
+    let failed = |error| format!("documento non aggiunto: {error:?}");
+    let report = nova_recovery::inspect(disk);
+    let data = report
+        .map_err(|error| format!("disco non riconosciuto: {error:?}"))?
+        .parts
+        .data;
+    let mut area = Area::new(disk, data);
+    let mut files = Ext4FileSystem::mount(&mut area, now).map_err(failed)?;
+    let name = |name: &'static str| Name::new(name.as_bytes()).map_err(failed);
+    let root = files.root();
+    let homes = files.find(root, name(nova_recovery::HOMES)?);
+    let [folder, file] = LETTER;
+    let folder = files.create(homes.map_err(failed)?.node, name(folder)?, Kind::Directory);
+    let file = files.create(folder.map_err(failed)?.node, name(file)?, Kind::File);
+    files
+        .write(file.map_err(failed)?.node, 0, &letter())
+        .map_err(failed)?;
+    Ok(files.unmount().map_err(failed)?)
+}
+
+/// Sulla chiavetta ci sono i documenti copiati, e solo quelli, oltre a ciò che c'era.
+pub(crate) fn check_saved(directory: &Path) -> Result<(), Error> {
+    let failed = |error| format!("chiavetta non leggibile: {error:?}");
+    let mut disk = open(&external::path(directory, 0))?;
+    let volume = Partition {
+        first: SECTORS_PER_MIB,
+        sectors: STICK / SECTOR as u64,
+        ..OTHER
+    };
+    let mut area = Area::read_only(&mut disk, volume);
+    let mut files = FatFileSystem::mount(&mut area).map_err(failed)?;
+    let mut found = Vec::new();
+    let mut folders = vec![(String::new(), files.root())];
+    while let Some((path, folder)) = folders.pop() {
+        let mut names = Vec::new();
+        files
+            .list(folder, Position::Start, &mut |name, node, kind| {
+                let name = String::from_utf8_lossy(name.bytes());
+                names.push((format!("{path}/{name}"), node, kind));
+                true
+            })
+            .map_err(failed)?;
+        for (path, node, kind) in names {
+            if kind == Kind::Directory {
+                folders.push((path, node));
+                continue;
+            }
+            let length = files.info(node).map_err(failed)?.length;
+            let mut data = vec![0; length as usize];
+            files.read(node, 0, &mut data).map_err(failed)?;
+            found.push((path, data));
+        }
+    }
+    found.sort();
+    let [folder, file] = LETTER;
+    let copy = "/Documenti di NOVA OS";
+    let (content, homes) = (nova_recovery::CONTENT, nova_recovery::HOMES);
+    let expected = [
+        format!("{copy}/{content}/{homes}/{folder}/{file}"),
+        format!("{copy}/{}", nova_recovery::REPORT),
+        format!("/{}", NOTE.0),
+    ];
+    let paths: Vec<_> = found.iter().map(|(path, _)| path.clone()).collect();
+    if paths != expected {
+        return Err(format!("sulla chiavetta ci sono {paths:?}").into());
+    }
+    if found[0].1 != letter() || found[2].1 != NOTE.1.as_bytes() {
+        return Err("un file sulla chiavetta è diverso dall'originale".into());
+    }
+    Ok(())
 }
 
 /// Aggiunge ai dati un file da recuperare, e uno che non si legge più.

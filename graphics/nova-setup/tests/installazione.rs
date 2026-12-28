@@ -12,7 +12,9 @@ use std::rc::Rc;
 use nova_display_protocol::{Configuration, EventKind, Scale, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
-use nova_setup::{Computer, Documents, Drive, End, Existing, Failure, Fix, News, Setup, Trouble};
+use nova_setup::{
+    Computer, Documents, Drive, End, Existing, Failure, Fix, News, Place, Saved, Setup, Trouble,
+};
 use nova_ui::core::{Action, SemanticNode};
 use nova_ui::{Application as _, View};
 
@@ -25,6 +27,8 @@ struct World {
     looks: usize,
     checks: Vec<usize>,
     fixes: Vec<(usize, Fix)>,
+    searches: usize,
+    saves: Vec<(usize, usize)>,
     end: Option<End>,
 }
 
@@ -49,6 +53,14 @@ impl Computer for Fake {
 
     fn fix(&mut self, number: usize, fix: Fix) {
         self.0.borrow_mut().fixes.push((number, fix));
+    }
+
+    fn find_places(&mut self) {
+        self.0.borrow_mut().searches += 1;
+    }
+
+    fn save_documents(&mut self, number: usize, place: usize) {
+        self.0.borrow_mut().saves.push((number, place));
     }
 
     fn end(&mut self, end: End) {
@@ -245,6 +257,17 @@ fn the_user_chooses_among_disks() {
     assert!(user.has("si perdono anche i suoi utenti"));
 }
 
+/// Invio basta anche se l'esame finisce dopo l'apertura dell'elenco.
+#[test]
+fn a_disk_found_later_gets_the_focus() {
+    let mut user = User::new([]);
+    user.click("Installa");
+    user.tell(News::Drives(vec![drive(0, 64 * GIB, &[])]));
+    let nodes = user.nodes();
+    let focused = nodes.iter().find(|node| node.focused).unwrap();
+    assert_eq!(focused.name, "Continua");
+}
+
 #[test]
 fn a_changed_disk_is_examined_again() {
     let disk = drive(0, 64 * GIB, &[]);
@@ -431,4 +454,80 @@ fn only_known_installations_can_be_repaired() {
     user.click("Indietro");
     user.click("Installa");
     assert!(!user.is_disabled("Continua"));
+}
+
+fn place(name: &str, free: Option<u64>) -> Place {
+    Place {
+        name: name.into(),
+        bytes: 8_000_000_000,
+        free,
+    }
+}
+
+/// Si può fare anche con la tabella danneggiata, prima di correggere qualcosa.
+#[test]
+fn documents_can_be_saved_first() {
+    let mut user = repair(broken());
+    user.click("Copia i documenti");
+    assert_eq!(user.world.borrow().searches, 1);
+    assert!(user.is_disabled("Copia") && user.is_disabled("Cerca di nuovo"));
+    user.tell(News::Places(Vec::new()));
+    assert!(user.has("Nessun disco USB adatto") && user.is_disabled("Copia"));
+    user.click("Cerca di nuovo");
+    assert_eq!(user.world.borrow().searches, 2);
+    let places = vec![place("Windows", None), place("", Some(5_000_000_000))];
+    user.tell(News::Places(places));
+    assert!(user.is_disabled("Windows"));
+    assert!(user.has("Disco USB senza nome"));
+    user.click("Copia");
+    assert_eq!(user.world.borrow().saves, [(2, 1)]);
+    user.tell(News::Copied(1_500_000));
+    user.tell(News::Copied(500_000));
+    assert!(user.has("2,0 MB") && !user.has("Indietro"));
+    user.tell(News::Saved(Ok(Saved {
+        folder: "Documenti di NOVA OS".into(),
+        files: 12,
+        bytes: 2_000_000,
+        to_check: 0,
+        too_large: 0,
+    })));
+    assert!(user.has("al sicuro") && user.has("12 file copiati, 2,0 MB"));
+    user.click("Continua");
+    user.click("Correggi la tabella delle partizioni");
+    assert!(user.world.borrow().fixes.is_empty());
+}
+
+#[test]
+fn a_failed_copy_can_be_repeated() {
+    let mut user = repair(intact());
+    user.click("Controlla i documenti");
+    let losses = vec!["/lettera.txt: si leggono 0 B su 700 kB".into()];
+    let documents = Documents {
+        problems: 1,
+        losses,
+    };
+    user.tell(News::Checked(Ok(documents)));
+    user.click("Copia i documenti");
+    let places = vec![place("Uno", Some(1)), place("Due", Some(2))];
+    user.tell(News::Places(places.clone()));
+    // Tra due la scelta è dell'utente.
+    assert!(user.is_disabled("Copia"));
+    user.click("Due");
+    user.click("Copia");
+    user.tell(News::Saved(Err(Trouble::Place)));
+    assert!(user.has("La copia non è finita"));
+    assert_eq!(user.world.borrow().searches, 2);
+    user.tell(News::Places(places));
+    assert!(user.has("La copia non è finita"));
+    user.click("Uno");
+    user.click("Copia");
+    assert_eq!(user.world.borrow().saves, [(2, 1), (2, 0)]);
+    user.tell(News::Saved(Ok(Saved {
+        folder: "Documenti di NOVA OS 2".into(),
+        files: 3,
+        bytes: 1,
+        to_check: 2,
+        too_large: 1,
+    })));
+    assert!(user.has("2 elementi") && user.has("è finito il posto"));
 }

@@ -13,7 +13,10 @@ use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{Button, EventKind, Modifiers, Panel, Place, Request, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
-use nova_setup::{BORDER, Computer, Documents, Drive, End, Existing, Fix, News, Setup};
+use nova_setup::{
+    BORDER, Computer, Documents, Drive, End, Existing, Fix, News, Place as Destination, Saved,
+    Setup,
+};
 use nova_ui::theme::base;
 use nova_ui::{Application as _, View};
 use nova_window_manager::{ClientId, WindowKey};
@@ -38,11 +41,16 @@ const SYSTEM: [u64; 2] = [64 << 20, 64 << 20];
 const VERSION: [u32; 3] = [1, 0, 0];
 /// Problemi che `nova-dev` lascia nei documenti.
 const PROBLEMS: usize = 1;
+/// Chiavetta di `nova-dev`, `installation.rs`, e documento da copiare.
+const STICK: u64 = 64 << 20;
+const FREE: u64 = STICK - (200 << 10);
+const LETTER: u64 = 700_001;
 
 #[derive(Default)]
 struct World {
     news: VecDeque<News>,
     fixes: Vec<Fix>,
+    saves: Vec<(usize, usize)>,
     end: Option<End>,
 }
 
@@ -66,6 +74,12 @@ impl Computer for Fake {
     fn fix(&mut self, number: usize, fix: Fix) {
         assert_eq!(number, 1, "disco sbagliato");
         self.0.borrow_mut().fixes.push(fix);
+    }
+
+    fn find_places(&mut self) {}
+
+    fn save_documents(&mut self, number: usize, place: usize) {
+        self.0.borrow_mut().saves.push((number, place));
     }
 
     fn end(&mut self, end: End) {
@@ -330,6 +344,26 @@ pub(crate) fn repair(output: &Path) -> Outcome<String> {
     room.look("quale")?;
     room.click("Continua")?;
     room.look("danneggiato")?;
+    room.click("Copia i documenti")?;
+    let stick = Destination {
+        name: "COPIE".into(),
+        bytes: STICK,
+        free: Some(FREE),
+    };
+    room.tell(News::Places(vec![stick]), "Dischi USB trovati: 1")?;
+    room.look("dove-copiare")?;
+    room.click("Copia")?;
+    let saved = Saved {
+        folder: "Documenti di NOVA OS".into(),
+        files: 1,
+        bytes: LETTER,
+        to_check: 0,
+        too_large: 0,
+    };
+    room.tell(News::Saved(Ok(saved)), "Documenti copiati: 1 file")?;
+    room.look("documenti-copiati")?;
+    room.click("Continua")?;
+    room.look("dopo-la-copia")?;
     room.click("Correggi la tabella delle partizioni")?;
     room.look("tabella")?;
     room.click("Correggi")?;
@@ -366,6 +400,9 @@ pub(crate) fn repair(output: &Path) -> Outcome<String> {
     // Il primo pulsante da usare ha già il focus.
     room.key(0x28, "ret")?;
     let world = room.world.borrow();
+    if world.saves != [(1, 0)] {
+        return Err("documenti non copiati".into());
+    }
     if world.end != Some(End::Restart) || world.fixes != [Fix::Table, Fix::Documents, Fix::System] {
         return Err("riparazione incompleta".into());
     }

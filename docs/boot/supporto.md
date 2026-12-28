@@ -1,6 +1,6 @@
 # Supporto di installazione
 
-Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA OS o per [ripararlo](riparazione.md), senza usare nulla di ciò che si trova sugli altri dischi. Le scelte e i motivi sono nelle decisioni [0082](../decisions/0082-supporto-di-installazione.md), [0117](../decisions/0117-installazione-da-usb.md) , [0215](../decisions/0215-installazione-guidata.md) e [0216](../decisions/0216-riparazione-guidata.md).
+Un supporto da cui il computer si avvia per [installare](installazione.md) NOVA OS o per [ripararlo](riparazione.md), senza usare nulla di ciò che si trova sugli altri dischi. Le scelte e i motivi sono nelle decisioni [0082](../decisions/0082-supporto-di-installazione.md), [0117](../decisions/0117-installazione-da-usb.md), [0215](../decisions/0215-installazione-guidata.md), [0216](../decisions/0216-riparazione-guidata.md) e [0240](../decisions/0240-documenti-copiati-dal-supporto.md).
 
 **Va usato soltanto con dischi virtuali.** L'[installazione](#installazione-guidata) e la [riparazione](#riparazione-guidata) guidate sono provate solo in QEMU.
 
@@ -30,17 +30,31 @@ Lo schermo è sempre bloccato: il servizio grafico mostra soltanto l'assistente.
 Dalla stessa finestra si rimette in funzione un'installazione che non si avvia, con le correzioni descritte in [Riparazione](riparazione.md):
 
 1. **Scelta del disco.** Si possono scegliere solo quelli su cui si riconosce NOVA OS.
-2. **Situazione.** Quale versione si avvia e se i documenti si aprono. Sotto ci sono soltanto le operazioni possibili in quel momento: se la tabella delle partizioni è danneggiata si corregge prima quella.
+2. **Situazione.** Quale versione si avvia e se i documenti si aprono. Sotto ci sono soltanto le operazioni possibili in quel momento: se la tabella delle partizioni è danneggiata si corregge prima quella. I documenti si possono copiare in ogni caso.
 3. **Conferma.** Ogni correzione dice che cosa cambia e che cosa resta. Parte solo dopo la conferma, una alla volta, e poi il disco viene esaminato di nuovo.
 
 | Operazione | Che cosa scrive |
 |---|---|
+| Copia i documenti | Nulla su questo disco. Li [copia su un disco USB](#copiare-i-documenti) |
 | Correggi la tabella delle partizioni | La prima copia, dalla seconda |
 | Controlla i documenti | Nulla. Se i problemi si correggono senza perdite, propone di farlo |
 | Torna alla versione precedente | Quale versione si avvia |
 | Reinstalla NOVA OS | Il sistema, nel posto della versione non in uso. Utenti, documenti e applicazioni restano |
 
-**Da qui non si elimina nessun documento.** Se qualcosa non si può recuperare del tutto, si vede l'elenco e il disco resta com'è. Per copiare ciò che si legge e decidere file per file si collega il disco a un altro computer con NOVA OS e si usa [RustyDisks](../apps/rustydisks.md).
+**Da qui non si elimina nessun documento.** Se qualcosa non si può recuperare del tutto, si vede l'elenco e il disco resta com'è. Ciò che si legge si può copiare. Per decidere file per file si collega il disco a un altro computer con NOVA OS e si usa [RustyDisks](../apps/rustydisks.md).
+
+### Copiare i documenti
+
+Conviene farlo prima di riparare: il disco si legge soltanto, e non importa quanto è danneggiato.
+
+1. Si collega un disco USB. Il programma mostra nome e spazio libero di quelli su cui può scrivere: FAT, exFAT ed ext4.
+2. Copia i documenti di tutti gli utenti nella cartella nuova «Documenti di NOVA OS», poi li rilegge e li confronta. I file già presenti non cambiano.
+3. Dice quanti file ha copiato e se qualcosa va controllato. L'elenco è in `Rapporto.txt`, nella stessa cartella. Poi il disco USB si può togliere.
+
+- Se il disco USB viene tolto prima, la cartella si chiama ancora «Documenti di NOVA OS (incompleto)». La copia si può ripetere, e la nuova cartella ha un numero.
+- Applicazioni e impostazioni del computer non si copiano. I file che hanno perso il nome sì, qualunque cosa siano.
+- Se manca lo spazio si copia ciò che ci sta, e il programma lo dice.
+- **I documenti copiati non sono protetti da una password,** come non lo sono sul disco del computer.
 
 ## Ciò che riceve l'assistente
 
@@ -48,8 +62,9 @@ Dalla stessa finestra si rimette in funzione un'installazione che non si avvia, 
 |---|---|
 | Partizione del supporto con il sistema da installare | Sola lettura, imposta dal driver |
 | Gli altri dischi interni, interi | Lettura e scrittura |
+| Dischi USB, solo quando l'utente cerca dove copiare i documenti | Lettura e scrittura, fino alla fine della copia |
 
-Il disco del supporto non compare mai tra quelli da modificare. Lo stesso vale per tutti i dischi USB: di solito contengono i file dell'utente. Se ci sono due supporti si usa il primo, e il secondo si ignora. L'assistente riceve inoltre un ingresso allo schermo, e nient'altro: né dispositivi, né rete. Il servizio grafico non riceve i dischi.
+Il disco del supporto non compare mai tra quelli da modificare. Lo stesso vale per i dischi USB, che di solito contengono i file dell'utente: si usano soltanto per copiarci i documenti. Se ci sono due supporti si usa il primo, e il secondo si ignora. L'assistente riceve inoltre un ingresso allo schermo, e nient'altro: né dispositivi, né rete. Il servizio grafico non riceve i dischi.
 
 Un errore ferma l'ambiente senza riprovare: un'operazione sui dischi la decide l'utente.
 
@@ -69,20 +84,20 @@ L'immagine del sistema è firmata, ma la chiave per controllarla viene dal suppo
 
 ## Prove
 
-Su Linux: lettura di ogni parte, supporti rovinati, nomi di cartelle non ammessi. Per l'installazione guidata: nessuna scrittura senza conferma, spunta richiesta solo se si perde qualcosa e annullata tornando indietro, disco cambiato, disco troppo piccolo, supporto rovinato, schermo di 800x600 punti. Per la riparazione guidata: tabella corretta prima di tutto il resto, una conferma per ogni correzione, nessuna scrittura se si perderebbe qualcosa, disco cambiato.
+Su Linux: lettura di ogni parte, supporti rovinati, nomi di cartelle non ammessi. Per l'installazione guidata: nessuna scrittura senza conferma, spunta richiesta solo se si perde qualcosa e annullata tornando indietro, disco cambiato, disco troppo piccolo, supporto rovinato, schermo di 800x600 punti. Per la riparazione guidata: tabella corretta prima di tutto il resto, una conferma per ogni correzione, nessuna scrittura se si perderebbe qualcosa, disco cambiato. Per la copia dei documenti: tabella danneggiata, dischi con e senza partizioni, in exFAT ed ext4, interruzione a ogni scrittura, nessuna applicazione o impostazione tra i file copiati.
 
 In QEMU, con il disco prima del supporto nell'ordine di avvio:
 
 - `supporto`: il disco è vuoto, quindi parte il supporto. L'assistente installa NOVA OS e il computer si riavvia, questa volta dal disco.
 - `installazione-guidata`: una persona usa mouse e tastiera. Un disco è troppo piccolo, l'altro contiene un'altra partizione: prima sceglie di conservarla, poi torna indietro e la cancella. Prima della conferma il servizio grafico si interrompe e riparte. Il computer si riavvia dal disco, e l'altro disco è ancora vuoto.
-- `riparazione-guidata`: il disco ha perso tabella, stato, programma di scelta, sistema e la mappa dello spazio libero dei dati. Una persona corregge la tabella, controlla e corregge i documenti, poi reinstalla. Il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto, e l'altro disco è ancora vuoto.
+- `riparazione-guidata`: il disco ha perso tabella, stato, programma di scelta, sistema e la mappa dello spazio libero dei dati. Una persona copia i documenti su una chiavetta, corregge la tabella, controlla e corregge i documenti, poi reinstalla. Il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto, e l'altro disco è ancora vuoto. Sulla chiavetta ci sono il documento, il rapporto e il file che c'era prima.
 - `supporto-usb`: come `supporto`, da una chiavetta. Un'altra chiavetta collegata non viene usata.
 - `recupero`: il disco ha perso tabella, stato, programma di scelta e sistema, e le mappe dello spazio libero dei dati. L'assistente lo ripara e il computer si riavvia dal disco. L'altro sistema sullo stesso disco resta intatto.
 
 ## Limiti attuali
 
 - Non c'è il lettore dello schermo.
-- Dalla riparazione guidata non si possono copiare i file su un altro disco.
+- I documenti si copiano tutti insieme e soltanto su un disco USB. Una copia iniziata non si può fermare, se non togliendo il disco USB. Le date dei file non si conservano.
 - Con uno schermo più piccolo di 800x600 punti il pannello non entra.
 - Il supporto è stato usato solo come disco simulato: su una chiavetta vera non è mai stato scritto.
 - NOVA OS non si installa su un disco USB.

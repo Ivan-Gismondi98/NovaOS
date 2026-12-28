@@ -8,6 +8,7 @@ use nova_ui::core::{ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::size;
 use nova_ui::theme::ResolvedTheme;
 
+use crate::save::SAVE;
 use crate::setup::{Drive, Screen, Setup};
 use crate::view::{BACK, CONTINUE, MAX_LINES, RESTART, RING_SIZE, body, button, buttons, centered};
 
@@ -104,9 +105,11 @@ pub enum Trouble {
     Losses,
     /// Il disco o il supporto non funziona: il lavoro può essersi fermato a metà.
     Disk,
+    /// Non si riesce a scrivere sul disco USB. Il disco da riparare non è cambiato.
+    Place,
 }
 
-const fn explain(trouble: Trouble) -> &'static str {
+pub(crate) const fn explain(trouble: Trouble) -> &'static str {
     match trouble {
         Trouble::Changed => {
             "Il disco non è più quello che hai visto, quindi non ho scritto nulla. Controlla di nuovo."
@@ -117,6 +120,9 @@ const fn explain(trouble: Trouble) -> &'static str {
         }
         Trouble::Disk => {
             "Il disco o il supporto non funziona come dovrebbe, e il lavoro si è fermato. Puoi riprovare."
+        }
+        Trouble::Place => {
+            "La copia non è finita: il disco USB è stato tolto, è pieno o non accetta altri file. I documenti qui non sono cambiati."
         }
     }
 }
@@ -237,6 +243,7 @@ impl Setup {
                 self.computer.check_documents(number);
                 self.show(Screen::Checking, CONTINUE);
             }
+            (Screen::Health | Screen::Checked, SAVE) => self.begin_save(),
             (Screen::Health, id) => {
                 let fixes = [Fix::Table, Fix::Previous, Fix::System];
                 let chosen = fixes.into_iter().find(|fix| fix.id() == id);
@@ -326,7 +333,9 @@ impl Setup {
             };
             Node::list_item(id, icon, label, detail).disabled(!is_enabled)
         };
-        let mut items = Vec::new();
+        // Si può fare con qualunque danno, e conviene farlo per primo.
+        let detail = "Su un disco USB, senza cambiare questo";
+        let mut items = vec![Node::list_item(SAVE, "files", "Copia i documenti", detail)];
         if is_damaged {
             items.push(item(
                 Fix::Table.id(),
@@ -339,7 +348,7 @@ impl Setup {
         let detail = "Legge soltanto";
         items.push(item(
             CHECK,
-            "files",
+            "system-monitor",
             "Controlla i documenti",
             detail,
             !is_damaged,
@@ -407,10 +416,11 @@ impl Setup {
             rows.push(self.list("Documenti danneggiati", lines, is_long, theme));
             rows.push(
                 body(
-                    "Da qui non elimino nulla e non ho cambiato il disco. Per copiare ciò che si legge e decidere file per file, collega il disco a un altro computer con NOVA OS e apri RustyDisks.",
+                    "Da qui non elimino nulla e non ho cambiato il disco. Puoi copiare ciò che si legge su un disco USB. Per decidere file per file, collega il disco a un altro computer con NOVA OS e apri RustyDisks.",
                 )
                 .secondary(),
             );
+            others.push(button(SAVE, "Copia i documenti", ButtonStyle::Primary));
         }
         rows.push(buttons(
             Some(button(BACK, "Indietro", ButtonStyle::Secondary)),

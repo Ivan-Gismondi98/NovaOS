@@ -1152,6 +1152,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-ntfs"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+]
+
+[[package]]
 name = "nova-package"
 version = "0.0.0"
 dependencies = [
@@ -1222,6 +1229,7 @@ version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
  "nova-ext4-check",
+ "nova-fat",
  "nova-filesystem",
  "nova-install-plan",
  "nova-installer",
@@ -1307,6 +1315,7 @@ dependencies = [
  "nova-supervision",
  "nova-system-image",
  "nova-ui",
+ "nova-volume-name",
 ]
 
 [[package]]
@@ -1446,6 +1455,16 @@ dependencies = [
 [[package]]
 name = "nova-vfs"
 version = "0.0.0"
+
+[[package]]
+name = "nova-volume-name"
+version = "0.0.0"
+dependencies = [
+ "nova-fat",
+ "nova-filesystem",
+ "nova-ntfs",
+ "nova-vfs",
+]
 
 [[package]]
 name = "nova-volumes"

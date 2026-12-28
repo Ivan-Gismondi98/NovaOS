@@ -3,7 +3,7 @@
 //! Sostituisce `nova-system` quando il computer parte dal supporto di installazione, e non usa nulla di ciò
 //! che si trova sugli altri dischi. Avvia i driver e consegna i dischi all'assistente, che decide con
 //! l'utente che cosa fare. Il supporto resta in sola lettura e non compare tra i dischi da modificare, e nemmeno
-//! gli altri dischi USB.
+//! gli altri dischi USB. Quelli l'assistente li riceve solo se li chiede, per copiarci i documenti.
 //!
 //! Se il supporto contiene il servizio grafico, l'assistente ha uno schermo, una tastiera e un mouse, vedere
 //! [`graphics`]. Altrimenti è un programma senza schermo, che serve alle prove.
@@ -47,6 +47,8 @@ const DISK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Tempo concesso a una chiavetta, dopo che i driver sono pronti.
 const USB_TIMEOUT: Duration = Duration::from_secs(20);
 const USB_RETRY: Duration = Duration::from_millis(100);
+/// Tempo concesso a un disco USB appena collegato, quando l'utente cerca dove copiare.
+const EXTERNAL_TIMEOUT: Duration = Duration::from_secs(3);
 /// L'assistente può avere una scrittura in corso.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -147,23 +149,67 @@ fn run(resources: &Resources) -> Result<Outcome, Error> {
         }
     }
     // Resta aperto finché l'assistente lavora: il driver tiene per sé i dischi che nessuno usa.
-    let usb = if has_medium {
-        Vec::new()
-    } else {
-        connect_all(
-            &devices,
-            &USB_DRIVER,
-            usb_controllers,
-            DISK_TIMEOUT,
-            abandoned,
-        )?
+    let mut usb = Usb {
+        devices: &devices,
+        controllers: usb_controllers,
+        drivers: Vec::new(),
     };
-    if let Some(medium) = find_usb_medium(&usb, graphics.as_mut())? {
+    if !has_medium {
+        usb.connect()?;
+    }
+    if let Some(medium) = find_usb_medium(&usb.drivers, graphics.as_mut())? {
         log!("Supporto trovato su un disco USB");
         assistant.send(rescue::MEDIUM, &[], Some(medium.0))?;
     }
     assistant.send(rescue::START, &[], None)?;
-    attend(&devices, &assistant, graphics)
+    attend(&mut usb, &assistant, graphics)
+}
+
+/// Driver dei controller USB, collegati quando servono.
+struct Usb<'a> {
+    devices: &'a Child,
+    controllers: u8,
+    drivers: Vec<Channel>,
+}
+
+impl Usb<'_> {
+    fn connect(&mut self) -> Result<(), Error> {
+        if self.drivers.is_empty() {
+            let abandoned = |news: News<'_>| {
+                if !matches!(news, News::Added { .. }) {
+                    log!("Un driver USB non risponde");
+                }
+                Ok::<_, Error>(())
+            };
+            self.drivers = connect_all(
+                self.devices,
+                &USB_DRIVER,
+                self.controllers,
+                DISK_TIMEOUT,
+                abandoned,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Consegna all'assistente i dischi su cui l'utente può copiare. Un altro supporto non è tra questi.
+    fn offer(&mut self, assistant: &Child) -> Result<(), Error> {
+        self.connect()?;
+        let end = nova_rt::now() + EXTERNAL_TIMEOUT;
+        let mut count = 0;
+        while count == 0 && nova_rt::now() < end {
+            // Un disco che l'assistente ha appena chiuso può risultare ancora in uso.
+            nova_rt::sleep(USB_RETRY)?;
+            for disk in take_disks(&self.drivers) {
+                if let Some(Found::Disk(disk)) = recognize(disk, true) {
+                    count += 1;
+                    assistant.send(rescue::EXTERNAL, &[], Some(disk.0))?;
+                }
+            }
+        }
+        log!("Dischi USB per l'assistente: {count}");
+        assistant.send(rescue::FOUND, &[], None)
+    }
 }
 
 /// Cerca il supporto tra i dischi USB, che possono comparire più tardi degli altri. Quelli che non lo sono restano
@@ -226,13 +272,27 @@ fn recognize(channel: Channel, has_medium: bool) -> Option<Found> {
 
 /// Attende l'assistente, controllando anche il gestore dei dispositivi e il servizio grafico.
 fn attend(
-    devices: &Child,
+    usb: &mut Usb<'_>,
     assistant: &Child,
     mut graphics: Option<Graphics<'_>>,
 ) -> Result<Outcome, Error> {
+    let devices = usb.devices;
+    // L'assistente senza schermo chiude il canale appena ha ricevuto tutto.
+    let mut is_listening = true;
     loop {
         if let Some(outcome) = assistant.outcome()? {
             return Ok(outcome);
+        }
+        while is_listening {
+            match assistant.news(&mut []) {
+                Ok(Some(request)) if request.kind == rescue::FIND => {
+                    if let Err(error) = usb.offer(assistant) {
+                        log!("Dischi USB non consegnati: {error:?}");
+                    }
+                }
+                Ok(None) => break,
+                _ => is_listening = false,
+            }
         }
         let mut data = [0; MAX_NEWS];
         while let Some(mut received) = devices.news(&mut data)? {
@@ -247,8 +307,9 @@ fn attend(
         }
         let mut timeout = None;
         let mut handles = Vec::from(assistant.handles());
-        // Il canale serve solo a inviare: l'assistente può averlo già chiuso.
-        handles.truncate(1);
+        if !is_listening {
+            handles.truncate(1);
+        }
         handles.extend(devices.handles());
         if let Some(graphics) = &mut graphics {
             timeout = graphics.turn();
