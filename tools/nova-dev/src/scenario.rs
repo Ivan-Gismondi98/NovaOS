@@ -3584,6 +3584,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Lettore dello schermo pronto",
             "Voce: «Applicazioni, menu. Cerca, campo di testo",
+            "Voce: «Riduci a icona, pulsante",
             "Voce: «Schermo bloccato",
             "campo protetto",
             "Voce: «un carattere»",

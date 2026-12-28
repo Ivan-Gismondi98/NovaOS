@@ -26,7 +26,9 @@ const TOUCH: DeviceId = DeviceId(2);
 const WINDOW: WindowId = WindowId(1);
 const STYLE: Style = Style {
     title_height: 40,
-    button_width: 40,
+    button_width: 28,
+    button_margin: 7,
+    has_buttons_on_right: false,
     grip: 6,
 };
 

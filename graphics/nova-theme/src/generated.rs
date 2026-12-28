@@ -2,7 +2,7 @@
 
 /// Misure, caratteri e movimento comuni ai temi. Le lunghezze sono in pixel logici.
 pub mod base {
-    use crate::{CubicBezier, Milliseconds, TextStyle};
+    use crate::{Color, CubicBezier, Milliseconds, TextStyle};
     pub const SPACE_1: f32 = 4.0;
     pub const SPACE_2: f32 = 8.0;
     pub const SPACE_3: f32 = 12.0;
@@ -84,6 +84,18 @@ pub mod base {
     pub const BLUR_WINDOW: f32 = 24.0;
     pub const BLUR_PANEL: f32 = 32.0;
     pub const BLUR_BAR: f32 = 24.0;
+    pub const WINDOW_BUTTON_CLOSE_TOP: Color = Color::rgba(255, 150, 146, 255);
+    pub const WINDOW_BUTTON_CLOSE_BOTTOM: Color = Color::rgba(227, 61, 71, 255);
+    pub const WINDOW_BUTTON_CLOSE_EDGE: Color = Color::rgba(176, 22, 40, 255);
+    pub const WINDOW_BUTTON_CLOSE_SYMBOL: Color = Color::rgba(82, 0, 12, 255);
+    pub const WINDOW_BUTTON_MINIMIZE_TOP: Color = Color::rgba(255, 222, 120, 255);
+    pub const WINDOW_BUTTON_MINIMIZE_BOTTOM: Color = Color::rgba(225, 153, 26, 255);
+    pub const WINDOW_BUTTON_MINIMIZE_EDGE: Color = Color::rgba(168, 96, 0, 255);
+    pub const WINDOW_BUTTON_MINIMIZE_SYMBOL: Color = Color::rgba(84, 42, 0, 255);
+    pub const WINDOW_BUTTON_MAXIMIZE_TOP: Color = Color::rgba(128, 238, 176, 255);
+    pub const WINDOW_BUTTON_MAXIMIZE_BOTTOM: Color = Color::rgba(25, 171, 97, 255);
+    pub const WINDOW_BUTTON_MAXIMIZE_EDGE: Color = Color::rgba(0, 116, 62, 255);
+    pub const WINDOW_BUTTON_MAXIMIZE_SYMBOL: Color = Color::rgba(0, 54, 28, 255);
 }
 
 /// Temi ufficiali.

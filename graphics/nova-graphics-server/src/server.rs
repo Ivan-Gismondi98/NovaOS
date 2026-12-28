@@ -14,7 +14,7 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_service::{Manager, Resources};
 use nova_theme::{MinuteOfDay, ThemeError};
-use nova_window_manager::WindowManager;
+use nova_window_manager::{Style, WindowManager};
 
 use crate::inputs::Inputs;
 use crate::programs::Programs;
@@ -291,7 +291,11 @@ impl Server {
         self.next_style = Some(nova_rt::now() + wait);
         self.is_zoom_new |= self.screens.set_zoom(preferences.zoom);
         self.screens.set_theme(theme);
-        self.windows.set_style(style(&theme), appearance);
+        let style = Style {
+            has_buttons_on_right: preferences.has_buttons_on_right,
+            ..style(&theme)
+        };
+        self.windows.set_style(style, appearance);
         self.reader.turn(appearance.is_read_aloud);
         let delay = |minutes: Option<u8>| Some(Duration::from_secs(60 * u64::from(minutes?)));
         self.windows.set_lock_delay(delay(preferences.lock_after));

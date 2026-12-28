@@ -5,8 +5,10 @@
 mod comune;
 
 use std::path::Path;
+use std::time::Duration;
 
 use comune::{Desk, Outcome, colors, notes};
+use nova_display_protocol::Point;
 
 /// Scrivania e lettore.
 const WINDOWS: [((u32, u32), &str); 2] = [((480, 320), "Scrivania"), ((360, 240), "Lettore")];
@@ -34,6 +36,8 @@ fn main() -> Outcome {
     desk.set_pointer(None)?;
     desk.save(&output.join("avviso.bgrx"))?;
     desk.set_notice(None)?;
+    // Il puntatore è nell'angolo dello schermo, dove arriva il pulsante di chiusura.
+    desk.windows.pointer_moved(Point::default(), Duration::ZERO);
     desk.windows.toggle_maximized(Desk::key(reader));
     desk.answer(reader, [colors; 2])?;
     desk.save(&output.join("ingrandita.bgrx"))?;

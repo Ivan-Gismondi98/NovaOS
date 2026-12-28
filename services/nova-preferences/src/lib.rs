@@ -80,6 +80,8 @@ pub struct Preferences {
     /// `None` segue il suggerimento del tema.
     pub dock: Option<DockPlacement>,
     pub dock_size: DockSize,
+    /// I pulsanti delle finestre stanno a destra del titolo invece che a sinistra.
+    pub has_buttons_on_right: bool,
     /// Un lettore dice il componente in uso.
     pub reads_aloud: bool,
     /// Minuti senza usare il computer dopo i quali lo schermo si blocca. `None`: mai.
@@ -117,6 +119,7 @@ impl Default for Preferences {
             transparency: Transparency::Auto,
             dock: None,
             dock_size: DockSize::NORMAL,
+            has_buttons_on_right: false,
             reads_aloud: false,
             lock_after: Some(10),
             sleep_after: Some(15),
