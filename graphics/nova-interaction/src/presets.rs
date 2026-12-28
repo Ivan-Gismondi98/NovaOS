@@ -128,13 +128,13 @@ fn clicks_and_keys() -> Vec<Binding> {
     let keys = [
         (Modifiers::NONE, Key::Print, Operation::Screenshot),
         // La prima è quella che si mostra.
+        (system, Key::Character('f'), Operation::Search),
         (system, Key::Space, Operation::Search),
+        // In una finestra di Windows le due precedenti restano a Windows.
+        (control_alt, Key::Character('r'), Operation::Search),
         (system_shift, Key::Space, Operation::Launcher),
         (system, Key::Character('b'), Operation::TopBar),
         (system, Key::Character('t'), Operation::Dock),
-        (system, Key::Character('f'), Operation::Search),
-        // In una finestra di Windows le due precedenti restano a Windows.
-        (control_alt, Key::Character('r'), Operation::Search),
         (system, Key::Character('i'), Operation::Settings),
         (system, Key::Character('n'), Operation::Notifications),
         (system, Key::Character('a'), Operation::QuickControls),

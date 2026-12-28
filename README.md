@@ -269,7 +269,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
-- La ricerca si apre sopra a ogni finestra con Sistema+Spazio, con Ctrl+Alt+R o con la lente nella barra. La seconda serve quando NOVA OS è in una finestra di Windows, che tiene per sé Windows+Spazio. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
+- La ricerca si apre sopra a ogni finestra con Sistema+F, con Sistema+Spazio o con la lente nella barra. In una finestra di Windows, che tiene per sé Windows+F e Windows+Spazio, si usa Ctrl+Alt+R. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
 
 ![La ricerca di NOVA OS: in NOVA Pure applicazioni, impostazioni e comandi per «ri», e in NOVA Deep Blue, con il testo grande, un comando scelto con le frecce](docs/design/prototipo/nova-os-ricerca.jpg)
 
