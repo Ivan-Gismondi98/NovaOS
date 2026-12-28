@@ -1582,22 +1582,30 @@ pub(crate) fn check_file_choice(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// I documenti ripristinati stanno in una cartella nuova, e quelli di prima sono uguali.
+/// I documenti ripristinati stanno in una cartella nuova, il file scelto da solo in un'altra, e quelli di prima sono
+/// uguali.
 pub(crate) fn check_restored(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     let documents = "/utenti/1000/documenti";
     let folder = format!("{documents}/Ripristinati");
     let copies = list(&volume, &folder)?;
-    let [copy] = copies.as_slice() else {
+    let [copy, single] = copies.as_slice() else {
         return Err(format!("cartelle ripristinate inattese: {copies:?}").into());
     };
     if !copy.starts_with("Copia del ") {
         return Err(format!("nome inatteso: {copy}").into());
     }
+    let files = list(&volume, &format!("{folder}/{single}"))?;
+    if *single != format!("{copy} (2)") || files != ["spese.csv"] {
+        return Err(format!("in {single}: {files:?}").into());
+    }
     let texts = DOCUMENTS.map(|(path, text)| (path, text.as_bytes()));
     for (path, content) in texts.into_iter().chain([PHOTO]) {
         expect_file(&volume, &format!("{documents}/{path}"), content)?;
         expect_file(&volume, &format!("{folder}/{copy}/{path}"), content)?;
+        if path == "Viaggi/spese.csv" {
+            expect_file(&volume, &format!("{folder}/{single}/spese.csv"), content)?;
+        }
     }
     Ok(())
 }

@@ -6,14 +6,15 @@
 )]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{
-    Activity, Content, Disk, Failure, Outcome as BackupOutcome, Request as BackupRequest, Saved,
-    State,
+    Activity, Content, CopyId, Disk, Failure, Item, ItemKind, Outcome as BackupOutcome,
+    Request as BackupRequest, Saved, State,
 };
 use nova_display_protocol::{
     Button, Configuration, EventKind, KeyboardLayout, Modifiers, Point, Scale, ScreenInfo, Size,
@@ -76,6 +77,7 @@ struct World {
     refusal: Option<Refusal>,
     /// Assente se il servizio delle copie non risponde.
     backups: Option<State>,
+    backup_items: BTreeMap<&'static str, Vec<Item>>,
     backup_contents: BackupContents,
     /// Richieste sulle copie, come le stampa Rust.
     backup_requests: Vec<String>,
@@ -367,6 +369,10 @@ impl Services for Fake {
 
     fn backup_contents(&mut self) -> BackupContents {
         self.0.borrow().backup_contents.clone()
+    }
+
+    fn backup_items(&mut self, _: CopyId, folder: &str) -> Option<Vec<Item>> {
+        self.0.borrow().backup_items.get(folder).cloned()
     }
 
     fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool {
@@ -1929,6 +1935,94 @@ fn copies_are_made_and_restored_on_request() {
     assert!(window.has("12 file ripristinati in Documenti"));
     assert!(window.has("1 file non più leggibili"));
     assert_eq!(window.world.borrow().kept, 1);
+}
+
+#[test]
+fn one_file_of_a_copy_can_be_restored() {
+    let state = State {
+        has_archive: true,
+        ..State::default()
+    };
+    let listed = State {
+        outcome: Some(BackupOutcome::Listed),
+        ..state
+    };
+    let item = |name: &str, kind| Item {
+        name: name.into(),
+        kind,
+    };
+    let mut window = backups(state, &[Content::Own], 2);
+    let file = ItemKind::File { bytes: 1500 };
+    let photos = (0..230).map(|number| item(&format!("{number:03}.jpg"), file));
+    window.world.borrow_mut().backup_items = BTreeMap::from([
+        (
+            "",
+            vec![item("Viaggi", ItemKind::Folder), item("lettera.txt", file)],
+        ),
+        (
+            "Viaggi",
+            vec![item("Foto", ItemKind::Folder), item("mappa.txt", file)],
+        ),
+        ("Viaggi/Foto", photos.collect()),
+    ]);
+    window.click(Role::Button, "Sfoglia");
+    let browsed = format!("{:?}", BackupRequest::Browse([0; 12]));
+    assert_eq!(window.backup_requests(), [browsed]);
+    window.backups_become(State {
+        activity: Activity::Reading,
+        ..state
+    });
+    assert!(window.has("Leggo la copia"));
+    window.backups_become(listed);
+    assert!(window.has("Copia di dom 27 dic 2026, 16:40"));
+    window.click(Role::ListItem, "Viaggi");
+    window.click(Role::ListItem, "mappa.txt");
+    window.click(Role::Button, "Ripristina mappa.txt");
+    let name = "Copia del 2026-12-27 16.40";
+    let restored = BackupRequest::RestoreItem([0; 12], name, "Viaggi/mappa.txt");
+    assert_eq!(window.backup_requests(), [format!("{restored:?}")]);
+    window.backups_become(State {
+        outcome: Some(BackupOutcome::Restored {
+            files: 1,
+            damaged: 0,
+        }),
+        ..state
+    });
+    assert!(window.has("1 file ripristinato in Documenti"));
+    assert_eq!(window.world.borrow().kept, 1);
+
+    window.click(Role::ListItem, "Foto");
+    window.resize(860, 6000);
+    assert!(window.has("Documenti, Viaggi, Foto"));
+    assert!(window.has("099.jpg"));
+    assert!(!window.has("100.jpg"));
+    window.click(Role::Button, "Mostra 130 altre voci");
+    assert!(window.has("199.jpg"));
+    window.click(Role::Button, "Ripristina questa cartella");
+    let restored = BackupRequest::RestoreItem([0; 12], name, "Viaggi/Foto");
+    assert_eq!(window.backup_requests(), [format!("{restored:?}")]);
+    window.click(Role::Button, "Cartella superiore");
+    window.click(Role::Button, "Cartella superiore");
+    window.click(Role::Button, "Ripristina tutto");
+    let restored = BackupRequest::Restore([0; 12], name);
+    assert_eq!(window.backup_requests(), [format!("{restored:?}")]);
+    window.click(Role::Button, "Tutte le copie");
+    assert!(window.has("Copie dei documenti"));
+
+    // Una copia che non si legge, e un disco tolto mentre la si guarda.
+    window.click(Role::Button, "Sfoglia");
+    window.backups_become(State {
+        outcome: Some(BackupOutcome::Failed(Failure::Damaged)),
+        ..state
+    });
+    assert!(window.has("Le copie su questo disco sono danneggiate"));
+    window.click(Role::Button, "Sfoglia");
+    window.backups_become(listed);
+    assert!(window.has("Ripristina tutto"));
+    window.world.borrow_mut().backup_contents.copies.clear();
+    window.backups_become(state);
+    assert!(!window.has("Ripristina tutto"));
+    assert!(window.has("Copie dei documenti"));
 }
 
 #[test]

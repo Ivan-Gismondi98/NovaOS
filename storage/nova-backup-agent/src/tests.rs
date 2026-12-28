@@ -1,6 +1,7 @@
 use std::fs;
 
 use nova_backup::{Existing, KEEP_FOR};
+use nova_backup_control::{Outcome, Reply, Request};
 
 use super::*;
 
@@ -118,4 +119,99 @@ fn a_failure_is_reported_once_until_a_copy_succeeds() {
     failures.clear(&1);
     assert!(failures.record(1));
     assert!(!failures.record(2));
+}
+
+#[test]
+fn one_file_comes_back_alone() {
+    let folder = Folder::new("uno");
+    let documents = folder.home().join("documenti");
+    for name in ["Viaggi/Fiordi", "vuota", ".cestino"] {
+        fs::create_dir_all(documents.join(name)).unwrap();
+    }
+    for (name, text) in [
+        ("Viaggi/Fiordi/mappa.txt", "nord"),
+        ("Viaggi/elenco.txt", "tenda"),
+        ("Archivio.txt", "a"),
+        (".cestino/vecchio.txt", "v"),
+    ] {
+        fs::write(documents.join(name), text).unwrap();
+    }
+    fs::write(folder.home().join("altro"), "di un'applicazione").unwrap();
+    let (key, _) = create(&folder.disk(), &mut numbers(1)).unwrap();
+    folder.back_up(&key, NOW);
+    let (_, copies) = look(&folder.disk(), Some(&key)).unwrap();
+    let copy = CopyId::from_bytes(copies[0].id);
+
+    let listing = list(&folder.disk(), &key, copy).unwrap();
+    let names = |folder: &str| -> Vec<&str> {
+        let items = listing[folder].iter();
+        items.map(|item| item.name.as_str()).collect()
+    };
+    assert_eq!(
+        names(""),
+        ["Viaggi", "vuota", "Archivio.txt", "lettera.txt"]
+    );
+    assert_eq!(names("Viaggi"), ["Fiordi", "elenco.txt"]);
+    assert_eq!(names("vuota"), [""; 0]);
+    assert_eq!(listing["Viaggi"][1].kind, ItemKind::File { bytes: 5 });
+    assert_eq!(listing.len(), 4);
+
+    let target = folder.0.join("ripristinati");
+    fs::create_dir(&target).unwrap();
+    let restore = |path| restore_item(&folder.disk(), &key, copy, &target, "Copia", path);
+    assert_eq!(restore("Viaggi/elenco.txt").unwrap().files, 1);
+    assert_eq!(restore("Viaggi/Fiordi").unwrap().files, 1);
+    assert_eq!(restore("vuota").unwrap().files, 0);
+    for path in ["Viaggi/elenco", "../altro", "assente.txt"] {
+        assert!(matches!(restore(path), Err(Error::NotFound)), "{path}");
+    }
+    let read = |path| fs::read_to_string(target.join(path)).unwrap();
+    assert_eq!(read("Copia/elenco.txt"), "tenda");
+    assert_eq!(read("Copia (2)/Fiordi/mappa.txt"), "nord");
+    assert!(target.join("Copia (3)/vuota").is_dir());
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 3);
+}
+
+#[test]
+fn only_the_chosen_copy_can_be_browsed() {
+    let mut control = control::Control::default();
+    let disk = nova_backup_control::Disk {
+        id: [1; 16],
+        name: String::new(),
+        bytes: 1,
+        content: Content::Unknown,
+    };
+    let saved = Saved {
+        id: [2; 12],
+        time: NOW,
+        files: 1,
+        bytes: 1,
+        skipped: 0,
+    };
+    control.set_disks(vec![disk], 0);
+    control.set_content(&[1; 16], Content::Own, vec![saved]);
+    assert_eq!(control.answer(&Request::Browse([3; 12])).0, Reply::Refused);
+    assert_eq!(
+        control.answer(&Request::Browse(saved.id)).0,
+        Reply::Accepted
+    );
+    assert_eq!(control.answer(&Request::BackUp).0, Reply::Busy);
+    let item = Item {
+        name: "lettera.txt".into(),
+        kind: ItemKind::File { bytes: 5 },
+    };
+    let listing = Listing::from([(String::new(), vec![item.clone()])]);
+    control.set_listing(CopyId::from_bytes(saved.id), listing);
+    control.finish(Outcome::Listed);
+    let mut ask = |copy, index, folder| control.answer(&Request::GetItem(copy, index, folder)).0;
+    assert_eq!(ask(saved.id, 0, ""), Reply::Item(Some(item)));
+    assert_eq!(ask(saved.id, 1, ""), Reply::Item(None));
+    assert_eq!(ask(saved.id, 0, "assente"), Reply::Refused);
+    assert_eq!(ask([3; 12], 0, ""), Reply::Refused);
+    // Tolto il disco, l'elenco non serve più.
+    control.set_disks(Vec::new(), 0);
+    assert_eq!(
+        control.answer(&Request::GetItem(saved.id, 0, "")).0,
+        Reply::Refused
+    );
 }

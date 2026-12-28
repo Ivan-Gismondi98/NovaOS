@@ -317,7 +317,7 @@ Peso 3, in corso.
 - QEMU, `portatile`: file per una chiavetta con il sistema completo, che conserva utenti e file
 - QEMU, `copie`: copie di sicurezza automatiche su un disco esterno ext4
 - QEMU, `impostazioni-copie`: scelta del disco delle copie e ripristino dei documenti dalle Impostazioni
-- da fare: ripristino di un singolo file dalle copie di sicurezza
+- QEMU, `impostazioni-copie`: ripristino di un singolo file dalle copie di sicurezza
 - da fare: installazione provata su computer fisici
 
 ## Fase 16: Browser e gestore delle password

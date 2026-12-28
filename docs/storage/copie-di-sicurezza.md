@@ -54,9 +54,11 @@ Chi ha conservato il vecchio file `copie.nova` insieme alla chiave di recupero p
 
 ## Comandi delle Impostazioni
 
-Le Impostazioni parlano con il programma attraverso `storage/nova-backup-control`: stato, dischi e copie da mostrare, e le operazioni `Create`, `Adopt`, `BackUp` e `Restore`. Una sola alla volta; ogni richiesta ha una risposta immediata, e un secondo thread lavora sui dischi. Il canale arriva solo alle Impostazioni.
+Le Impostazioni parlano con il programma attraverso `storage/nova-backup-control`: stato, dischi e copie da mostrare, e le operazioni `Create`, `Adopt`, `BackUp`, `Restore`, `RestoreItem` e `Browse`. Una sola alla volta; ogni richiesta ha una risposta immediata, e un secondo thread lavora sui dischi. Il canale arriva solo alle Impostazioni.
 
 Il programma ripristina in una cartella della cartella personale che l'utente non vede. Quando è completa, il gestore delle applicazioni la sposta in `Documenti/Ripristinati`. Se le Impostazioni sono già chiuse, la sposta all'accesso successivo.
+
+`Browse` legge l'elenco dei documenti di una copia. Poi `GetItem` ne restituisce una voce per volta, solo per la copia letta per ultima ([decisione 0214](../decisions/0214-un-file-dalle-copie.md)).
 
 ## Prove
 
@@ -66,14 +68,14 @@ In QEMU, scenario `std`: `userland/nova-backup-test` crea due copie, controlla, 
 
 Sempre in QEMU, scenario `copie`: su un disco USB ext4 il programma fa una copia, elimina quella di 90 giorni prima e, dopo che il disco è stato tolto e ricollegato, non ne fa un'altra. Il disco si toglie subito dopo la copia, quando il programma può stare esaminando l'altro: si accorge comunque che è stato ricollegato. Poi l'archivio viene danneggiato, e il programma lo segnala. Alla fine Linux controlla il filesystem e ripristina i file con la sola chiave di recupero. Un secondo disco, senza archivio, resta identico.
 
-Scenario `impostazioni-copie`: le stesse operazioni fatte da un utente, con mouse e tocco. I documenti ripristinati coincidono con gli originali, che non cambiano.
+Scenario `impostazioni-copie`: le stesse operazioni fatte da un utente, con mouse e tocco. L'utente ripristina una copia intera, poi ne sfoglia una e recupera un solo file. I documenti ripristinati coincidono con gli originali, che non cambiano.
 
 ## Limiti attuali
 
 - I contenuti non sono compressi, e date dei file e collegamenti non si copiano.
-- L'elenco di una copia sta tutto in memoria durante il ripristino.
+- L'elenco di una copia sta tutto in memoria durante il ripristino, e mentre la si sfoglia.
 - Un solo programma per volta può modificare un archivio.
 - Un file modificato durante la copia può risultare in parte vecchio e in parte nuovo.
 - Il disco deve essere ext4. Lo si può [preparare](dischi-esterni.md#preparare-un-disco) da NOVA OS.
-- Si ripristinano tutti i documenti di una copia, non un file scelto. I dati delle applicazioni si copiano, ma dalle Impostazioni non si ripristinano ancora.
+- I dati delle applicazioni si copiano, ma dalle Impostazioni non si ripristinano ancora.
 - Si copia solo la cartella personale, e se una copia automatica non riesce l'utente sente un suono e lo legge nelle Impostazioni, ma non riceve una notifica.

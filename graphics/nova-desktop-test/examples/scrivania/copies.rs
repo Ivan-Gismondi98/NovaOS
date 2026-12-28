@@ -65,6 +65,13 @@ impl Copies {
                     damaged: 0,
                 });
             }
+            Request::Browse(_) => self.state.outcome = Some(Outcome::Listed),
+            Request::RestoreItem(..) => {
+                self.state.outcome = Some(Outcome::Restored {
+                    files: 1,
+                    damaged: 0,
+                });
+            }
             Request::ForgetRecoveryKey => {
                 self.state.has_recovery_key = false;
                 self.contents.recovery_key = None;

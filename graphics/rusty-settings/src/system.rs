@@ -9,7 +9,7 @@ use nova_app_client::{Applications, Error as ManagerError, Refusal, Reply, Reque
 use nova_app_manifest::{FILE, MAX_LENGTH, Manifest};
 use nova_audio_protocol::Device;
 use nova_backup_control::{
-    Backups, Error as BackupError, Request as BackupRequest, State as BackupState,
+    Backups, CopyId, Error as BackupError, Item, Request as BackupRequest, State as BackupState,
 };
 use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
@@ -672,6 +672,14 @@ impl Services for System {
             return BackupContents::default();
         };
         contents
+    }
+
+    fn backup_items(&mut self, copy: CopyId, folder: &str) -> Option<Vec<Item>> {
+        let result = self.backups.as_ref()?.items(copy, folder);
+        if matches!(result, Err(BackupError::Unavailable)) {
+            self.backups = None;
+        }
+        result.ok()
     }
 
     fn change_backups(&mut self, request: &BackupRequest<'_>) -> bool {

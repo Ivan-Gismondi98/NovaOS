@@ -162,9 +162,9 @@ I due cambi di ora del 2026 in Italia sono provati su Linux.
 2. **Scrivi su carta la chiave di recupero.** Si vede una volta sola, e serve se dimentichi la password o cambi computer.
 3. Da allora, quando il disco è collegato, una copia al giorno si fa da sola. **Copia adesso** ne fa un'altra.
 
-**Ripristina** mette i documenti di una copia in `Documenti/Ripristinati`, in una cartella nuova: quelli di adesso non cambiano. **Riapri le copie** usa quelle che un disco contiene già, con la loro chiave di recupero.
+**Ripristina** mette i documenti di una copia in `Documenti/Ripristinati`, in una cartella nuova: quelli di adesso non cambiano. **Sfoglia** apre una copia e ripristina un solo file o una sola cartella, sempre lì. **Riapri le copie** usa quelle che un disco contiene già, con la loro chiave di recupero.
 
-Servono dischi ext4, che si preparano da [RustyFiles](rustyfiles.md#dischi-esterni). Come funzionano: [Copie di sicurezza](../storage/copie-di-sicurezza.md). Scelte e motivi: decisione [0209](../decisions/0209-pagina-delle-copie.md).
+Servono dischi ext4, che si preparano da [RustyFiles](rustyfiles.md#dischi-esterni). Come funzionano: [Copie di sicurezza](../storage/copie-di-sicurezza.md). Scelte e motivi: decisioni [0209](../decisions/0209-pagina-delle-copie.md) e [0214](../decisions/0214-un-file-dalle-copie.md).
 
 ## Limiti attuali
 

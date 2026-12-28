@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use nova_backup_control::{
-    Activity, Content, CopyId, Disk, DiskId, Failure, Outcome, Request, Saved, State,
+    Activity, Content, Disk, DiskId, Failure, Outcome, Request, Saved, State,
 };
 use nova_preferences::TimeZone;
 use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, TextEdit, TextRole, WidgetId};
@@ -11,6 +11,7 @@ use nova_ui::theme::{ResolvedTheme, base};
 use nova_ui::{calendar, short_date, size};
 
 use crate::account::{done, field};
+use crate::copy_contents::{Contents, open_button};
 use crate::pages::{caption, fact, group, heading};
 use crate::{Page, Settings};
 
@@ -57,13 +58,15 @@ pub struct BackupContents {
 pub(crate) struct Backups {
     /// Assente se il servizio non risponde, o finché la pagina non è stata aperta.
     state: Option<State>,
-    contents: BackupContents,
+    pub(crate) contents: BackupContents,
     read_at: Option<Instant>,
     /// Disco per cui serve una conferma o una chiave.
     selected: Option<DiskId>,
     key: TextEdit,
     key_error: Option<String>,
     shows_all: bool,
+    /// Copia che si sta sfogliando.
+    pub(crate) browsed: Option<Contents>,
 }
 
 /// Gruppi di caratteri della chiave di recupero su ogni riga.
@@ -90,7 +93,7 @@ fn describe(content: Content) -> &'static str {
     }
 }
 
-fn count(number: u64, one: &str, many: &str) -> String {
+pub(crate) fn count(number: u64, one: &str, many: &str) -> String {
     if number == 1 {
         format!("1 {one}")
     } else {
@@ -104,6 +107,7 @@ fn working(activity: Activity) -> Option<&'static str> {
         Activity::Preparing => "Preparo il disco. Non scollegarlo.",
         Activity::Copying => "Copio i documenti. Non scollegare il disco.",
         Activity::Restoring => "Ripristino i documenti. Non scollegare il disco.",
+        Activity::Reading => "Leggo la copia. Non scollegare il disco.",
     })
 }
 
@@ -145,6 +149,7 @@ fn show_outcome(outcome: Outcome) -> Vec<Node> {
             ),
             missing(damaged, " non più leggibili nella copia"),
         ),
+        Outcome::Listed => return Vec::new(),
         Outcome::Failed(failure) => {
             return vec![Node::row([Node::paragraph(
                 problem(failure),
@@ -153,6 +158,16 @@ fn show_outcome(outcome: Outcome) -> Vec<Node> {
         }
     };
     [done(&text)].into_iter().chain(more).collect()
+}
+
+/// Che cosa sta succedendo, o come è finita l'ultima operazione.
+pub(crate) fn show_progress(state: &State) -> Vec<Node> {
+    if let Some(text) = working(state.activity) {
+        let icon = Node::icon("refresh", 20.0);
+        let text = Node::paragraph(text, TextRole::Body);
+        return vec![Node::row([icon, text]).gap(base::SPACE_2)];
+    }
+    state.outcome.map(show_outcome).unwrap_or_default()
 }
 
 impl Settings {
@@ -176,6 +191,7 @@ impl Settings {
         if !disks.iter().any(|disk| selected == Some(disk.id)) {
             self.deselect_disk();
         }
+        self.follow_contents(state);
         let is_restored = state.is_some_and(|state| {
             matches!(state.outcome, Some(Outcome::Restored { .. }))
                 && state.activity == Activity::Idle
@@ -213,6 +229,9 @@ impl Settings {
                 ),
             ])];
         };
+        if let Some(contents) = self.show_contents(&state) {
+            return vec![contents];
+        }
         let mut nodes = Vec::new();
         nodes.extend(self.show_recovery_key());
         nodes.push(self.show_backup_state(&state));
@@ -258,17 +277,7 @@ impl Settings {
         } else {
             "Scegli un disco esterno: da allora i documenti si copiano da soli una volta al giorno, cifrati."
         }));
-        if let Some(text) = working(state.activity) {
-            nodes.push(
-                Node::row([
-                    Node::icon("refresh", 20.0),
-                    Node::paragraph(text, TextRole::Body),
-                ])
-                .gap(base::SPACE_2),
-            );
-        } else if let Some(outcome) = state.outcome {
-            nodes.extend(show_outcome(outcome));
-        }
+        nodes.extend(show_progress(state));
         if state.has_archive {
             let is_ready = own.is_some() && state.activity == Activity::Idle;
             nodes.push(Node::row([Node::button(
@@ -303,10 +312,11 @@ impl Settings {
             nodes.push(entry(
                 self.written_time(copy.time),
                 format!("{content}, {}", size(copy.bytes)),
-                Some(
+                [
+                    open_button(index).disabled(is_busy),
                     Node::button(copy_id(index), "Ripristina", ButtonStyle::Secondary)
                         .disabled(is_busy),
-                ),
+                ],
             ));
         }
         if copies.len() > shown {
@@ -399,7 +409,7 @@ impl Settings {
     }
 
     /// Per esempio `dom 27 dic 2026, 17:40`.
-    fn written_time(&self, time: u64) -> String {
+    pub(crate) fn written_time(&self, time: u64) -> String {
         let local = nova_time_zone::local_seconds(self.zone(), time);
         let (hours, minutes) = (local / 3600 % 24, local / 60 % 60);
         let (year, ..) = calendar(local);
@@ -407,7 +417,7 @@ impl Settings {
     }
 
     /// Nome della cartella in cui si ripristina una copia.
-    fn folder_name(&self, time: u64) -> String {
+    pub(crate) fn folder_name(&self, time: u64) -> String {
         let local = nova_time_zone::local_seconds(self.zone(), time);
         let (year, month, day) = calendar(local);
         let (hours, minutes) = (local / 3600 % 24, local / 60 % 60);
@@ -437,7 +447,7 @@ impl Settings {
             Action::Activate(WRITTEN) => {
                 self.perform_backup(&Request::ForgetRecoveryKey);
             }
-            Action::Activate(id) => return self.activate_backup(id),
+            Action::Activate(id) => return self.act_on_contents(id) || self.activate_backup(id),
             _ => return false,
         }
         true
@@ -464,15 +474,10 @@ impl Settings {
                     self.backups.selected = Some(disk);
                 }
             }
-            (None, Some((copy, time))) => self.restore(copy, time),
+            (None, Some((copy, time))) => self.restore_from(copy, time, ""),
             (None, None) => return false,
         }
         true
-    }
-
-    fn restore(&mut self, copy: CopyId, time: u64) {
-        let folder = self.folder_name(time);
-        self.perform_backup(&Request::Restore(copy, &folder));
     }
 
     fn deselect_disk(&mut self) {
@@ -506,7 +511,7 @@ impl Settings {
     }
 
     /// Falso se il servizio ha rifiutato.
-    fn perform_backup(&mut self, request: &Request<'_>) -> bool {
+    pub(crate) fn perform_backup(&mut self, request: &Request<'_>) -> bool {
         let is_accepted = self.services.change_backups(request);
         self.problem = (!is_accepted).then(|| NOT_STARTED.into());
         // Lo stato vero è quello del servizio.
@@ -515,15 +520,15 @@ impl Settings {
     }
 }
 
-/// Nome, dettagli e pulsante di una voce di un elenco.
-fn entry(title: String, details: String, button: Option<Node>) -> Node {
+/// Nome, dettagli e pulsanti di una voce di un elenco.
+fn entry(title: String, details: String, buttons: impl IntoIterator<Item = Node>) -> Node {
     let names = Node::column([
         Node::paragraph(title, TextRole::Body),
         Node::paragraph(details, TextRole::Caption).secondary(),
     ]);
     let nodes: Vec<Node> = [names.width(Length::Fill)]
         .into_iter()
-        .chain(button)
+        .chain(buttons)
         .collect();
     Node::row(nodes).gap(base::SPACE_3)
 }

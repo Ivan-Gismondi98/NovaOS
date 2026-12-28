@@ -307,6 +307,19 @@ fn mario_copies(session: &mut Session) -> Outcome {
     session.look("seconda-copia")?;
     session.click_in(Role::Button, "Ripristina")?;
     session.look("ripristinata")?;
+    // Di una copia serve spesso un solo file.
+    session.click_in(Role::Button, "Sfoglia")?;
+    session.look("copia-aperta")?;
+    session.click_in(Role::ListItem, "Viaggi")?;
+    session.look("cartella-della-copia")?;
+    session.click_in(Role::ListItem, "spese.csv")?;
+    session.look("file-scelto")?;
+    session.click_in(Role::Button, "Ripristina spese.csv")?;
+    session.look("file-ripristinato")?;
+    session.click_in(Role::Button, "Cartella superiore")?;
+    session.look("di-nuovo-i-documenti")?;
+    session.click_in(Role::Button, "Tutte le copie")?;
+    session.look("tutte-le-copie")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
