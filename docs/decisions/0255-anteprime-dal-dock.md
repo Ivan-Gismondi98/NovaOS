@@ -83,9 +83,9 @@ Ogni immagine della comparsa ha gli stessi punti di prima. **Su GhismoPC la misu
 - Se la scrivania si interrompe, il pannello sparisce con lei e le finestre continuano.
 - Non si chiude con la tastiera: basta spostare il mouse o premere l'icona.
 
-## Seconda tappa, da approvare
+## Seconda tappa
 
-Un pulsante per chiudere una finestra dalla sua anteprima, e il pannello aperto dalla tastiera quando il dock ha il focus.
+Un pulsante per chiudere una finestra dalla sua anteprima, e il pannello aperto dalla tastiera quando il dock ha il focus: [decisione 0269](0269-anteprime-chiuse-e-dalla-tastiera.md).
 
 ## Verifica
 

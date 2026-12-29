@@ -11,7 +11,7 @@ use nova_ui::theme::{ResolvedTheme, base};
 
 use crate::layers::{BORDER, WINDOW, desktop_name, margins};
 use crate::overview::slots;
-use crate::{Part, State};
+use crate::{Command, Part, State};
 
 /// Pannello con le anteprime delle finestre di un'applicazione.
 pub const PEEK: WidgetId = WidgetId::new("anteprime");
@@ -20,11 +20,16 @@ pub const PEEK: WidgetId = WidgetId::new("anteprime");
 const DELAY: Duration = Duration::from_millis(500);
 /// Tempo per andare dall'icona al pannello, o per tornarci.
 const GRACE: Duration = Duration::from_millis(300);
+/// Quanto si attende che una finestra si chiuda. Poi si mostra: forse chiede se salvare.
+const PATIENCE: Duration = Duration::from_secs(2);
 /// Anteprime insieme, al massimo.
 const MAX_WINDOWS: usize = 6;
 /// Larghezza di un'anteprima con il suo spazio, e altezza dell'immagine.
 const WIDTH: f32 = 200.0;
 const HEIGHT: f32 = 122.0;
+
+/// Pulsante che chiude la finestra con questo numero.
+const SHUT: WidgetId = WidgetId::new("chiudi-finestra");
 
 /// Elemento del dock e il suo centro, in punti dall'angolo della superficie del dock.
 #[derive(Clone, Debug)]
@@ -42,13 +47,25 @@ pub(crate) struct Peek {
     /// Ultimo posto del mouse nel dock, e se da allora si è mosso davvero: il servizio lo ripete anche dopo un tocco.
     position: Option<Point>,
     has_moved: bool,
-    /// L'utente ha premuto l'icona: finché non ne indica un'altra il pannello non torna.
+    /// L'utente ha premuto l'icona, o ha davanti una finestra: finché non ne indica un'altra il pannello non torna.
     is_dismissed: bool,
     open: Option<Icon>,
     /// Il mouse è sul pannello.
     is_inside: bool,
     /// Quando il pannello si chiude, se il mouse non torna.
     end: Option<Duration>,
+    /// Icona del dock scelta con la tastiera.
+    focused: Option<Icon>,
+    /// Il pannello è aperto dalla tastiera, che deve ancora arrivarci o c'è già.
+    keyboard: Option<Reach>,
+    /// Finestre a cui si è chiesto di chiudersi, e fino a quando si attende.
+    closing: Vec<(u64, Duration)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    Wanted,
+    Asked,
 }
 
 impl Peek {
@@ -56,6 +73,7 @@ impl Peek {
         self.open = None;
         self.is_inside = false;
         self.end = None;
+        self.keyboard = None;
     }
 }
 
@@ -69,14 +87,23 @@ impl State {
         self.peek.close();
     }
 
+    /// Finché l'utente non indica un'altra icona, il pannello non torna davanti alle finestre.
+    fn dismiss_peek(&mut self) {
+        self.peek.is_dismissed = true;
+        self.peek.has_moved = false;
+    }
+
     /// Il dock è cambiato: le sue icone possono essersi spostate.
     pub(crate) fn forget_peek(&mut self) {
-        self.peek = Peek::default();
+        self.peek = Peek {
+            closing: std::mem::take(&mut self.peek.closing),
+            ..Peek::default()
+        };
     }
 
     /// Il mouse indica questo elemento del dock, o nessuno.
     pub(crate) fn peek_at(&mut self, icon: Option<Icon>) {
-        // Anche la tastiera indica un elemento, ma ha già la panoramica.
+        // Anche la tastiera indica un elemento, ma apre il pannello solo con una freccia.
         let icon = icon.filter(|_| self.is_pointer_in_dock());
         let name = |icon: &Option<Icon>| icon.as_ref().map(|icon| icon.name.clone());
         let is_same = name(&icon) == name(&self.peek.pointed);
@@ -101,6 +128,76 @@ impl State {
         }
     }
 
+    /// La tastiera è su questo elemento del dock, o su nessuno.
+    pub(crate) fn focus_at(&mut self, icon: Option<Icon>) {
+        self.peek.focused = icon;
+    }
+
+    /// Mostra le finestre dell'applicazione scelta con la tastiera, che passa al pannello.
+    pub(crate) fn enter_peek(&mut self) {
+        let icon = self.peek.focused.clone();
+        let icon = icon.filter(|icon| self.windows_of(&icon.name).next().is_some());
+        if self.menu.is_none() && icon.is_some() {
+            self.close_peek();
+            self.peek.open = icon;
+            self.peek.keyboard = Some(Reach::Wanted);
+        }
+    }
+
+    /// Vero se la tastiera deve passare adesso a questa parte, appena aperta.
+    pub fn takes_keyboard(&mut self, part: Part) -> bool {
+        let is_wanted = part == Part::Peek && self.peek.keyboard == Some(Reach::Wanted);
+        if is_wanted {
+            self.peek.keyboard = Some(Reach::Asked);
+        }
+        is_wanted
+    }
+
+    /// La tastiera ha aperto il pannello.
+    pub(crate) fn is_peek_called(&self) -> bool {
+        self.peek.keyboard.is_some()
+    }
+
+    /// Torna al dock, se il pannello è stato aperto da lì con la tastiera.
+    pub(crate) fn leave_peek(&mut self) -> bool {
+        let is_called = self.is_peek_called();
+        self.close_peek();
+        if is_called {
+            self.commands.push(Command::TakeKeyboard(Part::Dock));
+        }
+        is_called
+    }
+
+    /// Chiede a una finestra di chiudersi, se `id` è il suo pulsante.
+    pub(crate) fn shut(&mut self, id: WidgetId) -> bool {
+        let mut windows = self.windows.iter();
+        let Some(window) = windows.find(|window| id == shut(window)) else {
+            return false;
+        };
+        let number = window.number;
+        self.commands.push(Command::AskToClose(number));
+        self.closed(number);
+        self.peek.closing.push((number, self.now + PATIENCE));
+        true
+    }
+
+    pub(crate) fn closed(&mut self, number: u64) {
+        self.peek.closing.retain(|(closing, _)| *closing != number);
+    }
+
+    /// Porta davanti le finestre che non si sono chiuse.
+    fn show_unclosed(&mut self) {
+        let closing = &mut self.peek.closing;
+        let late = closing.iter().find(|(_, end)| *end <= self.now);
+        let Some((number, _)) = late.copied() else {
+            return;
+        };
+        closing.retain(|(_, end)| *end > self.now);
+        self.close_peek();
+        self.dismiss_peek();
+        self.commands.push(Command::Activate(number));
+    }
+
     /// Un evento del dock o del pannello.
     pub(crate) fn peek_event(&mut self, part: Part, event: EventKind) {
         match (part, event) {
@@ -112,8 +209,7 @@ impl State {
                 | EventKind::Touch { .. },
             ) => {
                 self.close_peek();
-                self.peek.is_dismissed = true;
-                self.peek.has_moved = false;
+                self.dismiss_peek();
             }
             (Part::Dock, EventKind::PointerMoved { position, .. }) => {
                 self.peek.has_moved = self.peek.position != Some(position);
@@ -136,6 +232,7 @@ impl State {
 
     /// Apre e chiude il pannello con il passare del tempo.
     pub(crate) fn update_peek(&mut self) {
+        self.show_unclosed();
         if self.menu.is_some() {
             self.close_peek();
             self.peek.since = self.now;
@@ -145,7 +242,7 @@ impl State {
         if self.peek.end.is_some_and(|end| end <= self.now)
             || self.peek.open.as_ref().is_some_and(is_empty)
         {
-            self.close_peek();
+            self.leave_peek();
         }
         if self.peek_start().is_some_and(|start| start <= self.now) {
             self.peek.open.clone_from(&self.peek.pointed);
@@ -164,7 +261,8 @@ impl State {
 
     /// Quando il pannello compare o scompare.
     pub(crate) fn peek_change(&self) -> Option<Duration> {
-        self.peek_start().or(self.peek.end)
+        let closing = self.peek.closing.iter().map(|(_, end)| *end);
+        closing.chain(self.peek_start().or(self.peek.end)).min()
     }
 
     /// Finestre di un'applicazione e il loro posto nell'elenco di tutte, dall'ultima usata.
@@ -201,6 +299,10 @@ impl State {
     }
 }
 
+fn shut(window: &OpenWindow) -> WidgetId {
+    SHUT.item(window.number as u32)
+}
+
 pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
     let icon = state.peeked()?;
     let title = &state.installed[state.find(&icon.name)?].title;
@@ -217,7 +319,6 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
             (false, false) => desktop,
         }
     };
-    let has_details = (windows.iter()).any(|(_, window)| !detail(window).is_empty());
     let count = windows.len() as f32;
     let items = windows.into_iter().map(|(index, window)| {
         let name = match window.title.as_str() {
@@ -226,13 +327,18 @@ pub(crate) fn layer(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
         };
         let is_current = state.current == Some(window.number);
         let preview = Node::preview(WINDOW.item(index), name, HEIGHT, is_current);
-        let mut parts = vec![preview];
-        // Le anteprime restano allineate anche quando la nota serve a una sola.
-        if has_details {
-            let note = Node::text(detail(window), TextRole::Caption).secondary();
-            parts.push(Node::row([Node::spacer(), note, Node::spacer()]));
+        let mut foot = Vec::new();
+        let detail = detail(window);
+        if !detail.is_empty() {
+            foot.push(Node::text(detail, TextRole::Caption).secondary());
         }
-        Node::column(parts).width(Length::Fixed(WIDTH))
+        foot.push(Node::spacer());
+        foot.push(Node::icon_button(
+            shut(window),
+            "close",
+            format!("Chiudi {name}"),
+        ));
+        Node::column([preview, Node::row(foot)]).width(Length::Fixed(WIDTH))
     });
     let items = Node::row(items.collect::<Vec<_>>()).gap(base::SPACE_2);
     let mut rows = vec![items];

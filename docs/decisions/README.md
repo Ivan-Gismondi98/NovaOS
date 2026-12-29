@@ -416,7 +416,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0239](0239-memoria-e-resa-di-nova-browser.md) | Memoria e resa delle pagine in NOVA Browser | Approvata per delega; dettagli da rivedere |
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |
 | [0254](0254-ingrandimento-del-dock.md) | Le icone del dock crescono al passaggio del puntatore | Approvata; dettagli da rivedere |
-| [0255](0255-anteprime-dal-dock.md) | Anteprime delle finestre dal dock | Approvata la prima tappa; dettagli da rivedere |
+| [0255](0255-anteprime-dal-dock.md) | Anteprime delle finestre dal dock | Approvata; dettagli da rivedere |
 | [0260](0260-ricerca-sopra-alle-finestre.md) | Ricerca sopra a ogni finestra | Approvata; dettagli da rivedere |
 | [0261](0261-documenti-nella-ricerca.md) | Documenti per nome nella ricerca | Approvata; dettagli da rivedere |
 | [0262](0262-ricerca-da-una-finestra-di-windows.md) | Scorciatoie della ricerca, anche dentro Windows | Approvata |
@@ -424,6 +424,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0266](0266-applicazioni-trascinate-nel-dock.md) | Applicazioni trascinate nel dock e fuori | Approvata; dettagli da rivedere |
 | [0267](0267-trascinare-dalle-finestre.md) | Trascinare da RustyFiles e RustyStore al dock e al Cestino | Approvata; dettagli da rivedere |
 | [0268](0268-schermo-intero.md) | Finestre a schermo intero, con barra e dock che tornano dal bordo | Richiesta da Il Señor; dettagli da rivedere |
+| [0269](0269-anteprime-chiuse-e-dalla-tastiera.md) | Finestre chiuse dalle anteprime, e anteprime dalla tastiera | Sviluppata con la delega del 29 dicembre; dettagli da rivedere |
 | [0270](0270-pulsanti-delle-finestre.md) | I pulsanti delle finestre sono sfere di vetro, a sinistra o a destra | Approvata; dettagli da rivedere |
 | [0275](0275-voce-naturale.md) | Voce naturale del lettore dello schermo | Voce approvata, dettagli da rivedere |
 | [0276](0276-messaggi-del-kernel-sullo-schermo.md) | Messaggi del kernel sullo schermo | Approvata per delega, da rivedere |

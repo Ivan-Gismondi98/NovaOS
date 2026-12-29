@@ -88,6 +88,8 @@ pub struct Window {
     pub(crate) awaits_shown: bool,
     /// Anteprime da mostrare in una superficie della scrivania.
     pub(crate) previews: Previews,
+    /// La scrivania vuole darle la tastiera appena si vede.
+    pub(crate) awaits_keyboard: bool,
 }
 
 /// Il programma non ha rispettato il protocollo.
@@ -134,6 +136,7 @@ impl Window {
             changes: Vec::new(),
             awaits_shown: false,
             previews: Previews::default(),
+            awaits_keyboard: false,
         }
     }
 
