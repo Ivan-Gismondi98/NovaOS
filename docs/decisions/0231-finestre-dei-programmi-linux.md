@@ -36,6 +36,6 @@ I programmi per Linux funzionavano solo da riga di comando. Quelli con finestre 
 - Un programma che calcola a lungo senza chiamare il sistema non risponde alla finestra, come accade su Linux.
 - «Incolla» scelto da un menu del programma non funziona senza il permesso di leggere gli appunti: vale solo Ctrl+V.
 - Un testo copiato si ritira subito e per intero, fino a 1 MiB. Le immagini e i testi con formattazione restano dentro il programma.
-- Mancano il trascinamento, l'accelerazione grafica, le immagini del puntatore disegnate dal programma e il blocco del puntatore per i giochi.
+- Il trascinamento dentro la stessa finestra è arrivato con la [decisione 0281](0281-trascinamento-nei-programmi-linux.md). Mancano quello tra finestre, l'accelerazione grafica, le immagini del puntatore disegnate dal programma e il blocco del puntatore per i giochi.
 - Un processo avviato dal programma non può aprire finestre: la presa resta a chi l'ha aperta.
 - Le richieste possono essere ostili. Una prova ne invia a caso a mille connessioni: una sbagliata chiude solo la propria.

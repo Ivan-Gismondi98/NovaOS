@@ -6,6 +6,7 @@ use core::time::Duration;
 
 use nova_display_protocol::{Button, EventKind, Modifiers, Phase, Point, WindowId};
 
+use crate::drag::Holder;
 use crate::keymap::{Key, Keymap, american, key};
 use crate::objects::Object;
 use crate::server::Server;
@@ -37,6 +38,32 @@ pub(crate) struct Input {
     fingers: BTreeMap<u16, u32>,
     /// Dito che fa la parte del puntatore.
     finger: Option<u16>,
+    /// Ultimo dito mosso, con la finestra e la posizione.
+    last_touch: Option<(u16, WindowId, Point)>,
+}
+
+impl Input {
+    /// Con cosa l'utente sta premendo, e dove.
+    pub(crate) fn held(&self) -> Option<(Holder, WindowId, Point)> {
+        if let Some((window, position)) = self.last.filter(|_| !self.buttons.is_empty()) {
+            return Some((Holder::Pointer, window, position));
+        }
+        let touch = self.last_touch;
+        let (finger, window, position) =
+            touch.filter(|(finger, ..)| self.fingers.contains_key(finger))?;
+        Some((Holder::Finger(finger), window, position))
+    }
+
+    /// Un dito che trascina non tocca più la superficie da cui è partito.
+    pub(crate) fn release(&mut self, holder: Holder) {
+        if let Holder::Finger(finger) = holder {
+            self.fingers.remove(&finger);
+        }
+    }
+
+    pub(crate) fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
 }
 
 fn is_text(modifiers: Modifiers) -> bool {
@@ -76,6 +103,10 @@ impl<F> Server<F> {
                 self.point(time);
             }
             EventKind::PointerLeft => {
+                if self.is_dragging(Holder::Pointer) {
+                    self.cancel_drag();
+                    self.drag = None;
+                }
                 self.input.buttons.clear();
                 self.input.last = None;
                 self.enter(None);
@@ -109,7 +140,7 @@ impl<F> Server<F> {
     }
 
     /// La superficie visibile in un punto, e la posizione al suo interno.
-    fn find(&self, window: WindowId, position: Point) -> Option<(u32, Point)> {
+    pub(crate) fn find(&self, window: WindowId, position: Point) -> Option<(u32, Point)> {
         let surface = self.find_window(window)?;
         let unit = Point::UNIT;
         let (x, y) = (position.x.div_euclid(unit), position.y.div_euclid(unit));
@@ -119,7 +150,7 @@ impl<F> Server<F> {
                 .surfaces
                 .get(&id)?
                 .accepts(x.saturating_sub(left), y.saturating_sub(top));
-            is_hit.then(|| (id, inside(position, left, top)))
+            (is_hit && !self.is_dragged(id)).then(|| (id, inside(position, left, top)))
         })
     }
 
@@ -137,7 +168,7 @@ impl<F> Server<F> {
         }
     }
 
-    fn enter(&mut self, target: Option<(u32, Point)>) {
+    pub(crate) fn enter(&mut self, target: Option<(u32, Point)>) {
         let old = self.input.pointed;
         let new = target.map(|(surface, _)| surface);
         if old == new {
@@ -161,6 +192,10 @@ impl<F> Server<F> {
         let Some((window, position)) = self.input.last else {
             return;
         };
+        if self.is_dragging(Holder::Pointer) {
+            self.move_drag(position, time);
+            return;
+        }
         let held = self
             .input
             .pointed
@@ -184,11 +219,17 @@ impl<F> Server<F> {
     }
 
     fn press(&mut self, button: Button, is_pressed: bool, time: Duration) {
+        let is_dragging = self.is_dragging(Holder::Pointer);
         if is_pressed {
-            self.close_menus();
+            if !is_dragging {
+                self.close_menus();
+            }
             self.input.buttons.push(button);
         } else {
             self.input.buttons.retain(|held| *held != button);
+        }
+        if is_dragging && self.input.buttons.is_empty() {
+            self.drop_dragged();
         }
         if self.input.pointed.is_some() {
             let serial = self.next_serial();
@@ -295,6 +336,21 @@ impl<F> Server<F> {
         if touches.is_empty() {
             self.point_with_finger(window, finger, phase, position);
             return;
+        }
+        if self.is_dragging(Holder::Finger(finger)) {
+            match phase {
+                Phase::Down => {}
+                Phase::Moved => self.move_drag(position, self.now),
+                Phase::Up => self.drop_dragged(),
+                Phase::Cancelled => {
+                    self.cancel_drag();
+                    self.drag = None;
+                }
+            }
+            return;
+        }
+        if matches!(phase, Phase::Down | Phase::Moved) {
+            self.input.last_touch = Some((finger, window, position));
         }
         let time = self.milliseconds();
         let id = i32::from(finger);
@@ -452,6 +508,7 @@ impl<F> Server<F> {
             self.move_focus();
         }
         self.input.fingers.retain(|_, surface| *surface != id);
+        self.forget_dragged(id);
     }
 
     fn send_key(&mut self, key: u32, is_pressed: bool, time: u32) {
@@ -483,6 +540,11 @@ impl<F> Server<F> {
         modifiers: Modifiers,
         time: Duration,
     ) {
+        const ESCAPE: u16 = 0x29;
+        if self.drag.is_some() && code == ESCAPE && is_pressed {
+            self.cancel_drag();
+            return;
+        }
         if self.input.typed.is_none() {
             return;
         }
@@ -492,6 +554,7 @@ impl<F> Server<F> {
             for (keyboard, _) in self.keyboards() {
                 self.send_modifiers(keyboard, mask(modifiers));
             }
+            self.choose_action();
         }
         let is_printable = matches!(key(code), Key::Printable(_));
         match key(code) {

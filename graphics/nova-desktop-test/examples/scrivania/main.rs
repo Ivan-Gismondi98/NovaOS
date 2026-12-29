@@ -1701,6 +1701,17 @@ fn mario_linux(session: &mut Session) -> Outcome {
     session.look("incollata")?;
     session.click_inside((200, 150))?;
     session.look("segno")?;
+    // Il testo si trascina: si può lasciare sullo sfondo, ma non dov'è già.
+    session.drag_inside((40, 16), (350, 100), "trascinato")?;
+    session.hold_button(false)?;
+    session.look("lasciato")?;
+    session.drag_inside((40, 16), (250, 20), "rifiutato")?;
+    session.hold_button(false)?;
+    session.look("tornato")?;
+    session.drag_inside((40, 16), (350, 250), "da-annullare")?;
+    session.key(ESCAPE)?;
+    session.look("annullato")?;
+    session.hold_button(false)?;
     session.click_secondary_inside((100, 100))?;
     session.look("menu")?;
     // Fuori dal menu: si chiude, e il clic arriva alla finestra.
@@ -1726,6 +1737,10 @@ fn anna_linux(session: &mut Session) -> Outcome {
     session.look("aperta")?;
     session.touch_inside((200, 150))?;
     session.look("segno")?;
+    session.write("dito")?;
+    session.look("scritta")?;
+    session.drag_inside_with_a_finger((40, 16), (350, 100), "trascinato")?;
+    session.look("lasciato")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
