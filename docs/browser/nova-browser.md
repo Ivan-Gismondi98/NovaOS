@@ -218,7 +218,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Vale anche tra una scheda e l'altra. Un motore per ogni sito resta da fare.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
 - Al massimo 32 connessioni insieme: le altre attendono.
-- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
+- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Se una non risponde, premere ancora Indietro la chiede da capo: per superarla si attende l'avviso, oppure si apre un'altra scheda. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
 - Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`. Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
 - Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.

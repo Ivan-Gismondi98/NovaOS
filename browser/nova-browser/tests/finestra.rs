@@ -1017,6 +1017,26 @@ fn a_file_is_saved_where_the_user_wants() {
     );
 }
 
+/// Il motore può proporre il file mentre parla di un'altra scheda.
+#[test]
+fn a_file_closes_its_tab_whoever_is_speaking() {
+    let mut test = Test::with_page();
+    let _kept = test.window.keep_files();
+    test.arrive_site("https://esempio.test/", false);
+    test.window.click(NEW_TAB);
+    let other = FIRST_TAB + 1;
+    test.window.click(TAB.item(FIRST_TAB));
+    test.tell([
+        Event::Tab(FIRST_TAB),
+        Event::Opened(OWN_TABS),
+        Event::Tab(other),
+        offer(1, OWN_TABS, None),
+    ]);
+    assert!(test.window.find(TAB.item(OWN_TABS)).is_none());
+    assert_eq!(test.window.address(), "https://esempio.test/");
+    assert!(test.window.has("vuole darti"));
+}
+
 #[test]
 fn unwanted_files_go_away() {
     let mut test = Test::with_page();
@@ -1111,6 +1131,21 @@ fn the_traces_of_the_sites_can_be_erased() {
     test.window.visit("nova:impostazioni");
     test.window.key(W, CONTROL);
     assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+/// Il motore nuovo comincia da una scheda che non c'è più.
+#[test]
+fn another_engine_works_without_the_first_tab() {
+    let mut test = Test::with_page();
+    test.window.click(NEW_TAB);
+    test.window.click(CLEAR);
+    test.window.click(CONFIRM);
+    assert!(test.window.find(TAB.item(FIRST_TAB)).is_none());
+    test.window.visit("esempio.test");
+    let is_preparing = |window: &mut Window| window.has("Preparo il motore delle pagine…");
+    assert!(is_preparing(&mut test.window));
+    test.tell([Event::Ready]);
+    assert!(!is_preparing(&mut test.window));
 }
 
 #[test]

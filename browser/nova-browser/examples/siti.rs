@@ -17,8 +17,8 @@ use std::{env, fs, thread};
 
 use comune::Window;
 use nova_browser::{
-    BACK, CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE,
-    SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
+    CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE, SETTINGS,
+    SETTINGS_LIST, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_engine_client::{FIRST_TAB, OWN_TABS};
@@ -383,10 +383,8 @@ fn check(test: &mut Test, seen: &Seen) {
     check_tabs(test, seen);
     check_files(test, seen);
     test.open("negozio.prova/conto", "Ciao Anna");
-    while test.window.find(CLEAR).is_none() {
-        test.window.click(BACK);
-        test.rest(10);
-    }
+    test.window.click(NEW_TAB);
+    test.rest(10);
     test.save("inizio");
     test.window.click(CLEAR);
     test.window.click(CONFIRM);
