@@ -2491,7 +2491,7 @@ impl Session {
         self.settle()
     }
 
-    /// Il prossimo sguardo può attendere un minuto: il computer sta facendo un lavoro lungo.
+    /// Il prossimo sguardo può attendere due minuti: il computer sta facendo un lavoro lungo.
     pub(crate) fn expect_work(&mut self) {
         self.line("con-calma");
     }
