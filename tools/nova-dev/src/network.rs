@@ -249,14 +249,14 @@ fn run(mut stream: UnixStream, control: &Path, router: &mut Router) -> io::Resul
 /// Scollega il cavo per poco e lo ricollega.
 fn unplug(control: &Path) -> io::Result<()> {
     let mut control = Qmp::connect(control)?;
-    set_cable(&mut control, false)?;
+    set_cable(&mut control, CARD, false)?;
     thread::sleep(Duration::from_millis(200));
-    set_cable(&mut control, true)
+    set_cable(&mut control, CARD, true)
 }
 
-/// Collega o scollega il cavo della scheda di rete.
-pub(crate) fn set_cable(control: &mut Qmp, is_connected: bool) -> io::Result<()> {
-    let arguments = format!(r#"{{"name":"{CARD}","up":{is_connected}}}"#);
+/// Collega o scollega il cavo di una scheda di rete.
+pub(crate) fn set_cable(control: &mut Qmp, card: &str, is_connected: bool) -> io::Result<()> {
+    let arguments = format!(r#"{{"name":"{card}","up":{is_connected}}}"#);
     let command = format!(r#"{{"execute":"set_link","arguments":{arguments}}}"#);
     control.ask(&command).map(drop)
 }

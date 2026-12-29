@@ -15,9 +15,9 @@ use crate::virtio::VirtioCard;
 pub(crate) const COUNT: usize = 64;
 
 /// Oggetti segnalati da una scheda.
-pub(crate) type Events<'a> = [Option<&'a Handle>; 3];
+pub type Events<'a> = [Option<&'a Handle>; 3];
 
-pub(crate) trait Card {
+pub trait Card {
     fn address(&self) -> [u8; 6];
 
     fn is_connected(&self) -> bool;
@@ -46,14 +46,14 @@ pub(crate) trait Card {
     clippy::large_enum_variant,
     reason = "ne esiste uno solo, per tutta la vita del driver"
 )]
-pub(crate) enum AnyCard {
+pub enum AnyCard {
     Virtio(VirtioCard),
     Intel(IntelCard),
     Realtek(RealtekCard),
 }
 
 impl AnyCard {
-    pub(crate) fn start(control: Control) -> Result<Self, Error> {
+    pub fn start(control: Control) -> Result<Self, Error> {
         let [vendor, device] = {
             let identity = control.read_configuration(0)?;
             [identity as u16, (identity >> 16) as u16]
@@ -70,7 +70,7 @@ impl AnyCard {
         })
     }
 
-    pub(crate) fn get(&mut self) -> &mut dyn Card {
+    pub fn get(&mut self) -> &mut dyn Card {
         match self {
             Self::Virtio(card) => card,
             Self::Intel(card) => card,
@@ -78,7 +78,7 @@ impl AnyCard {
         }
     }
 
-    pub(crate) fn events(&self) -> Events<'_> {
+    pub fn events(&self) -> Events<'_> {
         match self {
             Self::Virtio(card) => card.events(),
             Self::Intel(card) => card.events(),
@@ -87,7 +87,7 @@ impl AnyCard {
     }
 
     /// Quando controllare di nuovo una scheda che non può avvisare.
-    pub(crate) fn deadline(&self) -> Option<Duration> {
+    pub fn deadline(&self) -> Option<Duration> {
         match self {
             Self::Virtio(_) | Self::Intel(_) => None,
             Self::Realtek(card) => card.deadline(),

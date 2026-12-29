@@ -123,6 +123,8 @@ pub(crate) enum Devices {
     Repairs,
     /// Come [`Self::Identity`], con un programma che usa la VPN e una scheda di rete.
     Vpn,
+    /// Una scheda Wi-Fi simulata e un router vero, in un'altra macchina virtuale con Linux.
+    Wifi,
     /// Come [`Self::Identity`], con un programma che usa il motore del browser: quello vero o uno finto.
     Engine {
         is_real: bool,
@@ -260,6 +262,7 @@ impl Devices {
                 | Self::Repairs
                 | Self::Engine { .. }
                 | Self::Vpn
+                | Self::Wifi
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
@@ -2891,6 +2894,29 @@ pub(crate) const ALL: &[Scenario] = &[
             "VPN con l'orologio indietro",
             "VPN ripresa con un altro servizio di rete",
             "VPN conclusa",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "wifi",
+        description: "ricerca delle reti, WPA2 con un router Linux, passaggio al cavo e ritorno dopo un'interruzione",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Wifi,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Wi-Fi: reti trovate",
+            "Wi-Fi: scelte sbagliate rifiutate",
+            "Wi-Fi: collegato, connessione aperta",
+            " Mbit/s in emulazione",
+            "Wi-Fi: rete ritrovata dopo un'interruzione",
+            "Wi-Fi: dal cavo alla rete, senza scollegarsi",
+            "Wi-Fi: rete lasciata",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

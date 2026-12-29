@@ -1,9 +1,9 @@
-# Unico programma che usa la scheda di rete. Le pagine bastano a 48 connessioni in uso e ad altre 80 che si stanno
+# Unico programma che usa la scheda di rete, e quella offerta dal servizio Wi-Fi. Le pagine bastano a 48 connessioni in uso e ad altre 80 che si stanno
 # chiudendo.
 pagine = 3600
 risposta = 5000
 dispositivo = rete
-dipendenze = permessi
+dipendenze = permessi wifi?
 stack = 32
 # Vi ricorda che una VPN è in uso, per non lasciar passare nulla se si interrompe.
 cartella = scrittura rete

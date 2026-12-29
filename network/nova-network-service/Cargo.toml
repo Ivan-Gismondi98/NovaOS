@@ -26,6 +26,7 @@ nova-net-stack = { path = "../nova-net-stack" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-wifi-client = { path = "../nova-wifi-client" }
 nova-service = { path = "../../services/nova-service" }
 
 [lints]

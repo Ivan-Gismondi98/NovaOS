@@ -22,7 +22,7 @@ const IDLE: Duration = Duration::from_millis(10);
 /// Tempo dopo il quale la scheda è considerata a riposo.
 const REST: Duration = Duration::from_millis(500);
 
-pub(crate) struct RealtekCard {
+pub struct RealtekCard {
     card: nova_realtek_ethernet::Card,
     address: [u8; 6],
     incoming: Incoming,

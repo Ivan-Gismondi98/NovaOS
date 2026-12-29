@@ -149,6 +149,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "motore"
         | "motore-isolato"
         | "vpn"
+        | "wifi"
         | "riservatezza"
         | "due-schermi"
         | "schermo-riserva"

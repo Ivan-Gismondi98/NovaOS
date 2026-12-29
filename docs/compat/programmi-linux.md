@@ -82,7 +82,7 @@ Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [s
 
 Limiti:
 
-- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 63 in tutto: con una decina di processi insieme `fork` può rispondere `EMFILE`;
+- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 191 in tutto: con una ventina di processi insieme `fork` può rispondere `EMFILE`;
 - prese, `epoll` ed `eventfd` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono;
 - la porta locale scelta con `bind` prima di `connect` si ignora;
 - una porta TCP occupata si scopre con `listen`, non con `bind`;

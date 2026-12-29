@@ -91,7 +91,8 @@ const MAX_SERVICES: usize = 6;
 // impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks e di RustyStore. La finestra per
 // scegliere un file ne aggiunge tre, l'avviso della memoria uno.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 12 + 3 + 1 <= nova_rt::MAX_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 12 + 3 + 1
+        <= nova_rt::ipc::SHORT_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);

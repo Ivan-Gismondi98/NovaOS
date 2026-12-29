@@ -174,7 +174,10 @@ Peso 4, conclusa.
 - QEMU, `rete-realtek`: driver per le schede Realtek, provato con la sola 8139C+
 - QEMU, `schede-a-caldo`: schede di rete collegate e tolte senza chiudere le connessioni
 - da fare: schede di rete dei computer attuali, provate su hardware
-- da fare: Wi-Fi con WPA2 e WPA3
+- QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
+- da fare: Wi-Fi con WPA3
+- da fare: driver per una scheda Wi-Fi vera
+- da fare: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
 - QEMU, `vpn`: chiavi della VPN conservate cifrate, con la conferma di un amministratore e il registro

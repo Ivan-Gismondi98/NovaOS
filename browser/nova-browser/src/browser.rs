@@ -80,6 +80,12 @@ const GUESSED: Size = Size {
     width: 1000,
     height: 628,
 };
+/// Spazio minimo per le immagini della pagina, in 4K. Lo schermo può cambiare dopo l'avvio del motore, quello di una
+/// macchina virtuale insieme alla sua finestra, e la memoria non può più crescere senza perdere la pagina.
+const ROOM: Size = Size {
+    width: 3840,
+    height: 2160,
+};
 
 /// Che cosa si vede sotto alla barra.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1675,8 +1681,12 @@ impl Browser {
     }
 }
 
-/// La dimensione più vicina che sta nella memoria delle immagini.
+/// La dimensione più vicina che sta nella memoria delle immagini. Conta quanta ne occupa, non la forma: uno schermo si può
+/// ruotare.
 fn limited(size: Size, largest: Size) -> Size {
+    if size.length() <= largest.length() {
+        return size;
+    }
     Size {
         width: size.width.min(largest.width),
         height: size.height.min(largest.height),
@@ -1705,14 +1715,14 @@ impl Application for Browser {
 
     fn screens_changed(&mut self, screens: &[ScreenInfo], _: TransparencyCost) {
         // La memoria delle immagini non cambia più, finché vive il motore.
-        if self.largest.is_none() {
+        if self.motor.is_none() {
             let side = |length: fn(&ScreenInfo) -> u32, least: u16| {
                 let longest = screens.iter().map(length).max().unwrap_or(0);
                 longest.clamp(least.into(), MAX_SIDE.into()) as u16
             };
             self.largest = Some(Size {
-                width: side(|screen| screen.size.width(), GUESSED.width),
-                height: side(|screen| screen.size.height(), GUESSED.height),
+                width: side(|screen| screen.size.width(), ROOM.width),
+                height: side(|screen| screen.size.height(), ROOM.height),
             });
         }
     }

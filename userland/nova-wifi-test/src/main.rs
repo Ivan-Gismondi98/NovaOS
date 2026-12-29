@@ -1,0 +1,232 @@
+//! Programma avviato come accesso e poi come sessione, che usa il Wi-Fi come farebbe una finestra. Reti, password e porte sono anche in
+//! `network/nova-wifi-router`, e ciò che passa in aria lo controlla `cargo nova`: vanno cambiati insieme.
+
+#![forbid(unsafe_code)]
+
+#[cfg(target_os = "nova")]
+fn main() {
+    match std::env::args().next().as_deref() {
+        Some("accesso") => program::log_in(),
+        _ => program::run(),
+    }
+}
+
+#[cfg(not(target_os = "nova"))]
+fn main() {
+    eprintln!("Questo programma funziona solo su NOVA OS.");
+}
+
+#[cfg(target_os = "nova")]
+mod program {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, TcpStream};
+    use std::os::nova::take_service;
+    use std::thread::{scope, sleep};
+    use std::time::{Duration, Instant};
+
+    use nova_identity_client::{Identity, Reply, Request};
+    use nova_rt::ipc::{Channel, Handle, Message};
+    use nova_supervision::system;
+    use nova_wifi_client::{Error, Failure, Phase, SERVICE, Security, State, Wifi};
+
+    const TIMEOUT: Duration = Duration::from_secs(30);
+    const NAME: &[u8] = b"NOVA prova";
+    const OPEN_NAME: &[u8] = b"NOVA aperta";
+    const PASSPHRASE: &str = "buongiorno a tutti";
+    const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 9, 1);
+    const ECHO: u16 = 7;
+    /// Porta che spegne il router per qualche secondo.
+    const CONTROL: u16 = 11;
+    /// Porta che collega il cavo per qualche secondo, e computer che si raggiunge solo da lì.
+    const CABLE: u16 = 12;
+    const WIRED: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 100);
+    /// Non deve mai passare in chiaro.
+    const TEXT: &[u8] = b"testo che nessuno deve leggere";
+    /// Byte per misurare la velocità, che tornano indietro.
+    const LENGTH: usize = 1_000_000;
+
+    fn phase_of(wifi: &Wifi, phase: Phase) -> State {
+        let start = Instant::now();
+        loop {
+            let state = wifi.state().unwrap();
+            if state.phase == phase {
+                return state;
+            }
+            assert!(start.elapsed() < TIMEOUT, "attesa {phase:?}: {state:?}");
+            sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Perché un collegamento non riesce.
+    #[track_caller]
+    fn failure(wifi: &Wifi, name: &[u8], passphrase: Option<&str>) -> Failure {
+        wifi.connect(name, passphrase).unwrap();
+        let state = phase_of(wifi, Phase::Idle);
+        assert!(state.ssid.is_empty());
+        state.failure.unwrap()
+    }
+
+    /// Il sistema può non avere ancora un indirizzo.
+    #[track_caller]
+    fn reach(address: Ipv4Addr, port: u16) -> TcpStream {
+        let start = Instant::now();
+        loop {
+            match TcpStream::connect_timeout(&(address, port).into(), Duration::from_secs(1)) {
+                Ok(stream) => {
+                    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+                    return stream;
+                }
+                Err(error) => assert!(start.elapsed() < TIMEOUT, "{error}"),
+            }
+            sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn echo(stream: &mut TcpStream) {
+        stream.write_all(TEXT).unwrap();
+        let mut answer = [0; TEXT.len()];
+        stream.read_exact(&mut answer).unwrap();
+        assert_eq!(answer, TEXT);
+    }
+
+    fn search(wifi: &Wifi) {
+        let before = wifi.state().unwrap().searches;
+        wifi.search().unwrap();
+        let start = Instant::now();
+        while wifi.state().unwrap().searches == before {
+            assert!(start.elapsed() < TIMEOUT, "ricerca non conclusa");
+            sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn measure() {
+        let mut stream = reach(ROUTER, ECHO);
+        let data: Vec<u8> = (0..LENGTH).map(|index| (index * 7) as u8).collect();
+        let start = Instant::now();
+        let mut answer = vec![0; LENGTH];
+        scope(|scope| {
+            let mut writer = stream.try_clone().unwrap();
+            let data = &data;
+            scope.spawn(move || writer.write_all(data).unwrap());
+            stream.read_exact(&mut answer).unwrap();
+        });
+        assert!(answer == data);
+        // Ogni byte passa due volte.
+        let megabits = (2 * 8 * LENGTH) as f64 / 1e6 / start.elapsed().as_secs_f64();
+        println!("Wi-Fi: {megabits:.1} Mbit/s in emulazione");
+    }
+
+    fn service(name: &str) -> Channel {
+        let channel = take_service(name).and_then(Handle::from_raw);
+        Channel(channel.unwrap_or_else(|| panic!("servizio {name} assente")))
+    }
+
+    /// Crea l'amministratore ed entra. La seconda volta la prova è finita.
+    pub(super) fn log_in() {
+        let identity = Identity(service(nova_identity_protocol::SERVICE));
+        let timeout = Some(TIMEOUT);
+        let Ok((Reply::Answer(false), _)) = identity.ask(&Request::Status, timeout) else {
+            return;
+        };
+        let request = Request::SetUp {
+            name: "ada",
+            password: "una frase lunga",
+        };
+        let Ok((Reply::Ticket(ticket), _)) = identity.ask(&request, timeout) else {
+            panic!("utente non creato");
+        };
+        let mut message = Message {
+            protocol: system::PROTOCOL,
+            kind: system::OPEN_SESSION,
+            data: &ticket.0,
+            ..Message::default()
+        };
+        service(system::SERVICE)
+            .send(&mut message, timeout)
+            .unwrap();
+    }
+
+    pub(super) fn run() {
+        let wifi = Wifi(service(SERVICE));
+        let state = wifi.state().unwrap();
+        assert_eq!((state.phase, state.failure), (Phase::Idle, None));
+        assert!(
+            TcpStream::connect_timeout(&(ROUTER, ECHO).into(), Duration::from_secs(1)).is_err()
+        );
+
+        // Il router può essere ancora in avvio.
+        let start = Instant::now();
+        let networks = loop {
+            search(&wifi);
+            let networks = wifi.networks().unwrap();
+            if networks.len() >= 2 {
+                break networks;
+            }
+            assert!(start.elapsed() < 2 * TIMEOUT, "{networks:?}");
+        };
+        for (name, security) in [(NAME, Security::Wpa2), (OPEN_NAME, Security::Open)] {
+            let count = networks.iter().filter(|it| it.ssid == name).count();
+            assert_eq!(count, 1, "{networks:?}");
+            let network = networks.iter().find(|it| it.ssid == name).unwrap();
+            assert_eq!(network.security, security);
+            assert!((-90..0).contains(&network.signal));
+        }
+        // Trovare una rete aperta non basta per usarla.
+        assert_eq!(wifi.state().unwrap().phase, Phase::Idle);
+        println!("Wi-Fi: reti trovate");
+
+        let refused = Err(Error::Refused(Failure::Passphrase));
+        assert_eq!(wifi.connect(NAME, Some("corta")), refused);
+        assert_eq!(failure(&wifi, NAME, None), Failure::Security);
+        assert_eq!(
+            failure(&wifi, OPEN_NAME, Some(PASSPHRASE)),
+            Failure::Security
+        );
+        assert_eq!(
+            failure(&wifi, b"assente", Some(PASSPHRASE)),
+            Failure::NotFound
+        );
+        let wrong = failure(&wifi, NAME, Some("buonanotte a tutti"));
+        assert_eq!(wrong, Failure::WrongPassphrase);
+        println!("Wi-Fi: scelte sbagliate rifiutate");
+
+        wifi.connect(NAME, Some(PASSPHRASE)).unwrap();
+        let state = phase_of(&wifi, Phase::Connected);
+        assert_eq!((&*state.ssid, state.failure), (NAME, None));
+        let mut stream = reach(ROUTER, ECHO);
+        echo(&mut stream);
+        println!("Wi-Fi: collegato, connessione aperta");
+
+        // La ricerca non interrompe la connessione.
+        search(&wifi);
+        echo(&mut stream);
+        assert!(wifi.state().unwrap().signal.is_some());
+        assert_eq!(wifi.networks().unwrap().len(), 2);
+        measure();
+
+        let mut control = reach(ROUTER, CONTROL);
+        control.write_all(b"s").unwrap();
+        let state = phase_of(&wifi, Phase::Waiting);
+        assert!(state.failure.is_some());
+        phase_of(&wifi, Phase::Connected);
+        // Lo stesso indirizzo: la connessione riprende da sola.
+        echo(&mut stream);
+        echo(&mut reach(ROUTER, ECHO));
+        println!("Wi-Fi: rete ritrovata dopo un'interruzione");
+
+        // Con il cavo collegato si passa da quello, e poi si torna al Wi-Fi, che non si è mai scollegato.
+        reach(ROUTER, CABLE).write_all(b"c").unwrap();
+        echo(&mut reach(WIRED, ECHO));
+        assert_eq!(wifi.state().unwrap().phase, Phase::Connected);
+        echo(&mut reach(ROUTER, ECHO));
+        println!("Wi-Fi: dal cavo alla rete, senza scollegarsi");
+
+        wifi.disconnect().unwrap();
+        let state = phase_of(&wifi, Phase::Idle);
+        assert_eq!((state.failure, state.ssid.len()), (None, 0));
+        assert!(
+            TcpStream::connect_timeout(&(ROUTER, ECHO).into(), Duration::from_secs(2)).is_err()
+        );
+        println!("Wi-Fi: rete lasciata");
+    }
+}
