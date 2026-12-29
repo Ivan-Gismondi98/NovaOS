@@ -19,6 +19,22 @@
   });
   const wait = 1;
 
+  // https://html.spec.whatwg.org/multipage/#the-htmlallcollection-interface
+  // Il motore la fa poi risultare `undefined`, come in ogni browser: vedere `userscripts.rs` di Servo. YouTube, senza,
+  // nasconde i risultati di una ricerca.
+  if (!("all" in document)) {
+    const elements = document.getElementsByTagName("*");
+    const item = (name) => name === undefined ? null
+      : (/^\d+$/.test(name) ? elements[name] : elements.namedItem(name)) ?? null;
+    const own = { item, namedItem: item, [Symbol.toStringTag]: "HTMLAllCollection" };
+    const value = new Proxy(own, {
+      get: (_, key) => key in own ? own[key] : key === "length" ? elements.length
+        : key === Symbol.iterator ? () => elements[key]() : typeof key === "string" ? item(key) ?? undefined : undefined,
+      has: (_, key) => key in own || key === "length" || key === Symbol.iterator || typeof key === "string" && item(key) !== null,
+    });
+    Object.defineProperty(document, "all", { value, configurable: true });
+  }
+
   // https://drafts.csswg.org/web-animations-1/, per ciò che usano i siti. Le animazioni le fa il CSS, che Servo conosce.
   if ("animate" in Element.prototype) return;
   const running = new WeakMap();

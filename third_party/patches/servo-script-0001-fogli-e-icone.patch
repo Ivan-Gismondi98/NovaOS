@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 06:29:46.354333324 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 06:29:46.474052318 +0000
+--- a/css/stylesheet_loader.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 03:12:17.413265008 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 06:29:46.376093490 +0000
-+++ b/dom/document/document.rs	2026-12-29 06:29:46.478923905 +0000
+--- a/dom/document/document.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/dom/document/document.rs	2026-12-29 05:23:14.191111215 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -48,7 +48,7 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              active_media_elements: Default::default(),
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 06:29:46.490150966 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 05:27:09.128826794 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -400,8 +400,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 06:29:46.442025884 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 06:29:46.490167784 +0000
+--- a/dom/svg/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/dom/svg/mod.rs	2026-12-29 05:22:43.975034525 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -411,8 +411,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 06:29:46.443445194 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:29:46.490104490 +0000
+--- a/dom/svg/svgsvgelement.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:00:13.570480318 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -546,9 +546,81 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          let owner_window = self.owner_window();
          owner_window
              .image_cache()
+diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
+--- a/dom/userscripts.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/dom/userscripts.rs	2026-12-29 12:15:08.586922059 +0000
+@@ -2,13 +2,61 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
++use std::ptr;
++
++use js::context::JSContext;
++use js::jsapi::{JSCLASS_EMULATES_UNDEFINED, JSClass, JSClass_NON_NATIVE};
++use js::jsval::{ObjectValue, UndefinedValue};
++use js::rust::wrappers2::{
++    JS_ClearPendingException, JS_HasOwnProperty, JS_NewObjectWithGivenProto,
++};
++use script_bindings::codegen::GenericBindings::WindowBinding::WindowMethods;
++use script_bindings::js::{JS_DefineProperty, JS_GetProperty, PropertyFlags};
++use script_bindings::reflector::DomObject;
+ use script_bindings::root::DomRoot;
+ 
++use crate::dom::document::Document;
+ use crate::dom::html::htmlheadelement::HTMLHeadElement;
+ use crate::dom::node::NodeTraits;
+ use crate::dom::window::Window;
+ use crate::realms::enter_auto_realm;
+ 
++/// NOVA OS: `document.all` is an object that says it is `undefined`: only a class of the engine can.
++/// <https://html.spec.whatwg.org/multipage/#the-htmlallcollection-interface>
++static ALL: JSClass = JSClass {
++    name: c"HTMLAllCollection".as_ptr(),
++    flags: JSClass_NON_NATIVE | JSCLASS_EMULATES_UNDEFINED,
++    cOps: ptr::null(),
++    spec: ptr::null(),
++    ext: ptr::null(),
++    oOps: ptr::null(),
++};
++
++/// NOVA OS: a script of the browser can add `document.all`, with what it contains. Here it becomes
++/// the prototype of an object of the right class. Runs before the scripts of the page.
++#[expect(unsafe_code)]
++fn hide_all(cx: &mut JSContext, document: &Document) {
++    let name = c"all";
++    let object = document.reflector().get_jsobject();
++    let mut is_added = false;
++    rooted!(&in(cx) let mut content = UndefinedValue());
++    if unsafe { JS_HasOwnProperty(cx, object, name.as_ptr(), &mut is_added) } &&
++        is_added &&
++        JS_GetProperty(cx, object, name, content.handle_mut()) &&
++        content.is_object()
++    {
++        rooted!(&in(cx) let prototype = content.to_object());
++        rooted!(&in(cx) let all = unsafe {
++            JS_NewObjectWithGivenProto(cx, &ALL, prototype.handle())
++        });
++        if !all.is_null() {
++            rooted!(&in(cx) let value = ObjectValue(all.get()));
++            JS_DefineProperty(cx, object, name, value.handle(), PropertyFlags::CONFIGURABLE);
++        }
++    }
++    unsafe { JS_ClearPendingException(cx) };
++}
++
+ pub(crate) fn load_script(head: &HTMLHeadElement) {
+     let doc = head.owner_document();
+     let userscripts = doc.window().userscripts().to_owned();
+@@ -30,5 +78,6 @@
+                 None,
+             );
+         }
++        hide_all(cx, &win.Document());
+     }));
+ }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-29 06:29:46.461134853 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 06:29:46.493960418 +0000
+--- a/dom/window/windowproxy.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 06:15:29.999609229 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -561,8 +633,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-29 06:29:46.465975968 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 06:29:46.495174460 +0000
+--- a/event_loop/script_thread.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 06:21:50.436964881 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
