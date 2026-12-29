@@ -15,9 +15,9 @@ use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Program, Scenario, Second};
 use crate::{
     Error, arm64, backups, components, desktop, disk, external, hotplug, input, installation,
-    installed, interaction, known_cards, linux, messages, network, portable, preferences, qmp,
-    repairs, screen, sdk, secure_boot, sharing, sound, std_library, suspension, timing, usb,
-    volume, wifi, windows,
+    installed, interaction, known_cards, linux, local_store, messages, network, portable,
+    preferences, qmp, repairs, screen, sdk, secure_boot, sharing, sound, std_library, suspension,
+    timing, usb, volume, wifi, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -1587,7 +1587,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             Devices::Desktop(Script::Real) | Devices::Portable { is_open: true, .. }
         ) {
             // Chi lo usa deve poter provare la rete.
-            "user,id=rete0".into()
+            local_store::network(directory)?
         } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
             && !matches!(
                 devices,

@@ -89,6 +89,13 @@ pub(crate) fn create() -> Result<(), Error> {
     Ok(())
 }
 
+/// Il pacchetto, se [`create`] l'ha preparato.
+pub(crate) fn package() -> Option<PathBuf> {
+    folder().ok()?;
+    let path = output().join(format!("{NAME}.nova"));
+    path.is_file().then_some(path)
+}
+
 /// Mette l'applicazione nel disco di una macchina virtuale, con collegamenti agli stessi file.
 pub(crate) fn install(content: &Path) -> Result<(), Error> {
     let applications = content.join("programmi/applicazioni");

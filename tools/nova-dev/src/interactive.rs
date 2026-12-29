@@ -4,7 +4,7 @@ use std::fs;
 
 use crate::cli::DesktopOptions;
 use crate::desktop::Script;
-use crate::{Error, disk, image, portable, scenario, std_library, vm, volume};
+use crate::{Error, disk, image, local_store, portable, scenario, std_library, vm, volume};
 
 pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
     let scenario = if options.is_usb {
@@ -37,6 +37,17 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
             fs::remove_dir_all(&directory)?;
         }
         fs::rename(partial, &directory)?;
+    }
+    let names = local_store::prepare(&directory)?;
+    if names.is_empty() {
+        println!(
+            "RustyStore è vuoto: cargo nova craft wordcraft --test e cargo nova claude-code preparano le applicazioni."
+        );
+    } else {
+        println!(
+            "In RustyStore, solo da questo computer: {}",
+            names.join(", ")
+        );
     }
     println!("NOVA OS si apre in una finestra. Si chiude con Spegni, dal menu dell'utente.");
     vm::open(options, scenario, &image, &directory)

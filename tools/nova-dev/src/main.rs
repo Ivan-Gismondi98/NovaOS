@@ -28,6 +28,7 @@ mod interactive;
 mod known_cards;
 mod limine;
 mod linux;
+mod local_store;
 mod messages;
 mod natural_voice;
 mod network;

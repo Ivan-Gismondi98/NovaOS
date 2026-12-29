@@ -206,6 +206,20 @@ impl Window {
         self.point_at(x, y, Some(false));
     }
 
+    /// Ciò che chiede il tasto destro.
+    fn secondary(&mut self, row: usize, column: usize) -> Option<ClipboardRequest> {
+        let (x, y) = self.cell(row, column);
+        self.point_at(x, y, None);
+        for is_pressed in [true, false] {
+            self.send(EventKind::PointerButton {
+                button: Button::Secondary,
+                is_pressed,
+                time: Duration::ZERO,
+            });
+        }
+        self.view.take_clipboard_request()
+    }
+
     fn copied(&mut self) -> Option<String> {
         self.press(LETTER_C, BOTH);
         match self.view.take_clipboard_request() {
@@ -266,6 +280,43 @@ fn text_can_be_selected_and_copied() {
     assert_eq!(window.typed(), "");
     window.send(EventKind::Text('a'));
     assert_eq!(window.copied(), None);
+}
+
+#[test]
+fn the_right_button_copies_the_selection_or_pastes() {
+    let mut window = Window::new();
+    // Anche in un programma che usa il puntatore, e che non deve accorgersene.
+    window.show("prima riga\x1b[?1000h\x1b[?1006h");
+    window.press(0xe1, SHIFT);
+    window.drag((0, 6), (0, 9));
+    window.press(0xe1, Modifiers::default());
+    let copied = ClipboardRequest::Copy("riga".into());
+    assert_eq!(window.secondary(0, 2), Some(copied));
+    // La selezione è finita: ora incolla.
+    assert_eq!(window.secondary(0, 2), Some(ClipboardRequest::Paste));
+    window.view.paste(&mut window.terminal, "ciao");
+    window.check();
+    assert_eq!(window.typed(), "ciao");
+    // Più righe chiedono conferma, come con i tasti.
+    assert_eq!(window.secondary(3, 3), Some(ClipboardRequest::Paste));
+    window.view.paste(&mut window.terminal, "uno\ndue\n");
+    window.check();
+    assert_eq!(window.typed(), "");
+    assert!(window.has(Role::Button, "Incolla"));
+}
+
+#[test]
+fn a_selection_can_start_from_the_margin() {
+    let mut window = Window::new();
+    window.show("prima riga");
+    let (_, y) = window.cell(0, 0);
+    let left = window.grid().x;
+    window.point_at(left - 3.0, y, Some(true));
+    let (x, _) = window.cell(0, 4);
+    window.point_at(x, y, None);
+    window.point_at(x, y, Some(false));
+    let copied = ClipboardRequest::Copy("prima".into());
+    assert_eq!(window.secondary(0, 2), Some(copied));
 }
 
 #[test]
