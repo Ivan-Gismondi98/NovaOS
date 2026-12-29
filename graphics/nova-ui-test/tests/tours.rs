@@ -501,6 +501,16 @@ fn text_is_selected_with_the_mouse_and_moved_with_the_clipboard() {
     assert_eq!(bench.view.take_clipboard_request(), asked);
     bench.view.paste(&mut bench.app, "latte\ne miele\n");
     assert_eq!(bench.field().0, "latte e miele fresco");
+    // Ciò che si incolla e ciò che si taglia si annullano in un colpo.
+    const Y: u16 = 0x1c;
+    const Z: u16 = 0x1d;
+    bench.key(Z, true, false);
+    assert_eq!(bench.field().0, " fresco");
+    bench.key(Z, true, false);
+    assert_eq!(bench.field().0, "pane fresco");
+    bench.key(Y, true, false);
+    bench.key(Z, true, true);
+    assert_eq!(bench.field().0, "latte e miele fresco");
     // Una risposta che nessuno attende non scrive nulla.
     bench.view.paste(&mut bench.app, "altro");
     bench.key(LEFT, true, true);
