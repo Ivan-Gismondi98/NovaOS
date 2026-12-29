@@ -1,0 +1,24 @@
+[package]
+name = "nova-wifi-test"
+description = "Prova del Wi-Fi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-wifi-test"
+test = false
+bench = false
+
+# Le usa solo il programma vero.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-identity-client = { path = "../../services/nova-identity-client" }
+nova-identity-protocol = { path = "../../services/nova-identity-protocol" }
+nova-rt = { path = "../nova-rt" }
+nova-supervision = { path = "../../services/nova-supervision" }
+nova-wifi-client = { path = "../../network/nova-wifi-client" }
+
+[lints]
+workspace = true

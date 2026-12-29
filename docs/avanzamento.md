@@ -174,7 +174,10 @@ Peso 4, conclusa.
 - QEMU, `rete-realtek`: driver per le schede Realtek, provato con la sola 8139C+
 - QEMU, `schede-a-caldo`: schede di rete collegate e tolte senza chiudere le connessioni
 - da fare: schede di rete dei computer attuali, provate su hardware
-- da fare: Wi-Fi con WPA2 e WPA3
+- QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
+- QEMU, `wifi`: Wi-Fi con WPA3, con una scheda simulata e un router Linux
+- da fare: driver per una scheda Wi-Fi vera
+- da fare: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
 - QEMU, `vpn`: chiavi della VPN conservate cifrate, con la conferma di un amministratore e il registro
@@ -355,6 +358,8 @@ Peso 3, conclusa.
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
 - QEMU, `linux-finestre`: trascinamento dentro la stessa finestra, con mouse e dito
+- QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, e salva nei documenti
+- da fare: le altre applicazioni di ArtCraft
 - da fare: trascinamento tra i programmi con finestre e le altre applicazioni
 - da fare: accelerazione grafica per i programmi con finestre
 - QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA, OSS e PulseAudio

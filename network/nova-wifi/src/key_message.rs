@@ -98,10 +98,11 @@ pub(crate) fn build(
     bytes
 }
 
-/// Come si firmano i messaggi: HMAC-SHA1 oppure AES-CMAC.
+/// Come si firmano i messaggi: HMAC-SHA1, AES-CMAC, o ciò che prevede l'accordo.
 fn version(agreement: Agreement) -> u16 {
     match agreement {
         Agreement::Sha1 => 2,
         Agreement::Sha256 => 3,
+        Agreement::Sae => 0,
     }
 }

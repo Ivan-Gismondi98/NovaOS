@@ -24,7 +24,7 @@ use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
 use nova_virtio::{FIRST_DEVICE, VENDOR, kind};
 
-use crate::card::AnyCard;
+pub use crate::card::{AnyCard, Card, Events};
 
 const fn intel(index: usize) -> Match {
     Match::Model {

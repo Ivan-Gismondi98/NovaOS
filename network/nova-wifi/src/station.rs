@@ -3,14 +3,19 @@
 use core::time::Duration;
 use std::collections::VecDeque;
 
-use crate::cipher::{Receiver, Sender, key_index};
-use crate::elements::{BASIC_RATES, EXTENDED_RATES, MORE_RATES, RATES, SSID, Ssid, push, request};
+use zeroize::Zeroizing;
+
+use crate::cipher::{Receiver, Sender, Verifier, key_index};
+use crate::elements::{
+    Agreement, BASIC_RATES, EXTENDED_RATES, Elements, MORE_RATES, RATES, SSID, Ssid, push, request,
+};
 use crate::frame::{
     Address, DATA, FROM_NETWORK, Frame, KEY_MESSAGES, MANAGEMENT, MAX_ETHERNET, TO_NETWORK,
     decapsulate, encapsulate, ethernet, header, management,
 };
 use crate::handshake::{GroupKey, Handshake, Step};
-use crate::keys::Credentials;
+use crate::keys::{Credentials, expand_sha256};
+use crate::sae::{COMMITMENT, CONFIRMATION, Exchange, GROUP, Password};
 use crate::scan::{Network, Reception};
 
 const JOIN_REQUEST: u16 = 0;
@@ -18,6 +23,33 @@ const JOIN_RESPONSE: u16 = 1;
 const DISASSOCIATION: u16 = 10;
 const AUTHENTICATION: u16 = 11;
 const DEAUTHENTICATION: u16 = 12;
+const ACTION: u16 = 13;
+
+/// Metodi per presentarsi: aperto, e lo scambio di WPA3.
+const OPEN: u16 = 0;
+const SAE: u16 = 3;
+/// Esiti che non sono un rifiuto: la rete vuole indietro un gettone, o usa il modo diretto.
+const NEEDS_TOKEN: u16 = 76;
+const IS_DIRECT: u16 = 126;
+/// La password non è quella della rete: l'esito della norma, e quello generico che usa `hostapd`.
+const NOT_CONFIRMED: [u16; 2] = [15, 1];
+/// La rete crede che questo computer sia già collegato, e prima lo verifica.
+const TRY_LATER: u16 = 30;
+const LONGEST_WAIT: Duration = Duration::from_secs(3);
+/// Elemento con un'attesa, e il tipo di quella.
+const TIMEOUT: u8 = 56;
+const COMEBACK: u8 = 3;
+/// Elemento con un gettone.
+const EXTENSION: u8 = 255;
+const TOKEN: u8 = 93;
+const MAX_TOKEN: usize = 254;
+
+/// Domanda per sapere se l'altra parte è ancora collegata, e risposta.
+const QUERY: u8 = 8;
+const ASKS: u8 = 0;
+const ANSWERS: u8 = 1;
+const QUERY_INTERVAL: Duration = Duration::from_millis(200);
+const QUERY_TIME: Duration = Duration::from_secs(1);
 
 /// Rete, breve attesa tra i messaggi e, se serve, cifratura.
 const FEATURES: u16 = 0x0401;
@@ -31,6 +63,8 @@ const LEAVING: u16 = 3;
 const DIFFERENT_NETWORK: u16 = 17;
 
 const ANSWER_TIME: Duration = Duration::from_millis(250);
+/// Lo scambio di WPA3 è lento per il processore di un router.
+const EXCHANGE_TIME: Duration = Duration::from_secs(1);
 const ATTEMPTS: u32 = 4;
 /// `hostapd` ripete ogni messaggio delle chiavi per circa quattro secondi.
 const KEYS_TIME: Duration = Duration::from_secs(5);
@@ -102,12 +136,28 @@ struct Link {
     attempts: u32,
     deadline: Duration,
     last_heard: Duration,
+    /// Scambio di WPA3, finché la rete non accetta il computer.
+    exchange: Option<Exchange>,
+    is_direct: bool,
+    /// Da restituire alla rete, che così limita le richieste false.
+    token: Vec<u8>,
     handshake: Option<Handshake>,
     /// Si è risposto al primo messaggio delle chiavi: da qui un rifiuto indica la password.
     has_answered: bool,
     sender: Option<Sender>,
     receiver: Option<Receiver>,
     groups: [Option<Receiver>; 4],
+    /// Per i messaggi di controllo a più destinatari: la chiave attuale e la precedente.
+    verifiers: [Option<Verifier>; 2],
+    query: Option<Query>,
+}
+
+/// Domanda in corso: qualcuno, che può non essere la rete, ha detto che il collegamento è chiuso.
+struct Query {
+    reason: u16,
+    number: [u8; 2],
+    next: Duration,
+    end: Duration,
 }
 
 impl Station {
@@ -134,8 +184,20 @@ impl Station {
         self.link.as_ref().map(|link| link.channel)
     }
 
+    /// Punto di accesso in uso.
+    #[must_use]
+    pub fn access_point(&self) -> Option<Address> {
+        self.link.as_ref().map(|link| link.access_point)
+    }
+
+    /// Vero se si può preparare un altro pacchetto.
+    #[must_use]
+    pub fn has_room(&self) -> bool {
+        self.waiting.len() < MAX_WAITING
+    }
+
     /// Inizia un collegamento e chiude quello in corso. `random` sono 32 byte casuali, mai usati
-    /// prima: con numeri prevedibili la cifratura non protegge.
+    /// prima: con numeri prevedibili la cifratura non protegge. Se la rete ammette WPA3 si usa quello.
     pub fn connect(
         &mut self,
         network: &Network,
@@ -147,17 +209,49 @@ impl Station {
         if network.ssid.as_ref().is_some_and(|name| name != ssid) {
             return Err(Refused::Name);
         }
-        let handshake = match (credentials, network.security, network.agreement) {
-            (Credentials::None, crate::Security::Open, _) => None,
-            (Credentials::Passphrase(passphrase), crate::Security::Wpa2, Some(agreement)) => {
+        let offer = network.offer;
+        let mut exchange = None;
+        let handshake = match (credentials, network.security) {
+            (Credentials::None, crate::Security::Open) => None,
+            (
+                Credentials::Passphrase(passphrase),
+                crate::Security::Wpa2 | crate::Security::Wpa3,
+            ) => {
+                // Un numero passa in chiaro: gli altri non devono dipendere da quello.
+                let mut numbers = Zeroizing::new([0; 32 + 96]);
+                expand_sha256(&random, b"NOVA OS Wi-Fi", &[], &mut *numbers);
+                let password = passphrase.password.as_ref().filter(|_| offer.has_wpa3);
+                let agreement = if let Some(password) = password {
+                    let addresses = [self.own, network.access_point];
+                    let password = if offer.is_direct {
+                        Password::Direct(&password.secret)
+                    } else {
+                        Password::Hunted(&password.text)
+                    };
+                    let mut secret = Zeroizing::new([0; 96]);
+                    secret.copy_from_slice(&numbers[32..]);
+                    exchange = Exchange::new(&password, addresses, &secret);
+                    exchange.as_ref().map(|_| Agreement::Sae)
+                } else {
+                    offer.wpa2
+                };
+                let agreement = agreement.ok_or(Refused::Security)?;
+                let mut nonce = [0; 32];
+                nonce.copy_from_slice(&numbers[..32]);
                 Some(Handshake {
                     agreement,
-                    passphrase: passphrase.clone(),
+                    master: passphrase.master.clone(),
+                    protects: offer.protects,
                     own: self.own,
                     access_point: network.access_point,
-                    request: request(agreement),
+                    request: request(
+                        agreement,
+                        offer.protects,
+                        exchange.is_some() && offer.is_direct,
+                    ),
                     announced: network.rsn.clone(),
-                    nonce: random,
+                    extension: network.extension.clone(),
+                    nonce,
                     keys: None,
                     counter: None,
                 })
@@ -175,11 +269,16 @@ impl Station {
             attempts: 0,
             deadline: now,
             last_heard: now,
+            is_direct: exchange.is_some() && offer.is_direct,
+            exchange,
+            token: Vec::new(),
             handshake,
             has_answered: false,
             sender: None,
             receiver: None,
             groups: [const { None }; 4],
+            verifiers: [None, None],
+            query: None,
         });
         self.tick(now);
         Ok(())
@@ -206,7 +305,13 @@ impl Station {
                     return self.close(LEAVING, State::Failed(Failure::Silence));
                 }
                 link.attempts += 1;
-                link.deadline = now + ANSWER_TIME;
+                let is_exchange = link.exchange.is_some();
+                link.deadline = now
+                    + if is_exchange {
+                        EXCHANGE_TIME
+                    } else {
+                        ANSWER_TIME
+                    };
                 let bytes = if link.is_accepted {
                     self.join_request()
                 } else {
@@ -225,7 +330,23 @@ impl Station {
             State::Connected if now >= link.last_heard + SILENCE => {
                 self.close(LEAVING, State::Failed(Failure::Silence));
             }
+            State::Connected => self.ask(now),
             _ => {}
+        }
+    }
+
+    /// Se la rete non risponde alla domanda, il collegamento è davvero chiuso.
+    fn ask(&mut self, now: Duration) {
+        let Some(query) = self.link.as_mut().and_then(|link| link.query.as_mut()) else {
+            return;
+        };
+        if now >= query.end {
+            let reason = query.reason;
+            self.close(LEAVING, State::Failed(Failure::Closed(reason)));
+        } else if now >= query.next {
+            query.next = now + QUERY_INTERVAL;
+            let [first, second] = query.number;
+            self.send_control(ACTION, &[QUERY, ASKS, first, second]);
         }
     }
 
@@ -240,7 +361,7 @@ impl Station {
         }
         match frame.kind() {
             MANAGEMENT => {
-                self.manage(&frame, now);
+                self.control(&frame, now);
                 None
             }
             DATA => self.data(&frame, now),
@@ -253,7 +374,7 @@ impl Station {
         if self.state != State::Connected {
             return Err(Refused::NotConnected);
         }
-        if self.waiting.len() >= MAX_WAITING {
+        if !self.has_room() {
             return Err(Refused::Full);
         }
         let parsed = packet
@@ -297,6 +418,145 @@ impl Station {
         Some(())
     }
 
+    /// Vero se i messaggi che chiudono il collegamento devono essere autentici.
+    fn is_protected(&self) -> bool {
+        self.link.as_ref().is_some_and(|link| {
+            let protects = link.handshake.as_ref().is_some_and(|it| it.protects);
+            protects && link.sender.is_some()
+        })
+    }
+
+    /// Un messaggio di controllo diretto al punto di accesso, cifrato se lo si è concordato.
+    fn send_control(&mut self, subtype: u16, body: &[u8]) {
+        if self.waiting.len() >= MAX_WAITING {
+            return;
+        }
+        let number = self.next_number();
+        let is_protected = self.is_protected();
+        let Some(link) = &mut self.link else {
+            return;
+        };
+        let mut bytes = management(subtype, link.access_point, self.own, number);
+        if is_protected {
+            let sealed = link.sender.as_mut().and_then(|it| it.seal(bytes, body));
+            self.waiting.extend(sealed);
+        } else {
+            bytes.extend(body);
+            self.waiting.push_back(bytes);
+        }
+    }
+
+    /// Un messaggio di controllo. Quelli che cambiano il collegamento contano solo se vengono dalla rete, quando si è
+    /// concordato di proteggerli.
+    fn control(&mut self, frame: &Frame<'_>, now: Duration) {
+        let must_be_authentic =
+            matches!(frame.subtype(), DEAUTHENTICATION | DISASSOCIATION | ACTION);
+        if !must_be_authentic || !self.is_protected() {
+            if !frame.is_protected() {
+                self.manage(frame, now);
+            }
+            return;
+        }
+        let Some(link) = &mut self.link else {
+            return;
+        };
+        if frame.receiver.is_group() {
+            let mut verifiers = link.verifiers.iter_mut().flatten();
+            if let Some(body) = verifiers.find_map(|verifier| verifier.verify(frame)) {
+                self.manage(&Frame { body, ..*frame }, now);
+            }
+        } else if frame.is_protected() {
+            let receiver = link
+                .receiver
+                .as_mut()
+                .filter(|_| key_index(frame.body) == Some(0));
+            if let Some(body) = receiver.and_then(|receiver| receiver.open(frame)) {
+                link.last_heard = now;
+                self.manage(
+                    &Frame {
+                        body: &body,
+                        ..*frame
+                    },
+                    now,
+                );
+            }
+        } else if frame.subtype() != ACTION
+            && link.query.is_none()
+            && let Some(reason) = frame.body.first_chunk()
+        {
+            // Di un estraneo, oppure di una rete ripartita, che non ha più le chiavi: lo si chiede.
+            link.query = Some(Query {
+                reason: u16::from_le_bytes(*reason),
+                number: self.number.to_le_bytes(),
+                next: now,
+                end: now + QUERY_TIME,
+            });
+            self.ask(now);
+        }
+    }
+
+    /// Una risposta allo scambio di WPA3.
+    fn exchange(&mut self, step: u16, status: u16, body: &[u8], now: Duration) {
+        let Some(link) = &mut self.link else {
+            return;
+        };
+        let Some(exchange) = &mut link.exchange else {
+            return;
+        };
+        let wanted = if link.is_direct { IS_DIRECT } else { 0 };
+        match (step, exchange.has_agreed()) {
+            (1, false) if status == NEEDS_TOKEN => {
+                let Some(rest) = body.strip_prefix(&GROUP) else {
+                    return;
+                };
+                let token = if link.is_direct {
+                    Elements(rest)
+                        .find(EXTENSION)
+                        .and_then(|it| it.strip_prefix(&[TOKEN]))
+                } else {
+                    Some(rest)
+                };
+                let Some(token) = token.filter(|it| (1..=MAX_TOKEN).contains(&it.len())) else {
+                    return;
+                };
+                link.token = token.to_vec();
+                link.deadline = now;
+            }
+            (1, false) if status == wanted => {
+                let commitment = body.strip_prefix(&GROUP);
+                let commitment = commitment.and_then(<[u8]>::first_chunk::<COMMITMENT>);
+                if !commitment.is_some_and(|commitment| exchange.agree(commitment)) {
+                    return;
+                }
+                link.attempts = 0;
+                link.deadline = now;
+            }
+            (2, true) if status == 0 => {
+                let Some(confirmation) = body.first_chunk::<CONFIRMATION>() else {
+                    return;
+                };
+                let (Some(master), Some(handshake)) =
+                    (exchange.verify(confirmation), &mut link.handshake)
+                else {
+                    return self.close(LEAVING, State::Failed(Failure::WrongPassphrase));
+                };
+                handshake.master = master;
+                link.exchange = None;
+                link.is_accepted = true;
+                link.attempts = 0;
+                link.deadline = now;
+            }
+            (2, true) if NOT_CONFIRMED.contains(&status) => {
+                return self.close(LEAVING, State::Failed(Failure::WrongPassphrase));
+            }
+            (1, false) | (2, true) if status != 0 && status != IS_DIRECT => {
+                return self.close(LEAVING, State::Failed(Failure::Rejected(status)));
+            }
+            _ => return,
+        }
+        self.tick(now);
+    }
+
     fn manage(&mut self, frame: &Frame<'_>, now: Duration) {
         let Some(link) = &mut self.link else {
             return;
@@ -309,10 +569,19 @@ impl Station {
         };
         match (frame.subtype(), self.state) {
             (AUTHENTICATION, State::Joining) if !link.is_accepted => {
-                // Metodo aperto, seconda risposta: la password si verifica dopo, con le chiavi.
-                let (Some(0), Some(2), Some(status)) = (word(0), word(2), word(4)) else {
+                let (Some(method), Some(step), Some(status)) = (word(0), word(2), word(4)) else {
                     return;
                 };
+                if link.exchange.is_some() {
+                    if method == SAE {
+                        self.exchange(step, status, &frame.body[6..], now);
+                    }
+                    return;
+                }
+                // Metodo aperto: la password si verifica dopo, con le chiavi.
+                if (method, step) != (OPEN, 2) {
+                    return;
+                }
                 if status != 0 {
                     return self.close(LEAVING, State::Failed(Failure::Rejected(status)));
                 }
@@ -325,6 +594,14 @@ impl Station {
                 let (Some(status), Some(_)) = (word(2), word(4)) else {
                     return;
                 };
+                let elements = Elements(&frame.body[6..]);
+                if status == TRY_LATER
+                    && let Some(&[COMEBACK, a, b, c, d]) = elements.find(TIMEOUT)
+                {
+                    let units = u64::from(u32::from_le_bytes([a, b, c, d]));
+                    link.deadline = now + LONGEST_WAIT.min(Duration::from_micros(units * 1024));
+                    return;
+                }
                 if status != 0 {
                     return self.close(LEAVING, State::Failed(Failure::Rejected(status)));
                 }
@@ -348,6 +625,19 @@ impl Station {
                 } else {
                     Failure::Closed(reason)
                 }));
+            }
+            (ACTION, State::Connected) => {
+                let Some(&[QUERY, kind, first, second]) = frame.body.first_chunk() else {
+                    return;
+                };
+                let number = [first, second];
+                if kind == ASKS {
+                    self.send_control(ACTION, &[QUERY, ANSWERS, first, second]);
+                } else if kind == ANSWERS
+                    && link.query.as_ref().is_some_and(|it| it.number == number)
+                {
+                    link.query = None;
+                }
             }
             _ => {
                 let any = Reception {
@@ -455,10 +745,35 @@ impl Station {
 
     fn authentication(&mut self) -> Option<Vec<u8>> {
         let number = self.next_number();
-        let access_point = self.link.as_ref()?.access_point;
-        let mut bytes = management(AUTHENTICATION, access_point, self.own, number);
+        let link = self.link.as_mut()?;
+        let mut bytes = management(AUTHENTICATION, link.access_point, self.own, number);
+        if let Some(exchange) = &mut link.exchange {
+            let confirmation = exchange.has_agreed().then(|| exchange.confirm());
+            let step = if confirmation.is_some() { 2 } else { 1 };
+            let status = if link.is_direct && step == 1 {
+                IS_DIRECT
+            } else {
+                0
+            };
+            for word in [SAE, step, status] {
+                bytes.extend(word.to_le_bytes());
+            }
+            if let Some(confirmation) = confirmation {
+                bytes.extend(confirmation?);
+                return Some(bytes);
+            }
+            bytes.extend(GROUP);
+            if !link.is_direct {
+                bytes.extend(&link.token);
+            }
+            bytes.extend(exchange.commitment());
+            if link.is_direct && !link.token.is_empty() {
+                push(&mut bytes, EXTENSION, &[&[TOKEN], &link.token[..]].concat());
+            }
+            return Some(bytes);
+        }
         // Metodo aperto, primo messaggio, nessun errore.
-        for word in [0u16, 1, 0] {
+        for word in [OPEN, 1, 0] {
             bytes.extend(word.to_le_bytes());
         }
         Some(bytes)
@@ -481,12 +796,9 @@ impl Station {
     }
 
     fn close(&mut self, reason: u16, state: State) {
-        if let Some(access_point) = self.link.as_ref().map(|link| link.access_point) {
+        if self.link.is_some() {
             self.waiting.clear();
-            let number = self.next_number();
-            let mut bytes = management(DEAUTHENTICATION, access_point, self.own, number);
-            bytes.extend(reason.to_le_bytes());
-            self.waiting.push_back(bytes);
+            self.send_control(DEAUTHENTICATION, &reason.to_le_bytes());
         }
         self.link = None;
         self.state = state;
@@ -511,6 +823,13 @@ impl Link {
             .is_some_and(|current| current.has_key(&group.key));
         if !is_in_use {
             self.groups[group.index] = Some(Receiver::new(group.key, group.last_number));
+        }
+        if let Some((id, last, key)) = group.control {
+            let is_in_use = |it: &Option<Verifier>| it.as_ref().is_some_and(|it| it.has_key(&key));
+            if !self.verifiers.iter().any(is_in_use) {
+                self.verifiers.rotate_right(1);
+                self.verifiers[0] = Some(Verifier::new(id, last, key));
+            }
         }
     }
 }

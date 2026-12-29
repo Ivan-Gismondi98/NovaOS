@@ -38,7 +38,7 @@ Le tabelle di pagina contano nel limite del processo. Ogni pagina è azzerata pr
 
 **Pagine in comune.** Una [copia](#programmi-di-altri-sistemi) della memoria di un processo usa le stesse pagine fisiche, di sola lettura per entrambi. Il primo che ne modifica una ne riceve una propria e riprende da dove era; l'ultimo rimasto tiene l'originale. Vale anche quando a scrivere è il kernel, per una chiamata. Ogni processo conta queste pagine per intero, quindi separarle non può superare il suo limite. Le scelte sono nella [decisione 0128](../decisions/0128-memoria-al-primo-uso.md).
 
-Quando un processo termina, le pagine inutilizzate tornano subito a chi lo ha avviato. Quelle ancora in uso, da un suo discendente o come memoria condivisa, tornano appena si liberano.
+Quando un processo termina, le pagine inutilizzate tornano subito a chi lo ha avviato. Quelle ancora in uso, da un suo discendente o come memoria condivisa, tornano appena si liberano. I processi di un'applicazione per Linux ne ricevono altre anche se chi li ha avviati è terminato, finché l'applicazione è aperta ed entro il suo limite.
 
 ## Limiti
 

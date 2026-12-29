@@ -14,6 +14,7 @@ mod version;
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::RangeInclusive;
 
 use nova_permissions::{Resource, Resources, is_valid_name};
 
@@ -35,6 +36,8 @@ pub const MAX_REQUIREMENTS: usize = 32;
 pub const PREVIOUS_KEY: &str = "chiave-precedente";
 /// Chiavi precedenti, al massimo.
 pub const MAX_PREVIOUS_KEYS: usize = 8;
+/// MiB che un'applicazione per Linux può chiedere per sé.
+pub const MEMORY: RangeInclusive<u32> = 128..=2048;
 /// Byte del nome mostrato e dell'editore.
 const MAX_TITLE: usize = 64;
 /// Byte della descrizione e del motivo di un permesso.
@@ -62,6 +65,8 @@ pub struct Manifest {
     pub opens_windows: bool,
     /// Può avviare il motore delle pagine contenuto nel suo pacchetto, un programma per Linux isolato da tutto il resto.
     pub uses_engine: bool,
+    /// MiB che un'applicazione per Linux con finestre può usare, se quelli di ogni altra non le bastano.
+    pub memory: Option<u32>,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
     /// Dalla più vecchia. Le firme non sono ancora controllate.
@@ -138,6 +143,7 @@ impl Manifest {
         // Vero se si usa da un terminale, falso se apre finestre proprie: l'una o l'altra cosa.
         let mut terminal = None;
         let mut engine = None;
+        let mut memory = None;
         let mut requirements: Vec<Requirement> = Vec::new();
         let mut permissions: Vec<Permission> = Vec::new();
         let mut previous_keys: Vec<PreviousKey> = Vec::new();
@@ -190,6 +196,10 @@ impl Manifest {
                     let value = (value == "sì").then_some(());
                     engine.replace(value.ok_or(error)?).is_some()
                 }
+                "memoria" => {
+                    let value = value.parse().ok().filter(|value| MEMORY.contains(value));
+                    memory.replace(value.ok_or(error)?).is_some()
+                }
                 "richiede" => {
                     let new = requirement(value).ok_or(error)?;
                     if requirements.len() == MAX_REQUIREMENTS {
@@ -228,6 +238,10 @@ impl Manifest {
         if engine.is_some() && platform.is_some() {
             return Err(Error::Conflict("motore"));
         }
+        // Le altre hanno già il loro limite, o non sono di una sola applicazione.
+        if memory.is_some() && terminal != Some(false) {
+            return Err(Error::Missing("finestre"));
+        }
         // I caratteri non si avviano: ciò che riguarda un programma sarebbe un errore.
         if kind == Some(Kind::Fonts)
             && (platform.is_some()
@@ -249,6 +263,7 @@ impl Manifest {
             uses_terminal: terminal == Some(true),
             opens_windows: terminal == Some(false),
             uses_engine: engine.is_some(),
+            memory,
             requirements,
             permissions,
             previous_keys,
@@ -402,6 +417,7 @@ mod tests {
             uses_terminal: false,
             opens_windows: false,
             uses_engine: false,
+            memory: None,
             requirements: [Requirement {
                 name: "dizionari".into(),
                 version: Version::parse("2.0.1").unwrap(),
@@ -458,6 +474,39 @@ mod tests {
         }
         let other = format!("{BASE}motore = servo\n");
         assert_eq!(Manifest::parse(&other), Err(Error::Line(5)));
+    }
+
+    #[test]
+    fn only_linux_windows_ask_for_memory() {
+        let windows = format!("{BASE}ambiente = linux\nfinestre = sì\n");
+        let parse = |line: &str| Manifest::parse(&format!("{windows}{line}\n"));
+        assert_eq!(Manifest::parse(&windows).unwrap().memory, None);
+        for value in [128, 1024, 2048] {
+            assert_eq!(
+                parse(&format!("memoria = {value}")).unwrap().memory,
+                Some(value)
+            );
+        }
+        for value in ["127", "2049", "-1", "1 GiB", ""] {
+            assert_eq!(
+                parse(&format!("memoria = {value}")),
+                Err(Error::Line(7)),
+                "{value}"
+            );
+        }
+        for other in [
+            "",
+            "ambiente = linux\n",
+            "ambiente = linux\nterminale = sì\n",
+            "motore = sì\n",
+        ] {
+            let text = format!("{BASE}{other}memoria = 1024\n");
+            assert_eq!(
+                Manifest::parse(&text),
+                Err(Error::Missing("finestre")),
+                "{other}"
+            );
+        }
     }
 
     #[test]

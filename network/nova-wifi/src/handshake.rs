@@ -4,25 +4,32 @@ use aes_kw::KwAes128;
 use aes_kw::cipher::KeyInit;
 use zeroize::Zeroizing;
 
-use crate::elements::{Agreement, Elements, RSN, VENDOR};
+use crate::elements::{Agreement, Elements, RSN, RSN_EXTENSION, VENDOR};
 use crate::frame::Address;
 use crate::key_message::{
     ENCRYPTED, INSTALL, KeyMessage, NEEDS_ANSWER, PAIRWISE, SECURE, SIGNED, build,
 };
-use crate::keys::{Passphrase, SessionKeys};
+use crate::keys::SessionKeys;
 
 /// La chiave dei messaggi a più destinatari, tra gli elementi cifrati.
 const GROUP_KEY: [u8; 4] = [0x00, 0x0f, 0xac, 1];
+/// Quella dei messaggi di controllo a più destinatari.
+const CONTROL_KEY: [u8; 4] = [0x00, 0x0f, 0xac, 9];
 
 pub(crate) struct Handshake {
     pub(crate) agreement: Agreement,
-    pub(crate) passphrase: Passphrase,
+    /// Chiave principale. Con WPA3 si conosce solo dopo lo scambio sulla password.
+    pub(crate) master: Zeroizing<[u8; 32]>,
+    /// Si proteggono anche i messaggi di controllo.
+    pub(crate) protects: bool,
     pub(crate) own: Address,
     pub(crate) access_point: Address,
-    /// L'elemento RSN inviato con la richiesta di entrare.
+    /// Gli elementi della sicurezza inviati con la richiesta di entrare.
     pub(crate) request: Vec<u8>,
     /// Quello annunciato dalla rete, senza numero e lunghezza.
     pub(crate) announced: Vec<u8>,
+    /// Come sopra, per le altre caratteristiche della sicurezza.
+    pub(crate) extension: Option<Vec<u8>>,
     /// Numero casuale di questo collegamento.
     pub(crate) nonce: [u8; 32],
     pub(crate) keys: Option<SessionKeys>,
@@ -35,6 +42,8 @@ pub(crate) struct GroupKey {
     pub(crate) index: usize,
     pub(crate) key: Zeroizing<[u8; 16]>,
     pub(crate) last_number: u64,
+    /// Chiave dei messaggi di controllo, con il suo numero e l'ultimo messaggio già inviato.
+    pub(crate) control: Option<([u8; 2], u64, Zeroizing<[u8; 16]>)>,
 }
 
 pub(crate) enum Step {
@@ -112,10 +121,13 @@ impl Handshake {
         let Some(data) = unwrap(&keys, message.data) else {
             return Step::Ignored;
         };
-        if Elements(&data).find(RSN) != Some(&self.announced[..]) {
+        // Senza le altre caratteristiche si userebbe il modo più vecchio di WPA3.
+        let is_extension_same = self.agreement != Agreement::Sae
+            || Elements(&data).find(RSN_EXTENSION) == self.extension.as_deref();
+        if Elements(&data).find(RSN) != Some(&self.announced[..]) || !is_extension_same {
             return Step::Mismatch;
         }
-        let Some(group) = group_key(&data, message.last_number) else {
+        let Some(group) = group_key(&data, message.last_number, self.protects) else {
             return Step::Ignored;
         };
         self.counter = Some(message.counter);
@@ -140,8 +152,8 @@ impl Handshake {
         {
             return Step::Ignored;
         }
-        let Some(group) =
-            unwrap(keys, message.data).and_then(|data| group_key(&data, message.last_number))
+        let Some(group) = unwrap(keys, message.data)
+            .and_then(|data| group_key(&data, message.last_number, self.protects))
         else {
             return Step::Ignored;
         };
@@ -153,7 +165,7 @@ impl Handshake {
     fn derive(&self, other: &[u8; 32]) -> SessionKeys {
         SessionKeys::derive(
             self.agreement,
-            &self.passphrase,
+            &self.master,
             [self.own, self.access_point],
             [&self.nonce, other],
         )
@@ -178,15 +190,28 @@ fn unwrap(keys: &SessionKeys, data: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     Some(output)
 }
 
-fn group_key(data: &[u8], last_number: u64) -> Option<GroupKey> {
-    let body = Elements(data)
-        .find_map(|(id, body)| (id == VENDOR).then(|| body.strip_prefix(&GROUP_KEY))?)?;
-    let ([index, _], key) = body.split_first_chunk()?;
-    let mut copy = Zeroizing::new([0; 16]);
-    (key.len() == copy.len()).then(|| copy.copy_from_slice(key))?;
+fn group_key(data: &[u8], last_number: u64, protects: bool) -> Option<GroupKey> {
+    let find = |kind: &[u8; 4]| {
+        Elements(data).find_map(|(id, body)| (id == VENDOR).then(|| body.strip_prefix(kind))?)
+    };
+    let ([index, _], key) = find(&GROUP_KEY)?.split_first_chunk()?;
+    let control = if protects {
+        let ([id0, id1, n0, n1, n2, n3, n4, n5], key) = find(&CONTROL_KEY)?.split_first_chunk()?;
+        let last = u64::from_le_bytes([*n0, *n1, *n2, *n3, *n4, *n5, 0, 0]);
+        Some(([*id0, *id1], last, copy(key)?))
+    } else {
+        None
+    };
     Some(GroupKey {
         index: usize::from(index & 3),
-        key: copy,
+        key: copy(key)?,
         last_number,
+        control,
     })
+}
+
+fn copy(key: &[u8]) -> Option<Zeroizing<[u8; 16]>> {
+    let mut copy = Zeroizing::new([0; 16]);
+    (key.len() == copy.len()).then(|| copy.copy_from_slice(key))?;
+    Some(copy)
 }

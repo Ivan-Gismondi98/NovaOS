@@ -621,6 +621,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hash2curve"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1eaf40612d7d854743e7189228a6d528f0f6e8502cf6a0cb831d28a218b7f3f6"
+dependencies = [
+ "digest",
+ "elliptic-curve",
+]
+
+[[package]]
 name = "hash32"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1105,6 +1115,7 @@ dependencies = [
  "nova-package",
  "nova-partition",
  "nova-password-archive",
+ "nova-radio",
  "nova-recovery",
  "nova-repository",
  "nova-sdk",
@@ -1780,6 +1791,7 @@ dependencies = [
  "nova-program",
  "nova-rt",
  "nova-service",
+ "nova-wifi-client",
 ]
 
 [[package]]
@@ -2011,6 +2023,10 @@ dependencies = [
  "nova-evdev",
  "nova-input",
 ]
+
+[[package]]
+name = "nova-radio"
+version = "0.0.0"
 
 [[package]]
 name = "nova-random-driver"
@@ -2300,6 +2316,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-simulated-radio"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-ethernet",
+ "nova-ethernet-driver",
+ "nova-ethernet-port",
+ "nova-intel-ethernet",
+ "nova-radio",
+ "nova-rt",
+]
+
+[[package]]
 name = "nova-sound"
 version = "0.0.0"
 dependencies = [
@@ -2427,6 +2457,7 @@ dependencies = [
  "nova-secrets-client",
  "nova-service-declaration",
  "nova-session-door",
+ "nova-simulated-radio",
  "nova-sound",
  "nova-sound-driver",
  "nova-startup",
@@ -2436,6 +2467,7 @@ dependencies = [
  "nova-usb-driver",
  "nova-volumes",
  "nova-vpn-client",
+ "nova-wifi-client",
 ]
 
 [[package]]
@@ -2794,10 +2826,57 @@ dependencies = [
  "ccm",
  "cmac",
  "hmac",
+ "p256",
  "pbkdf2",
  "sha1",
  "sha2",
  "zeroize",
+]
+
+[[package]]
+name = "nova-wifi-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-wifi-protocol",
+]
+
+[[package]]
+name = "nova-wifi-protocol"
+version = "0.0.0"
+
+[[package]]
+name = "nova-wifi-router"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nova-radio",
+]
+
+[[package]]
+name = "nova-wifi-service"
+version = "0.0.0"
+dependencies = [
+ "nova-audit-log",
+ "nova-ethernet",
+ "nova-ethernet-port",
+ "nova-radio",
+ "nova-rt",
+ "nova-service",
+ "nova-wifi",
+ "nova-wifi-protocol",
+ "zeroize",
+]
+
+[[package]]
+name = "nova-wifi-test"
+version = "0.0.0"
+dependencies = [
+ "nova-identity-client",
+ "nova-identity-protocol",
+ "nova-rt",
+ "nova-supervision",
+ "nova-wifi-client",
 ]
 
 [[package]]
@@ -2860,6 +2939,7 @@ checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
+ "hash2curve",
  "primefield",
  "primeorder",
  "sha2",

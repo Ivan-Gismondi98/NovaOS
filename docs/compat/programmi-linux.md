@@ -34,6 +34,7 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi, e la presa delle [finestre](#finestre) |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
+| Attributi dei file | `listxattr`, `getxattr`, `setxattr`, `removexattr` e le varianti con `l` e `f` | L'elenco è sempre vuoto, il resto dà `EOPNOTSUPP`, come su un disco che non li conosce |
 | Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`, tranne che con `memfd_create`, dentro lo stesso processo. Finché il file è aperto, il contenuto conserva i propri indirizzi anche dopo `munmap`. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
@@ -81,7 +82,7 @@ Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [s
 
 Limiti:
 
-- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 63 in tutto: con una decina di processi insieme `fork` può rispondere `EMFILE`;
+- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 191 in tutto: con una ventina di processi insieme `fork` può rispondere `EMFILE`;
 - prese, `epoll` ed `eventfd` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono;
 - la porta locale scelta con `bind` prima di `connect` si ignora;
 - una porta TCP occupata si scopre con `listen`, non con `bind`;
@@ -142,9 +143,11 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)) |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 
+Se può modificare i documenti, un programma con finestre comincia dalla cartella `/documenti`; preferenze e file temporanei restano in `/dati` ([decisione 0310](../decisions/0310-programmi-linux-con-vulkan.md)).
+
 Limiti:
 
-- niente X11, OpenGL, Vulkan e blocco del puntatore;
+- niente X11, OpenGL e blocco del puntatore. Vulkan funziona solo se il pacchetto contiene un componente che disegna con il processore, come per [WordCraft](../apps/artcraft.md);
 - non si trascina tra finestre diverse, né verso le applicazioni di NOVA OS o da queste;
 - immagini e testi con formattazione si copiano solo dentro lo stesso programma;
 - un menu non può uscire dalla finestra: si sposta o si accorcia;
@@ -164,6 +167,7 @@ Limiti:
 - `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, trascinamento, e mille connessioni con richieste a caso, che non devono interrompere nulla;
 - `cargo test --package nova-linux-pulse`: riproduzione, ritardi, pausa, fine, posizioni, microfono negato, e duemila connessioni con richieste a caso;
 - `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, trascinamento, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
+- `cargo nova run --scenario wordcraft`: il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
 - `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat`, da `aplay` e con il protocollo di PulseAudio, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;

@@ -4,7 +4,8 @@ use zeroize::Zeroizing;
 
 use crate::cipher::{Receiver, Sender, key_index};
 use crate::elements::{
-    Agreement, RSN, Security, Ssid, Unsupported, VENDOR, push, request, security,
+    Agreement, Offer, RSN, RSN_EXTENSION, Security, Ssid, Unsupported, VENDOR, push, request,
+    security,
 };
 use crate::frame::{Address, Frame, ethernet};
 use crate::keys::{Passphrase, expand_sha1};
@@ -47,10 +48,7 @@ fn passphrases_match_the_standard() {
     ] {
         let name = Ssid::new(name.as_bytes()).unwrap();
         let expected = hex(expected);
-        assert_eq!(
-            &Passphrase::new(text, &name).unwrap().as_bytes()[..],
-            expected
-        );
+        assert_eq!(&Passphrase::new(text, &name).unwrap().master[..], expected);
     }
 }
 
@@ -59,7 +57,7 @@ fn only_valid_passphrases_are_accepted() {
     let name = Ssid::new(b"casa").unwrap();
     let digits = "0123456789abcdefABCDEF0123456789".repeat(2);
     let whole = Passphrase::new(&digits, &name).unwrap();
-    assert_eq!(whole.as_bytes()[..11], hex(&digits)[..11]);
+    assert_eq!(whole.master[..11], hex(&digits)[..11]);
     let long = "a".repeat(64) + "a";
     for wrong in [
         "",
@@ -140,34 +138,85 @@ fn rsn(group: u8, cipher: u8, agreements: &[u8], capabilities: u16) -> Vec<u8> {
 
 #[test]
 fn protections_are_recognized() {
-    use Security::{Open, Unsupported as No, Wpa2};
+    use Security::{Open, Unsupported as No, Wpa2, Wpa3};
     let mut old = Vec::new();
     push(&mut old, VENDOR, &[0, 0x50, 0xf2, 1, 1, 0]);
-    for (elements, has_privacy, expected, agreement) in [
-        (vec![], false, Open, None),
-        (vec![], true, No(Unsupported::Obsolete), None),
-        (old, true, No(Unsupported::Obsolete), None),
-        (rsn(4, 4, &[2], 0), true, Wpa2, Some(Agreement::Sha1)),
-        (rsn(4, 4, &[2, 6], 0), true, Wpa2, Some(Agreement::Sha256)),
-        // WPA2 e WPA3 insieme, con la protezione dei controlli possibile ma non obbligatoria.
-        (rsn(4, 4, &[2, 8], 0x80), true, Wpa2, Some(Agreement::Sha1)),
-        (rsn(4, 4, &[8], 0xc0), true, No(Unsupported::Wpa3), None),
-        (rsn(4, 4, &[1], 0), true, No(Unsupported::Enterprise), None),
-        (rsn(2, 4, &[2], 0), true, No(Unsupported::Obsolete), None),
-        (rsn(4, 9, &[2], 0), true, No(Unsupported::Unknown), None),
-        (vec![RSN, 2, 9, 0], true, No(Unsupported::Unknown), None),
-        (vec![RSN, 2, 1, 0], true, No(Unsupported::Enterprise), None),
+    let none = Offer::default();
+    let wpa2 = |agreement, protects| Offer {
+        wpa2: Some(agreement),
+        protects,
+        ..none
+    };
+    let wpa3 = |wpa2, is_direct| Offer {
+        wpa2,
+        has_wpa3: true,
+        is_direct,
+        protects: true,
+    };
+    let direct = [rsn(4, 4, &[8], 0xc0), vec![RSN_EXTENSION, 1, 0x20]].concat();
+    let mut codes = rsn(4, 4, &[8], 0xc0);
+    codes[1] += 6;
+    let with_codes = |kind: u8| [&codes[..], &[0, 0, 0, 0x0f, 0xac, kind]].concat();
+    for (elements, has_privacy, expected, offer) in [
+        (vec![], false, Open, none),
+        (vec![], true, No(Unsupported::Obsolete), none),
+        (old, true, No(Unsupported::Obsolete), none),
+        (rsn(4, 4, &[2], 0), true, Wpa2, wpa2(Agreement::Sha1, false)),
+        (
+            rsn(4, 4, &[2, 6], 0),
+            true,
+            Wpa2,
+            wpa2(Agreement::Sha256, false),
+        ),
+        (
+            rsn(4, 4, &[6], 0xc0),
+            true,
+            Wpa2,
+            wpa2(Agreement::Sha256, true),
+        ),
+        (
+            rsn(4, 4, &[2, 8], 0x80),
+            true,
+            Wpa3,
+            wpa3(Some(Agreement::Sha1), false),
+        ),
+        // WPA3 senza la protezione dei messaggi di controllo non esiste.
+        (
+            rsn(4, 4, &[2, 8], 0),
+            true,
+            Wpa2,
+            wpa2(Agreement::Sha1, false),
+        ),
+        (rsn(4, 4, &[8], 0xc0), true, Wpa3, wpa3(None, false)),
+        (direct, true, Wpa3, wpa3(None, true)),
+        (with_codes(6), true, Wpa3, wpa3(None, false)),
+        (with_codes(12), true, No(Unsupported::Unknown), none),
+        (rsn(4, 4, &[1], 0), true, No(Unsupported::Enterprise), none),
+        (rsn(2, 4, &[2], 0), true, No(Unsupported::Obsolete), none),
+        (rsn(4, 9, &[2], 0), true, No(Unsupported::Unknown), none),
+        (vec![RSN, 2, 9, 0], true, No(Unsupported::Unknown), none),
+        (vec![RSN, 2, 1, 0], true, No(Unsupported::Enterprise), none),
         (
             vec![RSN, 8, 1, 0, 0, 0x0f, 0xac, 4, 0xff, 0xff],
             true,
             No(Unsupported::Unknown),
-            None,
+            none,
         ),
     ] {
-        assert_eq!(security(&elements, has_privacy), (expected, agreement));
+        assert_eq!(security(&elements, has_privacy), (expected, offer));
     }
-    let own = request(Agreement::Sha1);
-    assert_eq!(security(&own, true), (Wpa2, Some(Agreement::Sha1)));
+    for (request, expected) in [
+        (
+            request(Agreement::Sha1, false, false),
+            (Wpa2, wpa2(Agreement::Sha1, false)),
+        ),
+        (
+            request(Agreement::Sae, true, true),
+            (Wpa3, wpa3(None, true)),
+        ),
+    ] {
+        assert_eq!(security(&request, true), expected);
+    }
 }
 
 #[test]

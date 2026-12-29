@@ -43,6 +43,7 @@ use nova_update_client::{
     Error as UpdateError, Reply as UpdateReply, Request as UpdateRequest, Updates,
 };
 use nova_vpn_client::Vpn;
+use nova_wifi_client::{Request as WifiRequest, Wifi};
 
 use crate::audit::Audit;
 use crate::lock::for_service;
@@ -89,6 +90,7 @@ enum Target {
     Display,
     Preferences,
     Vpn,
+    Wifi,
 }
 
 impl Target {
@@ -109,6 +111,7 @@ impl Target {
             Self::Display => nova_display_client::SERVICE,
             Self::Preferences => nova_preferences_client::SERVICE,
             Self::Vpn => nova_vpn_client::SERVICE,
+            Self::Wifi => nova_wifi_client::SERVICE,
         }
     }
 }
@@ -304,6 +307,29 @@ impl Remote for Network {
 
     fn receive(&self) -> Result<Self, Problem> {
         self.receive_share(NOW)?.map_err(Problem::Network)
+    }
+}
+
+impl Remote for Wifi {
+    const TARGET: Target = Target::Wifi;
+    /// Chiede sempre un canale per la sessione dell'utente indicato.
+    type Request<'a> = &'a str;
+    type Reply = Self;
+
+    fn new(channel: Channel) -> Self {
+        Self(channel)
+    }
+
+    fn into_channel(self) -> Channel {
+        self.0
+    }
+
+    fn send(&self, user: &&str) -> Result<(), Problem> {
+        Ok(Self::send(self, &WifiRequest::OpenSession(user), NOW)?)
+    }
+
+    fn receive(&self) -> Result<Self, Problem> {
+        Self::receive(self, NOW)?.map_err(Problem::Wifi)
     }
 }
 
@@ -549,6 +575,7 @@ pub(crate) struct Services {
     pub(crate) has_display: bool,
     pub(crate) has_preferences: bool,
     pub(crate) has_vpn: bool,
+    has_wifi: bool,
     pub(crate) audit: Audit,
     pub(crate) signals: Signals,
     cable: Cable,
@@ -566,6 +593,7 @@ pub(crate) struct Services {
     display: Link,
     preferences: Link,
     vpn: Link,
+    wifi: Link,
     /// Risposte del gestore per i due collegamenti di cui conta sapere quando cambiano.
     display_answers: u32,
     preferences_answers: u32,
@@ -641,6 +669,7 @@ impl Services {
             has_display: false,
             has_preferences: false,
             has_vpn: false,
+            has_wifi: false,
             audit,
             signals: Signals::new(),
             cable: Cable::new(),
@@ -656,6 +685,7 @@ impl Services {
             display: Link::Closed,
             preferences: Link::Closed,
             vpn: Link::Closed,
+            wifi: Link::Closed,
             display_answers: 0,
             preferences_answers: 0,
             report,
@@ -707,6 +737,7 @@ impl Services {
         self.has_display |= name == nova_display_client::SERVICE;
         self.has_preferences |= name == nova_preferences_client::SERVICE;
         self.has_vpn |= name == nova_vpn_client::SERVICE;
+        self.has_wifi |= name == nova_wifi_client::SERVICE;
         self.needs.push(Needs {
             service: name.into(),
             devices: declaration.devices.clone(),
@@ -839,6 +870,7 @@ impl Services {
             Target::Display => &mut self.display,
             Target::Preferences => &mut self.preferences,
             Target::Vpn => &mut self.vpn,
+            Target::Wifi => &mut self.wifi,
             Target::Audit | Target::Signals | Target::Cable | Target::Identity => {
                 &mut self.identity
             }
@@ -901,6 +933,14 @@ impl Services {
             return Ok(None);
         }
         self.open_optional(base)
+    }
+
+    /// Canale verso il servizio Wi-Fi per la sessione di un utente. Manca se non c'è una scheda.
+    pub(crate) fn open_wifi(&mut self, base: &Base, user: &str) -> Result<Option<Wifi>, Problem> {
+        if !self.has_wifi {
+            return Ok(None);
+        }
+        self.ask_optional::<Wifi>(base, &user)
     }
 
     /// Apre la sessione di un utente nel servizio della VPN, che parte solo quando serve.
@@ -1054,6 +1094,7 @@ impl Services {
                 | Problem::Updates(_)
                 | Problem::Clock(_)
                 | Problem::Network(_)
+                | Problem::Wifi(_)
                 | Problem::Audio(_)
                 | Problem::Vpn(_)
                 | Problem::Sounds(_)

@@ -35,7 +35,7 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 | Risorsa | Limite |
 |---|---|
 | File aperti per canale | 64 |
-| Canali serviti insieme | 63 |
+| Canali serviti insieme | 191 |
 | Blocchi per canale | 128 |
 | Percorso | 960 byte |
 | Memoria condivisa | Una per canale, fino a 4 MiB |

@@ -1,6 +1,7 @@
 //! File e cartelle con la libreria standard. La cartella corrente è `/dati`, modificabile; `/programmi` è in
 //! sola lettura.
 
+use std::ffi::{CStr, c_long};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
@@ -8,7 +9,7 @@ use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::Path;
 use std::{env, io, ptr};
 
-use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code};
+use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code, syscall};
 
 const LINES: usize = 20_000;
 const PRIVATE: i32 = 2;
@@ -70,6 +71,7 @@ pub(crate) fn check() -> io::Result<()> {
     env::set_current_dir("/dati")?;
 
     check_errors();
+    check_attributes();
     map_files()?;
 
     // Più file di quanti il servizio ne tenga aperti insieme: l'errore è quello di Linux.
@@ -163,6 +165,29 @@ fn check_errors() {
     ] {
         assert_eq!(kind(result), Err(expected));
     }
+}
+
+/// I file non hanno attributi: è diverso da una chiamata sconosciuta, davanti alla quale un programma non salva.
+fn check_attributes() {
+    const LIST: c_long = 194;
+    const GET: c_long = 191;
+    const SET: c_long = 188;
+    let call = |number, path: &CStr, value: &[u8]| {
+        let name = c"user.prova".as_ptr();
+        // SAFETY: le stringhe finiscono con uno zero, e la lunghezza è quella di `value`, che il kernel legge soltanto o,
+        // essendo vuoto, non tocca.
+        let result =
+            unsafe { syscall(number, path.as_ptr(), name, value.as_ptr(), value.len(), 0) };
+        let error = io::Error::last_os_error().raw_os_error();
+        if result < 0 { Err(error) } else { Ok(result) }
+    };
+    let file = c"lavoro/uno.txt";
+    // SAFETY: con una lunghezza di zero l'elenco non si scrive.
+    let listed = unsafe { syscall(LIST, file.as_ptr(), ptr::null::<u8>(), 0_usize) };
+    assert_eq!(listed, 0);
+    assert_eq!(call(GET, file, b""), Err(Some(95)));
+    assert_eq!(call(SET, file, b"x"), Err(Some(95)));
+    assert_eq!(call(GET, c"lavoro/assente", b""), Err(Some(2)));
 }
 
 fn map_files() -> io::Result<()> {
