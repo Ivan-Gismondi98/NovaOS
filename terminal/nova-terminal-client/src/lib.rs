@@ -21,6 +21,13 @@ pub use nova_terminal::{Settings, Size};
 
 /// Nome del servizio.
 pub const SERVICE: &str = "terminale";
+/// Un programma di NOVA OS riceve come servizi, con questi nomi, ciò che uno per Linux riceve tra i dati di avvio: i tre
+/// handle di `nova_linux_signals::Ends`.
+pub const SIGNALS: [&str; 3] = [
+    "terminale-segnali",
+    "terminale-avvisi",
+    "terminale-risposte",
+];
 
 /// Richieste e risposte. I numeri sono di 8 byte.
 pub mod protocol {

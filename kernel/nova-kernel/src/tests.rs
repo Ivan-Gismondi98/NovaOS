@@ -212,6 +212,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustystore"
         | "rustyvault"
         | "rustyvault-copia"
+        | "shell-dal-vivo"
         | "terminale"
         | "browser"
         | "browser-siti"

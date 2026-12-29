@@ -145,7 +145,7 @@ pub(crate) fn separate_real(
 ) -> Result<[PathBuf; 2], Error> {
     let programs = prepare_real(directory, programs)?;
     let [system, data] = separate(directory, &programs)?;
-    for folder in ["programmi/sistema", "voce"] {
+    for folder in ["programmi/sistema", "programmi/compatibilita", "voce"] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
     Ok([system, data])
@@ -1214,6 +1214,8 @@ const PAST_OPERATIONS: &str =
     include_str!("../../../graphics/nova-desktop-test/examples/scrivania/registro.txt");
 /// Manifesto di RustyMonitor.
 const MONITOR: &str = include_str!("../../../graphics/rusty-monitor/applicazione.txt");
+/// Manifesto della shell in RustyTerminal.
+const TERMINAL: &str = include_str!("../../../terminal/nova-brush/applicazione.txt");
 /// Documenti di mario e di anna. Li conosce anche `graphics/nova-desktop-test`, `examples/scrivania/files.rs`.
 pub(crate) const DOCUMENTS: [(&str, &str); 5] = [
     ("Ricette/pane.txt", "Farina\nAcqua\nLievito\n"),
@@ -1470,6 +1472,11 @@ fn prepare_desktop<'a>(
             add_translator(directory, &linux::translator()?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
         }
+        Script::Shell => {
+            install_terminal(&content, programs)?;
+            install_documents(&content, &[])?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = rustyterminal\n")
+        }
         Script::Terminal => {
             install_tools(directory, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = strumenti\n")
@@ -1704,6 +1711,7 @@ fn prepare_real<'a>(
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
     }
+    install_terminal(&content, programs)?;
     add_services(directory)?;
     add_voice(&content)?;
     natural_voice::add(&content, None)?;
@@ -1737,6 +1745,38 @@ fn install_system(
     Ok(())
 }
 
+/// Comandi della shell.
+const SHELL_COMMANDS: [&str; 15] = [
+    "brush", "cat", "cp", "date", "head", "ls", "mkdir", "mv", "rm", "rmdir", "sleep", "sort",
+    "tail", "touch", "wc",
+];
+
+/// La shell di NOVA OS e la finestra in cui si usa.
+fn install_terminal(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let folder = content.join("programmi/sistema/rustyterminal");
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join(nova_app_manifest::FILE), TERMINAL)?;
+    fs::copy(
+        find(programs, "brush")?,
+        folder.join(nova_app_manifest::PROGRAM),
+    )?;
+    // I comandi che la shell può avviare: lei stessa, per eseguire uno script.
+    let commands = folder.join("comandi");
+    fs::create_dir_all(&commands)?;
+    for name in SHELL_COMMANDS {
+        fs::copy(find(programs, name)?, commands.join(name))?;
+    }
+    add_terminal(content, programs)
+}
+
+/// La finestra di tutti i programmi che si usano da un terminale.
+fn add_terminal(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let folder = content.join("programmi/compatibilita");
+    fs::create_dir_all(&folder)?;
+    fs::copy(find(programs, "terminale")?, folder.join("terminale"))?;
+    Ok(())
+}
+
 /// Installa un'applicazione per Linux che si usa da un terminale, e ciò che serve per eseguirla.
 fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
     let content = content_path(directory);
@@ -1748,9 +1788,7 @@ fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), E
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, &linux::translator()?)?;
-    let terminal = content.join("programmi/compatibilita/terminale");
-    fs::copy(find(programs, "terminale")?, terminal)?;
-    Ok(())
+    add_terminal(&content, programs)
 }
 
 /// RustyDisks, e il servizio che ripara per suo conto.
@@ -2234,6 +2272,74 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
         ("/utenti/1001/documenti/.cestino/1/elemento", DOCUMENTS[3].1),
     ] {
         expect_file(&volume, path, expected.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Righe scritte da mario nello scenario `shell-dal-vivo`.
+const SHELL_HISTORY: &str = "echo prova riuscita\n\
+                             echo read > leggi\n\
+                             brush leggi\n\
+                             while true; do true; done\n\
+                             echo ciao > nota.txt\n\
+                             mkdir prove vecchie\n\
+                             cp lettera.txt bozza.txt\n\
+                             cp bozza.txt prove\n\
+                             mv prove/bozza.txt prove/copia.txt\n\
+                             rm bozza.txt\n\
+                             rm -r vecchie\n\
+                             ls\n\
+                             cat prove/copia.txt\n\
+                             sleep 300\n\
+                             head -n 1 lettera.txt; tail -n 1 lettera.txt; sort bilancio.csv; wc -l lettera.txt\n\
+                             date > ora.txt; wc -l ora.txt; mkdir vuota; rmdir vuota; rm ora.txt\n\
+                             exit\n\
+                             while true; do true; done\n";
+
+/// Ciò che gli utenti hanno chiesto alla shell è sul disco, e un comando senza permesso non ha lasciato nulla.
+pub(crate) fn check_shell_files(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for (path, expected) in [
+        ("/utenti/1000/documenti/leggi", "read\n"),
+        ("/utenti/1000/documenti/nota.txt", "ciao\n"),
+        // Copiato, spostato e poi eliminato nella cartella di partenza.
+        ("/utenti/1000/documenti/prove/copia.txt", DOCUMENTS[4].1),
+        ("/utenti/1000/documenti/lettera.txt", DOCUMENTS[4].1),
+        ("/utenti/1001/documenti/lettera.txt", DOCUMENTS[4].1),
+        (
+            "/utenti/1000/applicazioni/standard/rustyterminal/cronologia",
+            SHELL_HISTORY,
+        ),
+    ] {
+        expect_file(&volume, path, expected.as_bytes())?;
+    }
+    let expected: [(&str, &[&str]); 3] = [
+        // Senza `bozza.txt` e la cartella `vecchie`, che mario ha eliminato, e senza file incompleti.
+        (
+            "1000/documenti",
+            &[
+                "Ricette",
+                "Viaggi",
+                "bilancio.csv",
+                "leggi",
+                "lettera.txt",
+                "nota.txt",
+                "prove",
+            ],
+        ),
+        ("1000/documenti/prove", &["copia.txt"]),
+        // Senza ciò che anna non poteva creare.
+        (
+            "1001/documenti",
+            &["Ricette", "Viaggi", "bilancio.csv", "lettera.txt"],
+        ),
+    ];
+    for (folder, expected) in expected {
+        let mut names = list(&volume, &format!("/utenti/{folder}"))?;
+        names.sort();
+        if names != expected {
+            return Err(format!("contenuto inatteso in {folder}: {names:?}").into());
+        }
     }
     Ok(())
 }

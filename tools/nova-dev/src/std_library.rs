@@ -15,7 +15,10 @@ use crate::{Error, cargo, image, volume};
 
 const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
-const PROGRAMS: [(&str, &str, &str); 43] = [
+/// Comandi per i file della shell.
+const COMMANDS_DIRECTORY: &str = "terminal/nova-commands";
+
+const PROGRAMS: [(&str, &str, &str); 57] = [
     ("browser/nova-browser", "nova-browser", "nova-browser"),
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
@@ -147,6 +150,20 @@ const PROGRAMS: [(&str, &str, &str); 43] = [
     ("graphics/prototype", "nova-ui-prototype", "grafica"),
     ("third_party/hexyl", "hexyl", "hexyl"),
     (volume::SHELL_DIRECTORY, "brush", "brush"),
+    (COMMANDS_DIRECTORY, "cat", "cat"),
+    (COMMANDS_DIRECTORY, "cp", "cp"),
+    (COMMANDS_DIRECTORY, "date", "date"),
+    (COMMANDS_DIRECTORY, "head", "head"),
+    (COMMANDS_DIRECTORY, "ls", "ls"),
+    (COMMANDS_DIRECTORY, "mkdir", "mkdir"),
+    (COMMANDS_DIRECTORY, "mv", "mv"),
+    (COMMANDS_DIRECTORY, "rm", "rm"),
+    (COMMANDS_DIRECTORY, "rmdir", "rmdir"),
+    (COMMANDS_DIRECTORY, "sleep", "sleep"),
+    (COMMANDS_DIRECTORY, "sort", "sort"),
+    (COMMANDS_DIRECTORY, "tail", "tail"),
+    (COMMANDS_DIRECTORY, "touch", "touch"),
+    (COMMANDS_DIRECTORY, "wc", "wc"),
 ];
 
 /// Servizi che ne hanno bisogno: cartella ed eseguibile. Quello grafico la richiede solo per essere compilato.

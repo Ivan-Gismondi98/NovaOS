@@ -52,7 +52,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-screen-reader`: [lettore dello schermo](../design/componenti.md#lettore-schermo), a cui si dà una voce;
 - `voice/nova-voice`: [voce italiana](../decisions/0172-voce-italiana.md) del lettore, con un workspace proprio e licenza GPL-3.0-or-later;
 - `voice/nova-natural-voice` e `voice/nova-voice-protocol`: [voce naturale](../decisions/0275-voce-naturale.md) e messaggi con cui `nova-voice` la usa. La prima ha un workspace proprio e richiede un processore con AVX2;
-- `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio;
+- `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio. `terminal/nova-line-editor`: la riga che si corregge. `terminal/nova-commands`: i comandi per i file;
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
 - `storage/nova-vfs`, `storage/nova-filesystem`, `storage/nova-fat` e `storage/nova-ntfs`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT, exFAT e NTFS;
 - `storage/nova-volume-name`: nome di un volume, letto senza aprirlo;
@@ -87,7 +87,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
@@ -316,6 +316,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `inattivita` | Lo schermo si blocca dopo un minuto senza usare il computer, e la password mostra di nuovo la finestra. Dura circa 90 secondi |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
+| `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, file sul disco |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |

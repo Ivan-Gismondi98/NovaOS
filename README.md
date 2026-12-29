@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 34% fatto, 66% da fare.**
 
-Su 315 voci, 8 sono complete, 239 funzionano solo in QEMU e 68 sono da fare.
+Su 315 voci, 8 sono complete, 241 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 315 voci, 8 sono complete, 239 funzionano solo in QEMU e 68 sono da fare.
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 12 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 82 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 84 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -459,7 +459,13 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
 
-- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione. La [shell di NOVA OS](docs/apps/shell.md) è brush, compatibile con bash e scritta in Rust: per ora esegue script, e in QEMU otto danno gli stessi risultati di bash. Non è ancora in RustyTerminal.
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione.
+
+![RustyTerminal in NOVA OS con la shell del sistema: a sinistra file copiati, spostati, eliminati ed elencati, e una pausa fermata con Ctrl+C; a destra, in NOVA Deep Blue, le modifiche rifiutate senza il permesso](docs/design/prototipo/nova-os-shell.jpg)
+
+*Schermate reali in QEMU, affiancate: la shell di NOVA OS.*
+
+- RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. In QEMU otto script danno gli stessi risultati di bash.
 
 ![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
 

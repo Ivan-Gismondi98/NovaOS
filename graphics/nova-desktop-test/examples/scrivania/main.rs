@@ -15,6 +15,7 @@ mod security;
 mod services;
 mod session;
 mod setup;
+mod shell;
 mod shot;
 mod store;
 mod terminal;
@@ -35,7 +36,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, BROWSER, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session,
-    TOOLS, Target, VAULT, WINDOWS,
+    TERMINAL, TOOLS, Target, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -1734,6 +1735,147 @@ fn mario_terminal(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// La shell di NOVA OS dal vivo: permessi, correzione, cronologia, tastiera ai programmi avviati, Ctrl+C e chiusura.
+fn mario_shell(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.write("echo prva")?;
+    session.key(LEFT)?;
+    session.key(LEFT)?;
+    session.write("o")?;
+    session.key(END)?;
+    session.write(" riuscita")?;
+    session.key(ENTER)?;
+    session.look("corretta")?;
+    // Ciò che si scrive mentre un comando lavora comparirebbe subito, prima della sua uscita.
+    session.write("echo read > leggi")?;
+    session.key(ENTER)?;
+    session.look("scritto")?;
+    session.write("brush leggi")?;
+    session.key(ENTER)?;
+    session.look("in-attesa")?;
+    session.write("ciao")?;
+    session.key(ENTER)?;
+    session.look("letta")?;
+    session.key(UP)?;
+    session.look("cronologia")?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    session.control(COPY)?;
+    session.look("interrotto")?;
+    session.write("while true; do true; done")?;
+    session.key(ENTER)?;
+    session.look("ciclo")?;
+    session.control(COPY)?;
+    session.look("ciclo-interrotto")?;
+    session.write("echo ciao > nota.txt")?;
+    session.key(ENTER)?;
+    session.look("nota")?;
+    session.write("echo let")?;
+    session.key(TAB)?;
+    session.look("completata")?;
+    // Abbandona la riga.
+    session.control(COPY)?;
+    session.look("abbandonata")?;
+    for (line, screen) in [
+        ("mkdir prove vecchie", "cartelle"),
+        ("cp lettera.txt bozza.txt", "copiato"),
+        ("cp bozza.txt prove", "nella-cartella"),
+        ("mv prove/bozza.txt prove/copia.txt", "spostato"),
+        ("rm bozza.txt", "eliminato"),
+        // Una cartella: `rm` legge la risposta dalla tastiera.
+        ("rm -r vecchie", "conferma"),
+    ] {
+        session.write(line)?;
+        session.key(ENTER)?;
+        session.look(screen)?;
+    }
+    session.write("s")?;
+    session.key(ENTER)?;
+    session.look("cartella-eliminata")?;
+    session.write("ls")?;
+    session.key(ENTER)?;
+    session.look("elenco")?;
+    session.write("cat prove/copia.txt")?;
+    session.key(ENTER)?;
+    session.look("letto")?;
+    session.write("sleep 300")?;
+    session.key(ENTER)?;
+    session.look("pausa")?;
+    session.control(COPY)?;
+    session.look("pausa-interrotta")?;
+    session.write(
+        "head -n 1 lettera.txt; tail -n 1 lettera.txt; sort bilancio.csv; wc -l lettera.txt",
+    )?;
+    session.key(ENTER)?;
+    session.look("righe")?;
+    session.write("date > ora.txt; wc -l ora.txt; mkdir vuota; rmdir vuota; rm ora.txt")?;
+    session.key(ENTER)?;
+    session.look("data")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    // I permessi e la cronologia restano.
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("riaperta")?;
+    session.key(UP)?;
+    session.key(UP)?;
+    session.look("conservata")?;
+    session.control(COPY)?;
+    session.write("while true; do true; done")?;
+    session.key(ENTER)?;
+    session.look("ancora-il-ciclo")?;
+    session.close_window()?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("fermata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// anna fa solo leggere i documenti: un comando che li cambia è rifiutato.
+fn anna_shell(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.touch(Part::Menu, "Consenti fino all'uscita")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    session.look("aperta")?;
+    session.write("echo prova > nuovo.txt")?;
+    session.key(ENTER)?;
+    session.look("rifiutato")?;
+    session.write("touch vuoto.txt")?;
+    session.key(ENTER)?;
+    session.look("non-creato")?;
+    session.write("rm lettera.txt")?;
+    session.key(ENTER)?;
+    session.look("non-eliminato")?;
+    session.write("cat lettera.txt")?;
+    session.key(ENTER)?;
+    session.look("solo-lettura")?;
+    // Si avviano solo i comandi del sistema.
+    session.write("/applicazione/programma")?;
+    session.key(ENTER)?;
+    session.look("programma-rifiutato")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Un programma per Linux con una finestra propria: testo, puntatore, menu e dimensioni.
@@ -3611,6 +3753,11 @@ const SHOTS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_shot, End::ShutDown),
 ];
 
+const SHELLS: [Turn; 2] = [
+    ("mario", "", mario_shell, End::LogOut),
+    ("anna", DEEP_BLUE, anna_shell, End::ShutDown),
+];
+
 const TERMINALS: [Turn; 2] = [
     ("mario", "", mario_terminal, End::LogOut),
     ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
@@ -4194,6 +4341,7 @@ fn main() -> Outcome {
             let expected = output.join(format!("{name}.bgrx"));
             return shot::check(Path::new(&saved), &expected, arguments.next().as_deref());
         }
+        Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),

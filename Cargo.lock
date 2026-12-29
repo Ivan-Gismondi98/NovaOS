@@ -1052,6 +1052,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-commands"
+version = "0.0.0"
+
+[[package]]
 name = "nova-dev"
 version = "0.0.0"
 dependencies = [
@@ -1634,6 +1638,13 @@ dependencies = [
  "nova-rt",
  "nova-secrets-client",
  "nova-system-sounds-client",
+]
+
+[[package]]
+name = "nova-line-editor"
+version = "0.0.0"
+dependencies = [
+ "unicode-width",
 ]
 
 [[package]]

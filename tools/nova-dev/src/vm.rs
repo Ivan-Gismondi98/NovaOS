@@ -319,6 +319,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
+        Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
@@ -452,6 +453,7 @@ pub(crate) fn boot(
             network::check_names(&work_dir.0)?;
             volume::check_names(&work_dir.0)?;
         }
+        Devices::Desktop(Script::Shell) => volume::check_shell_files(&work_dir.0)?,
         Devices::Desktop(Script::Zoom) => volume::check_zoom(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,

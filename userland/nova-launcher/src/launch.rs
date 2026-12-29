@@ -36,6 +36,9 @@ const COMPATIBILITY: &str = "/programmi/compatibilita";
 const TRANSLATOR: &str = "/programmi/compatibilita/linux";
 /// RustyTerminal, per le applicazioni che si usano da un terminale.
 const TERMINAL: &str = "/programmi/compatibilita/terminale";
+/// Comandi della shell, nella cartella dell'applicazione, e dove la shell li vede: avvia solo ciò che si trova lì.
+const COMMANDS: &str = "comandi";
+const SHELL_COMMANDS: &str = "/programmi";
 /// Memoria di un'applicazione per Linux, che di solito carica anche le proprie librerie. È un limite, da dividere tra i
 /// suoi processi.
 const LINUX_MEMORY: u64 = 128 << 20;
@@ -79,6 +82,9 @@ pub fn supports_linux() -> bool {
 /// servizi riceve soltanto la rete: non saprebbe usare gli altri. Se si usa da un terminale parte RustyTerminal, con
 /// ciò che spetta all'applicazione e una finestra: la avvia lui, e tiene per sé lo schermo.
 ///
+/// La shell di NOVA OS si apre allo stesso modo. Riceve i documenti concessi, in cui comincia, la sua cartella `/dati` e i
+/// comandi in `/programmi`, in sola lettura. Nessun servizio: né rete, né audio, né segreti.
+///
 /// Un'applicazione con il motore delle pagine riceve anche quel traduttore, per avviarlo: il motore vede solo ciò che lei
 /// gli dà, e consuma i suoi thread e la sua memoria.
 pub fn command(
@@ -97,8 +103,15 @@ pub fn command(
         .join(&application.name);
     fs::create_dir_all(&private)?;
     let is_linux = application.manifest.platform == Platform::Linux;
+    let is_shell = !is_linux && application.manifest.uses_terminal;
     let mut command = if is_linux {
         linux_command(application, &private)?
+    } else if is_shell {
+        let has_documents = [Resource::Documents, Resource::DocumentChanges];
+        shell_command(
+            application,
+            has_documents.iter().any(|one| allowed.contains(*one)),
+        )?
     } else {
         let mut command = Command::new(application.directory.join(PROGRAM));
         command.env_clear();
@@ -133,20 +146,21 @@ pub fn command(
         fs::create_dir_all(&documents)?;
         command.folder("/documenti", documents, can_change);
     }
-    if let Some(secrets) = secrets.filter(|_| !is_linux) {
+    if let Some(secrets) = secrets.filter(|_| !is_linux && !is_shell) {
         give(&mut command, nova_secrets_client::SERVICE, secrets.0);
     }
-    if let Some(audio) = audio {
+    if let Some(audio) = audio.filter(|_| !is_shell) {
         give(&mut command, nova_audio_client::SERVICE, audio.0);
     }
     if allowed.contains(Resource::Notifications)
         && !is_linux
+        && !is_shell
         && let Some(Ok(sounds)) = sounds.map(|sounds| sounds.share_application(TIMEOUT))
     {
         give(&mut command, nova_system_sounds_client::SERVICE, sounds.0);
     }
     if let Some(display) = display.filter(|_| application.manifest.has_window()) {
-        let other = match (is_linux, uses_engine) {
+        let other = match (is_linux || is_shell, uses_engine) {
             (true, _) => LINUX_MEMORY,
             (_, true) => ENGINE_MEMORY,
             _ => 0,
@@ -159,6 +173,7 @@ pub fn command(
         has_local: allowed.contains(Resource::LocalNetwork),
     };
     if allowed.contains(Resource::Network)
+        && !is_shell
         && let Some(Ok(network)) = network.map(|network| {
             let application = nova_net_client::Application {
                 profile: application.profile as u8,
@@ -169,6 +184,27 @@ pub fn command(
     {
         give(&mut command, nova_net_client::SERVICE, network.0);
     }
+    Ok(command)
+}
+
+/// RustyTerminal con la shell del sistema. Un'applicazione installata non può ancora chiederlo: per funzionare in un
+/// terminale un programma di NOVA OS deve conoscerne il servizio, che non è tra quelli offerti a chi le scrive.
+fn shell_command(application: &Application, has_documents: bool) -> io::Result<Command> {
+    if !application.is_system {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let program = Path::new("/applicazione").join(PROGRAM);
+    let home = if has_documents { "/documenti" } else { "/dati" };
+    let mut command = Command::new(TERMINAL);
+    command
+        .arg(&application.manifest.title)
+        .arg(program)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", SHELL_COMMANDS)
+        .env("LANG", "C.UTF-8")
+        // La shell comincia da `HOME`: chi la avvia vede i documenti in un altro percorso.
+        .folder(SHELL_COMMANDS, application.directory.join(COMMANDS), false);
     Ok(command)
 }
 

@@ -107,7 +107,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 | Tema | Candidato | Fonte |
 |---|---|---|
 | Caricatore di avvio | Programma proprio in Rust, per ora in prova. Limine resta il loader del sistema | [0182](0182-caricatore-in-rust.md) |
-| Shell | `brush`, compatibile con bash e in Rust. Piano approvato, prima tappa realizzata | [0251](0251-shell.md) |
+| Shell | `brush`, compatibile con bash e in Rust. Si usa in RustyTerminal, con comandi propri per i file; da rivedere | [0251](0251-shell.md), [0284](0284-shell-dal-vivo.md), [0295](0295-comandi-per-i-file.md) |
 | Caratteri cinesi, giapponesi e coreani | Pacchetti da installare a parte, scelta di Il Señor del 28 dicembre 2026. Piano approvato, prima tappa realizzata | [0252](0252-caratteri-cjk.md) |
 | Rendering | `wgpu`, da validare | Cap. 17 |
 | Eseguibili nativi | ELF, da validare | REV4, cap. 36.3 |
@@ -365,7 +365,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0248](0248-impostazioni-nel-launcher.md) | Singole impostazioni nella ricerca del launcher | Presa per delega, da rivedere |
 | [0249](0249-una-parte-dello-schermo.md) | RustyShot conserva una parte dello schermo | Presa per delega, da rivedere |
 | [0250](0250-ebraico-e-arabo.md) | Ebraico, arabo e scrittura da destra a sinistra | Presa per delega, da rivedere |
-| [0251](0251-shell.md) | Shell di NOVA OS | Piano approvato; prima tappa da rivedere |
+| [0251](0251-shell.md) | Shell di NOVA OS | Piano approvato; tappe realizzate, da rivedere |
 | [0252](0252-caratteri-cjk.md) | Caratteri cinesi, giapponesi e coreani | Piano approvato; prima tappa realizzata |
 | [0219](0219-pagina-delle-schede.md) | Finestre per autorizzare le schede | Approvata; dettagli per delega, da rivedere |
 | [0160](0160-avvio-da-chiavetta.md) | Avvio del sistema da una chiavetta | Approvata per delega, da rivedere |
@@ -434,12 +434,14 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0281](0281-trascinamento-nei-programmi-linux.md) | Trascinamento dentro i programmi per Linux | Sviluppata con la delega del 29 dicembre, da rivedere |
 | [0282](0282-data-e-ora-dalla-rete.md) | Data e ora dalla rete, solo con risposte firmate | Da rivedere |
 | [0283](0283-nomi-cifrati.md) | Nomi cifrati con DNS su TLS, mai in chiaro se il server non risponde | Da rivedere |
+| [0284](0284-shell-dal-vivo.md) | La shell di NOVA OS dal vivo in RustyTerminal | Presa per delega, da rivedere |
 | [0285](0285-profili-di-sistema.md) | Profili di sistema Balanced, Performance ed Efficiency | Da rivedere |
 | [0286](0286-sospensione-in-memoria.md) | Sospensione in memoria | Da rivedere |
 | [0288](0288-avviso-di-memoria-quasi-piena.md) | Avviso del kernel quando la memoria sta finendo | Presa per delega, da rivedere |
 | [0290](0290-schede-di-rete-realtek.md) | Schede di rete Realtek | Approvata per delega, da rivedere |
 | [0291](0291-chiavetta-per-computer-senza-uefi.md) | Chiavetta avviabile dai computer senza UEFI | Approvata per delega, da rivedere |
 | [0292](0292-numeri-casuali-senza-generatore.md) | Numeri casuali sui processori senza generatore | Approvata per delega, da rivedere anche con un esperto |
+| [0295](0295-comandi-per-i-file.md) | Comandi propri per i file nella shell, invece di quelli di uutils | Presa per delega, da rivedere |
 | [0298](0298-stato-di-secure-boot.md) | Stato di Secure Boot nel sistema in funzione: attivo, spento o sconosciuto | Da rivedere |
 | [0300](0300-schede-e-impostazioni-del-browser.md) | Schede, impostazioni e notifiche dei siti in NOVA Browser | Approvata per delega, da rivedere |
 | [0301](0301-resa-dei-siti.md) | Resa dei siti di oggi in NOVA Browser | Approvata per delega, da rivedere |

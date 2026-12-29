@@ -17,6 +17,11 @@ pub trait Stream: std::io::Read + std::io::Write + Send + Sync {
     /// Clones the stream into a boxed trait object.
     fn clone_box(&self) -> Box<dyn Stream>;
 
+    /// Whether the stream is associated with a terminal.
+    fn is_terminal(&self) -> bool {
+        false
+    }
+
     /// Converts the stream into an `OwnedFd`. Returns an error if the operation
     /// is not supported or if it fails.
     #[cfg(unix)] // ast-grep-ignore: platform-cfg-outside-sys
@@ -185,7 +190,8 @@ impl OpenFile {
             Self::Stdout(f) => f.is_terminal(),
             Self::Stderr(f) => f.is_terminal(),
             Self::File(f) => f.is_terminal(),
-            Self::PipeReader(_) | Self::PipeWriter(_) | Self::Stream(_) => false,
+            Self::PipeReader(_) | Self::PipeWriter(_) => false,
+            Self::Stream(s) => s.is_terminal(),
         }
     }
 }

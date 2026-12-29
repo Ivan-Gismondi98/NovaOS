@@ -8,14 +8,15 @@ La finestra dei programmi che si usano da riga di comando. Le scelte e i motivi 
 
 ## Come si apre
 
-Per ora solo dalle applicazioni per Linux che lo richiedono: si avviano dal dock o dal launcher come le altre. Il manifesto contiene:
+- **RustyTerminal**, tra le applicazioni, apre la [shell di NOVA OS](shell.md).
+- Le applicazioni per Linux che lo richiedono si avviano dal dock o dal launcher come le altre. Il manifesto contiene:
 
 ```text
 ambiente = linux
 terminale = sì
 ```
 
-NOVA OS non ha ancora una propria shell, quindi non c'è un terminale «vuoto» da aprire.
+Senza `ambiente = linux`, `terminale = sì` vale solo per la shell del sistema: un'applicazione installata non si avvia.
 
 ## Uso
 
@@ -43,6 +44,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 
 - **Su Linux:** tasti, dimensione, selezione nelle due direzioni, testo su più righe, cronologia che resta ferma mentre arriva altro testo, programmi che usano il puntatore, chiusura, titolo.
 - **In QEMU, scenario `terminale`:** due utenti usano `bash` di Ubuntu, uno con mouse e tastiera e uno con il tocco.
+- **In QEMU, scenario `shell-dal-vivo`:** la [shell di NOVA OS](shell.md#prove).
 
 ## Limiti attuali
 

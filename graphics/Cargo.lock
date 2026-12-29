@@ -1474,6 +1474,7 @@ dependencies = [
  "nova-input-manager",
  "nova-install-plan",
  "nova-interaction",
+ "nova-line-editor",
  "nova-login",
  "nova-net-protocol",
  "nova-net-simulator",
@@ -1766,6 +1767,13 @@ dependencies = [
 [[package]]
 name = "nova-interaction"
 version = "0.0.0"
+
+[[package]]
+name = "nova-line-editor"
+version = "0.0.0"
+dependencies = [
+ "unicode-width",
+]
 
 [[package]]
 name = "nova-linux-abi"

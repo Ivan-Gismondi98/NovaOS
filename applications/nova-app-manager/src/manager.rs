@@ -716,8 +716,9 @@ impl Manager {
             sounds.as_ref(),
             channel,
         );
-        // I programmi per Linux usano i caratteri che portano con sé.
-        let uses_fonts = application.manifest.has_window() && !is_linux;
+        // I programmi per Linux e RustyTerminal usano i caratteri che portano con sé.
+        let manifest = &application.manifest;
+        let uses_fonts = manifest.has_window() && !is_linux && !manifest.uses_terminal;
         if let Some(packages) = self.channels.packages.as_ref().filter(|_| uses_fonts) {
             self.fonts.refresh(packages);
         }
