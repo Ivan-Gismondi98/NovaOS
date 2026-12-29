@@ -28,11 +28,13 @@ use crate::shared::MemoryFile;
 use crate::sockets::Waited;
 
 /// Con cui i programmi trovano la presa. La cartella esiste sempre, e la possono usare anche per altro.
-pub(crate) const VARIABLES: [&str; 3] = [
+pub(crate) const VARIABLES: [&str; 4] = [
     "XDG_RUNTIME_DIR=/tmp",
     "WAYLAND_DISPLAY=wayland-0",
     // Senza, le librerie Qt cercano X11.
     "XDG_SESSION_TYPE=wayland",
+    // OpenGL non c'è: chi lo cerca prima di accettare un componente che disegna con il processore può rinunciare.
+    "WGPU_BACKEND=vulkan",
 ];
 /// La presa, che non è un file vero.
 pub(crate) const SOCKET: &[u8] = b"/tmp/wayland-0";

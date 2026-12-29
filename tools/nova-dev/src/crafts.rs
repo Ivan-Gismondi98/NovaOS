@@ -1,7 +1,8 @@
-//! Pacchetti delle applicazioni di ArtCraft: il programma ufficiale per Linux, non modificato, e le librerie di Ubuntu con
-//! cui disegna senza scheda grafica. Non fanno parte del sistema: chi le vuole le installa.
+//! Pacchetti delle applicazioni di ArtCraft e di NotepadRR: il programma ufficiale per Linux, non modificato, e le librerie
+//! di Ubuntu con cui disegna senza scheda grafica. Non fanno parte del sistema: chi le vuole le installa.
 //!
-//! Versioni e impronte sono fissate qui. Le applicazioni e le loro prove sono in docs/apps/artcraft.md.
+//! Versioni e impronte sono fissate qui. Le prove sono in docs/apps/artcraft.md e
+//! docs/apps/notepadrr.md.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -21,9 +22,19 @@ pub(crate) struct Craft {
     sha256: &'static str,
     /// MiB che può usare.
     memory: u32,
+    origin: Origin,
 }
 
-pub(crate) const CRAFTS: [Craft; 4] = [
+/// Chi pubblica il programma, e come.
+#[derive(PartialEq, Eq)]
+enum Origin {
+    /// Un archivio per ogni sistema, con il programma da riga di comando.
+    ArtCraft,
+    /// Un pacchetto per Ubuntu.
+    NotepadRR,
+}
+
+pub(crate) const CRAFTS: [Craft; 19] = [
     Craft {
         name: "wordcraft",
         title: "WordCraft",
@@ -31,6 +42,7 @@ pub(crate) const CRAFTS: [Craft; 4] = [
         version: "0.22.0",
         sha256: "44e619c10939af38dc94b10a5092f3d427899b1dafad6119a5b82aea800d6293",
         memory: 1536,
+        origin: Origin::ArtCraft,
     },
     Craft {
         name: "gridcraft",
@@ -39,6 +51,7 @@ pub(crate) const CRAFTS: [Craft; 4] = [
         version: "0.20.0",
         sha256: "c990bb81168d50382ac5194b09cb93db4cd37a21ccd517c190f5557f57233165",
         memory: 1536,
+        origin: Origin::ArtCraft,
     },
     Craft {
         name: "deckcraft",
@@ -47,6 +60,7 @@ pub(crate) const CRAFTS: [Craft; 4] = [
         version: "0.21.0",
         sha256: "d2a1687892d614aa22e727b9b90d459ce563fc2709c7a3f47462cf70e164a65e",
         memory: 1536,
+        origin: Origin::ArtCraft,
     },
     Craft {
         name: "pdfcraft",
@@ -55,16 +69,158 @@ pub(crate) const CRAFTS: [Craft; 4] = [
         version: "0.23.2",
         sha256: "82285d45bd9ca450ac4531328d45bb25f1a6063ce9a8ef3e80ca76578ea4857e",
         memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "photocraft",
+        title: "PhotoCraft",
+        description: "Immagini a livelli, anche quelle di Photoshop",
+        version: "0.25.0",
+        sha256: "3fa2fd2bd61b9ed7703b2a7fabf7fe374d3dbf2318388fcf30605d076392038c",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "vectorcraft",
+        title: "VectorCraft",
+        description: "Disegni vettoriali e illustrazioni",
+        version: "0.27.0",
+        sha256: "1d1beaa36fb701c503a2b4973bd9d9a402f355779b6b688e3755a8483a2e18f7",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "filmcraft",
+        title: "FilmCraft",
+        description: "Montaggio di video, colore e suono",
+        version: "0.21.1",
+        sha256: "899e882e0b09ecbb7f3903b3babc61e774fb9c517074e3f0c47afb1b91b9a172",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "lightcraft",
+        title: "LightCraft",
+        description: "Raccoglie e sviluppa le fotografie",
+        version: "0.24.0",
+        sha256: "d350154b80d9f28b03f3f7df3d3d252c425a5934005fcee23aed6d1609739f87",
+        memory: 2048,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "effectcraft",
+        title: "EffectCraft",
+        description: "Grafica in movimento ed effetti visivi",
+        version: "0.27.0",
+        sha256: "dc9374a70cc151a4a00ceea2dbfa0e90181c6fa89d74d111890794a62c0cb285",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "anicraft",
+        title: "AniCraft",
+        description: "Animazioni disegnate in due dimensioni",
+        version: "0.3.0",
+        sha256: "c83b78c1293bf37920aefe8bdca4443cf1d53fec450499872fc7fe5243eb114d",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "designcraft",
+        title: "DesignCraft",
+        description: "Impagina libri, riviste e volantini",
+        version: "0.23.0",
+        sha256: "571fbaac477cabaf8f4d65a9a03e00d14fd355dbaccbd54107c9c56ded4f5c14",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "figcraft",
+        title: "FigCraft",
+        description: "Progetta interfacce e prototipi",
+        version: "0.21.0",
+        sha256: "89efe1ee3cfdd1db99afe319428045041509a1dec1e64addcdd3e06662e567b7",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "texturecraft",
+        title: "TextureCraft",
+        description: "Dipinge le superfici di oggetti in tre dimensioni",
+        version: "0.7.4",
+        sha256: "7a7c7bfdb5acd432bf98ef8059b958700e5aa5fa6860a226ac2902127f46c332",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "materialcraft",
+        title: "MaterialCraft",
+        description: "Crea materiali per oggetti in tre dimensioni",
+        version: "0.5.0",
+        sha256: "f7a3edc749fb650e0504d7256019d9f54fb9f626b420f29c94b8f8225ff03f39",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "soundcraft",
+        title: "SoundCraft",
+        description: "Registra, modifica e mixa l'audio",
+        version: "0.21.0",
+        sha256: "865c004305f8704fc5568b94a28db6f6ce5c2809a0a3ce34a02f62c07fdacf98",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "cadcraft",
+        title: "CADCraft",
+        description: "Disegno tecnico in due e tre dimensioni",
+        version: "0.22.1",
+        sha256: "591a1f8041c3142cabd25849e2771823ba9490b6f6a485b18eb8595e5c36cd2b",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "stencilcraft",
+        title: "StencilCraft",
+        description: "Prepara sagome per macchine da taglio",
+        version: "0.1.1",
+        sha256: "4aa994f8d767f2621b50035d128fad9d424b00945b1591e2132136441d604d36",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "craft-anything",
+        title: "Craft Anything",
+        description: "Studia programmi e siti per ricrearli con l'IA",
+        version: "0.7.0",
+        sha256: "841e9967166df83413f03642c367716fd3f0f0175d5b3dc8617d5e79502b9df5",
+        memory: 1536,
+        origin: Origin::ArtCraft,
+    },
+    Craft {
+        name: "notepadrr",
+        title: "NotepadRR",
+        description: "Scrive testi e codice, in più schede",
+        version: "1.0.3",
+        sha256: "6b92bd3fede60ca99b2bf041c6169fc272f6a54bdc0b9418cfaf04974db35623",
+        memory: 1536,
+        origin: Origin::NotepadRR,
     },
 ];
+
 /// Posizioni in [`CRAFTS`].
 pub(crate) const WORDCRAFT: usize = 0;
 pub(crate) const GRIDCRAFT: usize = 1;
 pub(crate) const DECKCRAFT: usize = 2;
 pub(crate) const PDFCRAFT: usize = 3;
+pub(crate) const SOUNDCRAFT: usize = 14;
+pub(crate) const NOTEPADRR: usize = 18;
 
 const SOURCE: &str = "https://github.com/storytold";
-const PUBLISHER: &str = "ArtCraft Team";
+const NOTEPADRR_SOURCE: &str = "https://github.com/0xymg/notepadrr/releases/download/v1.0.3";
+const NOTEPADRR_PACKAGE: &str = "NotepadRR-1.0.3-88-linux-x86_64.deb";
+/// Chi non ha caratteri propri usa quelli del sistema.
+const FONTS: &str = "usr/share/fonts/truetype/dejavu";
 /// Disegna con il processore ciò che di solito fa una scheda grafica.
 const DRIVER: &str = "libvulkan_lvp.so";
 /// Il programma le carica durante l'esecuzione, quindi non risultano tra le sue.
@@ -108,12 +264,21 @@ impl Craft {
             memory,
             ..
         } = self;
+        let publisher = match self.origin {
+            Origin::ArtCraft => "ArtCraft Team",
+            Origin::NotepadRR => "Yunus Melih Gözütok",
+        };
+        // Le altre applicazioni suonano, ma non registrano.
+        let microphone = match *name {
+            "soundcraft" => "permesso = microfono: Registrare voce e strumenti\n",
+            _ => "",
+        };
         format!(
-            "identificativo = {name}\nnome = {title}\nversione = {version}\neditore = {PUBLISHER}\n\
+            "identificativo = {name}\nnome = {title}\nversione = {version}\neditore = {publisher}\n\
              descrizione = {description}\nambiente = linux\nfinestre = sì\nmemoria = {memory}\n\
              permesso = documenti: Aprire i tuoi file\n\
              permesso = modifica-documenti: Salvare i tuoi file\n\
-             permesso = appunti: Incollare ciò che hai copiato\n"
+             permesso = appunti: Incollare ciò che hai copiato\n{microphone}"
         )
     }
 
@@ -143,9 +308,26 @@ impl Craft {
         Ok(String::from_utf8(result.stdout)?)
     }
 
-    /// Cartella con il programma ufficiale, controllato.
+    /// Cartella con il programma ufficiale, controllato: contiene `bin` e `share`.
     fn download(&self, output: &Path) -> Result<PathBuf, Error> {
         let Self { name, version, .. } = self;
+        if self.origin == Origin::NotepadRR {
+            let archive = output.join(NOTEPADRR_PACKAGE);
+            fetch(
+                &format!("{NOTEPADRR_SOURCE}/{NOTEPADRR_PACKAGE}"),
+                &archive,
+                self.sha256,
+            )?;
+            let folder = output.join("originali").join(format!("{name}-{version}"));
+            fs::create_dir_all(&folder)?;
+            image::execute(
+                Command::new("dpkg-deb")
+                    .arg("--extract")
+                    .arg(archive)
+                    .arg(&folder),
+            )?;
+            return Ok(folder.join("usr"));
+        }
         let title = format!("{name}-{version}-linux-x86_64");
         let archive = output.join(format!("{title}.tar.gz"));
         let folder = output.join("originali");
@@ -164,14 +346,19 @@ pub(crate) fn packages() -> impl Iterator<Item = PathBuf> {
     })
 }
 
-/// Scarica un archivio, se manca o non è quello atteso, e lo apre in `folder`.
-pub(crate) fn unpack(url: &str, archive: &Path, sha256: &str, folder: &Path) -> Result<(), Error> {
-    fs::create_dir_all(folder)?;
+fn fetch(url: &str, archive: &Path, sha256: &str) -> Result<(), Error> {
     if !archive.is_file() || limine::sha256(archive)? != sha256 {
         eprintln!("Scarico {url}");
         limine::download(url, archive)?;
         limine::verify(archive, sha256)?;
     }
+    Ok(())
+}
+
+/// Scarica un archivio, se manca o non è quello atteso, e lo apre in `folder`.
+pub(crate) fn unpack(url: &str, archive: &Path, sha256: &str, folder: &Path) -> Result<(), Error> {
+    fs::create_dir_all(folder)?;
+    fetch(url, archive, sha256)?;
     image::execute(
         Command::new("tar")
             .args(["--extract", "--no-same-owner", "--file"])
@@ -202,6 +389,18 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     }
     let program = folder.join(nova_app_manifest::PROGRAM);
     fs::copy(original.join("bin").join(name), &program)?;
+    // Caratteri e modelli: il programma li cerca anche accanto a sé.
+    let data = original.join("share").join(name);
+    if craft.origin == Origin::ArtCraft && data.is_dir() {
+        for entry in fs::read_dir(data)? {
+            image::execute(
+                Command::new("cp")
+                    .args(["--recursive", "--dereference"])
+                    .arg(entry?.path())
+                    .arg(&folder),
+            )?;
+        }
+    }
     for library in LOADED {
         let path = linux::library(library);
         if !path.is_file() {
@@ -219,6 +418,27 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     let libraries = system.join("lib/x86_64-linux-gnu");
     for library in LOADED {
         fs::copy(linux::library(library), libraries.join(library))?;
+    }
+    // Chi suona usa le descrizioni di ALSA.
+    let has_sound = libraries.join("libasound.so.2").exists();
+    if has_sound {
+        linux::copy_sound_files(&system)?;
+    }
+    let needs_fonts = craft.origin == Origin::NotepadRR;
+    if needs_fonts {
+        let fonts = Path::new("/").join(FONTS);
+        if !fonts.is_dir() {
+            return Err(
+                format!("{} assente. Installare fonts-dejavu-core", fonts.display()).into(),
+            );
+        }
+        fs::create_dir_all(system.join("usr/share/fonts"))?;
+        image::execute(
+            Command::new("cp")
+                .args(["--recursive", "--dereference"])
+                .arg(fonts)
+                .arg(system.join("usr/share/fonts")),
+        )?;
     }
     let keyboard = Path::new("/").join(KEYBOARD);
     if !keyboard.is_dir() {
@@ -238,7 +458,14 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
              \"library_path\": \"/lib/x86_64-linux-gnu/{DRIVER}\"}}}}\n"
         ),
     )?;
-    let text = licenses(&original.join("share/doc").join(name), &libraries)?;
+    let text = licenses(
+        &original.join("share/doc").join(name),
+        &libraries,
+        &[
+            (has_sound, format!("{}/alsa.conf", linux::SOUND_FILES)),
+            (needs_fonts, format!("/{FONTS}/DejaVuSans.ttf")),
+        ],
+    )?;
     write(&folder.join("licenze.txt"), text.as_bytes())?;
     fs::write(folder.join(nova_app_manifest::FILE), craft.manifest())?;
 
@@ -266,7 +493,8 @@ fn list(folder: &Path, files: &mut Vec<PathBuf>) -> Result<(), Error> {
 }
 
 /// Condizioni dell'applicazione, di ciò che contiene e delle librerie di Ubuntu.
-fn licenses(original: &Path, libraries: &Path) -> Result<String, Error> {
+/// I file aggiunti sono in `others`, se ci sono.
+fn licenses(original: &Path, libraries: &Path, others: &[(bool, String)]) -> Result<String, Error> {
     let mut text = String::new();
     let mut files = Vec::new();
     list(original, &mut files)?;
@@ -287,6 +515,11 @@ fn licenses(original: &Path, libraries: &Path) -> Result<String, Error> {
         ))?);
     }
     packages.insert(owner(&format!("/{KEYBOARD}/rules/evdev"))?);
+    for (is_present, file) in others {
+        if *is_present {
+            packages.insert(owner(file)?);
+        }
+    }
     println!("Pacchetti di Ubuntu: {packages:?}");
     for (name, version) in packages {
         let path = Path::new("/usr/share/doc").join(&name).join("copyright");

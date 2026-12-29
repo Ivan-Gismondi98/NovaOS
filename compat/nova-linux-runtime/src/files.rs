@@ -16,7 +16,7 @@ use nova_linux_abi::{
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
     self, Access, Bytes, FileError, Folder, Info, Kind, Lock, Options, Position, Refusal, Scope,
-    entries,
+    Space, entries,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
@@ -148,7 +148,7 @@ pub(crate) struct Services {
     /// Se il computer ne ha uno.
     pub(crate) audio: Option<Rc<Audio>>,
     /// Per aprire finestre.
-    pub(crate) display: Option<Door>,
+    pub(crate) display: Option<Rc<Door>>,
     /// La connessione con le finestre del programma.
     pub(crate) windowed: Windowed,
     pub(crate) shared: Option<Rc<Mapping>>,
@@ -522,7 +522,17 @@ impl Files {
             return Err(Errno::NotFound);
         }
         if path.starts_with(b"/") || base as i32 == CURRENT {
-            return Ok(absolute(&self.paths.current, path));
+            let path = absolute(&self.paths.current, path);
+            // `/proc/self/fd/N/nome` è un file della cartella aperta con quel numero.
+            let inner = path.strip_prefix(b"/proc/self/fd/").and_then(|rest| {
+                let slash = rest.iter().position(|byte| *byte == b'/')?;
+                let end = path.len() - rest.len() + slash;
+                Some((descriptor(&path[..end])?, &path[end + 1..]))
+            });
+            return match inner {
+                Some((folder, name)) => self.resolve(folder, name),
+                None => Ok(path),
+            };
         }
         let open = self.get(base)?;
         match open.source {
@@ -537,6 +547,14 @@ impl Files {
             Place::Folder(folder, rest) => Ok((folder, rest)),
             Place::Container => Err(Errno::ReadOnly),
             Place::Nowhere => Err(Errno::NotFound),
+        }
+    }
+
+    /// Spazio del disco che contiene un percorso, se è in una cartella concessa.
+    pub(crate) fn space(&mut self, path: &[u8]) -> Result<Option<Space>, Errno> {
+        match self.place(path) {
+            Ok((folder, _)) => self.folders[folder].space().map(Some).map_err(convert),
+            Err(_) => Ok(None),
         }
     }
 
@@ -922,13 +940,16 @@ impl Files {
         Some(audio)
     }
 
-    /// Apre la finestra con cui l'utente sceglie un file. Serve a chi ha le finestre e vede i documenti.
+    /// Dove chiedere la finestra con cui l'utente sceglie un file. Serve a chi ha le finestre e vede i documenti.
+    pub(crate) fn document_door(&self) -> Option<&Rc<Door>> {
+        let sees_documents = matches!(self.paths.find(DOCUMENTS), Place::Folder(_, b""));
+        self.services.display.as_ref().filter(|_| sees_documents)
+    }
+
+    /// Apre quella finestra.
     pub(crate) fn choose_file(&self) -> Result<Channel, Errno> {
-        let display = self.services.display.as_ref().ok_or(Errno::NotFound)?;
-        if !matches!(self.paths.find(DOCUMENTS), Place::Folder(_, b"")) {
-            return Err(Errno::NotFound);
-        }
-        display.choose_file().map_err(|_| Errno::TryAgain)
+        let door = self.document_door().ok_or(Errno::NotFound)?;
+        door.choose_file().map_err(|_| Errno::TryAgain)
     }
 
     /// Aggiunge un file senza percorso. Le opzioni sono quelle di `open`.
@@ -1261,13 +1282,19 @@ impl Files {
         result.map_err(convert)
     }
 
-    pub(crate) fn rename(&mut self, from: &[u8], to: &[u8]) -> Result<(), Errno> {
+    /// Con `is_new` la destinazione non deve esistere.
+    pub(crate) fn rename(&mut self, from: &[u8], to: &[u8], is_new: bool) -> Result<(), Errno> {
         let (folder, from) = self.place(from)?;
         let (other, to) = self.place(to)?;
         if folder != other {
             return Err(Errno::OtherDevice);
         }
-        let result = self.folders[folder].rename(from, to);
+        let folder = &mut self.folders[folder];
+        let result = if is_new {
+            folder.rename_new(from, to)
+        } else {
+            folder.rename(from, to)
+        };
         result.map_err(convert)
     }
 
@@ -1555,6 +1582,11 @@ impl Open {
             _ => None,
         };
         [single, None]
+    }
+
+    /// Vuoto per i file senza nome.
+    pub(crate) fn path(&self) -> &[u8] {
+        &self.path
     }
 
     pub(crate) fn is_socket(&self) -> bool {

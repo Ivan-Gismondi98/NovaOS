@@ -100,11 +100,26 @@ const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
 /// Le applicazioni vere di ArtCraft, al cui posto qui si apre Appunti.
-pub(crate) const CRAFTS: [(&str, &str); 4] = [
+pub(crate) const CRAFTS: [(&str, &str); 19] = [
     ("wordcraft", "WordCraft"),
     ("gridcraft", "GridCraft"),
     ("deckcraft", "DeckCraft"),
     ("pdfcraft", "PDFCraft"),
+    ("photocraft", "PhotoCraft"),
+    ("vectorcraft", "VectorCraft"),
+    ("filmcraft", "FilmCraft"),
+    ("lightcraft", "LightCraft"),
+    ("effectcraft", "EffectCraft"),
+    ("anicraft", "AniCraft"),
+    ("designcraft", "DesignCraft"),
+    ("figcraft", "FigCraft"),
+    ("texturecraft", "TextureCraft"),
+    ("materialcraft", "MaterialCraft"),
+    ("soundcraft", "SoundCraft"),
+    ("cadcraft", "CADCraft"),
+    ("stencilcraft", "StencilCraft"),
+    ("craft-anything", "Craft Anything"),
+    ("notepadrr", "NotepadRR"),
 ];
 /// Claude Code vero, al cui posto qui si apre una shell finta.
 pub(crate) const CLAUDE_CODE: &str = "claude-code";

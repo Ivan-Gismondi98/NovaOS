@@ -1704,6 +1704,13 @@ name = "nova-linux-abi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-linux-bus"
+version = "0.0.0"
+dependencies = [
+ "nova-linux-abi",
+]
+
+[[package]]
 name = "nova-linux-pulse"
 version = "0.0.0"
 dependencies = [
@@ -1719,6 +1726,7 @@ dependencies = [
  "nova-display-protocol",
  "nova-file-choice",
  "nova-linux-abi",
+ "nova-linux-bus",
  "nova-linux-pulse",
  "nova-linux-signals",
  "nova-linux-wayland",
