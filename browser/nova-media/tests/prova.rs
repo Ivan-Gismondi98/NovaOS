@@ -98,6 +98,8 @@ struct Site {
     restarts: AtomicU64,
     can_restart: bool,
     pause: Duration,
+    /// Byte mandati insieme.
+    piece: usize,
 }
 
 impl Site {
@@ -107,7 +109,7 @@ impl Site {
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(5));
             let feed = site.feed.wait();
-            for part in site.data[(from as usize).min(site.data.len())..].chunks(4096) {
+            for part in site.data[(from as usize).min(site.data.len())..].chunks(site.piece) {
                 if site.turn.load(Ordering::SeqCst) != turn || feed.push(part).is_err() {
                     return;
                 }
@@ -147,6 +149,10 @@ impl Test {
     }
 
     fn with(data: &[u8], can_restart: bool, pause: Duration) -> Self {
+        Self::by(data, can_restart, pause, 4096)
+    }
+
+    fn by(data: &[u8], can_restart: bool, pause: Duration, piece: usize) -> Self {
         let site = Arc::new(Site {
             data: data.to_vec(),
             feed: OnceLock::new(),
@@ -154,6 +160,7 @@ impl Test {
             restarts: AtomicU64::new(0),
             can_restart,
             pause,
+            piece,
         });
         let feed = Feed::new(Box::new(Link(site.clone())));
         assert!(site.feed.set(feed.clone()).is_ok());
@@ -326,7 +333,7 @@ fn after_the_end_it_starts_again() {
 
 #[test]
 fn volume_silence_and_speed() {
-    let _quiet = quiet();
+    let _alone = QUIET.write().unwrap_or_else(|error| error.into_inner());
     let test = Test::new(FILM, true);
     let peak = |test: &Test, from: usize| {
         let state = test.horn.state.lock().unwrap();
@@ -392,13 +399,16 @@ fn a_slow_site_makes_it_wait_and_then_go_on() {
 #[test]
 fn every_sound_format() {
     let _quiet = quiet();
-    let files: [(&str, &[u8]); 6] = [
+    let files: [(&str, &[u8]); 8] = [
         ("mp3", include_bytes!("file/suoni.mp3")),
         ("flac", include_bytes!("file/suoni.flac")),
         ("ogg", include_bytes!("file/suoni.ogg")),
         ("opus", include_bytes!("file/suoni.opus")),
         ("wav", include_bytes!("file/suoni.wav")),
         ("mp4", include_bytes!("file/colori.mp4")),
+        // Sei canali: le note stanno a sinistra, al centro e dietro a sinistra; negli altri c'è altro.
+        ("sei canali, webm", include_bytes!("file/sei.webm")),
+        ("sei canali, mp4", include_bytes!("file/sei.mp4")),
     ];
     let tests = files.map(|(name, data)| (name, Test::new(data, true)));
     for (_, test) in &tests {
@@ -415,13 +425,11 @@ fn every_sound_format() {
     }
 }
 
-#[test]
-fn a_long_file_is_read_in_pieces() {
-    let _quiet = quiet();
-    // Un minuto e mezzo senza compressione: 17 MB.
+/// Silenzio senza compressione, circa di questa grandezza.
+fn wave(size: u32) -> Vec<u8> {
     let mut wave = include_bytes!("file/suoni.wav")[..44].to_vec();
     let rate = 48_000_u32;
-    let data = rate * 4 * 90;
+    let data = size / 4 * 4;
     wave[4..8].copy_from_slice(&(data + 36).to_le_bytes());
     wave[16..20].copy_from_slice(&16_u32.to_le_bytes());
     wave[20..24].copy_from_slice(&[1, 0, 2, 0]);
@@ -431,6 +439,14 @@ fn a_long_file_is_read_in_pieces() {
     wave[36..40].copy_from_slice(b"data");
     wave[40..44].copy_from_slice(&data.to_le_bytes());
     wave.resize(44 + data as usize, 0);
+    wave
+}
+
+#[test]
+fn a_long_file_is_read_in_pieces() {
+    let _quiet = quiet();
+    // Un minuto e mezzo senza compressione.
+    let wave = wave(17 << 20);
     let test = Test::new(&wave, true);
     test.player.play();
     test.wait(
@@ -446,6 +462,23 @@ fn a_long_file_is_read_in_pieces() {
     assert!(test.site.restarts.load(Ordering::Relaxed) >= 1);
     let (parts, _) = test.player.feed().received();
     assert_eq!(parts.last().unwrap().end, wave.len() as u64);
+}
+
+/// Un file più grande della memoria del lettore, dato tutto insieme come fa Servo con quelli che ha già.
+#[test]
+fn a_big_file_can_come_in_one_piece() {
+    // Copiare tanti byte disturberebbe le prove che misurano il tempo.
+    let _alone = QUIET.write().unwrap_or_else(|error| error.into_inner());
+    let wave = wave(90 << 20);
+    let test = Test::by(&wave, true, Duration::ZERO, usize::MAX);
+    test.player.play();
+    test.wait("avvio", |news| *news == News::Playing);
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(test.site.restarts.load(Ordering::Relaxed), 0);
+    let end = (wave.len() - 44) as f64 / f64::from(RATE * 4);
+    test.player.seek(end - 1.0);
+    test.wait("fine", |news| *news == News::Ended);
+    assert!(test.site.restarts.load(Ordering::Relaxed) <= 3);
 }
 
 #[test]

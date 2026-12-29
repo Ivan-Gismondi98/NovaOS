@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 13:52:13.664059214 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 13:52:13.774497383 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 15:45:06.680033119 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 15:45:06.782720748 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 13:52:13.681875612 +0000
-+++ b/dom/document/document.rs	2026-12-29 13:52:13.779441063 +0000
+--- a/dom/document/document.rs	2026-12-29 15:45:06.695636133 +0000
++++ b/dom/document/document.rs	2026-12-29 15:45:06.791975855 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -46,9 +46,34 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              ever_had_favicon_link: Cell::new(false),
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
+diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
+--- a/dom/event/mouseevent.rs	2026-12-29 15:45:06.702253954 +0000
++++ b/dom/event/mouseevent.rs	2026-12-29 15:45:06.793077988 +0000
+@@ -586,7 +586,9 @@
+             let Some(node) = target.downcast::<Node>() else {
+                 return 0;
+             };
+-            return self.ClientX() - node.client_rect(cx).origin.x;
++            // NOVA OS: `client_rect` only holds the width of the border, not the place of the node.
++            let place = node.border_box(cx).unwrap_or_default().origin.x.to_f64_px();
++            return self.ClientX() - place.round() as i32 - node.client_rect(cx).origin.x;
+         }
+ 
+         // > 2. Return the value of the event’s pageX attribute.
+@@ -608,7 +610,9 @@
+             let Some(node) = target.downcast::<Node>() else {
+                 return 0;
+             };
+-            return self.ClientY() - node.client_rect(cx).origin.y;
++            // NOVA OS: `client_rect` only holds the width of the border, not the place of the node.
++            let place = node.border_box(cx).unwrap_or_default().origin.y.to_f64_px();
++            return self.ClientY() - place.round() as i32 - node.client_rect(cx).origin.y;
+         }
+ 
+         // 2. Return the value of the event’s pageY attribute.
 diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
---- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 13:52:13.707457508 +0000
-+++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 13:52:13.783909369 +0000
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 15:45:06.714075175 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 15:45:06.795976130 +0000
 @@ -970,7 +970,12 @@
  
      /// <https://html.spec.whatwg.org/multipage/#allowed-to-play>
@@ -123,7 +148,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
          // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 13:52:13.790613829 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 15:45:06.801199413 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -475,8 +500,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 13:52:13.738154374 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 13:52:13.790628885 +0000
+--- a/dom/svg/mod.rs	2026-12-29 15:45:06.749502363 +0000
++++ b/dom/svg/mod.rs	2026-12-29 15:45:06.801218444 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -486,8 +511,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 13:52:13.740000925 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 13:52:13.790595329 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 15:45:06.750684211 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 15:45:06.801179683 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -622,8 +647,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2026-12-29 13:52:13.743520540 +0000
-+++ b/dom/userscripts.rs	2026-12-29 13:52:13.775213955 +0000
+--- a/dom/userscripts.rs	2026-12-29 15:45:06.753231524 +0000
++++ b/dom/userscripts.rs	2026-12-29 15:45:06.783538346 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -694,8 +719,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-29 13:52:13.759345276 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 13:52:13.794362182 +0000
+--- a/dom/window/windowproxy.rs	2026-12-29 15:45:06.764157556 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 15:45:06.812628314 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -708,8 +733,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-29 13:52:13.764749693 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 13:52:13.795897739 +0000
+--- a/event_loop/script_thread.rs	2026-12-29 15:45:06.769028320 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 15:45:06.813963691 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -775,8 +800,8 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          debug!("Done processing messages");
  
 diff -ruN a/resources/media-controls.js b/resources/media-controls.js
---- a/resources/media-controls.js	2026-12-29 13:52:13.770098968 +0000
-+++ b/resources/media-controls.js	2026-12-29 13:52:13.796615599 +0000
+--- a/resources/media-controls.js	2026-12-29 15:45:06.771359073 +0000
++++ b/resources/media-controls.js	2026-12-29 15:45:06.814378366 +0000
 @@ -57,7 +57,6 @@
        </span>
        <button id="mute-button" class="button muteButton"></button>

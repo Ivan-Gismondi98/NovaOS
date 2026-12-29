@@ -378,7 +378,7 @@ fn check_controls(test: &mut Test) {
 /// quando tutto è riuscito.
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
-    test.open("negozio.prova/funzioni", "abcdefghij");
+    test.open("negozio.prova/funzioni", "abcdefghijk");
 }
 
 /// Un testo cercato in una pagina.

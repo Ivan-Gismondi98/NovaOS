@@ -63,8 +63,8 @@ impl State {
         self.parts.back().map_or(0, Part::end)
     }
 
-    /// Lascia posto a un pezzo, togliendo prima ciò che è già stato letto.
-    fn make_room(&mut self, length: usize) -> bool {
+    /// Lascia posto a un pezzo, togliendo prima ciò che è già stato letto. Dice quanto ne entra.
+    fn make_room(&mut self, length: usize) -> usize {
         let total = |state: &Self| {
             state
                 .parts
@@ -73,6 +73,7 @@ impl State {
                 .sum::<usize>()
         };
         while total(self) + length > LIMIT {
+            let free = LIMIT.saturating_sub(total(self));
             let position = self.position;
             let is_used = |part: &Part| (part.start..=part.end()).contains(&position);
             if let Some(old) = self
@@ -86,19 +87,19 @@ impl State {
             }
             // Nell'ultimo si può togliere solo l'inizio.
             let Some(part) = self.parts.back_mut() else {
-                return false;
+                return free;
             };
             let read = position
                 .saturating_sub(part.start)
                 .min(part.data.len() as u64) as usize;
             let spare = read.saturating_sub(1 << 20);
             if spare == 0 {
-                return false;
+                return free;
             }
             part.data.drain(..spare);
             part.start += spare as u64;
         }
-        true
+        length
     }
 }
 
@@ -147,13 +148,13 @@ impl Feed {
             return Ok(());
         }
         let ahead = state.next().saturating_sub(state.position);
-        if state.can_restart && ahead >= HIGH || !state.make_room(data.len()) {
-            // Se il file non si può riprendere, finisce qui.
-            state.is_paused = state.can_restart;
-            state.is_ended |= !state.can_restart;
-            self.0.changed.notify_all();
-            return Err(Full);
-        }
+        // Servo può dare tutto il resto del file in un pezzo solo, se lo ha già: se ne prende ciò che entra. Rifiutarlo
+        // vorrebbe dire richiederlo uguale, per sempre.
+        let taken = if state.can_restart && ahead >= HIGH {
+            0
+        } else {
+            state.make_room(data.len())
+        };
         if state.parts.is_empty() {
             state.parts.push_back(Part {
                 start: 0,
@@ -161,10 +162,18 @@ impl Feed {
             });
         }
         if let Some(part) = state.parts.back_mut() {
-            part.data.extend_from_slice(data);
+            part.data.extend_from_slice(&data[..taken]);
         }
+        let result = if taken == data.len() {
+            Ok(())
+        } else {
+            // Se il file non si può riprendere, finisce qui.
+            state.is_paused = state.can_restart;
+            state.is_ended |= !state.can_restart;
+            Err(Full)
+        };
         self.0.changed.notify_all();
-        Ok(())
+        result
     }
 
     /// Dopo l'ultimo pezzo non ne arrivano altri.

@@ -7,6 +7,8 @@ use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDe
 use symphonia::core::errors::Error;
 use symphonia::core::packet::Packet;
 
+use ruopus::MultistreamDecoder;
+
 use crate::{Frame, RATE};
 
 enum Codec {
@@ -14,7 +16,53 @@ enum Codec {
         decoder: Box<ruopus::OpusDecoder>,
         channels: usize,
     },
+    /// Più di due canali.
+    Surround {
+        decoder: MultistreamDecoder,
+        layout: Layout,
+    },
     Other(Box<dyn AudioDecoder>),
+}
+
+/// Come sono divisi i canali di Opus, quando sono più di due.
+struct Layout {
+    streams: usize,
+    coupled: usize,
+    /// Da dove viene ogni canale, nell'ordine di WAV.
+    mapping: Vec<u8>,
+}
+
+impl Layout {
+    /// Dall'intestazione di Opus: quella dei file Ogg e WebM, o quella dei file MP4.
+    fn read(header: &[u8]) -> Option<Self> {
+        let header = header.strip_prefix(b"OpusHead").unwrap_or(header);
+        let count = usize::from(*header.get(1)?);
+        // La famiglia 1 dice dove sta ogni canale. Le altre non hanno un posto preciso.
+        if *header.get(10)? != 1 {
+            return None;
+        }
+        let mapping = header.get(13..13 + count)?;
+        // Opus li mette nell'ordine di Vorbis: sinistra, centro, destra…
+        let order: &[usize] = match count {
+            3 => &[0, 2, 1],
+            4 => &[0, 1, 2, 3],
+            5 => &[0, 2, 1, 3, 4],
+            6 => &[0, 2, 1, 5, 3, 4],
+            // Quello dietro al centro va in tutti e due.
+            7 => &[0, 2, 1, 6, 3, 4, 5, 5],
+            8 => &[0, 2, 1, 7, 3, 4, 5, 6],
+            _ => return None,
+        };
+        Some(Self {
+            streams: usize::from(*header.get(11)?),
+            coupled: usize::from(*header.get(12)?),
+            mapping: order.iter().map(|index| mapping[*index]).collect(),
+        })
+    }
+
+    fn decoder(&self) -> Option<MultistreamDecoder> {
+        MultistreamDecoder::try_with_rate(RATE, self.streams, self.coupled, &self.mapping).ok()
+    }
 }
 
 pub(crate) struct Decoder {
@@ -27,17 +75,21 @@ impl Decoder {
     /// Assente se il formato non si conosce.
     pub(crate) fn new(parameters: &AudioCodecParameters) -> Option<Self> {
         let codec = if parameters.codec == CODEC_ID_OPUS {
-            // Il file può dire di avere più di due canali solo con altre regole, che nessuno usa per una pagina.
             let channels = parameters
                 .channels
                 .as_ref()
                 .map_or(2, |channels| channels.count());
-            if !(1..=2).contains(&channels) {
-                return None;
-            }
-            Codec::Opus {
-                decoder: Box::new(ruopus::OpusDecoder::try_with_rate(RATE, channels).ok()?),
-                channels,
+            if channels > 2 {
+                let layout = Layout::read(parameters.extra_data.as_deref()?)?;
+                Codec::Surround {
+                    decoder: layout.decoder()?,
+                    layout,
+                }
+            } else {
+                Codec::Opus {
+                    decoder: Box::new(ruopus::OpusDecoder::try_with_rate(RATE, channels).ok()?),
+                    channels,
+                }
             }
         } else {
             let options = AudioDecoderOptions::default();
@@ -62,6 +114,11 @@ impl Decoder {
                     **decoder = new;
                 }
             }
+            Codec::Surround { decoder, layout } => {
+                if let Some(new) = layout.decoder() {
+                    *decoder = new;
+                }
+            }
             Codec::Other(decoder) => decoder.reset(),
         }
         self.rate = None;
@@ -73,6 +130,10 @@ impl Decoder {
             Codec::Opus { decoder, channels } => {
                 self.samples = decoder.decode_packet(&packet.data).unwrap_or_default();
                 (*channels, RATE)
+            }
+            Codec::Surround { decoder, .. } => {
+                self.samples = decoder.decode_packet(&packet.data).unwrap_or_default();
+                (decoder.channels(), RATE)
             }
             Codec::Other(decoder) => {
                 let audio = match decoder.decode(packet) {
@@ -120,6 +181,10 @@ fn mix(frame: &[f32]) -> Frame {
         [left, right, back_left, back_right] => [
             clean(left + back_left * HALF),
             clean(right + back_right * HALF),
+        ],
+        [left, right, center, back_left, back_right] => [
+            clean(left + center * HALF + back_left * HALF),
+            clean(right + center * HALF + back_right * HALF),
         ],
         [left, right, center, _, ref back @ ..] => {
             let side = |start| back.iter().skip(start).step_by(2).sum::<f32>() * HALF;
