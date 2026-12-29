@@ -307,7 +307,7 @@ fn check_video(test: &mut Test, seen: &Seen) {
         let now = color(test);
         let heard = tape.lock().unwrap().heard();
         if now != before {
-            let place = now.expect("un colore del video");
+            let place = now.unwrap();
             assert_eq!(Some((place + 3) % 4), before, "a {heard}");
             assert_eq!((heard.round() as usize) % 4, place, "a {heard}");
             worst = worst.max((heard - heard.round()).abs());
