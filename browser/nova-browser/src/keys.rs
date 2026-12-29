@@ -5,11 +5,18 @@ use nova_engine_client::{Key, Modifiers};
 pub(crate) const C: u16 = 0x06;
 pub(crate) const L: u16 = 0x0f;
 pub(crate) const R: u16 = 0x15;
+pub(crate) const T: u16 = 0x17;
 pub(crate) const V: u16 = 0x19;
+pub(crate) const W: u16 = 0x1a;
 pub(crate) const X: u16 = 0x1b;
+pub(crate) const ONE: u16 = 0x1e;
+pub(crate) const NINE: u16 = 0x26;
 pub(crate) const ESCAPE: u16 = 0x29;
+pub(crate) const TAB: u16 = 0x2b;
 pub(crate) const F5: u16 = 0x3e;
 pub(crate) const F6: u16 = 0x3f;
+pub(crate) const PAGE_UP: u16 = 0x4b;
+pub(crate) const PAGE_DOWN: u16 = 0x4e;
 pub(crate) const RIGHT: u16 = 0x4f;
 pub(crate) const LEFT: u16 = 0x50;
 
@@ -19,12 +26,12 @@ pub(crate) fn named(code: u16) -> Option<Key> {
         0x28 | 0x58 => Key::Enter,
         ESCAPE => Key::Escape,
         0x2a => Key::Backspace,
-        0x2b => Key::Tab,
+        TAB => Key::Tab,
         0x4a => Key::Home,
-        0x4b => Key::PageUp,
+        PAGE_UP => Key::PageUp,
         0x4c => Key::Delete,
         0x4d => Key::End,
-        0x4e => Key::PageDown,
+        PAGE_DOWN => Key::PageDown,
         RIGHT => Key::Right,
         LEFT => Key::Left,
         0x51 => Key::Down,

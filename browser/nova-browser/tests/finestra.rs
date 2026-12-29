@@ -14,14 +14,15 @@ use std::rc::Rc;
 
 use comune::Window;
 use nova_browser::{
-    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FORWARD, LISTED, MUTE, Motor, PAGE,
-    RELOAD, REOPEN, RETRY, RETURN,
+    ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FORGET, FORGET_SITE, FORWARD,
+    LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN,
+    SEARCH, SETTINGS, SETTINGS_LIST, TAB, TRACE,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
 use nova_engine_client::{
-    Answer, Area, Broken, Button, Choice, Command, Cursor, Event, Key, MAX_CLIPBOARD, Point,
-    Question, Size,
+    Answer, Area, Broken, Button, Choice, Command, Cursor, Event, FIRST_TAB, Key, MAX_CLIPBOARD,
+    MAX_TABS, OWN_TABS, Point, Question, Site, Size, Traces,
 };
 use nova_ui::{Application as _, ClipboardRequest};
 
@@ -682,4 +683,332 @@ fn a_crashed_page_can_be_opened_again() {
         test.commands(),
         [Command::Open(format!("{SITE}moduli.html"))]
     );
+}
+
+const T: u16 = 0x17;
+const W: u16 = 0x1a;
+const TAB_KEY: u16 = 0x2b;
+const FIRST_DIGIT: u16 = 0x1e;
+
+fn image() -> Event {
+    Event::Image(Size::new(1000, 592).unwrap())
+}
+
+#[test]
+fn every_tab_has_its_own_page() {
+    let mut test = Test::with_page();
+    let first = TAB.item(FIRST_TAB);
+    assert_eq!(test.window.find(first).unwrap().name, "Moduli");
+    test.window.click(NEW_TAB);
+    assert_eq!(
+        test.commands(),
+        [Command::Leave, Command::Show(FIRST_TAB + 1)]
+    );
+    assert!(test.window.has("Scrivi in alto") && test.title() == "NOVA Browser");
+    // Un comando dice prima di quale scheda parla, e solo quando cambia.
+    test.window.visit("altro.it");
+    assert_eq!(
+        test.commands(),
+        [
+            Command::Tab(FIRST_TAB + 1),
+            Command::Open("https://altro.it".into())
+        ]
+    );
+    // Intanto la prima continua a lavorare, senza farsi vedere.
+    let (address, title) = (test.window.address(), test.title());
+    test.tell([
+        Event::Tab(FIRST_TAB),
+        Event::Address {
+            address: format!("{SITE}testo.html"),
+            has_back: true,
+            has_forward: false,
+        },
+        Event::Title("Testo".into()),
+        image(),
+    ]);
+    assert_eq!((test.window.address(), test.title()), (address, title));
+    assert!(test.window.has("Apro la pagina"));
+    assert_eq!(test.window.find(first).unwrap().name, "Testo");
+    test.tell([Event::Tab(FIRST_TAB + 1)]);
+    test.arrive_site("https://altro.it/", false);
+    test.tell([image()]);
+    assert!(!test.window.has("Apro la pagina"));
+    test.commands();
+
+    test.window.click(first);
+    assert_eq!(test.commands(), [Command::Leave, Command::Show(FIRST_TAB)]);
+    assert_eq!(test.title(), "Testo - NOVA Browser");
+    assert!(!test.window.has("Apro la pagina"));
+    test.window.click(BACK);
+    assert_eq!(test.commands(), [Command::Tab(FIRST_TAB), Command::Back]);
+}
+
+#[test]
+fn tabs_answer_to_the_keyboard() {
+    let mut test = Test::with_page();
+    test.window.key(T, CONTROL);
+    test.window.key(T, CONTROL);
+    let shown = |test: &mut Test| {
+        let commands = test.commands();
+        commands
+            .into_iter()
+            .rev()
+            .find_map(|command| match command {
+                Command::Show(tab) => Some(tab - FIRST_TAB),
+                _ => None,
+            })
+    };
+    assert_eq!(shown(&mut test), Some(2));
+    test.window.key(TAB_KEY, CONTROL);
+    assert_eq!(shown(&mut test), Some(0));
+    let back = Modifiers {
+        shift: true,
+        ..CONTROL
+    };
+    test.window.key(TAB_KEY, back);
+    assert_eq!(shown(&mut test), Some(2));
+    test.window.key(FIRST_DIGIT + 1, CONTROL);
+    assert_eq!(shown(&mut test), Some(1));
+    // La nona è l'ultima, e una che non c'è non cambia niente.
+    test.window.key(FIRST_DIGIT + 8, CONTROL);
+    assert_eq!(shown(&mut test), Some(2));
+    test.window.key(FIRST_DIGIT + 5, CONTROL);
+    assert_eq!(shown(&mut test), None);
+    // Chiusa l'ultima si vede quella accanto; chiuse tutte, una nuova.
+    test.window.key(W, CONTROL);
+    assert_eq!(
+        test.commands(),
+        [
+            Command::Tab(FIRST_TAB + 2),
+            Command::Leave,
+            Command::Show(FIRST_TAB + 1),
+            Command::Close(FIRST_TAB + 2)
+        ]
+    );
+    test.window.key(W, CONTROL);
+    test.window.key(W, CONTROL);
+    assert_eq!(test.commands().last(), Some(&Command::Close(FIRST_TAB)));
+    assert!(test.window.has("Scrivi in alto") && test.window.has("Nuova scheda"));
+    assert_eq!(test.started(), 1);
+}
+
+#[test]
+fn a_page_can_open_and_close_a_tab() {
+    let mut test = Test::with_page();
+    test.tell([Event::Opened(OWN_TABS)]);
+    assert_eq!(test.commands(), [Command::Leave, Command::Show(OWN_TABS)]);
+    assert!(test.window.has("Apro la pagina"));
+    test.tell([Event::Tab(OWN_TABS)]);
+    test.arrive_site("https://altro.it/", false);
+    // Una scheda che non si vede può aprirne un'altra, senza prendere il posto di quella che si guarda.
+    test.tell([Event::Tab(FIRST_TAB), Event::Opened(OWN_TABS + 1)]);
+    assert_eq!(test.commands(), []);
+    test.tell([Event::Tab(OWN_TABS), Event::Closed]);
+    assert!(test.window.find(TAB.item(OWN_TABS)).is_none());
+    assert_eq!(
+        test.commands(),
+        [
+            Command::Tab(OWN_TABS),
+            Command::Leave,
+            Command::Show(OWN_TABS + 1),
+            Command::Close(OWN_TABS)
+        ]
+    );
+    // Ciò che il motore aveva già detto della scheda chiusa non conta, ma le risposte sono attese.
+    test.tell([
+        Event::Title("Tardi".into()),
+        image(),
+        Event::Ask(7, Question::Alert("Ci sei?".into())),
+    ]);
+    test.request(8, false, "GET", "https://altro.it/");
+    assert_eq!(
+        test.commands(),
+        [Command::Answer(7, Answer::Dismiss), Command::Refuse(8)]
+    );
+    assert_eq!(test.title(), "NOVA Browser");
+    test.window.click(TAB.item(FIRST_TAB));
+    assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+#[test]
+fn tabs_are_limited() {
+    let mut test = Test::with_page();
+    for _ in 1..MAX_TABS {
+        test.window.key(T, CONTROL);
+    }
+    // Non ci stanno tutte: si vedono quelle vicine alla scelta, e scegliendo la prima si arriva alle altre.
+    assert!(test.window.find(TAB.item(FIRST_TAB)).is_none());
+    let last = FIRST_TAB + MAX_TABS as u32 - 1;
+    let last = test.window.find(TAB.item(last)).unwrap().bounds;
+    let button = test.window.find(NEW_TAB).unwrap().bounds;
+    assert!(last.right() <= button.x && button.right() <= 1000.0);
+    test.commands();
+    test.tell([Event::Tab(FIRST_TAB), Event::Opened(OWN_TABS)]);
+    assert_eq!(test.commands(), [Command::Close(OWN_TABS)]);
+    test.window.key(FIRST_DIGIT, CONTROL);
+    assert!(test.window.find(TAB.item(FIRST_TAB)).is_some());
+    test.commands();
+    test.window.key(T, CONTROL);
+    assert!(test.window.has("troppe schede"));
+    assert_eq!(test.commands(), []);
+}
+
+#[test]
+fn every_tab_survives_a_broken_engine() {
+    let mut test = Test::with_page();
+    test.tell([Event::Opened(OWN_TABS), Event::Tab(OWN_TABS)]);
+    test.arrive_site("https://altro.it/", false);
+    test.fail(Broken::Ended);
+    assert!(test.window.has("si è interrotto"));
+    test.commands();
+    test.window.click(REOPEN);
+    test.tell([Event::Ready]);
+    // Il nuovo motore darà di nuovo gli stessi numeri alle schede aperte dalle pagine.
+    assert!(test.window.find(TAB.item(OWN_TABS)).is_none());
+    let commands = test.commands();
+    let Some(Command::Tab(tab)) = commands.get(commands.len() - 2) else {
+        panic!("{commands:?}");
+    };
+    assert!(*tab < OWN_TABS && commands.contains(&Command::Show(*tab)));
+    assert_eq!(
+        commands.last(),
+        Some(&Command::Open("https://altro.it/".into()))
+    );
+    // L'altra si riapre quando lo vuole l'utente.
+    test.window.click(TAB.item(FIRST_TAB));
+    assert!(test.window.has("si è interrotto"));
+    test.commands();
+    test.window.click(REOPEN);
+    assert_eq!(
+        test.commands(),
+        [
+            Command::Tab(FIRST_TAB),
+            Command::Open(format!("{SITE}moduli.html"))
+        ]
+    );
+}
+
+/// Un file soltanto di questa prova.
+fn own_file(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("nova-browser-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder.join(name)
+}
+
+#[test]
+fn the_search_engine_can_be_chosen() {
+    let file = own_file("ricerca.txt");
+    let _ = std::fs::remove_file(&file);
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    test.tell([Event::Ready]);
+    test.window.click(SETTINGS);
+    assert_eq!(test.window.address(), "nova:impostazioni");
+    test.window.click(SEARCH.item(2));
+    test.window.visit("che tempo fa");
+    assert!(test.commands().contains(&Command::Open(
+        "https://www.bing.com/search?q=che+tempo+fa".into()
+    )));
+    // La scelta resta anche per la prossima volta.
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    assert!(test.window.has("cercare con Bing"));
+}
+
+#[test]
+fn the_traces_of_the_sites_can_be_erased() {
+    let mut test = Test::with_page();
+    test.window.click(SETTINGS);
+    // La pagina di prima resta nella sua scheda.
+    assert!(test.window.find(TAB.item(FIRST_TAB)).is_some());
+    assert!(test.commands().contains(&Command::Sites));
+    let site = |name: &str| Site {
+        name: name.into(),
+        has_cookies: true,
+        has_data: false,
+    };
+    test.tell([Event::Sites(vec![site("uno.it"), site("due.it")])]);
+    test.window.click(TRACE.item(1));
+    test.window.click(FORGET);
+    let mut traces = Traces {
+        cookies: true,
+        data: false,
+        copies: true,
+    };
+    assert_eq!(
+        test.commands(),
+        [Command::Forget(None, traces), Command::Sites]
+    );
+    assert!(test.window.has("Eliminati"));
+    traces = Traces {
+        cookies: true,
+        data: true,
+        copies: false,
+    };
+    test.window.reach(SETTINGS_LIST, FORGET_SITE.item(1));
+    test.window.click(FORGET_SITE.item(1));
+    assert_eq!(
+        test.commands(),
+        [
+            Command::Forget(Some("due.it".into()), traces),
+            Command::Sites
+        ]
+    );
+    // Le impostazioni si aprono una volta sola.
+    test.window.click(TAB.item(FIRST_TAB));
+    test.window.visit("nova:impostazioni");
+    test.window.key(W, CONTROL);
+    assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+#[test]
+fn only_allowed_sites_can_notify() {
+    let notify = || Event::Notify {
+        title: "Ciao\nda qui".into(),
+        text: "Testo".into(),
+    };
+    let ask = |number| Event::Ask(number, Question::Notifications);
+    let mut test = Test::with_page();
+    test.window.visit("posta.it");
+    test.arrive_site("https://posta.it/", false);
+    test.commands();
+    test.tell([notify()]);
+    assert!(test.window.browser.take_notification().is_none());
+    // Chiudere la domanda non è una risposta: il sito la può ripetere.
+    test.tell([ask(1)]);
+    assert!(test.window.has("«posta.it» le mostrerà"));
+    test.window.key(0x29, PLAIN);
+    assert_eq!(test.commands(), [Command::Answer(1, Answer::Dismiss)]);
+    test.tell([ask(2)]);
+    test.window.click(CONFIRM);
+    assert_eq!(
+        test.commands(),
+        [
+            Command::Trust(vec!["posta.it".into()]),
+            Command::Answer(2, Answer::Confirm)
+        ]
+    );
+    test.tell([notify()]);
+    let message = test.window.browser.take_notification().unwrap();
+    assert_eq!(message.title.as_str(), "posta.it: Ciao da qui");
+    // Un altro sito, a cui l'utente dice di no una volta per tutte, e uno che chiunque può imitare.
+    test.window.visit("altro.it");
+    test.arrive_site("https://altro.it/", false);
+    test.tell([ask(3)]);
+    test.window.click(REFUSE);
+    test.commands();
+    test.tell([ask(4), notify()]);
+    assert_eq!(test.commands(), [Command::Answer(4, Answer::Dismiss)]);
+    test.window.visit("http://posta.it");
+    test.arrive_site("http://posta.it/", false);
+    test.commands();
+    test.tell([ask(5), notify()]);
+    assert_eq!(test.commands(), [Command::Answer(5, Answer::Dismiss)]);
+    assert!(test.window.browser.take_notification().is_none());
+    // Dalle impostazioni si cambia idea.
+    test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, NOTIFICATIONS.item(1));
+    test.window.click(NOTIFICATIONS.item(1));
+    test.window.click(ASK_AGAIN.item(0));
+    assert_eq!(test.commands().last(), Some(&Command::Trust(Vec::new())));
 }

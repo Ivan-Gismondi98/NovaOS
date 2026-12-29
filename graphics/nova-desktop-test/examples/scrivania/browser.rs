@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
-use std::{env, fs};
+use std::{env, fs, process};
 
 use nova_browser::{Browser, start_local};
 use nova_browser_network::{Local, Reason};
@@ -60,14 +60,16 @@ pub(crate) fn set_obstacle(reason: Option<Reason>) {
     *obstacle.lock().unwrap_or_else(PoisonError::into_inner) = reason;
 }
 
-pub(crate) fn open(engine: PathBuf, is_allowed: bool) -> Browser {
+/// Le scelte di un utente valgono finché dura la prova.
+pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str) -> Browser {
     let mut network = INTERNET.get_or_init(Internet::default).local.clone();
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
     }
     let mut browser = Browser::new(Box::new(move |size, _| {
         start_local(&engine, size, network.clone(), &[AUTHORITY])
-    }));
+    }))
+    .with_choices(env::temp_dir().join(format!("nova-browser-{}-{user}", process::id())));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));
     browser

@@ -1,0 +1,30 @@
+<!-- Lo stesso colore anche premuto: la domanda può comparire prima o dopo il rilascio. -->
+<style>button, button:hover, button:active { background: #ddd; border: 1px solid #888 } button { position: absolute; left: 0; top: 0; width: 300px; height: 50px; font-size: 20px }</style>
+<button>Avvisami</button>
+<script>
+function say() {
+  new Notification("Pacco", { body: "Il tuo pacco è partito" });
+  document.title = "Avvisato";
+}
+async function ask() {
+  const answer = await Notification.requestPermission();
+  if (answer === "granted") {
+    say();
+  } else {
+    document.title = "Non posso: " + answer;
+  }
+}
+document.querySelector("button").onclick = ask;
+localStorage.setItem("prova", "sì");
+onload = async () => {
+  if (Notification.permission === "granted") {
+    // Una pagina che ha già il permesso non lo chiede.
+    say();
+  } else if (location.search === "?subito") {
+    // Senza un'azione dell'utente non si può nemmeno chiedere.
+    document.title = "Notifiche: " + await Notification.requestPermission();
+  } else {
+    document.title = "Notifiche";
+  }
+};
+</script>

@@ -163,11 +163,11 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 `servo-net` è la parte di Servo che usa la rete. Nel motore di NOVA Browser la rete non c'è: le connessioni le apre e le cifra il browser. Le modifiche sono in `nova.rs` e nei punti che lo usano.
 
 - `connector.rs` e `websocket_loader.rs` chiedono ogni connessione a chi usa la libreria, invece di aprirla.
-- `cookie_storage.rs`, `http_loader.rs` e `websocket_loader.rs` accettano e mandano cookie solo per il sito mostrato nella finestra.
+- `cookie_storage.rs`, `http_loader.rs` e `websocket_loader.rs` accettano e mandano cookie solo per il sito mostrato nella scheda da cui parte la richiesta.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nella decisione [0238](../docs/decisions/0238-siti-veri.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md) e [0280](../docs/decisions/0280-schede-e-impostazioni-del-browser.md).
 
 ## `servo-layout-0001`: icone colorate e righe strette
 

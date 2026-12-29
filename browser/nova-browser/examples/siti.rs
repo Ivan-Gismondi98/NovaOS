@@ -16,8 +16,12 @@ use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use comune::Window;
-use nova_browser::{BACK, CLEAR, CONFIRM, PAGE, RELOAD, RETRY, RETURN, start_local};
+use nova_browser::{
+    BACK, CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SETTINGS,
+    SETTINGS_LIST, TAB, start_local,
+};
 use nova_browser_network::Local;
+use nova_engine_client::{FIRST_TAB, OWN_TABS};
 use nova_net_simulator::sites::{self, ADS, ANCIENT, BANK, HOME, NAMES, OLD, SHOP, Seen, Sites};
 use nova_net_simulator::tls;
 use nova_ui::Application as _;
@@ -135,6 +139,88 @@ fn look(test: &mut Test, addresses: &[String]) {
     }
 }
 
+/// Notifiche con permesso, ed eliminazione di ciò che i siti hanno salvato, senza riavviare il motore.
+fn check_settings(test: &mut Test) {
+    test.open("negozio.prova/notifiche?subito", "Notifiche: denied");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    for (button, title) in [(None, "Non posso: denied"), (Some(CONFIRM), "Avvisato")] {
+        test.open("negozio.prova/notifiche", "Notifiche");
+        test.window.click_at(100.0, top + 25.0);
+        test.wait("domanda", |window| {
+            window.has("«negozio.prova» le mostrerà")
+        });
+        test.save("domanda");
+        match button {
+            Some(button) => test.window.click(button),
+            None => test
+                .window
+                .key(0x29, nova_display_protocol::Modifiers::default()),
+        }
+        let title = format!("{title} - NOVA Browser");
+        test.wait("risposta", |window| window.browser.title() == Some(&title));
+    }
+    test.rest(20);
+    let message = test.window.browser.take_notification().unwrap();
+    assert_eq!(message.title.as_str(), "negozio.prova: Pacco");
+    assert!(test.window.browser.take_notification().is_none());
+    test.open("negozio.prova/notifiche?ancora", "Avvisato");
+    test.window.browser.take_notification().unwrap();
+
+    test.open("banca.prova", "Banca");
+    test.open("banca.prova/conto", "Ciao Anna");
+    test.window.click(SETTINGS);
+    test.wait("elenco", |window| {
+        window.has("Elimina cookie e dati di banca.prova")
+    });
+    test.save("impostazioni");
+    test.window.reach(SETTINGS_LIST, FORGET_SITE.item(1));
+    test.save("impostazioni-sotto");
+    test.window.click(FORGET_SITE.item(0));
+    test.wait("eliminati", |window| !window.has("dati di banca.prova"));
+    assert!(test.window.has("dati di negozio.prova"));
+    test.open("banca.prova/conto", "Non sei entrato");
+    test.window.click(SETTINGS);
+    test.window.click(FORGET);
+    test.wait("eliminati tutti", |window| {
+        window.has("Nessun sito ha salvato")
+    });
+}
+
+/// Le schede condividono l'accesso, e una pagina ne apre solo se l'utente ha fatto qualcosa.
+fn check_tabs(test: &mut Test, seen: &Seen) {
+    let title = |test: &mut Test, title: &'static str| {
+        test.wait(title, move |window| {
+            window.browser.title() == Some(&format!("{title} - NOVA Browser"))
+        });
+        test.rest(30);
+    };
+    test.open("negozio.prova/schede", "Schede");
+    assert!(seen.with("pubblicit").is_empty());
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    for (index, y) in [30.0, 90.0].into_iter().enumerate() {
+        test.window.click_at(100.0, top + y);
+        title(test, "Aperta");
+        let own = OWN_TABS + index as u32;
+        assert!(test.window.find(TAB.item(own)).is_some());
+        test.save(&format!("schede-{index}"));
+        test.window.click(TAB.item(FIRST_TAB));
+        title(test, "Schede");
+        test.window.click(TAB.item(own));
+        title(test, "Aperta");
+        // Solo la prima è stata aperta da un programma, e può chiudersi.
+        test.window.click_at(100.0, top + 30.0);
+        if index == 0 {
+            title(test, "Schede");
+            assert!(test.window.find(TAB.item(own)).is_none());
+        }
+    }
+    test.window.click(NEW_TAB);
+    test.open("negozio.prova/conto", "Ciao Anna");
+    test.window.click(TAB.item(FIRST_TAB));
+    title(test, "Schede");
+    test.save("schede");
+}
+
 fn check(test: &mut Test, seen: &Seen) {
     test.open("negozio.prova", "Negozio");
     assert_eq!(test.window.address(), "https://negozio.prova/");
@@ -233,6 +319,7 @@ fn check(test: &mut Test, seen: &Seen) {
     test.wait("nessuna risposta", |window| window.has("non risponde"));
     test.window.browser.set_longest_visit(LIMIT);
 
+    check_tabs(test, seen);
     test.open("negozio.prova/conto", "Ciao Anna");
     while test.window.find(CLEAR).is_none() {
         test.window.click(BACK);
@@ -242,6 +329,7 @@ fn check(test: &mut Test, seen: &Seen) {
     test.window.click(CLEAR);
     test.window.click(CONFIRM);
     test.open("negozio.prova/conto", "Non sei entrato");
+    check_settings(test);
     assert!(
         !sites::NAMES.contains(&HOME) && !seen.with(BANK).is_empty() && !seen.with(OLD).is_empty()
     );

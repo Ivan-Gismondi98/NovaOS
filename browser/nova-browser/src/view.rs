@@ -11,6 +11,7 @@ use crate::TITLE;
 use crate::address::shown;
 use crate::browser::{Asked, Browser, Cause, Notice, Safety, Shown, plain};
 use crate::pages;
+use crate::settings;
 
 const WINDOW: WidgetId = WidgetId::new("browser");
 pub const BACK: WidgetId = WidgetId::new("browser.indietro");
@@ -36,6 +37,13 @@ pub const MUTE: WidgetId = WidgetId::new("browser.basta");
 pub(crate) const MENU: WidgetId = WidgetId::new("browser.menu");
 /// Una voce del menu della pagina.
 pub const CHOICE: WidgetId = WidgetId::new("browser.voce");
+/// Una scheda, con il suo numero, e il pulsante che la chiude.
+pub const TAB: WidgetId = WidgetId::new("browser.scheda");
+pub const CLOSE_TAB: WidgetId = WidgetId::new("browser.chiudi-scheda");
+pub const SETTINGS: WidgetId = WidgetId::new("browser.impostazioni");
+/// Nega le notifiche a un sito.
+pub const REFUSE: WidgetId = WidgetId::new("browser.nega");
+pub const NEW_TAB: WidgetId = WidgetId::new("browser.nuova-scheda");
 const STATUS: WidgetId = WidgetId::new("browser.stato");
 
 const DIALOG_WIDTH: f32 = 420.0;
@@ -43,6 +51,11 @@ const DIALOG_WIDTH: f32 = 420.0;
 const TEXT_WIDTH: f32 = 560.0;
 /// Larghezza minima di un menu.
 const MENU_WIDTH: f32 = 180.0;
+/// Larghezza di una scheda, se c'è posto, e quella sotto alla quale si chiude solo quella aperta.
+const TAB_WIDTH: f32 = 220.0;
+const NARROW_TAB: f32 = 120.0;
+const MIN_TAB_WIDTH: f32 = 72.0;
+const NEW_TAB_WIDTH: f32 = 130.0;
 /// Lettere di un messaggio della pagina: di più coprirebbero i pulsanti.
 const MAX_MESSAGE: usize = 400;
 
@@ -59,24 +72,30 @@ pub(crate) fn layers(
 ) -> Vec<Layer> {
     let scale = theme.text_scale.factor();
     let bar_height = row_height(scale) + 2.0 * base::SPACE_2;
-    let content = match &browser.shown {
+    let tabs_height = row_height(scale) + base::SPACE_1;
+    let content = match &browser.tab.shown {
         Shown::Start => show_start(browser, width, scale),
+        Shown::Settings => settings::show(browser, width, scale),
         Shown::Page => Node::page(
             PAGE,
-            match browser.page.title.as_str() {
+            match browser.tab.page.title.as_str() {
                 "" => "Pagina".into(),
                 title => format!("Pagina «{title}»"),
             },
-            browser.page.picture.clone(),
+            browser.tab.page.picture.clone(),
             f32::from(browser.space.1) / 100.0,
         ),
         Shown::Notice(notice) => show_notice(notice, width, scale),
     };
-    let root = Node::column([show_bar(browser).height(Length::Fixed(bar_height)), content])
-        .align(Align::Stretch);
+    let root = Node::column([
+        show_tabs(browser, width, scale).height(Length::Fixed(tabs_height)),
+        show_bar(browser).height(Length::Fixed(bar_height)),
+        content,
+    ])
+    .align(Align::Stretch);
     let area = Rect::new(0.0, 0.0, width, height);
     let mut layers = vec![Layer::new(WINDOW, TITLE, area, root)];
-    if browser.shown == Shown::Page && browser.page.picture.is_none() {
+    if browser.tab.shown == Shown::Page && browser.tab.is_coming() {
         let text = if browser.is_ready {
             "Apro la pagina…"
         } else {
@@ -105,7 +124,8 @@ pub(crate) fn layers(
     } else if let Some(asked) = browser.question() {
         layers.push(match &asked.question {
             Question::Choice { .. } => {
-                let space = Rect::new(0.0, bar_height, width, height - bar_height);
+                let top = tabs_height + bar_height;
+                let space = Rect::new(0.0, top, width, height - top);
                 show_choices(browser, asked, space, scale)
             }
             _ => show_question(browser, asked, dialog_width),
@@ -114,9 +134,55 @@ pub(crate) fn layers(
     layers
 }
 
+/// Le schede. Con molte aperte si restringono, poi si vedono quelle attorno alla scelta.
+fn show_tabs(browser: &Browser, width: f32, scale: f32) -> Node {
+    let new_width = NEW_TAB_WIDTH * scale;
+    let room = width - 2.0 * base::SPACE_1 - new_width;
+    let fitting = (room / (MIN_TAB_WIDTH * scale + base::SPACE_1)).max(1.0) as usize;
+    let count = browser.tabs().count();
+    let shown = count.min(fitting);
+    let place = browser.tabs().position(|tab| tab.number == browser.visible);
+    let first = place
+        .unwrap_or(0)
+        .saturating_sub(shown / 2)
+        .min(count - shown);
+    let tab_width = (TAB_WIDTH * scale).min(room / shown as f32 - base::SPACE_1);
+    let mut nodes: Vec<Node> = browser
+        .tabs()
+        .skip(first)
+        .take(shown)
+        .map(|tab| {
+            let is_open = tab.number == browser.visible;
+            let name = cut(&plain(&tab.name()));
+            let mut nodes = vec![Node::nav_item(
+                TAB.item(tab.number),
+                "document",
+                name.clone(),
+                is_open,
+            )];
+            if is_open || tab_width >= NARROW_TAB * scale {
+                let id = CLOSE_TAB.item(tab.number);
+                nodes.push(Node::icon_button(id, "close", format!("Chiudi «{name}»")));
+            }
+            Node::row(nodes)
+                .align(Align::Center)
+                .width(Length::Fixed(tab_width))
+        })
+        .collect();
+    nodes.push(
+        Node::button(NEW_TAB, "Nuova scheda", ButtonStyle::Secondary)
+            .width(Length::Fixed(new_width)),
+    );
+    Node::row(nodes)
+        .padding(base::SPACE_1)
+        .gap(base::SPACE_1)
+        .align(Align::Center)
+        .width(Length::Fill)
+}
+
 fn show_bar(browser: &Browser) -> Node {
-    let is_page = browser.shown == Shown::Page;
-    let reload = if browser.is_loading && is_page {
+    let is_page = browser.tab.shown == Shown::Page;
+    let reload = if browser.tab.is_loading && is_page {
         Node::icon_button(RELOAD, "close", "Interrompi")
     } else {
         Node::icon_button(RELOAD, "refresh", "Ricarica").disabled(!is_page)
@@ -139,7 +205,12 @@ fn show_bar(browser: &Browser) -> Node {
         ADDRESS,
         "Indirizzo",
         "Scrivi un indirizzo o che cosa cercare",
-        &browser.address,
+        &browser.tab.address,
+    ));
+    nodes.push(Node::icon_button(
+        SETTINGS,
+        "settings",
+        "Impostazioni del browser",
     ));
     Node::row(nodes)
         .padding(base::SPACE_2)
@@ -181,7 +252,10 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
         vec![
             title,
             Node::paragraph(
-                "Scrivi in alto l'indirizzo di un sito, oppure che cosa cercare con DuckDuckGo: parte solo quando premi Invio.",
+                format!(
+                    "Scrivi in alto l'indirizzo di un sito, oppure che cosa cercare con {}: parte solo quando premi Invio.",
+                    browser.choices.search().name
+                ),
                 TextRole::Body,
             ),
             Node::text("Pagine di prova, senza rete", TextRole::Caption),
@@ -341,10 +415,15 @@ fn dialog(title: &str, mut nodes: Vec<Node>, buttons: Vec<Node>, width: f32) -> 
 }
 
 fn show_question(browser: &Browser, asked: &Asked, width: f32) -> Layer {
+    if asked.question == Question::Notifications {
+        return ask_notifications(browser, width);
+    }
     let (message, is_alert) = match &asked.question {
         Question::Alert(message) => (message, true),
         Question::Confirm(message) | Question::Text { message, .. } => (message, false),
-        Question::Choice { .. } => unreachable!("i menu si mostrano altrove"),
+        Question::Choice { .. } | Question::Notifications => {
+            unreachable!("si mostrano altrove")
+        }
     };
     let mut nodes = vec![Node::paragraph(
         format!("«{}»", cut(&plain(message))),
@@ -365,6 +444,25 @@ fn show_question(browser: &Browser, asked: &Asked, width: f32) -> Layer {
         buttons.push(Node::button(CANCEL, "Annulla", ButtonStyle::Secondary));
     }
     dialog("La pagina dice:", nodes, buttons, width)
+}
+
+/// La fa il browser: il testo non è della pagina.
+fn ask_notifications(browser: &Browser, width: f32) -> Layer {
+    let site = browser.secure_site().unwrap_or_default();
+    let text = format!(
+        "«{}» le mostrerà accanto a quelle delle applicazioni, finché NOVA Browser è aperto. Puoi cambiare idea nelle impostazioni del browser.",
+        cut(&plain(&site))
+    );
+    let buttons = vec![
+        Node::button(CONFIRM, "Consenti", ButtonStyle::Secondary),
+        Node::button(REFUSE, "Non consentire", ButtonStyle::Primary),
+    ];
+    dialog(
+        "Consentire le notifiche di questo sito?",
+        vec![Node::paragraph(text, TextRole::Body)],
+        buttons,
+        width,
+    )
 }
 
 /// Menu di una pagina, accanto al suo campo e dentro lo spazio della pagina: non copre mai la barra.

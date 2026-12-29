@@ -125,7 +125,7 @@ fn main() {
     test.click(BACK);
     test.wait_title("Testo e colori");
     // Un collegamento verso un sito vero, e la pagina di prima ancora al suo posto.
-    test.click_page(650.0, 558.0);
+    test.click_page(560.0, 558.0);
     test.wait("collegamento", |window| {
         window.has("«https://example.com/»")
     });
@@ -136,6 +136,7 @@ fn main() {
     test.window.visit("nova:prova/disegno.html");
     test.wait_title("Disegno");
     test.window.visit("esempio.it");
+    test.wait("senza rete", |window| window.find(RETURN).is_some());
     test.save("sito");
     test.click(RETURN);
     test.save("disegno");

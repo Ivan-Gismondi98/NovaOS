@@ -1,0 +1,12 @@
+<style>
+button, a { position: absolute; left: 0; width: 300px; height: 50px; font-size: 20px; background: #cde }
+button { top: 0 }
+a { top: 60px }
+</style>
+<button onclick="window.open('/aperta')">Apri con un programma</button>
+<a href="/aperta" target="_blank">Apri con un collegamento</a>
+<script>
+// Senza un'azione dell'utente non si apre niente.
+const blocked = window.open("/pubblicita") === null;
+onload = () => { document.title = blocked ? "Schede" : "Aperta da sola"; };
+</script>

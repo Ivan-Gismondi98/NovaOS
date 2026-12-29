@@ -1,6 +1,6 @@
 # NOVA Browser
 
-La finestra con cui si guardano i siti. È la terza tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md) e [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md) e [0280](../decisions/0280-schede-e-impostazioni-del-browser.md), il programma che disegna le pagine in [Motore](motore.md).
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
@@ -21,13 +21,35 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 | Ricaricare o interrompere | Terzo pulsante | F5, Esc |
 | Scorrere | Rotellina, o un dito sulla pagina | Frecce, Pag su e Pag giù |
 | Copiare e incollare | | Ctrl+C, Ctrl+X e Ctrl+V |
+| Aprire e chiudere una scheda | «Nuova scheda», e la croce accanto al titolo | Ctrl+T e Ctrl+W |
+| Cambiare scheda | Clic sul titolo | Ctrl+Tab e Ctrl+Maiusc+Tab, oppure Ctrl+Pag giù e Ctrl+Pag su |
+| Andare a una scheda | | Ctrl+1 … Ctrl+8, Ctrl+9 per l'ultima |
+| Aprire le impostazioni del browser | Ingranaggio nella barra | |
 
 - **Un indirizzo** si apre in https. Accanto compare un lucchetto con «Cifrata».
 - **Con `http://`** la pagina si apre in chiaro, e al posto del lucchetto c'è «Non sicura»: chi sta lungo la strada può leggerla e cambiarla.
-- **Altre parole** si cercano con DuckDuckGo, che le riceve solo quando premi Invio.
-- **«Cancella i dati dei siti»**, nella pagina iniziale, toglie i cookie e riparte con un motore nuovo. Lo stesso accade chiudendo la finestra.
+- **Altre parole** si cercano con il motore scelto nelle [impostazioni](#impostazioni), che le riceve solo quando premi Invio. All'inizio è DuckDuckGo.
+- **«Cancella i dati dei siti»**, nella pagina iniziale, toglie i cookie e riparte con un motore nuovo. Lo stesso accade chiudendo la finestra. Per scegliere che cosa eliminare, o per quale sito, ci sono le impostazioni.
 - **Se il motore si interrompe** o non risponde, al posto della pagina c'è «Riapri», che ne avvia un altro. Le altre applicazioni non se ne accorgono.
 - **Se la memoria non basta** il browser non si apre e spiega perché: servono 700 MiB liberi per la sessione. Le prove usano un computer con 2 GB. Il motore può arrivare a 2,5 GiB, se il computer ne ha: per i siti più pesanti conviene averne almeno 8 in tutto.
+
+### Schede
+
+Le schede sono al massimo 32. Quella in uso è l'unica che si disegna; le altre continuano a caricare. Un collegamento che chiede un'altra finestra apre una scheda accanto. Una pagina può farlo da sola solo subito dopo un tuo clic. Chiudendo l'ultima scheda si chiude la finestra. Se il motore si interrompe, le schede restano al loro posto con i propri indirizzi.
+
+### Impostazioni
+
+![Impostazioni di NOVA Browser, e l'avviso di un sito](../design/prototipo/nova-os-browser-impostazioni.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- **Motore di ricerca:** DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia o Qwant. Vale da subito, e resta per la volta successiva.
+- **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
+- **Notifiche:** i siti che hai accettato o rifiutato. Da qui si cambia idea.
+
+### Notifiche dei siti
+
+Un sito può chiedere di avvisarti solo da una connessione cifrata e subito dopo un tuo clic o un tasto. La domanda la fa il browser, con il nome del sito, e la risposta vale finché non la cambi nelle impostazioni. L'avviso compare come quelli delle altre applicazioni, con il nome del sito davanti al titolo, e resta nell'elenco delle notifiche. **Arriva solo finché la pagina è aperta.** NOVA OS può togliere le notifiche a tutto il browser, nelle Impostazioni di sistema.
 
 ### Quando un sito non si apre
 
@@ -44,7 +66,7 @@ Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro
 
 ## Che cosa può fare il programma
 
-Il browser chiede solo di usare la rete, e non vede i documenti. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
+Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
 
 - Un sito non legge i dati di un altro, a meno che quello lo permetta.
 - I cookie valgono solo per il sito nella barra dell'indirizzo. Un inserzionista presente su più siti non li riceve e non ne può salvare.
@@ -74,6 +96,9 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
+| Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
+| Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
+| Dati eliminati per un sito solo, permesso negato o tolto, richiesta senza un clic, 32 schede | `browser/nova-browser`, prove ed esempio `siti` |
 | Nome inesistente; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
 | Limiti delle connessioni, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
 | Motore interrotto, che risponde a caso, che usa troppa memoria o manda un'immagine troppo grande, due volte ciascuno; motore che non risponde | Scenario `browser-guasti` |
@@ -144,7 +169,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 
 ## Limiti
 
-- **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Un motore per ogni sito arriva con le schede.
+- **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Vale anche tra una scheda e l'altra. Un motore per ogni sito resta da fare.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
 - Al massimo otto connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
@@ -152,10 +177,13 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`, né le maschere.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra, senza schede, preferiti, cronologia conservata, scaricamenti, stampa, audio e video.
+- Una sola finestra. Una scheda non si sposta e non si stacca. Mancano preferiti, cronologia conservata, scaricamenti, stampa, audio e video.
+- Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
+- Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.
+- Il sito che chiede le notifiche da un riquadro dentro a un'altra pagina usa il permesso di quella pagina.
+- Nell'elenco dei dati mancano i siti aperti con un numero al posto del nome. IndexedDB, un archivio usato da alcune pagine, non è compreso: sparisce con la finestra.
 - Il lettore dello schermo legge la barra, gli avvisi e le domande, non il contenuto della pagina.
 - Cinese, giapponese e coreano si possono vedere, se il carattere c'è, ma non comporre.
-- Un collegamento che chiede un'altra finestra non fa nulla.
 - Una pagina che impiega più di 60 secondi si considera bloccata.
 - Con lo schermo ingrandito al 150% Servo non disegna la sottolineatura dei collegamenti.
 - Valgono anche i [limiti del motore](motore.md#limiti).

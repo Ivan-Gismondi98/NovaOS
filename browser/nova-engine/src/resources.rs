@@ -24,8 +24,6 @@ enum Pending {
 pub(crate) struct Resources {
     last: u32,
     pending: HashMap<u32, Pending>,
-    /// Ultima richiesta di una pagina intera.
-    page: Option<u32>,
 }
 
 fn refuse(load: WebResourceLoad) {
@@ -41,8 +39,8 @@ fn refuse(load: WebResourceLoad) {
 }
 
 impl Resources {
-    /// Restituisce la richiesta da mandare al browser.
-    pub(crate) fn add(&mut self, load: WebResourceLoad) -> Option<Event> {
+    /// Restituisce la richiesta da mandare al browser, e il suo numero.
+    pub(crate) fn add(&mut self, load: WebResourceLoad) -> Option<(u32, Event)> {
         let address = load.request.url.as_str().to_owned();
         if self.pending.len() >= MAX_PENDING || address.len() > MAX_ADDRESS {
             refuse(load);
@@ -61,11 +59,8 @@ impl Resources {
             address,
             headers: headers.collect(),
         };
-        if load.request.is_for_main_frame {
-            self.page = Some(self.last);
-        }
         self.pending.insert(self.last, Pending::Asked(load));
-        Some(event)
+        Some((self.last, event))
     }
 
     pub(crate) fn respond(&mut self, request: u32, status: u16, headers: Vec<Header>) {
@@ -110,14 +105,11 @@ impl Resources {
         }
     }
 
-    /// Rinuncia alla pagina che si sta aprendo. Restituisce la richiesta da annullare, se c'è.
-    pub(crate) fn abandon_page(&mut self) -> Option<u32> {
-        let request = self
-            .page
-            .take()
-            .filter(|page| self.pending.contains_key(page))?;
+    /// Rinuncia a una richiesta. Falso se era già finita.
+    pub(crate) fn abandon(&mut self, request: u32) -> bool {
+        let is_pending = self.pending.contains_key(&request);
         self.refuse(request);
-        Some(request)
+        is_pending
     }
 
     pub(crate) fn refuse(&mut self, request: u32) {

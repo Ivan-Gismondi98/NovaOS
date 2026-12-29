@@ -170,8 +170,14 @@ impl Services {
             entry("ricette", "Ricette", recipes),
         ];
         if browser::is_installed() {
-            let internet = permission(Resource::Network, "Aprire i siti e cercare con DuckDuckGo.");
-            applications.push(entry(BROWSER, nova_browser::TITLE, vec![internet]));
+            let internet = permission(Resource::Network, "Aprire i siti e cercare.");
+            // Le applicazioni ordinarie possono avvisare senza chiederlo.
+            let notices = Permission {
+                resource: Resource::Notifications,
+                reason: "Mostrare le notifiche dei siti a cui lo consenti.".into(),
+                grant: Grant::Allowed,
+            };
+            applications.push(entry(BROWSER, nova_browser::TITLE, vec![internet, notices]));
         }
         Self(Rc::new(RefCell::new(World {
             preferences,

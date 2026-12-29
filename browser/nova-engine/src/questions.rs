@@ -6,7 +6,7 @@ use nova_engine_protocol::{
     Answer, Area, Choice, MAX_CHOICE, MAX_CHOICES, MAX_TEXT, Point, Question,
 };
 use servo::{
-    EmbedderControl, EmbedderControlId, SelectElement, SelectElementOption,
+    EmbedderControl, EmbedderControlId, PermissionRequest, SelectElement, SelectElementOption,
     SelectElementOptionOrOptgroup, SimpleDialog,
 };
 
@@ -19,12 +19,14 @@ enum Open {
     Dialog(SimpleDialog),
     /// Con l'identificativo di ogni voce, assente se non si può scegliere.
     Choice(SelectElement, Vec<Option<usize>>),
+    Permission(PermissionRequest),
 }
 
 #[derive(Default)]
 pub(crate) struct Questions {
     last: u32,
-    open: BTreeMap<u32, (EmbedderControlId, Open)>,
+    /// Un permesso non ha identificativo.
+    open: BTreeMap<u32, (Option<EmbedderControlId>, Open)>,
 }
 
 fn text(text: &str) -> String {
@@ -107,9 +109,18 @@ impl Questions {
             }
             _ => return None,
         };
+        Some((self.insert(Some(id), open), question))
+    }
+
+    /// Un permesso da chiedere. Lasciarlo cadere lo nega.
+    pub(crate) fn add_permission(&mut self, request: PermissionRequest) -> Option<u32> {
+        (self.open.len() < MAX_OPEN).then(|| self.insert(None, Open::Permission(request)))
+    }
+
+    fn insert(&mut self, id: Option<EmbedderControlId>, open: Open) -> u32 {
         self.last = self.last.wrapping_add(1);
         self.open.insert(self.last, (id, open));
-        Some((self.last, question))
+        self.last
     }
 
     pub(crate) fn answer(&mut self, number: u32, answer: Answer) {
@@ -132,6 +143,8 @@ impl Questions {
                 element.select(chosen.collect());
                 element.submit();
             }
+            (Open::Permission(request), Answer::Confirm) => request.allow(),
+            (Open::Permission(request), _) => request.deny(),
             // Resta la scelta di prima.
             (Open::Choice(element, _), _) => element.submit(),
         }
@@ -140,7 +153,7 @@ impl Questions {
     /// La pagina non aspetta più. Restituisce il numero della domanda, e se era un menu.
     pub(crate) fn withdraw(&mut self, id: EmbedderControlId) -> Option<(u32, bool)> {
         let mut open = self.open.iter();
-        let number = *open.find(|(_, (other, _))| *other == id)?.0;
+        let number = *open.find(|(_, (other, _))| *other == Some(id))?.0;
         let (_, open) = self.open.remove(&number)?;
         Some((number, matches!(open, Open::Choice(..))))
     }
