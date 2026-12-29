@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 300 voci, 8 sono complete, 225 funzionano solo in QEMU e 67 sono da fare.
+Su 300 voci, 8 sono complete, 226 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 300 voci, 8 sono complete, 225 funzionano solo in QEMU e 67 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `██░░░░░░░░` 22% | 0 | 5 | 6 | 8 | in corso |
+| 16 | Browser e gestore delle password | `██░░░░░░░░` 27% | 0 | 6 | 5 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -634,7 +634,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Schermate reali in QEMU, affiancate, con password inventate.*
 
-RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva e si riprende da un disco esterno, ed è compreso nelle copie di sicurezza. **È una versione di prova:** la cifratura attende il controllo di un esperto.
+RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva dove vuoi ed è compreso nelle copie di sicurezza. Su un altro computer lo riprendi da una copia, che RustyVault rifiuta se è alterata. **È una versione di prova:** la cifratura attende il controllo di un esperto.
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
 

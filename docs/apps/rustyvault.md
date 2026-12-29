@@ -44,10 +44,11 @@ Ogni parte cifrata con XChaCha20-Poly1305 è legata all'archivio e al proprio us
 - **Su Linux, archivio:** le due chiavi, ogni byte modificato, file incompleto, parti di due archivi mescolate, chiavi vecchie rifiutate dopo il cambio, numeri casuali assenti, limiti, confronto con l'implementazione di riferimento di Argon2.
 - **Su Linux, finestra:** con la tastiera, un disco finto e la cifratura vera. Creazione, ricerca, copia, modifica, eliminazione, disco pieno, blocco dopo cinque minuti, recupero, file alterato o illeggibile, copia salvata e ripresa, testo al 200% nella finestra più piccola.
 - **In QEMU, scenario `rustyvault`:** `mario` crea l'archivio, conserva una password, la incolla in un campo, salva una copia tra i documenti, chiude, sbaglia la password e riapre. `anna` trova il proprio archivio ancora da creare. Ogni punto dello schermo si confronta con l'immagine attesa, tranne la chiave di recupero. Poi Linux apre il file con la password principale e controlla che nulla sia in chiaro.
+- **In QEMU, scenario `rustyvault-copia`:** `mario` non ha un archivio, e tra i documenti trova due copie fatte altrove, una con un byte cambiato. Con **Ho già una copia** rinuncia, poi sceglie quella alterata, che viene rifiutata, e quella buona: con una password sbagliata non succede nulla, con quella giusta ritrova la voce. Chiude RustyVault, lo riapre e l'archivio c'è ancora. Alla fine Linux controlla che sia identico alla copia scelta, e che le copie non siano cambiate.
 
 ## Limiti attuali
 
-- Salvare una copia è provato in QEMU, riprenderla solo su Linux.
+- Una copia si riprende in QEMU dai documenti. Da un disco esterno e su un computer vero non è ancora provato.
 - Non si importano le password di altri programmi, e NOVA Browser, che le proporrà nei siti, non esiste ancora.
 - Una nota ha una sola riga.
 - L'archivio non si chiude quando si blocca lo schermo, ma solo dopo cinque minuti.

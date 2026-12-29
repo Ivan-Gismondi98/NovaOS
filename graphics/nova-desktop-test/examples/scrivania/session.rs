@@ -348,6 +348,8 @@ pub(crate) struct Session {
     opener: Opener,
     /// Ciò che si è scelto nel dock o nella ricerca, e RustyFiles non ha ancora mostrato.
     page: Wanted,
+    /// L'archivio di RustyVault, che resta quando la finestra si chiude.
+    vault: vault::Stored,
     /// Volte in cui è stata disegnata la parte con l'orologio.
     clocks: u32,
     /// La voce naturale è in emulazione.
@@ -576,6 +578,7 @@ impl Session {
             has_pictures,
             opener: Opener::default(),
             page: Wanted::default(),
+            vault: vault::Stored::default(),
             clocks: 0,
             is_natural_voice: false,
             clock: Strip::default(),
@@ -919,7 +922,8 @@ impl Session {
             }
             let has_answer = match &*running.name {
                 SETTINGS => self.services.has_chosen() || self.services.are_cards_new(),
-                SHOT | VAULT => self.services.has_saved(),
+                SHOT => self.services.has_saved(),
+                VAULT => self.services.has_saved() || self.services.has_chosen(),
                 _ => false,
             };
             if has_answer {
@@ -980,6 +984,9 @@ impl Session {
         let documents = match &request {
             nova_file_choice::Request::Open(wanted) if wanted.accepts(files::VPN.0) => {
                 files::create_with_vpn(&place, self.name)?
+            }
+            nova_file_choice::Request::Open(wanted) if wanted.accepts(files::GOOD_COPY) => {
+                files::create_with_copies(&place, self.name, &self.output)?
             }
             nova_file_choice::Request::OpenParts(_) if self.services.is_choosing_package() => {
                 files::create_with_packages(&place, self.name, &self.output)?
@@ -1319,7 +1326,7 @@ impl Session {
                             installation: None,
                         }))),
                         VAULT => Box::new(Vault::new(
-                            Box::new(Safe::new(self.services.clone())),
+                            Box::new(Safe::new(self.services.clone(), Rc::clone(&self.vault))),
                             vault::random,
                         )),
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),

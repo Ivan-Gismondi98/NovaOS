@@ -200,6 +200,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustyphotos"
         | "rustystore"
         | "rustyvault"
+        | "rustyvault-copia"
         | "terminale"
         | "browser"
         | "browser-siti"

@@ -127,6 +127,8 @@ pub(crate) enum Script {
     Store,
     /// Password in un archivio cifrato.
     Vault,
+    /// Lo stesso archivio, ripreso da una copia.
+    VaultCopy,
     /// Installazione dal supporto.
     Setup,
     /// Come sopra, con la sola tastiera e la voce del lettore dello schermo.
@@ -187,6 +189,7 @@ impl Script {
             Self::Photos => "rustyphotos",
             Self::Store => "rustystore",
             Self::Vault => "rustyvault",
+            Self::VaultCopy => "rustyvault-copia",
             Self::Setup => "installazione-guidata",
             Self::SpokenSetup => "installazione-voce",
             Self::Repair => "riparazione-guidata",
@@ -445,6 +448,10 @@ pub(crate) fn check_browser_memory(
 
 pub(crate) fn check_vault(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Vault, directory, log, end)
+}
+
+pub(crate) fn check_vault_copy(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::VaultCopy, directory, log, end)
 }
 
 pub(crate) fn check_store(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

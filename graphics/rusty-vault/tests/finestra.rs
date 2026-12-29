@@ -476,7 +476,7 @@ fn a_copy_is_used_only_after_it_opens() {
     window.see("in un posto solo");
     choose(&mut window, "Ho già una copia…", &[7; 5000]);
     window.unlock(PASSWORD);
-    window.see("alterato o incompleto");
+    window.see("Questa copia è alterata o incompleta");
     window.press("Indietro");
     choose(&mut window, "Ho già una copia…", &copy);
     window.world().is_full = true;
