@@ -1,4 +1,4 @@
-# 0320 — Audio e video in NOVA Browser
+# 0321 — Audio e video in NOVA Browser
 
 - **Stato:** Approvata per la prima tappa; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
@@ -26,7 +26,7 @@ Servo affida audio e video a un componente da scegliere. Quello pronto usa GStre
 
 ## Limiti
 
-- **YouTube e molti altri siti non funzionano ancora:** danno il video a pezzi con Media Source Extensions, che è la seconda tappa e vuole un'altra approvazione.
+- YouTube e molti altri siti danno il video a pezzi: è la seconda tappa, nella [decisione 0322](0322-film-a-tratti.md).
 - Un sito che offre solo H.264 o AAC non si vede. La pagina lo sa prima di provare, e può proporre un altro formato.
 - Niente sottotitoli, AV1, VP8, video protetti, schermo intero del solo video: il suo pulsante, che in Servo non funziona, è stato tolto.
 - La decodifica usa solo il processore. Nel computer delle prove, su Linux, un'immagine 720p richiede in media 4 ms e una 1080p 9.

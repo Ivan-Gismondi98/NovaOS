@@ -235,6 +235,21 @@ impl Feed {
         ))
     }
 
+    /// I primi byte, attendendoli. Meno, se il file è più corto.
+    pub(crate) fn peek(&self, length: usize) -> Option<Vec<u8>> {
+        let mut start = vec![0; length];
+        let mut count = 0;
+        while count < length {
+            match self.read_at(count as u64, &mut start[count..]) {
+                Ok(0) => break,
+                Ok(more) => count += more,
+                Err(_) => return None,
+            }
+        }
+        start.truncate(count);
+        Some(start)
+    }
+
     /// Copia in `buffer` ciò che c'è da `position`, attendendo il primo byte.
     fn read_at(&self, position: u64, buffer: &mut [u8]) -> io::Result<usize> {
         if buffer.is_empty() {

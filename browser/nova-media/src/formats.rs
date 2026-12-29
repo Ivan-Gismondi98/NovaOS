@@ -45,3 +45,66 @@ pub fn support(kind: &str) -> Support {
         _ => Support::No,
     }
 }
+
+/// Che cosa conterrà un film consegnato dalla pagina: immagini, suono. Assente se non si può riprodurre.
+///
+/// Qui il sito sceglie tra molte versioni secondo la risposta: si accetta solo ciò che si riproduce davvero.
+pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
+    let mut parts = kind.split(';').map(str::trim);
+    let container = parts.next()?.to_ascii_lowercase();
+    if container != "video/webm" && container != "audio/webm" {
+        return None;
+    }
+    let mut contents = None;
+    // Larghezza, altezza e immagini al secondo.
+    let mut sizes = [None; 3];
+    for part in parts {
+        let (name, value) = part.split_once('=')?;
+        let value = value.trim().trim_matches('"').to_ascii_lowercase();
+        // Un numero scritto male non è un limite rispettato.
+        let is_within = |limit: f64| value.parse::<f64>().is_ok_and(|value| value <= limit);
+        let mut is_size = |place: usize, limit| {
+            sizes[place] = value.parse::<f64>().ok();
+            is_within(limit)
+        };
+        let is_good = match name.trim().to_ascii_lowercase().as_str() {
+            "codecs" => {
+                let mut found = (false, false);
+                for codec in value.split(',').map(str::trim) {
+                    match codec {
+                        "opus" | "vorbis" => found.1 = true,
+                        "vp9" | "vp9.0" => found.0 = true,
+                        // Il primo numero è il profilo: quelli sopra lo zero hanno più colori di quanti se ne mostrano.
+                        _ if codec.starts_with("vp09.00.") => found.0 = true,
+                        _ => return None,
+                    }
+                }
+                contents = Some(found);
+                true
+            }
+            "width" => is_size(0, 1920.0),
+            "height" => is_size(1, 1088.0),
+            "framerate" => is_size(2, 60.0),
+            "channels" => is_within(8.0),
+            "eotf" => value == "bt709",
+            _ => true,
+        };
+        if !is_good {
+            return None;
+        }
+    }
+    // Le immagini si decodificano senza la scheda grafica: a 60 al secondo si arriva a 1280x720.
+    if let [Some(width), Some(height), Some(rate)] = sizes
+        && width * height * rate > 1920.0 * 1088.0 * 30.0
+    {
+        return None;
+    }
+    let contents = contents.unwrap_or((container == "video/webm", true));
+    (container == "video/webm" || !contents.0).then_some(contents)
+}
+
+/// Dice se la pagina può consegnare un film di questo tipo, un tratto alla volta.
+#[must_use]
+pub fn source_support(kind: &str) -> bool {
+    source_contents(kind).is_some()
+}

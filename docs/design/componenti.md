@@ -76,6 +76,7 @@ Il lettore si accende nelle Impostazioni, pagina Aspetto, oppure con Ctrl+Sistem
 | Due clic, tre clic, Ctrl+A | Una parola, tutto il testo, tutto il testo |
 | Ctrl+Sinistra o Destra | Salta una parola; con Maiusc la seleziona |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copia, taglia, incolla. Una password si può solo incollare |
+| Ctrl+Z; Ctrl+Y o Ctrl+Maiusc+Z | Annulla; ripete. In una password no: vedere la [decisione 0320](../decisions/0320-annullare-nei-campi-di-testo.md) |
 
 Lo gestisce `View` di `nova-ui`: l'applicazione riceve le modifiche una alla volta, come se fossero scritte. Il lettore dello schermo dice che cosa è selezionato. Le scelte sono nella [decisione 0151](../decisions/0151-selezione-e-appunti-nei-campi.md).
 

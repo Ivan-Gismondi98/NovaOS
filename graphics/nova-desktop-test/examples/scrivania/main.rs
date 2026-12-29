@@ -1407,7 +1407,8 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
-/// Un video: la pagina prova da sé formati, file rovinati e silenzio, poi parte con un clic e arriva in fondo.
+/// Due video che partono con un clic e arrivano in fondo. Il primo lo consegna la pagina a tratti: finiti quelli attende, e
+/// poi riprende in una qualità migliore. Il secondo è un file, e la pagina prova da sé formati, file rovinati e silenzio.
 fn mario_watches(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "NOVA Browser")?;
@@ -1417,6 +1418,11 @@ fn mario_watches(session: &mut Session) -> Outcome {
     session.browse("Pronto.")?;
     session.look("inizio")?;
     session.line("attendi-con-calma Programmi del motore conservati");
+    let address = "negozio.prova/pezzi";
+    open_site(session, address, "Premi sul film - ", "film")?;
+    session.click_page((200, 100))?;
+    session.browse("Finito - ")?;
+    session.look("film-finito")?;
     let address = "negozio.prova/breve";
     open_site(session, address, "Premi sul video - ", "video")?;
     session.click_page((200, 100))?;

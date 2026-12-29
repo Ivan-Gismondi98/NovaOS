@@ -188,7 +188,7 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `http_loader.rs` non conserva audio e video, che possono essere più grandi della memoria, e di una pagina fatta solo da un film non scarica il contenuto: il lettore lo chiede a parte.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md) e [0320](../docs/decisions/0320-audio-e-video.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md) e [0321](../docs/decisions/0321-audio-e-video.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 
@@ -213,6 +213,8 @@ Quando arrivano molti messaggi insieme, per esempio cento foto dalla copia sul c
 
 Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo solo una classe del motore di JavaScript. Quando il programma del browser aggiunge `document.all`, `userscripts.rs` lo mette dietro a un oggetto di quella classe, prima dei programmi della pagina. Vedere la [decisione 0308](../docs/decisions/0308-funzioni-mancanti.md).
 
-Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Tra i comandi che Servo disegna sul video, la barra del tempo e quella del volume ora si spostano con il mouse; il pulsante dello schermo intero, che non faceva nulla, non c'è più. `offsetX` e `offsetY` dicevano il punto nella finestra invece che nell'elemento, e nelle barre del tempo di molti siti si finiva nel punto sbagliato: ora sono giusti. Vedere la [decisione 0320](../docs/decisions/0320-audio-e-video.md).
+Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Tra i comandi che Servo disegna sul video, la barra del tempo e quella del volume ora si spostano con il mouse; il pulsante dello schermo intero, che non faceva nulla, non c'è più. `offsetX` e `offsetY` dicevano il punto nella finestra invece che nell'elemento, e nelle barre del tempo di molti siti si finiva nel punto sbagliato: ora sono giusti. Vedere la [decisione 0321](../docs/decisions/0321-audio-e-video.md).
 
-Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.
+Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai.
+
+`nova.rs` permette al motore di aggiungere funzioni proprie alla pagina, prima dei suoi programmi: così i siti possono [consegnare un film a tratti](../docs/decisions/0322-film-a-tratti.md). Per questo il motore si compila solo con la modifica, cioè con `cargo nova engine`.

@@ -487,6 +487,13 @@ fn an_unreachable_archive_does_not_hide_the_others() {
 }
 
 #[test]
+fn an_empty_archive_says_so() {
+    let mut window = Window::new(|world| world.online[0].1.as_mut().unwrap().entries.clear());
+    let name = window.world().archives[0].name.clone();
+    window.see(&format!("«{name}» non ha ancora applicazioni."));
+}
+
+#[test]
 fn a_full_disk_is_reported() {
     let mut window = Window::new(|world| world.is_full = true);
     window.see("L'elenco degli archivi non si riesce a salvare");

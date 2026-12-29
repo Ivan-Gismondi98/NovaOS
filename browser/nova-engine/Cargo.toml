@@ -19,11 +19,14 @@ dpi = "0.1"
 euclid = "0.22"
 http = "1"
 libc = "0.2"
+# Le stesse parti che usa Servo: niente codice generato durante l'esecuzione.
+mozjs = { version = "=0.28.0", default-features = false, features = ["intl", "libz-sys"] }
 servo-base = "=0.9.0"
 servo-malloc-size-of = "=0.9.0"
 servo-media = "=0.9.0"
 servo-media-dummy = "=0.9.0"
 servo-net = "=0.9.0"
+servo-script = { version = "=0.9.0", default-features = false }
 servo-url = "=0.9.0"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 url = "2"
