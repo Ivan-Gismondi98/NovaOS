@@ -22,7 +22,7 @@ impl Location {
 
     /// Porta del controller.
     #[must_use]
-    pub fn root(port: u8) -> Self {
+    pub const fn root(port: u8) -> Self {
         Self {
             root: port,
             route: 0,

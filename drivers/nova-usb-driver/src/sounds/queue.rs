@@ -8,9 +8,10 @@ use nova_sound::{Broken, PERIOD_LENGTH};
 use nova_sound_port::{Receiver, Sender};
 use nova_usb::Endpoint;
 use nova_usb_audio::{Assembler, Format, Pace, Packer, Stream};
-use nova_xhci::{Controller, Outcome, PAGE, Ring, Speed, Work, address_of};
+use nova_xhci::{Outcome, PAGE, Ring, Speed, Work, address_of};
 
 use super::MAX_SOUNDS;
+use crate::controller::Controller;
 use crate::host::{Shared, allocate};
 
 /// Pagine dei pacchetti, dopo quelle con le code.

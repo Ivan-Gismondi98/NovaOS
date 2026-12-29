@@ -111,7 +111,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "input" => check_inputs(info),
         "ps2" => check_ps2(info),
         "usb" => check_usb(info, Behavior::UseUsb),
-        "chiavetta" => check_usb(info, Behavior::UseUsbDisks),
+        "chiavetta" | "chiavetta-usb2" => check_usb(info, Behavior::UseUsbDisks),
         "dischi-esterni" => check_external_disks(info),
         "file" => check_files(info, Behavior::UseFiles),
         "std" => check_files(info, Behavior::UsePrograms),
@@ -174,7 +174,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "linux-comandi"
         | "linux-audio"
         | "linux-strumenti"
-        | "sistema-usb" => check_sessions(info),
+        | "sistema-usb"
+        | "sistema-usb2" => check_sessions(info),
         "spegnimento"
         | "launcher"
         | "ricerca"

@@ -7,6 +7,8 @@ const fn kind(number: u32) -> u32 {
     number << 10
 }
 
+/// Rimanda all'inizio della coda.
+const LINK: u32 = kind(6);
 /// Avvisa alla fine (`IOC`).
 const NOTIFY: u32 = 1 << 5;
 /// Avvisa anche se i dati sono meno del previsto (`ISP`).
@@ -46,6 +48,69 @@ pub enum Command {
         endpoint: u8,
         position: u64,
     },
+}
+
+impl Command {
+    /// Comando contenuto in un lavoro, per chi lo esegue al posto del controller.
+    #[must_use]
+    pub fn read(work: Work) -> Option<Self> {
+        let slot = (work.control >> 24) as u8;
+        let endpoint = (work.control >> 16 & 0x1f) as u8;
+        let (input, position) = (work.parameter, work.parameter);
+        Some(match work.control >> 10 & 0x3f {
+            9 => Self::EnableSlot,
+            10 => Self::DisableSlot { slot },
+            11 => Self::Address { slot, input },
+            12 => Self::Configure { slot, input },
+            13 => Self::Evaluate { slot, input },
+            14 => Self::Restart { slot, endpoint },
+            16 => Self::Skip {
+                slot,
+                endpoint,
+                position,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// Significato di un lavoro, per chi lo esegue al posto del controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Task {
+    /// Dati di un canale, nel verso del canale.
+    Transfer {
+        address: u64,
+        length: u32,
+    },
+    /// Le tre parti di una richiesta di controllo.
+    Setup([u8; 8]),
+    Data {
+        address: u64,
+        length: u32,
+        is_read: bool,
+    },
+    Status {
+        is_read: bool,
+    },
+    Unsupported,
+}
+
+impl From<Work> for Task {
+    fn from(work: Work) -> Self {
+        let (address, length) = (work.parameter, work.status & 0x1_ffff);
+        let is_read = work.control & READ != 0;
+        match work.control >> 10 & 0x3f {
+            1 => Self::Transfer { address, length },
+            2 => Self::Setup(work.parameter.to_le_bytes()),
+            3 => Self::Data {
+                address,
+                length,
+                is_read,
+            },
+            4 => Self::Status { is_read },
+            _ => Self::Unsupported,
+        }
+    }
 }
 
 impl From<Command> for Work {
@@ -151,8 +216,12 @@ impl Work {
         Self {
             parameter: address,
             status: 0,
-            control: kind(6) | 1 << 1,
+            control: LINK | 1 << 1,
         }
+    }
+
+    pub(crate) fn is_link(control: u32) -> bool {
+        control & kind(0x3f) == LINK
     }
 }
 

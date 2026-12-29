@@ -10,7 +10,13 @@ La scelta, l'avvio e il riavvio dei driver sono descritti in [Gestore dei dispos
 
 All'avvio il kernel legge la configurazione PCI Express indicata dal firmware (tabella MCFG), attraversa i collegamenti tra bus e scrive l'elenco sulla seriale. Spegne poi l'accesso alla memoria dei dispositivi, che il firmware può aver lasciato attivo; fanno eccezione le schede grafiche.
 
-Una regione di registri resta esclusa se non è allineata a una pagina, se divide una pagina con un altro dispositivo o se copre aree del processore.
+Una regione di registri resta esclusa se divide una pagina con un altro dispositivo o se copre aree del processore.
+
+Una regione può cominciare a metà di una pagina: il driver ne riceve l'indirizzo esatto, ma può raggiungere l'intera pagina, dove non c'è altro dispositivo.
+
+## Controller USB usati dal firmware
+
+Il firmware può usare un controller USB 2.0 per far funzionare la tastiera prima del sistema. Alla prima apertura di un controller EHCI il kernel gli chiede di lasciarlo e attende fino a mezzo secondo. Se il firmware non risponde, il kernel lo esclude comunque.
 
 ## Collegamento a computer acceso
 

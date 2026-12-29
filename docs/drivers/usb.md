@@ -1,12 +1,13 @@
 # USB
 
-`drivers/nova-usb-driver` gestisce un controller xHCI con le tastiere, i mouse, le tavolette, i dischi, i dispositivi audio e i concentratori collegati. Le scelte e i motivi sono nelle decisioni [0110](../decisions/0110-tastiere-e-mouse-usb.md), [0111](../decisions/0111-dischi-usb.md), [0113](../decisions/0113-concentratori-usb.md) e [0184](../decisions/0184-cuffie-e-casse-usb.md).
+`drivers/nova-usb-driver` gestisce un controller xHCI o EHCI con le tastiere, i mouse, le tavolette, i dischi, i dispositivi audio e i concentratori collegati. Le scelte e i motivi sono nelle decisioni [0110](../decisions/0110-tastiere-e-mouse-usb.md), [0111](../decisions/0111-dischi-usb.md), [0113](../decisions/0113-concentratori-usb.md), [0184](../decisions/0184-cuffie-e-casse-usb.md) e [0278](../decisions/0278-porte-usb-2-senza-controller-3.md).
 
 Tastiere, mouse e tavolette appaiono come un solo [dispositivo di input](input.md). Il servizio grafico non sa quindi quanti siano, né se arrivano dall'USB. Ogni disco e ogni dispositivo audio ha invece il proprio canale. **È stato provato solo con i dispositivi simulati da QEMU.**
 
 | Libreria | Compito |
 |---|---|
 | `drivers/nova-xhci` | Registri, comandi e code del controller |
+| `drivers/nova-ehci` | Le stesse operazioni sui controller dei computer meno recenti |
 | `drivers/nova-usb` | Descrizioni con cui un dispositivo si presenta; richieste ai concentratori e stato delle loro porte |
 | `drivers/nova-hid` | Significato dei dati inviati da tastiere, mouse e tavolette |
 | `drivers/nova-usb-storage` | Comandi e risposte dei dischi |
@@ -25,6 +26,12 @@ Tastiere, mouse e tavolette appaiono come un solo [dispositivo di input](input.m
 Nel frattempo gli altri dispositivi continuano a funzionare. Se un passo non riesce si ricomincia da capo; dopo più tentativi falliti il dispositivo viene ignorato finché non lo si ricollega. Il registro indica porta, produttore, modello e tipo, oppure il motivo del rifiuto.
 
 Quando un dispositivo viene tolto, i tasti e i pulsanti che teneva premuti risultano rilasciati.
+
+## Computer meno recenti
+
+Prima del 2012 circa le porte USB 2.0 passavano da un controller EHCI. Il driver è lo stesso: `nova-ehci` esegue comandi e trasferimenti al posto di un controller xHCI, e controlla a intervalli se sono finiti. Prima di usarlo il kernel chiede al firmware di [lasciarlo](../kernel/dispositivi.md#controller-usb-usati-dal-firmware).
+
+Tastiere e mouse più lenti funzionano solo dietro un concentratore USB 2.0, come quello interno dei computer dal 2009 circa.
 
 ## Concentratori
 
@@ -76,12 +83,16 @@ In QEMU:
 
 - `usb`: 105 tasti, uno per uno; mouse e rotellina; mouse tolto con un pulsante premuto; tavoletta e tastiera collegate a sistema acceso; tastiera dietro un concentratore, mouse dietro due, concentratore tolto con un pulsante del mouse premuto; driver chiuso e riavviato;
 - `chiavetta`: settori letti, scritti e riletti, richieste errate, un settore che non si riesce a leggere, tastiera usata mentre il disco è fermo, disco tolto durante le letture e sostituito da uno in sola lettura dietro un concentratore, canali separati tra input e dischi. A macchina spenta `nova-dev` confronta ogni settore dei due dischi con quello atteso;
+- `chiavetta-usb2`: le stesse prove dei dischi con un controller EHCI, senza concentratore;
+- `sistema-usb2`: avvio del sistema da una chiavetta collegata a un controller EHCI;
 - `audio-usb`: cuffie che suonano per intero, vengono tolte e sostituite mentre un programma suona; ogni brano esce, campione per campione, dal dispositivo previsto;
 - `interazione-usb`: le [finestre](../display/finestre.md) usate con tastiera e mouse USB nel sistema completo, dove la sessione legge anche una chiavetta e i suoni di sistema escono da un paio di cuffie USB.
 
 ## Limiti attuali
 
 - I controller che offrono solo interrupt MSI dovrebbero funzionare, ma con l'USB si è provato solo MSI-X.
+- Su un controller EHCI l'audio USB non funziona. Le tastiere lente collegate direttamente a un computer precedente al 2009 circa richiedono un controller UHCI o OHCI, ancora senza driver.
+- I dispositivi lenti dietro un concentratore USB 2.0 sono provati solo su Linux, con un controller simulato.
 - Se un controller non può essere ripristinato, dopo un guasto del driver resta spento fino al riavvio del computer.
 - QEMU simula solo concentratori della versione 1.1. Quelli più recenti seguono le specifiche, ma non sono mai stati provati, e una loro porta finita in errore richiede di ricollegare il dispositivo.
 - Le spie della tastiera non si accendono e gli schermi tattili sono ignorati.

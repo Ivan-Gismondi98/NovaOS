@@ -5,8 +5,9 @@ use nova_hid::{Device as Reader, MAX_REPORT, Output};
 use nova_input_server::Server;
 use nova_registers::Registers;
 use nova_usb::{Configuration, Endpoint, HID_CLASS, Transfer};
-use nova_xhci::{Controller, PAGE, Ring, Work, address_of};
+use nova_xhci::{PAGE, Ring, Work, address_of};
 
+use crate::controller::Controller;
 use crate::host::{Shared, allocate};
 
 /// Interfacce usate insieme, al massimo. Una tastiera ne può avere più di una.

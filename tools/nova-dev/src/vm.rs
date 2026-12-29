@@ -69,7 +69,7 @@ pub(crate) fn boot(
     }
     let work_dir = WorkDir::create()?;
     match scenario.devices {
-        Devices::Disks(_) | Devices::UsbDisks => disk::create(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::create(&work_dir.0)?,
         Devices::ExternalDisks => external::create(&work_dir.0)?,
         Devices::Volumes(Interface::Nvme) => {
             volume::create(&work_dir.0, &[])?;
@@ -256,8 +256,9 @@ pub(crate) fn boot(
         Devices::Usb => Some(usb::check),
         Devices::UsbSound => Some(usb::check_sound),
         Devices::UsbDisks => Some(usb::check_disks),
+        Devices::Usb2Disks => Some(usb::check_disks_directly),
         Devices::Portable { .. } => Some(portable::use_it),
-        Devices::Installed(Interface::Usb) => Some(usb::replug_system),
+        Devices::Installed(Interface::Usb | Interface::Usb2) => Some(usb::replug_system),
         Devices::ExternalDisks => Some(external::exchange),
         Devices::Backups => Some(backups::exchange),
         Devices::Repairs => Some(repairs::exchange),
@@ -364,7 +365,7 @@ pub(crate) fn boot(
         .into());
     }
     match scenario.devices {
-        Devices::Disks(_) | Devices::UsbDisks => disk::check(&work_dir.0)?,
+        Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::check(&work_dir.0)?,
         Devices::ExternalDisks => external::check_changed(&work_dir.0)?,
         Devices::UsbInteraction => {
             external::check(&work_dir.0)?;
@@ -823,8 +824,8 @@ fn add_usb(
         "-device",
         format!("qemu-xhci,id={controller},bus=port{index}"),
     );
-    for (name, kind) in devices {
-        add("-device", format!("{kind},id={name},bus={controller}.0"));
+    for (name, kind) in devices.iter().copied() {
+        add("-device", usb::attached((name, kind)));
     }
 }
 
@@ -845,6 +846,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Inputs
             | Devices::Usb
             | Devices::UsbDisks
+            | Devices::Usb2Disks
             | Devices::ExternalDisks
             | Devices::Volume
             | Devices::Volumes(_)
@@ -969,24 +971,24 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Usb | Devices::UsbDisks => {
-            if devices == Devices::UsbDisks {
+        Devices::Usb | Devices::UsbDisks | Devices::Usb2Disks => {
+            if devices != Devices::Usb {
                 for index in 0..disk::COUNT {
                     let path = option_value(&disk::path(directory, index))?;
                     let source = disk::source(index, &path, true);
                     add("-blockdev", format!("{source},cache.no-flush=on"));
                 }
             }
-            add_usb(
-                &mut add,
-                port(0),
-                0,
-                if devices == Devices::Usb {
-                    &usb::DEVICES
-                } else {
-                    &usb::DISK_DEVICES
-                },
-            );
+            match devices {
+                Devices::Usb => add_usb(&mut add, port(0), 0, &usb::DEVICES),
+                Devices::UsbDisks => add_usb(&mut add, port(0), 0, &usb::DISK_DEVICES),
+                _ => {
+                    add("-device", usb::old_controller());
+                    for device in usb::DISK_DEVICES {
+                        add("-device", usb::attached(device));
+                    }
+                }
+            }
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
@@ -1146,15 +1148,18 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     _ if is_sata => "ide-hd",
                     _ => &format!("virtio-blk-pci,{isolated}"),
                 };
-                let is_system = devices == Devices::Installed(Interface::Usb);
+                let is_old = devices == Devices::Installed(Interface::Usb2);
+                let is_system = is_old || devices == Devices::Installed(Interface::Usb);
                 let is_usb = is_system || index == 1 && devices == Devices::Blank(Medium::Usb);
                 let bus = if is_sata { "ide." } else { "port" };
                 let mut device = if is_usb {
                     // Il controller occupa il posto del disco.
-                    add(
-                        "-device",
-                        format!("qemu-xhci,id={},bus={bus}{slot}", usb::CONTROLLER),
-                    );
+                    let controller = if is_old {
+                        usb::old_controller()
+                    } else {
+                        format!("qemu-xhci,id={},bus={bus}{slot}", usb::CONTROLLER)
+                    };
+                    add("-device", controller);
                     let other = "driver=null-co,size=16777216,read-zeroes=on,node-name=altra";
                     add("-blockdev", other.into());
                     let bus = format!("bus={}.0", usb::CONTROLLER);
@@ -1181,7 +1186,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 }
                 add("-device", device);
             }
-            if is_test || devices == Devices::Installed(Interface::Usb) {
+            if is_test
+                || matches!(
+                    devices,
+                    Devices::Installed(Interface::Usb | Interface::Usb2)
+                )
+            {
                 let control = option_value(&qmp::path(directory))?;
                 add("-qmp", format!("unix:{control},server=on,wait=off"));
             }

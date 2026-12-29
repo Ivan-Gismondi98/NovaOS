@@ -44,6 +44,7 @@ members = [
     "drivers/nova-disk-server",
     "drivers/nova-driver",
     "drivers/nova-driver-manifest",
+    "drivers/nova-ehci",
     "drivers/nova-ethernet",
     "drivers/nova-ethernet-driver",
     "drivers/nova-ethernet-port",

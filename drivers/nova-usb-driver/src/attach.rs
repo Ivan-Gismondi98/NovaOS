@@ -295,7 +295,8 @@ impl Job {
             Step::Enable => {
                 let Some(place) = self.place(host) else {
                     // Il numero assegnato va restituito.
-                    return self.give_up(host, "velocità sconosciuta");
+                    let reason = host.controller.unknown_speed();
+                    return self.give_up(host, reason);
                 };
                 if !host.add_device(slot, place)? {
                     return self.give_up(host, "numero del dispositivo errato");
@@ -371,13 +372,13 @@ impl Job {
                 let device = host.device(slot);
                 let device = device.map(|device| (device.place.speed, device.identity));
                 let has_sound = match device {
-                    Some((speed, identity)) => {
+                    Some((speed, identity)) if host.controller.has_sound() => {
                         let name = identity.map_or(0, |identity| identity.name);
                         let (place, controller) = ((self.location, speed), host.controller);
                         host.sounds
                             .add(slot, place, controller, &configuration, name)?
                     }
-                    None => false,
+                    _ => false,
                 };
                 if inputs == 0 && !has_disk && !has_sound && hub.is_none() {
                     return Ok(Some(

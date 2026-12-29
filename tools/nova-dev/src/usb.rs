@@ -30,6 +30,17 @@ pub(crate) const SOUND_DEVICES: [(&str, &str); 2] = [KEYBOARD, HEADPHONES[0]];
 /// Chiavetta con il sistema.
 pub(crate) const SYSTEM: (&str, &str) = ("sistema", "usb-storage,drive=disco0");
 
+/// Controller USB 2.0 sulla scheda madre, come nei computer non recenti: non
+/// invia interrupt utilizzabili e non si può ripristinare dall'esterno.
+pub(crate) fn old_controller() -> String {
+    format!("usb-ehci,id={CONTROLLER}")
+}
+
+/// Dispositivo presente all'avvio.
+pub(crate) fn attached((name, kind): (&str, &str)) -> String {
+    format!("{kind},id={name},bus={CONTROLLER}.0")
+}
+
 /// Il tipo può essere seguito da altre proprietà, come "usb-hub,port=4".
 pub(crate) fn plug(qmp: &mut Qmp, (name, kind): (&str, &str)) -> Result<(), Error> {
     let mut properties = kind.split(',');
@@ -181,6 +192,19 @@ pub(crate) fn check_sound(directory: &Path, log: &Path, end: Instant) -> Result<
 }
 
 pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    replace_disk(directory, log, end, true)
+}
+
+/// Come [`check_disks`], ma la seconda chiavetta è collegata al controller: il concentratore di QEMU non è veloce.
+pub(crate) fn check_disks_directly(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    replace_disk(directory, log, end, false)
+}
+
+fn replace_disk(directory: &Path, log: &Path, end: Instant, has_hub: bool) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Chiavetta da rallentare")?;
     // Il driver riconosce un dispositivo alla volta: un tasto premuto prima del ripristino della tastiera si perde.
@@ -201,9 +225,12 @@ pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<
     wait("Chiavetta da togliere")?;
     unplug(&mut qmp, DISK_DEVICES[1])?;
     wait("Chiavetta tolta")?;
-    // La seconda passa da un concentratore.
-    plug(&mut qmp, ("concentratore", "usb-hub,port=4"))?;
-    wait("0409:55aa, concentratore")?;
-    plug(&mut qmp, ("seconda", "usb-storage,port=4.1,drive=disco1"))?;
+    if has_hub {
+        plug(&mut qmp, ("concentratore", "usb-hub,port=4"))?;
+        wait("0409:55aa, concentratore")?;
+        plug(&mut qmp, ("seconda", "usb-storage,port=4.1,drive=disco1"))?;
+    } else {
+        plug(&mut qmp, ("seconda", "usb-storage,drive=disco1"))?;
+    }
     wait("Seconda chiavetta provata")
 }

@@ -73,7 +73,9 @@ pub(crate) enum Devices {
     Usb,
     /// Un controller USB con una tastiera e una chiavetta, tolta e poi sostituita da un'altra.
     UsbDisks,
-    /// Come sopra, con dischi preparati da altri sistemi e usati tramite il gestore dei volumi.
+    /// Come sopra, con un controller USB 2.0 fisso.
+    Usb2Disks,
+    /// Come [`Self::UsbDisks`], con dischi preparati da altri sistemi e usati tramite il gestore dei volumi.
     ExternalDisks,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
     FirmwareScreen,
@@ -185,6 +187,8 @@ pub(crate) enum Interface {
     Sata,
     /// Una chiavetta, accanto a un'altra e a un disco interno senza il sistema.
     Usb,
+    /// Come sopra, con un controller USB 2.0 fisso.
+    Usb2,
 }
 
 /// Come il computer raggiunge il supporto di installazione.
@@ -1399,6 +1403,29 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "chiavetta-usb2",
+        description: "le stesse chiavette con un controller USB 2.0 dei computer non recenti",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Usb2Disks,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "disco pronto, 8 MiB",
+            "Chiavetta letta e scritta",
+            "Errori della chiavetta provati",
+            "Tastiera provata con la chiavetta ferma",
+            "Chiavetta tolta",
+            ": 46f4:0001, disco",
+            "disco pronto, 8 MiB, in sola lettura",
+            "Seconda chiavetta provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "schermo-avvio",
         description: "immagini sullo schermo lasciato dal firmware, senza un driver della scheda",
         program: Program::Kernel,
@@ -1809,6 +1836,26 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::Installed(Interface::Usb),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Il sistema è su un disco USB",
+            "Versione del sistema: 1.0.0",
+            "Sistema interrotto: ",
+            "Il sistema è su un disco USB",
+            "Sistema avviato",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "sistema-usb2",
+        description: "il sistema parte da una chiavetta collegata a un controller USB 2.0",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Installed(Interface::Usb2),
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,

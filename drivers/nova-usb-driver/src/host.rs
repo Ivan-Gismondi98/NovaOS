@@ -4,17 +4,16 @@ use core::ptr::NonNull;
 use core::time::Duration;
 
 use nova_driver::Error;
+use nova_ehci::Area;
 use nova_input_server::Server;
 use nova_registers::Registers;
 use nova_rt::device::{Control, DeviceMemory};
 use nova_rt::ipc::{Event as Signal, Handle};
 use nova_usb::{Device as Identity, Request};
-use nova_xhci::{
-    Command, Contexts, Controller, Event, EventRing, Location, Outcome, PAGE, Place, Port, Ring,
-    Structures, Work,
-};
+use nova_xhci::{Command, Contexts, Event, Location, Outcome, PAGE, Place, Port, Ring, Work};
 
 use crate::attach::Job;
+use crate::controller::{Controller, Events, Started, start_ehci, start_xhci};
 use crate::disks::{Disks, Flow, MAX_DISKS};
 use crate::hubs::{Hubs, MAX_HUBS};
 use crate::inputs::{Inputs, MAX_INPUTS};
@@ -26,16 +25,16 @@ pub(crate) const MAX_DEVICES: usize = 16;
 const MAX_ATTEMPTS: u8 = 3;
 /// Attesa tra due letture dello stato, quando il controller non può inviare un interrupt.
 const POLL: Duration = Duration::from_millis(1);
-const START_TIMEOUT: Duration = Duration::from_secs(1);
+pub(crate) const START_TIMEOUT: Duration = Duration::from_secs(1);
 /// Tempo concesso al firmware per cedere il controller.
-const FIRMWARE_TIMEOUT: Duration = Duration::from_millis(500);
+pub(crate) const FIRMWARE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Pagine condivise con il controller.
-const DEVICES: usize = 0;
-const COMMANDS: usize = 1;
-const EVENTS: usize = 2;
-const SEGMENTS: usize = 3;
-const CONTEXTS: usize = 4;
+pub(crate) const DEVICES: usize = 0;
+pub(crate) const COMMANDS: usize = 1;
+pub(crate) const EVENTS: usize = 2;
+pub(crate) const SEGMENTS: usize = 3;
+pub(crate) const CONTEXTS: usize = 4;
 const DATA: usize = 5;
 /// Per ogni dispositivo la descrizione tenuta dal controller, poi la coda di controllo.
 const FIRST_DEVICE: usize = 6;
@@ -60,6 +59,13 @@ impl Shared {
             // SAFETY: la memoria resta accessibile fino alla fine del programma, e nessun riferimento Rust la indica.
             registers: unsafe { Registers::new(memory.start, memory.length) },
             address: memory.address,
+        }
+    }
+
+    pub(crate) fn area(&self) -> Area {
+        Area {
+            memory: self.registers,
+            address: self.address,
         }
     }
 
@@ -95,7 +101,7 @@ pub(crate) struct PortState {
 pub(crate) struct Host {
     pub(crate) controller: Controller,
     commands: Ring,
-    events: EventRing,
+    events: Events,
     pub(crate) contexts: Contexts,
     pub(crate) shared: Shared,
     interrupt: Signal,
@@ -118,38 +124,24 @@ pub(crate) fn unusable(error: nova_xhci::Error) -> Error {
 
 impl Host {
     pub(crate) fn start(control: &Control) -> Result<Self, Error> {
+        let interface = (control.read_configuration(8)? >> 8) as u8;
+        let start_controller = match interface {
+            nova_xhci::INTERFACE => start_xhci,
+            nova_ehci::INTERFACE => start_ehci,
+            _ => return Err(Error::Unusable("controller USB 1.1 non supportato")),
+        };
         let (start, length) = control.map_registers(0)?;
         // SAFETY: i registri restano accessibili fino alla fine del programma. La pagina con la tabella degli
         // interrupt, che il kernel tiene per sé, non contiene quelli usati da `Controller`.
         let registers = unsafe { Registers::new(start, length) };
-        let controller = Controller::new(registers).map_err(unusable)?;
-        controller.request_ownership();
-        // Un firmware che non risponde non deve impedire l'uso dell'USB.
-        let _ = wait_until(FIRMWARE_TIMEOUT, || controller.is_owned());
-        controller.exclude_firmware();
-        controller.stop();
-        wait_until(START_TIMEOUT, || controller.is_stopped())?;
-        controller.reset();
-        wait_until(START_TIMEOUT, || controller.is_ready())?;
-
         let shared = Shared::new(control.map_memory(PAGES * PAGE)?);
-        let (devices, devices_address) = shared.page(DEVICES)?;
-        devices.write_u64(0, reserve(control, controller.scratch_pages())?);
-        let (events, events_address) = shared.page(EVENTS)?;
-        let events = EventRing::new(events, events_address);
-        let (segments, segments_address) = shared.page(SEGMENTS)?;
-        Controller::write_segment(&segments, &events);
-        let (commands, commands_address) = shared.page(COMMANDS)?;
-        let commands = Ring::new(commands, commands_address);
-        let interrupt = control.connect_interrupt(0)?;
-        let structures = Structures {
-            devices: devices_address,
-            commands: commands.address(),
-            segments: segments_address,
-        };
-        let slots = controller.slots().min(MAX_DEVICES as u8);
-        controller.start(&structures, slots, &events);
-        wait_until(START_TIMEOUT, || controller.check().is_ok())?;
+        let Started {
+            controller,
+            commands,
+            events,
+            contexts,
+            interrupt,
+        } = start_controller(control, &shared, registers)?;
 
         let mut ports = [PortState::default(); 256];
         for port in 1..=controller.ports() {
@@ -161,7 +153,7 @@ impl Host {
             controller,
             commands,
             events,
-            contexts: Contexts::new(&controller, shared.page(CONTEXTS)?.0),
+            contexts,
             shared,
             interrupt,
             devices: allocate()?,
@@ -181,13 +173,32 @@ impl Host {
 
     pub(crate) fn deadline(&self) -> Option<Duration> {
         let job = self.job.as_ref().map(Job::deadline);
-        let others = [self.disks.deadline(), self.sounds.deadline()];
+        let others = [
+            self.disks.deadline(),
+            self.sounds.deadline(),
+            self.events.deadline(),
+        ];
         job.into_iter().chain(others.into_iter().flatten()).min()
     }
 
     /// Esegue ciò che è possibile ora, senza attendere.
     pub(crate) fn update(&mut self, server: &mut Server) -> Result<(), Error> {
-        self.controller.start_events();
+        self.receive_all(server)?;
+        self.advance_disks()?;
+        self.advance_sounds()?;
+        self.sounds.update()?;
+        self.advance_jobs(server)?;
+        self.events.push();
+        Ok(())
+    }
+
+    /// Fa partire subito i lavori aggiunti dopo l'ultimo [`Self::update`].
+    pub(crate) fn push(&mut self) {
+        self.events.push();
+    }
+
+    fn receive_all(&mut self, server: &mut Server) -> Result<(), Error> {
+        self.events.start();
         // Un controller guasto non deve trattenere il driver per sempre.
         for _ in 0..2 * PAGE / 16 {
             let Some(event) = self.events.next() else {
@@ -195,11 +206,11 @@ impl Host {
             };
             self.receive(event, server)?;
         }
-        self.controller.finish_events(&self.events);
-        self.controller.check().map_err(unusable)?;
-        self.advance_disks()?;
-        self.advance_sounds()?;
-        self.sounds.update()?;
+        self.events.finish();
+        self.controller.check()
+    }
+
+    fn advance_jobs(&mut self, server: &mut Server) -> Result<(), Error> {
         loop {
             let Some(mut job) = self.job.take().or_else(|| self.next_job()) else {
                 return Ok(());
@@ -581,7 +592,7 @@ pub(crate) enum Progress {
 }
 
 /// Assegna al controller le pagine che chiede per sé. Restituisce l'indirizzo del loro elenco.
-fn reserve(control: &Control, count: usize) -> Result<u64, Error> {
+pub(crate) fn reserve(control: &Control, count: usize) -> Result<u64, Error> {
     if count == 0 {
         return Ok(0);
     }
@@ -594,7 +605,7 @@ fn reserve(control: &Control, count: usize) -> Result<u64, Error> {
     Ok(memory.address)
 }
 
-fn wait_until(limit: Duration, is_done: impl Fn() -> bool) -> Result<(), Error> {
+pub(crate) fn wait_until(limit: Duration, is_done: impl Fn() -> bool) -> Result<(), Error> {
     let end = nova_rt::now() + limit;
     while !is_done() {
         if nova_rt::now() >= end {

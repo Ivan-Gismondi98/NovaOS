@@ -1,0 +1,16 @@
+[package]
+name = "nova-ehci"
+description = "Controller USB 2.0 EHCI per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-registers = { path = "../nova-registers" }
+nova-usb = { path = "../nova-usb" }
+nova-xhci = { path = "../nova-xhci" }
+
+[lints]
+workspace = true
