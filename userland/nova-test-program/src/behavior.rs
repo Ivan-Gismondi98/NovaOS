@@ -125,6 +125,8 @@ behaviors! {
     UseScreens,
     /// Riceve gli eventi di quattro dispositivi di input, azionati da tools/nova-dev.
     UseInputs,
+    /// Usa la tastiera e il mouse PS/2, azionati da tools/nova-dev.
+    UsePs2,
     /// Usa tastiere e mouse USB, collegati e tolti mentre il driver lavora.
     UseUsb,
     /// Usa le chiavette USB collegate da tools/nova-dev.

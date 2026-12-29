@@ -3,6 +3,7 @@
 use core::ptr::{self, NonNull};
 
 use nova_abi::{Call, CallError, ScreenMode};
+pub use nova_abi::{DevicePort, KEYBOARD_CONTROLLER};
 
 use crate::call;
 use crate::ipc::{Event, Handle, simple};
@@ -56,6 +57,18 @@ impl Control {
     pub fn map_registers(&self, region: u8) -> Result<(NonNull<u8>, usize), CallError> {
         let (start, length) = self.map(Call::MapRegisters, region.into())?;
         Ok((start, length as usize))
+    }
+
+    /// Legge un byte da una porta del controller PS/2.
+    pub fn read_port(&self, port: DevicePort) -> Result<u8, CallError> {
+        simple(Call::ReadPort, self.0.raw(), port as u64).map(|value| value as u8)
+    }
+
+    /// Scrive un byte in una porta del controller PS/2.
+    pub fn write_port(&self, port: DevicePort, value: u8) -> Result<(), CallError> {
+        let arguments = [self.0.raw(), port as u64, value.into()];
+        // SAFETY: il kernel non accede alla memoria del programma.
+        unsafe { call(Call::WritePort as u64, arguments) }.map(drop)
     }
 
     /// Forma dell'immagine lasciata dal firmware, sulla quale il kernel può ancora scrivere i suoi messaggi.

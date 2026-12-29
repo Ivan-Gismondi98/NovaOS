@@ -23,8 +23,9 @@ const FIRST: [u8; 139] = [
 const F13: u16 = 183;
 const F24: u16 = 194;
 
-/// Codice della pagina 7 delle tabelle USB HID, se il tasto ne fa parte.
-pub(crate) fn usage(code: u16) -> Option<u8> {
+/// Codice della pagina 7 delle tabelle USB HID per un tasto di Linux, se ne fa parte.
+#[must_use]
+pub fn usage(code: u16) -> Option<u8> {
     if let F13..=F24 = code {
         return Some(0x68 + (code - F13) as u8);
     }

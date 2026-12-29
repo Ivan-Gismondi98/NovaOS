@@ -16,10 +16,10 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use core::{mem, slice};
 
-use nova_abi::{CallError, ColorBits, ScreenMode};
+use nova_abi::{CallError, ColorBits, DevicePort, KEYBOARD_CONTROLLER, ScreenMode};
 use nova_acpi::PciConfiguration;
 use nova_boot_protocol::Framebuffer;
-use nova_hal::{Cache, DEVICE_INTERRUPTS, Lock, PAGE_SIZE};
+use nova_hal::{Cache, DEVICE_INTERRUPTS, KeyboardController, Lock, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Interrupts, Kind,
@@ -73,6 +73,9 @@ pub(crate) struct Device {
     table: Lock<Option<u64>>,
     /// Immagine lasciata dal firmware, fino al primo ripristino.
     screen: Lock<Option<Framebuffer>>,
+    /// Presente solo per il controller PS/2, che non è un dispositivo PCI: non ha configurazione, registri in memoria,
+    /// interrupt né accesso alla RAM.
+    ports: Option<KeyboardController>,
 }
 
 /// Configurazione dei dispositivi, accessibile come memoria.
@@ -147,7 +150,7 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
         .iter()
         .map(|function| SavedConfiguration::read(&mut configuration, function.address, &functions))
         .collect();
-    let list = functions
+    let mut list: Vec<_> = functions
         .into_iter()
         .zip(saved)
         .zip(1..)
@@ -162,6 +165,11 @@ pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) 
             ))
         })
         .collect();
+    if let Some(ports) = KeyboardController::detect() {
+        println!("Controller PS/2 presente");
+        let identifier = list.len() as u16 + 1;
+        list.push(Arc::new(Device::keyboard_controller(ports, identifier)));
+    }
     *DEVICES.lock() = Some(Devices {
         configuration,
         list,
@@ -219,7 +227,8 @@ pub(crate) fn routes() -> (Vec<Route>, Vec<(nova_acpi::Function, u8)>) {
             Kind::Device => None,
         })
         .collect();
-    let routes = list.iter().map(|device| {
+    let on_bus = list.iter().filter(|device| device.ports.is_none());
+    let routes = on_bus.map(|device| {
         let mut path = Vec::new();
         let mut current = Some(place(device.function.address));
         while let Some(function) = current {
@@ -310,8 +319,41 @@ impl Device {
             let area = screen_pages(screen);
             usable.any(|region| region.start <= area.start && area.end <= region.end)
         });
+        Self::with(function, saved, identifier, screen, None)
+    }
+
+    fn keyboard_controller(ports: KeyboardController, identifier: u16) -> Self {
+        /// Classe delle tastiere.
+        const INPUT_CLASS: u8 = 0x09;
+        let [vendor, device] = KEYBOARD_CONTROLLER;
+        let function = Function {
+            // Un bus ha 32 posti: nessun dispositivo può avere questo indirizzo.
+            address: Address {
+                bus: 0,
+                device: 32,
+                function: 0,
+            },
+            vendor,
+            device,
+            class: INPUT_CLASS,
+            subclass: 0,
+            kind: Kind::Device,
+            regions: [None; 6],
+            interrupts: None,
+        };
+        Self::with(function, None, identifier, None, Some(ports))
+    }
+
+    fn with(
+        function: Function,
+        saved: Option<SavedConfiguration>,
+        identifier: u16,
+        screen: Option<Framebuffer>,
+        ports: Option<KeyboardController>,
+    ) -> Self {
         Self {
             screen: Lock::new(screen),
+            ports,
             identifier,
             announced: AtomicBool::new(false),
             saved,
@@ -377,7 +419,7 @@ impl Device {
     }
 
     pub(crate) fn can_reset(&self) -> bool {
-        self.saved.is_some()
+        self.saved.is_some() || self.ports.is_some()
     }
 
     pub(crate) fn read_configuration(&self, offset: u64) -> Result<u32, CallError> {
@@ -388,6 +430,14 @@ impl Device {
         if self.is_gone() {
             return Err(CallError::Closed);
         }
+        if self.ports.is_some() {
+            let function = &self.function;
+            return Ok(match offset {
+                0 => u32::from(function.device) << 16 | u32::from(function.vendor),
+                8 => u32::from(function.class) << 24 | u32::from(function.subclass) << 16,
+                _ => 0,
+            });
+        }
         let address = self.function.address;
         Ok(with_configuration(|configuration| {
             configuration.read(address, offset)
@@ -395,7 +445,7 @@ impl Device {
     }
 
     fn change_command(&self, clear: u16, set: u16) {
-        if self.is_gone() {
+        if self.is_gone() || self.ports.is_some() {
             return;
         }
         with_configuration(|configuration| {
@@ -416,7 +466,8 @@ impl Device {
         const START: Duration = Duration::from_millis(2);
         const SETTLE: Duration = Duration::from_millis(100);
         const ATTEMPTS: usize = 10;
-        if self.is_gone() {
+        // Il controller PS/2 non esegue trasferimenti: lo prepara il driver.
+        if self.is_gone() || self.ports.is_some() {
             return true;
         }
         let Some(saved) = &self.saved else {
@@ -649,6 +700,30 @@ impl Control {
         Ok((address, region.length))
     }
 
+    fn ports(&self) -> Result<KeyboardController, CallError> {
+        self.device.ports.ok_or(CallError::Unavailable)
+    }
+
+    /// Legge un byte da una porta del controller PS/2.
+    pub(crate) fn read_port(&self, port: DevicePort) -> Result<u8, CallError> {
+        let ports = self.ports()?;
+        Ok(match port {
+            DevicePort::Data => ports.read(),
+            DevicePort::Command => ports.status(),
+        })
+    }
+
+    /// Scrive un byte in una porta del controller PS/2, se non può fermare o riavviare il computer.
+    pub(crate) fn write_port(&self, port: DevicePort, value: u8) -> Result<(), CallError> {
+        let ports = self.ports()?;
+        match port {
+            DevicePort::Data => ports.write(value),
+            DevicePort::Command if !ports.command(value) => return Err(CallError::Rights),
+            DevicePort::Command => {}
+        }
+        Ok(())
+    }
+
     /// Forma dell'immagine lasciata dal firmware.
     pub(crate) fn screen_mode(&self) -> Result<ScreenMode, CallError> {
         let screen = self.device.screen.lock().ok_or(CallError::Unavailable)?;
@@ -819,6 +894,9 @@ impl Control {
     fn activate(&self) -> Result<(), CallError> {
         if !self.allow_dma {
             return Err(CallError::Rights);
+        }
+        if self.device.ports.is_some() {
+            return Err(CallError::Unavailable);
         }
         let was_active = mem::replace(&mut self.state.lock().active, true);
         if !was_active {

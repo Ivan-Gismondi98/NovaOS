@@ -109,6 +109,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "schermo-avvio" => check_firmware_screen(info),
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
+        "ps2" => check_ps2(info),
         "usb" => check_usb(info, Behavior::UseUsb),
         "chiavetta" => check_usb(info, Behavior::UseUsbDisks),
         "dischi-esterni" => check_external_disks(info),
@@ -1985,6 +1986,28 @@ fn check_inputs(info: &BootInfo<'_>) {
     }
     .start();
     expect_success(&test, "input");
+    drop((near, test));
+    expect_no_objects();
+}
+
+/// Tastiera e mouse PS/2 usati tramite il gestore dei dispositivi. tools/nova-dev li aziona.
+fn check_ps2(info: &BootInfo<'_>) {
+    let is_controller = |device: &Arc<Device>| {
+        [device.function.vendor, device.function.device] == nova_abi::KEYBOARD_CONTROLLER
+    };
+    let Some(controller) = device::all().into_iter().find(is_controller) else {
+        panic!("controller PS/2 assente");
+    };
+    let [manager, driver] = ["dispositivi", "driver-input"].map(|name| program_object(info, name));
+    let [near, far] = endpoints();
+    send(&near, 0, &[], [manager, driver, Object::Device(controller)]);
+    let test = Setup {
+        capability: Some(capability(Object::Endpoint(far))),
+        pages: 12 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), Behavior::UsePs2, 0)
+    }
+    .start();
+    expect_success(&test, "PS/2");
     drop((near, test));
     expect_no_objects();
 }

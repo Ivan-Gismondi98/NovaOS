@@ -159,6 +159,8 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::Start => [Of(Class::Program), Start, Any],
         Call::ReadConfiguration => [Of(Class::Device), Register, Any],
         Call::ConnectInterrupt => [Of(Class::Control), Small, Any],
+        Call::ReadPort => [Of(Class::Control), Small, Any],
+        Call::WritePort => [Of(Class::Control), Small, Small],
         Call::MapRegisters => [Of(Class::Control), Small, Address],
         Call::MapDeviceMemory => [Of(Class::Control), Length, Address],
         Call::MapMemory => [Of(Class::Memory), Small, Address],

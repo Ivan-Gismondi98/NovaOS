@@ -91,43 +91,22 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     wait("Tastiera pronta")?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
     press_keys(&mut qmp, log, end)?;
-    let mut send = |events: &[String]| send(&mut qmp, events);
-    wait("Istanti da provare")?;
-    send(&[key("a", true)])?;
-    thread::sleep(Duration::from_millis(400));
-    send(&[key("a", false)])?;
+    press_slowly(&mut qmp, log, end)?;
     wait("Client lento")?;
+    let mut send = |events: &[String]| self::send(&mut qmp, events);
     for index in 0..FLOOD {
         send(&[key("a", index % 2 == 0)])?;
     }
     wait("Perdita segnalata")?;
     send(&[key("f24", true)])?;
     send(&[key("f24", false)])?;
-    wait("Tasti da tenere premuti")?;
-    send(&[key("shift", true)])?;
-    send(&[key("a", true)])?;
-    wait("Nuovo client pronto")?;
-    send(&[key("a", false)])?;
-    send(&[key("shift", false)])?;
-    send(&[key("b", true)])?;
-    send(&[key("shift", true)])?;
-
+    hold_keys(&mut qmp, log, end)?;
     wait("Mouse pronto")?;
-    let moved = |x, y| [axis("rel", "x", x), axis("rel", "y", y)];
-    let [x, y] = moved(5, -7);
-    send(&[button("left", true), x, y])?;
-    send(&moved(-300, 0))?;
-    send(&[button("left", false)])?;
-    for name in ["right", "middle", "side", "extra"] {
-        send(&[button(name, true)])?;
-        send(&[button(name, false)])?;
-    }
-    for name in ["wheel-up", "wheel-down"] {
-        send(&[button(name, true)])?;
-        // Una rotellina non si rilascia: non deve arrivare nulla.
-        send(&[button(name, false)])?;
+    for (events, _) in mouse_actions() {
+        self::send(&mut qmp, &events)?;
     }
 
+    let mut send = |events: &[String]| self::send(&mut qmp, events);
     wait("Tavoletta pronta")?;
     let position = |x, y| [axis("abs", "x", x), axis("abs", "y", y)];
     send(&position(MAXIMUM.into(), MAXIMUM.into()))?;
@@ -154,4 +133,70 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
     // Dopo l'ultimo evento la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
     let _ = send(&[touch("end", 9, "x", 0)]);
     wait("Schermo tattile provato")
+}
+
+/// Due cambiamenti dello stesso tasto a distanza nota.
+fn press_slowly(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "Istanti da provare", end)?;
+    send(qmp, &[key("a", true)])?;
+    thread::sleep(Duration::from_millis(400));
+    send(qmp, &[key("a", false)])
+}
+
+/// Tasti premuti per un client e rilasciati per il successivo.
+fn hold_keys(qmp: &mut Qmp, log: &Path, end: Instant) -> Result<(), Error> {
+    let mut send = |name, is_pressed| self::send(qmp, &[key(name, is_pressed)]);
+    wait_for(log, "Tasti da tenere premuti", end)?;
+    send("shift", true)?;
+    send("a", true)?;
+    wait_for(log, "Nuovo client pronto", end)?;
+    send("a", false)?;
+    send("shift", false)?;
+    send("b", true)?;
+    send("shift", true)
+}
+
+/// Movimenti, pulsanti e rotellina. Vero per le azioni da cui NOVA OS riceve qualcosa.
+fn mouse_actions() -> Vec<(Vec<String>, bool)> {
+    let moved = |x, y| [axis("rel", "x", x), axis("rel", "y", y)];
+    let [x, y] = moved(5, -7);
+    let mut actions = vec![
+        (vec![button("left", true), x, y], true),
+        (moved(-300, 0).into(), true),
+        (vec![button("left", false)], true),
+    ];
+    for name in ["right", "middle", "side", "extra"] {
+        actions.push((vec![button(name, true)], true));
+        actions.push((vec![button(name, false)], true));
+    }
+    for name in ["wheel-up", "wheel-down"] {
+        actions.push((vec![button(name, true)], true));
+        // Una rotellina non si rilascia: non deve arrivare nulla.
+        actions.push((vec![button(name, false)], false));
+    }
+    actions
+}
+
+/// Le stesse azioni sulla tastiera e sul mouse PS/2, tranne quelle che riempirebbero la loro memoria.
+pub(crate) fn check_ps2(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    wait_for(log, "Tastiera pronta", end)?;
+    let mut qmp = Qmp::connect(&qmp::path(directory))?;
+    press_keys(&mut qmp, log, end)?;
+    press_slowly(&mut qmp, log, end)?;
+    hold_keys(&mut qmp, log, end)?;
+    wait_for(log, "Mouse pronto", end)?;
+    let mut count = 0;
+    for (events, is_received) in mouse_actions() {
+        send(&mut qmp, &events)?;
+        // Il mouse di QEMU unisce ciò che accade prima di una lettura.
+        if is_received {
+            count += 1;
+            wait_for(log, &format!("Azioni ricevute: {count}"), end)?;
+        }
+    }
+    wait_for(log, "Secondo driver pronto", end)?;
+    send(&mut qmp, &[key("a", true)])?;
+    // Dopo l'ultimo evento la macchina si spegne, a volte prima che QEMU risponda: conta il messaggio.
+    let _ = send(&mut qmp, &[key("a", false)]);
+    wait_for(log, "Secondo driver provato", end)
 }

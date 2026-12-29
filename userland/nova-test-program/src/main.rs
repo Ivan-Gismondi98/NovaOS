@@ -143,6 +143,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::UseNetwork => succeed(|| network::use_network(handle)),
         Behavior::UseFirmwareScreen => succeed(|| screen::use_firmware_screen(handle)),
         Behavior::UseInputs => succeed(|| input::use_inputs(handle)),
+        Behavior::UsePs2 => succeed(|| input::use_ps2(handle)),
         Behavior::UseUsb => succeed(|| usb::use_usb(handle)),
         Behavior::UseUsbDisks => succeed(|| usb::use_usb_disks(handle)),
         Behavior::UseExternalDisks => succeed(|| external::use_external_disks(handle)),
