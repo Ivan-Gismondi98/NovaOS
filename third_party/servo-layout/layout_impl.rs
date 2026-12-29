@@ -103,6 +103,7 @@ use crate::query::{
     process_resolved_font_style_query, process_resolved_style_request,
     process_scroll_container_query,
 };
+use crate::relative_selectors::restyle_anchors;
 use crate::selection::PositionInInlineFormattingContext;
 use crate::traversal::{RecalcStyle, compute_damage_and_rebuild_box_tree};
 use crate::{BoxTree, FragmentTree};
@@ -866,6 +867,16 @@ impl Layout for LayoutThread {
 
 impl LayoutThread {
     fn new(config: LayoutConfig) -> LayoutThread {
+        // NOVA OS: see `counters.rs`, `relative_selectors.rs`, `display_list/painted_text.rs`
+        // and `display_list/mask.rs`.
+        stylo_static_prefs::set_pref!("layout.css.counters.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.background-clip.text.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.webkit-text-fill-color.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.text-overflow.enabled", true);
+        stylo_static_prefs::set_pref!("layout.css.svg-properties.enabled", true);
+
         // Let webrender know about this pipeline by sending an empty display list.
         config
             .paint_api
@@ -1382,6 +1393,7 @@ impl LayoutThread {
             parallelism_job_count_minimum: pref!(layout_parallelism_job_count_minimum) as usize,
             parallelism_job_size_minimum: pref!(layout_parallelism_job_size_minimum) as usize,
             device_size: reflow_request.viewport_details.device_size.cast_unit(),
+            counters: Default::default(),
         };
 
         let restyle = reflow_request
@@ -2086,6 +2098,11 @@ impl SnapshotSetter<'_> {
             // Stash the data on the element for processing by the style system.
             style_data.hint.insert(restyle.hint);
             style_data.damage = restyle.damage;
+        }
+
+        // NOVA OS: see `relative_selectors.rs`.
+        for element in &elements_with_snapshot {
+            restyle_anchors(unsafe { element.dangerous_style_element() });
         }
         Self {
             elements_with_snapshot,

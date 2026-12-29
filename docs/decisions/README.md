@@ -438,3 +438,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0291](0291-chiavetta-per-computer-senza-uefi.md) | Chiavetta avviabile dai computer senza UEFI | Approvata per delega, da rivedere |
 | [0292](0292-numeri-casuali-senza-generatore.md) | Numeri casuali sui processori senza generatore | Approvata per delega, da rivedere anche con un esperto |
 | [0300](0300-schede-e-impostazioni-del-browser.md) | Schede, impostazioni e notifiche dei siti in NOVA Browser | Approvata per delega, da rivedere |
+| [0301](0301-resa-dei-siti.md) | Resa dei siti di oggi in NOVA Browser | Approvata per delega, da rivedere |
+| [0302](0302-connessioni-dei-siti.md) | Più connessioni per i siti, richieste ripetute e fogli di stile annunciati | Approvata per delega, da rivedere |
+| [0303](0303-preferiti.md) | Preferiti di NOVA Browser | Approvata per delega, da rivedere |

@@ -1,6 +1,6 @@
 # NOVA Browser
 
-La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md) e [0300](../decisions/0300-schede-e-impostazioni-del-browser.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md), [0300](../decisions/0300-schede-e-impostazioni-del-browser.md) e [0301](../decisions/0301-resa-dei-siti.md), il programma che disegna le pagine in [Motore](motore.md).
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
@@ -23,6 +23,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 | Copiare e incollare | | Ctrl+C, Ctrl+X e Ctrl+V |
 | Aprire e chiudere una scheda | «Nuova scheda», e la croce accanto al titolo | Ctrl+T e Ctrl+W |
 | Cambiare scheda | Clic sul titolo | Ctrl+Tab e Ctrl+Maiusc+Tab, oppure Ctrl+Pag giù e Ctrl+Pag su |
+| Aggiungere la pagina ai preferiti, o toglierla | Stella accanto all'indirizzo | Ctrl+D |
 | Andare a una scheda | | Ctrl+1 … Ctrl+8, Ctrl+9 per l'ultima |
 | Aprire le impostazioni del browser | Ingranaggio nella barra | |
 
@@ -36,6 +37,10 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 ### Schede
 
 Le schede sono al massimo 32. Quella in uso è l'unica che si disegna; le altre continuano a caricare. Un collegamento che chiede un'altra finestra apre una scheda accanto. Una pagina può farlo da sola solo subito dopo un tuo clic. Chiudendo l'ultima scheda si chiude la finestra. Se il motore si interrompe, le schede restano al loro posto con i propri indirizzi.
+
+### Preferiti
+
+I preferiti sono nella pagina iniziale, che è anche quella di ogni nuova scheda: un clic li apre, il cestino li toglie. Sono al massimo 100 e restano dopo la chiusura, solo per il tuo utente. Dall'indirizzo si toglie l'eventuale nome con la password. Scelte e limiti: [decisione 0303](../decisions/0303-preferiti.md).
 
 ### Impostazioni
 
@@ -99,8 +104,8 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
 | Dati eliminati per un sito solo, permesso negato o tolto, richiesta senza un clic, 32 schede | `browser/nova-browser`, prove ed esempio `siti` |
-| Nome inesistente; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
-| Limiti delle connessioni, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
+| Fogli di stile: solo quelli che il sito annuncia. Nome inesistente; richiesta rimasta senza risposta, ripetuta; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
+| Limiti delle connessioni, una HTTP/2 da sostituire, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
 | Motore interrotto, che risponde a caso, che usa troppa memoria o manda un'immagine troppo grande, due volte ciascuno; motore che non risponde | Scenario `browser-guasti` |
 | Un'altra applicazione non può avviare un motore | Scenario `browser-guasti` |
 | Memoria insufficiente, con un'altra applicazione aperta | Scenario `browser-memoria` |
@@ -129,7 +134,7 @@ Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS
 | archive.apache.org | Si vede bene, con HTTP/1.1 | Si vede bene |
 | nodejs.org | **Si usa, ma si vede male**: titolo in un riquadro scuro, righe del codice tutte con il numero 0, barra in alto vuota | Aperto, immagine non valutata |
 | packagist.org | Rifiutato: il certificato era più recente dell'orologio della prova, fermo al 26 dicembre | Si vede bene |
-| hex.pm | Senza stili: arrivano da un indirizzo che la rete delle prove non consente | Come in NOVA OS |
+| hex.pm | Senza stili: Servo li bloccava per errore, corretto con la decisione [0302](../decisions/0302-connessioni-dei-siti.md) | Come in NOVA OS |
 
 - Gli altri siti non si sono potuti provare: la rete da cui si fanno le prove ne consente pochi. Mancano anche **DuckDuckGo**, di cui si è verificato solo che l'indirizzo della ricerca sia giusto, e i siti più usati.
 - Nove siti di fila non hanno interrotto il motore.
@@ -149,6 +154,37 @@ Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabil
 | amazon.it | Si vede bene |
 | ansa.it | Si vede bene, senza il logo |
 | it.wikipedia.org | Si apre, ma quattro icone in alto sono quadrati neri. Una volta la rete delle prove, che accettava 12 connessioni, lo ha rifiutato: ora ne accetta 64 |
+
+### Con la decisione 0301
+
+Provati di nuovo il 29 dicembre 2026 sullo stesso computer, con lo stesso motore eseguito direttamente su Linux e senza finestre: l'esito è di chi ha guardato le immagini. Sono dodici siti, aperti una volta ciascuno, più altri due in una seconda prova; il motore non si è mai interrotto.
+
+| Sito | Esito |
+|---|---|
+| github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro**, senza un errore che dica perché |
+| reddit.com | Testi e immagini ci sono; **mancano le icone** per votare, commentare e condividere |
+| ansa.it | Si vede bene, compresa la foto principale |
+| repubblica.it | Riquadro sui cookie tagliato in alto, e pagina quasi vuota dietro finché non si risponde |
+| corriere.it | Discreto: ci sono testata, icone e foto, con una larga fascia bianca |
+| youtube.com | Si vede bene la domanda sui cookie; i video non sono stati provati |
+| it.wikipedia.org, amazon.it, stackoverflow.com, duckduckgo.com, google.com | Si vedono bene |
+
+Da questa prova vengono le correzioni della decisione [0302](../decisions/0302-connessioni-dei-siti.md) e quelle sugli attributi doppi delle icone, che su questi siti restano da provare.
+
+### Prima e dopo la decisione 0301
+
+![nodejs.org e crates.io, prima e dopo: compaiono logo, icone, titolo, disegni e numeri di riga](../design/prototipo/nova-os-resa.jpg)
+
+*A sinistra prima, a destra dopo. Lo stesso browser su Linux, il 29 dicembre 2026.*
+
+| Sito, su Linux | Prima | Dopo |
+|---|---|---|
+| ubuntu.com | Si vede bene, con i caratteri più pesanti del dovuto | Come in Chromium |
+| nodejs.org | Senza logo, menu e icone; righe del codice tutte con il numero 0; titolo in un riquadro scuro | Si vede bene |
+| huggingface.co | Senza icone | Si vede bene |
+| crates.io | Quadrati al posto delle icone, senza il disegno in testata | Si vede bene, tranne la luna tagliata |
+| rubygems.org | Senza alcune icone | Come prima: sono prese da un altro file |
+| npmjs.com | Fermo sulla verifica di Cloudflare, che la rete delle prove non lascia raggiungere | Come prima, con l'elenco numerato giusto |
 
 ## Misure
 
@@ -171,13 +207,17 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 
 - **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Vale anche tra una scheda e l'altra. Un motore per ogni sito resta da fare.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
-- Al massimo otto connessioni insieme: le altre attendono.
+- Al massimo 32 connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
-- Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`, né le maschere.
+- Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`. Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
+- Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
+- I puntini di un testo che non ci sta (`text-overflow: ellipsis`) compaiono solo nelle scritture da sinistra a destra.
+- Le regole CSS con `@container` non valgono.
+- Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra. Una scheda non si sposta e non si stacca. Mancano preferiti, cronologia conservata, scaricamenti, stampa, audio e video.
+- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano cronologia conservata, scaricamenti, stampa, audio e video.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.
 - Il sito che chiede le notifiche da un riquadro dentro a un'altra pagina usa il permesso di quella pagina.

@@ -14,6 +14,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch), [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch) e [`smoltcp-0009`](patches/smoltcp-0009-reti-in-un-tunnel.patch); tolti esempi, prove separate e misure |
 | `servo-net` | 0.9.0 | [crates.io](https://crates.io/crates/servo-net/0.9.0), MPL-2.0 | [`servo-net-0001`](patches/servo-net-0001-connessioni-e-cookie.patch); tolte le prove, aggiunto il testo della licenza. Serve solo al motore di NOVA Browser |
 | `servo-layout` | 0.9.0 | [crates.io](https://crates.io/crates/servo-layout/0.9.0), MPL-2.0 | [`servo-layout-0001`](patches/servo-layout-0001-icone-e-righe.patch); tolte le prove, aggiunto il testo della licenza. Serve solo al motore di NOVA Browser |
+| `servo-script` | 0.9.0 | [crates.io](https://crates.io/crates/servo-script/0.9.0), MPL-2.0 | [`servo-script-0001`](patches/servo-script-0001-fogli-con-nonce.patch). Pesa 14 MB: nel repository c'è solo la modifica, e `cargo nova engine` la applica a una copia. Serve solo al motore di NOVA Browser |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -164,16 +165,28 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 
 - `connector.rs` e `websocket_loader.rs` chiedono ogni connessione a chi usa la libreria, invece di aprirla.
 - `cookie_storage.rs`, `http_loader.rs` e `websocket_loader.rs` accettano e mandano cookie solo per il sito mostrato nella scheda da cui parte la richiesta.
+- `http_loader.rs` ripete su un'altra connessione una richiesta di sola lettura rimasta senza risposta, tranne quando l'utente ha fermato la pagina.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
+- `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md) e [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md) e [0302](../docs/decisions/0302-connessioni-dei-siti.md).
 
-## `servo-layout-0001`: icone colorate e righe strette
+## `servo-layout-0001`: icone, righe strette ed elenchi
 
 `servo-layout` è la parte di Servo che decide dove va ogni elemento di una pagina.
 
-- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano.
+- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano. Toglie anche gli attributi scritti due volte, per cui la copia era rifiutata, legge i colori presi dalle variabili della pagina e aggiunge le misure e gli elementi che `<use xlink:href>` prende dal resto della pagina.
+- `counters.rs` calcola i contatori del CSS e i numeri degli elenchi, che erano sempre zero. `lists.rs` e `dom_traversal.rs` li scrivono.
+- `display_list/painted_text.rs` disegna il testo sfumato, `display_list/mask.rs` le icone ritagliate da un'immagine e `display_list/ellipsis.rs` i puntini di un testo che non ci sta. Le proprietà CSS che servono si accendono in `layout_impl.rs`.
+- `relative_selectors.rs` ricalcola gli elementi con una regola `:has()` quando cambia ciò che contengono.
+- `replaced.rs` tratta come sole proporzioni quelle di un'immagine SVG senza misure: la segnala `image_cache.rs` di `servo-net`.
 - `flexbox/layout.rs` calcola la larghezza minima di una riga che non va a capo come somma di quelle degli elementi, non come la più grande.
 
-Il motivo è nella decisione [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
+I motivi sono nelle decisioni [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md) e [0301](../docs/decisions/0301-resa-dei-siti.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
+
+## `servo-script-0001`: fogli di stile annunciati
+
+Un sito può accettare solo i fogli di stile che annuncia con una parola scelta ogni volta, ripetuta nell'attributo `nonce`. Servo non riportava la parola nella richiesta, e bloccava anche i fogli annunciati: il sito restava senza stile. La modifica la riporta. Un foglio senza la parola giusta resta bloccato.
+
+Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.

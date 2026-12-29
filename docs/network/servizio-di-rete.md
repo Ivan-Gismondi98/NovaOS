@@ -64,7 +64,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 ## Regole
 
 - **Ciò che un programma scrive nella memoria condivisa non è affidabile.** Un valore impossibile chiude la sua connessione o porta, e nient'altro.
-- Al massimo 8 connessioni e porte UDP per programma e 16 in tutto; 4 nomi alla volta e 4 porte in ascolto per programma, 8 in tutto. Raggiunto il limite, chi si collega attende o viene rifiutato.
+- Al massimo 32 connessioni e porte UDP per programma e 48 in tutto; 8 nomi alla volta per programma e 16 in tutto; 4 porte in ascolto per programma e 8 in tutto. Raggiunto il limite, chi si collega attende o viene rifiutato.
 - Le porte UDP lasciate dal programma fanno subito posto a quelle nuove, anche a costo di perdere gli ultimi messaggi.
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
 - `127.0.0.1` e `::1` collegano i programmi di questo computer, anche senza indirizzo di rete. Attendere lì non richiede il permesso di farsi raggiungere, perché gli altri computer non possono arrivarci.

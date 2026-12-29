@@ -19,8 +19,10 @@ use crate::ipc::ok;
 use crate::serving::{Running, group};
 
 /// Connessioni concesse a ogni client e in tutto.
-const PER_CLIENT: usize = 8;
-const TOTAL: usize = 16;
+const PER_CLIENT: usize = 32;
+const TOTAL: usize = 48;
+/// Memoria del servizio, la stessa di `network/nova-network-service/servizio.txt`.
+const PAGES: u64 = 3600;
 
 /// L'errore indica la riga della prova che ha chiamato questa funzione.
 #[track_caller]
@@ -73,10 +75,11 @@ fn echo(stream: &mut Stream, length: usize) {
 }
 
 pub(super) fn check(session: Session, program: &Program, card: &Device) {
-    let service = Running::start(
+    let service = Running::start_with(
         [Some(group(Some(session.connect(MANIFEST.name))))],
         program,
         Priority::Inherited,
+        PAGES,
     );
     let network = Network(service.connect());
     configure(&network);
@@ -96,10 +99,11 @@ pub(super) fn check(session: Session, program: &Program, card: &Device) {
     assert!(lost == Err(Error::Unavailable), "fine non segnalata");
     assert!(network.status() == Err(Error::Unavailable));
     let start = nova_rt::now();
-    let service = Running::start(
+    let service = Running::start_with(
         [Some(group(Some(session.connect(MANIFEST.name))))],
         program,
         Priority::Inherited,
+        PAGES,
     );
     let network = Network(service.connect());
     configure(&network);

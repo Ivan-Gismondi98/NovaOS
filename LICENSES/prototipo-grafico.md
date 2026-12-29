@@ -10,6 +10,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `aead` | 0.6.1 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/traits |
 | `aes` | 0.9.4 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/block-ciphers |
 | `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/AEADs |
+| `aes-siv` | 0.8.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/AEADs |
 | `arrayref` | 0.3.9 | BSD-2-Clause |  | https://github.com/droundy/arrayref |
 | `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | sì | https://github.com/bluss/arrayvec |
 | `autocfg` | 1.5.2 | Apache-2.0 OR MIT |  | https://github.com/cuviper/autocfg |
@@ -30,6 +31,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `chacha20` | 0.10.2 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/stream-ciphers |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/AEADs |
 | `cipher` | 0.5.3 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/traits |
+| `cmac` | 0.8.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/MACs |
 | `cmov` | 0.5.4 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/utils |
 | `color` | 0.3.3 | Apache-2.0 OR MIT | sì | https://github.com/linebender/color |
 | `const-oid` | 0.10.3 | Apache-2.0 OR MIT |  | https://github.com/RustCrypto/formats |
@@ -47,6 +49,7 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `curve25519-dalek` | 5.1.0 | BSD-3-Clause |  | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek |
 | `curve25519-dalek-derive` | 0.1.1 | MIT OR Apache-2.0 |  | https://github.com/dalek-cryptography/curve25519-dalek |
 | `data-url` | 0.3.2 | MIT OR Apache-2.0 |  | https://github.com/servo/rust-url |
+| `dbl` | 0.5.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/utils |
 | `defmt` | 1.2.0 | MIT OR Apache-2.0 |  | https://github.com/knurling-rs/defmt |
 | `defmt-macros` | 1.2.0 | MIT OR Apache-2.0 |  | https://github.com/knurling-rs/defmt |
 | `defmt-parser` | 1.1.0 | MIT OR Apache-2.0 |  | https://github.com/knurling-rs/defmt |

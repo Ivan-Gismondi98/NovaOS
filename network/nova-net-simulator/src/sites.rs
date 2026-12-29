@@ -73,6 +73,20 @@ impl Sites {
     ///
     /// Non c'è una porta libera.
     pub fn start() -> io::Result<Self> {
+        Self::with_protocol(b"http/1.1")
+    }
+
+    /// Come [`Self::start`], ma con la cifratura scelgono HTTP/2. Non sanno usarlo: basta per provare chi apre le
+    /// connessioni.
+    ///
+    /// # Errors
+    ///
+    /// Non c'è una porta libera.
+    pub fn start_multiplexed() -> io::Result<Self> {
+        Self::with_protocol(b"h2")
+    }
+
+    fn with_protocol(protocol: &[u8]) -> io::Result<Self> {
         let config = |version| {
             let provider = Arc::new(nova_tls::provider_for_sites());
             let mut config = ServerConfig::builder_with_provider(provider)
@@ -80,7 +94,7 @@ impl Sites {
                 .unwrap()
                 .with_no_client_auth()
                 .with_cert_resolver(Arc::new(Certificates));
-            config.alpn_protocols = vec![b"http/1.1".into()];
+            config.alpn_protocols = vec![protocol.into()];
             Arc::new(config)
         };
         let configs = [config(&TLS13), config(&TLS12)];
@@ -301,6 +315,15 @@ impl Response {
         self
     }
 
+    /// Accetta solo i fogli di stile annunciati con questa parola.
+    fn strict(mut self, word: &str) -> Self {
+        let _ = write!(
+            self.headers,
+            "Content-Security-Policy: style-src 'nonce-{word}'\r\n"
+        );
+        self
+    }
+
     fn ending(mut self, ending: Ending) -> Self {
         self.ending = ending;
         self
@@ -320,6 +343,10 @@ fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result
         } = &request;
         let line = format!("{method} {scheme}://{host}{path} [{cookie}] {body}");
         seen.lines().push(line.trim_end().into());
+        // Accetta la richiesta e se ne va senza rispondere, ma solo la prima volta.
+        if path.starts_with("/distratto") && seen.with(path).len() == 1 {
+            return Ok(());
+        }
         let response = respond(&request);
         if let Ending::Silent = response.ending {
             thread::sleep(IDLE * 10);
@@ -391,6 +418,11 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/schede") => page("", include_str!("../siti/schede.html")),
         (SHOP, _, "/aperta") => page("Aperta", include_str!("../siti/aperta.html")),
         (SHOP, _, "/furbo") => page("Furbo", include_str!("../siti/furbo.html")),
+        (SHOP, _, "/severo") => {
+            page("Severo", include_str!("../siti/severo.html")).strict("permesso")
+        }
+        (SHOP, _, "/severo.css") => file("text/css", b"p { color: rgb(1, 2, 3); }"),
+        (SHOP, _, "/distratto") => page("Distratto", "<p>Alla seconda richiesta risponde.</p>"),
         (SHOP, _, "/muto") => page("", "").ending(Ending::Silent),
         (SHOP, _, "/tagliato") => page("Tagliato", "").ending(Ending::Cut),
         // Va piano: chi l'apre attende, senza finire la memoria.

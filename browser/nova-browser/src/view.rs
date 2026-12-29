@@ -42,6 +42,13 @@ pub const TAB: WidgetId = WidgetId::new("browser.scheda");
 pub const CLOSE_TAB: WidgetId = WidgetId::new("browser.chiudi-scheda");
 pub const SETTINGS: WidgetId = WidgetId::new("browser.impostazioni");
 /// Nega le notifiche a un sito.
+/// Aggiunge la pagina ai preferiti, o la toglie.
+pub const STAR: WidgetId = WidgetId::new("browser.stella");
+/// Un preferito nella pagina iniziale, e il pulsante che lo toglie.
+pub const FAVORITE: WidgetId = WidgetId::new("browser.preferito");
+pub const UNFAVORITE: WidgetId = WidgetId::new("browser.togli-preferito");
+/// Pagina iniziale, quando contiene anche i preferiti.
+pub const START_LIST: WidgetId = WidgetId::new("browser.inizio");
 pub const REFUSE: WidgetId = WidgetId::new("browser.nega");
 pub const NEW_TAB: WidgetId = WidgetId::new("browser.nuova-scheda");
 const STATUS: WidgetId = WidgetId::new("browser.stato");
@@ -207,6 +214,13 @@ fn show_bar(browser: &Browser) -> Node {
         "Scrivi un indirizzo o che cosa cercare",
         &browser.tab.address,
     ));
+    let star = if browser.is_favorite() {
+        Node::icon_button(STAR, "star", "Togli dai preferiti").style(ButtonStyle::Primary)
+    } else {
+        Node::icon_button(STAR, "star", "Aggiungi ai preferiti")
+            .disabled(!browser.can_be_favorite())
+    };
+    nodes.push(star);
     nodes.push(Node::icon_button(
         SETTINGS,
         "settings",
@@ -248,7 +262,9 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
     } else {
         "Il motore che disegna le pagine si sta preparando."
     };
-    centered(
+    let favorites = show_favorites(browser);
+    let has_favorites = !favorites.is_empty();
+    let nodes = [
         vec![
             title,
             Node::paragraph(
@@ -258,14 +274,57 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
                 ),
                 TextRole::Body,
             ),
+        ],
+        favorites,
+        vec![
             Node::text("Pagine di prova, senza rete", TextRole::Caption),
             Node::column(pages.collect::<Vec<_>>()).width(Length::Fill),
             Node::button(CLEAR, "Cancella i dati dei siti", ButtonStyle::Secondary),
             Node::text(state, TextRole::Caption),
         ],
-        width,
-        scale,
-    )
+    ]
+    .concat();
+    if !has_favorites {
+        return centered(nodes, width, scale);
+    }
+    // I preferiti possono non stare nella finestra.
+    let column = Node::column(nodes)
+        .gap(base::SPACE_3)
+        .padding(base::SPACE_4)
+        .width(Length::Fixed(
+            (TEXT_WIDTH * scale + 2.0 * base::SPACE_4).min(width),
+        ));
+    let column = Node::column([column])
+        .align(Align::Center)
+        .width(Length::Fill);
+    Node::scroll(START_LIST, "Pagina iniziale", browser.start_scroll, column)
+}
+
+fn show_favorites(browser: &Browser) -> Vec<Node> {
+    let favorites = browser.choices.favorites();
+    if favorites.is_empty() {
+        return Vec::new();
+    }
+    let rows = (0..).zip(favorites).map(|(index, favorite)| {
+        let address = cut(&plain(&shown(&favorite.address)));
+        let name = if favorite.title.is_empty() {
+            address.clone()
+        } else {
+            favorite.title.clone()
+        };
+        let remove = format!("Togli «{name}» dai preferiti");
+        Node::row([
+            Node::list_item(FAVORITE.item(index), "star", name, address).symbol(),
+            Node::icon_button(UNFAVORITE.item(index), "trash", remove),
+        ])
+        .gap(base::SPACE_1)
+        .align(Align::Center)
+        .width(Length::Fill)
+    });
+    vec![
+        Node::text("Preferiti", TextRole::Caption),
+        Node::column(rows.collect::<Vec<_>>()).width(Length::Fill),
+    ]
 }
 
 fn show_notice(notice: &Notice, width: f32, scale: f32) -> Node {

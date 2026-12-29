@@ -63,6 +63,8 @@ pub(crate) enum End {
     Failed(Reason),
     /// Si è interrotta, o il motore non rispetta il protocollo.
     Broken,
+    /// L'utente l'ha interrotta.
+    Stopped,
     /// Entrambe le parti hanno finito.
     Done,
 }

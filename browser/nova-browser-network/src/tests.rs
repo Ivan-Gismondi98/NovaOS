@@ -131,7 +131,10 @@ fn server(host: &str, port: u16) -> Server {
 }
 
 fn sites() -> (Sites, Local) {
-    let sites = Sites::start().unwrap();
+    with(Sites::start().unwrap())
+}
+
+fn with(sites: Sites) -> (Sites, Local) {
     let mut system = Local::default();
     for name in [SHOP, OLD, ANCIENT, HOME].into_iter().chain(REFUSED) {
         system.servers.insert((name.to_owned(), 80), sites.plain);
@@ -221,19 +224,19 @@ fn opens_few_connections_at_once() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let mut system = Local::default();
-    for index in 0..30 {
+    for index in 0..60 {
         system.servers.insert((format!("sito{index}"), 80), address);
     }
     let mut motor = Motor::new(system.clone());
-    for index in 0..20 {
+    for index in 0..40 {
         motor.connect(index, &format!("sito{index}"), 80);
     }
-    assert_eq!(opened(&mut motor, 0..12), (0..8).collect::<Vec<_>>());
+    assert_eq!(opened(&mut motor, 0..36), (0..32).collect::<Vec<_>>());
     // Chi ha finito lascia il posto al primo che attende.
     motor.say(3, Request::Close);
-    assert_eq!(opened(&mut motor, 8..12), [8]);
+    assert_eq!(opened(&mut motor, 32..36), [32]);
     // Anche chi non riceve nulla da tanto.
-    motor.expect(9, &PLAIN);
+    motor.expect(33, &PLAIN);
     drop(motor);
 
     let mut motor = Motor::new(system);
@@ -244,11 +247,30 @@ fn opens_few_connections_at_once() {
     assert_eq!(opened(&mut motor, [10]), [10]);
     assert_eq!(opened(&mut motor, 0..10), (0..6).collect::<Vec<_>>());
     // Quelle chieste oltre il limite si rifiutano subito.
-    for number in 11..256 {
+    for number in 11..1024 {
         motor.connect(number, "sito2", 80);
     }
-    motor.connect(256, "sito3", 80);
-    motor.expect(256, &Reply::Broken);
+    motor.connect(1024, "sito3", 80);
+    motor.expect(1024, &Reply::Broken);
+}
+
+/// Una connessione HTTP/2 basta a chi l'ha chiesta prima che ci fosse. Chi ne chiede un'altra dopo non può più usarla:
+/// succede quando il server invita a passare a una nuova.
+#[test]
+fn replaces_a_connection_that_the_motor_cannot_use() {
+    let (_, system) = with(Sites::start_multiplexed().unwrap());
+    let multiplexed = Reply::Connected {
+        is_multiplexed: true,
+    };
+    let mut motor = Motor::new(system);
+    for number in 1..4 {
+        motor.connect(number, SHOP, 443);
+    }
+    motor.expect(1, &multiplexed);
+    assert_eq!(motor.answer(2, Duration::from_secs(1)), None);
+    assert_eq!(motor.answer(3, Duration::ZERO), None);
+    motor.connect(4, SHOP, 443);
+    motor.expect(4, &multiplexed);
 }
 
 #[test]
@@ -376,7 +398,7 @@ fn stops_everything_in_progress() {
     motor.connect(1, "sito", 80);
     motor.expect(1, &PLAIN);
     stopper.unwrap().stop();
-    motor.expect(1, &Reply::Broken);
+    motor.expect(1, &Reply::Stopped);
     motor.connect(2, "sito", 80);
     motor.expect(2, &PLAIN);
 }

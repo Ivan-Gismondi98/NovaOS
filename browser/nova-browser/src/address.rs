@@ -67,6 +67,9 @@ fn is_host(text: &str) -> bool {
         && (host == "localhost" || host.contains('.'))
 }
 
+/// Byte di un indirizzo conservato.
+const MAX_LASTING: usize = 2048;
+
 /// Il testo come parte di un indirizzo.
 fn encode(text: &str) -> String {
     let mut result = String::new();
@@ -125,6 +128,20 @@ pub(crate) fn shown(address: &str) -> String {
         Some((scheme, rest)) => format!("{scheme}{}", &rest[host_start(rest)..]),
         None => address.into(),
     }
+}
+
+/// Indirizzo da conservare tra i preferiti, senza il nome dell'utente, che può contenere una password. Assente per ciò che
+/// non è una pagina di un sito o del browser, e per gli indirizzi troppo lunghi.
+pub(crate) fn lasting(address: &str) -> Option<String> {
+    if address.len() > MAX_LASTING
+        || address.contains(|letter: char| letter.is_whitespace() || letter.is_control())
+    {
+        return None;
+    }
+    let (_, rest) = split(address)?;
+    server(address)?;
+    let scheme = &address[..address.len() - rest.len()];
+    Some(format!("{scheme}{}", &rest[host_start(rest)..]))
 }
 
 /// Il motore può mostrare questo indirizzo. Gli altri non glieli ha dati il browser: se dice di essere lì, mente.

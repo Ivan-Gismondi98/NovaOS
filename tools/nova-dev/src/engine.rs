@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+use nova_sdk::project::copy_folder;
 
 use crate::package::{self, read_key};
 use crate::release::{add, add_libraries, write};
@@ -17,6 +19,9 @@ pub(crate) const NAME: &str = "nova-browser";
 /// Cartella del motore nel pacchetto. La conosce anche `browser/nova-browser`, `engine.rs`.
 pub(crate) const ENGINE: &str = "motore";
 const EXECUTABLE: &str = "nova-engine";
+/// Libreria del motore troppo grande per tenerne una copia nel repository, dove c'è solo la nostra modifica.
+const CORRECTED: &str = "servo-script-0.9.0";
+const CORRECTION: &str = "third_party/patches/servo-script-0001-fogli-con-nonce.patch";
 /// Caratteri del sistema, per gli alfabeti che mancano ai successivi.
 const FONTS: &str = "graphics/nova-renderer/assets";
 /// Caratteri di Ubuntu. Servo non usa gli altri pesi dei caratteri variabili, come quelli del sistema: il grassetto
@@ -148,6 +153,37 @@ pub(crate) fn check_image(image: &[u8], output: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Copia modificata di [`CORRECTED`], rifatta solo se la modifica cambia.
+fn correct(root: &Path, output: &Path, project: &Path) -> Result<PathBuf, Error> {
+    let metadata = cargo::command()
+        .args(["metadata", "--format-version", "1", "--locked"])
+        .arg("--manifest-path")
+        .arg(project)
+        .stderr(Stdio::inherit())
+        .output()?;
+    let metadata = String::from_utf8(metadata.stdout)?;
+    let name = format!("/{CORRECTED}/Cargo.toml");
+    let original = metadata.split('"').find(|text| text.ends_with(&name));
+    let original = Path::new(original.ok_or("manca la libreria da correggere")?);
+    let original = original.parent().ok_or("percorso errato")?;
+
+    let folder = output.join("sorgenti");
+    let copy = folder.join(CORRECTED);
+    let correction = root.join(CORRECTION);
+    let expected = fs::read(&correction)?;
+    let stamp = folder.join("modifica.patch");
+    if fs::read(&stamp).is_ok_and(|applied| applied == expected) {
+        return Ok(copy);
+    }
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
+    copy_folder(original, &copy)?;
+    std_library::apply(&correction, &copy, &folder)?;
+    fs::write(stamp, expected)?;
+    Ok(copy)
+}
+
 /// Compila Servo la prima volta: richiede quasi un'ora e 15 GB.
 /// Senza `path` si usa la chiave di prova.
 pub(crate) fn create(path: Option<&Path>) -> Result<(), Error> {
@@ -158,10 +194,15 @@ pub(crate) fn create(path: Option<&Path>) -> Result<(), Error> {
     let root = progress::root();
     let output = output();
     let build = output.join("compilazione");
+    let project = root.join(dependencies::ENGINE).join("Cargo.toml");
+    let corrected = correct(&root, &output, &project)?;
     image::execute(
         cargo::command()
-            .args(["build", "--release", "--locked", "--manifest-path"])
-            .arg(root.join(dependencies::ENGINE).join("Cargo.toml"))
+            .args(["build", "--release", "--locked", "--config"])
+            // Vale al posto della libreria di crates.io, con le stesse dipendenze.
+            .arg(format!("paths=[{corrected:?}]"))
+            .arg("--manifest-path")
+            .arg(&project)
             .arg("--target-dir")
             .arg(&build),
     )?;

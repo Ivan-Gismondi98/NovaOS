@@ -96,6 +96,38 @@ fn parse_svg_document_in_memory(
         .map_err(|_| "Not a valid SVG document")
 }
 
+/// NOVA OS: whether an SVG image says how big it is, and not only its proportions.
+fn has_natural_size(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    let Some(start) = text.find("<svg") else {
+        return true;
+    };
+    let mut rest = &text[start + 4..];
+    let mut has_proportions = false;
+    while let Some(equals) = rest.find('=') {
+        let before = &rest[..equals];
+        if before.contains('>') {
+            break;
+        }
+        let name = before.trim();
+        let after = rest[equals + 1..].trim_start();
+        let Some(quote) = after.chars().next().filter(|quote| matches!(quote, '"' | '\'')) else {
+            break;
+        };
+        let Some(end) = after[1..].find(quote) else {
+            break;
+        };
+        let value = &after[1..=end];
+        match name {
+            "width" | "height" if !value.trim_end().ends_with('%') => return true,
+            "viewBox" => has_proportions = true,
+            _ => {},
+        }
+        rest = &after[end + 2..];
+    }
+    !has_proportions
+}
+
 fn decode_bytes_sync(
     key: LoadKey,
     bytes: &[u8],
@@ -117,6 +149,7 @@ fn decode_bytes_sync(
             .map(|svg_tree| {
                 DecodedImage::Vector(VectorImageData {
                     svg_tree: Arc::new(svg_tree),
+                    has_natural_size: has_natural_size(bytes),
                     cors_status: cors,
                 })
             })
@@ -252,6 +285,7 @@ impl CompletedLoad {
 struct VectorImageData {
     #[conditional_malloc_size_of]
     svg_tree: Arc<usvg::Tree>,
+    has_natural_size: bool,
     cors_status: CorsStatus,
 }
 
@@ -698,7 +732,8 @@ impl ImageCacheStore {
 
                 let vector_image = VectorImage {
                     id: key,
-                    svg_id: None,
+                    // NOVA OS: the layout ignores the size of an image with an empty identifier.
+                    svg_id: (!vector_image.has_natural_size).then(Uuid::nil),
                     metadata,
                     cors_status: vector_image.cors_status,
                     load_time: pending_load.response_end,

@@ -129,7 +129,8 @@ fn look(test: &mut Test, addresses: &[String]) {
         while test.window.has("Interrompi") && begin.elapsed() < LIMIT * 2 {
             test.rest(10);
         }
-        test.rest(100);
+        // Molte pagine mostrano il resto poco dopo.
+        test.rest(500);
         println!(
             "{address}: {:?} in {:?}",
             test.window.browser.title(),
@@ -300,6 +301,12 @@ fn check(test: &mut Test, seen: &Seen) {
     test.window.click(RETURN);
     test.rest(20);
 
+    // Un sito che annuncia quali fogli di stile sono suoi.
+    test.open("negozio.prova/severo", "Severo");
+    test.save("severo");
+    // Il server se ne va senza rispondere, e il motore ripete la richiesta da solo.
+    test.open("negozio.prova/distratto", "Distratto");
+    assert_eq!(seen.with("/distratto").len(), 2);
     // Ciò che è arrivato resta, come negli altri browser.
     test.open("negozio.prova/tagliato", "Tagliato");
     test.window.visit("negozio.prova/infinito");

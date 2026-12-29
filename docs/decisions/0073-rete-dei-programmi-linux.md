@@ -24,7 +24,7 @@ I programmi per Linux usano prese che il kernel controlla, `epoll` per seguirne 
 ## Conseguenze
 
 - Chi avvia un programma per Linux decide se consegnargli la rete, come per ogni altra applicazione. L'avvio dalla scrivania con il permesso `rete` arriva con la tappa 14B.5.
-- Un programma può avere al massimo 8 connessioni e porte UDP, come tutti gli altri: per un servizio con molti utenti il limite del servizio di rete andrà rivisto.
+- Un programma può avere al massimo 8 connessioni e porte UDP, come tutti gli altri: per un servizio con molti utenti il limite del servizio di rete andrà rivisto. Dal 29 dicembre 2026 sono 32: vedere la decisione [0302](0302-connessioni-dei-siti.md).
 
 ## Verifica
 

@@ -1,0 +1,9 @@
+<link rel=stylesheet nonce=permesso href=/severo.css><p>Questa pagina accetta solo lo stile che ha annunciato.</p>
+<script>
+// La pagina accetta il secondo foglio di stile e non il primo, che non è annunciato.
+onload = () => {
+    const color = getComputedStyle(document.querySelector("p")).color;
+    const size = getComputedStyle(document.querySelector("h1")).fontSize;
+    document.title = color === "rgb(1, 2, 3)" && size !== "28px" ? "Severo" : `Stile errato: ${color}, ${size}`;
+};
+</script>

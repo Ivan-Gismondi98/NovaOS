@@ -279,6 +279,8 @@ pub enum Reply {
     Ended,
     /// Non c'è, o non c'è più.
     Broken,
+    /// L'ha interrotta l'utente: non va chiesta di nuovo.
+    Stopped,
 }
 
 /// Ciò che il motore chiede su una connessione. I numeri non si ripetono.

@@ -201,6 +201,7 @@ impl Writer {
             }
             Reply::Ended => self.0.push(3),
             Reply::Broken => self.0.push(4),
+            Reply::Stopped => self.0.push(5),
         }
         Some(())
     }
@@ -399,6 +400,7 @@ impl Reader<'_> {
             2 => Reply::Sent(self.credit()?),
             3 => Reply::Ended,
             4 => Reply::Broken,
+            5 => Reply::Stopped,
             _ => return None,
         })
     }
