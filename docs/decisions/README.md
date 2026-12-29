@@ -147,7 +147,7 @@ Ultimo allineamento: REV20, 27 dicembre 2026. "DO" indica il Documento operativo
 
 | Tema | Fonte |
 |---|---|
-| Bootloader definitivo (NOVA Boot Manager) e Secure Boot | Cap. 10; DO, cap. 8 |
+| Bootloader definitivo (NOVA Boot Manager) e Secure Boot: chi firma, con quale chiave e se passare da Microsoft; per la prova in QEMU vedere la [0280](0280-avvio-protetto.md) | Cap. 10; DO, cap. 8 |
 | Scheduler definitivo: profili ed energia; l'uso della topologia è provvisorio, nella [0180](0180-topologia-dei-processori.md) | Cap. 7; DO, cap. 8 |
 | ABI, syscall, IPC e revoca delle capability | Cap. 6.7 e 9; DO, cap. 8 |
 | Filesystem definitivo e strategia A/B; per la prima versione vedere la [0018](0018-filesystem.md) | Cap. 12 e 16; DO, cap. 8 |
@@ -430,6 +430,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0276](0276-messaggi-del-kernel-sullo-schermo.md) | Messaggi del kernel sullo schermo | Approvata per delega, da rivedere |
 | [0277](0277-tastiera-e-touchpad-ps2.md) | Tastiera e touchpad PS/2 | Approvata per delega, da rivedere |
 | [0278](0278-porte-usb-2-senza-controller-3.md) | Porte USB dei computer senza controller 3.0 | Approvata per delega, da rivedere |
+| [0280](0280-avvio-protetto.md) | Avvio protetto con Secure Boot, in prova in QEMU | Presa per delega, da rivedere; chiave e caricatore definitivi restano aperti |
 | [0290](0290-schede-di-rete-realtek.md) | Schede di rete Realtek | Approvata per delega, da rivedere |
 | [0291](0291-chiavetta-per-computer-senza-uefi.md) | Chiavetta avviabile dai computer senza UEFI | Approvata per delega, da rivedere |
 | [0292](0292-numeri-casuali-senza-generatore.md) | Numeri casuali sui processori senza generatore | Approvata per delega, da rivedere anche con un esperto |

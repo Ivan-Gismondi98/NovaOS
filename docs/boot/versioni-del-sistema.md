@@ -48,6 +48,16 @@ firmware ── nova-boot-selector ── Limine del posto scelto ── kernel 
 
 Il tentativo è già contato prima dell'avvio: conta anche se il computer si blocca o si spegne. Un'interruzione mentre si scrive lo stato lascia quello precedente.
 
+### Avvio protetto
+
+Con Secure Boot ogni passaggio controlla il successivo. Per ora vale **solo in QEMU, con chiavi di prova**, nello scenario `avvio-protetto`: decisione [0280](../decisions/0280-avvio-protetto.md).
+
+1. Il firmware controlla la firma del programma di scelta, e poi quella di Limine nel posto scelto. Se la seconda non va bene parte l'altra versione.
+2. Limine controlla l'impronta della propria configurazione, che è scritta nel programma firmato.
+3. La configurazione contiene l'impronta del kernel e di ogni modulo. Se una manca o non corrisponde, Limine si ferma.
+
+La catena finisce qui: **il volume del sistema, con servizi e programmi, non viene controllato.** Neanche lo stato è firmato: chi scrive sul disco può scegliere quale delle due versioni firmate parte.
+
 ## Ricerca e scaricamento
 
 Le nuove versioni stanno in una cartella pubblicata da un server HTTP qualsiasi:
@@ -116,6 +126,7 @@ In QEMU, dal firmware in poi:
 - `versione-nuova`: la nuova versione supera la prova e diventa quella attiva;
 - `versione-errata`: alla nuova versione manca un servizio. Dopo due tentativi parte quella precedente, e un suono lo segnala;
 - `versione-danneggiata`: il kernel della nuova versione è incompleto. Con il [caricatore di NOVA OS](protocollo-di-avvio.md#caricatore-in-prova) parte subito quella precedente, senza riavviare il computer. Limine invece si ferma;
+- `avvio-protetto`: con Secure Boot il firmware rifiuta un programma di scelta non firmato, firmato da altri o alterato, e un Limine alterato, al posto del quale parte l'altra versione. Limine rifiuta configurazione, kernel e moduli alterati. Il disco intatto si avvia e la nuova versione viene confermata;
 - `versione-fallita`: agli avvii successivi il fallimento non si segnala di nuovo;
 - `aggiornamento`: un amministratore installa un'immagine firmata, dopo che due alterate sono state rifiutate. Il computer si riavvia, prova la nuova versione e la conferma;
 - `impostazioni-aggiornamenti`: la stessa installazione fatta da una persona nelle finestre, con un file scelto tra i documenti;
@@ -130,7 +141,7 @@ Alla fine Linux controlla stato, volumi e registro.
 - Uscendo o spegnendo il computer durante uno scaricamento si ricomincia da capo.
 - Mancano la chiave definitiva e la licenza: finora esistono solo versioni di prova.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.
-- La firma non viene controllata all'avvio: chi può scrivere sul disco può sostituire il sistema. Serve Secure Boot.
+- Fuori dalla prova `avvio-protetto` nulla viene controllato all'avvio: chi può scrivere sul disco può sostituire il sistema. Per Secure Boot mancano la chiave definitiva, la firma delle versioni pubblicate e il controllo del volume del sistema.
 - Gli aggiornamenti non sostituiscono il programma di scelta.
 - Un errore che compare dopo la conferma non fa tornare indietro.
 - Sono previsti solo dischi con settori da 512 byte.
