@@ -1201,6 +1201,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-entropy"
+version = "0.0.0"
+
+[[package]]
 name = "nova-ethernet"
 version = "0.0.0"
 dependencies = [
@@ -1555,6 +1559,7 @@ dependencies = [
  "nova-boot-screen",
  "nova-capability",
  "nova-elf",
+ "nova-entropy",
  "nova-hal",
  "nova-iommu",
  "nova-memory",

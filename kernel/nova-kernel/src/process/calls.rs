@@ -10,9 +10,9 @@ use core::time::Duration;
 
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, DevicePort, FOREVER, INTERRUPTION, MANY_THREADS,
-    MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION,
-    MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Rights, START_VERSION,
-    ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
+    MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_RANDOM, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT,
+    MESSAGE_VERSION, MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Rights,
+    START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -23,6 +23,7 @@ use nova_speculation::barrier;
 use super::{Launch, Process, ProcessError, finish_current, launch, load};
 use crate::channel::{Endpoint, Message, Received, SendError};
 use crate::device::Control;
+use crate::entropy;
 use crate::memory::{self, MemoryError, USER_END};
 use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
 use crate::pipe::{self, Closed};
@@ -176,6 +177,20 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             let port = DevicePort::from_number(second).ok_or(CallError::Argument)?;
             let value = u8::try_from(third).map_err(|_| CallError::Argument)?;
             process.control(first)?.write_port(port, value)?;
+            Ok(0)
+        }
+        Call::Random => {
+            let length = usize::try_from(second).map_err(|_| CallError::Argument)?;
+            let mut buffer = [0; MAX_RANDOM];
+            let target = match length {
+                1..=MAX_RANDOM => &mut buffer[..length],
+                _ => return Err(CallError::Argument),
+            };
+            process.check_writable(first, length)?;
+            if !entropy::fill(target) {
+                return Err(CallError::Unavailable);
+            }
+            process.write(first, target)?;
             Ok(0)
         }
         Call::ConnectInterrupt => {

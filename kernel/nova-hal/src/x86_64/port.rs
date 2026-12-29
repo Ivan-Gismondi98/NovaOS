@@ -50,3 +50,13 @@ pub(super) unsafe fn read_u32(port: u16) -> u32 {
     };
     value
 }
+
+/// # Safety
+///
+/// Come per [`write`].
+pub(super) unsafe fn write_u32(port: u16, value: u32) {
+    // SAFETY: garantito da chi chiama.
+    unsafe {
+        asm!("out dx, eax", in("dx") port, in("eax") value, options(nostack, preserves_flags));
+    };
+}

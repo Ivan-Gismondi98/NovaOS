@@ -71,6 +71,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `CreateThread`, `ExitThread`, `WaitAddress`, `WakeAddress`, `SetThreadPointer` | Vedere [Thread](#thread) |
 | `Yield`, `Sleep`, `Now`, `Date` | Cede il processore, attende, legge il tempo dall'avvio e la data |
 | `CorrectDate` | Corregge la [data](../services/orologio.md) per tutti i programmi, a chi ha l'handle dell'intero computer con il diritto di scrittura |
+| `Random` | Fornisce [numeri casuali](#numeri-casuali) dove il processore non ne ha |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
 | `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Senza handle risponde per il programma che chiama. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |
 | Le altre | Handle, eventi, canali e flussi: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
@@ -84,6 +85,10 @@ Un programma parte con un thread e può averne fino a 32, che condividono memori
 - **Le attese tra thread** usano un valore in memoria: `WaitAddress` attende solo se contiene ancora quanto previsto, `WakeAddress` risveglia chi attende quell'indirizzo, tutti o al massimo il numero indicato. Così un cambiamento appena prima dell'attesa non va perso.
 - **I dati propri di un thread** si raggiungono con il registro `fs`, che il kernel ripristina a ogni ripresa.
 - `Exit` e ogni errore terminano tutto il processo. `ExitThread` termina solo il thread; con l'ultimo finisce il processo.
+
+## Numeri casuali
+
+I programmi li chiedono al processore, con `nova_rt::random`. I processori precedenti al 2012 circa non ne hanno: allora li fornisce il kernel, con `kernel/nova-entropy`. Alla prima richiesta misura migliaia di volte la durata di una stessa operazione, che varia sempre di qualche ciclo, e ne ricava un seme da cui ottiene tutti gli altri numeri. Se le misure sono troppo regolari la richiesta fallisce. Le scelte e i motivi sono nella [decisione 0292](../decisions/0292-numeri-casuali-senza-generatore.md).
 
 ## Programmi di altri sistemi
 

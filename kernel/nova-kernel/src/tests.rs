@@ -224,7 +224,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "voce-naturale"
         | "voce-riserva"
         | "inattivita"
-        | "portatile" => {
+        | "portatile"
+        | "portatile-bios" => {
             check_sessions(info);
             power::off()
         }

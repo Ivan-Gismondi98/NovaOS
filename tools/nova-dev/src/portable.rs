@@ -19,7 +19,7 @@ use crate::desktop::{self, Script};
 use crate::installation::{Release, create_empty, open};
 use crate::interaction::User;
 use crate::screen::{Place, save};
-use crate::{Error, disk, image, scenario, std_library, usb, volume};
+use crate::{Error, disk, image, limine, scenario, std_library, usb, volume};
 
 const MIB: u64 = 1 << 20;
 const GIB: u64 = 1 << 30;
@@ -104,7 +104,9 @@ pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) ->
     let id = || random_id(&mut source).unwrap_or(Guid::new(0));
     let plan = Plan::new(found, Mode::WholeDisk, &sizes, id)
         .map_err(|refusal| format!("piano rifiutato: {refusal:?}"))?;
-    release.install(&mut disk, &plan)
+    release.install(&mut disk, &plan)?;
+    let output_dir = boot_image.parent().ok_or("percorso non valido")?;
+    limine::add_old_start(output_dir, output)
 }
 
 /// Crea in `work`, che deve essere vuota, il volume di un sistema che accetta solo versioni firmate da `key`.

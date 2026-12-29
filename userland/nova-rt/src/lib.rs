@@ -140,18 +140,31 @@ pub fn correct_date(machine: &ipc::Handle, seconds: i64) -> Result<(), CallError
     .map(drop)
 }
 
-/// Riempie `target` con numeri casuali del processore, adatti anche alla sicurezza. L'errore è
-/// [`CallError::Unavailable`] se il processore non ne offre.
+/// Riempie `target` con numeri casuali, adatti anche alla sicurezza: quelli del processore o, se non ne offre, quelli
+/// raccolti dal kernel. L'errore è [`CallError::Unavailable`] se nessuno dei due ne ha.
 pub fn random(target: &mut [u8]) -> Result<(), CallError> {
     const GENERATOR: u32 = 1 << 30;
     if core::arch::x86_64::__cpuid(1).ecx & GENERATOR == 0 {
-        return Err(CallError::Unavailable);
+        return kernel_random(target);
     }
     for part in target.chunks_mut(8) {
         // Il generatore può non averne di pronti, ma solo per pochi tentativi.
         let value = (0..32).find_map(|_| processor_random());
         let value = value.ok_or(CallError::Unavailable)?;
         part.copy_from_slice(&value.to_ne_bytes()[..part.len()]);
+    }
+    Ok(())
+}
+
+fn kernel_random(target: &mut [u8]) -> Result<(), CallError> {
+    for part in target.chunks_mut(nova_abi::MAX_RANDOM) {
+        let arguments = [
+            part.as_mut_ptr().expose_provenance() as u64,
+            part.len() as u64,
+            0,
+        ];
+        // SAFETY: il kernel scrive solo nei byte indicati, prestati in modo esclusivo.
+        unsafe { call(Call::Random as u64, arguments) }?;
     }
     Ok(())
 }

@@ -202,7 +202,14 @@ pub enum Call {
     /// Scrive un byte in una porta del controller PS/2. L'errore è [`CallError::Rights`] per i comandi con cui il
     /// controller può riavviare il computer. Argomenti: handle dell'uso, [`DevicePort`] e byte.
     WritePort = 48,
+    /// Scrive numeri casuali adatti anche alla sicurezza, per i processori che non ne offrono. La prima volta può
+    /// impiegare decine di millisecondi. L'errore è [`CallError::Unavailable`] se il kernel non riesce a raccogliere
+    /// abbastanza valori imprevedibili. Argomenti: indirizzo e byte, da 1 a [`MAX_RANDOM`].
+    Random = 49,
 }
+
+/// Byte che si possono chiedere insieme a [`Call::Random`].
+pub const MAX_RANDOM: usize = 256;
 
 /// Porte di [`Call::ReadPort`] e [`Call::WritePort`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -376,6 +383,7 @@ impl Call {
             Self::CorrectDate,
             Self::ReadPort,
             Self::WritePort,
+            Self::Random,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -487,10 +495,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..49 {
+        for number in 0..50 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(49), None);
+        assert_eq!(Call::from_number(50), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

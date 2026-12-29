@@ -161,6 +161,7 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::ConnectInterrupt => [Of(Class::Control), Small, Any],
         Call::ReadPort => [Of(Class::Control), Small, Any],
         Call::WritePort => [Of(Class::Control), Small, Small],
+        Call::Random => [Address, Small, Any],
         Call::MapRegisters => [Of(Class::Control), Small, Address],
         Call::MapDeviceMemory => [Of(Class::Control), Length, Address],
         Call::MapMemory => [Of(Class::Memory), Small, Address],

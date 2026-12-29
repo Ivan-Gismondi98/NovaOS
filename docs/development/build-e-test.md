@@ -239,6 +239,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `sistema-usb` | [Avvio da una chiavetta](../boot/avvio-da-chiavetta.md), tolta e ricollegata |
 | `sistema-usb2` | Avvio da una chiavetta con il [controller USB dei computer meno recenti](../drivers/usb.md#computer-meno-recenti) |
 | `portatile` | [Chiavetta](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con il sistema completo: primo utente, scrivania e spegnimento |
+| `portatile-bios` | La stessa chiavetta in un computer senza firmware UEFI |
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `vpn` | [VPN](../network/vpn-wireguard.md) con le conferme di un amministratore, un server che tace, l'orologio riportato indietro, servizi che si interrompono e controllo di ciò che passa sul cavo |
