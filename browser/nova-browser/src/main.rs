@@ -41,8 +41,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         browser = browser.with_cookies(safe);
     }
     let mut browser = browser.with_keeper(Box::new(place::Places::new(Rc::clone(&door))));
-    nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {})?;
-    Ok(())
+    let result = nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {});
+    browser.finish();
+    Ok(result?)
 }
 
 #[cfg(not(target_os = "nova"))]

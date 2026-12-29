@@ -288,6 +288,8 @@ pub enum Command {
     /// Rimette i cookie arrivati con [`Event::Cookies`] da un motore precedente, di un gruppo o dell'altro. Ha senso prima
     /// della prima pagina.
     Restore(String),
+    /// L'utente ha chiuso la finestra. Il motore manda un'ultima volta [`Event::Cookies`], se sono cambiati, e finisce.
+    Finish,
 }
 
 /// Ciò che il browser comunica su una connessione chiesta con [`Request::Connect`].

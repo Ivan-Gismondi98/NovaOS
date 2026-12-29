@@ -614,6 +614,7 @@ impl Message for Command {
                 writer.bytes(cookies.as_bytes(), MAX_COOKIES)?;
                 34
             }
+            Self::Finish => 36,
             Self::Download(number, is_wanted) => {
                 writer.long(*number);
                 writer.flags(&[*is_wanted]);
@@ -686,6 +687,7 @@ impl Message for Command {
                 },
             ),
             34 => Self::Restore(reader.text(MAX_COOKIES)?),
+            36 => Self::Finish,
             _ => return None,
         })
     }

@@ -47,6 +47,7 @@ fn commands() -> Vec<Command> {
         ),
         Command::Trust(vec!["a".repeat(MAX_HOST); MAX_SITES]),
         Command::Restore("è\n".repeat(MAX_COOKIES / 3)),
+        Command::Finish,
         Command::Download(7, true),
         Command::Copy,
         Command::Cut,

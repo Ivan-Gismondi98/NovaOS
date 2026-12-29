@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::mem;
 use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_browser_network::{Reason, Report, Server};
@@ -397,6 +398,31 @@ impl Browser {
     }
 
     /// Attesa più lunga di una pagina, al posto di quella normale.
+    /// Dopo la chiusura della finestra: i cookie arrivati per ultimi possono essere ancora nel motore.
+    pub fn finish(&mut self) {
+        /// Nessuno vede questa attesa, ma un motore bloccato non deve allungarla.
+        const LIMIT: Duration = Duration::from_secs(2);
+        if !self.is_ready || !self.cookies.can_last() || !self.choices.keeps_cookies() {
+            return;
+        }
+        self.send(Command::Finish);
+        let start = Instant::now();
+        while let Some(motor) = &mut self.motor
+            && start.elapsed() < LIMIT
+        {
+            match motor.next() {
+                // Possono essere quelli di un cambiamento precedente: gli ultimi arrivano prima della fine del motore.
+                Ok(Some(Event::Cookies { lasting, passing })) => {
+                    let result = self.cookies.update(lasting, passing, true);
+                    self.check_cookies(result);
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => thread::sleep(Duration::from_millis(5)),
+                Err(_) => return,
+            }
+        }
+    }
+
     pub fn set_longest_load(&mut self, limit: Duration) {
         self.longest_load = limit;
     }
@@ -860,6 +886,7 @@ impl Browser {
                 | Command::Forget(..)
                 | Command::Trust(_)
                 | Command::Restore(_)
+                | Command::Finish
                 | Command::Download(..)
         );
         if self.motor.is_some() && !is_common && self.target != self.tab.number {
