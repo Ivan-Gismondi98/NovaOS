@@ -53,6 +53,10 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
   if (video.readyState < 2) await once(video, "loadeddata");
   check(Math.abs(video.duration - 4) < 0.1 && video.videoWidth === 320, `${video.duration} ${video.videoWidth}`);
   check(ranges(notes.buffered) === "0.0-4.0" && ranges(video.buffered) === "0.0-1.6", ranges(video.buffered));
+  // L'ora della pagina è quella vera, non il tempo dall'accensione del computer.
+  const { timing, timeOrigin } = performance;
+  const moments = [timeOrigin + performance.now(), timing.navigationStart, timing.requestStart, timing.responseEnd, timing.domLoading];
+  check(moments.every((moment) => Math.abs(moment - Date.now()) < 60000), `ora: ${moments}`);
   document.title = "Premi sul film";
 
   await once(video, "click");
