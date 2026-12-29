@@ -473,6 +473,7 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/video" | "/breve") => page("Video", include_str!("../siti/video.html")),
         (SHOP, _, "/comandi") => page("Comandi", include_str!("../siti/comandi.html")),
         (SHOP, _, "/minuto.webm") => film("video/webm", FILM, request),
+        (SHOP, _, "/fuso") => page("", include_str!("../siti/fuso.html")),
         (SHOP, _, "/pezzi") => page("", include_str!("../siti/pezzi.html")),
         (SHOP, _, "/pezzi-piccolo.webm") => film("video/webm", SMALL, request),
         (SHOP, _, "/pezzi-grande.webm") => film("video/webm", LARGE, request),

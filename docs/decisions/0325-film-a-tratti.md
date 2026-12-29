@@ -20,6 +20,7 @@ YouTube e molti altri siti non danno al browser l'indirizzo di un file. La pagin
 | Cambio di qualità | Dall'immagine chiave del tratto nuovo, senza rivedere né saltare nulla | È ciò che fanno i siti quando la rete migliora o peggiora |
 | Salto mentre il film va | Il film continua dal punto nuovo, anche se la pagina chiede di suonare a chi già suona | Servo in quel caso lo fermava: è il blocco trovato con YouTube su GhismoPC il 29 dicembre |
 | Fine del film | La decide il lettore, che la dice alla pagina | Servo metteva in pausa il lettore appena il tempo raggiungeva la durata. Se in quel momento attendeva ancora dati, la fine non arrivava mai |
+| Fuso orario | Il gestore delle applicazioni legge quello delle Impostazioni e lo dà al browser, che lo passa al motore. Un cambio vale dalla prossima apertura | Senza, le pagine ricevevano l'ora di Greenwich. In NOVA OS YouTube si fermava dopo 20-35 secondi, 7 volte su 7; con il fuso giusto mai, su 3 prove. La ragione sta nel sito e non è nota |
 | Collegamento tra pagina e lettore | Un nome casuale di 128 bit, dentro al file che Servo dà al lettore | Servo non va cambiato dove gestisce i video, e una pagina non può indovinare il film di un'altra |
 | Dove sta l'interfaccia | In `film.js`, aggiunto a ogni pagina; le funzioni sono in `film.rs` | Come le altre [funzioni mancanti](0308-funzioni-mancanti.md) |
 

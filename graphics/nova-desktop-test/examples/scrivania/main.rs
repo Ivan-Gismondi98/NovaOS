@@ -1372,6 +1372,11 @@ fn mario_visits(session: &mut Session) -> Outcome {
         ("negozio.prova/furbo", "Pagamento - ", "furbo"),
         ("negozio.prova/annunci", "Annunci mostrati - ", "annunci"),
         ("negozio.prova/router", "Raggiunti: 0 - ", "router"),
+        (
+            "negozio.prova/fuso",
+            "Fuso Europe/Rome -60,-120 12:00:00 - ",
+            "fuso",
+        ),
     ] {
         open_site(session, address, title, name)?;
     }

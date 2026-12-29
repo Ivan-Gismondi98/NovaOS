@@ -418,6 +418,7 @@ fn check_controls(test: &mut Test) {
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
     test.open("negozio.prova/funzioni", "abcdefghijk");
+    test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 
 /// Memoria del motore, in megabyte.
