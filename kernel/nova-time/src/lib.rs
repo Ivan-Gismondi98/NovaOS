@@ -9,7 +9,7 @@ mod queue;
 mod steady;
 
 pub use queue::{Full, TimerId, TimerQueue};
-pub use steady::{Instant, Pace};
+pub use steady::{Follower, Instant, Pace};
 
 pub const NANOS_PER_SECOND: u64 = 1_000_000_000;
 
@@ -63,9 +63,9 @@ impl Clock {
         self.last = value & self.mask;
     }
 
-    /// Porta avanti l'orologio fino a `nanos`, se è più indietro.
-    pub fn advance_to(&mut self, nanos: u64) {
-        self.nanos = self.nanos.max(nanos);
+    /// Sostituisce i nanosecondi contati finora, per proseguire da un altro orologio.
+    pub fn set(&mut self, nanos: u64) {
+        self.nanos = nanos;
     }
 
     /// Nanosecondi dopo i quali il contatore ricomincia.
@@ -152,8 +152,7 @@ mod tests {
         assert_eq!(clock.update(7000), 2 * NANOS_PER_SECOND);
         clock.resume(10);
         assert_eq!(clock.update(1010), 3 * NANOS_PER_SECOND);
-        clock.advance_to(10 * NANOS_PER_SECOND);
-        clock.advance_to(5);
+        clock.set(10 * NANOS_PER_SECOND);
         assert_eq!(clock.update(2010), 11 * NANOS_PER_SECOND);
     }
 
