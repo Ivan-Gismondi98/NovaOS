@@ -1,7 +1,7 @@
 //! Tutte le connessioni del motore, e quale aprire.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -58,19 +58,23 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         }
     }
 
-    pub(crate) fn run(mut self, orders: &Receiver<(u32, Request)>, must_stop: &AtomicBool) {
+    pub(crate) fn run(mut self, orders: &Receiver<(u32, Request)>, until: &AtomicU64) {
         loop {
-            if must_stop.swap(false, Ordering::Acquire) {
-                for number in self.connections.keys().copied().collect::<Vec<_>>() {
-                    self.end(number, End::Stopped);
-                }
-            }
+            // Prima di leggere le richieste: quelle da interrompere sono già arrivate.
+            let until = until.swap(0, Ordering::Acquire);
             loop {
                 match orders.try_recv() {
                     Ok((number, request)) => self.receive(number, request),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
                 }
+            }
+            let stopped = self.connections.keys().copied();
+            for number in stopped
+                .filter(|number| u64::from(*number) < until)
+                .collect::<Vec<_>>()
+            {
+                self.end(number, End::Stopped);
             }
             self.schedule();
             if !self.step() {

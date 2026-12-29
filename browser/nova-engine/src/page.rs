@@ -95,8 +95,8 @@ pub(crate) struct Page {
     acted: Cell<Option<Instant>>,
     /// Pagina chiesta dal browser, finché Servo non la comincia, e quante volte si può ancora chiedere. Vedere [`Page::open`].
     wanted: RefCell<Option<(Url, u32)>>,
-    /// Una pagina è in arrivo e non è ancora cominciata.
-    is_arriving: Cell<bool>,
+    /// La pagina mostrata, mentre se ne attende un'altra.
+    leaving: RefCell<Option<Url>>,
     /// Testo da incollare, finché la pagina non ha gestito l'azione. In altri momenti non lo può leggere.
     pasted: RefCell<Option<(InputEventId, String)>>,
     /// Ultimo punto premuto, finché vale la pena di premerlo ancora. Vedere [`Page::take_repeat`].
@@ -151,7 +151,7 @@ impl Page {
             request: Cell::new(None),
             acted: Cell::new(None),
             wanted: RefCell::default(),
-            is_arriving: Cell::default(),
+            leaving: RefCell::default(),
             pasted: RefCell::default(),
             pressed: Cell::new(None),
             repeat: Cell::new(None),
@@ -192,6 +192,10 @@ impl Page {
             *attempts -= 1;
         }
         wanted.take_if(|(_, attempts)| *attempts == 0);
+    }
+
+    fn is_leaving(&self, address: &Url) -> bool {
+        self.leaving.borrow().as_ref() == Some(address)
     }
 
     fn is_wanted(&self, address: &Url) -> bool {
@@ -240,9 +244,6 @@ impl Page {
     fn ask(&self, load: WebResourceLoad) {
         if load.request.is_for_main_frame && self.is_wanted(load.request.url.as_url()) {
             self.wanted.take();
-        }
-        if load.request.is_for_main_frame {
-            self.is_arriving.set(true);
         }
         // Le pagine del browser le dà lui. Per i siti Servo chiede da sé, con le connessioni del browser, e il resto lo
         // contiene già.
@@ -343,12 +344,11 @@ impl WebViewDelegate for Page {
             LoadStatus::Started => {
                 // Le azioni sulla pagina di prima non valgono per questa.
                 self.acted.take();
-                self.is_arriving.set(false);
                 self.send(&Event::Loading);
             }
             LoadStatus::HeadParsed => {}
             // È finita la pagina di prima, non quella che si attende.
-            LoadStatus::Complete if self.is_arriving.get() => {}
+            LoadStatus::Complete if view.url().is_some_and(|url| self.is_leaving(&url)) => {}
             LoadStatus::Complete | LoadStatus::Stopped => self.send(&Event::Loaded),
         }
     }
@@ -419,7 +419,11 @@ impl WebViewDelegate for Page {
         }
     }
 
-    fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+    fn load_web_resource(&self, view: WebView, load: WebResourceLoad) {
+        if load.request.is_for_main_frame {
+            let shown = view.url();
+            *self.leaving.borrow_mut() = shown.filter(|url| url != load.request.url.as_url());
+        }
         self.ask(load);
     }
 }
