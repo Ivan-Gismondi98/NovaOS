@@ -1,6 +1,6 @@
 # 0313 — Conservare i programmi con cui il motore disegna
 
-- **Stato:** Approvata, da approvare con la sua PR
+- **Stato:** Approvata il 29 dicembre 2026 da Il Señor, dopo la prova su GhismoPC
 - **Data:** 29 dicembre 2026
 - **Riferimenti:** specifica, cap. 22; decisioni [0236](0236-motore-di-nova-browser.md), [0239](0239-memoria-e-resa-di-nova-browser.md) e [0309](0309-conservare-i-cookie.md)
 
