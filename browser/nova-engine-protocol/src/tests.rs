@@ -28,6 +28,7 @@ fn commands() -> Vec<Command> {
         Command::Refuse(8),
         Command::Reload,
         Command::Scale(150),
+        Command::Zoom(300),
         Command::Leave,
         Command::Tab(u32::MAX),
         Command::Show(1),
@@ -61,6 +62,7 @@ fn commands() -> Vec<Command> {
         Command::Link(5, Reply::Ended),
         Command::Link(5, Reply::Broken),
         Command::Link(6, Reply::Stopped),
+        Command::Link(6, Reply::Useless),
     ];
     for button in [Button::Primary, Button::Secondary, Button::Middle] {
         commands.push(Command::Press(button, POINT));
@@ -273,6 +275,13 @@ fn sizes_have_limits() {
 fn a_page_cannot_be_infinitely_large_or_small() {
     for percent in [0, SCALES.start() - 1, SCALES.end() + 1, u16::MAX] {
         let data = encode(&Command::Scale(percent));
+        assert!(matches!(
+            receive::<Command>(&mut &data[..]),
+            Err(Fault::Format)
+        ));
+    }
+    for percent in [0, ZOOMS.start() - 1, ZOOMS.end() + 1] {
+        let data = encode(&Command::Zoom(percent));
         assert!(matches!(
             receive::<Command>(&mut &data[..]),
             Err(Fault::Format)

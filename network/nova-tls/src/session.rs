@@ -112,14 +112,20 @@ impl Session {
     /// # Errors
     ///
     /// Il canale si è interrotto, oppure il server non è accettato: [`Refusal::of`] dice perché, e nessun dato del
-    /// programma è partito prima.
+    /// programma è partito prima. Ciò che è arrivato prima dell'interruzione si può ancora leggere.
     pub fn exchange<S: Read + Write>(&mut self, channel: &mut S) -> io::Result<bool> {
         let mut has_moved = false;
+        // Chi ha già risposto a tutto può chiudere mentre gli si scrive: ciò che ha mandato prima vale ancora.
+        let mut failure = None;
         while self.connection.wants_write() {
-            match now(self.connection.write_tls(channel))? {
-                None => break,
-                Some(0) => return Err(ErrorKind::WriteZero.into()),
-                Some(_) => has_moved = true,
+            match now(self.connection.write_tls(channel)) {
+                Ok(None) => break,
+                Ok(Some(0)) => failure = Some(ErrorKind::WriteZero.into()),
+                Ok(Some(_)) => has_moved = true,
+                Err(error) => failure = Some(error),
+            }
+            if failure.is_some() {
+                break;
             }
         }
         // Finché resta testo da leggere non se ne riceve altro.
@@ -141,7 +147,7 @@ impl Session {
         if self.is_cut && self.connection.is_handshaking() {
             return Err(ErrorKind::UnexpectedEof.into());
         }
-        Ok(has_moved)
+        failure.map_or(Ok(has_moved), Err)
     }
 
     /// Falso finché il server non ha dimostrato di essere quello chiesto.

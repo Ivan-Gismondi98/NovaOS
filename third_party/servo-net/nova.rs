@@ -328,22 +328,43 @@ pub(crate) fn can_script(document: &ServoUrl) -> bool {
     is_shown_site(None, document)
 }
 
-/// L'utente ha fermato la pagina: chi apre le connessioni lo dice con `ConnectionAborted`.
-fn is_stopped(error: &Error) -> bool {
+/// Come ripetere una richiesta non riuscita.
+enum Repeat {
+    /// L'utente ha fermato la pagina: chi apre le connessioni lo dice con `ConnectionAborted`.
+    Never,
+    /// Non è mai arrivata a chi doveva rispondere: ce n'era già un'altra connessione, che va bene (`Interrupted`), oppure
+    /// il server ha detto di mandarla di nuovo altrove.
+    Always,
+    /// Può essere arrivata.
+    Rarely,
+}
+
+fn repeat(error: &Error) -> Repeat {
     let mut next = error.source();
     while let Some(error) = next {
         let multiplexed = error.downcast_ref::<h2::Error>();
+        if multiplexed.is_some_and(|error| {
+            error.is_remote() &&
+                (error.is_go_away() && error.reason() == Some(h2::Reason::NO_ERROR) ||
+                    error.reason() == Some(h2::Reason::REFUSED_STREAM))
+        }) {
+            return Repeat::Always;
+        }
         let inner = multiplexed.map_or_else(|| error.downcast_ref::<io::Error>(), |error| error.get_io());
-        if inner.is_some_and(|error| error.kind() == io::ErrorKind::ConnectionAborted) {
-            return true;
+        match inner.map(io::Error::kind) {
+            Some(io::ErrorKind::ConnectionAborted) => return Repeat::Never,
+            Some(io::ErrorKind::Interrupted) => return Repeat::Always,
+            _ => {},
         }
         next = error.source();
     }
-    false
+    // Se la connessione non si è aperta, il motivo è già noto.
+    if error.is_connect() { Repeat::Never } else { Repeat::Rarely }
 }
 
-/// Tentativi per una richiesta rimasta senza risposta.
+/// Tentativi per una richiesta rimasta senza risposta, e in tutto.
 const ATTEMPTS: usize = 3;
+const MAX_ATTEMPTS: usize = 40;
 
 /// Invia una richiesta. Un server può chiudere una connessione mentre gliene arriva una nuova, e con HTTP/2 lo fa
 /// normalmente dopo un certo numero: chi legge soltanto e non ha un contenuto si ripete su un'altra connessione, come
@@ -353,20 +374,30 @@ pub(crate) async fn request(
     mut request: http::Request<BoxedBody>,
     has_body: bool,
 ) -> Result<http::Response<Incoming>, Error> {
-    let can_repeat = !has_body && matches!(*request.method(), Method::GET | Method::HEAD);
-    for _ in 1..ATTEMPTS {
-        if !can_repeat {
-            break;
-        }
+    if has_body || !matches!(*request.method(), Method::GET | Method::HEAD) {
+        return client.request(request).await;
+    }
+    let mut lost = 0;
+    for _ in 1..MAX_ATTEMPTS {
         let mut copy = http::Request::new(Empty::new().map_err(|error| match error {}).boxed());
         *copy.method_mut() = request.method().clone();
         *copy.uri_mut() = request.uri().clone();
         *copy.headers_mut() = request.headers().clone();
-        match client.request(mem::replace(&mut request, copy)).await {
-            // Se la connessione non si è aperta, il motivo è già noto.
-            Err(error) if !error.is_connect() && !is_stopped(&error) => debug!("richiesta da ripetere: {error:?}"),
-            result => return result,
+        let error = match client.request(mem::replace(&mut request, copy)).await {
+            Ok(response) => return Ok(response),
+            Err(error) => error,
+        };
+        match repeat(&error) {
+            Repeat::Never => return Err(error),
+            Repeat::Always => {},
+            Repeat::Rarely => {
+                lost += 1;
+                if lost >= ATTEMPTS {
+                    return Err(error);
+                }
+            },
         }
+        debug!("richiesta da ripetere: {error:?}");
     }
     client.request(request).await
 }

@@ -15,9 +15,9 @@ use std::rc::Rc;
 use comune::Window;
 use nova_browser::{
     ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FORGET,
-    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, REFUSE, RELOAD,
-    REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, STAR, STOP, TAB, TRACE,
-    UNFAVORITE,
+    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, RELOAD, REOPEN,
+    RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE,
+    UNFAVORITE, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -522,6 +522,26 @@ fn the_address_bar_belongs_to_the_user() {
     assert_eq!(test.title(), "Banca sicura - NOVA Browser");
 }
 
+/// Con un indirizzo più lungo della barra, il nome del sito resta visibile.
+#[test]
+fn a_long_address_starts_with_its_site() {
+    let mut test = Test::with_page();
+    let mut look = |site: &str| {
+        let address = format!("https://{site}.test/{}", "a".repeat(400));
+        test.arrive_site(&address, false);
+        let field = test.window.find(ADDRESS).unwrap().bounds;
+        test.window.view.invalidate();
+        test.window.view.draw(&test.window.browser).unwrap();
+        let frame = test.window.view.image().unwrap().frame().to_vec();
+        let row = test.window.size.0 as usize * 4;
+        let rows = field.y as usize * row..(field.y + field.height) as usize * row;
+        frame[rows].to_vec()
+    };
+    let first = look("uno");
+    assert!(first == look("uno"));
+    assert!(first != look("due"));
+}
+
 #[test]
 fn the_clipboard_opens_only_with_the_keyboard() {
     let mut test = Test::with_page();
@@ -977,6 +997,16 @@ fn offer(number: u32, tab: u32, length: Option<u64>) -> Event {
 }
 
 #[test]
+fn enter_does_not_accept_a_file_that_appears_while_typing() {
+    let mut test = Test::with_page();
+    test.window.keep_files();
+    test.arrive_site("https://esempio.test/", false);
+    test.tell([offer(1, FIRST_TAB, None)]);
+    test.window.key(0x28, PLAIN);
+    assert!(test.commands().contains(&Command::Download(1, false)));
+}
+
+#[test]
 fn a_file_is_saved_where_the_user_wants() {
     let mut test = Test::with_page();
     let kept = test.window.keep_files();
@@ -990,7 +1020,6 @@ fn a_file_is_saved_where_the_user_wants() {
     assert_eq!(test.window.address(), "https://esempio.test/");
     assert!(test.window.has("Ricarica"));
     assert!(test.window.has("esempio.test vuole darti") && test.window.has("conto .pdf, 5,0 kB"));
-    assert!(!test.commands().contains(&Command::Download(1, true)));
     test.window.click(SAVE);
     assert!(test.commands().contains(&Command::Download(1, true)));
     test.tell([Event::Piece(1, vec![1; 2000]), Event::Piece(9, vec![3])]);
@@ -1135,6 +1164,40 @@ fn the_traces_of_the_sites_can_be_erased() {
     assert_eq!(test.title(), "Moduli - NOVA Browser");
 }
 
+#[test]
+fn pages_grow_and_shrink() {
+    const PLUS: u16 = 0x30;
+    const ZERO: u16 = 0x27;
+    let mut test = Test::with_page();
+    test.window.key(PLUS, CONTROL);
+    test.window.key(PLUS, CONTROL);
+    assert_eq!(test.commands(), [Command::Zoom(110), Command::Zoom(125)]);
+    assert!(test.window.has("125%"));
+    // Resta nella scheda, anche con un'altra pagina.
+    test.arrive("testo.html", "Testo", true);
+    assert!(test.window.has("125%") && test.commands().is_empty());
+    test.window.key(ZERO, CONTROL);
+    assert_eq!(test.commands(), [Command::Zoom(100)]);
+    assert!(test.window.find(ZOOM).is_none());
+
+    // Quello di tutte vale anche per le prossime, quando il motore le ha aperte.
+    test.window.key(PLUS, CONTROL);
+    test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, SMALLER);
+    test.commands();
+    test.window.click(SMALLER);
+    assert_eq!(test.commands(), [Command::Zoom(90)]);
+    test.window.click(NEW_TAB);
+    test.window.visit("esempio.test");
+    let is_zoom = |command: &Command| matches!(command, Command::Zoom(_));
+    assert!(!test.commands().iter().any(is_zoom));
+    test.tell([Event::Tab(FIRST_TAB + 1)]);
+    test.arrive_site("https://esempio.test/", false);
+    let commands = test.commands();
+    assert!(commands.contains(&Command::Zoom(90)), "{commands:?}");
+    assert!(test.window.find(ZOOM).is_none());
+}
+
 /// Il motore nuovo comincia da una scheda che non c'è più.
 #[test]
 fn another_engine_works_without_the_first_tab() {
@@ -1183,8 +1246,9 @@ fn only_allowed_sites_can_notify() {
     // Un altro sito, a cui l'utente dice di no una volta per tutte, e uno che chiunque può imitare.
     test.window.visit("altro.it");
     test.arrive_site("https://altro.it/", false);
+    // Invio, di chi stava scrivendo, non dà un permesso.
     test.tell([ask(3)]);
-    test.window.click(REFUSE);
+    test.window.key(0x28, PLAIN);
     test.commands();
     test.tell([ask(4), notify()]);
     assert_eq!(test.commands(), [Command::Answer(4, Answer::Dismiss)]);

@@ -50,6 +50,10 @@ I preferiti sono nella pagina iniziale, che è anche quella di ogni nuova scheda
 
 Quando un sito dà un file invece di una pagina, il browser dice quale sito, il nome e la grandezza, e chiede se scaricarlo. Mentre arriva si continua a usare la pagina: il riquadro in basso a destra mostra a che punto è e permette di fermarlo. Alla fine si sceglie dove salvarlo, con la stessa finestra delle altre applicazioni. Un file alla volta, fino a 64 MB. Scelte e limiti: [decisione 0304](../decisions/0304-scaricare-i-file.md).
 
+### Ingrandire una pagina
+
+Ctrl e + ingrandisce la pagina, Ctrl e − la rimpicciolisce, Ctrl e 0 la riporta com'era. Il valore vale per la scheda e compare nella barra: premerlo lo annulla. Nelle impostazioni si sceglie la grandezza di tutte le pagine, che resta anche dopo la chiusura.
+
 ### Impostazioni
 
 ![Impostazioni di NOVA Browser, e l'avviso di un sito](../design/prototipo/nova-os-browser-impostazioni.jpg)
@@ -111,6 +115,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
+| Pagina ingrandita e riportata com'era | Scenario `browser` |
 | File dato da un sito: domanda, cartella scelta e contenuto riletto dal disco; un altro rifiutato | Scenario `browser-siti` |
 | File interrotto, fermato, troppo grande o proposto di nuovo dopo un rifiuto; nomi pericolosi | `browser/nova-browser`, prove ed esempio `siti` |
 | Dati eliminati per un sito solo, permesso negato o tolto, richiesta senza un clic, 32 schede | `browser/nova-browser`, prove ed esempio `siti` |

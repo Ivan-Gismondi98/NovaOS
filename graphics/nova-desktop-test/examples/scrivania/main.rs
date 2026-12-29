@@ -62,6 +62,9 @@ const A: (u16, &str) = (0x04, "a");
 const L: (u16, &str) = (0x0f, "l");
 const T: (u16, &str) = (0x17, "t");
 const W: (u16, &str) = (0x1a, "w");
+/// Sulla tastiera italiana.
+const PLUS: (u16, &str) = (0x30, "bracket_right");
+const ZERO: (u16, &str) = (0x27, "0");
 const ONE: (u16, &str) = (0x1e, "1");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
@@ -1195,6 +1198,13 @@ fn mario_browser(session: &mut Session) -> Outcome {
     session.click_in(Role::ListItem, "Testo e colori")?;
     session.browse("Testo e colori - ")?;
     session.look("testo")?;
+    session.control(PLUS)?;
+    session.browse("110%")?;
+    session.control(PLUS)?;
+    session.browse("125%")?;
+    session.look("ingrandita")?;
+    session.control(ZERO)?;
+    session.browse("Testo e colori - ")?;
     session.click_page((65, 129))?;
     session.browse("Moduli - ")?;
     session.look("collegamento")?;

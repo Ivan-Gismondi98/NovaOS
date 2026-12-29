@@ -6,7 +6,7 @@ use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
     MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART, MAX_SITES,
     MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size, Traces,
-    WINDOW,
+    WINDOW, ZOOMS,
 };
 
 const HEAD: usize = 5;
@@ -202,6 +202,7 @@ impl Writer {
             Reply::Ended => self.0.push(3),
             Reply::Broken => self.0.push(4),
             Reply::Stopped => self.0.push(5),
+            Reply::Useless => self.0.push(6),
         }
         Some(())
     }
@@ -401,6 +402,7 @@ impl Reader<'_> {
             3 => Reply::Ended,
             4 => Reply::Broken,
             5 => Reply::Stopped,
+            6 => Reply::Useless,
             _ => return None,
         })
     }
@@ -553,6 +555,10 @@ impl Message for Command {
                 writer.number(*percent);
                 18
             }
+            Self::Zoom(percent) => {
+                writer.number(*percent);
+                32
+            }
             Self::Leave => 19,
             Self::Copy => 20,
             Self::Cut => 21,
@@ -656,6 +662,7 @@ impl Message for Command {
                 Self::Trust(sites.collect::<Option<_>>()?)
             }
             31 => Self::Download(reader.long()?, reader.flag()?),
+            32 => Self::Zoom(reader.number().filter(|percent| ZOOMS.contains(percent))?),
             _ => return None,
         })
     }

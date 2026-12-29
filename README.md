@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 320 voci, 8 sono complete, 244 funzionano solo in QEMU e 68 sono da fare.
+Su 321 voci, 8 sono complete, 245 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 320 voci, 8 sono complete, 244 funzionano solo in QEMU e 68 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 32% | 0 | 11 | 6 | 8 | in corso |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 33% | 0 | 12 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `█░░░░░░░░░` 14% | 0 | 2 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -686,6 +686,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;
 - le schede, fino a 32, che si aprono anche da un collegamento;
 - i preferiti, nella pagina iniziale;
+- l'ingrandimento delle pagine, di una scheda o di tutte;
 - i file da scaricare: il browser chiede prima, e tu scegli dove salvarli;
 - le impostazioni: motore di ricerca, cookie, dati e copie da eliminare per tutti i siti o per uno solo;
 - le notifiche dei siti, solo di quelli che accetti;

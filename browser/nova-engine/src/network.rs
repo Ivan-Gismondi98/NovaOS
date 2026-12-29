@@ -128,10 +128,11 @@ impl Network {
                 state.has_ended = true;
                 state.reader.take()
             }
-            Reply::Broken | Reply::Stopped => {
-                // Con `ConnectionAborted` le richieste non si ripetono: vedere `third_party/servo-net/nova.rs`.
+            Reply::Broken | Reply::Stopped | Reply::Useless => {
+                // Con `ConnectionAborted` le richieste non si ripetono, con `Interrupted` sempre: vedere `third_party/servo-net/nova.rs`.
                 state.broken = Some(match reply {
                     Reply::Stopped => io::ErrorKind::ConnectionAborted,
+                    Reply::Useless => io::ErrorKind::Interrupted,
                     _ => io::ErrorKind::ConnectionReset,
                 });
                 if let Some(waker) = state.writer.take() {
@@ -172,8 +173,12 @@ impl Link {
 
     fn poll_open(&self, context: &mut Context<'_>) -> Poll<io::Result<bool>> {
         self.with(|state| {
-            if state.broken.is_some() {
-                return Poll::Ready(Err(io::ErrorKind::ConnectionRefused.into()));
+            match state.broken {
+                Some(io::ErrorKind::Interrupted) => {
+                    return Poll::Ready(Err(io::ErrorKind::Interrupted.into()));
+                }
+                Some(_) => return Poll::Ready(Err(io::ErrorKind::ConnectionRefused.into())),
+                None => {}
             }
             if let Some(is_multiplexed) = state.opened {
                 return Poll::Ready(Ok(is_multiplexed));
@@ -236,7 +241,12 @@ impl AsyncWrite for Link {
         }
         let count = ready!(self.with(|state| {
             if let Some(kind) = state.broken {
-                return Poll::Ready(Err(kind.into()));
+                // Un errore qui farebbe perdere ciò che è arrivato prima dell'interruzione.
+                return Poll::Ready(if state.incoming.is_empty() {
+                    Err(kind.into())
+                } else {
+                    Ok(None)
+                });
             }
             if state.room == 0 {
                 state.writer = Some(context.waker().clone());
@@ -244,8 +254,11 @@ impl AsyncWrite for Link {
             }
             let count = data.len().min(MAX_PART).min(state.room as usize);
             state.room -= count as u32;
-            Poll::Ready(Ok(count))
+            Poll::Ready(Ok(Some(count)))
         }))?;
+        let Some(count) = count else {
+            return Poll::Ready(Ok(data.len()));
+        };
         self.send(Request::Data(data[..count].to_vec()));
         Poll::Ready(Ok(count))
     }

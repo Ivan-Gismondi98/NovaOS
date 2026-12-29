@@ -443,6 +443,7 @@ fn act(command: Command, view: &WebView, page: &Page) {
         Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
         Command::Back | Command::Forward => {}
         Command::Reload => view.reload(),
+        Command::Zoom(percent) => view.set_page_zoom(f32::from(percent) / 100.0),
         Command::Paste(text) => input::paste(text, view, page),
         _ => {
             if matches!(

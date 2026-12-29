@@ -55,6 +55,8 @@ pub(crate) struct Connection<S: System> {
     has_finished: bool,
     /// Il server non invierà altro.
     has_ended: bool,
+    /// La connessione si è interrotta: resta da consegnare ciò che era già arrivato.
+    has_failed: bool,
 }
 
 /// Perché una connessione finisce.
@@ -65,6 +67,8 @@ pub(crate) enum End {
     Broken,
     /// L'utente l'ha interrotta.
     Stopped,
+    /// Non serve più: ce n'è un'altra.
+    Useless,
     /// Entrambe le parti hanno finito.
     Done,
 }
@@ -103,6 +107,7 @@ impl<S: System> Connection<S> {
             is_finishing: false,
             has_finished: false,
             has_ended: false,
+            has_failed: false,
         }
     }
 
@@ -296,15 +301,17 @@ impl<S: System> Connection<S> {
         };
         let mut has_moved = false;
         if let Some(session) = session {
-            session.exchange(channel).map_err(|_| End::Broken)?;
+            self.has_failed |= session.exchange(channel).is_err();
         }
         let mut sent = 0;
-        while let Some(data) = self.outgoing.front() {
+        while !self.has_failed
+            && let Some(data) = self.outgoing.front()
+        {
             let rest = &data[self.start..];
             let result = match session {
                 Some(session) => {
                     let result = session.write(rest);
-                    session.exchange(channel).map_err(|_| End::Broken)?;
+                    self.has_failed |= session.exchange(channel).is_err();
                     result
                 }
                 None => channel.write(rest),
@@ -320,7 +327,7 @@ impl<S: System> Connection<S> {
                     }
                 }
                 Err(error) if is_waiting(&error) => break,
-                Err(_) => return Err(End::Broken),
+                Err(_) => self.has_failed = true,
             }
         }
         if sent > 0 {
@@ -329,7 +336,7 @@ impl<S: System> Connection<S> {
             replies.send(number, Reply::Sent(sent));
             has_moved = true;
         }
-        if self.is_finishing && !self.has_finished && self.outgoing.is_empty() {
+        if !self.has_failed && self.is_finishing && !self.has_finished && self.outgoing.is_empty() {
             if let Some(session) = session {
                 session.finish();
                 // Se il server se ne è già andato non importa.
@@ -344,6 +351,7 @@ impl<S: System> Connection<S> {
             }
         }
         let mut buffer = Vec::new();
+        let mut has_more = true;
         while !self.has_ended && self.room > 0 && replies.has_room() {
             if buffer.is_empty() {
                 buffer.resize(MAX_PART, 0);
@@ -351,7 +359,7 @@ impl<S: System> Connection<S> {
             let most = MAX_PART.min(self.room as usize);
             let result = match session {
                 Some(session) => {
-                    session.exchange(channel).map_err(|_| End::Broken)?;
+                    self.has_failed |= session.exchange(channel).is_err();
                     match session.read(&mut buffer[..most]) {
                         Ok(Some(count)) => Ok(count),
                         Ok(None) => Err(ErrorKind::WouldBlock.into()),
@@ -369,11 +377,17 @@ impl<S: System> Connection<S> {
                     self.room -= count as u32;
                     replies.send(number, Reply::Data(buffer[..count].to_vec()));
                 }
-                Err(error) if is_waiting(&error) => break,
-                Err(_) => return Err(End::Broken),
+                Err(error) => {
+                    has_more = false;
+                    self.has_failed |= !is_waiting(&error);
+                    break;
+                }
             }
             self.last = (Instant::now(), true);
             has_moved = true;
+        }
+        if self.has_failed && (self.has_ended || !has_more) {
+            return Err(End::Broken);
         }
         if self.has_finished && self.has_ended {
             return Err(End::Done);
@@ -383,6 +397,7 @@ impl<S: System> Connection<S> {
 
     /// Ci sono dati che il motore non può ancora ricevere, o potrebbero esserci.
     pub(crate) fn is_held(&self, replies: &Replies) -> bool {
-        self.is_open() && !self.has_ended && self.room > 0 && !replies.has_room()
+        let is_full = self.room > 0 && !replies.has_room();
+        self.is_open() && !self.has_ended && (is_full || self.has_failed)
     }
 }

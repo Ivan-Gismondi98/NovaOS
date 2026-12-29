@@ -21,9 +21,11 @@ const MAX_SAME: usize = 6;
 const MAX_ASKED: usize = 1024;
 /// Una connessione su cui la risposta è finita da tanto lascia il posto a chi attende.
 const IDLE: Duration = Duration::from_secs(3);
-/// Una richiesta rimasta indietro mentre una connessione più recente con lo stesso server è libera non serve più: il
-/// motore ha usato quella.
-const USELESS: Duration = Duration::from_secs(10);
+/// Una connessione chiesta prima che se ne aprisse un'altra che basta non serve più. Al motore si lascia il tempo di
+/// cominciare a usare quella.
+const USELESS: Duration = Duration::from_millis(200);
+/// Lo stesso quando l'altra è solo libera, e il motore può averne bisogno di due.
+const USELESS_IF_FREE: Duration = Duration::from_secs(10);
 /// Ogni quanto rivedere chi attende il proprio turno.
 const REVIEW: Duration = Duration::from_millis(500);
 /// Ogni quanto riprovare a consegnare dati a un motore occupato.
@@ -144,6 +146,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             }
             End::Broken => Reply::Broken,
             End::Stopped => Reply::Stopped,
+            End::Useless => Reply::Useless,
             End::Done => return,
         };
         self.replies.send(number, reply);
@@ -159,7 +162,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         for number in queued {
             match self.turn(number) {
                 Turn::Wait => {}
-                Turn::Useless => self.end(number, End::Broken),
+                Turn::Useless => self.end(number, End::Useless),
                 Turn::Now => {
                     let result = match self.connections.get_mut(&number) {
                         Some(connection) => connection.begin(&mut self.system),
@@ -197,7 +200,8 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             }
             if is_enough || is_free {
                 let age = connection.since.elapsed().min(other.since.elapsed());
-                return if age > USELESS {
+                let limit = if is_enough { USELESS } else { USELESS_IF_FREE };
+                return if age > limit {
                     Turn::Useless
                 } else {
                     Turn::Wait

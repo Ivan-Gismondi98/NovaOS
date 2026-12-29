@@ -22,11 +22,13 @@ pub use downloads::{Keeper, PLACE, SAVE, STOP};
 pub use engine::start;
 #[cfg(target_os = "linux")]
 pub use engine::start_local;
-pub use settings::{ASK_AGAIN, FORGET, FORGET_SITE, NOTIFICATIONS, SEARCH, SETTINGS_LIST, TRACE};
+pub use settings::{
+    ASK_AGAIN, FORGET, FORGET_SITE, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST, SMALLER, TRACE,
+};
 pub use view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, FAVORITE, FORWARD, LISTED,
     MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR, START_LIST, TAB,
-    UNFAVORITE,
+    UNFAVORITE, ZOOM,
 };
 
 pub const TITLE: &str = "NOVA Browser";

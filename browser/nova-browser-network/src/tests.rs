@@ -254,7 +254,7 @@ fn opens_few_connections_at_once() {
     motor.expect(1024, &Reply::Broken);
 }
 
-/// Una connessione HTTP/2 basta a chi l'ha chiesta prima che ci fosse. Chi ne chiede un'altra dopo non può più usarla:
+/// Una connessione HTTP/2 basta a chi ne ha chiesta una prima che ci fosse. Chi ne chiede un'altra dopo non può più usarla:
 /// succede quando il server invita a passare a una nuova.
 #[test]
 fn replaces_a_connection_that_the_motor_cannot_use() {
@@ -267,8 +267,9 @@ fn replaces_a_connection_that_the_motor_cannot_use() {
         motor.connect(number, SHOP, 443);
     }
     motor.expect(1, &multiplexed);
-    assert_eq!(motor.answer(2, Duration::from_secs(1)), None);
-    assert_eq!(motor.answer(3, Duration::ZERO), None);
+    // Il motore intanto può usare la prima.
+    motor.expect(2, &Reply::Useless);
+    motor.expect(3, &Reply::Useless);
     motor.connect(4, SHOP, 443);
     motor.expect(4, &multiplexed);
 }
