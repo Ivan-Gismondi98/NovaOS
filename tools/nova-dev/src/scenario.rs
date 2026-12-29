@@ -3646,6 +3646,26 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "nomi-cifrati",
+        description: "nomi tradotti da un server cifrato, e mai in chiaro se non è quello scelto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Names),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "ingrandimento",
         description: "tutto più grande sullo schermo, a scelta di ogni utente",
         program: Program::Kernel,

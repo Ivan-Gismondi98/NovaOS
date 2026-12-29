@@ -1071,6 +1071,7 @@ dependencies = [
  "nova-install-plan",
  "nova-installer",
  "nova-linux-abi",
+ "nova-net-protocol",
  "nova-net-simulator",
  "nova-ntfs-image",
  "nova-package",
@@ -1213,6 +1214,18 @@ dependencies = [
 [[package]]
 name = "nova-elf"
 version = "0.0.0"
+
+[[package]]
+name = "nova-encrypted-names"
+version = "0.0.0"
+dependencies = [
+ "nova-net-client",
+ "nova-net-simulator",
+ "nova-rt",
+ "nova-service",
+ "nova-tls",
+ "smoltcp",
+]
 
 [[package]]
 name = "nova-engine-client"

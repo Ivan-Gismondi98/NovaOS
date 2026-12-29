@@ -13,7 +13,10 @@
 //! privata 02:00:00:00:00:01
 //! blocca standard/editor uscita * tcp 192.0.2.0/24 80-443
 //! blocca * ingresso pubblica * * *
+//! nomi 9.9.9.9 dns.esempio.it
 //! ```
+//!
+//! L'ultima indica il server cifrato a cui chiedere gli indirizzi dei nomi. Senza, si usa quello indicato dalla rete.
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;
@@ -32,6 +35,9 @@ pub const MAX_RULE: usize = MAX_NAME + 104;
 const HEADER: &str = "nova-firewall 1";
 const NETWORK: &str = "privata ";
 const RULE: &str = "blocca ";
+const NAMES: &str = "nomi ";
+/// Byte del nome di un server.
+pub const MAX_SERVER_NAME: usize = 80;
 /// Indica che un campo non limita la regola.
 const ANY: &str = "*";
 
@@ -66,6 +72,14 @@ pub enum Transport {
 pub struct Range {
     first: IpAddr,
     prefix: u8,
+}
+
+/// Server cifrato a cui chiedere gli indirizzi dei nomi. Si indica con l'indirizzo, perché per raggiungerlo non serva
+/// tradurre un nome, e con il nome che il suo certificato deve avere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameServer {
+    pub address: IpAddr,
+    pub name: String,
 }
 
 /// Applicazione con il suo profilo.
@@ -229,6 +243,41 @@ impl Display for Router {
     }
 }
 
+impl NameServer {
+    /// Legge indirizzo e nome, separati da uno spazio. `None` se non indicano un server.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let (address, name) = text.split_once(' ')?;
+        let address = address.parse::<IpAddr>().ok()?.to_canonical();
+        let is_label = |label: &str| {
+            let is_known =
+                |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+            (1..=63).contains(&label.len())
+                && label.bytes().all(is_known)
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        };
+        // Un certificato non vale per un nome di una sola parte, e l'ultima non è mai un numero.
+        let last = name.rsplit('.').next()?;
+        let is_name = name.len() <= MAX_SERVER_NAME
+            && name.contains('.')
+            && name.split('.').all(is_label)
+            && !last.bytes().all(|byte| byte.is_ascii_digit());
+        let is_reachable =
+            !address.is_unspecified() && !address.is_multicast() && !address.is_loopback();
+        (is_name && is_reachable).then(|| Self {
+            address,
+            name: name.to_owned(),
+        })
+    }
+}
+
+impl Display for NameServer {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} {}", self.address, self.name)
+    }
+}
+
 /// Vero se il campo di una regola comprende tutto ciò che comprende quello di un'altra.
 fn covers<T>(field: Option<&T>, other: Option<&T>, compare: impl Fn(&T, &T) -> bool) -> bool {
     field.is_none_or(|field| other.is_some_and(|other| compare(field, other)))
@@ -358,6 +407,7 @@ pub struct Firewall {
     /// Con ogni regola, se vale anche dopo il prossimo avvio.
     rules: Vec<(Rule, bool)>,
     private: Vec<Router>,
+    names: Option<NameServer>,
 }
 
 impl Firewall {
@@ -369,6 +419,16 @@ impl Firewall {
     #[must_use]
     pub fn private(&self) -> &[Router] {
         &self.private
+    }
+
+    /// Il server cifrato dei nomi, se un amministratore ne ha scelto uno.
+    #[must_use]
+    pub fn names(&self) -> Option<&NameServer> {
+        self.names.as_ref()
+    }
+
+    pub fn set_names(&mut self, server: Option<NameServer>) {
+        self.names = server;
     }
 
     /// Fiducia in una rete. Quella di cui non si conosce il router è pubblica.
@@ -439,6 +499,9 @@ impl Firewall {
         for (rule, _) in self.rules.iter().filter(|(_, is_permanent)| *is_permanent) {
             let _ = writeln!(text, "{RULE}{rule}");
         }
+        if let Some(server) = &self.names {
+            let _ = writeln!(text, "{NAMES}{server}");
+        }
         text
     }
 
@@ -458,6 +521,11 @@ impl Firewall {
                     return None;
                 }
                 firewall.set_place(router, Place::Private).ok()?;
+            } else if let Some(server) = line.strip_prefix(NAMES) {
+                if firewall.names.is_some() {
+                    return None;
+                }
+                firewall.names = Some(NameServer::parse(server)?);
             } else {
                 let rule = Rule::parse(line.strip_prefix(RULE)?)?;
                 firewall.add(rule, true).ok()?;
@@ -654,6 +722,12 @@ mod tests {
             assert_eq!(rule(text).to_string(), text);
             firewall.add(rule(text), true).unwrap();
         }
+        let server = NameServer::parse("9.9.9.9 dns.esempio.it").unwrap();
+        firewall.set_names(Some(server.clone()));
+        assert_eq!(
+            server.to_string().parse(),
+            Ok(String::from("9.9.9.9 dns.esempio.it"))
+        );
         let text = firewall.write();
         assert_eq!(Firewall::parse(&text), Some(firewall.clone()));
         firewall.add(rule("* uscita * udp * *"), false).unwrap();
@@ -704,6 +778,15 @@ mod tests {
             "privata 02:00:00:00:00:01:02",
             "privata 02:00:00:00:00:AB",
             "privata 2:0:0:0:0:1",
+            "nomi 9.9.9.9",
+            "nomi dns.esempio.it",
+            "nomi 9.9.9.9 locale",
+            "nomi 9.9.9.9 9.9.9.9",
+            "nomi 9.9.9.9 Dns.esempio.it",
+            "nomi 9.9.9.9 dns..it",
+            "nomi 0.0.0.0 dns.esempio.it",
+            "nomi 127.0.0.1 dns.esempio.it",
+            "nomi 9.9.9.9 dns.esempio.it\nnomi 1.1.1.1 dns.esempio.it",
             "consenti * uscita * * * *",
             "blocca * uscita * * * *\nblocca * uscita * tcp * *",
             "privata 02:00:00:00:00:01\nprivata 02:00:00:00:00:01",

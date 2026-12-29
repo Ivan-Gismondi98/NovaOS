@@ -2703,6 +2703,11 @@ impl Session {
         result.map_err(|refusal| format!("{refusal:?}").into())
     }
 
+    /// Il server dei nomi è già stato scelto.
+    pub(crate) fn use_names(&self, server: &str) {
+        self.services.use_names(server);
+    }
+
     /// Qualcuno collega o scollega il cavo di rete, mentre i controlli rapidi sono aperti.
     pub(crate) fn set_cable(&mut self, is_connected: bool) -> Outcome {
         let state = if is_connected {

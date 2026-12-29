@@ -11,7 +11,7 @@ use core::time::Duration;
 use nova_supervision::is_valid_name;
 
 use crate::choices::{Choice, Error, Owner};
-use crate::firewall::{self, MAX_RULE, Place, Router, Rule};
+use crate::firewall::{self, MAX_RULE, MAX_SERVER_NAME, NameServer, Place, Router, Rule};
 use crate::policy::{Evaluation, Profile, Resource, Resources};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
@@ -20,6 +20,8 @@ pub const PROTOCOL: u32 = 0x5045_0001;
 pub const SERVICE: &str = "permessi";
 /// Byte di un messaggio.
 pub const MAX_LENGTH: usize = 16 + MAX_RULE;
+// Anche il server dei nomi, con l'indirizzo più lungo.
+const _: () = assert!(4 + 40 + MAX_SERVER_NAME <= MAX_LENGTH);
 /// Durata di un canale di amministrazione.
 pub const ADMINISTRATION: Duration = Duration::from_secs(300);
 
@@ -64,6 +66,8 @@ pub enum Request<'a> {
     GetNetwork(u32),
     /// Chiede un canale che riceve un messaggio vuoto a ogni modifica del firewall.
     Watch,
+    /// Server cifrato dei nomi. [`Refusal::NotFound`] se non è stato scelto.
+    GetNames,
 
     // Canale di amministrazione.
     /// Aggiunge una regola al firewall. Se non è permanente vale fino al prossimo avvio.
@@ -73,6 +77,8 @@ pub enum Request<'a> {
     },
     RemoveRule(Rule),
     SetPlace(Router, Place),
+    /// Sceglie il server cifrato dei nomi, o torna a quello indicato dalla rete.
+    SetNames(Option<NameServer>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +101,7 @@ pub enum Reply {
     /// Regola, e se vale anche dopo il prossimo avvio.
     Rule(Rule, bool),
     Network(Router),
+    Names(NameServer),
     /// Il canale dei segnali arriva insieme.
     Watching,
     Refused(Refusal),
@@ -173,6 +180,10 @@ fn write_bytes(buffer: &mut Buffer, bytes: &[u8]) -> Option<usize> {
     Some(bytes.len())
 }
 
+fn server(data: &[u8]) -> Option<NameServer> {
+    NameServer::parse(str::from_utf8(data).ok()?)
+}
+
 fn rule(data: &[u8]) -> Option<Rule> {
     Rule::parse(str::from_utf8(data).ok()?)
 }
@@ -246,6 +257,7 @@ impl<'a> Request<'a> {
             Self::GetRule(index) => (20, write(buffer, &[*index], "")),
             Self::GetNetwork(index) => (21, write(buffer, &[*index], "")),
             Self::Watch => (22, Some(0)),
+            Self::GetNames => (23, Some(0)),
             Self::AddRule { rule, is_permanent } => {
                 let numbers = [(*is_permanent).into()];
                 (30, write(buffer, &numbers, &rule.to_string()))
@@ -255,6 +267,11 @@ impl<'a> Request<'a> {
                 let [a, b, c, d, e, f] = *address;
                 let is_private = (*place == Place::Private).into();
                 (32, write_bytes(buffer, &[is_private, a, b, c, d, e, f]))
+            }
+            Self::SetNames(server) => {
+                let text = server.as_ref().map(NameServer::to_string);
+                let numbers = [text.is_some().into()];
+                (33, write(buffer, &numbers, &text.unwrap_or_default()))
             }
         };
         Some((kind, length?))
@@ -320,6 +337,15 @@ impl<'a> Request<'a> {
                 Self::GetNetwork(index)
             }
             22 if data.is_empty() => Self::Watch,
+            23 if data.is_empty() => Self::GetNames,
+            33 => {
+                let ([is_chosen], rest) = read(data)?;
+                if flag(is_chosen)? {
+                    Self::SetNames(Some(server(rest)?))
+                } else {
+                    rest.is_empty().then_some(Self::SetNames(None))?
+                }
+            }
             30 => {
                 let ([is_permanent], rest) = read(data)?;
                 Self::AddRule {
@@ -378,6 +404,7 @@ impl Reply {
             Self::Network(Router(address)) => (107, write_bytes(buffer, address)),
             Self::Watching => (108, Some(0)),
             Self::Firewall => (109, Some(0)),
+            Self::Names(server) => (110, write(buffer, &[], &server.to_string())),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u32], "")),
         };
         Some((kind, length?))
@@ -430,6 +457,7 @@ impl Reply {
             107 => Self::Network(Router(data.try_into().ok()?)),
             108 if data.is_empty() => Self::Watching,
             109 if data.is_empty() => Self::Firewall,
+            110 => Self::Names(server(data)?),
             _ => return None,
         })
     }
@@ -444,6 +472,7 @@ mod tests {
     use super::*;
 
     const RULE: &str = "standard/editor uscita * tcp 192.0.2.0/24 80-80";
+    const SERVER: &str = "2001:db8::9 dns.esempio.it";
 
     const APPLICATION: Application<'_> = Application {
         name: "editor",
@@ -471,6 +500,9 @@ mod tests {
             Request::GetRule(1),
             Request::GetNetwork(2),
             Request::Watch,
+            Request::GetNames,
+            Request::SetNames(None),
+            Request::SetNames(NameServer::parse(SERVER)),
             Request::AddRule {
                 rule: Rule::parse(RULE).unwrap(),
                 is_permanent: true,
@@ -517,6 +549,7 @@ mod tests {
             Reply::Network(Router([1, 2, 3, 4, 5, 6])),
             Reply::Watching,
             Reply::Firewall,
+            Reply::Names(NameServer::parse(SERVER).unwrap()),
         ];
         for reply in replies.into_iter().chain(refusals) {
             let mut buffer = [0; MAX_LENGTH];
@@ -550,6 +583,10 @@ mod tests {
             (30, &[1]),
             (31, &[1]),
             (32, &[1]),
+            (33, &[]),
+            (33, &[1]),
+            (33, &[2]),
+            (33, &[0, 1]),
         ] {
             let data = bytes(numbers);
             assert_eq!(Request::decode(kind, &data), None, "{kind} {numbers:?}");

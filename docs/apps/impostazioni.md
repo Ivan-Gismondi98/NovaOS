@@ -82,6 +82,8 @@ Mostra lo stato del collegamento e gli indirizzi, che si aggiornano da soli. Le 
 - un interruttore **blocca** un'applicazione, subito e anche se ha il permesso di usare la rete;
 - le regole più precise, create da un programma, compaiono sotto «Altri blocchi» e si possono togliere.
 
+**Nomi cifrati** nasconde a chi gestisce la rete i nomi dei siti cercati. Si scrivono l'indirizzo del server scelto e il nome del suo certificato, come `9.9.9.9 dns.esempio.it`. All'inizio è spento, e NOVA OS non suggerisce un server: chi lo gestisce vede tutti i nomi. La pagina dice se il server risponde; se non risponde i nomi non si trovano, e nessuno torna in chiaro. Vedere la [decisione 0283](../decisions/0283-nomi-cifrati.md).
+
 Un amministratore riscrive la propria password prima di cambiarle, di nuovo dopo 5 minuti o cambiando pagina. Gli altri le vedono soltanto. Le scelte sono nella [decisione 0152](../decisions/0152-pagina-della-rete.md).
 
 ## VPN

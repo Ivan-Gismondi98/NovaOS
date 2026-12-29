@@ -3,6 +3,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod names;
 pub mod tunnel;
 
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -10,14 +11,12 @@ use core::time::Duration;
 
 use nova_net_protocol::message::{MAX_MESSAGE, MessageReceiver, MessageSender, Reach, max_message};
 use nova_net_protocol::stream::{self, Broken, Direction, Memory, Receiver, Sender, State, Wish};
-use nova_net_protocol::{
-    ADDRESS_LENGTH, MAX_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply,
-};
+use nova_net_protocol::{ADDRESS_LENGTH, MAX_NAME, PROTOCOL, Request, decode_address, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-pub use nova_net_protocol::{Access, Addresses, Application, Refusal, SERVICE, Status};
+pub use nova_net_protocol::{Access, Addresses, Application, MAX_LENGTH, Refusal, SERVICE, Status};
 
 /// Un servizio bloccato viene sostituito prima, e il canale si chiude.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));

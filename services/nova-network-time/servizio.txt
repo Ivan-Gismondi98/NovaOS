@@ -1,6 +1,6 @@
 # Chiede l'ora ai server scelti da un amministratore, che all'inizio sono nessuno. Non può cambiare la data: la propone al
 # servizio dell'orologio.
-pagine = 3000
+pagine = 1000
 stack = 64
 thread = 2
 risposta = 15000

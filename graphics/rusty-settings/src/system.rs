@@ -250,6 +250,11 @@ impl System {
                 _ => return None,
             }
         }
+        match channel.ask(&PermissionRequest::GetNames, TIMEOUT) {
+            Ok((PermissionReply::Names(server), _)) => firewall.set_names(Some(server)),
+            Err(PermissionError::Refused(PermissionRefusal::NotFound)) => {}
+            _ => return None,
+        }
         Some(firewall)
     }
 
@@ -781,6 +786,7 @@ impl Services for System {
                 is_permanent: true,
             },
             FirewallChange::Remove(rule) => PermissionRequest::RemoveRule(rule),
+            FirewallChange::SetNames(server) => PermissionRequest::SetNames(server),
         };
         if self.protection.is_none() {
             self.protection = self.open_protection();

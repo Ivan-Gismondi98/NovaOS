@@ -637,6 +637,7 @@ mod tests {
                 is_connected: true,
                 address: Some(([10, 0, 2, 15].into(), 24)),
                 router_card: Some([1; 6]),
+                names: Default::default(),
                 ..Status::default()
             })),
             Reply::Controls(Controls::default()),

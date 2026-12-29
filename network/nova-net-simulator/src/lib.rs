@@ -8,7 +8,7 @@
 
 mod bridge;
 mod internet;
-mod names;
+pub mod names;
 pub mod sites;
 pub mod time;
 pub mod tls;
@@ -137,6 +137,10 @@ pub struct Router {
     web: Option<web::Server>,
     /// Server dell'ora, con le connessioni per accordarsi sulle chiavi e la porta per l'ora.
     time: Option<(time::Server, Vec<EncryptedSocket>, SocketHandle)>,
+    /// Connessioni cifrate con cui si chiedono i nomi.
+    private_names: Vec<EncryptedSocket>,
+    /// Nomi chiesti in chiaro, e con una connessione cifrata.
+    asked_names: [Vec<String>; 2],
     /// Server su questo computer, o altrove, con cui si collega chi cerca un sito.
     internet: Option<Internet>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
@@ -196,6 +200,9 @@ impl Router {
         let sessions = (0..SESSIONS)
             .map(|_| (sockets.add(tcp::Socket::new(buffer(), buffer())), None))
             .collect();
+        let private_names = (0..SESSIONS)
+            .map(|_| (sockets.add(tcp::Socket::new(buffer(), buffer())), None))
+            .collect();
         Self {
             address,
             wire,
@@ -213,6 +220,8 @@ impl Router {
             vpn: None,
             web: None,
             time: None,
+            private_names,
+            asked_names: [Vec::new(), Vec::new()],
             internet: None,
             forced: None,
             forced_router: None,
@@ -264,6 +273,12 @@ impl Router {
     #[must_use]
     pub fn asked_times(&self) -> &[String] {
         self.time.as_ref().map_or(&[], |(time, ..)| &time.asked)
+    }
+
+    /// I nomi chiesti finora, prima in chiaro e poi con una connessione cifrata.
+    #[must_use]
+    pub fn asked_names(&self) -> &[Vec<String>; 2] {
+        &self.asked_names
     }
 
     /// Come [`Self::new`], con un indirizzo pubblico diverso per ogni nome. `dial` si collega davvero con chi risponde a
@@ -318,6 +333,7 @@ impl Router {
             self.advertise(ROUTER_V6, Duration::from_secs(u64::from(LEASE)));
         }
         self.answer_names();
+        self.answer_private_names();
         self.echo();
         self.echo_encrypted();
         self.tell_time(now);
@@ -449,12 +465,29 @@ impl Router {
     fn answer_names(&mut self) {
         let socket = self.sockets.get_mut::<udp::Socket<'_>>(self.names);
         while let Ok((data, sender)) = socket.recv() {
+            self.asked_names[0].push(names::asked(data));
             let internet = &mut self.internet;
             let find = |name: &str| internet.as_mut()?.find(name);
             if let Some(answer) = names::answer(data, self.address, find) {
                 socket.send_slice(&answer, sender).unwrap();
             }
         }
+    }
+
+    fn answer_private_names(&mut self) {
+        let (address, asked) = (self.address, &mut self.asked_names[1]);
+        let answer = |_: &ServerConnection, message: &[u8]| {
+            asked.push(names::asked(message.get(2..).unwrap_or_default()));
+            names::answer_encrypted(message, address)
+        };
+        let sessions = &mut self.private_names;
+        serve_encrypted(
+            &mut self.sockets,
+            &self.tls,
+            sessions,
+            names::ENCRYPTED,
+            answer,
+        );
     }
 
     fn echo(&mut self) {
