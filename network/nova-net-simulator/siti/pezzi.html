@@ -80,8 +80,11 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
     video.play();
     await once(video, "seeked");
     video.play();
-    await new Promise((done) => setTimeout(done, 1000));
-    check(!video.paused && video.currentTime > from + 0.3, `dopo il salto a ${from} è a ${video.currentTime}`);
+    // Un computer lento ci mette di più, ma deve arrivarci.
+    for (let tries = 0; video.currentTime < from + 0.4; tries++) {
+      check(!video.paused && tries < 200, `dopo il salto a ${from} è a ${video.currentTime}`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
   }
   video.pause();
   video.currentTime = 0.5;

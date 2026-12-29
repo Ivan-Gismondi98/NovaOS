@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 18:56:01.446849616 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 18:56:01.477772183 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 19:09:14.039540186 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 19:09:14.062300858 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 18:56:01.452955374 +0000
-+++ b/dom/document/document.rs	2026-12-29 18:56:01.483269567 +0000
+--- a/dom/document/document.rs	2026-12-29 19:09:14.043482098 +0000
++++ b/dom/document/document.rs	2026-12-29 19:09:14.066470033 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -47,8 +47,8 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
 diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
---- a/dom/event/mouseevent.rs	2026-12-29 18:56:01.455183826 +0000
-+++ b/dom/event/mouseevent.rs	2026-12-29 18:56:01.485337486 +0000
+--- a/dom/event/mouseevent.rs	2026-12-29 19:09:14.044981455 +0000
++++ b/dom/event/mouseevent.rs	2026-12-29 19:09:14.067850931 +0000
 @@ -586,7 +586,9 @@
              let Some(node) = target.downcast::<Node>() else {
                  return 0;
@@ -72,8 +72,8 @@ diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
  
          // 2. Return the value of the event’s pageY attribute.
 diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
---- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 18:56:01.458951410 +0000
-+++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 18:56:01.488486375 +0000
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:09:14.047758534 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:09:14.070471130 +0000
 @@ -483,6 +483,11 @@
              .as_ref()
              .is_some_and(|player| !player.lock().unwrap().paused());
@@ -188,7 +188,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
          // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 18:56:01.495352778 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 19:09:14.076126638 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -540,8 +540,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 18:56:01.467530082 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 18:56:01.495369329 +0000
+--- a/dom/svg/mod.rs	2026-12-29 19:09:14.054442855 +0000
++++ b/dom/svg/mod.rs	2026-12-29 19:09:14.076142544 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -550,9 +550,61 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgaelement;
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
+diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
+--- a/dom/svg/svgelement.rs	2026-12-29 19:09:14.054499049 +0000
++++ b/dom/svg/svgelement.rs	2026-12-29 19:09:14.076080708 +0000
+@@ -34,7 +34,7 @@
+ use crate::dom::element::{AttributeMutation, Element};
+ use crate::dom::node::focus::FocusTrigger;
+ use crate::dom::node::virtualmethods::VirtualMethods;
+-use crate::dom::node::{Node, NodeTraits};
++use crate::dom::node::{ChildrenMutation, Node, NodeTraits};
+ use crate::dom::svg::svgcircleelement::SVGCircleElement;
+ use crate::dom::svg::svgellipseelement::SVGEllipseElement;
+ use crate::dom::svg::svgimageelement::SVGImageElement;
+@@ -90,6 +90,15 @@
+     fn as_element(&self) -> &Element {
+         self.upcast::<Element>()
+     }
++
++    /// NOVA OS: the pictures that contain this element have to be drawn again.
++    fn invalidate_pictures(&self, cx: &JSContext) {
++        for ancestor in self.upcast::<Node>().ancestors_unrooted(cx.no_gc()) {
++            if let Some(picture) = ancestor.downcast::<SVGSVGElement>() {
++                picture.invalidate_cached_serialized_subtree_and_rasterization_result(cx.no_gc());
++            }
++        }
++    }
+ }
+ 
+ impl VirtualMethods for SVGElement {
+@@ -106,6 +115,11 @@
+         self.super_type()
+             .unwrap()
+             .attribute_mutated(cx, attr, mutation);
++        let value = attr.value();
++        let value: &str = &value;
++        if !matches!(mutation, AttributeMutation::Set(Some(old)) if **old == *value) {
++            self.invalidate_pictures(cx);
++        }
+         let element = self.as_element();
+         if let (&local_name!("nonce"), mutation) = (attr.local_name(), mutation) {
+             match mutation {
+@@ -120,6 +134,11 @@
+         }
+     }
+ 
++    fn children_changed(&self, cx: &mut JSContext, mutation: &ChildrenMutation) {
++        self.super_type().unwrap().children_changed(cx, mutation);
++        self.invalidate_pictures(cx);
++    }
++
+     fn attribute_affects_presentational_hints(&self, attr: AttrRef<'_>) -> bool {
+         matches!(
+             attr.local_name(),
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 18:56:01.467896366 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 18:56:01.495332568 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 19:09:14.054831508 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 19:09:14.076103964 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -687,8 +739,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2026-12-29 18:56:01.468769990 +0000
-+++ b/dom/userscripts.rs	2026-12-29 18:56:01.478642299 +0000
+--- a/dom/userscripts.rs	2026-12-29 19:09:14.055666711 +0000
++++ b/dom/userscripts.rs	2026-12-29 19:09:14.063072226 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -769,8 +821,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-29 18:56:01.473072504 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 18:56:01.499617747 +0000
+--- a/dom/window/windowproxy.rs	2026-12-29 19:09:14.058467180 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 19:09:14.079338452 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -783,8 +835,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-29 18:56:01.474440499 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 18:56:01.501023401 +0000
+--- a/event_loop/script_thread.rs	2026-12-29 19:09:14.059528483 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 19:09:14.080408453 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -850,8 +902,8 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          debug!("Done processing messages");
  
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 18:56:01.475157464 +0000
-+++ b/lib.rs	2026-12-29 18:56:01.500485872 +0000
+--- a/lib.rs	2026-12-29 19:09:14.059930699 +0000
++++ b/lib.rs	2026-12-29 19:09:14.079974409 +0000
 @@ -39,6 +39,8 @@
  pub(crate) mod messaging;
  pub(crate) mod mime;
@@ -863,7 +915,7 @@ diff -ruN a/lib.rs b/lib.rs
  mod runtime;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 18:56:01.477330956 +0000
++++ b/nova.rs	2026-12-29 19:09:14.061973758 +0000
 @@ -0,0 +1,14 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -880,8 +932,8 @@ diff -ruN a/nova.rs b/nova.rs
 +/// scripts of the browser can take from there the native functions they need.
 +pub static PREPARE: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
 diff -ruN a/resources/media-controls.js b/resources/media-controls.js
---- a/resources/media-controls.js	2026-12-29 18:56:01.475346679 +0000
-+++ b/resources/media-controls.js	2026-12-29 18:56:01.501593938 +0000
+--- a/resources/media-controls.js	2026-12-29 19:09:14.060077660 +0000
++++ b/resources/media-controls.js	2026-12-29 19:09:14.081039500 +0000
 @@ -57,7 +57,6 @@
        </span>
        <button id="mute-button" class="button muteButton"></button>

@@ -246,7 +246,7 @@ fn look(test: &mut Test, addresses: &[String]) {
 }
 
 /// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito. Poi uno rimasto
-/// dopo che la pagina ne ha tolto uno uguale, e uno scritto in un modo che XML non accetta.
+/// dopo che la pagina ne ha tolto uno uguale, uno scritto in un modo che XML non accetta, e uno che cambia dentro.
 fn check_icons(test: &mut Test, seen: &Seen) {
     test.open("negozio.prova/icone", "Icone");
     let top = test.window.find(PAGE).unwrap().bounds.y as usize;
@@ -263,6 +263,7 @@ fn check_icons(test: &mut Test, seen: &Seen) {
         (2, [0, 0, 200]),
         (4, [200, 0, 200]),
         (5, [0, 200, 200]),
+        (6, [200, 200, 0]),
     ] {
         let color = color(row);
         let is_right = (0..3).all(|channel| color[channel].abs_diff(expected[channel]) < 3);
