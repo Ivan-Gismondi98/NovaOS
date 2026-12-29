@@ -148,10 +148,10 @@ impl Window {
         }
         let bounds = self.bounds(style);
         if bounds.contains(point) {
-            let (x, y) = whole(point);
-            if y >= bounds.y + self.title_height(style) {
+            if !self.title_bounds(style).contains(point) {
                 return Some(Part::Content);
             }
+            let (x, _) = whole(point);
             let start = if style.has_buttons_on_right {
                 bounds.right() - style.buttons_width()
             } else {
@@ -309,6 +309,7 @@ impl WindowManager {
             Some(grab) => self.pointer.grab = Some(self.drag(grab, position)),
             None => self.hover_if_idle(),
         }
+        self.follow_rest();
         self.follow_full_screens();
         if self.touch.fingers.is_empty() {
             self.follow_hand();
@@ -322,6 +323,7 @@ impl WindowManager {
             return;
         }
         if is_pressed {
+            self.end_rest();
             self.pointer.pressed.push(button);
             if self.pointer.grab.is_none() {
                 let position = self.pointer.position;
@@ -436,6 +438,7 @@ impl WindowManager {
 
     /// Rotellina o touchpad.
     pub fn scrolled(&mut self, amount: Point, time: Duration) {
+        self.end_rest();
         if let Some(window) = self.pointer.inside {
             self.send_input(window, EventKind::Scrolled { amount, time });
         }
@@ -631,6 +634,10 @@ impl WindowManager {
             .window(window)
             .map(Window::content_bounds)
             .unwrap_or_default();
+        // A schermo intero il titolo copre il contenuto: trascinandolo deve restare sotto al puntatore.
+        let title = self
+            .window(window)
+            .map_or(start.y, |window| window.title_bounds(self.style).bottom());
         let origin = whole(position);
         match part {
             Part::Content => Grab::Content(window),
@@ -639,7 +646,7 @@ impl WindowManager {
             Part::Title => Grab::Move {
                 window,
                 origin,
-                start,
+                start: Bounds { y: title, ..start },
                 is_moved: false,
             },
             Part::Edge(edges) => Grab::Resize {

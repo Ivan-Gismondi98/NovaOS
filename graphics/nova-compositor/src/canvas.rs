@@ -749,7 +749,7 @@ impl Canvas {
         let size = source.layout.size();
         let left = self.pixels(bounds.x - self.screen.area.x);
         let top = self.pixels(bounds.y - self.screen.area.y);
-        let title = window.title_height(style(&self.theme));
+        let title = window.title_bounds(style(&self.theme));
         let is_exact = source.scale == self.screen.scale;
         let (width, height) = if is_exact {
             (size.width().cast_signed(), size.height().cast_signed())
@@ -760,15 +760,16 @@ impl Canvas {
             )
         };
         let content = Zone::new(left, top, left + width.max(1), top + height.max(1));
+        // A schermo intero il titolo sta davanti al contenuto, e la cornice comincia da lì.
         let outer = Zone {
-            top: self.pixels(bounds.y - title - self.screen.area.y),
+            top: self.pixels(title.y - self.screen.area.y),
             ..content
         };
         let look = Look {
             title: window.title().into(),
             width: outer.width(),
             height: outer.height(),
-            title_height: content.top - outer.top,
+            title_height: self.pixels(title.bottom() - self.screen.area.y) - outer.top,
             is_focused: manager.focused() == Some(window.key()),
             is_maximized: window.is_maximized(),
             is_full_screen: window.is_full_screen(),
@@ -789,7 +790,11 @@ impl Canvas {
         let reach = if panel.is_some() {
             outer
         } else {
-            outer.grown(self.metrics().margin(&look))
+            let whole = Zone {
+                top: outer.top.min(content.top),
+                ..outer
+            };
+            whole.grown(self.metrics().margin(&look))
         };
         reach.intersection(self.area())?;
         let shown = Shown {
@@ -1027,7 +1032,8 @@ impl Row<'_> {
             radius: frame.radius,
         };
         // Il contenuto pensa a sé.
-        let title_glass = glass.as_ref().filter(|_| y < window.content.top);
+        let title_end = top + frame.look.title_height;
+        let title_glass = glass.as_ref().filter(|_| y < title_end);
         for strip in &frame.strips {
             let zone = strip.zone.moved(left, top);
             if y < zone.top || y >= zone.bottom {

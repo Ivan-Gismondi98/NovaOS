@@ -251,6 +251,7 @@ impl Server {
         let now = nova_rt::now();
         self.windows.lock_if_unused(now);
         self.windows.sleep_if_unused(now);
+        self.is_stale |= self.windows.show_edges(now);
         self.is_stale |= self.screens.set_asleep(self.windows.is_asleep());
         self.report_lock();
         self.programs
@@ -383,6 +384,7 @@ impl Server {
             self.notice_end,
             self.windows.next_lock(),
             self.windows.next_sleep(),
+            self.windows.next_edges(),
             self.inputs.next_turn(),
             self.reader.next_attempt(),
         ]

@@ -979,6 +979,11 @@ fn random_sessions_keep_the_rules() {
                 manager.disconnect(model.program.client);
             }
             2..=4 => manager.pointer_moved(position, time),
+            5 if random(3) == 0 => {
+                if let Some(end) = manager.next_edges() {
+                    manager.show_edges(end);
+                }
+            }
             5 | 6 => {
                 let button = Button::ALL[random(3) as usize];
                 manager.pointer_button(button, random(2) == 0, time);
@@ -2780,7 +2785,7 @@ fn title_buttons_are_named_for_who_needs_it() {
     manager.toggle_full_screen(key);
     program.draw(&mut manager, 1);
     manager.compose(NOW);
-    manager.pointer_moved(at(300, 0), NOW);
+    rest(&mut manager, 300, 0);
     manager.pointer_moved(at(80, 20), NOW);
     let leave = speech("Esci da schermo intero, pulsante");
     assert_eq!(manager.take_description(), leave);
@@ -2962,6 +2967,21 @@ fn top_of(manager: &WindowManager, key: WindowKey) -> i32 {
     manager.window(key).unwrap().content_bounds().y
 }
 
+/// Distanza dal bordo e altezza della barra del titolo.
+fn title_of(manager: &WindowManager, key: WindowKey) -> (i32, i32) {
+    let title = manager.window(key).unwrap().title_bounds(STYLE);
+    (title.y, title.height)
+}
+
+/// Il puntatore va su un bordo e ci resta.
+fn rest(manager: &mut WindowManager, x: i32, y: i32) {
+    manager.pointer_moved(at(x, y), NOW);
+    let end = manager.next_edges().unwrap();
+    assert_eq!(end, NOW + Duration::from_millis(500));
+    manager.show_edges(end);
+    assert_eq!(manager.next_edges(), None);
+}
+
 #[test]
 fn a_full_screen_window_hides_bar_and_dock_until_the_pointer_reaches_the_edge() {
     let (mut manager, desktop, _program, key, start) = full_screen();
@@ -2974,9 +2994,10 @@ fn a_full_screen_window_hides_bar_and_dock_until_the_pointer_reaches_the_edge() 
     assert_eq!(manager.hit(at(960, 1040)), Some((key, Part::Content)));
     manager.pointer_moved(at(960, 1077), NOW);
     assert_eq!(visible(&manager), [key]);
+    assert_eq!(manager.next_edges(), None);
 
     // Il dock copre la finestra, che non si muove, e resta finché il puntatore gli sta vicino.
-    manager.pointer_moved(at(960, 1079), NOW);
+    rest(&mut manager, 960, 1079);
     assert_eq!(visible(&manager), [key, dock]);
     assert_eq!(top_of(&manager, key), 0);
     assert_eq!(manager.hit(at(960, 1040)), Some((dock, Part::Content)));
@@ -2985,23 +3006,72 @@ fn a_full_screen_window_hides_bar_and_dock_until_the_pointer_reaches_the_edge() 
     manager.pointer_moved(at(960, 960), NOW);
     assert_eq!(visible(&manager), [key]);
 
-    // In alto scendono barra e titolo, e la finestra lascia loro il posto senza cambiare dimensioni.
-    manager.pointer_moved(at(300, 0), NOW);
+    // In alto barra e titolo coprono i primi punti della finestra, che resta ferma.
+    rest(&mut manager, 300, 0);
     assert_eq!(visible(&manager), [key, bar]);
-    assert_eq!(top_of(&manager, key), 80);
+    assert_eq!(top_of(&manager, key), 0);
+    assert_eq!(title_of(&manager, key), (40, 40));
+    assert_eq!(manager.window(key).unwrap().bounds(STYLE), LEFT);
+    assert_eq!(manager.hit(at(300, 20)), Some((bar, Part::Content)));
     assert_eq!(manager.hit(at(300, 60)), Some((key, Part::Title)));
+    assert_eq!(manager.hit(at(300, 80)), Some((key, Part::Content)));
     manager.pointer_moved(at(300, 90), NOW);
-    assert_eq!(top_of(&manager, key), 80);
+    assert_eq!(title_of(&manager, key), (40, 40));
     manager.pointer_moved(at(300, 100), NOW);
+    assert_eq!(title_of(&manager, key), (0, 0));
     assert_eq!(top_of(&manager, key), 0);
     assert_eq!(visible(&manager), [key]);
 
     // Il pulsante la fa tornare com'era.
-    manager.pointer_moved(at(300, 0), NOW);
+    rest(&mut manager, 300, 0);
     click(&mut manager, at(80, 60));
     assert_eq!(manager.window(key).unwrap().normal_bounds(), start);
     assert!(!manager.window(key).unwrap().is_maximized());
     assert_eq!(visible(&manager), [key, bar, dock]);
+}
+
+#[test]
+fn passing_over_the_edge_or_pressing_there_brings_nothing_back() {
+    let (mut manager, _desktop, mut program, key, _) = full_screen();
+    let after = |milliseconds| NOW + Duration::from_millis(milliseconds);
+    program.read(&mut manager);
+    program.received.clear();
+    // Sfiora il bordo e preme subito una scheda, a pochi punti: il clic arriva dove si è premuto.
+    manager.pointer_moved(at(290, 1), NOW);
+    manager.pointer_moved(at(293, 17), after(100));
+    assert_eq!(manager.next_edges(), None);
+    manager.pointer_button(Button::Primary, true, after(200));
+    manager.pointer_button(Button::Primary, false, after(250));
+    assert!(!manager.show_edges(after(5000)));
+    assert_eq!(visible(&manager), [key]);
+    let events = program.take(&mut manager, 1);
+    let place = |kind: &EventKind| match kind {
+        EventKind::PointerMoved { position, .. } => Some(*position),
+        _ => None,
+    };
+    assert_eq!(events.iter().rev().find_map(place), Some(at(293, 17)));
+    let is_press = |kind: &&EventKind| matches!(kind, EventKind::PointerButton { .. });
+    assert_eq!(events.iter().filter(is_press).count(), 2);
+
+    // Preme proprio sul bordo: finché non se ne allontana sta usando la finestra.
+    manager.pointer_moved(at(290, 0), after(6000));
+    manager.pointer_button(Button::Primary, true, after(6100));
+    manager.pointer_button(Button::Primary, false, after(6200));
+    manager.pointer_moved(at(400, 1), after(6300));
+    assert_eq!(manager.next_edges(), None);
+    assert!(!manager.show_edges(after(9000)));
+    assert_eq!(visible(&manager), [key]);
+
+    // Scorrere lungo il bordo non è fermarsi; un piccolo tremolio non conta.
+    manager.pointer_moved(at(400, 50), after(9000));
+    manager.pointer_moved(at(400, 0), after(9100));
+    manager.pointer_moved(at(500, 0), after(9500));
+    assert!(!manager.show_edges(after(9600)));
+    manager.pointer_moved(at(503, 1), after(9800));
+    assert!(!manager.show_edges(after(9999)));
+    assert!(manager.show_edges(after(10_000)));
+    assert_eq!(title_of(&manager, key), (40, 40));
+    assert_eq!(top_of(&manager, key), 0);
 }
 
 #[test]
@@ -3058,10 +3128,12 @@ fn a_full_screen_window_returns_to_the_part_it_had() {
     manager.toggle_full_screen(key);
     program.draw(&mut manager, 1);
     manager.compose(NOW);
-    manager.pointer_moved(at(960, 0), NOW);
+    rest(&mut manager, 960, 0);
     drag(&mut manager, (960, 60), (960, 300));
     let window = manager.window(key).unwrap();
     assert_eq!((window.fill(), window.target.width), (None, 600));
+    // Il puntatore tiene ancora il titolo nello stesso punto.
+    assert_eq!(window.target.y, 320);
 }
 
 #[test]
@@ -3108,7 +3180,7 @@ fn a_finger_on_the_edge_brings_bar_and_dock_back() {
     let tap = |manager: &mut WindowManager, x, y| {
         manager.touch(1, Phase::Down, at(x, y));
         manager.touch_frame(NOW);
-        let during = top_of(manager, key);
+        let during = title_of(manager, key).1;
         manager.touch(1, Phase::Up, at(x, y));
         manager.touch_frame(NOW);
         during
@@ -3121,12 +3193,13 @@ fn a_finger_on_the_edge_brings_bar_and_dock_back() {
     tap(&mut manager, 960, 1070);
     assert_eq!(visible(&manager), [key, dock]);
     assert_eq!(touches(&mut manager, &mut program), 0);
-    assert_eq!(tap(&mut manager, 960, 5), 80);
+    assert_eq!(tap(&mut manager, 960, 5), 40);
     assert_eq!(visible(&manager), [key, bar]);
     assert_eq!(touches(&mut manager, &mut program), 0);
-    // Il primo tocco altrove è per la finestra, che si muove solo quando il dito si alza.
-    assert_eq!(tap(&mut manager, 960, 500), 80);
+    // Il primo tocco altrove è per la finestra: barra e titolo spariscono quando il dito si alza.
+    assert_eq!(tap(&mut manager, 960, 500), 40);
     assert_eq!(visible(&manager), [key]);
+    assert_eq!(title_of(&manager, key), (0, 0));
     assert_eq!(top_of(&manager, key), 0);
     assert_eq!(touches(&mut manager, &mut program), 2);
 }
@@ -3142,6 +3215,7 @@ fn bar_and_dock_stay_hidden_while_the_user_presses_in_the_window() {
     assert_eq!(visible(&manager), [key]);
     manager.pointer_moved(at(960, 1079), NOW);
     assert_eq!(visible(&manager), [key]);
+    assert_eq!(manager.next_edges(), None);
     // Un file trascinato invece deve poter arrivare al dock.
     let folder = Cargo::named(Load::Folder, "Viaggi");
     program.ask(&mut manager, &Request::Carry(WindowId(1), folder));
@@ -3170,9 +3244,10 @@ fn a_second_screen_hides_only_its_title() {
     assert_eq!(window.bounds(STYLE), RIGHT);
     // Sul primo schermo, che ha di nuovo davanti la sua finestra, barra e dock restano nascosti.
     assert_eq!(visible(&manager), [first, other]);
-    manager.pointer_moved(at(2500, 0), NOW);
-    assert_eq!(top_of(&manager, other), 40);
-    assert_eq!(top_of(&manager, first), 0);
+    rest(&mut manager, 2500, 0);
+    assert_eq!(title_of(&manager, other), (0, 40));
+    assert_eq!(top_of(&manager, other), 0);
+    assert_eq!(title_of(&manager, first), (0, 0));
     manager.pointer_moved(at(2500, 719), NOW);
     assert_eq!(visible(&manager), [first, other]);
     // Senza il secondo schermo torna sul primo, e lo occupa tutto.

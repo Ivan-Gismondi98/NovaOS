@@ -1,6 +1,7 @@
 //! Finestre a schermo intero: barra, dock e barra del titolo si nascondono e tornano dal bordo. Vedere la ADR 0268.
 
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use nova_display_protocol::{Place, Point};
 
@@ -8,7 +9,12 @@ use crate::geometry::{screen_of, whole};
 use crate::window::Fill;
 use crate::{Screen, Window, WindowKey, WindowManager};
 
-/// Distanza dal bordo, in punti, da cui il puntatore richiama ciò che è nascosto. Un dito non ci arriva con precisione.
+/// Quanto il puntatore deve restare fermo sul bordo per richiamare ciò che è nascosto: chi ci passa sopra, o preme
+/// qualcosa lì vicino, non lo sta chiedendo.
+const REST: Duration = Duration::from_millis(500);
+/// Spostamento, in punti, che conta ancora come restare fermi.
+const STILL: i32 = 16;
+/// Distanza dal bordo, in punti, da cui si richiama ciò che è nascosto. Un dito non ci arriva con precisione.
 const REACH: i32 = 2;
 const TOUCH_REACH: i32 = 12;
 /// Quanto ci si può allontanare da ciò che è tornato prima che si nasconda.
@@ -17,12 +23,21 @@ const LEEWAY: i32 = 16;
 /// Che cosa si vede sopra a una finestra a schermo intero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Revealed {
-    /// Barra e barra del titolo: la finestra scende per lasciare il posto.
+    /// Barra e barra del titolo.
     top: bool,
     bottom: bool,
     left: bool,
-    /// Barra e dock, perché un menu è aperto o perché li usa la tastiera. La finestra resta dov'è.
+    /// Barra e dock, perché un menu è aperto o perché li usa la tastiera.
     all: bool,
+}
+
+/// Il puntatore si trova su un bordo.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rest {
+    place: (i32, i32),
+    since: Duration,
+    /// Ha premuto o fatto scorrere qualcosa: prima di richiamare ciò che è nascosto deve allontanarsi e tornare.
+    is_over: bool,
 }
 
 /// Barra o dock.
@@ -52,6 +67,66 @@ impl WindowManager {
         !is_revealed && !revealed.all
     }
 
+    /// Il puntatore si è mosso: può essersi fermato su un bordo, o averlo lasciato.
+    pub(crate) fn follow_rest(&mut self) {
+        let is_full = self.full_screens.iter().any(Option::is_some);
+        let mut screens = self.screens.iter().enumerate();
+        let is_near = screens.any(|(index, screen)| {
+            self.sides_near(index == 0, *screen, self.hand, REACH) != Revealed::default()
+        });
+        if !is_full || !is_near || !self.is_pointer_used() || self.is_touched() {
+            self.rest = None;
+            return;
+        }
+        let place = whole(self.hand);
+        let is_still = |rest: &Rest| {
+            let (x, y) = rest.place;
+            rest.is_over || (place.0 - x).abs().max((place.1 - y).abs()) <= STILL
+        };
+        if !self.rest.as_ref().is_some_and(is_still) {
+            self.rest = Some(Rest {
+                place,
+                since: self.now,
+                is_over: self.is_pointer_grabbed(),
+            });
+        }
+    }
+
+    /// L'utente sta usando ciò che ha sotto al puntatore.
+    pub(crate) fn end_rest(&mut self) {
+        if let Some(rest) = &mut self.rest {
+            rest.is_over = true;
+        }
+    }
+
+    fn has_rested(&self) -> bool {
+        self.rest
+            .is_some_and(|rest| !rest.is_over && self.now >= rest.since + REST)
+    }
+
+    /// Quando va chiamata [`Self::show_edges`], se il puntatore resta fermo sul bordo.
+    #[must_use]
+    pub fn next_edges(&self) -> Option<Duration> {
+        let rest = self.rest.filter(|rest| !rest.is_over)?;
+        Some(rest.since + REST)
+    }
+
+    /// Mostra barra, titolo o dock se il puntatore è fermo sul loro bordo da abbastanza tempo. Vero se qualcosa è
+    /// cambiato.
+    pub fn show_edges(&mut self, time: Duration) -> bool {
+        if self.next_edges().is_none_or(|end| end > time) {
+            return false;
+        }
+        self.now = time;
+        let is_changed = self.update_full_screens();
+        if is_changed && !self.is_pointer_grabbed() {
+            self.hover();
+        }
+        // Se qualcosa lo impediva, per esempio un menu, non si riprova di continuo.
+        self.end_rest();
+        is_changed
+    }
+
     /// Come [`Self::update_full_screens`], e il puntatore può trovarsi sopra ad altro.
     pub(crate) fn follow_full_screens(&mut self) {
         if self.update_full_screens() && !self.is_pointer_grabbed() {
@@ -70,6 +145,9 @@ impl WindowManager {
 
     fn set_revealed(&mut self, next: Vec<Option<Revealed>>) -> bool {
         let is_changed = self.full_screens != next;
+        if next.iter().all(Option::is_none) {
+            self.rest = None;
+        }
         if is_changed {
             let edges = self.windows.iter().filter(|window| is_edge(window));
             let seen = edges.filter(|window| !self.is_veiled(window));
@@ -84,20 +162,14 @@ impl WindowManager {
                 }
             }
         }
-        let shifts = self.screens.iter().zip(&self.full_screens);
-        let shifts = shifts.filter(|(_, revealed)| revealed.is_some_and(|revealed| revealed.top));
-        let shifts: Vec<(WindowKey, i32)> = shifts
-            .filter_map(|(screen, _)| Some((self.front(*screen)?.key, self.header(*screen))))
+        let titles = self.screens.iter().zip(&self.full_screens);
+        let titles = titles.filter(|(_, revealed)| revealed.is_some_and(|revealed| revealed.top));
+        let titles: Vec<(WindowKey, i32)> = titles
+            .filter_map(|(screen, _)| Some((self.front(*screen)?.key, self.bar_height(*screen))))
             .collect();
-        let screens = &self.screens;
-        let full = self.windows.iter_mut();
-        for window in full.filter(|window| window.fill() == Some(Fill::Screen)) {
-            let Some(screen) = screen_of(screens, window.target) else {
-                continue;
-            };
-            let shift = shifts.iter().find(|(key, _)| *key == window.key);
-            window.has_title_hidden = shift.is_none();
-            window.target.y = screen.area.y + shift.map_or(0, |(_, shift)| *shift);
+        for window in &mut self.windows {
+            let title = titles.iter().find(|(key, _)| *key == window.key);
+            window.title_drop = title.map(|(_, drop)| *drop);
         }
         is_changed
     }
@@ -109,9 +181,14 @@ impl WindowManager {
         here.last()
     }
 
+    /// Altezza della barra della scrivania, dove c'è.
+    fn bar_height(&self, screen: Screen) -> i32 {
+        self.work_area(screen).y - screen.area.y
+    }
+
     /// Altezza di barra e barra del titolo.
     fn header(&self, screen: Screen) -> i32 {
-        self.work_area(screen).y - screen.area.y + self.style.title_height
+        self.bar_height(screen) + self.style.title_height
     }
 
     /// Che cosa si deve vedere su uno schermo. `None` se davanti non c'è una finestra a schermo intero.
@@ -138,11 +215,13 @@ impl WindowManager {
         if has_menu || has_previews || is_busy {
             return Some(Revealed { all, ..old });
         }
-        let reach = match (self.is_touched(), self.is_pointer_used()) {
-            (true, _) => TOUCH_REACH,
-            (false, true) => REACH,
-            // Dopo un tocco resta soltanto ciò che era già tornato.
-            (false, false) => 0,
+        let reach = if self.is_touched() {
+            TOUCH_REACH
+        } else if self.is_pointer_used() && (is_carrying || self.has_rested()) {
+            REACH
+        } else {
+            // Di passaggio, o dopo un tocco, resta soltanto ciò che era già tornato.
+            0
         };
         let near = self.sides_near(is_first, screen, self.hand, reach);
         let (x, y) = whole(self.hand);
