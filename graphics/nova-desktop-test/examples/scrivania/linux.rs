@@ -5,10 +5,11 @@ mod drawing;
 
 use nova_display_protocol::{Button, EventKind, Modifiers, Phase, Point};
 
-use drawing::{Drawing, MENU, TEXT};
+use drawing::{DRAGGED, Drawing, MENU, SHIFT, TEXT};
 pub(crate) use drawing::{MINIMUM, SIZE};
 
 const BACKSPACE: u16 = 0x2a;
+const ESCAPE: u16 = 0x29;
 const COPY: u16 = 0x06;
 const PASTE: u16 = 0x19;
 
@@ -19,6 +20,8 @@ pub(crate) struct Foreign {
     menu: Option<(i32, i32)>,
     pointer: (i32, i32),
     copied: String,
+    /// L'utente sta trascinando il testo.
+    is_dragging: bool,
     size: (i32, i32),
 }
 
@@ -41,6 +44,22 @@ impl Foreign {
                 is_pressed: true,
                 ..
             } => self.press(button),
+            EventKind::PointerButton {
+                is_pressed: false, ..
+            }
+            | EventKind::Touch {
+                phase: Phase::Up, ..
+            } => self.release(),
+            EventKind::Touch {
+                phase: Phase::Moved,
+                position,
+                ..
+            } => self.point(position),
+            EventKind::Key {
+                code: ESCAPE,
+                is_pressed: true,
+                ..
+            } => self.is_dragging = false,
             // Il programma non conosce il tocco: vale come il puntatore.
             EventKind::Touch {
                 phase: Phase::Down,
@@ -86,6 +105,22 @@ impl Foreign {
                 Button::Secondary => self.menu = Some((x, y)),
                 _ => {}
             }
+        } else {
+            self.is_dragging = button == Button::Primary && !self.drawing.text.is_empty();
+        }
+    }
+
+    /// Il testo si può lasciare in tutta la finestra, tranne dov'è già.
+    fn release(&mut self) {
+        let (x, y) = self.pointer;
+        let is_dragging = core::mem::take(&mut self.is_dragging);
+        let (width, height) = self.size;
+        if is_dragging
+            && within([0, 0, width, height], x, y).is_some()
+            && within(TEXT, x, y).is_none()
+        {
+            let text = self.drawing.text.clone();
+            self.drawing.drop_text((x, y), &text);
         }
     }
 
@@ -98,8 +133,13 @@ impl Foreign {
                     let (x, y) = within([left, top, MENU.0, MENU.1], x, y)?;
                     Some(Drawing::menu(x, y))
                 });
+                let dragged = || {
+                    let (left, top) = (self.pointer.0 + SHIFT.0, self.pointer.1 + SHIFT.1);
+                    let (x, y) = within([left, top, DRAGGED.0, DRAGGED.1], x, y)?;
+                    self.is_dragging.then(|| self.drawing.dragged(x, y))
+                };
                 let text = || within(TEXT, x, y).map(|(x, y)| self.drawing.letter(x, y));
-                let color = menu.or_else(text);
+                let color = dragged().or(menu).or_else(text);
                 let [red, green, blue] = color.unwrap_or_else(|| self.drawing.background(x, y));
                 [red, green, blue, 255]
             })

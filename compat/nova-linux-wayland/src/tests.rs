@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Modifiers, Phase, Point, Scale, Size, WindowId,
+    Button, Configuration, Cursor, EventKind, Modifiers, Phase, Point, Scale, Size, WindowId,
 };
 
 use crate::{Action, Server};
@@ -187,6 +187,8 @@ const MENU_SHELL: u32 = 19;
 const MENU: u32 = 20;
 const CLIPBOARD: u32 = 21;
 const DEVICE: u32 = 22;
+const SOURCE: u32 = 23;
+const ICON: u32 = 24;
 const OFFER: u32 = 0xff00_0000;
 
 #[test]
@@ -366,8 +368,263 @@ fn a_finger_acts_as_the_pointer_for_programs_without_touch() {
     assert_eq!(buttons, [(0x110, 1), (0x110, 0)]);
 }
 
+impl Client {
+    /// Come [`Self::with_window`], con un trascinamento pronto a cominciare: due formati e due azioni.
+    fn with_drag(version: u32) -> Self {
+        let mut client = Self::with_window();
+        client.send(1, 1, &[REGISTRY + 100]);
+        let globals = client.take(REGISTRY + 100);
+        let name = text("wl_data_device_manager");
+        client.bind(&globals, &name, version, CLIPBOARD);
+        client.send(CLIPBOARD, 1, &[DEVICE, SEAT]);
+        client.send(CLIPBOARD, 0, &[SOURCE]);
+        client.send(SOURCE, 0, &text("text/plain"));
+        client.send(SOURCE, 0, &text("x-scheda"));
+        if version >= 3 {
+            client.send(SOURCE, 2, &[COPY | MOVE]);
+        }
+        client.send(COMPOSITOR, 0, &[ICON]);
+        client.point(10, 10);
+        client.take(DEVICE);
+        client.actions.clear();
+        client
+    }
+
+    fn point(&mut self, x: i32, y: i32) {
+        let position = Point {
+            x: x * Point::UNIT,
+            y: y * Point::UNIT,
+        };
+        self.event(&EventKind::PointerMoved {
+            position,
+            time: NOW,
+        });
+    }
+
+    fn press(&mut self, is_pressed: bool) {
+        self.event(&EventKind::PointerButton {
+            button: Button::Primary,
+            is_pressed,
+            time: NOW,
+        });
+    }
+
+    /// Eventi in `received` senza toglierli.
+    fn peek(&mut self, object: u32) -> Vec<(u32, Vec<u32>)> {
+        let received = self.received.clone();
+        let events = self.take(object);
+        self.received = received;
+        events
+    }
+}
+
+const COPY: u32 = 1;
+const MOVE: u32 = 2;
+/// Offerta durante un trascinamento: la prima è quella degli appunti.
+const DRAGGED: u32 = OFFER + 1;
+
+#[test]
+fn data_is_dragged_inside_the_program() {
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.take(POINTER);
+    client.send(DEVICE, 0, &[SOURCE, SURFACE, ICON, 1]);
+    // Il puntatore lascia la superficie, che diventa una possibile destinazione.
+    let kinds = |events: &[(u32, Vec<u32>)]| events.iter().map(|event| event.0).collect::<Vec<_>>();
+    assert_eq!(kinds(&client.peek(POINTER)), [1, 5]);
+    let offered = client.peek(DRAGGED);
+    assert_eq!(
+        offered,
+        [
+            (0, text("text/plain")),
+            (0, text("x-scheda")),
+            (1, vec![COPY | MOVE])
+        ]
+    );
+    let entered = client.take(DEVICE);
+    assert_eq!(entered[0], (0, vec![DRAGGED]));
+    assert_eq!(entered[1].1[1..], [SURFACE, 2560, 2560, DRAGGED]);
+    assert_eq!(
+        client.actions,
+        [Action::SetCursor(WINDOW, Cursor::Forbidden)]
+    );
+
+    client.send(DRAGGED, 4, &[COPY | MOVE, MOVE]);
+    assert_eq!(client.peek(SOURCE), [(5, vec![MOVE])]);
+    assert_eq!(client.take(DRAGGED), [(2, vec![MOVE])]);
+    client.send(DRAGGED, 0, &[&[1], &text("x-scheda")[..]].concat());
+    assert_eq!(client.take(SOURCE), [(0, text("x-scheda"))]);
+    assert_eq!(
+        client.actions.last(),
+        Some(&Action::SetCursor(WINDOW, Cursor::Arrow))
+    );
+    // Con Ctrl si copia.
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    client.key(0xe0, true, control);
+    assert_eq!(client.take(DRAGGED), [(2, vec![COPY])]);
+
+    client.point(20, 30);
+    assert_eq!(client.peek(DEVICE), [(3, vec![1000, 5120, 7680])]);
+    assert_eq!(client.take(POINTER), []);
+    client.press(false);
+    assert_eq!(client.peek(SOURCE), [(3, vec![])]);
+    assert_eq!(client.peek(DEVICE), [(4, vec![])]);
+    // Il puntatore torna al programma, senza il rilascio.
+    assert_eq!(kinds(&client.take(POINTER)), [0, 5]);
+
+    // I dati passano dal flusso di chi riceve a chi trascina.
+    client.send_with_file(DRAGGED, 1, &text("x-scheda"));
+    assert_eq!(client.take(SOURCE), [(1, text("x-scheda"))]);
+    client.send_with_file(DRAGGED, 1, &text("altro"));
+    assert_eq!(client.take(SOURCE), []);
+    client.send(DRAGGED, 3, &[]);
+    assert_eq!(client.take(SOURCE), [(4, vec![])]);
+    client.send(DRAGGED, 2, &[]);
+    client.send(SOURCE, 1, &[]);
+    assert!(!client.server.is_broken());
+}
+
+#[test]
+fn a_drag_can_be_refused_or_cancelled() {
+    let start = [SOURCE, SURFACE, 0, 1];
+    // Nessuno ha accettato.
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.send(DEVICE, 0, &start);
+    client.take(DEVICE);
+    client.press(false);
+    assert_eq!(client.peek(DEVICE), [(2, vec![])]);
+    assert_eq!(client.take(SOURCE), [(2, vec![])]);
+
+    // Esc annulla: il programma non riceve più nulla fino al rilascio.
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.send(DEVICE, 0, &start);
+    client.take(KEYBOARD);
+    client.key(0x29, true, Modifiers::default());
+    assert_eq!(client.peek(SOURCE), [(2, vec![])]);
+    assert_eq!(client.keys(), []);
+    client.point(30, 30);
+    assert_eq!(client.peek(DEVICE), []);
+    assert_eq!(client.take(POINTER), []);
+    client.press(false);
+    assert_eq!(client.take(POINTER)[0].0, 0);
+
+    // Senza un pulsante premuto non comincia.
+    let mut client = Client::with_drag(3);
+    client.send(DEVICE, 0, &start);
+    assert_eq!(client.peek(SOURCE), [(2, vec![])]);
+    assert_eq!(client.take(DEVICE), []);
+
+    // Fuori dalla finestra, e poi la finestra si chiude.
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.send(DEVICE, 0, &start);
+    client.take(DEVICE);
+    client.point(500, 10);
+    assert_eq!(client.take(DEVICE), [(2, vec![])]);
+    client.send(TOPLEVEL, 0, &[]);
+    assert_eq!(client.take(SOURCE), [(2, vec![])]);
+    assert!(client.server.drag.is_none() && !client.server.is_broken());
+}
+
+/// Prima della versione 3 si poteva solo copiare, e basta accettare un formato.
+#[test]
+fn older_programs_can_drag() {
+    let mut client = Client::with_drag(1);
+    client.press(true);
+    client.send(DEVICE, 0, &[SOURCE, SURFACE, 0, 1]);
+    assert_eq!(client.take(DRAGGED).len(), 2);
+    client.send(DRAGGED, 0, &[&[1], &text("text/plain")[..]].concat());
+    client.take(SOURCE);
+    client.press(false);
+    assert_eq!(client.peek(DEVICE), [(4, vec![])]);
+    assert_eq!(client.take(SOURCE), []);
+    // Ciò che resta dentro il programma non ha una sorgente.
+    client.send(DRAGGED, 2, &[]);
+    client.press(true);
+    client.send(DEVICE, 0, &[0, SURFACE, 0, 1]);
+    let entered = client.take(DEVICE);
+    assert_eq!(entered[0].1[1..], [SURFACE, 2560, 2560, 0]);
+    client.press(false);
+    assert_eq!(client.take(DEVICE), [(4, vec![])]);
+}
+
+#[test]
+fn the_picture_follows_the_pointer() {
+    const SMALL: u32 = 210;
+    let mut client = Client::with_drag(3);
+    client.press(true);
+    client.send(DEVICE, 0, &[SOURCE, SURFACE, ICON, 1]);
+    client.send(POOL, 0, &[SMALL, 0, 20, 10, 80, 0]);
+    client.actions.clear();
+    client.send(ICON, 1, &[SMALL, 5, 6]);
+    client.send(ICON, 6, &[]);
+    let area = |x, y, width, height| crate::Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let drawn = |client: &Client| match client.actions[..] {
+        [Action::Present(WINDOW, area)] => area,
+        ref other => panic!("azioni inattese: {other:?}"),
+    };
+    // La prima immagine ridisegna tutto ciò che sta sotto e a destra, anche dal posto di prima.
+    assert_eq!(drawn(&client), area(10, 10, 190, 90));
+    client.actions.clear();
+    client.point(40, 10);
+    // Il posto di prima e quello nuovo.
+    assert_eq!(drawn(&client), area(15, 16, 50, 10));
+    // Sotto l'immagine c'è comunque la finestra.
+    client.take(DEVICE);
+    client.point(50, 20);
+    assert_eq!(client.take(DEVICE)[0].0, 3);
+    client.press(false);
+    assert!(client.server.layers(SURFACE).len() == 1);
+    // Una finestra non può seguire il puntatore.
+    client.press(true);
+    client.send(DEVICE, 0, &[0, SURFACE, SURFACE, 1]);
+    assert!(client.server.is_broken());
+}
+
+#[test]
+fn a_finger_drags_too() {
+    const TOUCH: u32 = 211;
+    let mut client = Client::with_drag(3);
+    client.send(SEAT, 2, &[TOUCH]);
+    let touch = |client: &mut Client, phase, x| {
+        let position = Point {
+            x: x * Point::UNIT,
+            y: 2560,
+        };
+        client.event(&EventKind::Touch {
+            finger: 4,
+            phase,
+            position,
+        });
+    };
+    touch(&mut client, Phase::Down, 10);
+    client.send(DEVICE, 0, &[SOURCE, SURFACE, 0, 1]);
+    client.send(DRAGGED, 4, &[COPY, COPY]);
+    client.send(DRAGGED, 0, &[&[1], &text("text/plain")[..]].concat());
+    client.received.clear();
+    touch(&mut client, Phase::Moved, 50);
+    assert_eq!(client.peek(TOUCH), []);
+    assert_eq!(client.take(DEVICE), [(3, vec![1000, 12800, 2560])]);
+    touch(&mut client, Phase::Up, 50);
+    assert_eq!(client.take(DEVICE), [(4, vec![])]);
+}
+
 /// Oggetto, richiesta e valori: nuovo oggetto, superficie, immagine, scala, formato, misura e numero qualsiasi.
-const REQUESTS: [(u32, u32, &str); 38] = [
+const REQUESTS: [(u32, u32, &str); 42] = [
+    (DEVICE, 0, "dsix"),
+    (DEVICE, 0, "fsix"),
+    (ICON, 1, "pxx"),
+    (ICON, 6, ""),
     (CLIPBOARD, 0, "n"),
     (CLIPBOARD, 1, "n"),
     (DEVICE, 1, "xx"),
@@ -427,6 +684,10 @@ fn hostile_programs_only_break_their_connection() {
         let clipboard = text("wl_data_device_manager");
         client.bind(&globals, &clipboard, 3, CLIPBOARD);
         client.send(CLIPBOARD, 1, &[DEVICE, SEAT]);
+        client.send(CLIPBOARD, 0, &[SOURCE]);
+        client.send(SOURCE, 0, &clipboard);
+        client.send(SOURCE, 2, &[7]);
+        client.send(COMPOSITOR, 0, &[ICON]);
         for (object, kind, values) in [
             (COMPOSITOR, 0, &[LAYER_SURFACE][..]),
             (LAYERS, 1, &[LAYER, LAYER_SURFACE, SURFACE]),
@@ -445,7 +706,8 @@ fn hostile_programs_only_break_their_connection() {
             assert_eq!(kind, 0);
             client.send(MENU_SHELL, 4, &values);
         }
-        let mut next = DEVICE + 1;
+        let mut next = ICON + 1;
+        let mut offer = None;
         let mut count = 0;
         while !client.server.is_broken() && count < 60 {
             count += 1;
@@ -465,6 +727,8 @@ fn hostile_programs_only_break_their_connection() {
                         next - 1
                     }
                     b's' => SURFACE,
+                    b'd' => SOURCE,
+                    b'i' => ICON * random(2),
                     b'p' => PICTURE,
                     b'c' => 1 + random(3),
                     b'f' => random(2),
@@ -497,6 +761,23 @@ fn hostile_programs_only_break_their_connection() {
                 3 => EventKind::Focused(is_pressed),
                 _ => EventKind::Text('à'),
             });
+            for (kind, values) in client.take(DEVICE) {
+                if kind == 0 {
+                    offer = Some(values[0]);
+                }
+            }
+            if let Some(id) = offer {
+                match random(6) {
+                    0 => client.send(id, 0, &[&[1], &clipboard[..]].concat()),
+                    1 => client.send_with_file(id, 1, &clipboard),
+                    2 => {
+                        client.send(id, 2, &[]);
+                        offer = None;
+                    }
+                    3 => client.send(id, 3, &[]),
+                    _ => client.send(id, 4, &[random(9), random(9)]),
+                }
+            }
             for action in core::mem::take(&mut client.actions) {
                 if let Action::Present(window, area) = action {
                     client.server.draw(window, area, |_, _, _| {});

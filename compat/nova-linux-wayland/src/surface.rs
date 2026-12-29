@@ -42,6 +42,10 @@ pub(crate) enum Role {
     Part {
         parent: u32,
     },
+    /// Segue il puntatore durante un trascinamento, dentro la finestra in cui è cominciato.
+    Icon {
+        parent: u32,
+    },
     /// La sua immagine non si usa: NOVA OS ha i propri puntatori.
     Cursor,
 }
@@ -77,6 +81,7 @@ pub(crate) struct Pending {
     /// Immagine nuova; zero la toglie.
     pub(crate) buffer: Option<u32>,
     pub(crate) scale: Option<i32>,
+    pub(crate) offset: (i32, i32),
     pub(crate) geometry: Option<Rect>,
     /// Zone cambiate, in punti e in pixel dell'immagine.
     pub(crate) damage: Rect,
@@ -103,6 +108,8 @@ pub(crate) struct Surface {
     pub(crate) above: Vec<u32>,
     /// Posizione rispetto alla superficie che la contiene.
     pub(crate) position: (i32, i32),
+    /// Spostamento dell'immagine trascinata rispetto al puntatore.
+    pub(crate) offset: (i32, i32),
 }
 
 impl Default for Surface {
@@ -119,6 +126,7 @@ impl Default for Surface {
             below: Vec::new(),
             above: Vec::new(),
             position: (0, 0),
+            offset: (0, 0),
         }
     }
 }
@@ -153,7 +161,9 @@ impl Surface {
 
     pub(crate) fn parent(&self) -> Option<u32> {
         match self.role {
-            Role::Popup { parent, .. } | Role::Part { parent } => Some(parent),
+            Role::Popup { parent, .. } | Role::Part { parent } | Role::Icon { parent } => {
+                Some(parent)
+            }
             _ => None,
         }
     }

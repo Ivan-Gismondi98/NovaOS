@@ -65,6 +65,15 @@ impl<'a> Arguments<'a> {
         text[..length].strip_suffix(b"\0").ok_or(Malformed)
     }
 
+    /// Un testo che può mancare.
+    pub(crate) fn optional_text(&mut self) -> Result<Option<&'a [u8]>, Malformed> {
+        if self.0.first_chunk() == Some(&[0; 4]) {
+            self.number()?;
+            return Ok(None);
+        }
+        self.text().map(Some)
+    }
+
     pub(crate) fn numbers<const N: usize>(&mut self) -> Result<[u32; N], Malformed> {
         let mut numbers = [0; N];
         for number in &mut numbers {
@@ -100,8 +109,14 @@ impl Event {
 
     #[must_use]
     pub(crate) fn text(self, text: &str) -> Self {
+        self.bytes(text.as_bytes())
+    }
+
+    /// Un testo del programma, che può non essere UTF-8.
+    #[must_use]
+    pub(crate) fn bytes(self, text: &[u8]) -> Self {
         let mut event = self.number(text.len() as u32 + 1);
-        event.data.extend(text.as_bytes());
+        event.data.extend(text);
         event.data.push(0);
         event.fill()
     }
