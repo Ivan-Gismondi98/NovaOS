@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use nova_compositor::style;
 use nova_display_protocol::control::{self, Access, Shown, Timing, reply};
-use nova_preferences::{Appearance, Gestures, Preferences, TimeZone, Transparency};
+use nova_preferences::{Appearance, Gestures, Preferences, TimeZone};
 use nova_renderer::VelloEngine;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
@@ -270,7 +270,7 @@ impl Server {
     fn style(&mut self, preferences: Preferences) -> bool {
         let clock = Clock::read(preferences.time_zone);
         // La misura serve solo se decide il sistema.
-        let automatic = preferences.transparency == Transparency::Auto
+        let automatic = preferences.measures_transparency()
             && self.screens.has_driver()
             && self.screens.transparency_cost().is_affordable();
         let Ok((theme, mut appearance)) = preferences.at(clock.time, automatic) else {
@@ -315,7 +315,7 @@ impl Server {
 
     /// Con altri schermi la trasparenza può non essere più conveniente, o diventarlo.
     fn adapt(&mut self) {
-        if self.is_styled && self.preferences.transparency == Transparency::Auto {
+        if self.is_styled && self.preferences.measures_transparency() {
             self.style(self.preferences);
         }
     }

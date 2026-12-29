@@ -402,7 +402,7 @@ struct Base {
     disk: Disk,
     /// Assente se sul disco non ci sono due versioni del sistema.
     slots: Option<Slots>,
-    /// Permette di correggere la data. Assente se il kernel non lo ha consegnato.
+    /// Permette di correggere la data e di cambiare il profilo di sistema. Assente se il kernel non lo ha consegnato.
     clock: Option<Handle>,
 }
 
@@ -414,6 +414,12 @@ impl Base {
             Kind::Clock => self.clock.is_some(),
             kind => self.devices.has(kind),
         }
+    }
+
+    /// Cambia il profilo di sistema, che nessun altro programma può cambiare.
+    fn set_profile(&self, profile: process::Profile) -> Result<(), CallError> {
+        let machine = self.clock.as_ref().ok_or(CallError::Unavailable)?;
+        nova_rt::set_profile(machine, profile)
     }
 
     /// Canali verso una risorsa, vedere [`Devices::connect_service`].

@@ -34,6 +34,7 @@ impl Engine {
                 let router = self.firewall.private().get(index as usize);
                 router.copied().map(Answer::Network)
             }
+            Question::GetNames => self.firewall.names().cloned().map(Answer::Names),
             _ => return Err(Refusal::Denied),
         };
         answer.map(|answer| (answer, None)).ok_or(Refusal::NotFound)
@@ -116,6 +117,17 @@ impl Engine {
                 };
                 self.change_firewall(manager, action, NETWORK, |firewall| {
                     firewall.set_place(router, place)
+                })
+            }
+            Question::SetNames(server) => {
+                let action = if server.is_some() {
+                    "nomi-cifrati"
+                } else {
+                    "nomi-in-chiaro"
+                };
+                self.change_firewall(manager, action, NETWORK, |firewall| {
+                    firewall.set_names(server);
+                    Ok(())
                 })
             }
             question => Ok(self.read_firewall(&question)),

@@ -34,13 +34,13 @@ const A: u16 = 1;
 const CNAME: u16 = 5;
 const AAAA: u16 = 28;
 
-/// Risposta a una domanda. `None` se non bisogna rispondere. `find` può dare a un nome un indirizzo IPv4 diverso,
-/// o dire che non esiste.
-pub(crate) fn answer(
-    question: &[u8],
-    router: Ipv4Addr,
-    find: impl FnOnce(&str) -> Option<Option<Ipv4Addr>>,
-) -> Option<Vec<u8>> {
+/// Porta TCP per chi chiede i nomi con una connessione cifrata: RFC 7858.
+pub const ENCRYPTED: u16 = 853;
+/// Nome di quel protocollo dentro TLS.
+pub const PROTOCOL: &str = "dot";
+
+/// Il nome chiesto, in minuscolo, e ciò che lo segue.
+fn read_name(question: &[u8]) -> Option<(String, &[u8])> {
     let mut name = String::new();
     let mut rest = question.get(HEADER..)?;
     loop {
@@ -48,17 +48,52 @@ pub(crate) fn answer(
         let label = next.get(..usize::from(*length))?;
         rest = &next[label.len()..];
         if label.is_empty() {
-            break;
+            return Some((name.to_lowercase(), rest));
         }
         if !name.is_empty() {
             name.push('.');
         }
         name.push_str(std::str::from_utf8(label).ok()?);
     }
+}
+
+/// Il nome chiesto, per ricordarlo.
+pub(crate) fn asked(question: &[u8]) -> String {
+    read_name(question).map_or_else(|| "illeggibile".into(), |(name, _)| name)
+}
+
+/// Come la risposta in chiaro, preceduta dalla lunghezza. Vuota se il router tace.
+///
+/// Anche la lunghezza della domanda non deve dire nulla: si accettano solo multipli di 128 byte, come vuole la RFC 8467.
+///
+/// # Panics
+///
+/// La domanda non è una sola, intera e riempita. Una senza lunghezza resta senza risposta.
+#[must_use]
+pub fn answer_encrypted(message: &[u8], router: Ipv4Addr) -> Vec<u8> {
+    let Some((length, question)) = message.split_first_chunk() else {
+        return Vec::new();
+    };
+    assert_eq!(usize::from(u16::from_be_bytes(*length)), question.len());
+    assert_eq!(question.len() % 128, 0, "la lunghezza rivela il nome");
+    let answer = answer(question, router, |_| None).unwrap_or_default();
+    if answer.is_empty() {
+        return answer;
+    }
+    [&(answer.len() as u16).to_be_bytes(), &*answer].concat()
+}
+
+/// Risposta a una domanda. `None` se non bisogna rispondere. `find` può dare a un nome un indirizzo IPv4 diverso,
+/// o dire che non esiste.
+pub(crate) fn answer(
+    question: &[u8],
+    router: Ipv4Addr,
+    find: impl FnOnce(&str) -> Option<Option<Ipv4Addr>>,
+) -> Option<Vec<u8>> {
+    let (name, rest) = read_name(question)?;
     // Tipo e classe concludono la domanda.
     let end = question.len() - rest.len() + 4;
     let question = question.get(..end)?;
-    let name = name.to_lowercase();
     let kind = u16::from_be_bytes([rest[0], rest[1]]);
     if name == SILENT || name == SILENT_V6 && kind == AAAA {
         return None;

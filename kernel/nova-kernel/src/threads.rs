@@ -9,8 +9,9 @@ use alloc::sync::Arc;
 use core::mem;
 use core::ptr;
 
+use nova_abi::Profile;
 use nova_hal::{Access, Context, Guard, Lock, MAX_PROCESSORS, Position, Redirection, VectorState};
-use nova_scheduler::{Affinity, Class, Leave, Limits, Place, Scheduler, ThreadId};
+use nova_scheduler::{Affinity, Class, Leave, Limits, Place, Policy, Scheduler, ThreadId};
 
 use crate::memory::{self, MemoryError, Pages};
 use crate::object::Event;
@@ -532,6 +533,25 @@ pub(crate) fn on_wake() {
     if needed {
         switch(Leave::Preempted);
     }
+}
+
+/// Cambia lo spazio del lavoro in secondo piano, da subito e per tutti i programmi.
+pub(crate) fn set_profile(profile: Profile) {
+    let policy = match profile {
+        Profile::Balanced => Policy::BALANCED,
+        Profile::Performance => Policy::PERFORMANCE,
+        Profile::Efficiency => Policy::EFFICIENCY,
+    };
+    let mut threads = THREADS.lock();
+    threads.scheduler.set_policy(policy);
+    // Chi attendeva la fine di una finestra ora può partire.
+    let notify = threads.scheduler.processor_to_notify();
+    drop(threads);
+    if let Some(processor) = notify {
+        nova_hal::wake_processor(processor);
+    }
+    // tools/nova-dev cerca questa riga.
+    println!("Profilo di sistema: {profile:?}");
 }
 
 /// Tempo di processore usato da un thread, in nanosecondi, fino al suo ultimo cambio.

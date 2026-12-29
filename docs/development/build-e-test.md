@@ -26,6 +26,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `audio/nova-system-sounds`, `audio/nova-system-sounds-client` e `audio/nova-sound-manager`: [suoni di sistema](../audio/suoni-di-sistema.md);
 - `display/nova-display-protocol`: [protocollo delle finestre](../display/finestre.md);
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
+- `network/nova-encrypted-names`: [nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati);
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);
 - `storage/nova-external-disks`: [dischi esterni](../storage/dischi-esterni.md) per i programmi;
 - `storage/nova-volume-manager`: trova le partizioni e avvia i servizi dei file;
@@ -293,6 +294,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `monitor` | [RustyMonitor](../apps/rustymonitor.md): processore e memoria di ogni applicazione, e una che viene fermata |
 | `scorciatoie` | [Scorciatoie](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) cambiate e tolte da ogni utente nelle Impostazioni, tastiera spagnola e greca con il passaggio alle lettere latine, ebraica e araba con il testo da destra a sinistra |
 | `fuso-orario` | Orologio e aspetto automatico secondo il [luogo](../apps/impostazioni.md#data-e-ora) scelto da ogni utente |
+| `nomi-cifrati` | [Nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati): server con il certificato di un altro, poi quello giusto, e nessun nome in chiaro sul cavo |
 | `ora-di-rete` | [Data e ora dalla rete](../services/orologio.md#ora-dalla-rete): server assente, certificato sbagliato, risposta cambiata, salto assurdo e ora giusta |
 | `ingrandimento` | [Tutto più grande](../decisions/0170-ingrandimento.md) sullo schermo, a scelta di ogni utente |
 | `primo-avvio` | [Permessi chiesti](../apps/scrivania.md#permessi-al-primo-avvio) prima di avviare un'applicazione: rimandati, concessi, negati |

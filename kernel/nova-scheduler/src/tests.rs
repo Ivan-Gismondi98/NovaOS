@@ -1,4 +1,6 @@
 extern crate std;
+use core::ops::Range;
+
 use std::vec::Vec;
 
 use super::*;
@@ -518,4 +520,103 @@ fn groups_end_with_their_last_thread() {
     }
     let result = scheduler.add(Class::Idle, Affinity::ANY, group, Some(UNLIMITED));
     assert_eq!(result, Err(Full));
+}
+
+#[test]
+fn performance_leaves_less_to_the_background_but_not_nothing() {
+    let mut shares = Vec::new();
+    for policy in [Policy::BALANCED, Policy::PERFORMANCE, Policy::EFFICIENCY] {
+        let mut scheduler = scheduler(1);
+        scheduler.set_policy(policy);
+        let interactive = add(&mut scheduler, Class::Interactive);
+        let background = add(&mut scheduler, Class::Background);
+        let idle = add(&mut scheduler, Class::Idle);
+        run(&mut scheduler, 1, 10_000);
+        assert!(used(&scheduler, idle) > 30, "{policy:?}");
+        let [interactive, background] = [interactive, background].map(|id| used(&scheduler, id));
+        shares.push((interactive + background / 2) / background);
+    }
+    assert_eq!(shares, [8, 32, 8]);
+}
+
+/// Processori sempre occupati finché c'è qualcosa da eseguire, che tornano a scegliere quando lo chiede lo scheduler.
+fn follow(scheduler: &mut Small, processors: usize, time: Range<u64>) {
+    let mut since = [time.start; 4];
+    let mut choices = [time.start; 4];
+    loop {
+        let next = (0..processors).min_by_key(|index| choices[*index]).unwrap();
+        let now = choices[next];
+        if now >= time.end {
+            return;
+        }
+        scheduler.switch(next, Leave::TurnEnded, now, now - since[next]);
+        since[next] = now;
+        let choice = scheduler.next_choice(next, now).unwrap_or(u64::MAX);
+        assert!(choice > now);
+        choices[next] = choice;
+        // Un processore avvisato sceglie subito, come nel kernel.
+        if let Some(other) = scheduler.processor_to_notify() {
+            choices[other] = choices[other].min(now);
+        }
+    }
+}
+
+#[test]
+fn efficiency_limits_the_background_even_on_free_processors() {
+    let mut scheduler = scheduler(2);
+    scheduler.set_policy(Policy::EFFICIENCY);
+    for class in [Class::Background, Class::Background, Class::Idle] {
+        add(&mut scheduler, class);
+    }
+    follow(&mut scheduler, 2, 0..100 * WINDOW);
+    let (_, busy) = scheduler.processors();
+    // Un quarto di due processori.
+    let share = busy / (100 * WINDOW / 100);
+    assert!((48..=52).contains(&share), "{share}");
+    let threads: Vec<_> = (0..3).filter_map(|slot| scheduler.at(slot)).collect();
+    assert!(threads.iter().all(|id| used(&scheduler, *id) > 10));
+}
+
+#[test]
+fn a_limited_background_does_not_catch_up() {
+    let mut scheduler = scheduler(1);
+    scheduler.set_policy(Policy::EFFICIENCY);
+    let interactive = add(&mut scheduler, Class::Interactive);
+    // Senza il limite riceverebbero metà del tempo.
+    let background = [(); 8].map(|()| add(&mut scheduler, Class::Background));
+    run(&mut scheduler, 1, 5000);
+    let before = used(&scheduler, interactive);
+    assert!((3700..=3800).contains(&before), "{before}");
+
+    // Con un altro profilo l'attesa accumulata non esclude chi usa il computer.
+    scheduler.set_policy(Policy::BALANCED);
+    for turn in 5001..=5100 {
+        scheduler.switch(0, Leave::TurnEnded, turn * SLICE, SLICE);
+    }
+    let gained = used(&scheduler, interactive) - before;
+    assert!((40..=60).contains(&gained), "{gained}");
+    assert!(background.iter().all(|id| used(&scheduler, *id) > 0));
+}
+
+#[test]
+fn a_contended_background_stays_below_its_limit() {
+    const PHASE: u64 = 30 * WINDOW;
+    for processors in [1, 2] {
+        let mut scheduler = scheduler(processors);
+        scheduler.set_policy(Policy::EFFICIENCY);
+        let background = [(); 2].map(|()| add(&mut scheduler, Class::Background));
+        follow(&mut scheduler, processors, 0..PHASE);
+        let time = |scheduler: &Small| -> u64 {
+            let times = background.iter().map(|id| scheduler.used(*id).unwrap());
+            times.sum()
+        };
+        let before = time(&scheduler);
+        for _ in 0..2 {
+            add(&mut scheduler, Class::Interactive);
+        }
+        follow(&mut scheduler, processors, PHASE..2 * PHASE);
+        // Un nono, come con il profilo predefinito: il limite è più alto e non toglie altro.
+        let share = (time(&scheduler) - before) * 1000 / (PHASE * processors as u64);
+        assert!((100..=120).contains(&share), "{processors}: {share}");
+    }
 }

@@ -83,6 +83,8 @@ pub(crate) enum Script {
     Zone,
     /// Data e ora da un server.
     NetworkTime,
+    /// Nomi tradotti da un server cifrato.
+    Names,
     /// Tutto più grande, a scelta di ogni utente.
     Zoom,
     Previews,
@@ -167,6 +169,7 @@ impl Script {
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
             Self::NetworkTime => "ora-di-rete",
+            Self::Names => "nomi-cifrati",
             Self::Zoom => "ingrandimento",
             Self::Previews => "anteprime",
             Self::FullScreen => "schermo-intero",
@@ -327,6 +330,10 @@ pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(
 
 pub(crate) fn check_network_time(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::NetworkTime, directory, log, end)
+}
+
+pub(crate) fn check_names(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Names, directory, log, end)
 }
 
 pub(crate) fn check_permissions(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

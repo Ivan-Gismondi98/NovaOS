@@ -18,7 +18,7 @@ mod usage;
 pub use message::{MAX_DATA, MAX_HANDLES, MESSAGE_VERSION, MessageHeader};
 pub use process::{
     DEFAULT_STACK_PAGES, Limits, MANY_THREADS, MAX_STACK_PAGES, Outcome, PROCESS_THREADS, Priority,
-    START_VERSION, StartHeader,
+    Profile, START_VERSION, StartHeader,
 };
 pub use rights::Rights;
 pub use thread::{THREAD_VERSION, ThreadHeader};
@@ -211,6 +211,9 @@ pub enum Call {
     /// come handle la toglie soltanto. Argomenti: handle dell'evento, con il diritto [`Rights::SIGNAL`], e i due numeri di
     /// pagine, da confrontare con [`Usage::pages`].
     WatchMemory = 50,
+    /// Cambia il profilo di sistema, da subito e per tutti. All'avvio è [`Profile::Balanced`]. Argomenti: handle
+    /// dell'intero computer, con il diritto [`Rights::WRITE`], e un [`Profile`].
+    SetProfile = 51,
 }
 
 /// Byte che si possono chiedere insieme a [`Call::Random`].
@@ -390,6 +393,7 @@ impl Call {
             Self::WritePort,
             Self::Random,
             Self::WatchMemory,
+            Self::SetProfile,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -501,10 +505,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..51 {
+        for number in 0..52 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(51), None);
+        assert_eq!(Call::from_number(52), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

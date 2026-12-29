@@ -1,0 +1,11 @@
+# Chiede gli indirizzi dei nomi a un server cifrato, se un amministratore ne ha scelto uno. Riceve le domande dal servizio
+# di rete, senza sapere quale programma le ha fatte. Non vede la scheda di rete, i file o le finestre.
+pagine = 1000
+stack = 64
+thread = 2
+# Il servizio di rete, se si blocca, viene sostituito prima.
+risposta = 15000
+# Un computer può non avere una rete.
+dipendenze = rete?
+# Autorità in più, oltre a quelle riconosciute da tutti, in formato DER. Le mette chi prepara il computer.
+cartella = lettura autorita

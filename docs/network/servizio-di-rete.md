@@ -46,6 +46,16 @@ standard/editor uscita pubblica tcp 192.0.2.0/24 80-443
 - I collegamenti di questo computer con sé stesso non sono mai bloccati.
 - Finché le regole non sono state lette, le applicazioni non usano la rete. Se poi il servizio dei permessi si interrompe valgono le ultime.
 
+## Nomi cifrati
+
+Di solito gli indirizzi dei nomi li dà il server indicato dalla rete, in chiaro. Un amministratore può invece scegliere un server che usa DNS su TLS, dalla [pagina Rete](../apps/impostazioni.md#rete): indirizzo e nome del certificato. All'inizio nessuno è scelto. I motivi sono nella decisione [0283](../decisions/0283-nomi-cifrati.md).
+
+1. Il servizio dei permessi conserva la scelta in `firewall.txt`, con la riga `nomi 9.9.9.9 dns.esempio.it`.
+2. Il servizio di rete non traduce più i nomi: li passa a `nomi-cifrati`, che è `network/nova-encrypted-names`.
+3. `nomi-cifrati` si collega alla porta 853, controlla il certificato e solo allora invia le domande, tutte lunghe un multiplo di 128 byte.
+
+**Nessun nome torna in chiaro.** Se il server non risponde, non dimostra di essere quello scelto, o il servizio si interrompe, il nome resta senza indirizzo. La pagina Rete dice perché.
+
 ## Come funziona
 
 | Passaggio | Da che cosa passa |
@@ -100,6 +110,8 @@ In QEMU, scenario `rete`:
 
 Scenario `schede-a-caldo`: una scheda collegata a computer acceso, poi tolta e ricollegata durante una connessione, che riprende.
 
+Scenario `nomi-cifrati`: un server con il certificato di un altro non riceve nessun nome, e i programmi non trovano gli indirizzi; con quello giusto sì. La rete simulata controlla che nessun nome sia passato in chiaro.
+
 Scenario `vpn`: vedere [VPN WireGuard](vpn-wireguard.md#prove).
 
 Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, rete pubblica e poi privata, biglietti non validi. Poi la stessa applicazione usa la rete, con la libreria standard, solo dopo il consenso dell'utente. Risponde la rete simulata da `network/nova-net-simulator`, che `cargo nova` collega a QEMU con un socket locale.
@@ -110,6 +122,7 @@ Scenario `permessi`: regole aggiunte e tolte mentre le connessioni sono aperte, 
 - Dalle [Impostazioni](../apps/impostazioni.md#rete) si scelgono la fiducia nella rete e le applicazioni bloccate. Le regole con indirizzi e porte si creano solo con `services/nova-permissions-client`.
 - Se il servizio dei permessi si interrompe e riparte, le regole temporanee si perdono.
 - Chi conosce l'indirizzo della scheda di un router può imitarlo. Le reti con il solo IPv6 restano pubbliche.
+- I nomi cifrati sono provati con un server simulato, mai con uno vero. Non nascondono l'indirizzo del sito, né il nome che molte connessioni dichiarano all'inizio.
 - Le regole non riguardano la traduzione dei nomi, che il servizio di rete chiede per conto dei programmi.
 - Un servizio della rete di casa pubblicato su Internet si raggiunge anche dall'indirizzo pubblico, senza `rete-locale`: il computer non può riconoscerlo.
 - Se il servizio si interrompe, le applicazioni già avviate devono ripartire per usare di nuovo la rete. Quelle avviate dopo la trovano subito: vedere [Se un servizio si interrompe](../apps/gestore-delle-applicazioni.md#se-un-servizio-si-interrompe).

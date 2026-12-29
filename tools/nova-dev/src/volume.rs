@@ -953,6 +953,11 @@ fn add_services(directory: &Path) -> Result<(), Error> {
             "services/nova-network-time",
             std_library::network_time(),
         ),
+        (
+            nova_net_protocol::names::TRANSLATOR,
+            "network/nova-encrypted-names",
+            std_library::encrypted_names(),
+        ),
     ] {
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
@@ -1320,7 +1325,11 @@ fn prepare_desktop<'a>(
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         let has_permissions = matches!(
             script,
-            Script::Settings | Script::Network | Script::Packages | Script::Permissions
+            Script::Settings
+                | Script::Network
+                | Script::Names
+                | Script::Packages
+                | Script::Permissions
         );
         if name == "ricette" {
             // Altrove si avvierebbe solo dopo le domande.
@@ -1375,9 +1384,11 @@ fn prepare_desktop<'a>(
             (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], favorites)
         }
         Script::Settings => (&[(1001, GLASS)][..], ""),
-        Script::Network | Script::NetworkTime | Script::Shortcuts | Script::Zoom => {
-            (&[(1001, DEEP_BLUE)][..], "")
-        }
+        Script::Network
+        | Script::NetworkTime
+        | Script::Names
+        | Script::Shortcuts
+        | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -1546,14 +1557,21 @@ fn prepare_desktop<'a>(
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("correzione.txt"), DATE_CORRECTION)?;
     }
+    if script == Script::Names {
+        let folder = content.join("permessi");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("firewall.txt"), names_file("altro.prova"))?;
+    }
+    if matches!(script, Script::NetworkTime | Script::Names) {
+        let folder = content.join("autorita");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;
+    }
     if script == Script::NetworkTime {
         let folder = content.join("orologio");
         fs::create_dir_all(&folder)?;
         // Scelto prima della prova: non risponde.
         fs::write(folder.join("rete.txt"), "server = annunci.prova\n")?;
-        let folder = content.join("autorita");
-        fs::create_dir_all(&folder)?;
-        fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;
     }
     if !matches!(
         script,
@@ -1972,7 +1990,7 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
-            "\ndock = {dock}\ndimensione-dock = {size}\npulsanti-finestre = sinistra\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
+            "\ndock = {dock}\ndimensione-dock = {size}\npulsanti-finestre = sinistra\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\nenergia = equilibrato\n"
         )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
@@ -2114,7 +2132,7 @@ pub(crate) fn check_zone(directory: &Path) -> Result<(), Error> {
     for (user, zone) in [(1000, "Asia/Tokyo"), (1001, "Pacific/Auckland")] {
         let path = format!("/preferenze/{user}.txt");
         let text = String::from_utf8(read_file(&volume, &path)?)?;
-        if !text.ends_with(&format!("\nfuso-orario = {zone}\n")) {
+        if !text.ends_with(&format!("\nfuso-orario = {zone}\nenergia = equilibrato\n")) {
             return Err(format!("fuso orario dell'utente {user} inatteso").into());
         }
     }
@@ -2159,6 +2177,28 @@ pub(crate) fn check_network_time(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Il file delle protezioni, con il solo server dei nomi. L'indirizzo è quello del router simulato.
+fn names_file(server: &str) -> String {
+    format!("nova-firewall 1\nnomi 10.0.2.2 {server}\n")
+}
+
+/// Il server scelto vale anche al prossimo avvio, e il registro dice chi l'ha cambiato.
+pub(crate) fn check_names(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let server = names_file(nova_net_simulator::tls::VALID);
+    expect_file(&volume, "/permessi/firewall.txt", server.as_bytes())?;
+    let mut changes = read_operations(&volume)?;
+    changes.retain(|change| change.starts_with("permessi "));
+    let expected = [
+        "permessi amministrazione-firewall mario riuscita",
+        "permessi nomi-cifrati rete riuscita",
+    ];
+    if changes != expected {
+        return Err(format!("modifiche inattese: {changes:#?}").into());
+    }
+    Ok(())
+}
+
 /// Ciò che i due utenti hanno fatto è sul disco, ognuno nella propria cartella.
 pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
@@ -2196,7 +2236,7 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
 /// Le scelte fatte nelle impostazioni sono sul disco, ognuna per il suo utente.
 pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    let expected = |color: &str, dark: &str, transparency: &str, dock: &str| {
+    let expected = |color: &str, dark: &str, transparency: &str, dock: &str, energy: &str| {
         format!(
             "versione = 1\n\
              tema-chiaro = pure\n\
@@ -2212,11 +2252,11 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              dock = {dock}\n\
              dimensione-dock = 100%\n\
              pulsanti-finestre = sinistra\n\
-             lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
+             lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\nenergia = {energy}\n"
         )
     };
-    let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
-    let anna = expected("tema", "cosmic", "accesa", "basso");
+    let mario = expected("#1a7f37", "deep-blue", "auto", "lato", "efficienza");
+    let anna = expected("tema", "cosmic", "accesa", "basso", "prestazioni");
     let choices = "nova-permessi 1\n\
                    1000 standard ricette rete consenti\n\
                    1000 standard ricette microfono nega\n";
@@ -2390,7 +2430,7 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     dock = tema\n\
                     dimensione-dock = 100%\n\
                     pulsanti-finestre = sinistra\n\
-                    lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n";
+                    lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\nenergia = equilibrato\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),

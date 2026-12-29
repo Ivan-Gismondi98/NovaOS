@@ -65,7 +65,11 @@ impl Server {
             .unwrap()
             .with_no_client_auth()
             .with_cert_resolver(Arc::new(Certificates));
-        config.alpn_protocols = vec![PROTOCOL.into(), crate::time::PROTOCOL.into()];
+        config.alpn_protocols = vec![
+            PROTOCOL.into(),
+            crate::time::PROTOCOL.into(),
+            crate::names::PROTOCOL.into(),
+        ];
         Self(Arc::new(config))
     }
 
