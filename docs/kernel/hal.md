@@ -1,6 +1,6 @@
 # HAL e gestione delle eccezioni
 
-`kernel/nova-hal` contiene il codice che dipende dal processore. `kernel/nova-kernel` usa solo i nomi esportati dal crate, uguali per ogni architettura. Oggi esiste soltanto x86-64: ARM64 richiederà un nuovo modulo accanto a `x86_64`, con le stesse funzioni, oltre a un punto di ingresso e a uno script del linker.
+`kernel/nova-hal` contiene il codice che dipende dal processore. `kernel/nova-kernel` usa solo i nomi esportati dal crate, uguali per ogni architettura. x86-64 è completa. ARM64 arriva al primo thread, senza programmi né driver: vedere [Kernel su ARM64](arm64.md). Il resto di questa pagina descrive x86-64.
 
 ## Che cosa offre
 
@@ -14,6 +14,7 @@
 | `init_processor`, `flush_all_processors` | Altri processori: vedere [Processori](processori.md) |
 | `Context`, `switch_context` | Cambio di contesto: vedere [Thread](thread.md) |
 | `run_user`, `leave_user`, `set_user_handlers` | Codice utente e chiamate: vedere [Processi](processi.md) |
+| `MISSING`, `ARCHITECTURE` | Parti che mancano a un'architettura, e il suo nome |
 | `cpu_info` | Legge produttore e modello del processore |
 | `halt` | Ferma il processore |
 | `provoke`, `exit_emulator` | Servono solo alle prove in QEMU |

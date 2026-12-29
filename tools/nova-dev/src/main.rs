@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod arm64;
 mod backups;
 mod cargo;
 mod check;

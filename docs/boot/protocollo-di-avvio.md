@@ -84,11 +84,19 @@ Su x86-64:
 - tabelle di pagina a quattro livelli, con il divieto di esecuzione attivo. La metà inferiore è quella del firmware;
 - in `rdi` l'indirizzo di `RawBootInfo` nella mappa diretta. Con Limine vale zero, e lo stato è quello del [suo protocollo](https://github.com/Limine-Bootloader/limine-protocol/blob/trunk/PROTOCOL.md), revisione di base 6.
 
+Su ARM64, solo con Limine e la revisione di base 6 del suo protocollo:
+
+- livello di eccezione 1, oppure 2 con l'estensione VHE; interrupt disabilitati, un solo processore attivo, servizi di avvio del firmware conclusi;
+- tabelle di pagina a quattro livelli da 4 KiB. La metà superiore è del loader, quella inferiore è libera;
+- `x0` vale zero. Il kernel sceglie subito il proprio stack.
+
+Lo spazio superiore comincia a `0xffff_0000_0000_0000` su ARM64 e a `0xffff_8000_0000_0000` su x86-64: la mappa diretta deve starci. Il resto dei dati è uguale. Il caricatore in prova funziona solo su x86-64.
+
 Il kernel è un file ELF rilocabile, collegato negli ultimi 2 GiB dello spazio virtuale. Codice, dati costanti e dati modificabili stanno in segmenti distinti: nessuno è insieme scrivibile ed eseguibile. La base cambia a ogni avvio (KASLR).
 
 Il kernel sostituisce le tabelle di chi lo ha caricato subito dopo aver letto i dati di avvio: vedere [Memoria del kernel](../kernel/memoria.md).
 
-Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con la convenzione System V, senza registri in virgola mobile.
+Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con la convenzione C dell'architettura, senza registri in virgola mobile.
 
 ## Parametri riconosciuti
 

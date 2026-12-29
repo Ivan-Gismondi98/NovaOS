@@ -26,7 +26,7 @@ pub struct SerialPort(());
 
 impl SerialPort {
     #[must_use]
-    pub fn com1() -> Self {
+    pub fn first() -> Self {
         Self(())
     }
 

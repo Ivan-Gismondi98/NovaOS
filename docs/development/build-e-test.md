@@ -87,6 +87,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
+| QEMU per ARM64 e firmware AAVMF | verificati con 8.2.2 e 2024.02 (Ubuntu 24.04) | scenari `arm64-*`, tralasciati con un messaggio se manca QEMU |
 | e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
@@ -120,7 +121,7 @@ Prima di aprire una pull request è sufficiente `cargo nova check`. Per corregge
 
 I comandi terminano con codice 0 se tutto è riuscito, 1 se un controllo fallisce e 2 se gli argomenti non sono validi.
 
-I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila solo per `x86_64-unknown-none` e il programma UEFI per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
+I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila per `x86_64-unknown-none` e, [in parte](../kernel/arm64.md), per `aarch64-unknown-none-softfloat`, il programma UEFI per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
 
 ## Avvio di NOVA OS in QEMU
 
@@ -337,6 +338,12 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `topologia` | Quattro thread si distribuiscono tra i core di due CPU con otto processori, e ogni processore riceve memoria vicina |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
+| `arm64-avvio`, `arm64-dati` | Su [ARM64](../kernel/arm64.md) il kernel arriva al primo thread, con i dati di avvio convalidati, il modulo, la data e lo schermo |
+| `arm64-interruzione`, `arm64-panic`, `arm64-istruzione`, `arm64-pagina`, `arm64-scrittura`, `arm64-esecuzione`, `arm64-stack` | Come gli scenari senza prefisso |
+| `arm64-memoria`, `arm64-liberata`, `arm64-guardia`, `arm64-mappa-codice`, `arm64-mappa-dati`, `arm64-utente`, `arm64-utente-codice` | Come sopra, per le tabelle di pagina e le protezioni |
+| `arm64-tempo`, `arm64-thread`, `arm64-processori` | Come sopra, con timer, due e quattro processori |
+| `arm64-virtualizzazione` | Come `arm64-processori`, con il kernel al livello di eccezione 2 |
+| `arm64-spegnimento-diretto` | Il kernel ferma gli altri processori e spegne la macchina attraverso il firmware |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
 `cargo nova scenarios` li esegue tutti, senza usare più processori virtuali di quelli reali. Da `panic` a `stack`, da `liberata` a `utente-codice` e in `liberata-altro` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
@@ -344,6 +351,16 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 `cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
 
 **Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot, tranne quelle temporanee di `avvio-protetto` e `rustysecurity-protetto`, e non vanno copiate su dischi o chiavette.
+
+### Scenari ARM64
+
+Gli scenari `arm64-*` avviano lo stesso kernel, compilato per ARM64, sulla macchina `virt` di QEMU con un processore Cortex-A76 emulato. Servono i pacchetti `qemu-system-arm` e `qemu-efi-aarch64`.
+
+```sh
+cargo nova run --scenario arm64-avvio
+```
+
+`NOVA_QEMU_ARM64` indica un altro eseguibile di QEMU; `NOVA_ARM64_FIRMWARE_CODE` e `NOVA_ARM64_FIRMWARE_VARS`, insieme, un altro firmware. L'opzione `--kvm` qui non ha effetto.
 
 ### Con il processore reale
 

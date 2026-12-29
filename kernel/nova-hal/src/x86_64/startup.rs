@@ -9,7 +9,10 @@ use core::mem::offset_of;
 use core::ptr;
 
 use super::{interrupts, registers};
-use crate::{PAGE_SIZE, StartupError};
+use crate::{ControllerId, PAGE_SIZE, StartupError};
+
+/// [`write_startup_page`] accetta solo una pagina sotto il primo MiB.
+pub const STARTS_IN_LOW_MEMORY: bool = true;
 
 const FEATURES: u32 = 0xc000_0080;
 /// Indica che i 64 bit sono attivi: lo imposta il processore, non si può scrivere.
@@ -208,7 +211,7 @@ pub fn protected_entry(page: u64) -> u64 {
 /// # Safety
 ///
 /// Il processore non deve eseguire codice del kernel: perderebbe il proprio stato.
-pub unsafe fn reset_processor(controller: u8) {
+pub unsafe fn reset_processor(controller: ControllerId) {
     const INIT: u32 = 0b101 << 8;
     interrupts::send(controller, INIT);
 }
@@ -219,7 +222,7 @@ pub unsafe fn reset_processor(controller: u8) {
 /// # Safety
 ///
 /// `physical` deve essere l'indirizzo di una pagina già scritta.
-pub unsafe fn start_processor(controller: u8, physical: u64) {
+pub unsafe fn start_processor(controller: ControllerId, physical: u64) {
     const STARTUP: u32 = 0b110 << 8;
     interrupts::send(controller, STARTUP | (physical / PAGE_SIZE) as u32 & 0xff);
 }

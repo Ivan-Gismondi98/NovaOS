@@ -6,7 +6,7 @@ use std::thread;
 
 use crate::cli::VmOptions;
 use crate::desktop::Script;
-use crate::{Error, engine, image, linux, natural_voice, std_library, vm, volume};
+use crate::{Error, arm64, engine, image, linux, natural_voice, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -386,6 +386,8 @@ pub(crate) enum Program {
     Kernel,
     /// Il programma UEFI di prova, avviato direttamente dal firmware.
     Uefi,
+    /// Il kernel per ARM64, avviato dal caricatore.
+    Arm64Kernel,
 }
 
 /// Ciò che avvia `cargo nova desktop`. Non è tra le prove: termina quando lo decide chi lo usa.
@@ -451,6 +453,27 @@ const fn fatal(
         processor: Processor::Basic,
         processors: 1,
         exit_code: KERNEL_FAILURE,
+        messages,
+    }
+}
+
+/// Prova del kernel per ARM64. Il nome comincia con [`arm64::PREFIX`](crate::arm64::PREFIX).
+const fn arm64(
+    name: &'static str,
+    description: &'static str,
+    exit_code: i32,
+    messages: &'static [&'static str],
+) -> Scenario {
+    Scenario {
+        name,
+        description,
+        program: Program::Arm64Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::None,
+        processor: Processor::Basic,
+        processors: 1,
+        exit_code,
         messages,
     }
 }
@@ -4235,6 +4258,229 @@ pub(crate) const ALL: &[Scenario] = &[
             "NOVA OS: prova di avvio completata",
         ],
     },
+    arm64(
+        "arm64-avvio",
+        "ARM64: il kernel parte con la sola seriale e arriva al primo thread",
+        KERNEL_SUCCESS,
+        &[
+            KERNEL_STARTED,
+            "Processore: ARM, Cortex-A76",
+            "Framebuffer: assente",
+            "ACPI: revisione 2",
+            "Moduli: 0",
+            MEMORY_READY,
+            "dati non eseguibili, PXN attivo, PAN attivo",
+            "Interrupt attivi",
+            "Avvio incompleto su ARM64: mancano programmi e driver",
+            KERNEL_FINISHED,
+        ],
+    ),
+    Scenario {
+        optional_data: true,
+        ..arm64(
+            "arm64-dati",
+            "ARM64: il kernel riceve anche un modulo e uno schermo, su cui mostra il logo",
+            KERNEL_SUCCESS,
+            &[
+                KERNEL_STARTED,
+                // L'inizio del numero di secondi impostato da `arm64.rs`.
+                "Data di avvio: 18935534",
+                "Framebuffer: ",
+                "Modulo: prova, 27 byte",
+                "Moduli: 1",
+                "Schermata di avvio mostrata",
+                "Data provata",
+                "Schermata di avvio verificata",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    arm64(
+        "arm64-memoria",
+        "ARM64: assegnazione e restituzione di pagine e heap",
+        KERNEL_SUCCESS,
+        &[
+            KERNEL_STARTED,
+            MEMORY_READY,
+            "Pagine fisiche provate",
+            "Pagine virtuali provate",
+            "Heap provato",
+            KERNEL_FINISHED,
+        ],
+    ),
+    arm64(
+        "arm64-tempo",
+        "ARM64: orologio, timer e lavoro rinviato",
+        KERNEL_SUCCESS,
+        &[
+            "Interrupt attivi",
+            "Orologio provato",
+            "Timer provati",
+            "Attesa degli interrupt provata",
+            KERNEL_FINISHED,
+        ],
+    ),
+    Scenario {
+        processors: 2,
+        ..arm64(
+            "arm64-thread",
+            "ARM64: thread, attese e suddivisione del tempo",
+            KERNEL_SUCCESS,
+            &[
+                "Thread provati: 2000",
+                "Attese provate",
+                "Suddivisione del tempo provata",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        processors: 4,
+        ..arm64(
+            "arm64-processori",
+            "ARM64: quattro processori usano insieme la memoria",
+            KERNEL_SUCCESS,
+            &[
+                "Processori: 4, in uso 4",
+                "Processori provati: 4",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        processor: Processor::Modern,
+        processors: 4,
+        ..arm64(
+            "arm64-virtualizzazione",
+            "ARM64: come arm64-processori, con le estensioni di virtualizzazione",
+            KERNEL_SUCCESS,
+            &[
+                KERNEL_STARTED,
+                "Processori: 4, in uso 4",
+                "Processori provati: 4",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        processors: 4,
+        ..arm64(
+            "arm64-spegnimento-diretto",
+            "ARM64: il kernel spegne il computer attraverso il firmware",
+            0,
+            &["Processori: 4, in uso 4", "Spegnimento del computer"],
+        )
+    },
+    arm64(
+        "arm64-interruzione",
+        "ARM64: il kernel riprende dopo un'eccezione",
+        KERNEL_SUCCESS,
+        &[KERNEL_STARTED, "Eccezione: ", "(BRK)", KERNEL_FINISHED],
+    ),
+    arm64(
+        "arm64-panic",
+        "ARM64: panic del kernel",
+        KERNEL_FAILURE,
+        &[
+            KERNEL_STARTED,
+            "[PANIC]",
+            "kernel/nova-kernel/src/tests.rs",
+            "panic richiesto dalla prova",
+        ],
+    ),
+    arm64(
+        "arm64-istruzione",
+        "ARM64: istruzione non valida",
+        KERNEL_FAILURE,
+        &[
+            KERNEL_STARTED,
+            "[PANIC]",
+            "istruzione non valida",
+            "file del kernel",
+        ],
+    ),
+    arm64(
+        "arm64-pagina",
+        "ARM64: lettura di memoria non mappata",
+        KERNEL_FAILURE,
+        &[
+            KERNEL_STARTED,
+            "[PANIC]",
+            "lettura all'indirizzo 0x1000, pagina assente",
+            "file del kernel",
+        ],
+    ),
+    arm64(
+        "arm64-scrittura",
+        "ARM64: scrittura nel codice del kernel",
+        KERNEL_FAILURE,
+        &[
+            KERNEL_STARTED,
+            "[PANIC]",
+            "scrittura all'indirizzo 0xffffffff",
+            "accesso vietato",
+            "file del kernel",
+        ],
+    ),
+    arm64(
+        "arm64-esecuzione",
+        "ARM64: esecuzione di dati",
+        KERNEL_FAILURE,
+        &[
+            KERNEL_STARTED,
+            "[PANIC]",
+            "esecuzione all'indirizzo 0xffffffff",
+            "accesso vietato",
+        ],
+    ),
+    arm64(
+        "arm64-stack",
+        "ARM64: stack del kernel esaurito",
+        KERNEL_FAILURE,
+        &[
+            KERNEL_STARTED,
+            "[PANIC]",
+            "stack del kernel esaurito",
+            "pagina assente",
+            "file del kernel",
+        ],
+    ),
+    arm64(
+        "arm64-liberata",
+        "ARM64: lettura di una pagina restituita",
+        KERNEL_FAILURE,
+        &["[PANIC]", "lettura all'indirizzo", "pagina assente"],
+    ),
+    arm64(
+        "arm64-guardia",
+        "ARM64: scrittura prima di un'area di pagine",
+        KERNEL_FAILURE,
+        &["[PANIC]", "scrittura all'indirizzo", "pagina assente"],
+    ),
+    arm64(
+        "arm64-mappa-codice",
+        "ARM64: scrittura nel codice del kernel dalla mappa diretta",
+        KERNEL_FAILURE,
+        &["[PANIC]", "scrittura all'indirizzo", "accesso vietato"],
+    ),
+    arm64(
+        "arm64-mappa-dati",
+        "ARM64: esecuzione dalla mappa diretta",
+        KERNEL_FAILURE,
+        &["[PANIC]", "esecuzione all'indirizzo", "accesso vietato"],
+    ),
+    arm64(
+        "arm64-utente",
+        "ARM64: il kernel legge una pagina dei programmi",
+        KERNEL_FAILURE,
+        &["[PANIC]", "lettura all'indirizzo", "accesso vietato"],
+    ),
+    arm64(
+        "arm64-utente-codice",
+        "ARM64: il kernel esegue una pagina dei programmi",
+        KERNEL_FAILURE,
+        &["[PANIC]", "esecuzione all'indirizzo", "accesso vietato"],
+    ),
 ];
 
 pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
@@ -4246,7 +4492,12 @@ pub(crate) fn find(name: &str) -> Option<&'static Scenario> {
 /// I processori virtuali in uso non superano quelli reali: altrimenti chi attende un altro
 /// processore virtuale resta fermo a lungo e le prove possono superare il tempo massimo.
 pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), Error> {
-    let builder = image::Builder::prepare(&[Program::Kernel, Program::Uefi], loader)?;
+    let has_arm64 = arm64::is_available();
+    let mut programs = vec![Program::Kernel, Program::Uefi];
+    if has_arm64 {
+        programs.push(Program::Arm64Kernel);
+    }
+    let builder = image::Builder::prepare(&programs, loader)?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
     std_library::programs()?;
     linux::programs()?;
@@ -4274,6 +4525,13 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 // Compilare Servo richiede fino a un'ora: si fa solo a richiesta.
                 println!(
                     "Scenario {}: tralasciato, manca `cargo nova engine --test`.",
+                    scenario.name
+                );
+                continue;
+            }
+            if scenario.program == Program::Arm64Kernel && !has_arm64 {
+                println!(
+                    "Scenario {}: tralasciato, manca il pacchetto qemu-system-arm.",
                     scenario.name
                 );
                 continue;

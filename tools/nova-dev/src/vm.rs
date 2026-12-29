@@ -12,12 +12,12 @@ use std::{env, fs, io, path, process, thread};
 use crate::check::{Check, Function};
 use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
-use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
+use crate::scenario::{Devices, Interface, Medium, Program, Scenario, Second};
 use crate::{
-    Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
-    interaction, known_cards, linux, messages, network, portable, preferences, qmp, repairs,
-    screen, sdk, secure_boot, sharing, sound, std_library, suspension, timing, usb, volume,
-    windows,
+    Error, arm64, backups, components, desktop, disk, external, hotplug, input, installation,
+    installed, interaction, known_cards, linux, messages, network, portable, preferences, qmp,
+    repairs, screen, sdk, secure_boot, sharing, sound, std_library, suspension, timing, usb,
+    volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -584,21 +584,35 @@ fn start_in(
     image: Option<(&Path, &Scenario)>,
     changes: impl FnOnce(&mut Command, Vec<OsString>) -> Vec<OsString>,
 ) -> Result<Qemu, Error> {
+    let arm64 = image.filter(|(_, scenario)| scenario.program == Program::Arm64Kernel);
+    let (variables, defaults, package) = if arm64.is_some() {
+        (
+            arm64::FIRMWARE_VARIABLES,
+            arm64::UBUNTU_FIRMWARE,
+            "qemu-efi-aarch64",
+        )
+    } else {
+        (
+            ["NOVA_OVMF_CODE", "NOVA_OVMF_VARS"],
+            [UBUNTU_OVMF_CODE, UBUNTU_OVMF_VARS],
+            "ovmf",
+        )
+    };
     let firmware = Firmware::locate(
-        options
-            .ovmf_code
-            .clone()
-            .or_else(|| env_path("NOVA_OVMF_CODE")),
-        options
-            .ovmf_vars
-            .clone()
-            .or_else(|| env_path("NOVA_OVMF_VARS")),
+        options.ovmf_code.clone().or_else(|| env_path(variables[0])),
+        options.ovmf_vars.clone().or_else(|| env_path(variables[1])),
+        defaults,
+        package,
     )?;
     let accelerator = Accelerator::choose(options.kvm, image.map(|(_, scenario)| scenario));
     if accelerator == Accelerator::Kvm {
         check_kvm()?;
     }
-    let qemu = env::var_os("NOVA_QEMU").unwrap_or_else(|| DEFAULT_QEMU.into());
+    let qemu = if arm64.is_some() {
+        arm64::qemu()
+    } else {
+        env::var_os("NOVA_QEMU").unwrap_or_else(|| DEFAULT_QEMU.into())
+    };
 
     // Il firmware scrive nelle proprie variabili: si lavora su una copia, mai sull'originale.
     let vars = directory.join("vars.fd");
@@ -610,7 +624,10 @@ fn start_in(
     if image.is_some_and(|(_, scenario)| has_sound(scenario.devices)) {
         command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
-    let mut args = qemu_args(accelerator, &firmware.code, &vars, log, image)?;
+    let mut args = match arm64 {
+        Some((image, scenario)) => arm64::qemu_args(&firmware.code, &vars, log, image, scenario)?,
+        None => qemu_args(accelerator, &firmware.code, &vars, log, image)?,
+    };
     if let Some(socket) = &options.debugger {
         let socket = format!("unix:{},server=on,wait=off", option_value(socket)?);
         args.extend(["-S", "-gdb", &socket].map(OsString::from));
@@ -644,7 +661,10 @@ enum Accelerator {
 
 impl Accelerator {
     fn choose(kvm: bool, scenario: Option<&Scenario>) -> Self {
-        if kvm && !scenario.is_some_and(|scenario| scenario.processor.is_specific()) {
+        let needs_emulation = scenario.is_some_and(|scenario| {
+            scenario.processor.is_specific() || scenario.program == Program::Arm64Kernel
+        });
+        if kvm && !needs_emulation {
             Self::Kvm
         } else {
             Self::Tcg
@@ -694,19 +714,24 @@ struct Firmware {
 
 impl Firmware {
     /// Codice e variabili devono provenire dalla stessa build, quindi si indicano insieme.
-    fn locate(code: Option<PathBuf>, vars: Option<PathBuf>) -> Result<Self, Error> {
+    fn locate(
+        code: Option<PathBuf>,
+        vars: Option<PathBuf>,
+        [default_code, default_vars]: [&str; 2],
+        package: &str,
+    ) -> Result<Self, Error> {
         let firmware = match (code, vars) {
             (Some(code), Some(vars)) => Self { code, vars },
             (None, None) => Self {
-                code: UBUNTU_OVMF_CODE.into(),
-                vars: UBUNTU_OVMF_VARS.into(),
+                code: default_code.into(),
+                vars: default_vars.into(),
             },
-            _ => return Err("indica insieme il codice e le variabili di OVMF".into()),
+            _ => return Err("indica insieme il codice e le variabili del firmware".into()),
         };
         for file in [&firmware.code, &firmware.vars] {
             if !file.is_file() {
                 return Err(format!(
-                    "firmware OVMF non trovato: {}. Installa il pacchetto ovmf o indica i file \
+                    "firmware UEFI non trovato: {}. Installa il pacchetto {package} o indica i file \
                      con --ovmf-code e --ovmf-vars",
                     file.display()
                 )
@@ -1642,7 +1667,7 @@ fn isolation_table(card: u8) -> Vec<u8> {
 }
 
 /// Nelle opzioni di QEMU la virgola separa i campi: in un valore va raddoppiata.
-fn option_value(path: &Path) -> Result<String, Error> {
+pub(crate) fn option_value(path: &Path) -> Result<String, Error> {
     let text = path
         .to_str()
         .ok_or_else(|| format!("il percorso non è UTF-8 valido: {}", path.display()))?;
@@ -1966,17 +1991,25 @@ mod tests {
         assert_ne!(WorkDir::name(1), WorkDir::name(1));
     }
 
+    fn locate(code: Option<&str>, vars: Option<&str>) -> Result<Firmware, Error> {
+        Firmware::locate(
+            code.map(PathBuf::from),
+            vars.map(PathBuf::from),
+            [UBUNTU_OVMF_CODE, UBUNTU_OVMF_VARS],
+            "ovmf",
+        )
+    }
+
     #[test]
     fn firmware_files_must_be_given_together() {
-        let error = Firmware::locate(Some("code.fd".into()), None).unwrap_err();
+        let error = locate(Some("code.fd"), None).unwrap_err();
         assert!(error.to_string().contains("insieme"));
-        assert!(Firmware::locate(None, Some("vars.fd".into())).is_err());
+        assert!(locate(None, Some("vars.fd")).is_err());
     }
 
     #[test]
     fn missing_firmware_is_reported_with_its_path() {
-        let error = Firmware::locate(Some("manca-code.fd".into()), Some("manca-vars.fd".into()))
-            .unwrap_err();
+        let error = locate(Some("manca-code.fd"), Some("manca-vars.fd")).unwrap_err();
         assert!(error.to_string().contains("manca-code.fd"));
     }
 
@@ -2017,7 +2050,10 @@ mod tests {
     fn kvm_is_optional_and_never_replaces_a_specific_processor() {
         for scenario in crate::scenario::ALL {
             assert_eq!(Accelerator::choose(false, Some(scenario)), Accelerator::Tcg);
-            let expected = if scenario.processor.is_specific() {
+            // Il processore del computer di prova non esegue il kernel per ARM64.
+            let is_emulated =
+                scenario.processor.is_specific() || scenario.program == Program::Arm64Kernel;
+            let expected = if is_emulated {
                 Accelerator::Tcg
             } else {
                 Accelerator::Kvm

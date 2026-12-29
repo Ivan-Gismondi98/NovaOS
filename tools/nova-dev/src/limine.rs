@@ -22,6 +22,11 @@ const PROGRAM: File = (
     "BOOTX64.EFI",
     "fd626947031dda41f0c2f972c17d0efa8d703a4ca8098dbf10b9af55da564c68",
 );
+/// Come sopra, per ARM64.
+const ARM64_PROGRAM: File = (
+    "BOOTAA64.EFI",
+    "daede28eb2d98b51855679860c75f87bcfce7b40374381900c0c30584619d591",
+);
 /// Programma per i computer senza firmware UEFI.
 const OLD_PROGRAM: File = (
     "limine-bios.sys",
@@ -36,6 +41,11 @@ const OLD_START: File = (
 /// Percorso del loader per x86-64, scaricato in `target/nova/` solo se manca o è alterato.
 pub(crate) fn program(output_dir: &Path) -> Result<PathBuf, Error> {
     file(output_dir, PROGRAM)
+}
+
+/// Come [`program`], per ARM64.
+pub(crate) fn arm64_program(output_dir: &Path) -> Result<PathBuf, Error> {
+    file(output_dir, ARM64_PROGRAM)
 }
 
 /// Come [`program`], per i computer senza firmware UEFI.

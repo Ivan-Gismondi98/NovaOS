@@ -262,6 +262,15 @@ pub(crate) const BUILD_KERNEL: CargoArgs = &[
     "x86_64-unknown-none",
     "--locked",
 ];
+/// Il kernel per ARM64. I programmi del sistema non sono ancora disponibili per questa architettura.
+pub(crate) const BUILD_ARM64: CargoArgs = &[
+    "build",
+    "--package",
+    "nova-kernel",
+    "--target",
+    "aarch64-unknown-none-softfloat",
+    "--locked",
+];
 pub(crate) const BUILD_UEFI: CargoArgs = &[
     "build",
     "--package",
@@ -556,6 +565,21 @@ pub(crate) const CHECK: &[CargoArgs] = &[
         "-D",
         "warnings",
     ],
+    &[
+        "clippy",
+        "--package",
+        "nova-kernel",
+        "--package",
+        "nova-hal",
+        "--package",
+        "nova-speculation",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ],
     TEST_ARGS,
 ];
 pub(crate) const BUILD: &[CargoArgs] = &[
@@ -692,6 +716,7 @@ pub(crate) const BUILD: &[CargoArgs] = &[
     ],
     BUILD_KERNEL,
     BUILD_UEFI,
+    BUILD_ARM64,
 ];
 pub(crate) const TEST: &[CargoArgs] = &[TEST_ARGS];
 
@@ -727,6 +752,7 @@ pub(crate) fn build_command() -> Result<Command, Error> {
     let mut command = command();
     for (target, linker) in [
         ("x86_64-unknown-none", [].as_slice()),
+        ("aarch64-unknown-none-softfloat", &[]),
         // Senza data di compilazione e senza i dati per il debugger, che contengono nomi casuali.
         (
             "x86_64-unknown-uefi",
