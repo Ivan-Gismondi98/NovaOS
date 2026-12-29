@@ -215,7 +215,7 @@ Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo sol
 
 Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Tra i comandi che Servo disegna sul video, la barra del tempo e quella del volume ora si spostano con il mouse; il pulsante dello schermo intero, che non faceva nulla, non c'è più. `offsetX` e `offsetY` dicevano il punto nella finestra invece che nell'elemento, e nelle barre del tempo di molti siti si finiva nel punto sbagliato: ora sono giusti. Vedere la [decisione 0324](../docs/decisions/0324-audio-e-video.md).
 
-Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai. Inoltre Servo fermava un video quando la pagina chiamava `play` mentre già andava, come fa YouTube dopo ogni salto: ora continua.
+Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai. Inoltre Servo fermava un video quando la pagina chiamava `play` mentre già andava, come fa YouTube dopo ogni salto: ora continua. Lo fermava anche appena il tempo raggiungeva la durata, e a volte la pagina non sapeva che era finito: ora la fine la dice il lettore.
 
 Un disegno SVG si ridisegna anche quando cambia qualcosa al suo interno: Servo se ne accorgeva solo se cambiava l'elemento `svg` o un suo figlio diretto. Il pulsante di YouTube restava per questo sempre su ▶.
 

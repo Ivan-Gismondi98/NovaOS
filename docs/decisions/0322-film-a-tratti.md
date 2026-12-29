@@ -19,6 +19,7 @@ YouTube e molti altri siti non danno al browser l'indirizzo di un file. La pagin
 | Memoria | Al massimo 60 MB di immagini e 8 di suono per ogni consegna | Oltre, si toglie ciò che si è visto da più di 10 secondi. Se non basta, la pagina riceve l'errore previsto e attende |
 | Cambio di qualità | Dall'immagine chiave del tratto nuovo, senza rivedere né saltare nulla | È ciò che fanno i siti quando la rete migliora o peggiora |
 | Salto mentre il film va | Il film continua dal punto nuovo, anche se la pagina chiede di suonare a chi già suona | Servo in quel caso lo fermava: è il blocco trovato con YouTube su GhismoPC il 29 dicembre |
+| Fine del film | La decide il lettore, che la dice alla pagina | Servo metteva in pausa il lettore appena il tempo raggiungeva la durata. Se in quel momento attendeva ancora dati, la fine non arrivava mai |
 | Collegamento tra pagina e lettore | Un nome casuale di 128 bit, dentro al file che Servo dà al lettore | Servo non va cambiato dove gestisce i video, e una pagina non può indovinare il film di un'altra |
 | Dove sta l'interfaccia | In `film.js`, aggiunto a ogni pagina; le funzioni sono in `film.rs` | Come le altre [funzioni mancanti](0308-funzioni-mancanti.md) |
 
