@@ -61,6 +61,17 @@ pub(super) fn set_online() {
     flush_local();
 }
 
+/// Dichiara fermo il processore corrente: nessuno gli invia più messaggi.
+pub(super) fn set_offline() {
+    ONLINE.fetch_and(!(1 << processor_index()), Ordering::SeqCst);
+}
+
+/// Identificativo con cui riavviare un processore già preparato.
+#[must_use]
+pub fn controller_of(index: usize) -> u8 {
+    CONTROLLERS[index].load(Ordering::Relaxed)
+}
+
 fn others() -> impl Iterator<Item = usize> {
     let online = ONLINE.load(Ordering::SeqCst) & !(1 << processor_index());
     (0..MAX_PROCESSORS).filter(move |index| online & (1 << index) != 0)

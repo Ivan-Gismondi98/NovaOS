@@ -566,3 +566,54 @@ fn slots_contain_one_device_with_its_functions() {
     machine.set(BEYOND, 0, 0xffff_0001, 0);
     assert_eq!(slot.functions(&mut machine), [None; 8]);
 }
+
+#[test]
+fn a_function_finds_its_registers_after_the_suspension() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    machine.set(FIRST, 0x04, 0x0010_0406, 0x0000_07ff);
+    machine.set(FIRST, 0x10, 0xfe00_1000, 0xffff_f000);
+    machine.set(FIRST, 0x3c, 0x0000_010b, 0xff);
+    machine.set(FIRST, 0x34, 0x40, 0);
+    machine.set(FIRST, 0x40, 0x0010, 0);
+    machine.set(FIRST, 0x48, 0x2810, 0xffff);
+    machine.set(FIRST, 0x50, 0x0040, 0xffff);
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    let saved = SuspendedConfiguration::read(&mut machine, &function).unwrap();
+
+    // Tutto azzerato, e per un po' la funzione non risponde.
+    for (offset, writable) in [
+        (0x10, 0xffff_f000),
+        (0x3c, 0xff),
+        (0x48, 0xffff),
+        (0x50, 0xffff),
+    ] {
+        machine.set(FIRST, offset, 0, writable);
+    }
+    machine.set(FIRST, 0x04, 0x0010_0000, 0x0000_07ff);
+    machine.set(FIRST, 0x00, u32::MAX, 0);
+    machine.writes = 0;
+    assert!(!saved.restore(&mut machine));
+    assert_eq!(machine.writes, 0);
+    // Al suo posto ce n'è un'altra.
+    machine.set(FIRST, 0x00, 0x1045_1af4, 0);
+    assert!(!saved.restore(&mut machine));
+    assert_eq!(machine.writes, 0);
+
+    machine.set(FIRST, 0x00, 0x1044_1af4, 0);
+    assert!(saved.restore(&mut machine));
+    assert_eq!(machine.read(FIRST, 0x10), 0xfe00_1000);
+    assert_eq!(machine.read(FIRST, 0x3c) & 0xff, 0x0b);
+    assert_eq!(machine.read(FIRST, 0x48), 0x2810);
+    assert_eq!(machine.read(FIRST, 0x50), 0x0040);
+    assert_eq!(machine.read(FIRST, 0x04) & 0xffff, 0x0406);
+}
+
+#[test]
+fn the_host_bridge_is_left_to_the_firmware() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    machine.set(FIRST, 0x08, 0x0600_0000, 0);
+    let function = Function::read(&mut machine, FIRST).unwrap();
+    assert!(SuspendedConfiguration::read(&mut machine, &function).is_none());
+}

@@ -61,6 +61,27 @@ global_asm!(
     "movl (nova_startup_parameters - nova_startup_begin + {control_0}), %eax",
     "movl %eax, %cr0",
     "ljmpl *(nova_startup_parameters - nova_startup_begin + {long_offset})",
+    // Secondo punto di ingresso, a 32 bit e senza paginazione: vedere `protected_entry`.
+    ".code32",
+    "nova_startup_protected:",
+    "cli",
+    "cld",
+    // L'operando dell'istruzione è l'indirizzo della pagina, scritto da `write_startup_page`.
+    ".byte 0xbb",
+    "nova_startup_page:",
+    ".long 0",
+    "movl (nova_startup_parameters - nova_startup_begin + {control_4})(%ebx), %eax",
+    "movl %eax, %cr4",
+    "movl (nova_startup_parameters - nova_startup_begin + {root})(%ebx), %eax",
+    "movl %eax, %cr3",
+    "movl ${features_register}, %ecx",
+    "movl (nova_startup_parameters - nova_startup_begin + {features})(%ebx), %eax",
+    "xorl %edx, %edx",
+    "wrmsr",
+    "lgdtl (nova_startup_parameters - nova_startup_begin + {segments_limit})(%ebx)",
+    "movl (nova_startup_parameters - nova_startup_begin + {control_0})(%ebx), %eax",
+    "movl %eax, %cr0",
+    "ljmpl *(nova_startup_parameters - nova_startup_begin + {long_offset})(%ebx)",
     ".code64",
     "nova_startup_long:",
     "movw $0x10, %ax",
@@ -93,6 +114,8 @@ global_asm!(
 
 unsafe extern "C" {
     static nova_startup_begin: u8;
+    static nova_startup_protected: u8;
+    static nova_startup_page: u8;
     static nova_startup_long: u8;
     static nova_startup_parameters: u8;
     static nova_startup_end: u8;
@@ -164,8 +187,20 @@ pub unsafe fn write_startup_page(
             .add(parameters)
             .cast::<Parameters>()
             .write_unaligned(values);
+        writable
+            .add(offset(&raw const nova_startup_page))
+            .cast::<u32>()
+            .write_unaligned(page);
     }
     Ok(())
+}
+
+/// Punto di ingresso, nella pagina `page` scritta con [`write_startup_page`], per un processore già a 32 bit, senza
+/// paginazione e con segmenti che comprendono tutta la memoria. L'inizio della pagina serve a quelli a 16 bit.
+#[must_use]
+pub fn protected_entry(page: u64) -> u64 {
+    page + ((&raw const nova_startup_protected).addr() - (&raw const nova_startup_begin).addr())
+        as u64
 }
 
 /// Riporta un processore allo stato iniziale, in cui attende il messaggio di avvio.

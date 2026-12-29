@@ -30,6 +30,7 @@ mod pipe;
 mod power;
 mod process;
 mod processors;
+mod suspend;
 mod sync;
 mod system;
 mod tests;
@@ -79,6 +80,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
         memory::set_nodes(nodes);
     }
     time::init(&tables, info.date());
+    suspend::init(tables.sleep, memory::low_page(&info));
     let place = processors::start(&info, &tables);
     memory::separate_programs();
 

@@ -1,5 +1,7 @@
 //! Prove da eseguire in QEMU, scelte con il parametro di avvio `prova=<nome>`.
 
+mod suspend;
+
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
@@ -81,6 +83,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             panic!("il kernel esegue le pagine utente");
         }
         "tempo" => check_time(),
+        "sospensione" => suspend::check(info),
         "thread" => check_threads(),
         "processori" => check_processors(),
         "topologia" => check_topology(),
@@ -111,6 +114,11 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "schermo" => check_screens(info),
         "input" => check_inputs(info),
         "ps2" => check_ps2(info),
+        "sospensione-ps2" => {
+            let result = crate::suspend::suspend();
+            assert!(result.is_ok(), "computer non sospeso: {result:?}");
+            check_ps2(info);
+        }
         "usb" => check_usb(info, Behavior::UseUsb),
         "chiavetta" | "chiavetta-usb2" => check_usb(info, Behavior::UseUsbDisks),
         "dischi-esterni" => check_external_disks(info),
@@ -229,6 +237,9 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "voce-naturale"
         | "voce-riserva"
         | "inattivita"
+        | "sospensione-scrivania"
+        | "sospensione-nvme"
+        | "sospensione-sata"
         | "portatile"
         | "portatile-bios" => {
             check_sessions(info);

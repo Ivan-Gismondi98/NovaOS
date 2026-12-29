@@ -16,6 +16,7 @@ use nova_pci::{
 };
 use nova_scheduler::{Affinity, Class};
 
+use super::suspend::{NOTIFIERS, Notifier};
 use super::{DEVICES, Device, pause, reserve_interrupt, with_configuration};
 use crate::channel::{Endpoint, SendError};
 use crate::object::{Account, Event};
@@ -118,6 +119,13 @@ pub(crate) fn report_to(client: Arc<Endpoint>) {
     }
 }
 
+/// Fa controllare di nuovo gli alloggiamenti.
+pub(super) fn wake() {
+    if let Some(reports) = REPORTS.lock().as_ref() {
+        reports.news.signal();
+    }
+}
+
 /// Il programma iniziale è finito.
 pub(crate) fn stop_reports() {
     let mut reports = REPORTS.lock();
@@ -167,7 +175,7 @@ fn deliver() -> bool {
 
 impl Bay {
     /// `None` se oltre il collegamento non c'è un alloggiamento, o se non può avvisare.
-    fn new(bridge: &Device, news: &Arc<Event>) -> Option<Self> {
+    fn new(bridge: &Arc<Device>, news: &Arc<Event>) -> Option<Self> {
         let function = &bridge.function;
         let slot = with_configuration(|configuration| Slot::read(configuration, function))?;
         let devices = DEVICES.lock();
@@ -194,7 +202,13 @@ impl Bay {
         bridge.change_command(0, command::MEMORY | command::BUS_MASTER);
         let connected = bridge.prepare_interrupts().and_then(|()| {
             let number = reserve_interrupt(news)?;
-            bridge.connect_interrupt(entry, number)
+            bridge.connect_interrupt(entry, number)?;
+            NOTIFIERS.lock().push(Notifier {
+                bridge: Arc::clone(bridge),
+                entry,
+                number,
+            });
+            Ok(())
         });
         if let Err(error) = connected {
             println!("Alloggiamento {} senza avvisi: {error:?}", slot.bridge);

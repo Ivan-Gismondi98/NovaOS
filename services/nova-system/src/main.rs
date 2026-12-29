@@ -31,6 +31,7 @@ mod services;
 mod session;
 mod signals;
 mod slots;
+mod suspend;
 mod volumes;
 
 use alloc::rc::Rc;
@@ -51,6 +52,7 @@ use nova_rt::process;
 use nova_rt::{CallError, Rights};
 use nova_secrets_client::{Request as Secret, Secrets};
 use nova_service_declaration::Device as Kind;
+use nova_session_door::{Answer as DoorAnswer, Suspension, Wish};
 use nova_startup::{DEVICE_PAGES, Resources};
 use nova_supervision::{Failures, session as session_codes, system};
 use nova_system_sounds_client::{Request as Sound, SystemSounds};
@@ -730,13 +732,27 @@ impl System<'_> {
 
     /// Risponde alla sessione, se ha chiesto un altro canale verso un servizio che si è interrotto. Falso se non può più
     /// farlo.
-    fn answer_services_door(&mut self, door: &Channel, user: &User) -> Result<bool, Problem> {
+    fn answer_services_door(
+        &mut self,
+        door: &Channel,
+        user: &User,
+        lock: &Lock,
+        must_suspend: &mut bool,
+    ) -> Result<bool, Problem> {
         let mut problem = None;
-        let is_open = nova_session_door::answer_door(door, |name| {
-            self.reopen(name, user).unwrap_or_else(|error| {
-                problem = Some(error);
-                None
-            })
+        let is_open = nova_session_door::answer_door(door, |wish| match wish {
+            Wish::Open(name) => {
+                DoorAnswer::Service(self.reopen(name, user).unwrap_or_else(|error| {
+                    problem = Some(error);
+                    None
+                }))
+            }
+            Wish::Suspend { is_question } => {
+                let suspension = self.judge_suspension(lock, is_question);
+                // Prima la risposta: chi la attende non deve accorgersi di nulla.
+                *must_suspend = !is_question && suspension == Suspension::Accepted;
+                DoorAnswer::Suspension(suspension)
+            }
         });
         problem.map_or(Ok(is_open), Err)
     }
@@ -1220,10 +1236,17 @@ impl System<'_> {
                 desk.vpn = None;
             }
             self.answer_cards(&desk.user, desk.lock.is_locked())?;
+            let mut must_suspend = false;
             if let Some(channel) = &desk.services
-                && !self.answer_services_door(channel, &desk.user)?
+                && !self.answer_services_door(channel, &desk.user, &desk.lock, &mut must_suspend)?
             {
                 desk.services = None;
+            }
+            if must_suspend {
+                self.suspend(&mut desk.lock, &desk.user.name)?;
+                // L'ora è cambiata: chi la mostra non deve attendere il minuto successivo.
+                has_new_date = true;
+                continue;
             }
             if self.services.look_links() != links {
                 // È ripartito proprio per rispondere: non sa ancora se lo schermo è bloccato, e nasconde le finestre.

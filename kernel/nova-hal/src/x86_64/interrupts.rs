@@ -149,7 +149,7 @@ pub(super) fn send(controller: u8, message: u32) {
 
 /// Sposta i numeri dei due chip 8259, che altrimenti coincidono con quelli delle eccezioni, e ne
 /// spegne tutte le linee.
-fn disable_legacy_controller() {
+pub(super) fn disable_legacy_controller() {
     const COMMAND: [u16; 2] = [0x20, 0xa0];
     const DATA: [u16; 2] = [0x21, 0xa1];
     const INITIALIZE: u8 = 0x11;

@@ -186,6 +186,43 @@ impl Screenshot {
         skipped: u32,
         expected: &[[u8; 4]],
     ) -> Result<(), Error> {
+        match self.differences(place, skipped, expected)? {
+            (_, None) => Ok(()),
+            (wrong, Some(first)) => {
+                let count = expected.len();
+                Err(format!("{wrong} punti errati su {count}, il primo in {first:?}").into())
+            }
+        }
+    }
+
+    /// Come [`Self::compare_part`], con più immagini possibili. Se nessuna è uguale descrive le differenze dalla più
+    /// vicina: quelle dalle altre nasconderebbero il difetto.
+    pub(crate) fn compare_any(
+        &self,
+        place: &Place,
+        possible: &[Vec<[u8; 4]>],
+    ) -> Result<(), Error> {
+        let mut closest: Option<(u32, &Vec<_>)> = None;
+        for expected in possible {
+            let (wrong, first) = self.differences(place, 0, expected)?;
+            if first.is_none() {
+                return Ok(());
+            }
+            if closest.is_none_or(|(least, _)| wrong < least) {
+                closest = Some((wrong, expected));
+            }
+        }
+        let (_, expected) = closest.ok_or("nessuna immagine")?;
+        self.compare_part(place, 0, expected)
+    }
+
+    /// Quanti punti sono diversi, e il primo. Senza il primo le differenze sono così poche da non contare.
+    fn differences(
+        &self,
+        place: &Place,
+        skipped: u32,
+        expected: &[[u8; 4]],
+    ) -> Result<(u32, Option<Size>), Error> {
         let ((left, top), (width, height)) = (place.corner, place.size);
         if left + width > self.size.0 || top + height > self.size.1 {
             return Err(format!("zona fuori dallo schermo di {:?}", self.size).into());
@@ -215,13 +252,7 @@ impl Screenshot {
                 first.get_or_insert((x, y));
             }
         }
-        match first {
-            Some(first) if wrong > MAXIMUM_WRONG => {
-                let count = expected.len();
-                Err(format!("{wrong} punti errati su {count}, il primo in {first:?}").into())
-            }
-            _ => Ok(()),
-        }
+        Ok((wrong, first.filter(|_| wrong > MAXIMUM_WRONG)))
     }
 }
 

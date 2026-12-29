@@ -215,6 +215,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `ps2` | [Tastiera e mouse PS/2](../drivers/input.md#tastiera-e-touchpad-ps2) del computer simulato, azionati da `cargo nova` |
+| `sospensione-ps2` | Come `ps2`, dopo una [sospensione](../kernel/alimentazione.md) |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
 | `copie` | [Copie di sicurezza automatiche](../storage/copie-di-sicurezza.md#copie-automatiche) su un disco USB, riaperte su Linux |
 | `dischi-esterni` | [File di chiavette](../storage/dischi-esterni.md) preparate da altri sistemi, letti, modificati, preparati da capo e divisi in più volumi |

@@ -554,6 +554,23 @@ impl Devices {
         Ok(take_disks(&drivers))
     }
 
+    /// Vero se dopo una sospensione gli schermi tornano utilizzabili: quello preparato dal firmware non lo sarebbe.
+    pub(crate) fn can_suspend(&self) -> bool {
+        let screens = self.screens.borrow();
+        let driver = screens.current();
+        driver.is_none_or(|driver| driver.support == Support::Native)
+    }
+
+    /// Ferma tutti i driver, perché il computer sta per sospendersi.
+    pub(crate) fn suspend(&self) -> Result<(), Problem> {
+        nova_startup::suspend(&self.manager, |news| self.note(news))
+    }
+
+    /// Fa ripartire i driver dopo [`Self::suspend`].
+    pub(crate) fn resume(&self) -> Result<(), Problem> {
+        Ok(nova_startup::resume(&self.manager)?)
+    }
+
     fn screen_driver(&self) -> Option<&'static Manifest<'static>> {
         let cards = self.screens.borrow();
         cards.current().map(|driver| driver.manifest)

@@ -47,7 +47,7 @@ In QEMU, scenario `input`. Mentre la macchina è accesa, `cargo nova` aziona qua
 - un nuovo client mentre due tasti sono premuti;
 - mouse con cinque pulsanti e rotellina, tavoletta, due dita insieme su uno schermo tattile.
 
-Lo scenario `ps2` aziona allo stesso modo la tastiera e il mouse PS/2 della macchina: ogni tasto, più tasti tenuti premuti, movimenti, pulsanti e rotellina. Controlla anche che il kernel rifiuti i comandi vietati.
+Lo scenario `ps2` aziona allo stesso modo la tastiera e il mouse PS/2 della macchina: ogni tasto, più tasti tenuti premuti, movimenti, pulsanti e rotellina. Controlla anche che il kernel rifiuti i comandi vietati. `sospensione-ps2` ripete tutto dopo una sospensione del computer.
 
 ## Limiti attuali
 

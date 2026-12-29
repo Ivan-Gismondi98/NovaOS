@@ -71,7 +71,8 @@ Peso 2, conclusa.
 - QEMU, `spegnimento`: spegnimento del computer
 - QEMU, `topologia`: thread distribuiti secondo core, cache e nodi, con memoria vicina al processore che la usa
 - da fare: core veloci ed efficienti, provati solo con risposte simulate
-- da fare: sospensione e risparmio energetico
+- QEMU, `sospensione-scrivania`: sospensione in memoria e ripresa, con schermo bloccato, disco, rete e tastiera
+- da fare: sospensione con dischi esterni o con lo schermo del firmware, e risparmio dei dispositivi inattivi
 
 ## Fase 5: Thread, processi e scheduler
 

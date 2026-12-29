@@ -148,6 +148,23 @@ pub fn set_profile(machine: &ipc::Handle, profile: process::Profile) -> Result<(
     unsafe { call(Call::SetProfile as u64, arguments) }.map(drop)
 }
 
+/// Vero se il computer prevede la sospensione. Serve l'handle dell'intero computer con il diritto [`Rights::WRITE`].
+pub fn can_suspend(machine: &ipc::Handle) -> Result<bool, CallError> {
+    // SAFETY: la chiamata non usa memoria.
+    match unsafe { call(Call::Suspend as u64, [machine.raw(), 0, 0]) } {
+        Ok(_) => Ok(true),
+        Err(CallError::Unavailable) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Sospende il computer e ritorna dopo il risveglio. L'errore è [`CallError::Busy`] se un programma usa un dispositivo.
+/// Serve lo stesso handle di [`can_suspend`].
+pub fn suspend(machine: &ipc::Handle) -> Result<(), CallError> {
+    // SAFETY: la chiamata non usa memoria.
+    unsafe { call(Call::Suspend as u64, [machine.raw(), 1, 0]) }.map(drop)
+}
+
 /// Riempie `target` con numeri casuali, adatti anche alla sicurezza: quelli del processore o, se non ne offre, quelli
 /// raccolti dal kernel. L'errore è [`CallError::Unavailable`] se nessuno dei due ne ha.
 pub fn random(target: &mut [u8]) -> Result<(), CallError> {

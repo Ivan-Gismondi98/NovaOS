@@ -8,6 +8,7 @@
 //! Gli invarianti sono in `docs/kernel/dispositivi.md`.
 
 mod slots;
+mod suspend;
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -34,6 +35,7 @@ use crate::wait::Waiters;
 use crate::{boot_screen, threads, time};
 
 pub(crate) use slots::{exist as has_slots, init as init_slots, report_to, stop_reports};
+pub(crate) use suspend::Suspended;
 
 /// Interrupt dei processori e loro controller: nessun dispositivo può avere registri qui.
 const PROCESSOR_AREA: Range<u64> = 0xfec0_0000..0xff00_0000;
@@ -724,6 +726,10 @@ impl Control {
         if device.is_leaving() {
             device.in_use.store(false, Ordering::SeqCst);
             return Err(CallError::Closed);
+        }
+        if suspend::is_suspending() {
+            device.in_use.store(false, Ordering::SeqCst);
+            return Err(CallError::Busy);
         }
         // Chi non può usare la memoria vuole l'immagine del firmware, se c'è: la scheda resta com'è.
         let keeps_screen = !allow_dma && device.screen.lock().is_some();

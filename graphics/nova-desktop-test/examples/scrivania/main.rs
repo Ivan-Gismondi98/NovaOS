@@ -140,8 +140,8 @@ fn anna(session: &mut Session) -> Outcome {
     }
     session.key(ENTER)?;
     session.look("utente")?;
-    // Dopo le Impostazioni, la modifica del dock e il blocco dello schermo.
-    for _ in 0..3 {
+    // Dopo le Impostazioni, la modifica del dock, il blocco dello schermo e la sospensione.
+    for _ in 0..4 {
         session.key(TAB)?;
     }
     session.key(ENTER)
@@ -2204,6 +2204,12 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.look("chiavetta-pronta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
+    // Sospendere equivarrebbe a togliere la chiavetta senza espellerla.
+    session.click(Part::Menu, "Sospendi")?;
+    session.look("sospensione-rifiutata")?;
+    session.click(Part::Menu, "Chiudi")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("di-nuovo-utente")?;
     session.click(Part::Menu, "Esci")
 }
 
@@ -3815,6 +3821,59 @@ fn inattivita(output: &Path) -> Outcome<String> {
     Ok(mario.end(End::ShutDown)?.0)
 }
 
+/// Il computer si sospende due volte. Al risveglio lo schermo è bloccato, poi tutto è come prima: finestre, tastiera,
+/// mouse, disco e rete.
+fn sospensione(output: &Path) -> Outcome<String> {
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.enter("mario", Some(MARIO), DEEP_BLUE, applications())?;
+    session.look("vuota")?;
+    session.has_stick = false;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.click_at(640, 352)?;
+    session.look("campo")?;
+    session.write("prima")?;
+    session.look("scritta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Sospendi")?;
+    // Lo risveglia tools/nova-dev, dopo aver controllato che sia sospeso.
+    session.line("risveglia");
+    session.look("bloccata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+    session.write(" e dopo")?;
+    session.look("scrive-ancora")?;
+    // Va letta dal disco.
+    session.click(Part::Dock, "Ricette")?;
+    session.look("dal-disco")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("rete")?;
+    session.key(ESCAPE)?;
+    session.click(Part::Bar, session.name)?;
+    session.look("di-nuovo-utente")?;
+    session.click(Part::Menu, "Sospendi")?;
+    session.line("risveglia");
+    session.look("di-nuovo-bloccata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
+    session.click(Part::Menu, "Spegni")?;
+    Ok(mario.end(End::ShutDown)?.0)
+}
+
 /// Per chi legge a fatica o non vede: testo doppio, contrasto aumentato e lettore dello schermo.
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
                       lettore-schermo = acceso";
@@ -4068,6 +4127,10 @@ fn main() -> Outcome {
         }
         Some("voce-naturale") => {
             let actions = voce_naturale(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
+        Some("sospensione-scrivania") => {
+            let actions = sospensione(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
         Some("inattivita") => {
