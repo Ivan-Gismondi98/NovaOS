@@ -167,7 +167,7 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md) e [0280](../docs/decisions/0280-schede-e-impostazioni-del-browser.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md) e [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md).
 
 ## `servo-layout-0001`: icone colorate e righe strette
 

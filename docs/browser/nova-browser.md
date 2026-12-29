@@ -1,6 +1,6 @@
 # NOVA Browser
 
-La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md) e [0280](../decisions/0280-schede-e-impostazioni-del-browser.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md) e [0300](../decisions/0300-schede-e-impostazioni-del-browser.md), il programma che disegna le pagine in [Motore](motore.md).
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
