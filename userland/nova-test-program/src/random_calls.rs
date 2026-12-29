@@ -6,7 +6,8 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use nova_abi::{
-    Call, FOREVER, MESSAGE_VERSION, PLACED_END, PLACED_START, Rights, START_VERSION, THREAD_VERSION,
+    Call, FOREVER, MAX_SHARED_PAGES, MESSAGE_VERSION, PLACED_END, PLACED_START, RECORD_VERSION,
+    Rights, START_VERSION, THREAD_VERSION,
 };
 
 use crate::PAGE;
@@ -42,6 +43,9 @@ enum Class {
     Channel,
     Reader,
     Writer,
+    Taker,
+    Sender,
+    Pages,
     Memory,
     Program,
     Process,
@@ -120,6 +124,9 @@ enum Kind {
     Rights,
     Time,
     Message,
+    Record,
+    /// Dove mettere memoria condivisa che cresce.
+    Pages,
     Start,
     Thread,
     Handles,
@@ -132,8 +139,8 @@ enum Kind {
 
 fn kinds(call: Call) -> [Kind; 3] {
     use Kind::{
-        Address, Any, Handle, Handles, Length, Mapped, Message, Number, Of, Placed, Program,
-        Register, Rights, Small, Start, Thread, Time,
+        Address, Any, Handle, Handles, Length, Mapped, Message, Number, Of, Pages, Placed, Program,
+        Record, Register, Rights, Small, Start, Thread, Time,
     };
     match call {
         Call::Exit
@@ -141,7 +148,8 @@ fn kinds(call: Call) -> [Kind; 3] {
         | Call::Yield
         | Call::Now
         | Call::Date
-        | Call::CreateEvent => [Any; 3],
+        | Call::CreateEvent
+        | Call::CreatePages => [Any; 3],
         Call::Log => [Address, Length, Any],
         Call::Sleep => [Time, Any, Any],
         Call::Map | Call::CreateMemory => [Length, Any, Any],
@@ -154,7 +162,7 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::OpenDevice => [Of(Class::Device), Any, Any],
         Call::Duplicate => [Handle, Rights, Any],
         Call::Wait => [Handles, Small, Time],
-        Call::CreateChannel | Call::CreatePipe => [Address, Any, Any],
+        Call::CreateChannel | Call::CreatePipe | Call::CreateQueue => [Address, Any, Any],
         Call::Send | Call::Receive => [Of(Class::Channel), Message, Time],
         Call::Start => [Of(Class::Program), Start, Any],
         Call::ReadConfiguration => [Of(Class::Device), Register, Any],
@@ -175,6 +183,9 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::WakeAddress | Call::SetThreadPointer => [Address, Any, Any],
         Call::ReadPipe => [Of(Class::Reader), Address, Length],
         Call::WritePipe => [Of(Class::Writer), Address, Length],
+        Call::SendRecord => [Of(Class::Sender), Record, Any],
+        Call::TakeRecord => [Of(Class::Taker), Record, Any],
+        Call::PlacePages => [Pages, Any, Any],
         Call::CreateProgram => [Program, Length, Any],
         Call::PlaceMemory | Call::ProtectMemory => [Placed, Length, Small],
         Call::RedirectCalls => [Address, Address, Any],
@@ -293,6 +304,31 @@ fn argument(random: &mut Random, kind: Kind, generation: u64) -> u64 {
             ];
             write_pool(random, &words)
         }
+        Kind::Record => {
+            let count = random.below(4);
+            let handles = [(); 3].map(|()| random.any_handle());
+            let words = [
+                pair(RECORD_VERSION.into(), random.pick(&[0, 0, 0, 1, 2, 3])),
+                // Ciò che arriva deve restare nella memoria di prova.
+                address_of(&POOL.0[0]) + random.below(2 * PAGE as u64),
+                random.below(2 * PAGE as u64),
+                address_of(&POOL.0[0]) + random.below(2 * PAGE as u64),
+                random.below(100),
+                write_pool(random, &handles),
+                count,
+            ];
+            write_pool(random, &words)
+        }
+        Kind::Pages => {
+            let words = [
+                random.handle(Class::Pages),
+                argument(random, Kind::Placed, generation),
+                length(random),
+                random.pick(&[0, 1, 7, 600, MAX_SHARED_PAGES - 3]),
+                random.below(8),
+            ];
+            write_pool(random, &words)
+        }
         Kind::Start => {
             let behavior = if generation < 2 {
                 Behavior::RandomCalls
@@ -372,7 +408,11 @@ fn choose(random: &mut Random) -> u64 {
         0..=2 => Call::Close as u64,
         3 => Call::Unmap as u64,
         _ if random.one_in(100) => any(random),
-        _ => random.below(46),
+        // Le successive a queste correggono la data, sospendono il computer o usano le sue porte.
+        _ => match random.below(51) {
+            number @ 0..46 => number,
+            number => number - 46 + Call::CreateQueue as u64,
+        },
     }
 }
 
@@ -423,6 +463,7 @@ fn make_call(random: &mut Random, number: u64, generation: u64) {
         Call::CreateEvent | Call::ConnectInterrupt => Some(Class::Event as usize),
         Call::Start => Some(Class::Process as usize),
         Call::CreateMemory => Some(Class::Memory as usize),
+        Call::CreatePages => Some(Class::Pages as usize),
         Call::CreateThread => Some(Class::Thread as usize),
         Call::CreateProgram => Some(Class::Program as usize),
         _ => None,
@@ -445,13 +486,28 @@ fn make_call(random: &mut Random, number: u64, generation: u64) {
         }
         Call::PlaceMemory => random.keep(&MAPPED, arguments[0]),
         Call::AttachMemory | Call::GetMemoryAddress => random.keep(&NUMBERS, value),
-        Call::CreateChannel | Call::CreatePipe => {
+        Call::CreateChannel | Call::CreatePipe | Call::CreateQueue => {
             let classes = match call {
                 Call::CreateChannel => [Class::Channel; 2],
+                Call::CreateQueue => [Class::Taker, Class::Sender],
                 _ => [Class::Reader, Class::Writer],
             };
             for (class, word) in classes.into_iter().zip(from_pool(arguments[0])) {
                 random.keep_handle(class, word.load(Ordering::Relaxed));
+            }
+        }
+        Call::PlacePages => {
+            if let Some(address) = from_pool(arguments[0]).get(1) {
+                random.keep(&MAPPED, address.load(Ordering::Relaxed));
+            }
+        }
+        Call::TakeRecord => {
+            let header = from_pool(arguments[1]);
+            if let Some(handles) = header.get(5) {
+                for word in from_pool(handles.load(Ordering::Relaxed)).iter().take(3) {
+                    let class = random.below(Class::COUNT as u64) as usize;
+                    random.keep(&HANDLES[class], word.load(Ordering::Relaxed));
+                }
             }
         }
         Call::Receive => {
@@ -507,7 +563,7 @@ pub(crate) fn run(handle: u64, argument: u64) {
     if generation == 0 && argument.is_multiple_of(20) {
         let accepted = ACCEPTED.load(Ordering::Relaxed).count_ones();
         let _ = nova_rt::log_format(format_args!(
-            "Chiamate riuscite almeno una volta: {accepted} su 46"
+            "Chiamate riuscite almeno una volta: {accepted} su 51"
         ));
     }
 }

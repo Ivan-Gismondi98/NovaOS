@@ -8,17 +8,19 @@ use core::net::SocketAddr;
 use core::time::Duration;
 
 use nova_linux_abi::{Errno, IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write_address};
+use nova_rt::queue::MAX_RECORD;
 
 use super::signals::PIPE;
-use super::{HERE, Linux, MAX_PARTS};
+use super::{HERE, Linux, MAX_PARTS, USER};
 use crate::files::{Files, INPUT, OUTPUT, Open, Source, flags};
+use crate::link::{Carried, LinkKind, PART, Received};
 use crate::local::Local;
 use crate::sockets::Socket;
+use crate::threads::{Event, Pause};
 
 const LOCAL: u64 = 1;
 const STREAM: u64 = 1;
 const MESSAGES: u64 = 2;
-const PACKETS: u64 = 5;
 
 /// Opzioni di invio e ricezione.
 const PEEK: u64 = 2;
@@ -36,6 +38,8 @@ const CREDENTIALS: u64 = 2 << 32 | 1;
 /// Livelli delle opzioni.
 const SOCKET: u64 = 1;
 const TCP: u64 = 6;
+/// Opzione: ogni messaggio porta con sé il processo che lo invia.
+const WANTS_SENDER: u64 = 16;
 
 /// `msghdr`: indirizzo e lunghezza del nome, delle parti e dei dati di controllo, poi le opzioni.
 type Header = [u64; 7];
@@ -74,14 +78,12 @@ impl Linux {
         if family != LOCAL {
             return Err(Errno::NoFamily);
         }
-        let options = match (options & 0xf, options & !0xf) {
-            (STREAM | PACKETS, options) => options,
-            _ => return Err(Errno::Invalid),
-        };
+        let kind = LinkKind::from_number(options & 0xf).ok_or(Errno::NoSocketKind)?;
+        let options = options & !0xf;
         if options & !(flags::NO_WAIT | flags::CLOSE_ON_EXEC) != 0 {
             return Err(Errno::Invalid);
         }
-        let files = self.files.pair(options)?;
+        let files = self.files.pair(kind, self.processes.number, options)?;
         self.write_files(address, files)
     }
 
@@ -229,7 +231,7 @@ impl Linux {
         };
         self.files.count(open, 1);
         let local = local.get().ok_or(Errno::NotConnected)?;
-        let count = local.send(&self.memory, data, files)?;
+        let count = local.send(data, files)?;
         // Un altro thread può attendere la risposta.
         self.files.count(open, 0);
         self.files.changed.set(true);
@@ -262,13 +264,6 @@ impl Linux {
             }
             for number in part.as_chunks().0 {
                 let open = self.files.get(u32::from_le_bytes(*number).into())?;
-                // Per la presa delle finestre gli altri non hanno senso.
-                if !matches!(
-                    open.source,
-                    Source::Memory(..) | Source::Writer(_) | Source::Pair(..)
-                ) {
-                    return Err(Errno::NotSupported);
-                }
                 files.push(open);
             }
             rest = rest.get(size.next_multiple_of(8)..).unwrap_or_default();
@@ -283,13 +278,11 @@ impl Linux {
         mut header: Header,
         options: u64,
     ) -> Result<u64, Errno> {
-        /// Mancava lo spazio per alcuni file.
-        const LOST_FILES: u64 = 8;
         let open = self.files.get(file)?;
         let Source::Local(local) = &open.source else {
             return Err(Errno::NotSocket);
         };
-        let [_, _, list, count, control, room, _] = header;
+        let [_, _, list, count, ..] = header;
         let parts = self.parts(list, count)?;
         let mut limit = 0;
         for [start, length] in &parts {
@@ -304,19 +297,56 @@ impl Linux {
             }
             result => result?,
         };
-        let mut rest = &data[..];
+        self.scatter(&parts, &data)?;
+        header[1] = 0;
+        self.write_control(&mut header, None, files, options)?;
+        self.memory.write_words(address, &header)?;
+        Ok(data.len() as u64)
+    }
+
+    /// Divide i byte ricevuti tra le parti scelte dal programma. Restituisce quanti non hanno trovato posto.
+    fn scatter(&mut self, parts: &[[u64; 2]], data: &[u8]) -> Result<usize, Errno> {
+        let mut rest = data;
         for [start, length] in parts {
             let part;
-            (part, rest) = rest.split_at(rest.len().min(length as usize));
+            (part, rest) = rest.split_at(rest.len().min(*length as usize));
             self.memory
-                .write(start, part.len() as u64)?
+                .write(*start, part.len() as u64)?
                 .copy_from_slice(part);
         }
-        (header[1], header[5], header[6]) = (0, 0, 0);
+        Ok(rest.len())
+    }
+
+    /// Consegna file aperti e processo che li ha inviati, per quanto c'è posto.
+    fn write_control(
+        &mut self,
+        header: &mut Header,
+        sender: Option<u64>,
+        files: Vec<Rc<Open>>,
+        options: u64,
+    ) -> Result<(), Errno> {
+        /// Mancava lo spazio.
+        const LOST: u64 = 8;
+        let [_, _, _, _, control, room, _] = *header;
+        let mut used = 0;
+        header[6] = 0;
+        if let Some(sender) = sender {
+            /// Processo, utente e gruppo, dopo lunghezza e tipo.
+            const LENGTH: u64 = 16 + 12;
+            if room >= LENGTH {
+                self.memory.write_words(control, &[LENGTH, CREDENTIALS])?;
+                for (index, value) in [sender, USER, USER].into_iter().enumerate() {
+                    self.write_number(control + 16 + 4 * index as u64, value as u32)?;
+                }
+                used = LENGTH.next_multiple_of(8).min(room);
+            } else {
+                header[6] = LOST;
+            }
+        }
         if !files.is_empty() {
-            let fitting = room.saturating_sub(16) as usize / 4;
+            let fitting = (room - used).saturating_sub(16) as usize / 4;
             if fitting < files.len() {
-                header[6] = LOST_FILES;
+                header[6] = LOST;
             }
             let closes = options & CLOSE_ON_EXEC != 0;
             let mut numbers = Vec::new();
@@ -326,15 +356,123 @@ impl Linux {
             }
             if !numbers.is_empty() {
                 let length = 16 + numbers.len() as u64;
-                self.memory.write_words(control, &[length, FILES])?;
+                let start = control + used;
+                self.memory.write_words(start, &[length, FILES])?;
                 self.memory
-                    .write(control + 16, numbers.len() as u64)?
+                    .write(start + 16, numbers.len() as u64)?
                     .copy_from_slice(&numbers);
-                header[5] = length.next_multiple_of(8).min(room);
+                used = (used + length.next_multiple_of(8)).min(room);
             }
         }
+        header[5] = used;
+        Ok(())
+    }
+
+    /// Invia un messaggio e i suoi file a una presa collegata.
+    fn send_link(
+        &mut self,
+        file: u64,
+        data: &[u8],
+        files: &[Rc<Open>],
+        options: u64,
+    ) -> Result<u64, Errno> {
+        /// Pausa prima di riprovare, quando il kernel per ora non accetta proprio quei file.
+        const RETRY: Duration = Duration::from_millis(2);
+        let open = self.files.get(file)?;
+        let Source::Link(link) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        self.files.count(&open, 1);
+        let files = files.iter().map(|file| file.export(0, false));
+        let files = files.collect::<Result<Vec<Carried>, _>>()?;
+        let has_files = !files.is_empty();
+        match link.send(data, files, self.processes.number) {
+            Err(Errno::TryAgain) if options & NO_WAIT == 0 && open.waits() => {
+                let result = self.pause_for(file, OUTPUT, open.timeout(true));
+                if has_files
+                    && link.has_room()
+                    && let Some(pause) = &mut self.pause
+                {
+                    // Il posto c'è, quindi attenderlo non servirebbe.
+                    *pause = Pause::new(Event::Nothing, Some(nova_rt::now() + RETRY));
+                }
+                result
+            }
+            Err(Errno::Pipe) if options & NO_SIGNAL == 0 => {
+                self.raise(PIPE);
+                Err(Errno::Pipe)
+            }
+            result => result.map(|count| count as u64),
+        }
+    }
+
+    /// Riceve da una presa collegata. `None` se deve attendere.
+    fn receive_link(
+        &mut self,
+        file: u64,
+        parts: &[[u64; 2]],
+        options: u64,
+    ) -> Result<Option<Received>, Errno> {
+        let open = self.files.get(file)?;
+        let Source::Link(link) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        let mut limit = 0;
+        for [start, length] in parts {
+            self.memory.write(*start, *length)?;
+            limit = (limit + *length as usize).min(MAX_RECORD);
+        }
+        self.files.count(&open, 0);
+        let mut data = vec![0; limit];
+        match link.receive(&mut data, options & PEEK != 0) {
+            Err(Errno::TryAgain) if options & NO_WAIT == 0 && open.waits() => self
+                .pause_for(file, INPUT, open.timeout(false))
+                .map(|_| None),
+            Err(error) => Err(error),
+            Ok(received) => {
+                self.scatter(parts, &data[..received.length])?;
+                Ok(Some(received))
+            }
+        }
+    }
+
+    /// Come `recvmsg`, per una presa collegata.
+    fn receive_link_header(
+        &mut self,
+        file: u64,
+        address: u64,
+        mut header: Header,
+        options: u64,
+    ) -> Result<u64, Errno> {
+        let parts = self.parts(header[2], header[3])?;
+        let Some(received) = self.receive_link(file, &parts, options)? else {
+            return Ok(0);
+        };
+        let open = self.files.get(file)?;
+        let Source::Link(link) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        let mut files = Vec::new();
+        for file in received.files {
+            let open = self.files.import(file).ok_or(Errno::Io)?;
+            // Un file intanto scomparso non ha più contenuto.
+            files.push(open.unwrap_or_else(Open::empty));
+        }
+        let is_real = received.sender != 0;
+        let sender = (is_real && link.wants_sender.get()).then_some(received.sender);
+        header[1] = 0;
+        self.write_control(&mut header, sender, files, options)?;
+        let is_cut = link.kind != LinkKind::Stream && received.whole > received.length;
+        if is_cut {
+            header[6] |= TRUNCATED;
+        }
         self.memory.write_words(address, &header)?;
-        Ok(data.len() as u64)
+        let is_whole = is_cut && options & TRUNCATED != 0;
+        Ok(if is_whole {
+            received.whole
+        } else {
+            received.length
+        } as u64)
     }
 
     /// Ripete la chiamata quando il file è pronto, o alla scadenza.
@@ -413,6 +551,14 @@ impl Linux {
         length: u64,
         is_remote: bool,
     ) -> Result<u64, Errno> {
+        if let Source::Link(_) = &self.files.get(file)?.source {
+            // Non ha un nome: solo la famiglia.
+            let count = self.read_number(length)?.min(2);
+            self.memory
+                .write(target, count.into())?
+                .copy_from_slice(&(LOCAL as u16).to_le_bytes()[..count as usize]);
+            return self.write_number(length, 2).map(|()| 0);
+        }
         let (address, is_ipv6) = self.files.with_socket(file, 0, |socket, network, _| {
             let address = if is_remote {
                 socket.remote()
@@ -432,6 +578,15 @@ impl Linux {
             2 => (true, true),
             _ => return Err(Errno::Invalid),
         };
+        let open = self.files.get(file)?;
+        if let Source::Link(link) = &open.source {
+            self.files.count(&open, 1);
+            self.files.changed.set(true);
+            return match link.shut_down(receives, sends, self.processes.number) {
+                Err(Errno::TryAgain) => self.pause_for(file, OUTPUT, None),
+                result => result.map(|()| 0),
+            };
+        }
         self.files
             .with_socket(file, 1, |socket, _, _| socket.shut_down(receives, sends))
             .map(|()| 0)
@@ -442,7 +597,7 @@ impl Linux {
         let open = self.files.get(file)?;
         match &open.source {
             Source::Socket(socket) => Ok(!socket.is_stream),
-            Source::Pair(..) | Source::Local(_) => Ok(false),
+            Source::Link(_) | Source::Local(_) => Ok(false),
             _ => Err(Errno::NotSocket),
         }
     }
@@ -502,6 +657,20 @@ impl Linux {
         let [file, address, length, options, name, name_length] = arguments;
         if options & !(PEEK | TRUNCATED | NO_WAIT | NO_SIGNAL | CLOSE_ON_EXEC) != 0 {
             return Err(Errno::Invalid);
+        }
+        if let Source::Link(link) = &self.files.get(file)?.source {
+            let Some(received) = self.receive_link(file, &[[address, length]], options)? else {
+                return Ok(0);
+            };
+            if name_length != 0 {
+                self.write_number(name_length, 0)?;
+            }
+            let is_whole = options & TRUNCATED != 0 && link.kind != LinkKind::Stream;
+            return Ok(if is_whole {
+                received.whole
+            } else {
+                received.length
+            } as u64);
         }
         if !self.has_messages(file)? {
             let count = self.receive_bytes(file, address, length, options)?;
@@ -593,6 +762,12 @@ impl Linux {
         let open = self.files.get(file)?;
         if let Source::Local(_) = &open.source {
             let files = self.attached(files, control)?;
+            // Per la presa delle finestre gli altri non hanno senso.
+            let is_useful =
+                |open: &Rc<Open>| matches!(open.source, Source::Memory(..) | Source::Writer(_));
+            if !files.iter().all(is_useful) {
+                return Err(Errno::NotSupported);
+            }
             let mut data = Vec::new();
             for [start, length] in self.parts(list, count)? {
                 // Ciò che non trova posto si invia con la prossima chiamata.
@@ -600,6 +775,22 @@ impl Linux {
                 data.extend_from_slice(self.memory.read(start, length.min(room))?);
             }
             return self.send_local(&open, &data, files);
+        }
+        if let Source::Link(link) = &open.source {
+            let files = self.attached(files, control)?;
+            let mut data = Vec::new();
+            for [start, length] in self.parts(list, count)? {
+                let length = if link.kind == LinkKind::Stream {
+                    // Il resto si invia con la prossima chiamata.
+                    length.min((PART - data.len()) as u64)
+                } else if data.len() as u64 + length <= MAX_RECORD as u64 {
+                    length
+                } else {
+                    return Err(Errno::MessageSize);
+                };
+                data.extend_from_slice(self.memory.read(start, length)?);
+            }
+            return self.send_link(file, &data, &files, options);
         }
         if !self.has_messages(file)? {
             // File da consegnare all'altra parte: nessuno potrebbe riceverli.
@@ -637,6 +828,9 @@ impl Linux {
         if let Source::Local(_) = &self.files.get(file)?.source {
             return self.receive_local(file, address, header, options);
         }
+        if let Source::Link(_) = &self.files.get(file)?.source {
+            return self.receive_link_header(file, address, header, options);
+        }
         let [name, _, list, count, ..] = header;
         // Nessun dato di controllo.
         (header[5], header[6]) = (0, 0);
@@ -648,22 +842,15 @@ impl Linux {
             let Some((data, remote)) = self.receive_message(file, options)? else {
                 return Ok(0);
             };
-            let mut rest = &data[..];
-            for [start, length] in parts {
-                let part;
-                (part, rest) = rest.split_at(rest.len().min(length as usize));
-                self.memory
-                    .write(start, part.len() as u64)?
-                    .copy_from_slice(part);
-            }
+            let lost = self.scatter(&parts, &data)?;
             if name != 0 {
                 let is_ipv6 = self.is_ipv6(file)?;
                 self.write_socket_address(remote, is_ipv6, name, address + 8)?;
                 [_, header[1]] = self.memory.read_words(address)?;
             }
             let is_whole = options & TRUNCATED != 0;
-            header[6] = if rest.is_empty() { 0 } else { TRUNCATED };
-            data.len() - if is_whole { 0 } else { rest.len() }
+            header[6] = if lost == 0 { 0 } else { TRUNCATED };
+            data.len() - if is_whole { 0 } else { lost }
         } else {
             header[1] = 0;
             let count = self.first_part(list, count, |linux, address, length| {
@@ -721,6 +908,10 @@ impl Linux {
                 let [seconds, microseconds] = self.memory.read_words(value)?;
                 let time = super::duration([seconds, microseconds.saturating_mul(1000)])?;
                 let time = (!time.is_zero()).then_some(time);
+                if let Source::Link(link) = &self.files.get(file)?.source {
+                    link.timeouts[usize::from(name == SEND_TIMEOUT)].set(time);
+                    return Ok(0);
+                }
                 self.files.with_socket(file, 0, |socket, _, _| {
                     socket.timeouts[usize::from(name == SEND_TIMEOUT)].set(time);
                     Ok(0)
@@ -731,6 +922,15 @@ impl Linux {
                 self.files
                     .with_socket(file, 0, |socket, _, _| socket.set_prompt(is_prompt))
                     .map(|()| 0)
+            }
+            (SOCKET, WANTS_SENDER) => {
+                let wants = length >= 4 && self.read_number(value)? != 0;
+                match &self.files.get(file)?.source {
+                    Source::Link(link) => link.wants_sender.set(wants),
+                    _ if wants => return Err(Errno::NoOption),
+                    _ => {}
+                }
+                Ok(0)
             }
             // Riguardano tempi e spazio, che decide il servizio di rete.
             _ if is_harmless(level, name) => Ok(0),
@@ -750,15 +950,26 @@ impl Linux {
         const SEND_SPACE: u64 = 7;
         const RECEIVE_SPACE: u64 = 8;
         const LISTENS: u64 = 30;
+        const PEER: u64 = 17;
+        const PROTOCOL: u64 = 38;
         const FAMILY: u64 = 39;
         let open = self.files.get(file)?;
+        if let (SOCKET, PEER, Source::Link(link)) = (level, name, &open.source) {
+            // Processo, utente e gruppo di chi ha creato la coppia.
+            let values = [link.peer, USER, USER].map(|value| (value as u32).to_le_bytes());
+            let count = self.read_number(length)?.min(12);
+            self.memory
+                .write(target, count.into())?
+                .copy_from_slice(&values.as_flattened()[..count as usize]);
+            return self.write_number(length, count).map(|()| 0);
+        }
         let (kind, family, listens) = match &open.source {
             Source::Socket(socket) => (
                 if socket.is_stream { STREAM } else { MESSAGES },
                 if socket.is_ipv6 { IPV6 } else { IPV4 }.into(),
                 socket.is_listening(),
             ),
-            Source::Pair(..) => (STREAM, LOCAL, false),
+            Source::Link(link) => (link.kind as u64, LOCAL, false),
             Source::Local(local) => {
                 let listens = matches!(local.get(), Some(Local::Offered));
                 (STREAM, LOCAL, listens)
@@ -768,6 +979,11 @@ impl Linux {
         let value = match (level, name) {
             (SOCKET, KIND) => kind,
             (SOCKET, FAMILY) => family,
+            (SOCKET, WANTS_SENDER) => match &open.source {
+                Source::Link(link) => link.wants_sender.get().into(),
+                _ => 0,
+            },
+            (SOCKET, PROTOCOL) if family == LOCAL => 0,
             (SOCKET, LISTENS) => listens.into(),
             (SOCKET, SEND_SPACE | RECEIVE_SPACE) => 32 * 1024,
             (SOCKET, ERROR) => match &open.source {

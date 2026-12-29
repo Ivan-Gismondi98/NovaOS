@@ -115,7 +115,7 @@ pub(crate) fn load(
     can_place: bool,
     budget: Arc<Budget>,
 ) -> Result<Image, MemoryError> {
-    let base = random_start(0x0010_0000_0000);
+    let base = random_start(0x0200_0000_0000);
     let area = random_start(0x2000_0000_0000);
     let stack_end = random_start(0x7000_0000_0000);
 

@@ -11,6 +11,7 @@ Un handle è un numero che vale solo nel processo che lo possiede. Il kernel lo 
 | Evento | Un programma segnala, un altro attende |
 | Capo di un canale | Invia e riceve messaggi con chi possiede l'altro capo |
 | Capo di un flusso | Legge o scrive byte: vedere [Flussi di byte](#flussi-di-byte) |
+| Capo di una coda | Invia o prende pacchetti: vedere [Code di pacchetti](#code-di-pacchetti) |
 | Memoria condivisa | Pagine usate da più programmi: vedere [Memoria condivisa](memoria-condivisa.md) |
 | Programma e processo | Avvio e controllo di altri programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md) |
 
@@ -26,6 +27,16 @@ Un messaggio contiene fino a 1024 byte e 4 handle, che passano al destinatario. 
 - **Errore di invio:** gli handle tornano al mittente, con un numero nuovo.
 
 `Wait` attende fino a 192 oggetti insieme. La funzione `wait` di `nova-rt` si ferma a 64, per stare anche in uno stack di poche pagine; `wait_with` arriva al massimo, con un elenco tenuto da chi chiama. La usa il servizio dei file.
+
+## Code di pacchetti
+
+`CreateQueue` crea una coda in un solo verso e ne restituisce i due capi. Servono ai programmi di altri sistemi, che hanno bisogno di messaggi più grandi e di capi da duplicare e inviare. Il motivo è nella [decisione 0323](../decisions/0323-programmi-che-collaborano.md); i servizi di NOVA OS usano i canali.
+
+- Un pacchetto contiene fino a 128 KiB, una nota fino a 16 KiB e 128 handle. La coda ne tiene 512, e 256 KiB in tutto.
+- `SendRecord` e `TakeRecord` non attendono: senza posto, o senza pacchetti, l'errore è `Busy`. Si attende con `Wait`.
+- Chi prende sceglie se il resto di un pacchetto più lungo va perso, si legge dopo, o se guardare senza prendere.
+- La memoria occupata conta a chi invia, almeno una pagina per pacchetto.
+- Un capo che riceve viaggia solo se non può nascerne un cerchio: altrimenti `Busy`.
 
 ## Flussi di byte
 

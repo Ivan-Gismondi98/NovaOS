@@ -22,17 +22,19 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::memory::Mapping;
 use nova_rt::pipe::{self, Reader, Writer};
+use nova_rt::placed::SharedPages;
+use nova_rt::queue::{Sender, Taker};
 use nova_terminal_client::Terminal;
 
 use crate::calls::USER;
 use crate::dialogs::DOCUMENTS;
+use crate::link::{self, Carried, Link, LinkKind};
 use crate::local::Local;
 use crate::polls::Poll;
 use crate::shared::MemoryFile;
 use crate::sockets::{Socket, Waited};
 use crate::sound::Sound;
 use crate::sound::pcm::{Device, Pcm};
-use crate::startup::Inherited;
 use crate::threads::{Event, Pause};
 use crate::wayland::Windowed;
 
@@ -82,8 +84,8 @@ pub(crate) enum Source {
     Random,
     Reader(Reader),
     Writer(Writer),
-    /// Capo di una coppia di prese collegate: due flussi, uno per verso.
-    Pair(Reader, Writer),
+    /// Capo di una coppia di prese collegate.
+    Link(Link),
     Socket(Socket),
     /// Presa verso altri programmi di questo computer. Si collega solo a quella delle finestre.
     Local(OnceCell<Local>),
@@ -487,12 +489,15 @@ impl Files {
         self.insert_two(input, output, options)
     }
 
-    /// Crea due prese collegate tra loro. Non conservano i confini tra i messaggi.
-    pub(crate) fn pair(&mut self, options: u64) -> Result<[u64; 2], Errno> {
-        let create = || pipe::create().map_err(|_| Errno::TooManyFiles);
-        let ((first, second_writer), (second, first_writer)) = (create()?, create()?);
-        let first = (Source::Pair(first, first_writer), flags::READ_WRITE);
-        let second = (Source::Pair(second, second_writer), flags::READ_WRITE);
+    /// Crea due prese collegate tra loro, per conto del processo `number`.
+    pub(crate) fn pair(
+        &mut self,
+        kind: LinkKind,
+        number: u64,
+        options: u64,
+    ) -> Result<[u64; 2], Errno> {
+        let [first, second] =
+            link::pair(kind, number)?.map(|link| (Source::Link(link), flags::READ_WRITE));
         self.insert_two(first, second, options)
     }
 
@@ -708,7 +713,7 @@ impl Files {
             Source::Reader(_)
             | Source::Writer(_)
             | Source::Local(_)
-            | Source::Pair(..)
+            | Source::Link(_)
             | Source::Socket(_)
             | Source::Poll(_)
             | Source::Counter(..) => {
@@ -745,12 +750,12 @@ impl Files {
                 nova_rt::random(target).map_err(|_| Errno::Io)?;
                 Ok(target.len())
             }
-            Source::Reader(reader) | Source::Pair(reader, _) => {
-                reader.try_read(target).map_err(|error| match error {
-                    CallError::Busy => Errno::TryAgain,
-                    _ => Errno::Io,
-                })
-            }
+            Source::Reader(reader) => reader.try_read(target).map_err(|error| match error {
+                CallError::Busy => Errno::TryAgain,
+                _ => Errno::Io,
+            }),
+            // I file che li accompagnano si perdono, come su Linux.
+            Source::Link(link) => link.receive(target, false).map(|received| received.length),
             Source::Writer(_) => Err(Errno::BadFile),
             // Se ne occupa `Linux::read_terminal`.
             Source::Terminal(_) => Err(Errno::Io),
@@ -767,7 +772,7 @@ impl Files {
                 Ok(data.len())
             }
             Source::Memory(file, position) => {
-                let count = file.read(position.get(), target);
+                let count = file.read(position.get(), target)?;
                 position.set(position.get() + count as u64);
                 Ok(count)
             }
@@ -840,9 +845,7 @@ impl Files {
         let events = match &open.source {
             Source::Reader(reader) => is_ready(INPUT, &reader.0),
             Source::Writer(writer) => is_ready(OUTPUT, &writer.0),
-            Source::Pair(reader, writer) => {
-                is_ready(INPUT, &reader.0) | is_ready(OUTPUT, &writer.0)
-            }
+            Source::Link(link) => link.events(wanted),
             Source::Terminal(terminal) => {
                 is_ready(INPUT, &terminal.ready.0) | is_ready(OUTPUT, &terminal.output.0)
             }
@@ -999,7 +1002,9 @@ impl Files {
         self.count(&open, 1);
         match &open.source {
             Source::Null | Source::Zero | Source::Random => Ok(source.len()),
-            Source::Writer(_) | Source::Pair(..) => open.try_write(source),
+            Source::Writer(_) => open.try_write(source),
+            // Il mittente lo aggiunge `Linux::write_file`.
+            Source::Link(_) => Err(Errno::Io),
             Source::Terminal(terminal) => {
                 let result = terminal.output.try_write(source);
                 result.map_err(|error| match error {
@@ -1082,7 +1087,7 @@ impl Files {
         target: &mut [u8],
     ) -> Result<usize, Errno> {
         if let Source::Memory(file, _) = &self.get(file)?.source {
-            return Ok(file.read(position, target));
+            return file.read(position, target);
         }
         let (folder, number) = self.positioned(file)?;
         self.read_file(folder, number, position, target)
@@ -1379,10 +1384,9 @@ impl Files {
 
     /// File da consegnare a un nuovo processo, nel formato letto da [`Self::inherit`].
     ///
-    /// Un file si riapre: i due processi partono dalla stessa posizione, che poi non è più in comune.
     /// `is_copy` se l'altro processo è una copia di questo: allora passano anche quelli che si chiudono con un
     /// nuovo programma.
-    pub(crate) fn inheritance(&self, is_copy: bool) -> Result<Vec<Inherited>, Errno> {
+    pub(crate) fn inheritance(&self, is_copy: bool) -> Result<Vec<Carried>, Errno> {
         let mut result = Vec::new();
         for (number, slot) in self.table.iter().enumerate() {
             let Some(Descriptor {
@@ -1395,51 +1399,19 @@ impl Files {
             if *closes_on_exec && !is_copy {
                 continue;
             }
-            // Lo stato di queste prese appartiene a un solo processo.
-            if let Source::Socket(_)
-            | Source::Local(_)
-            | Source::Memory(..)
-            | Source::Shared(_)
-            | Source::Poll(_)
-            | Source::Counter(..) = open.source
-            {
-                continue;
+            // Lo stato degli altri appartiene a un solo processo.
+            match open.export(number as u64, *closes_on_exec) {
+                Ok(carried) => result.push(carried),
+                Err(Errno::NotSupported) => {}
+                Err(error) => return Err(error),
             }
-            let copy_failed = |_| Errno::TooManyFiles;
-            let mut second = None;
-            let (position, handle) = match &open.source {
-                Source::Reader(reader) => (0, Some(reader.try_clone().map_err(copy_failed)?.0)),
-                Source::Writer(writer) => (0, Some(writer.try_clone().map_err(copy_failed)?.0)),
-                Source::Pair(reader, writer) => {
-                    second = Some(writer.try_clone().map_err(copy_failed)?.0);
-                    (0, Some(reader.try_clone().map_err(copy_failed)?.0))
-                }
-                Source::File { position, .. } => (position.get(), None),
-                _ => (0, None),
-            };
-            let mut data = Vec::new();
-            for word in [
-                number as u64,
-                open.flags(),
-                position,
-                (*closes_on_exec).into(),
-            ] {
-                data.extend(word.to_le_bytes());
-            }
-            // Un flusso assente non ha un percorso, ma si comporta come questo.
-            let is_unnamed = handle.is_none() && open.path.is_empty();
-            data.extend_from_slice(if is_unnamed { b"/dev/null" } else { &open.path });
-            // Di una presa si inviano i due versi, uno dopo l'altro.
-            let again = second.map(|second| (data.clone(), Some(second)));
-            result.push((data, handle));
-            result.extend(again);
         }
         Ok(result)
     }
 
     /// Riceve i file aperti da chi ha avviato questo processo. Uno che nel frattempo non esiste più resta
     /// chiuso.
-    pub(crate) fn inherit(&mut self, files: Vec<Inherited>) -> Option<()> {
+    pub(crate) fn inherit(&mut self, files: Vec<Carried>) -> Option<()> {
         if files.is_empty() {
             return Some(());
         }
@@ -1447,50 +1419,52 @@ impl Files {
         for number in 0..3 {
             self.close(number).ok()?;
         }
-        let mut first_of_pair = None;
-        for (data, handle) in files {
-            let (words, path) = data.split_at_checked(32)?;
-            let mut words = words
-                .as_chunks()
-                .0
-                .iter()
-                .map(|word| u64::from_le_bytes(*word));
-            let (number, options, position) = (words.next()?, words.next()?, words.next()?);
-            let closes_on_exec = words.next()? != 0;
+        for file in files {
+            let [number, _, _, closes, ..] = description(&file.data)?.0;
             let number = usize::try_from(number)
                 .ok()
                 .filter(|number| *number < MAX_FILES)?;
-            let source = match handle {
-                Some(handle) if options & flags::ACCESS == 0 => Source::Reader(Reader(handle)),
-                Some(handle) if options & flags::ACCESS == flags::READ_WRITE => {
-                    let Some(reader) = first_of_pair.take() else {
-                        first_of_pair = Some(Reader(handle));
-                        continue;
-                    };
-                    Source::Pair(reader, Writer(handle))
-                }
-                Some(handle) => Source::Writer(Writer(handle)),
-                None => {
-                    let Ok(file) = self.open(path.to_vec(), options) else {
-                        continue;
-                    };
-                    // Un terminale non ne ha una.
-                    if position != 0 {
-                        self.seek(file, position as i64, 0).ok()?;
-                    }
-                    let open = self.get(file).ok()?;
-                    open.is_inherited.set(true);
-                    if file != number as u64 {
-                        self.close(file).ok()?;
-                    }
-                    self.put(number, open, closes_on_exec);
-                    continue;
-                }
-            };
-            let open = Open::unnamed(source, options);
-            self.put(number, open, closes_on_exec);
+            if let Some(open) = self.import(file)? {
+                self.put(number, open, closes != 0);
+            }
         }
         Some(())
+    }
+
+    /// Ricostruisce un file aperto da un altro processo. Con `Some(None)` non esiste più.
+    pub(crate) fn import(&mut self, file: Carried) -> Option<Option<Rc<Open>>> {
+        let ([_, options, value, _, kind, extra], path) = description(&file.data)?;
+        let mut handles = file.handles.into_iter();
+        let source = match kind {
+            carried::PATH => {
+                let Ok(file) = self.open(path.to_vec(), options) else {
+                    return Some(None);
+                };
+                // Un terminale non ha una posizione.
+                if value != 0 {
+                    self.seek(file, value as i64, 0).ok()?;
+                }
+                let open = self.table[index(file)].take()?.open;
+                open.is_inherited.set(true);
+                return Some(Some(open));
+            }
+            carried::READER => Source::Reader(Reader(handles.next()?)),
+            carried::WRITER => Source::Writer(Writer(handles.next()?)),
+            carried::LINK => {
+                let (taker, sender) = (Taker(handles.next()?), Sender(handles.next()?));
+                let kind = LinkKind::from_number(extra & 0xff)?;
+                let link = Link::new(taker, sender, kind, value);
+                link.set_state(extra >> 8);
+                Source::Link(link)
+            }
+            carried::MEMORY => {
+                let pages = SharedPages(handles.next()?);
+                Source::Memory(Rc::new(MemoryFile::from_pages(pages)), Cell::new(value))
+            }
+            carried::COUNTER => Source::Counter(Cell::new(value), extra != 0),
+            _ => return None,
+        };
+        Some(Some(Open::unnamed(source, options)))
     }
 
     pub(crate) fn read_whole(&mut self, path: &[u8]) -> Result<Vec<u8>, Errno> {
@@ -1520,7 +1494,74 @@ impl Files {
     }
 }
 
+/// Tipi di file che possono passare a un altro processo, vedere [`Open::export`].
+mod carried {
+    pub(super) const PATH: u64 = 0;
+    pub(super) const READER: u64 = 1;
+    pub(super) const WRITER: u64 = 2;
+    pub(super) const LINK: u64 = 3;
+    pub(super) const MEMORY: u64 = 4;
+    pub(super) const COUNTER: u64 = 5;
+}
+
+/// Divide ciò che scrive [`Open::export`]: descrittore, opzioni, posizione, chiusura con un nuovo programma, tipo e altro
+/// numero, che dipende dal tipo. Poi il percorso.
+fn description(data: &[u8]) -> Option<([u64; 6], &[u8])> {
+    let (head, path) = data.split_first_chunk::<48>()?;
+    let mut words = [0; 6];
+    for (word, bytes) in words.iter_mut().zip(head.as_chunks().0) {
+        *word = u64::from_le_bytes(*bytes);
+    }
+    Some((words, path))
+}
+
 impl Open {
+    /// Ciò che serve a un altro processo per avere questo file, con [`Files::import`].
+    ///
+    /// Un file di una cartella si riapre: i due processi partono dalla stessa posizione, che poi non è più in comune. Lo
+    /// stesso vale per il numero di `eventfd`.
+    pub(crate) fn export(&self, number: u64, closes: bool) -> Result<Carried, Errno> {
+        let failed = |_| Errno::TooManyFiles;
+        let mut handles = Vec::new();
+        let (kind, value, extra) = match &self.source {
+            Source::Reader(reader) => {
+                handles.push(reader.try_clone().map_err(failed)?.0);
+                (carried::READER, 0, 0)
+            }
+            Source::Writer(writer) => {
+                handles.push(writer.try_clone().map_err(failed)?.0);
+                (carried::WRITER, 0, 0)
+            }
+            Source::Link(link) => {
+                handles.push(link.taker.try_clone().map_err(failed)?.0);
+                handles.push(link.sender.try_clone().map_err(failed)?.0);
+                let extra = link.kind as u64 | link.state() << 8;
+                (carried::LINK, link.peer, extra)
+            }
+            Source::Memory(file, position) => {
+                handles.push(file.pages().try_clone().map_err(failed)?.0);
+                (carried::MEMORY, position.get(), 0)
+            }
+            Source::Counter(value, is_single) => {
+                (carried::COUNTER, value.get(), (*is_single).into())
+            }
+            Source::Socket(_) | Source::Local(_) | Source::Shared(_) | Source::Poll(_) => {
+                return Err(Errno::NotSupported);
+            }
+            Source::File { position, .. } => (carried::PATH, position.get(), 0),
+            _ => (carried::PATH, 0, 0),
+        };
+        // Un flusso assente non ha un percorso, ma si comporta come questo.
+        let path = match (&self.path[..], kind) {
+            (b"", carried::PATH) => b"/dev/null",
+            (path, _) => path,
+        };
+        let words = [number, self.flags(), value, closes.into(), kind, extra];
+        let mut data: Vec<u8> = words.into_iter().flat_map(u64::to_le_bytes).collect();
+        data.extend_from_slice(path);
+        Ok(Carried { data, handles })
+    }
+
     fn unnamed(source: Source, flags: u64) -> Rc<Self> {
         Rc::new(Self {
             source,
@@ -1535,6 +1576,10 @@ impl Open {
         Self::unnamed(Source::Memory(file, Cell::new(0)), flags::READ_WRITE)
     }
 
+    pub(crate) fn empty() -> Rc<Self> {
+        Self::unnamed(Source::Null, flags::READ_ONLY)
+    }
+
     pub(crate) fn memory(&self) -> Option<&Rc<MemoryFile>> {
         match &self.source {
             Source::Memory(file, _) => Some(file),
@@ -1544,8 +1589,10 @@ impl Open {
 
     /// Scrive in un flusso i byte che trovano posto.
     pub(crate) fn try_write(&self, source: &[u8]) -> Result<usize, Errno> {
-        let (Source::Writer(writer) | Source::Pair(_, writer)) = &self.source else {
-            return Err(Errno::BadFile);
+        let writer = match &self.source {
+            Source::Writer(writer) => writer,
+            Source::Link(link) => return link.send(source, Vec::new(), 0),
+            _ => return Err(Errno::BadFile),
         };
         writer.try_write(source).map_err(|error| match error {
             CallError::Busy => Errno::TryAgain,
@@ -1558,6 +1605,7 @@ impl Open {
     pub(crate) fn timeout(&self, writes: bool) -> Option<Duration> {
         match &self.source {
             Source::Socket(socket) => socket.timeouts[usize::from(writes)].get(),
+            Source::Link(link) => link.timeouts[usize::from(writes)].get(),
             _ => None,
         }
     }
@@ -1565,12 +1613,7 @@ impl Open {
     /// Oggetti da attendere perché accadano gli eventi.
     pub(crate) fn handles(&self, wanted: u16) -> [Option<&Handle>; 2] {
         let single = match &self.source {
-            Source::Pair(reader, writer) => {
-                return [
-                    (wanted & INPUT != 0).then_some(&reader.0),
-                    (wanted & OUTPUT != 0).then_some(&writer.0),
-                ];
-            }
+            Source::Link(link) => return link.handles(wanted),
             Source::Terminal(terminal) => {
                 return [
                     (wanted & INPUT != 0).then_some(&terminal.ready.0),
@@ -1592,7 +1635,7 @@ impl Open {
     pub(crate) fn is_socket(&self) -> bool {
         matches!(
             self.source,
-            Source::Pair(..) | Source::Socket(_) | Source::Local(_)
+            Source::Link(_) | Source::Socket(_) | Source::Local(_)
         )
     }
 
