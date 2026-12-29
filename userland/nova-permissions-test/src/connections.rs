@@ -237,7 +237,7 @@ fn ends() {
 fn quick_turnover() {
     for _ in 0..10 {
         // Quante un programma ne può avere insieme.
-        let sockets = [(); 8].map(|()| UdpSocket::bind("0.0.0.0:0").unwrap());
+        let sockets = [(); 32].map(|()| UdpSocket::bind("0.0.0.0:0").unwrap());
         let error = UdpSocket::bind("0.0.0.0:0").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::QuotaExceeded);
         for socket in &sockets {

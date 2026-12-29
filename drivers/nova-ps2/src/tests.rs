@@ -25,6 +25,8 @@ struct Simulated {
     is_moving: bool,
     has_keyboard: bool,
     is_silent: bool,
+    /// Movimenti che il mouse consegna appena torna attivo, prima di ogni risposta.
+    pending: VecDeque<(u8, bool)>,
     /// Arrivano appena la tastiera è attiva.
     later: VecDeque<(u8, bool)>,
 }
@@ -84,7 +86,8 @@ impl Ports for &mut Simulated {
             (Port::Command, _) => match value {
                 0x20 => self.output.push_back((self.settings, false)),
                 0x60 | 0xd4 => self.command = Some(value),
-                0xa7 | 0xa8 | 0xad | 0xae => {}
+                0xa8 => self.output.append(&mut self.pending),
+                0xa7 | 0xad | 0xae => {}
                 _ => panic!("comando {value:#x} sconosciuto"),
             },
             (Port::Data, Some(0x60)) => self.settings = value,
@@ -127,6 +130,22 @@ fn every_mouse_is_recognized() {
             assert_eq!(simulated.settings, 0b0100_0100);
             assert_eq!(simulated.is_moving, mouse.is_some());
         }
+    }
+}
+
+#[test]
+fn a_moving_mouse_is_recognized() {
+    for repeats in [false, true] {
+        let mut simulated = Simulated {
+            pending: [(8, true), (1, true), (0xff, true), (0, true)].into(),
+            mouse: Some(Model::Wheel),
+            repeats,
+            has_keyboard: true,
+            ..Simulated::default()
+        };
+        let (mut controller, found) = Controller::start(&mut simulated).ok().unwrap();
+        assert_eq!(found, Some(Model::Wheel));
+        assert_eq!(controller.read(), Ok(None));
     }
 }
 
