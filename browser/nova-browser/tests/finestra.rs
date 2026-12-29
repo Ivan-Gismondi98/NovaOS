@@ -368,6 +368,8 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
         assert!(test.window.has("La risposta si è interrotta"));
         test.window.click(RETURN);
         assert_eq!(test.commands(), [Command::Back]);
+        // Quella di Servo per gli errori non si vede.
+        assert!(test.window.has("Apro la pagina…"));
     }
 }
 

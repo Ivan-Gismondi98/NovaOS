@@ -173,9 +173,6 @@ pub(crate) struct Tab {
     /// Domande di questa pagina finora.
     asked: u32,
     is_muted: bool,
-    /// Si torna alla pagina prima di quella non arrivata: l'avviso resta finché non arriva, perché il motore ne mostra uno
-    /// suo.
-    is_leaving: bool,
     /// Il motore ha una sua pagina, a cui si può tornare.
     is_drawn: bool,
     /// Scheda con la pagina che ha aperto questa.
@@ -200,7 +197,6 @@ impl Tab {
             questions: VecDeque::new(),
             asked: 0,
             is_muted: false,
-            is_leaving: false,
             is_drawn: false,
             opener: None,
         }
@@ -648,7 +644,6 @@ impl Browser {
     }
 
     fn show(&mut self, shown: Shown) {
-        self.tab.is_leaving = false;
         self.tab.is_editing = false;
         if matches!(shown, Shown::Notice(_)) {
             if !matches!(self.tab.shown, Shown::Notice(_)) {
@@ -727,8 +722,11 @@ impl Browser {
             && self.tab.page.has_back
         {
             self.tab.before = Shown::Start;
-            self.tab.is_leaving = true;
-            return self.load(Command::Back);
+            self.load(Command::Back);
+            // Finché la pagina non arriva, il motore ha soltanto un avviso suo.
+            self.tab.page.picture = None;
+            self.tab.is_loading = true;
+            return self.show(Shown::Page);
         }
         if let Shown::Notice(Notice::Lost(address, _)) = &self.tab.shown
             && *address == self.tab.page.address
@@ -1125,9 +1123,6 @@ impl Browser {
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
                 self.tab.page.has_forward = has_forward;
-                if self.tab.is_leaving {
-                    self.show(Shown::Page);
-                }
                 self.describe();
             }
             Event::Loading => self.tab.is_loading = !self.tab.is_stopped,
