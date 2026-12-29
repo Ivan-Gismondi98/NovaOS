@@ -144,27 +144,40 @@ impl Picture {
             height: 1,
             ..place
         });
-        for x in columns.x..columns.right() {
-            let source = scale(x.saturating_sub(place.x), self.width, place.width) as usize * PIXEL;
-            let position = (x - left) as usize * PIXEL;
-            let (Some(source), Some(target)) = (
-                row.get(source..).and_then(|row| row.first_chunk::<PIXEL>()),
-                target
-                    .get_mut(position..)
-                    .and_then(|target| target.first_chunk_mut::<PIXEL>()),
-            ) else {
-                return;
-            };
-            match source[3] {
-                255 => *target = *source,
-                0 => {}
-                alpha => {
-                    let rest = 255 - u16::from(alpha);
-                    for (target, source) in target.iter_mut().zip(source) {
-                        let behind = (u16::from(*target) * rest + 127) / 255;
-                        *target = source.saturating_add(behind as u8);
-                    }
-                }
+        let first = (columns.x - left) as usize * PIXEL;
+        let Some(target) = target.get_mut(first..first + columns.width as usize * PIXEL) else {
+            return;
+        };
+        let target = target.as_chunks_mut().0;
+        let row = row.as_chunks().0;
+        if place.width == self.width {
+            // Il caso di quasi tutte le immagini.
+            let start = columns.x.saturating_sub(place.x) as usize;
+            let row = row.get(start..).unwrap_or_default();
+            for (target, source) in target.iter_mut().zip(row) {
+                cover(target, *source);
+            }
+            return;
+        }
+        for (x, target) in (columns.x..).zip(target) {
+            let source = scale(x.saturating_sub(place.x), self.width, place.width);
+            if let Some(source) = row.get(source as usize) {
+                cover(target, *source);
+            }
+        }
+    }
+}
+
+/// Mette un pixel sopra uno opaco.
+fn cover(target: &mut [u8; PIXEL], source: [u8; PIXEL]) {
+    match source[3] {
+        255 => *target = source,
+        0 => {}
+        alpha => {
+            let rest = 255 - u16::from(alpha);
+            for (target, source) in target.iter_mut().zip(source) {
+                let behind = (u16::from(*target) * rest + 127) / 255;
+                *target = source.saturating_add(behind as u8);
             }
         }
     }

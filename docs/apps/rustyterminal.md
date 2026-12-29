@@ -26,13 +26,13 @@ Senza `ambiente = linux`, `terminale = sì` vale solo per la shell del sistema: 
 
 | Azione | Come |
 |---|---|
-| Copiare | Selezionare con il puntatore, anche partendo dal margine, poi Ctrl+Maiusc+C |
-| Incollare | Ctrl+Maiusc+V, oppure Maiusc+Ins |
+| Copiare | Selezionare con il puntatore, anche partendo dal margine, poi Ctrl+C oppure Ctrl+Maiusc+C |
+| Incollare | Ctrl+V, Ctrl+Maiusc+V oppure Maiusc+Ins |
 | Copiare e incollare con il puntatore | Tasto destro: copia ciò che è selezionato, altrimenti incolla |
 | Selezionare una parola o una riga | Due o tre clic |
 | Selezionare in un programma che usa il puntatore | Tenere premuto Maiusc |
 | Rivedere ciò che è uscito dallo schermo | Rotella, dito, Maiusc+Pag su e Pag giù, Maiusc+Inizio e Fine |
-| Interrompere un programma | Ctrl+C |
+| Interrompere un programma | Ctrl+C, senza nulla di selezionato |
 
 - Si conservano 5000 righe.
 - Una riga andata a capo per mancanza di spazio si copia intera.

@@ -236,13 +236,20 @@ impl Terminal {
     fn press(&mut self, shortcut: Shortcut) {
         let modifiers = shortcut.modifiers;
         let only_shift = modifiers.shift && !modifiers.control && !modifiers.alt;
+        let only_control = modifiers.control && !modifiers.shift && !modifiers.alt;
         let page = self.given.rows.saturating_sub(1).max(1) as isize;
         match shortcut.code {
             input::COPY if modifiers.control && modifiers.shift => {
                 self.copy();
                 return;
             }
-            input::PASTE if modifiers.control && modifiers.shift => {
+            // Senza nulla di selezionato Ctrl+C arriva al programma, che di solito si interrompe. Per questo dopo la copia
+            // la selezione sparisce: chi lo preme di nuovo vuole interrompere.
+            input::COPY if only_control && self.copy() => {
+                self.selection = None;
+                return;
+            }
+            input::PASTE if modifiers.control && !modifiers.alt => {
                 self.clipboard = Some(ClipboardRequest::Paste);
                 return;
             }

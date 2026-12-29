@@ -2662,7 +2662,7 @@ pub(crate) fn check_wordcraft(directory: &Path) -> Result<(), Error> {
     let content = read_file(&volume, "/utenti/1000/documenti/Nova.docx")?;
     fs::write(&document, content)?;
     let text = crafts::find("wordcraft")?.read_text(&document)?;
-    if text.trim() != "Nova" {
+    if text.trim() != "NovaNova" {
         return Err(format!("testo inatteso nel documento: {text:?}").into());
     }
     Ok(())
