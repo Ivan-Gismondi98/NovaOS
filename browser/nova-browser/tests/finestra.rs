@@ -14,9 +14,9 @@ use std::rc::Rc;
 
 use comune::Window;
 use nova_browser::{
-    ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FORGET, FORGET_SITE, FORWARD,
-    LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN,
-    SEARCH, SETTINGS, SETTINGS_LIST, TAB, TRACE,
+    ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FORGET,
+    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, REFUSE, RELOAD,
+    REOPEN, RETRY, RETURN, SEARCH, SETTINGS, SETTINGS_LIST, STAR, TAB, TRACE, UNFAVORITE,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -928,6 +928,40 @@ fn the_search_engine_can_be_chosen() {
     let mut test = Test::new();
     test.window.keep_choices(&file);
     assert!(test.window.has("cercare con Bing"));
+}
+
+#[test]
+fn a_page_can_be_kept_among_the_favorites() {
+    let file = own_file("preferiti.txt");
+    let _ = std::fs::remove_file(&file);
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    test.tell([Event::Ready]);
+    // La pagina iniziale non si conserva.
+    test.window.key(0x07, CONTROL);
+    assert!(!test.window.has("Preferiti"));
+    test.window.visit("esempio.test");
+    test.arrive_site("https://io:segreta@esempio.test/", false);
+    test.window.click(STAR);
+    test.window.click(NEW_TAB);
+    assert!(test.window.has("Preferiti"));
+    test.commands();
+    test.window.click(FAVORITE.item(0));
+    assert!(
+        test.commands()
+            .contains(&Command::Open("https://esempio.test/".into()))
+    );
+
+    // Resta per la prossima volta, e si toglie dalla pagina iniziale.
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    test.tell([Event::Ready]);
+    assert!(test.window.has("Esempio"));
+    test.window.click(UNFAVORITE.item(0));
+    assert!(!test.window.has("Preferiti"));
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    assert!(!test.window.has("Preferiti"));
 }
 
 #[test]

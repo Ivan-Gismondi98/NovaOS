@@ -384,7 +384,8 @@ Peso 8, in corso.
 - QEMU, `browser-siti`: impostazioni del browser, con motore di ricerca a scelta ed eliminazione di cookie, dati e copie
 - QEMU, `browser-siti`: notifiche dei siti, con un permesso per ciascuno
 - da fare: un motore per ogni sito, e gli altri permessi per sito
-- da fare: preferiti, cronologia conservata e scaricamenti
+- QEMU, `browser-siti`: preferiti, conservati dopo la chiusura
+- da fare: cronologia conservata e scaricamenti
 - da fare: Web Shield
 - da fare: siti reali provati
 - QEMU, `rustyvault`: RustyVault, con archivio cifrato, password principale, chiave di recupero e blocco automatico

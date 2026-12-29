@@ -23,6 +23,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 | Copiare e incollare | | Ctrl+C, Ctrl+X e Ctrl+V |
 | Aprire e chiudere una scheda | «Nuova scheda», e la croce accanto al titolo | Ctrl+T e Ctrl+W |
 | Cambiare scheda | Clic sul titolo | Ctrl+Tab e Ctrl+Maiusc+Tab, oppure Ctrl+Pag giù e Ctrl+Pag su |
+| Aggiungere la pagina ai preferiti, o toglierla | Stella accanto all'indirizzo | Ctrl+D |
 | Andare a una scheda | | Ctrl+1 … Ctrl+8, Ctrl+9 per l'ultima |
 | Aprire le impostazioni del browser | Ingranaggio nella barra | |
 
@@ -36,6 +37,10 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 ### Schede
 
 Le schede sono al massimo 32. Quella in uso è l'unica che si disegna; le altre continuano a caricare. Un collegamento che chiede un'altra finestra apre una scheda accanto. Una pagina può farlo da sola solo subito dopo un tuo clic. Chiudendo l'ultima scheda si chiude la finestra. Se il motore si interrompe, le schede restano al loro posto con i propri indirizzi.
+
+### Preferiti
+
+I preferiti sono nella pagina iniziale, che è anche quella di ogni nuova scheda: un clic li apre, il cestino li toglie. Sono al massimo 100 e restano dopo la chiusura, solo per il tuo utente. Dall'indirizzo si toglie l'eventuale nome con la password. Scelte e limiti: [decisione 0303](../decisions/0303-preferiti.md).
 
 ### Impostazioni
 
@@ -212,7 +217,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra. Una scheda non si sposta e non si stacca. Mancano preferiti, cronologia conservata, scaricamenti, stampa, audio e video.
+- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano cronologia conservata, scaricamenti, stampa, audio e video.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.
 - Il sito che chiede le notifiche da un riquadro dentro a un'altra pagina usa il permesso di quella pagina.

@@ -18,16 +18,19 @@ use nova_ui::{
     Shortcut, TransparencyCost,
 };
 
-use crate::address::{SETTINGS as SETTINGS_ADDRESS, Target, is_possible, parse, server, shown};
-use crate::choices::{Choices, SEARCHES};
+use crate::address::{
+    SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse, server, shown,
+};
+use crate::choices::{Choices, MAX_FAVORITES, SEARCHES};
 use crate::keys;
 use crate::pages;
 use crate::settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, NOTIFICATIONS, SEARCH, SETTINGS_LIST, TRACE,
 };
 use crate::view::{
-    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, DIALOG, FORWARD, LISTED,
-    MENU, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, TAB,
+    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, DIALOG, FAVORITE, FORWARD,
+    LISTED, MENU, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR,
+    START_LIST, TAB, UNFAVORITE,
 };
 
 /// Il motore, dopo l'avvio. Un errore dice che non si può più usare.
@@ -269,6 +272,7 @@ pub struct Browser {
     /// Esito dell'ultima eliminazione.
     pub(crate) outcome: &'static str,
     pub(crate) settings_scroll: f32,
+    pub(crate) start_scroll: f32,
     notifications: VecDeque<Message>,
 }
 
@@ -331,6 +335,7 @@ impl Browser {
             sites: Vec::new(),
             outcome: "",
             settings_scroll: 0.0,
+            start_scroll: 0.0,
             notifications: VecDeque::new(),
         }
     }
@@ -370,6 +375,31 @@ impl Browser {
             Some((_, false)) => Safety::Plain,
             _ => Safety::Unknown,
         }
+    }
+
+    /// La pagina che si vede si può aggiungere ai preferiti.
+    pub(crate) fn can_be_favorite(&self) -> bool {
+        self.tab.shown == Shown::Page
+            && self.tab.waiting.is_none()
+            && lasting(&self.tab.page.address).is_some()
+    }
+
+    pub(crate) fn is_favorite(&self) -> bool {
+        self.can_be_favorite() && self.choices.is_favorite(&self.tab.page.address)
+    }
+
+    fn switch_favorite(&mut self) {
+        if !self.can_be_favorite() {
+            return;
+        }
+        if !self.is_favorite() && self.choices.favorites().len() >= MAX_FAVORITES {
+            self.remark =
+                Some("I preferiti sono già 100. Togline uno dalla pagina iniziale e riprova.");
+            return;
+        }
+        let page = &self.tab.page;
+        let result = self.choices.switch_favorite(&page.address, &page.title);
+        self.keep(result);
     }
 
     /// La domanda da mostrare, solo sopra alla sua pagina.
@@ -1294,6 +1324,7 @@ impl Browser {
             keys::LEFT if is_alt => self.go_back(),
             keys::RIGHT if is_alt => self.go_forward(),
             keys::T if is_control => self.open_tab(),
+            keys::D if is_control => self.switch_favorite(),
             keys::W if is_control => self.close_tab(self.visible),
             keys::TAB | keys::PAGE_DOWN if is_control => self.select_beside(1),
             keys::PAGE_UP if is_control => self.select_beside(-1),
@@ -1504,6 +1535,8 @@ impl Application for Browser {
             Action::Activate(CLEAR) => self.clear(),
             Action::Activate(SETTINGS) => self.open_settings(),
             Action::Activate(FORGET) => self.forget(None, self.traces),
+            Action::Activate(STAR) => self.switch_favorite(),
+            Action::Scroll(START_LIST, offset) => self.start_scroll = offset,
             Action::Scroll(SETTINGS_LIST, offset) => self.settings_scroll = offset,
             Action::Activate(NEW_TAB) => self.open_tab(),
             Action::Activate(CONFIRM) | Action::Submit(ANSWER) => self.confirm(),
@@ -1527,6 +1560,17 @@ impl Application for Browser {
                 }
                 if let Some(number) = tabs.find(|number| id == CLOSE_TAB.item(**number)) {
                     return self.close_tab(*number);
+                }
+                let count = self.choices.favorites().len();
+                for index in 0..count {
+                    let address = self.choices.favorites()[index].address.clone();
+                    if id == FAVORITE.item(index as u32) {
+                        return self.open_page(address);
+                    }
+                    if id == UNFAVORITE.item(index as u32) {
+                        let result = self.choices.switch_favorite(&address, "");
+                        return self.keep(result);
+                    }
                 }
                 for (index, (name, ..)) in pages::LISTED.iter().enumerate() {
                     if id == LISTED.item(index as u32) {

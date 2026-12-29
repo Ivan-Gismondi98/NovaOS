@@ -3,6 +3,7 @@
 use nova_engine_client::{Key, Modifiers};
 
 pub(crate) const C: u16 = 0x06;
+pub(crate) const D: u16 = 0x07;
 pub(crate) const L: u16 = 0x0f;
 pub(crate) const R: u16 = 0x15;
 pub(crate) const T: u16 = 0x17;

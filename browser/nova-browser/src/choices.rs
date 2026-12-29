@@ -1,5 +1,5 @@
 //! Ciò che l'utente ha scelto per il browser, conservato nella sua cartella tra una volta e l'altra. Dei siti contiene solo
-//! i nomi di quelli che hanno chiesto di mostrare notifiche.
+//! i preferiti e i nomi di quelli che hanno chiesto di mostrare notifiche.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -7,8 +7,14 @@ use std::{fs, io};
 
 use nova_engine_client::{MAX_HOST, MAX_SITES};
 
+use crate::address::lasting;
+use crate::browser::plain;
+
 /// Byte del file. Uno più lungo non lo ha scritto il browser.
-const MAX_FILE: u64 = 256 << 10;
+const MAX_FILE: u64 = 512 << 10;
+pub(crate) const MAX_FAVORITES: usize = 100;
+/// Lettere del titolo di un preferito.
+const MAX_TITLE: usize = 120;
 
 /// Un motore di ricerca: nome nel file, nome per l'utente e inizio dell'indirizzo a cui si aggiungono le parole.
 pub(crate) struct Search {
@@ -64,6 +70,13 @@ pub(crate) const SEARCHES: [Search; 7] = [
     },
 ];
 
+/// Una pagina che l'utente vuole ritrovare.
+pub(crate) struct Favorite {
+    pub(crate) address: String,
+    /// Su una riga; vuoto se la pagina non ne ha.
+    pub(crate) title: String,
+}
+
 #[derive(Default)]
 pub(crate) struct Choices {
     /// Assente nelle prove, che non conservano niente.
@@ -72,6 +85,8 @@ pub(crate) struct Choices {
     search: usize,
     /// Siti che hanno chiesto di mostrare notifiche, e se possono.
     notifications: BTreeMap<String, bool>,
+    /// Dal primo aggiunto.
+    favorites: Vec<Favorite>,
 }
 
 impl Choices {
@@ -91,6 +106,10 @@ impl Choices {
                 }
                 "notifiche" => choices.insert(value, true),
                 "senza-notifiche" => choices.insert(value, false),
+                "preferito" => {
+                    let (address, title) = value.split_once(' ').unwrap_or((value, ""));
+                    choices.insert_favorite(address, title);
+                }
                 _ => {}
             }
         }
@@ -145,6 +164,39 @@ impl Choices {
         self.save()
     }
 
+    pub(crate) fn favorites(&self) -> &[Favorite] {
+        &self.favorites
+    }
+
+    pub(crate) fn is_favorite(&self, address: &str) -> bool {
+        lasting(address)
+            .is_some_and(|address| self.favorites.iter().any(|one| one.address == address))
+    }
+
+    /// Falso se l'indirizzo non si può conservare o non c'è più posto.
+    fn insert_favorite(&mut self, address: &str, title: &str) -> bool {
+        let Some(address) = lasting(address) else {
+            return false;
+        };
+        if self.favorites.len() >= MAX_FAVORITES || self.is_favorite(&address) {
+            return false;
+        }
+        let title = plain(title).chars().take(MAX_TITLE).collect();
+        self.favorites.push(Favorite { address, title });
+        true
+    }
+
+    /// Aggiunge la pagina, o la toglie se c'è già.
+    pub(crate) fn switch_favorite(&mut self, address: &str, title: &str) -> io::Result<()> {
+        if self.is_favorite(address) {
+            let address = lasting(address).unwrap_or_default();
+            self.favorites.retain(|one| one.address != address);
+        } else if !self.insert_favorite(address, title) {
+            return Ok(());
+        }
+        self.save()
+    }
+
     /// Un'interruzione lascia le scelte di prima o quelle nuove, mai metà.
     fn save(&self) -> io::Result<()> {
         let Some(file) = &self.file else {
@@ -159,6 +211,9 @@ impl Choices {
             };
             text.push_str(&format!("{name} = {site}\n"));
         }
+        for Favorite { address, title } in &self.favorites {
+            text.push_str(&format!("preferito = {address} {title}\n"));
+        }
         let new: &Path = &file.with_extension("nuovo");
         fs::write(new, text)?;
         fs::rename(new, file)
@@ -172,6 +227,45 @@ impl Choices {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn favorites_are_limited_and_keep_no_password() {
+        let folder = std::env::temp_dir().join(format!("nova-preferiti-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("scelte.txt");
+        let mut choices = Choices::load(file.clone());
+        choices
+            .switch_favorite(
+                "https://io:segreta@nova.test/a?b=1",
+                "Due\nrighe = \u{202e}una",
+            )
+            .unwrap();
+        choices.switch_favorite("https://nova.test/", "").unwrap();
+        for refused in [
+            "data:text/html,a",
+            "about:blank",
+            "https://",
+            "https://a.b/ c",
+        ] {
+            choices.switch_favorite(refused, "No").unwrap();
+        }
+        assert!(!fs::read_to_string(&file).unwrap().contains("segreta"));
+        let mut choices = Choices::load(file.clone());
+        let found: Vec<_> = choices.favorites().iter().collect();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].address, "https://nova.test/a?b=1");
+        assert_eq!(found[0].title, "Due righe = una");
+        assert_eq!(found[1].title, "");
+        choices.switch_favorite("https://nova.test/", "").unwrap();
+        assert!(!choices.is_favorite("https://nova.test/"));
+        for number in 0..2 * MAX_FAVORITES {
+            choices
+                .switch_favorite(&format!("https://nova.test/{number}"), "")
+                .unwrap();
+        }
+        assert_eq!(Choices::load(file).favorites().len(), MAX_FAVORITES);
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn choices_return_after_closing() {

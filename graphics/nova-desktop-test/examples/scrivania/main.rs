@@ -1343,18 +1343,18 @@ fn mario_visits(session: &mut Session) -> Outcome {
     }
     mario_troubles(session)?;
     mario_choices(session)?;
+    session.click_in(Role::Button, "Aggiungi ai preferiti")?;
+    session.browse("Togli dai preferiti")?;
+    session.look("preferito")?;
     session.close_window()?;
     session.look("chiusa")?;
-    // I dati dei siti sono finiti con la finestra, il permesso no.
+    // I dati dei siti sono finiti con la finestra; il permesso e i preferiti no.
     session.click(Part::Dock, "NOVA Browser")?;
     session.browse("Pronto.")?;
     session.look("riaperto")?;
-    open_site(
-        session,
-        "negozio.prova/conto",
-        "Non sei entrato - ",
-        "dimenticato",
-    )?;
+    session.click_in(Role::ListItem, "Non sei entrato")?;
+    session.browse("Non sei entrato - ")?;
+    session.look("dimenticato")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
