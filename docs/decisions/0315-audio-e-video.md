@@ -17,7 +17,7 @@ Servo affida audio e video a un componente da scegliere. Quello pronto usa GStre
 | Librerie | Symphonia per leggere i file, `rusty_vp9` per le immagini, `ruopus` per Opus | Sono scritte in Rust |
 | Dove si decodifica | Nel motore isolato | Un file preparato per fare danni trova un processo senza file, rete e dispositivi |
 | Chi riproduce il suono | Il browser, che riceve campioni già pronti e li dà al servizio audio | Il motore non raggiunge la scheda audio |
-| Che cosa dà il tempo | Il suono uscito davvero. Senza suono, l'orologio | L'orecchio nota una pausa più dell'occhio: le immagini si adeguano, e se sono in ritardo se ne salta qualcuna |
+| Che cosa dà il tempo | Il suono uscito davvero. Senza suono, l'orologio | L'orecchio nota una pausa più dell'occhio: le immagini si adeguano. Se il computer è lento il suono continua, e si saltano quelle in ritardo |
 | Partenza da sola | Solo per i video senza suono, finché non si fa clic nella pagina o non si preme un tasto | Nessun sito fa rumore senza che lo si chieda |
 
 `browser/nova-media` legge, decodifica e tiene il tempo, e non dipende da Servo.
@@ -26,5 +26,5 @@ Servo affida audio e video a un componente da scegliere. Quello pronto usa GStre
 
 - **YouTube e molti altri siti non funzionano ancora:** danno il video a pezzi con Media Source Extensions, che è la seconda tappa e vuole un'altra approvazione.
 - Un sito che offre solo H.264 o AAC non si vede. La pagina lo sa prima di provare, e può proporre un altro formato.
-- Niente sottotitoli, AV1, VP8, video protetti, schermo intero del solo video.
+- Niente sottotitoli, AV1, VP8, video protetti, schermo intero del solo video: il suo pulsante, che in Servo non funziona, è stato tolto.
 - La decodifica usa solo il processore. Nel computer delle prove, su Linux, un'immagine 720p richiede in media 4 ms e una 1080p 9.

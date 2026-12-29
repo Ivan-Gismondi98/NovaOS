@@ -23,6 +23,8 @@ use crate::{Frame, Picture, RATE, audio, picture};
 const PICTURES: usize = 5;
 /// Suono pronto in attesa, in secondi.
 const SOUND: f64 = 0.6;
+/// Un'immagine almeno ogni tanto, in secondi, anche in ritardo.
+const SLOWEST: f64 = 0.25;
 /// Più pacchetti rovinati di seguito, e ci si ferma.
 const MAX_ERRORS: u32 = 100;
 
@@ -34,6 +36,8 @@ pub(crate) struct Ready {
     pub(crate) sound: VecDeque<Frame>,
     pub(crate) sound_start: f64,
     pub(crate) is_ended: bool,
+    /// Dove è arrivato chi mostra: le immagini precedenti sono in ritardo.
+    pub(crate) now: f64,
     /// Dove andare. Si toglie quando comincia a arrivare ciò che c'è da lì.
     pub(crate) seek: Option<f64>,
     /// L'ultimo salto riuscito, finché chi mostra non lo vede.
@@ -46,9 +50,18 @@ impl Ready {
     pub(crate) fn is_enough(&self, info: &Info) -> bool {
         self.seek.is_none()
             && (self.is_ended
+                || self.is_stuffed()
                 || (info.size.is_none() || self.pictures.len() >= 2)
                     && (!info.has_sound
                         || self.sound.len() as f64 >= SOUND / 3.0 * f64::from(RATE)))
+    }
+}
+
+impl Ready {
+    /// Nel file ci sono solo immagini, o solo suono, da un pezzo: attendere l'altro non serve.
+    pub(crate) fn is_stuffed(&self) -> bool {
+        self.pictures.len() >= PICTURES * 4
+            || self.sound.len() as f64 >= SOUND * 20.0 * f64::from(RATE)
     }
 }
 
@@ -92,6 +105,8 @@ struct Reader {
     sound: Option<Content<audio::Decoder>>,
     /// Ciò che viene prima non si mostra: un salto arriva all'immagine chiave precedente.
     from: f64,
+    /// L'ultima immagine preparata.
+    made: f64,
     /// Letti cercando l'immagine chiave, da decodificare prima degli altri.
     pending: VecDeque<Packet>,
 }
@@ -201,6 +216,7 @@ impl Reader {
                 video,
                 sound,
                 from: 0.0,
+                made: f64::NEG_INFINITY,
                 pending: VecDeque::new(),
             },
             info,
@@ -220,9 +236,7 @@ impl Reader {
                     let is_sound_full =
                         self.sound.is_none() || ready.sound.len() as f64 >= SOUND * f64::from(RATE);
                     // Nel file immagini e suono sono mescolati: si continua finché manca uno dei due, senza esagerare.
-                    let is_full = is_video_full && is_sound_full
-                        || ready.pictures.len() >= PICTURES * 4
-                        || ready.sound.len() as f64 >= SOUND * 20.0 * f64::from(RATE);
+                    let is_full = is_video_full && is_sound_full || ready.is_stuffed();
                     if ready.seek.is_some() || !is_full && !ready.is_ended {
                         break ready.seek;
                     }
@@ -243,7 +257,9 @@ impl Reader {
                 ready.pictures.clear();
                 ready.sound.clear();
                 ready.sound_start = time;
+                ready.now = time;
                 ready.is_ended = false;
+                self.made = f64::NEG_INFINITY;
                 self.from = time;
                 shared.changed.notify_all();
                 continue;
@@ -368,8 +384,12 @@ impl Reader {
                 .calc_duration_saturating(packet.dur)
                 .as_secs_f64();
             // L'immagine di quell'istante comincia un poco prima.
-            let is_wanted = time + length.max(0.02) > self.from;
+            let end = time + length.max(0.02);
+            // Se il computer non fa in tempo, quelle in ritardo si saltano. Non tutte: qualcosa si deve vedere.
+            let is_late = end < shared.lock().now && time - self.made < SLOWEST;
+            let is_wanted = end > self.from && !is_late;
             if let Some(picture) = video.decoder.decode(&packet.data, is_wanted)? {
+                self.made = time;
                 let mut ready = shared.lock();
                 if ready.seek.is_none() {
                     ready.pictures.push_back((time, picture));

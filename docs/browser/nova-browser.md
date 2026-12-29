@@ -75,7 +75,7 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 
 ### Audio e video
 
-Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in file WebM, MP4 e Ogg. Sono formati che si usano senza pagare licenze: H.264 e AAC, che le richiedono, restano esclusi. Si può mettere in pausa, saltare a un altro punto e riascoltare, con i comandi della pagina.
+Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in file WebM, MP4 e Ogg. Sono formati che si usano senza pagare licenze: H.264 e AAC, che le richiedono, restano esclusi. Si può mettere in pausa, saltare a un altro punto e riascoltare, con i comandi della pagina o, se li chiede al browser, con pausa, barra del tempo e volume disegnati da questo.
 
 Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
 
@@ -136,7 +136,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
 | Un video con quattro colori e quattro note: le immagini si vedono, e il suono esce dalla scheda audio senza pause | Scenario `browser-video` |
-| Video 720p a 30 immagini al secondo: differenza tra suono e immagini, pausa, salto, fine e ripartenza; file rovinato, mancante o in un formato escluso | Esempio `siti` |
+| Video 720p a 30 immagini al secondo: differenza tra suono e immagini, pausa, salto, fine e ripartenza; i comandi del browser; file rovinato, mancante o in un formato escluso | Esempio `siti` |
 | Testo cercato in una pagina | Scenario `browser`, esempio `siti` |
 | Pagina ingrandita e riportata com'era | Scenario `browser` |
 | Schermo che cresce, o si ruota, dopo l'avvio del motore: la pagina lo riempie | `browser/nova-browser`, prove |

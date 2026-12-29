@@ -214,6 +214,7 @@ fn main() {
     test.wait("programmi pronti", |_| own.join("programmi").exists());
     if addresses.is_empty() {
         check_video(&mut test, &sites.seen);
+        check_controls(&mut test);
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);
         println!("Tutto come previsto");
@@ -350,6 +351,27 @@ fn check_video(test: &mut Test, seen: &Seen) {
     let heard = tape.lock().unwrap().heard();
     test.rest(30);
     assert!((tape.lock().unwrap().heard() - heard).abs() < f64::EPSILON);
+}
+
+/// I comandi che il browser disegna sopra a un video che li chiede.
+fn check_controls(test: &mut Test) {
+    test.open("negozio.prova/comandi", "Comandi pronti");
+    test.rest(30);
+    test.save("comandi");
+    let bar = test.window.find(PAGE).unwrap().bounds.y + 410.0;
+    for (x, title) in [
+        (24.0, "Suona"),
+        (200.0, "Saltato"),
+        (24.0, "In pausa"),
+        (545.0, "Muto"),
+        (595.0, "Volume a metà"),
+    ] {
+        test.window.click_at(x, bar);
+        test.wait(title, move |window| {
+            window.browser.title() == Some(&format!("{title} - NOVA Browser"))
+        });
+        test.save(&format!("comandi-{x}"));
+    }
 }
 
 /// Le funzioni che NOVA aggiunge a Servo o vi accende, e una pagina che si ridisegna mentre lavora. Il titolo cambia

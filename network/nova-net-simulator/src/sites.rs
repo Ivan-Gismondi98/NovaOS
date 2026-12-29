@@ -467,6 +467,7 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/affollata") => page("Affollata", include_str!("../siti/affollata.html")),
         (SHOP, _, "/funzioni") => page("Funzioni", include_str!("../siti/funzioni.html")),
         (SHOP, _, "/video" | "/breve") => page("Video", include_str!("../siti/video.html")),
+        (SHOP, _, "/comandi") => page("Comandi", include_str!("../siti/comandi.html")),
         (SHOP, _, "/minuto.webm") => film("video/webm", FILM, request),
         (SHOP, _, "/colori.webm") => film("video/webm", COLORS, request),
         (SHOP, _, "/rovinato.webm") => film("video/webm", &[7; 5000], request),

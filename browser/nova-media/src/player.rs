@@ -442,10 +442,14 @@ impl Stage {
                     let left = (time - soon) / self.rate;
                     next = next.min(Instant::now() + Duration::from_secs_f64(left.clamp(0.0, 1.0)));
                 }
-                let is_empty = ready.pictures.is_empty() && self.info.size.is_some()
-                    || ready.sound.is_empty()
-                        && self.info.has_sound
-                        && self.sent <= self.speaker.heard();
+                ready.now = now;
+                // Una pausa nel suono si nota più di un'immagine saltata: se mancano solo le immagini si continua.
+                let is_empty = !ready.is_stuffed()
+                    && if self.info.has_sound {
+                        ready.sound.is_empty() && self.sent <= self.speaker.heard()
+                    } else {
+                        ready.pictures.is_empty()
+                    };
                 if ready.is_ended && ready.pictures.is_empty() && ready.sound.is_empty() {
                     let is_silent =
                         self.sent <= self.speaker.heard() || self.last_heard.1.elapsed() > SILENT;
