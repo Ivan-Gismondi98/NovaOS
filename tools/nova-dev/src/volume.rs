@@ -1377,7 +1377,9 @@ fn prepare_desktop<'a>(
     script: Script,
 ) -> Result<Vec<(&'a str, PathBuf)>, Error> {
     if script == Script::Real {
-        return prepare_real(directory, programs);
+        let others = prepare_real(directory, programs)?;
+        add_local_store(&content_path(directory))?;
+        return Ok(others);
     }
     let content = content_path(directory);
     for name in ["appunti", "ricette"] {
@@ -1781,6 +1783,21 @@ pub(crate) fn voice_example(name: &str, arguments: &[&str]) -> Result<(), Error>
     )
 }
 
+/// Aggiunge a RustyStore l'archivio di questo computer. Riguarda solo la macchina virtuale di `cargo nova desktop`: altrove
+/// quell'indirizzo sarebbe di qualcun altro.
+fn add_local_store(content: &Path) -> Result<(), Error> {
+    let store = content.join("programmi/sistema/rustystore");
+    fs::write(
+        store.join(nova_app_manifest::FILE),
+        format!("{STORE}{}", local_store::PERMISSION),
+    )?;
+    // Il primo utente trova l'archivio già aggiunto.
+    let home = content.join("utenti/1000/applicazioni/standard/rustystore");
+    fs::create_dir_all(&home)?;
+    fs::write(home.join("archivi.txt"), local_store::settings())?;
+    Ok(())
+}
+
 /// Il sistema come lo riceverà chi lo usa: nessun utente e nessun programma di prova.
 /// Prepara servizi e applicazioni, e restituisce gli altri programmi.
 fn prepare_real<'a>(
@@ -1802,15 +1819,6 @@ fn prepare_real<'a>(
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
     }
-    let store = content.join("programmi/sistema/rustystore");
-    fs::write(
-        store.join(nova_app_manifest::FILE),
-        format!("{STORE}{}", local_store::PERMISSION),
-    )?;
-    // Il primo utente trova l'archivio già aggiunto.
-    let home = content.join("utenti/1000/applicazioni/standard/rustystore");
-    fs::create_dir_all(&home)?;
-    fs::write(home.join("archivi.txt"), local_store::settings())?;
     add_terminal(&content, programs)?;
     install_terminal(&content, programs)?;
     add_services(directory)?;

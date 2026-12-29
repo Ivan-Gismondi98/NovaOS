@@ -19,13 +19,15 @@ use nova_driver_manifest::{
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program};
-use nova_rt::{CallError, Rights};
+use nova_rt::{CallError, MAX_WAIT, Rights};
 use nova_supervision::Failures;
 
-/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta 64 in tutto, e ogni dispositivo uno.
-const MAX_ACTIVE: usize = 12;
-const MAX_DEVICES: usize = 16;
-const MAX_DRIVERS: usize = 8;
+/// Ogni driver attivo occupa due posti in un'attesa, che ne accetta [`MAX_WAIT`], e ogni dispositivo uno.
+const MAX_ACTIVE: usize = 16;
+/// Un portatile presenta più di 20 dispositivi, quasi tutti senza driver: componenti del processore e della scheda madre.
+const MAX_DEVICES: usize = 64;
+const MAX_DRIVERS: usize = 12;
+const _: () = assert!(1 + 2 * MAX_ACTIVE + MAX_DEVICES <= MAX_WAIT);
 const ARGUMENTS_SIZE: usize = 16;
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Tempo concesso ai driver per terminare da soli quando il gestore si chiude. Comprende il ripristino dei

@@ -1194,6 +1194,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     add("-device", usb::attached(device) + first);
                 }
             } else {
+                for place in portable::UNUSED {
+                    for function in 0..8 {
+                        let position = format!("addr={place:#x}.{function},multifunction=on");
+                        add("-device", format!("pci-testdev,{position}"));
+                    }
+                }
                 add("-device", port(1));
                 add(
                     "-device",

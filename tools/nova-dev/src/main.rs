@@ -17,6 +17,7 @@ mod disk;
 mod engine;
 mod external;
 mod fingerprints;
+mod firmware;
 mod fuzz;
 mod hotplug;
 mod image;

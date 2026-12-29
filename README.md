@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 331 voci, 8 sono complete, 254 funzionano solo in QEMU e 69 sono da fare.
+Su 332 voci, 8 sono complete, 254 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 331 voci, 8 sono complete, 254 funzionano solo in QEMU e 69 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 37% | 0 | 15 | 5 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 35% | 0 | 15 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 88 | 7 | 8 | in corso |
@@ -121,7 +121,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 | Dispositivo | Supporto attuale |
 |---|---|
 | Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati, anche con settori da 4096 byte (NVMe e USB). Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera. Le porte USB funzionano anche nei computer precedenti al 2012 circa, senza controller 3.0 |
-| Rete | Schede VirtIO, Intel 82574L e 82576 e Realtek 8139C+, simulate. Le Realtek RTL8111 e 8169, molto diffuse, sono scritte ma non ancora provate: QEMU non le simula |
+| Rete | Schede VirtIO, Intel 82574L e 82576 e Realtek 8139C+, simulate. Le Realtek RTL8111 e 8169, molto diffuse, sono scritte ma non ancora provate: QEMU non le simula. Lo stesso vale per la scheda Wi-Fi Realtek RTL8821CE |
 | Audio | Scheda VirtIO e Intel HDA, il tipo presente in quasi tutti i computer, simulata. Cuffie e casse USB: il suono vi passa appena si collegano, e torna al computer quando si tolgono. Provate con un dispositivo simulato |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
 | Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso; tastiera e mouse PS/2, il tipo interno dei portatili non recenti. Provati con dispositivi simulati |
@@ -135,7 +135,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, Wi-Fi, Bluetooth e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->
@@ -179,7 +179,9 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. La scheda è simulata: manca il driver di una scheda vera.
+**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. La scheda è simulata.
+
+Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/wifi.md#scheda-realtek), scritto in Rust e **non ancora provato su quella scheda**, che nessuna macchina virtuale simula. Finora ha superato le prove con una scheda simulata, e scrive nei registri gli stessi valori del driver di Linux, tranne che per le parti che non usa. Dentro la scheda lavora un piccolo programma di Realtek, senza sorgente: non è nel repository, si scarica a parte e se ne controlla l'impronta.
 
 ![Il Wi-Fi in NOVA OS: a sinistra la rete accesa dai Controlli rapidi, a destra la pagina con le reti vicine](docs/design/prototipo/nova-os-wifi.jpg)
 

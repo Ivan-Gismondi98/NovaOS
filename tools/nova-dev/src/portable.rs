@@ -49,6 +49,10 @@ pub(crate) const DEVICES: [(&str, &str); 3] = [
     ("tavoletta", "usb-tablet"),
 ];
 
+/// Posizioni sul bus PCI, ognuna con otto dispositivi, dei componenti che un portatile vero presenta e nessun driver
+/// usa. Vengono prima di rete, audio e USB, che non devono restare fuori dal gestore dei dispositivi.
+pub(crate) const UNUSED: [u8; 3] = [2, 3, 4];
+
 /// Crea la chiavetta e indica come usarla.
 pub(crate) fn run(options: &UsbOptions) -> Result<(), Error> {
     if options.output.exists() {
