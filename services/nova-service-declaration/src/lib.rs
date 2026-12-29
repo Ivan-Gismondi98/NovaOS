@@ -44,8 +44,10 @@ const OPTIONAL_SHARE: u64 = 8;
 /// Tipo di dispositivo che si può affidare a un servizio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Device {
-    /// Scheda di rete.
+    /// Scheda di rete con il cavo. Il servizio funziona anche con una sola scheda Wi-Fi.
     Network,
+    /// Scheda Wi-Fi.
+    Wifi,
     /// Scheda audio.
     Audio,
     /// Tastiere, mouse e schermi tattili. Sono una risorsa sola, anche quando non ce ne sono: il servizio
@@ -136,6 +138,7 @@ impl<'a> Declaration<'a> {
                     for name in value.split(' ') {
                         let device = match name {
                             "rete" => Device::Network,
+                            "wifi" => Device::Wifi,
                             "audio" => Device::Audio,
                             "input" => Device::Input,
                             "schermo" => Device::Screen,

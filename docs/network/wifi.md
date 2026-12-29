@@ -1,6 +1,6 @@
 # Wi-Fi
 
-**In costruzione:** NOVA OS non si collega ancora a una rete Wi-Fi. Esiste la parte che non dipende dalla scheda, `network/nova-wifi`, provata su Linux. Mancano il servizio, le finestre e il driver di una scheda vera. I motivi delle scelte sono nella decisione [0293](../decisions/0293-wifi-wpa2.md).
+**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. Mancano le finestre per scegliere la rete e il driver di una scheda vera. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md) e [0294](../decisions/0294-servizio-wifi.md).
 
 ## Reti ammesse
 
@@ -15,7 +15,35 @@
 
 Un router impostato su «WPA/WPA2 misto» di solito usa TKIP per i messaggi diretti a tutti. NOVA OS lo rifiuta: va impostato su «solo WPA2» o «WPA2/WPA3».
 
+## Programmi
+
+| Programma | Compito | Non vede |
+|---|---|---|
+| Driver della radio | Trasmette, riceve e cambia canale, con il protocollo di `drivers/nova-radio` | Password e chiavi |
+| Servizio `wifi`, `network/nova-wifi-service` | Cerca le reti, si collega e cifra | Connessioni dei programmi |
+| [Servizio di rete](servizio-di-rete.md) | Usa il Wi-Fi come una scheda con il cavo | Password e radio |
+
+Il servizio di rete usa il cavo quando è collegato, altrimenti il Wi-Fi. Nel passaggio l'indirizzo cambia e le connessioni aperte si chiudono.
+
+## Scelta della rete
+
+La sessione di un utente riceve un canale verso il servizio; un ospite no, e nemmeno le applicazioni. Si usa con `network/nova-wifi-client`:
+
+| Richiesta | Risposta |
+|---|---|
+| `search` | Subito. La ricerca è finita quando cambia il numero in `state` |
+| `networks` | Reti vicine, ognuna una sola volta: nome, segnale e protezione |
+| `connect` | Subito. Senza password la rete deve essere aperta |
+| `disconnect` | La rete e la password sono dimenticate |
+| `state` | Che cosa sta facendo, perché l'ultimo collegamento non è riuscito, segnale e rete scelta |
+
+- Se la rete scompare il servizio la cerca da solo e si ricollega, anche dopo che la sessione è finita.
+- La password resta solo nella memoria del servizio: allo spegnimento si perde. Nessuna risposta la contiene.
+- Il [registro delle operazioni](../services/registro-delle-operazioni.md) riceve chi ha scelto una rete e con quale esito, non quale rete.
+
 ## Uso della libreria
+
+`Wireless` sceglie il canale, cerca le reti, ne tiene l'elenco e si ricollega. Per un solo collegamento bastano `Scan` e `Station`:
 
 ```rust
 let mut scan = Scan::new();
@@ -27,7 +55,7 @@ let mut station = Station::new(address);
 station.connect(network, &ssid, &Credentials::Passphrase(passphrase), random, now)?;
 ```
 
-`Station` non usa la radio e non legge l'orologio. Chi la usa:
+Nessuna delle tre usa la radio o legge l'orologio. Chi usa `Station`:
 
 - trasmette ciò che restituisce `transmit`, dopo ogni altra chiamata;
 - consegna a `receive` ogni messaggio ricevuto, senza la somma di controllo finale, e ne ottiene pacchetti Ethernet;
@@ -58,14 +86,29 @@ La rete non dice che la password è sbagliata: lo si deduce quando smette di ris
 - La cifratura usa il processore, non la scheda.
 - Solo le velocità di base, fino a 54 Mbit/s, e nessuna priorità.
 - Se la rete rinnova la chiave principale, il collegamento si chiude e va ripetuto. Quella comune invece si rinnova.
-- Se la rete cambia canale bisogna cercarla di nuovo.
+- Se la rete cambia canale il collegamento si interrompe finché una ricerca non la ritrova.
+- Una rete nascosta si vede senza nome, e non ci si può collegare.
+- Le password non si conservano: dopo ogni accensione la rete va scelta di nuovo.
 
 ## Prove
 
-Solo su Linux, con `cargo test -p nova-wifi`:
+Su Linux, con `cargo test -p nova-wifi`:
 
 - password, chiavi e cifratura confrontate con i valori pubblicati nella norma 802.11, allegato J;
 - un router simulato, che usa le librerie di cifratura senza passare dal codice della libreria, per collegamento, dati e casi di errore o attacco descritti sopra;
+- ricerca su tutti i canali, scelta tra più router con lo stesso nome, ritorno alla rete;
 - [dati alterati](../development/prove-con-dati-alterati.md): `wifi-reti` e `wifi-collegamento`.
 
-Nessun router vero e nessuna scheda sono stati ancora usati.
+In QEMU, scenario `wifi`, con un router in un'altra macchina virtuale, su cui girano Linux 6.8 e `hostapd` 2.10:
+
+- ricerca di due reti, una protetta e una aperta;
+- password sbagliata, password per la rete aperta e rete assente: rifiutate con il motivo giusto;
+- collegamento, indirizzo assegnato dal router e connessione TCP, che continua durante un'altra ricerca;
+- un milione di byte in andata e ritorno;
+- router spento per tre secondi: il computer si ricollega da solo e la stessa connessione riprende;
+- cavo collegato e poi scollegato: si passa dal cavo e si torna al Wi-Fi, rimasto collegato;
+- rete lasciata: il router non si raggiunge più.
+
+`cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, o se quelli cifrati sono troppo pochi.
+
+La scheda è una Ethernet di QEMU che trasporta messaggi Wi-Fi: non prova radio, distanza, disturbi e velocità. Nessuna scheda e nessun router veri sono stati ancora usati. La prima volta la prova scarica circa 150 MB di [pacchetti di Ubuntu](../../LICENSES/README.md#router-per-la-prova-del-wi-fi).

@@ -58,6 +58,7 @@ use nova_supervision::{Failures, session as session_codes, system};
 use nova_system_sounds_client::{Request as Sound, SystemSounds};
 use nova_volumes::Refusal;
 use nova_vpn_client::Vpn;
+use nova_wifi_client::Wifi;
 
 use devices::Devices;
 use external::{Change, External};
@@ -126,6 +127,7 @@ enum Problem {
     Audio(#[expect(dead_code, reason = "compare nel registro")] nova_audio_client::Error),
     /// Come [`Self::Network`], per la VPN.
     Vpn(#[expect(dead_code, reason = "compare nel registro")] nova_vpn_client::Error),
+    Wifi(#[expect(dead_code, reason = "compare nel registro")] nova_wifi_client::Error),
     /// Come [`Self::Network`], per il servizio grafico.
     Display(#[expect(dead_code, reason = "compare nel registro")] nova_display_client::Error),
     /// Come [`Self::Secrets`], per i suoni di sistema.
@@ -604,6 +606,7 @@ impl System<'_> {
         let clock = self.services.open_clock(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
+        let wifi = self.open_wifi(user)?;
         let has_display = self.services.has_display;
         self.check_external()?;
         let external = self.external.open()?;
@@ -642,6 +645,7 @@ impl System<'_> {
                 clock.map(|clock| (nova_clock_client::SERVICE, clock.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
+                wifi.map(|wifi| (nova_wifi_client::SERVICE, wifi.0)),
                 has_display.then_some((nova_display_client::SERVICE, display)),
                 sounds.map(|sounds| (nova_system_sounds_client::SERVICE, sounds.0)),
                 look.is_some()
@@ -768,6 +772,7 @@ impl System<'_> {
             nova_clock_client::SERVICE => services.open_clock(base)?.map(|it| it.0),
             nova_net_client::SERVICE => services.open_network(base)?.map(|it| it.0),
             nova_audio_client::SERVICE => services.open_audio(base)?.map(|it| it.0),
+            nova_wifi_client::SERVICE => self.open_wifi(user)?.map(|it| it.0),
             nova_system_sounds_client::SERVICE => self.open_sounds(user)?.map(|it| it.0),
             _ => None,
         };
@@ -778,6 +783,14 @@ impl System<'_> {
         };
         log!("Servizio della sessione {result}: {name}");
         Ok(channel)
+    }
+
+    /// Canale verso il servizio Wi-Fi, che un ospite non riceve: la rete vale per tutto il computer.
+    fn open_wifi(&mut self, user: &User) -> Result<Option<Wifi>, Problem> {
+        if user.role == Role::Guest {
+            return Ok(None);
+        }
+        self.services.open_wifi(&self.base, &user.name)
     }
 
     /// Come [`Self::answer_door`], per la VPN.

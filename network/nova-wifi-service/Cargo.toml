@@ -1,0 +1,33 @@
+[package]
+name = "nova-wifi-service"
+description = "Servizio Wi-Fi di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-wifi-service"
+test = false
+bench = false
+
+# Le usa solo il programma vero.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-audit-log = { path = "../../services/nova-audit-log" }
+nova-ethernet = { path = "../../drivers/nova-ethernet" }
+nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
+nova-radio = { path = "../../drivers/nova-radio" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../../services/nova-service" }
+nova-wifi = { path = "../nova-wifi" }
+nova-wifi-protocol = { path = "../nova-wifi-protocol" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "nova-simulated-radio"
+description = "Radio Wi-Fi simulata, per le prove di NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-simulated-radio"
+test = false
+bench = false
+
+[dependencies]
+nova-driver = { path = "../nova-driver" }
+nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-ethernet = { path = "../nova-ethernet" }
+nova-ethernet-driver = { path = "../nova-ethernet-driver" }
+nova-ethernet-port = { path = "../nova-ethernet-port" }
+nova-intel-ethernet = { path = "../nova-intel-ethernet" }
+nova-radio = { path = "../nova-radio" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

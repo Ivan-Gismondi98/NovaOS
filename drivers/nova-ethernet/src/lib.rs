@@ -14,7 +14,7 @@
 
 mod ring;
 
-pub use ring::{Broken, Consumer, Link, Memory, PORT_LENGTH, Producer, Ring, SLOTS};
+pub use ring::{Broken, Consumer, Link, MAX_CONTENT, Memory, PORT_LENGTH, Producer, Ring, SLOTS};
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4554_0001;

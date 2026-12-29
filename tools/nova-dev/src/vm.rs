@@ -17,7 +17,7 @@ use crate::{
     Error, arm64, backups, components, desktop, disk, external, hotplug, input, installation,
     installed, interaction, known_cards, linux, messages, network, portable, preferences, qmp,
     repairs, screen, sdk, secure_boot, sharing, sound, std_library, suspension, timing, usb,
-    volume, windows,
+    volume, wifi, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -70,6 +70,7 @@ pub(crate) fn boot(
     }
     let work_dir = WorkDir::create()?;
     let mut protected = None;
+    let mut router = None;
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::create(&work_dir.0)?,
         Devices::ExternalDisks => external::create(&work_dir.0)?,
@@ -140,6 +141,11 @@ pub(crate) fn boot(
         Devices::Vpn => {
             volume::create_vpn(&work_dir.0, &std_library::programs()?)?;
             network::start_vpn(&work_dir.0)?;
+        }
+        Devices::Wifi => {
+            volume::create_wifi(&work_dir.0, &std_library::programs()?)?;
+            let output = image.parent().ok_or("immagine senza cartella")?;
+            router = Some(wifi::start(&work_dir.0, output, &log)?);
         }
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
@@ -419,6 +425,11 @@ pub(crate) fn boot(
         Devices::Vpn => {
             network::check_vpn(&work_dir.0)?;
             volume::check_vpn(&work_dir.0)?;
+        }
+        Devices::Wifi => {
+            if let Some(router) = &router {
+                router.check()?;
+            }
         }
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
@@ -982,6 +993,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repairs
             | Devices::Engine { .. }
             | Devices::Vpn
+            | Devices::Wifi
             | Devices::Installed(_)
             | Devices::Portable { is_old: false, .. }
             | Devices::Repaired
@@ -1193,6 +1205,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Repairs
         | Devices::Engine { .. }
         | Devices::Vpn
+        | Devices::Wifi
         | Devices::Timing
         | Devices::Components
         | Devices::Desktop(_)
@@ -1473,6 +1486,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Restored
             | Devices::Vpn
+            | Devices::Wifi
             | Devices::Repository
             | Devices::Slots(Second::Published)
             | Devices::Desktop(
@@ -1548,6 +1562,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         }
         let card = match devices {
             Devices::RealNetwork(card) => card.into(),
+            // La sceglie `drivers/nova-simulated-radio`.
+            Devices::Wifi => "igb".into(),
             _ if devices.is_old() => "rtl8139".into(),
             _ => format!("virtio-net-pci,{isolated}"),
         };
@@ -1565,6 +1581,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 network::CARD
             ),
         );
+        if devices == Devices::Wifi {
+            // Chi si collega ritrova ciò che ha inviato.
+            let network = "user,id=cavo,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat";
+            add("-netdev", network.into());
+            add("-device", port(9));
+            let card = format!("virtio-net-pci,{isolated},bus=port9,netdev=cavo");
+            let address = "mac=52:54:00:4e:4f:57,romfile=";
+            add("-device", format!("{card},id={},{address}", wifi::CARD));
+        }
     }
     if has_sound(devices) {
         let path = option_value(&sound::played(directory))?;

@@ -1,0 +1,484 @@
+//! Router Wi-Fi vero per la macchina virtuale: un'altra macchina virtuale, con Linux e `hostapd`.
+//!
+//! Le due macchine non si vedono: questo programma porta i messaggi radio dall'una all'altra, e intanto controlla che
+//! nulla di segreto passi in chiaro. Da una parte la scheda simulata da `drivers/nova-simulated-radio`, dall'altra la
+//! porta seriale di `network/nova-wifi-router`. Nessun contatto con la rete del computer.
+
+use std::fs;
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use nova_radio::simulated::{Joiner, split};
+use nova_radio::{Envelope, MAX_FRAME};
+
+use crate::qmp::{self, Qmp};
+use crate::vm::option_value;
+use crate::{Error, cargo, image, limine, network};
+
+/// Pacchetti di Ubuntu 24.04, che contengono Linux e i programmi del router. Restano nell'archivio per tutta la vita di
+/// quella versione. Non entrano nel repository né in NOVA OS: licenze in LICENSES/README.md.
+const ARCHIVE: &str = "http://archive.ubuntu.com/ubuntu/pool/";
+const PACKAGES: [(&str, &str); 8] = [
+    (
+        "main/l/linux-signed/linux-image-6.8.0-31-generic_6.8.0-31.31_amd64.deb",
+        "fd2ed023c84163e62c73d3b7b613a9b004bd31e335641c23d42bd249e489fbe6",
+    ),
+    (
+        "main/l/linux/linux-modules-6.8.0-31-generic_6.8.0-31.31_amd64.deb",
+        "3f17f2c279257eb50e40da44390bdf8272c440ca078831c348773d1314b5c2fe",
+    ),
+    (
+        "main/l/linux/linux-modules-extra-6.8.0-31-generic_6.8.0-31.31_amd64.deb",
+        "8880451586278da0522a178ad54e940328447d80f47393a0e46185e1dd9dd879",
+    ),
+    (
+        "main/b/busybox/busybox-static_1.36.1-6ubuntu3_amd64.deb",
+        "9936a597976a42088f977bfb204b84f02615feb42bb732ff1fdb8bef5b5c13f4",
+    ),
+    (
+        "universe/w/wpa/hostapd_2.10-21build4_amd64.deb",
+        "ea27239c52a6d5c3bffa14a3acf89663c499def8303a8b9d436631591ccbe0bc",
+    ),
+    (
+        "main/libn/libnl3/libnl-3-200_3.7.0-0.3build1_amd64.deb",
+        "0afff6a14f55122757db02ff7e11ad58f128465fd796e2e33a0b0fe5b45a09ed",
+    ),
+    (
+        "main/libn/libnl3/libnl-genl-3-200_3.7.0-0.3build1_amd64.deb",
+        "5d2967002e3cf1603985c537a6cf1385c131fefc88651bca0164efb4f3b8405b",
+    ),
+    (
+        "main/libn/libnl3/libnl-route-3-200_3.7.0-0.3build1_amd64.deb",
+        "8abfa9a87f78dbba7edc19ef4cfcb16b70dde562bccc3ff7550bdd3a0487e358",
+    ),
+];
+const KERNEL: &str = "boot/vmlinuz-6.8.0-31-generic";
+const MODULES: &str = "lib/modules/6.8.0-31-generic/kernel";
+/// File dei pacchetti, con il percorso dentro la macchina virtuale.
+const FILES: [(&str, &str); 11] = [
+    ("usr/bin/busybox", "bin/busybox"),
+    ("usr/sbin/hostapd", "bin/hostapd"),
+    ("crypto/ccm.ko.zst", "moduli/ccm.ko.zst"),
+    ("crypto/cmac.ko.zst", "moduli/cmac.ko.zst"),
+    ("lib/crypto/libarc4.ko.zst", "moduli/libarc4.ko.zst"),
+    ("net/wireless/cfg80211.ko.zst", "moduli/cfg80211.ko.zst"),
+    ("net/mac80211/mac80211.ko.zst", "moduli/mac80211.ko.zst"),
+    (
+        "drivers/net/wireless/virtual/mac80211_hwsim.ko.zst",
+        "moduli/mac80211_hwsim.ko.zst",
+    ),
+    ("libnl-3.so.200", "lib/libnl-3.so.200"),
+    ("libnl-genl-3.so.200", "lib/libnl-genl-3.so.200"),
+    ("libnl-route-3.so.200", "lib/libnl-route-3.so.200"),
+];
+/// Librerie di `hostapd` già presenti su ogni Ubuntu.
+const LIBRARIES: [&str; 4] = ["libssl.so.3", "libcrypto.so.3", "libm.so.6", "libc.so.6"];
+const LINKER: &str = "ld-linux-x86-64.so.2";
+const TARGET: &str = "x86_64-unknown-linux-musl";
+
+/// Ciò che non deve mai passare in aria: password e testo di `userland/nova-wifi-test`.
+const SECRETS: [&[u8]; 3] = [
+    b"buongiorno a tutti",
+    b"buonanotte a tutti",
+    b"testo che nessuno deve leggere",
+];
+/// Seconda scheda del computer, con il cavo. Il suo unico indirizzo utile lo offre QEMU.
+pub(crate) const CARD: &str = "scheda-cavo";
+/// Per quanto resta collegato il cavo quando NOVA OS lo chiede.
+const CABLE_TIME: Duration = Duration::from_secs(4);
+const REPORT: &str = "Radio: ";
+
+/// Macchina virtuale del router, che si ferma quando non serve più.
+pub(crate) struct Router {
+    machine: Child,
+    air: Arc<Mutex<Air>>,
+    log: PathBuf,
+}
+
+impl Drop for Router {
+    fn drop(&mut self) {
+        // Se è già finita non resta nulla da chiudere.
+        let _ = self.machine.kill();
+        let _ = self.machine.wait();
+    }
+}
+
+/// Messaggi passati.
+#[derive(Default)]
+struct Air {
+    /// Verso la macchina con NOVA OS, quando è accesa.
+    computer: Option<UnixStream>,
+    /// Dal router e da NOVA OS.
+    counts: [u64; 2],
+    encrypted: u64,
+    leaks: Vec<String>,
+}
+
+impl Air {
+    fn note(&mut self, sender: usize, frame: &[u8]) {
+        self.counts[sender] += 1;
+        self.encrypted += u64::from(is_encrypted(frame));
+        if let Some(secret) = SECRETS.iter().find(|secret| contains(frame, secret)) {
+            let secret = String::from_utf8_lossy(secret);
+            self.leaks.push(format!("{REPORT}in chiaro \"{secret}\""));
+        }
+    }
+}
+
+/// Dati, protetti con le chiavi concordate.
+fn is_encrypted(frame: &[u8]) -> bool {
+    matches!(frame, [kind, flags, ..] if kind & 0x0c == 0x08 && flags & 0x40 != 0)
+}
+
+fn contains(frame: &[u8], text: &[u8]) -> bool {
+    frame.windows(text.len()).any(|part| part == text)
+}
+
+/// Accende il router e attende NOVA OS sul socket della rete, in altri thread.
+pub(crate) fn start(directory: &Path, output: &Path, log: &Path) -> Result<Router, Error> {
+    let [kernel, content] = prepare(output)?;
+    let socket = directory.join("radio.sock");
+    let radio = UnixListener::bind(&socket)?;
+    let computer = UnixListener::bind(network::path(directory))?;
+    let control = qmp::path(directory);
+    let log = log.with_extension("router.log");
+    let mut arguments: Vec<String> = [
+        "-machine",
+        "q35",
+        "-accel",
+        "tcg",
+        "-m",
+        "512",
+        "-display",
+        "none",
+        "-no-reboot",
+        "-nodefaults",
+        "-append",
+        "console=ttyS0 quiet panic=-1",
+    ]
+    .map(Into::into)
+    .into();
+    for (name, value) in [
+        ("-kernel", option_value(&kernel)?),
+        ("-initrd", option_value(&content)?),
+        ("-serial", format!("file:{}", option_value(&log)?)),
+        ("-device", "virtio-serial-pci".into()),
+        (
+            "-chardev",
+            format!("socket,id=radio,path={}", option_value(&socket)?),
+        ),
+        ("-device", "virtserialport,chardev=radio,name=radio".into()),
+    ] {
+        arguments.extend([name.into(), value]);
+    }
+    let machine = Command::new("qemu-system-x86_64")
+        .args(arguments)
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("impossibile avviare il router: {error}"))?;
+    let air = Arc::new(Mutex::new(Air::default()));
+    let router = Router {
+        machine,
+        air: air.clone(),
+        log,
+    };
+    thread::spawn(move || {
+        if let Err(error) = connect(&radio, &computer, &control, &air) {
+            eprintln!("avviso: radio simulata interrotta: {error}");
+        }
+    });
+    Ok(router)
+}
+
+impl Router {
+    /// Controlla ciò che è passato in aria.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        let air = lock(&self.air);
+        println!(
+            "{REPORT}{} messaggi dal router e {} da NOVA OS, {} cifrati. Log del router: {}",
+            air.counts[0],
+            air.counts[1],
+            air.encrypted,
+            self.log.display()
+        );
+        if !air.leaks.is_empty() {
+            return Err(air.leaks.join("\n").into());
+        }
+        // Se i dati non fossero passati da qui il controllo non varrebbe nulla.
+        if air.encrypted < 1000 {
+            return Err("troppo pochi messaggi cifrati".into());
+        }
+        Ok(())
+    }
+}
+
+fn lock(air: &Mutex<Air>) -> std::sync::MutexGuard<'_, Air> {
+    air.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn connect(
+    radio: &UnixListener,
+    computer: &UnixListener,
+    control: &Path,
+    air: &Arc<Mutex<Air>>,
+) -> io::Result<()> {
+    let (radio, _) = radio.accept()?;
+    let from_router = radio.try_clone()?;
+    let shared = air.clone();
+    let path = control.to_path_buf();
+    thread::spawn(move || until_end(receive_from_router(from_router, &path, &shared)));
+    let (computer, _) = computer.accept()?;
+    // NOVA OS impiega secondi ad arrivare alle schede: trova il cavo già scollegato.
+    network::set_cable(&mut Qmp::connect(control)?, CARD, false)?;
+    lock(air).computer = Some(computer.try_clone()?);
+    until_end(receive_from_computer(computer, radio, air));
+    Ok(())
+}
+
+/// Una delle macchine si è spenta: non è un errore.
+fn until_end(result: io::Result<()>) {
+    if let Err(error) = result
+        && !matches!(
+            error.kind(),
+            ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+        )
+    {
+        eprintln!("avviso: radio simulata interrotta: {error}");
+    }
+}
+
+/// Un messaggio radio per volta, dopo la sua lunghezza.
+fn receive_from_router(mut radio: UnixStream, control: &Path, air: &Mutex<Air>) -> io::Result<()> {
+    let mut data = vec![0; 1 << 16];
+    loop {
+        let mut length = [0; 2];
+        radio.read_exact(&mut length)?;
+        let message = &mut data[..u16::from_be_bytes(length).into()];
+        radio.read_exact(message)?;
+        let Some((envelope, frame)) = Envelope::decode(message) else {
+            continue;
+        };
+        if frame.is_empty() {
+            let control = control.to_path_buf();
+            thread::spawn(move || until_end(plug(&control)));
+            continue;
+        }
+        let mut air = lock(air);
+        air.note(0, frame);
+        let Some(computer) = air.computer.as_mut().filter(|_| frame.len() <= MAX_FRAME) else {
+            continue;
+        };
+        let mut packets = Vec::new();
+        split(envelope, frame, |packet| {
+            packets.extend((packet.len() as u32).to_be_bytes());
+            packets.extend(packet);
+        });
+        if computer.write_all(&packets).is_err() {
+            air.computer = None;
+        }
+    }
+}
+
+/// Collega il cavo per poco.
+fn plug(control: &Path) -> io::Result<()> {
+    let mut control = Qmp::connect(control)?;
+    network::set_cable(&mut control, CARD, true)?;
+    thread::sleep(CABLE_TIME);
+    network::set_cable(&mut control, CARD, false)
+}
+
+/// Un pacchetto Ethernet per volta, dopo la sua lunghezza come vuole QEMU.
+fn receive_from_computer(
+    mut computer: UnixStream,
+    mut radio: UnixStream,
+    air: &Mutex<Air>,
+) -> io::Result<()> {
+    let mut joiner = Joiner::default();
+    let mut data = vec![0; 1 << 16];
+    loop {
+        let mut length = [0; 4];
+        computer.read_exact(&mut length)?;
+        let length = u32::from_be_bytes(length) as usize;
+        let packet = data.get_mut(..length).ok_or(ErrorKind::InvalidData)?;
+        computer.read_exact(packet)?;
+        if let Some((envelope, frame)) = joiner.add(packet) {
+            lock(air).note(1, frame);
+            let length = (Envelope::LENGTH + frame.len()) as u16;
+            let start = [&length.to_be_bytes()[..], &envelope.encode()].concat();
+            radio.write_all(&[&start, frame].concat())?;
+        }
+    }
+}
+
+/// Kernel e contenuto della macchina, pronti in `output`.
+fn prepare(output: &Path) -> Result<[PathBuf; 2], Error> {
+    let directory = output.join("router-wifi");
+    let packages = directory.join("pacchetti");
+    let extracted = directory.join("estratti");
+    let complete = extracted.join("completi");
+    if !complete.is_file() {
+        fs::create_dir_all(&packages)?;
+        for (path, fingerprint) in PACKAGES {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let file = packages.join(name);
+            if !file.is_file() || limine::sha256(&file)? != fingerprint {
+                eprintln!("Scarico {name}");
+                // L'archivio di Ubuntu non ha una connessione cifrata: vale l'impronta.
+                limine::download_with("=http", &format!("{ARCHIVE}{path}"), &file)?;
+                limine::verify(&file, fingerprint)?;
+            }
+            image::execute(
+                Command::new("dpkg-deb")
+                    .arg("--extract")
+                    .arg(&file)
+                    .arg(&extracted),
+            )?;
+        }
+        fs::write(&complete, "")?;
+    }
+
+    let mut archive = Archive::default();
+    for folder in ["bin", "lib", "lib64", "moduli", "proc", "sys", "dev"] {
+        archive.add(folder, None);
+    }
+    for (source, target) in FILES {
+        let folder = match target.split_once('/') {
+            Some(("moduli", _)) => MODULES,
+            Some(("lib", _)) => "usr/lib/x86_64-linux-gnu",
+            _ => "",
+        };
+        let content = read(&extracted.join(folder).join(source))
+            // Alcuni pacchetti usano ancora la vecchia cartella.
+            .or_else(|error| {
+                let old = extracted.join("lib/x86_64-linux-gnu").join(source);
+                read(&old).map_err(|_| error)
+            })?;
+        archive.add(target, Some(&content));
+    }
+    for name in LIBRARIES {
+        let content = read(&Path::new("/lib/x86_64-linux-gnu").join(name))?;
+        archive.add(&format!("lib/{name}"), Some(&content));
+    }
+    let linker = read(&Path::new("/lib64").join(LINKER))?;
+    archive.add(&format!("lib64/{LINKER}"), Some(&linker));
+    archive.add("init", Some(&read(&program(&directory)?)?));
+    let content = directory.join("contenuto.cpio");
+    fs::write(&content, archive.finish())?;
+    Ok([extracted.join(KERNEL), content])
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, Error> {
+    fs::read(path).map_err(|error| format!("{}: {error}", path.display()).into())
+}
+
+/// Compila `network/nova-wifi-router`, senza librerie esterne.
+fn program(directory: &Path) -> Result<PathBuf, Error> {
+    let name = "nova-wifi-router";
+    let directory = directory.join("programma");
+    image::execute(
+        cargo::command()
+            .args(["build", "--release", "--locked", "--quiet"])
+            .args(["--package", name, "--target", TARGET])
+            .arg("--target-dir")
+            .arg(&directory)
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env("RUSTFLAGS", "-Ctarget-feature=+crt-static -Cstrip=symbols"),
+    )?;
+    Ok(directory.join(TARGET).join("release").join(name))
+}
+
+/// Archivio cpio, nel formato `newc` che Linux legge all'avvio.
+#[derive(Default)]
+struct Archive {
+    data: Vec<u8>,
+    count: u32,
+}
+
+impl Archive {
+    /// Aggiunge un programma, o una cartella se manca il contenuto.
+    fn add(&mut self, name: &str, content: Option<&[u8]>) {
+        const FOLDER: u32 = 0o040_755;
+        const PROGRAM: u32 = 0o100_755;
+        let mode = if content.is_some() { PROGRAM } else { FOLDER };
+        self.write(name, mode, content.unwrap_or_default());
+    }
+
+    fn write(&mut self, name: &str, mode: u32, content: &[u8]) {
+        self.count += 1;
+        let [name_length, length] = [name.len() + 1, content.len()].map(|length| length as u32);
+        // Numero, tipo, proprietario e gruppo, collegamenti, data, lunghezza, quattro dispositivi, nome, controllo.
+        let fields = [
+            self.count,
+            mode,
+            0,
+            0,
+            1,
+            0,
+            length,
+            0,
+            0,
+            0,
+            0,
+            name_length,
+            0,
+        ];
+        self.data.extend(b"070701");
+        for field in fields {
+            self.data.extend(format!("{field:08x}").as_bytes());
+        }
+        self.data.extend(name.as_bytes());
+        self.data.push(0);
+        self.align();
+        self.data.extend(content);
+        self.align();
+    }
+
+    fn align(&mut self) {
+        self.data.resize(self.data.len().next_multiple_of(4), 0);
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        self.write("TRAILER!!!", 0, &[]);
+        self.data
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archives_have_the_expected_layout() {
+        let mut archive = Archive::default();
+        archive.add("bin", None);
+        archive.add("init", Some(b"ciao!"));
+        let data = archive.finish();
+        assert_eq!(data.len() % 4, 0);
+        assert!(data.starts_with(b"07070100000001000041ed"));
+        // Intestazione di 110 byte, nome con lo zero finale, allineamento.
+        let second = &data[116..];
+        assert!(second.starts_with(b"07070100000002000081ed"));
+        assert_eq!(&second[54..62], b"00000005");
+        assert_eq!(&second[94..102], b"00000005");
+        assert_eq!(&second[110..124], b"init\0\0ciao!\0\0\0");
+        assert!(contains(&data, b"TRAILER!!!\0"));
+    }
+
+    #[test]
+    fn secrets_in_the_air_are_noticed() {
+        let mut air = Air::default();
+        air.note(0, &[0x08, 0x42, 1, 2, 3]);
+        air.note(1, &[0x80, 0, 1]);
+        air.note(1, &[]);
+        assert_eq!((air.counts, air.encrypted), ([1, 2], 1));
+        assert!(air.leaks.is_empty());
+        let frame = [&[0x08, 0x01][..], b"...testo che nessuno deve leggere..."].concat();
+        air.note(1, &frame);
+        assert_eq!(air.leaks.len(), 1);
+    }
+}

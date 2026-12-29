@@ -1,0 +1,424 @@
+//! Protocollo tra il servizio Wi-Fi, il servizio di rete e i programmi.
+//!
+//! Il servizio di rete riceve una porta come quella di una scheda con il cavo, collegato quando lo è la rete. Una
+//! sessione cerca le reti e ne sceglie una. La password va solo verso il servizio: nessuna risposta la contiene.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+/// Nome del servizio.
+pub const SERVICE: &str = "wifi";
+/// Protocollo delle richieste; i 16 bit bassi sono la versione.
+pub const PROTOCOL: u32 = 0x5746_0001;
+/// Spazio per ogni richiesta e ogni risposta.
+pub const MAX_LENGTH: usize = 128;
+/// Byte del nome di una rete, che può non essere testo.
+pub const MAX_SSID: usize = 32;
+/// Byte di una password: da 8 a 63 caratteri, oppure 64 cifre esadecimali.
+pub const MAX_PASSPHRASE: usize = 64;
+
+const OPEN_CARD: u32 = 1;
+const OPEN_SESSION: u32 = 2;
+const SEARCH: u32 = 3;
+const GET_NETWORK: u32 = 4;
+const CONNECT: u32 = 5;
+const DISCONNECT: u32 = 6;
+const STATE: u32 = 7;
+
+const CARD: u32 = 1;
+const SHARED: u32 = 2;
+const DONE: u32 = 3;
+const REFUSED: u32 = 4;
+const NETWORK: u32 = 5;
+const CURRENT: u32 = 6;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Request<'a> {
+    /// Solo il servizio di rete: chiede la scheda, con una porta che sostituisce la precedente.
+    OpenCard,
+    /// Solo chi avvia il sistema: chiede un canale per la sessione dell'utente indicato.
+    OpenSession(&'a str),
+
+    // Canale di una sessione.
+    /// Cerca le reti vicine. La fine si vede con [`Self::State`].
+    Search,
+    /// Rete alla posizione indicata, dopo l'ultima ricerca conclusa.
+    GetNetwork(u32),
+    /// Sceglie una rete e lascia la precedente. Senza password deve essere aperta. L'esito si legge con
+    /// [`Self::State`].
+    Connect {
+        ssid: &'a [u8],
+        passphrase: Option<&'a str>,
+    },
+    /// Lascia la rete e ne dimentica la password.
+    Disconnect,
+    State,
+}
+
+/// Una password non deve finire nei registri: si vede solo il tipo.
+impl core::fmt::Debug for Request<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(formatter, "Request({})", self.kind())
+    }
+}
+
+fn write(buffer: &mut [u8; MAX_LENGTH], parts: &[&[u8]]) -> Option<usize> {
+    let mut length = 0;
+    for part in parts {
+        let end = length + part.len();
+        buffer.get_mut(length..end)?.copy_from_slice(part);
+        length = end;
+    }
+    Some(length)
+}
+
+fn is_ssid(bytes: &[u8]) -> bool {
+    (1..=MAX_SSID).contains(&bytes.len())
+}
+
+impl<'a> Request<'a> {
+    #[must_use]
+    pub const fn kind(&self) -> u32 {
+        match self {
+            Self::OpenCard => OPEN_CARD,
+            Self::OpenSession(_) => OPEN_SESSION,
+            Self::Search => SEARCH,
+            Self::GetNetwork(_) => GET_NETWORK,
+            Self::Connect { .. } => CONNECT,
+            Self::Disconnect => DISCONNECT,
+            Self::State => STATE,
+        }
+    }
+
+    /// Scrive la richiesta e ne restituisce la lunghezza, o `None` se un testo è troppo lungo.
+    pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> Option<usize> {
+        match self {
+            Self::OpenCard | Self::Search | Self::Disconnect | Self::State => Some(0),
+            Self::OpenSession(user) => write(buffer, &[user.as_bytes()]),
+            Self::GetNetwork(index) => write(buffer, &[&index.to_le_bytes()]),
+            Self::Connect { ssid, passphrase } => {
+                let passphrase = passphrase.unwrap_or_default().as_bytes();
+                if !is_ssid(ssid) || passphrase.len() > MAX_PASSPHRASE {
+                    return None;
+                }
+                write(buffer, &[&[ssid.len() as u8], ssid, passphrase])
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
+        match (kind, data) {
+            (OPEN_CARD, []) => Some(Self::OpenCard),
+            (OPEN_SESSION, user) => Some(Self::OpenSession(str::from_utf8(user).ok()?)),
+            (SEARCH, []) => Some(Self::Search),
+            (GET_NETWORK, data) => {
+                let index = u32::from_le_bytes(data.try_into().ok()?);
+                Some(Self::GetNetwork(index))
+            }
+            (CONNECT, [length, rest @ ..]) => {
+                let (ssid, passphrase) = rest.split_at_checked(usize::from(*length))?;
+                let passphrase = str::from_utf8(passphrase).ok()?;
+                let is_valid = is_ssid(ssid) && passphrase.len() <= MAX_PASSPHRASE;
+                is_valid.then_some(Self::Connect {
+                    ssid,
+                    passphrase: (!passphrase.is_empty()).then_some(passphrase),
+                })
+            }
+            (DISCONNECT, []) => Some(Self::Disconnect),
+            (STATE, []) => Some(Self::State),
+            _ => None,
+        }
+    }
+}
+
+/// Valori che viaggiano in un byte.
+macro_rules! byte_enum {
+    ($(#[$note:meta])* $name:ident { $($(#[$inner:meta])* $value:ident = $number:literal,)* }) => {
+        $(#[$note])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum $name {
+            $($(#[$inner])* $value = $number,)*
+        }
+
+        impl $name {
+            pub const ALL: &[Self] = &[$(Self::$value),*];
+
+            fn from_byte(byte: u8) -> Option<Self> {
+                Self::ALL.iter().copied().find(|value| *value as u8 == byte)
+            }
+        }
+    };
+}
+
+byte_enum! {
+    /// Che cosa sta facendo la scheda.
+    Phase {
+        /// Nessuna rete scelta.
+        Idle = 0,
+        /// Cerca la rete scelta.
+        Searching = 1,
+        /// Chiede di entrare e concorda le chiavi.
+        Joining = 2,
+        Connected = 3,
+        /// La rete non si sente più o ha chiuso: si riprova tra poco.
+        Waiting = 4,
+    }
+}
+
+byte_enum! {
+    /// Perché l'ultimo collegamento non è riuscito, o una richiesta non è stata eseguita.
+    Failure {
+        /// Richiesta errata.
+        Request = 1,
+        /// Il canale non dà questo diritto.
+        Denied = 2,
+        /// La scheda manca o si è fermata.
+        NoRadio = 3,
+        /// Nessuna rete vicina ha quel nome, o quella posizione.
+        NotFound = 4,
+        /// La rete ha un'altra protezione rispetto a quella attesa, o una non ammessa.
+        Security = 5,
+        /// La password non può essere valida: per esempio è troppo corta.
+        Passphrase = 6,
+        /// Quasi certamente la password è sbagliata.
+        WrongPassphrase = 7,
+        /// La rete non risponde.
+        Silence = 8,
+        /// La rete ha rifiutato questo computer.
+        Rejected = 9,
+        /// La rete ha chiuso il collegamento.
+        Closed = 10,
+        /// La sicurezza annunciata non è quella confermata con le chiavi: possibile attacco.
+        Tampered = 11,
+    }
+}
+
+byte_enum! {
+    /// Protezione di una rete.
+    Security {
+        /// Nessuna: chi è vicino può leggere ciò che non è cifrato in altro modo.
+        Open = 0,
+        Wpa2 = 1,
+        /// Cifratura superata: non ammessa.
+        Obsolete = 2,
+        /// Chiede un nome utente, come nelle aziende: non ancora ammessa.
+        Enterprise = 3,
+        /// Solo WPA3: non ancora ammessa.
+        Wpa3 = 4,
+        Unknown = 5,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct State<'a> {
+    pub phase: Phase,
+    /// Perché l'ultimo collegamento non è riuscito.
+    pub failure: Option<Failure>,
+    /// Forza del segnale della rete in uso, in dBm.
+    pub signal: Option<i8>,
+    /// Cambia alla fine di ogni ricerca.
+    pub searches: u32,
+    pub is_searching: bool,
+    /// Rete scelta; vuoto se non c'è.
+    pub ssid: &'a [u8],
+}
+
+/// Una rete vicina. Se ha più punti di accesso, compare una volta sola con il segnale più forte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Network<'a> {
+    /// Vuoto se la rete è nascosta.
+    pub ssid: &'a [u8],
+    pub signal: i8,
+    pub security: Security,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply<'a> {
+    /// Indirizzo della scheda, con gli handle di `nova_ethernet_port::Port::create`.
+    Card([u8; 6]),
+    /// Con un canale nuovo. Senza, i client sono troppi.
+    Shared,
+    Done,
+    Refused(Failure),
+    Network(Network<'a>),
+    State(State<'a>),
+}
+
+impl<'a> Reply<'a> {
+    /// Scrive la risposta e ne restituisce tipo e lunghezza, o `None` se un nome è troppo lungo.
+    pub fn encode(&self, buffer: &mut [u8; MAX_LENGTH]) -> Option<(u32, usize)> {
+        let (kind, length) = match self {
+            Self::Card(address) => (CARD, write(buffer, &[address])),
+            Self::Shared => (SHARED, Some(0)),
+            Self::Done => (DONE, Some(0)),
+            Self::Refused(failure) => (REFUSED, write(buffer, &[&[*failure as u8]])),
+            Self::Network(network) => {
+                let start = [network.signal.cast_unsigned(), network.security as u8];
+                (NETWORK, write(buffer, &[&start, network.ssid]))
+            }
+            Self::State(state) => {
+                let start = [
+                    state.phase as u8,
+                    state.failure.map_or(0, |failure| failure as u8),
+                    state.is_searching.into(),
+                    // Zero indica che manca: un segnale così forte non esiste.
+                    state.signal.unwrap_or(0).cast_unsigned(),
+                ];
+                let searches = state.searches.to_le_bytes();
+                (CURRENT, write(buffer, &[&start, &searches, state.ssid]))
+            }
+        };
+        Some((kind, length?))
+    }
+
+    #[must_use]
+    pub fn decode(kind: u32, data: &'a [u8]) -> Option<Self> {
+        match (kind, data) {
+            (CARD, data) => Some(Self::Card(data.try_into().ok()?)),
+            (SHARED, []) => Some(Self::Shared),
+            (DONE, []) => Some(Self::Done),
+            (REFUSED, &[failure]) => Failure::from_byte(failure).map(Self::Refused),
+            (NETWORK, &[signal, security, ref ssid @ ..]) => {
+                (ssid.len() <= MAX_SSID).then_some(Self::Network(Network {
+                    ssid,
+                    signal: signal.cast_signed(),
+                    security: Security::from_byte(security)?,
+                }))
+            }
+            (
+                CURRENT,
+                &[
+                    phase,
+                    failure,
+                    is_searching @ (0 | 1),
+                    signal,
+                    ref rest @ ..,
+                ],
+            ) => {
+                let (searches, ssid) = rest.split_first_chunk()?;
+                (ssid.len() <= MAX_SSID).then_some(Self::State(State {
+                    phase: Phase::from_byte(phase)?,
+                    failure: match failure {
+                        0 => None,
+                        failure => Some(Failure::from_byte(failure)?),
+                    },
+                    signal: (signal != 0).then_some(signal.cast_signed()),
+                    searches: u32::from_le_bytes(*searches),
+                    is_searching: is_searching == 1,
+                    ssid,
+                }))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use std::format;
+
+    use super::*;
+
+    #[test]
+    fn requests_survive_the_round_trip() {
+        let longest = "x".repeat(MAX_PASSPHRASE);
+        for request in [
+            Request::OpenCard,
+            Request::OpenSession("ada"),
+            Request::Search,
+            Request::GetNetwork(7),
+            Request::Connect {
+                ssid: b"Bar",
+                passphrase: None,
+            },
+            Request::Connect {
+                ssid: &[0xff; MAX_SSID],
+                passphrase: Some(&longest),
+            },
+            Request::Disconnect,
+            Request::State,
+        ] {
+            let mut data = [0; MAX_LENGTH];
+            let length = request.encode(&mut data).unwrap();
+            assert!(Request::decode(request.kind(), &data[..length]) == Some(request));
+            let expected = format!("Request({})", request.kind());
+            assert_eq!(format!("{request:?}"), expected);
+        }
+    }
+
+    #[test]
+    fn wrong_requests_are_refused() {
+        let too_long = "x".repeat(MAX_PASSPHRASE + 1);
+        for (ssid, passphrase) in [
+            (&b""[..], None),
+            (&[1; MAX_SSID + 1], None),
+            (b"Bar", Some(&*too_long)),
+        ] {
+            let request = Request::Connect { ssid, passphrase };
+            assert_eq!(request.encode(&mut [0; MAX_LENGTH]), None);
+        }
+        for data in [&[][..], &[0], &[4, 1, 2, 3], &[1, b'a', 0xff], &[33; 40]] {
+            assert!(Request::decode(CONNECT, data).is_none());
+        }
+        for (kind, data) in [(SEARCH, &[1][..]), (GET_NETWORK, &[1]), (99, &[])] {
+            assert!(Request::decode(kind, data).is_none());
+        }
+    }
+
+    #[test]
+    fn replies_survive_the_round_trip() {
+        let check = |reply: Reply<'_>| {
+            let mut data = [0xff; MAX_LENGTH];
+            let (kind, length) = reply.encode(&mut data).unwrap();
+            assert_eq!(Reply::decode(kind, &data[..length]), Some(reply));
+        };
+        check(Reply::Card([2, 0, 0, 0, 0, 1]));
+        check(Reply::Shared);
+        check(Reply::Done);
+        for failure in Failure::ALL {
+            check(Reply::Refused(*failure));
+        }
+        for security in Security::ALL {
+            check(Reply::Network(Network {
+                ssid: &[7; MAX_SSID],
+                signal: -90,
+                security: *security,
+            }));
+        }
+        for phase in Phase::ALL {
+            for failure in [None, Some(Failure::Silence)] {
+                check(Reply::State(State {
+                    phase: *phase,
+                    failure,
+                    signal: failure.map(|_| -30),
+                    searches: u32::MAX,
+                    is_searching: failure.is_some(),
+                    ssid: b"Casa",
+                }));
+            }
+        }
+    }
+
+    #[test]
+    fn wrong_replies_are_refused() {
+        for (kind, data) in [
+            (CARD, &[1, 2, 3][..]),
+            (REFUSED, &[0]),
+            (REFUSED, &[12]),
+            (NETWORK, &[1]),
+            (NETWORK, &[1, 6]),
+            (NETWORK, &[1; 40]),
+            (CURRENT, &[5, 0, 0, 0, 0, 0, 0, 0]),
+            (CURRENT, &[0, 12, 0, 0, 0, 0, 0, 0]),
+            (CURRENT, &[0, 0, 2, 0, 0, 0, 0, 0]),
+            (CURRENT, &[0, 0, 0, 0, 0]),
+            (99, &[]),
+        ] {
+            assert_eq!(Reply::decode(kind, data), None, "{kind} {data:?}");
+        }
+    }
+}

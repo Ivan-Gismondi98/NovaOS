@@ -56,6 +56,7 @@ Dopo un'interruzione chi non ha ricevuto conferma può ripetere la richiesta: la
 | `preferenze-alterate` | Dal servizio delle [preferenze](preferenze.md), quando il file di un utente è rovinato |
 | `segreti-illeggibili`, `segreti-eliminati` | Dal servizio dei [segreti](segreti.md) |
 | `vpn-aggiunta`, `vpn-rimossa`, `vpn-collegata`, `vpn-scollegata` | Dal servizio della [VPN](../network/vpn-wireguard.md#registro) |
+| `wifi-collegata` | Dal servizio [Wi-Fi](../network/wifi.md#scelta-della-rete): un utente ha scelto una rete |
 
 ## Prove
 

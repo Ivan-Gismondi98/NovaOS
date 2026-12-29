@@ -347,7 +347,7 @@ impl Builder {
                 if uses_manager(scenario) {
                     files.push((&manager, MANAGER_FILE));
                 }
-                let device_programs = DEVICE_PROGRAMS.map(|(name, path, _)| {
+                let device_programs = device_programs(scenario).map(|(name, path, _)| {
                     let faulty = FAULTY_PROGRAMS.iter().find(|(good, _)| *good == name);
                     let faulty = faulty.filter(|_| scenario.devices.has_faults());
                     (
@@ -408,6 +408,19 @@ fn uses_manager(scenario: &Scenario) -> bool {
     scenario.programs || scenario.devices.has_system()
 }
 
+/// Dove c'è la radio simulata il suo driver prende il posto di quello dei numeri casuali, che il sistema non usa: i
+/// moduli non possono essere di più.
+fn device_programs(scenario: &Scenario) -> [(&'static str, &'static str, &'static str); 14] {
+    DEVICE_PROGRAMS.map(|program| match program.0 {
+        "nova-random-driver" if scenario.devices == Devices::Wifi => (
+            "nova-simulated-radio",
+            "::/nova/driver-wifi.elf",
+            "driver-wifi",
+        ),
+        _ => program,
+    })
+}
+
 fn loader_config(scenario: &Scenario) -> String {
     let mut config = loader_start(scenario.name);
     if scenario.devices == Devices::KernelScreen {
@@ -431,7 +444,7 @@ fn loader_config(scenario: &Scenario) -> String {
         config.push_str(MANAGER_MODULE);
     }
     if scenario.devices != Devices::None {
-        add_modules(&mut config, &DEVICE_PROGRAMS);
+        add_modules(&mut config, &device_programs(scenario));
     }
     config
 }

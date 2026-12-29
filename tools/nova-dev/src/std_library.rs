@@ -18,7 +18,7 @@ const TARGET: &str = "x86_64-unknown-nova";
 /// Comandi per i file della shell.
 const COMMANDS_DIRECTORY: &str = "terminal/nova-commands";
 
-const PROGRAMS: [(&str, &str, &str); 57] = [
+const PROGRAMS: [(&str, &str, &str); 58] = [
     ("browser/nova-browser", "nova-browser", "nova-browser"),
     ("userland/nova-std-test", "nova-std-test", "prova"),
     (
@@ -47,6 +47,7 @@ const PROGRAMS: [(&str, &str, &str); 57] = [
         "nova-disk-repair-test",
         "prova-riparazione",
     ),
+    ("userland/nova-wifi-test", "nova-wifi-test", "prova-wifi"),
     ("userland/nova-vpn-test", "nova-vpn-test", "prova-vpn"),
     (
         "userland/nova-vpn-test",
@@ -167,15 +168,17 @@ const PROGRAMS: [(&str, &str, &str); 57] = [
 ];
 
 /// Servizi che ne hanno bisogno: cartella ed eseguibile. Quello grafico la richiede solo per essere compilato.
-const SERVICES: [(&str, &str); 5] = [
+const SERVICES: [(&str, &str); 6] = [
     ("graphics/nova-graphics-server", GRAPHICS_SERVER),
     (VOICE_DIRECTORY, VOICE),
     ("network/nova-vpn-service", VPN),
+    ("network/nova-wifi-service", WIFI),
     ("services/nova-network-time", NETWORK_TIME),
     ("network/nova-encrypted-names", ENCRYPTED_NAMES),
 ];
 const NETWORK_TIME: &str = "nova-network-time";
 const ENCRYPTED_NAMES: &str = "nova-encrypted-names";
+const WIFI: &str = "nova-wifi-service";
 const VPN: &str = "nova-vpn-service";
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
 const VOICE: &str = "nova-voice";
@@ -199,6 +202,11 @@ pub(crate) fn voice() -> PathBuf {
 /// Il servizio della VPN, compilato da [`programs`].
 pub(crate) fn vpn() -> PathBuf {
     service(VPN)
+}
+
+/// Il servizio Wi-Fi, compilato da [`programs`].
+pub(crate) fn wifi() -> PathBuf {
+    service(WIFI)
 }
 
 /// Il servizio che chiede l'ora alla rete, compilato da [`programs`].
