@@ -303,6 +303,10 @@ impl Settings {
         if manifest.platform == Platform::Linux {
             facts.push(fact("Tipo", "Programma per Linux"));
         }
+        if let Some(memory) = manifest.memory {
+            let most = size(u64::from(memory) << 20);
+            facts.push(fact("Memoria", &format!("Può usarne fino a {most}")));
+        }
         if manifest.uses_engine {
             facts.push(fact(
                 "Pagine web",

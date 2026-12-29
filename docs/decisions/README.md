@@ -430,6 +430,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0276](0276-messaggi-del-kernel-sullo-schermo.md) | Messaggi del kernel sullo schermo | Approvata per delega, da rivedere |
 | [0277](0277-tastiera-e-touchpad-ps2.md) | Tastiera e touchpad PS/2 | Approvata per delega, da rivedere |
 | [0278](0278-porte-usb-2-senza-controller-3.md) | Porte USB dei computer senza controller 3.0 | Approvata per delega, da rivedere |
+| [0279](0279-wifi-wpa3.md) | Wi-Fi: WPA3 e messaggi di controllo protetti | Da rivedere |
 | [0280](0280-avvio-protetto.md) | Avvio protetto con Secure Boot, in prova in QEMU | Presa per delega, da rivedere; chiave e caricatore definitivi restano aperti |
 | [0281](0281-trascinamento-nei-programmi-linux.md) | Trascinamento dentro i programmi per Linux | Sviluppata con la delega del 29 dicembre, da rivedere |
 | [0282](0282-data-e-ora-dalla-rete.md) | Data e ora dalla rete, solo con risposte firmate | Da rivedere |
@@ -443,6 +444,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0291](0291-chiavetta-per-computer-senza-uefi.md) | Chiavetta avviabile dai computer senza UEFI | Approvata per delega, da rivedere |
 | [0292](0292-numeri-casuali-senza-generatore.md) | Numeri casuali sui processori senza generatore | Approvata per delega, da rivedere anche con un esperto |
 | [0293](0293-wifi-wpa2.md) | Wi-Fi: ricerca, collegamento e WPA2 | Da rivedere |
+| [0294](0294-servizio-wifi.md) | Servizio Wi-Fi e scheda radio simulata | Da rivedere |
 | [0295](0295-comandi-per-i-file.md) | Comandi propri per i file nella shell, invece di quelli di uutils | Presa per delega, da rivedere |
 | [0296](0296-kernel-su-arm64.md) | Lo stesso kernel su ARM64: avvio, HAL e strumenti | Da rivedere |
 | [0297](0297-memoria-e-processori-su-arm64.md) | Memoria, interrupt e più processori su ARM64 | Da rivedere |
@@ -457,3 +459,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0307](0307-icone-da-altri-file.md) | Icone prese da un file o da un componente della pagina | Approvata per delega, da rivedere |
 | [0308](0308-funzioni-mancanti.md) | Funzioni che i siti si aspettano e Servo non ha | Approvata per delega, da rivedere |
 | [0309](0309-conservare-i-cookie.md) | Conservare i cookie dopo la chiusura del browser | Approvata, dettagli da rivedere |
+| [0310](0310-programmi-linux-con-vulkan.md) | Programmi per Linux che disegnano con Vulkan | Piano approvato, dettagli da rivedere |

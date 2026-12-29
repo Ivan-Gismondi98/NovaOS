@@ -89,6 +89,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 - Se la scheda viene tolta, o il suo driver si ferma o non segue il protocollo, il servizio continua come con un cavo scollegato. Connessioni e porte restano aperte, e i programmi di questo computer comunicano ancora tra loro.
 - Quando arriva una scheda il servizio chiede di nuovo gli indirizzi. Con la stessa scheda le connessioni riprendono; con un'altra la rete di solito assegna un indirizzo diverso, e allora si chiudono.
 - Si usa una scheda alla volta. Una seconda serve solo quando manca la prima.
+- Il [Wi-Fi](wifi.md) si usa quando il cavo manca o è scollegato. Anche questo passaggio cambia l'indirizzo.
 - La rete torna pubblica finché il router non viene riconosciuto.
 
 I motivi sono nella decisione [0190](../decisions/0190-rete-a-computer-acceso.md).
@@ -107,6 +108,8 @@ In QEMU, scenario `rete`:
 - limiti per programma e in tutto, e posti che si liberano;
 - richieste e memorie errate, mentre un altro programma continua a usare la rete;
 - servizio fermato e sostituito, poi scheda chiusa: il computer comunica ancora con sé stesso.
+
+Scenario `wifi`: dal [Wi-Fi](wifi.md#prove) al cavo e ritorno.
 
 Scenario `schede-a-caldo`: una scheda collegata a computer acceso, poi tolta e ricollegata durante una connessione, che riprende.
 

@@ -105,18 +105,23 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 ### Wi-Fi
 
-`nova-wifi` usa le librerie di RustCrypto. Oltre a quelle già elencate servono le quattro qui sotto. Verificato il 29 dicembre 2026.
+`nova-wifi` usa le librerie di RustCrypto. Per WPA3 usa anche `p256`, già nell'[elenco delle connessioni cifrate](tls.md) con ciò che richiede. In più servono le cinque qui sotto. Verificato il 29 dicembre 2026.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso |
 |---|---|---|---|---|
 | `aes-kw` | 0.3.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/key-wraps | Collegato |
 | `ccm` | 0.6.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs | Collegato |
+| `hash2curve` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves | Collegato |
 | `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes | Collegato |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes | Collegato |
 
 ### VPN
 
 `nova-wireguard` usa `gotatun-noise`, con licenza MPL-2.0, e le librerie di RustCrypto e dalek: l'elenco completo è in [vpn.md](vpn.md).
+
+### Applicazioni di ArtCraft
+
+`cargo nova craft` prepara pacchetti separati da NOVA OS, con il programma ufficiale, Mesa e LLVM: l'elenco e ciò che comporta sono in [artcraft.md](artcraft.md).
 
 ### Voce del lettore dello schermo
 
@@ -143,6 +148,19 @@ Non è nel repository: `cargo nova` lo scarica e lo copia nelle immagini. Vedere
 Il file `3RDPARTY.md` del rilascio elenca i componenti di Limine e i loro avvisi. Vi compare anche un decodificatore derivato da codice CC-BY-3.0, che riguarda solo la versione per BIOS, usata dalla [chiavetta](../docs/decisions/0291-chiavetta-per-computer-senza-uefi.md): chiede di citare l'autore. Chi distribuisce un'immagine deve includere i file `LICENSE` e `3RDPARTY.md`. Oggi le immagini non vengono distribuite.
 
 Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del protocollo Limine, pubblicata con licenza 0BSD.
+
+### Router per la prova del Wi-Fi
+
+Non è nel repository né in NOVA OS: per lo scenario `wifi` `cargo nova` scarica i pacchetti di Ubuntu 24.04 da `archive.ubuntu.com`, ne controlla l'impronta e li avvia in un'altra macchina virtuale. Vedere la [decisione 0294](../docs/decisions/0294-servizio-wifi.md).
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Verificato il |
+|---|---|---|---|---|---|
+| Linux, con i moduli per il Wi-Fi | 6.8.0-31.31 | GPL-2.0-only | https://kernel.org | Sistema del router | 29 dicembre 2026 |
+| `hostapd` | 2.10-21build4 | BSD-3-Clause | https://w1.fi/hostapd/ | Reti Wi-Fi | 29 dicembre 2026 |
+| BusyBox | 1.36.1-6ubuntu3 | GPL-2.0-only | https://busybox.net | Indirizzi | 29 dicembre 2026 |
+| `libnl` | 3.7.0-0.3build1 | LGPL-2.1-only | https://github.com/thom311/libnl | Richiesta da `hostapd` | 29 dicembre 2026 |
+
+La macchina usa anche OpenSSL (Apache-2.0) e glibc (LGPL-2.1-or-later) del sistema su cui gira la prova. Il suo programma iniziale, `network/nova-wifi-router`, è del progetto. Nessuna immagine del router viene distribuita.
 
 ### Grafica
 

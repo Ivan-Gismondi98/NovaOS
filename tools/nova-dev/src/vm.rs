@@ -17,7 +17,7 @@ use crate::{
     Error, arm64, backups, components, desktop, disk, external, hotplug, input, installation,
     installed, interaction, known_cards, linux, messages, network, portable, preferences, qmp,
     repairs, screen, sdk, secure_boot, sharing, sound, std_library, suspension, timing, usb,
-    volume, windows,
+    volume, wifi, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -70,6 +70,7 @@ pub(crate) fn boot(
     }
     let work_dir = WorkDir::create()?;
     let mut protected = None;
+    let mut router = None;
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::create(&work_dir.0)?,
         Devices::ExternalDisks => external::create(&work_dir.0)?,
@@ -140,6 +141,11 @@ pub(crate) fn boot(
         Devices::Vpn => {
             volume::create_vpn(&work_dir.0, &std_library::programs()?)?;
             network::start_vpn(&work_dir.0)?;
+        }
+        Devices::Wifi => {
+            volume::create_wifi(&work_dir.0, &std_library::programs()?)?;
+            let output = image.parent().ok_or("immagine senza cartella")?;
+            router = Some(wifi::start(&work_dir.0, output, &log)?);
         }
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
@@ -319,6 +325,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
+        Devices::Desktop(Script::WordCraft) => Some(desktop::check_wordcraft),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
@@ -374,6 +381,8 @@ pub(crate) fn boot(
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
         Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
+        // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
+        Devices::Desktop(Script::WordCraft) => 1200,
         Devices::Blank(Medium::Voice) => 120,
         _ => 0,
     };
@@ -420,6 +429,11 @@ pub(crate) fn boot(
             network::check_vpn(&work_dir.0)?;
             volume::check_vpn(&work_dir.0)?;
         }
+        Devices::Wifi => {
+            if let Some(router) = &router {
+                router.check()?;
+            }
+        }
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
@@ -457,6 +471,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Shell) => volume::check_shell_files(&work_dir.0)?,
         Devices::Desktop(Script::Zoom) => volume::check_zoom(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
+        Devices::Desktop(Script::WordCraft) => volume::check_wordcraft(&work_dir.0)?,
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Suspension(_)) => volume::check_suspension(&work_dir.0)?,
@@ -743,6 +758,26 @@ impl Firmware {
     }
 }
 
+/// Mebibyte della macchina di `cargo nova desktop`: 15 GiB, purché al computer ne restino 8. QEMU li occupa man mano che
+/// servono.
+fn desktop_memory(host: u64) -> u64 {
+    host.saturating_sub(8 << 10).clamp(4 << 10, 15 << 10)
+}
+
+/// Mebibyte del computer, o zero se non si conoscono.
+fn host_memory() -> u64 {
+    fs::read_to_string("/proc/meminfo").map_or(0, |content| total_memory(&content))
+}
+
+fn total_memory(meminfo: &str) -> u64 {
+    let total = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:")?.trim().strip_suffix(" kB"));
+    total
+        .and_then(|total| total.parse::<u64>().ok())
+        .map_or(0, |total| total >> 10)
+}
+
 fn qemu_args(
     accelerator: Accelerator,
     code: &Path,
@@ -802,16 +837,19 @@ fn qemu_args(
     args.push("-serial".into());
     args.push("chardev:serial0".into());
     // Mebibyte. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
+    let real_memory = desktop_memory(host_memory()).to_string();
     let memory = match image.map(|(_, scenario)| scenario.devices) {
+        Some(Devices::Desktop(Script::Real)) => real_memory.as_str(),
         // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria. NOVA Browser non si apre se
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(
             Devices::Engine { is_real: true }
             | Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserFaults),
         ) => "2048",
-        // Chi lo usa tiene aperte più applicazioni di una prova. La voce naturale richiede molta memoria: vedere
-        // `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
-        Some(Devices::Desktop(Script::Real | Script::NaturalVoice | Script::SlowVoice)) => "4096",
+        // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
+        Some(Devices::Desktop(Script::NaturalVoice | Script::SlowVoice | Script::WordCraft)) => {
+            "4096"
+        }
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
         Some(Devices::Desktop(Script::FullMemory)) => "918",
@@ -982,6 +1020,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repairs
             | Devices::Engine { .. }
             | Devices::Vpn
+            | Devices::Wifi
             | Devices::Installed(_)
             | Devices::Portable { is_old: false, .. }
             | Devices::Repaired
@@ -1193,6 +1232,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         | Devices::Repairs
         | Devices::Engine { .. }
         | Devices::Vpn
+        | Devices::Wifi
         | Devices::Timing
         | Devices::Components
         | Devices::Desktop(_)
@@ -1473,6 +1513,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Permissions
             | Devices::Restored
             | Devices::Vpn
+            | Devices::Wifi
             | Devices::Repository
             | Devices::Slots(Second::Published)
             | Devices::Desktop(
@@ -1548,6 +1589,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         }
         let card = match devices {
             Devices::RealNetwork(card) => card.into(),
+            // La sceglie `drivers/nova-simulated-radio`.
+            Devices::Wifi => "igb".into(),
             _ if devices.is_old() => "rtl8139".into(),
             _ => format!("virtio-net-pci,{isolated}"),
         };
@@ -1565,6 +1608,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 network::CARD
             ),
         );
+        if devices == Devices::Wifi {
+            // Chi si collega ritrova ciò che ha inviato.
+            let network = "user,id=cavo,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat";
+            add("-netdev", network.into());
+            add("-device", port(9));
+            let card = format!("virtio-net-pci,{isolated},bus=port9,netdev=cavo");
+            let address = "mac=52:54:00:4e:4f:57,romfile=";
+            add("-device", format!("{card},id={},{address}", wifi::CARD));
+        }
     }
     if has_sound(devices) {
         let path = option_value(&sound::played(directory))?;
@@ -1981,6 +2033,20 @@ impl Drop for WorkDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_gets_most_of_the_memory() {
+        let host = |mebibytes: u64| {
+            total_memory(&format!(
+                "MemTotal:       {} kB\nMemFree: 1 kB\n",
+                mebibytes << 10
+            ))
+        };
+        assert_eq!(desktop_memory(host(31 << 10)), 15 << 10);
+        assert_eq!(desktop_memory(host(16 << 10)), 8 << 10);
+        assert_eq!(desktop_memory(host(8 << 10)), 4 << 10);
+        assert_eq!(desktop_memory(total_memory("")), 4 << 10);
+    }
 
     #[test]
     fn cursor_movements_are_not_text() {

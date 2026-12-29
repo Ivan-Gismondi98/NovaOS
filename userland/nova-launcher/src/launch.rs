@@ -34,6 +34,13 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 /// Cartella con il programma che esegue quelli per Linux, e il suo percorso.
 const COMPATIBILITY: &str = "/programmi/compatibilita";
 const TRANSLATOR: &str = "/programmi/compatibilita/linux";
+/// Dove un programma per Linux tiene ciò che è suo, se la sua cartella iniziale è quella dei documenti.
+const PRIVATE_FOLDERS: [(&str, &str); 4] = [
+    ("XDG_CONFIG_HOME", "/dati/.config"),
+    ("XDG_DATA_HOME", "/dati/.local/share"),
+    ("XDG_STATE_HOME", "/dati/.local/state"),
+    ("XDG_CACHE_HOME", "/dati/.cache"),
+];
 /// RustyTerminal, per le applicazioni che si usano da un terminale.
 const TERMINAL: &str = "/programmi/compatibilita/terminale";
 /// Comandi della shell, nella cartella dell'applicazione, e dove la shell li vede: avvia solo ciò che si trova lì.
@@ -105,7 +112,16 @@ pub fn command(
     let is_linux = application.manifest.platform == Platform::Linux;
     let is_shell = !is_linux && application.manifest.uses_terminal;
     let mut command = if is_linux {
-        linux_command(application, &private)?
+        let mut command = linux_command(application, &private)?;
+        if application.manifest.opens_windows && allowed.contains(Resource::DocumentChanges) {
+            // Chi salva un file parte da qui: in `/dati` l'utente non lo ritroverebbe. Ciò che il programma scrive per sé
+            // resta dov'era.
+            command.env("HOME", "/documenti");
+            for (name, folder) in PRIVATE_FOLDERS {
+                command.env(name, folder);
+            }
+        }
+        command
     } else if is_shell {
         let has_documents = [Resource::Documents, Resource::DocumentChanges];
         shell_command(
@@ -165,7 +181,12 @@ pub fn command(
             (_, true) => ENGINE_MEMORY,
             _ => 0,
         };
-        command.share_memory(DISPLAY_MEMORY + other);
+        // Il manifesto la indica solo per le finestre dei programmi per Linux.
+        let own = application
+            .manifest
+            .memory
+            .map_or(other, |memory| u64::from(memory) << 20);
+        command.share_memory(DISPLAY_MEMORY + own);
         give(&mut command, nova_display_client::SERVICE, display);
     }
     let access = Access {

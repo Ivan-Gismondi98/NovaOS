@@ -193,7 +193,7 @@ impl Network {
         card: Option<Handle>,
         folder: Option<Handle>,
     ) -> Result<Self, CallError> {
-        let mut card = Card::new(card);
+        let mut card = Card::new(card, manager)?;
         let mut seed = [0; 32];
         nova_rt::random(&mut seed)?;
         let mut identifier = [0; 8];
@@ -225,8 +225,6 @@ impl Network {
         let listeners = self.listeners.iter();
         self.card
             .objects()
-            .into_iter()
-            .flatten()
             .chain([&self.wake.0])
             .chain(self.guard.object())
             .chain(self.names.object())
@@ -263,9 +261,15 @@ impl Network {
         self.card.take_request(nova_rt::now())
     }
 
-    /// Usa una scheda di questo gruppo, se ne manca una. Connessioni e porte restano aperte.
+    /// Usa una scheda di questo gruppo, se ne manca una.
     pub(crate) fn use_cards(&mut self, group: Handle) {
-        if self.card.give(group) {
+        self.card.give(group);
+        self.choose_card();
+    }
+
+    /// Passa a un'altra scheda, se serve. Connessioni e porte restano aperte.
+    fn choose_card(&mut self) {
+        if self.card.choose() {
             self.stack.set_card(self.card.address());
             // Il cavo della scheda nuova può portare a un'altra rete.
             self.cable = Some(Cable::default());
@@ -275,6 +279,8 @@ impl Network {
     /// Elabora ciò che è arrivato dalla rete e dai programmi.
     pub(crate) fn work(&mut self, manager: &mut Manager) -> Result<(), CallError> {
         self.card.check();
+        self.card.find_wifi(manager)?;
+        self.choose_card();
         let now = nova_rt::now();
         // Una scheda tolta equivale a un cavo scollegato.
         let cable = self.card.cable();

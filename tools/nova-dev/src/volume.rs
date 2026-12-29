@@ -17,7 +17,8 @@ use nova_sdk::project::copy_folder;
 use crate::desktop::Script;
 use crate::std_library;
 use crate::{
-    Error, cargo, disk, engine, image, known_cards, linux, natural_voice, package, repository, sdk,
+    Error, cargo, crafts, disk, engine, image, known_cards, linux, natural_voice, package,
+    repository, sdk,
 };
 
 const MIB: u64 = 1 << 20;
@@ -342,6 +343,16 @@ pub(crate) fn create_vpn(directory: &Path, programs: &[(&str, PathBuf)]) -> Resu
         services.join("vpn/programma"),
     )?;
     let test = find(programs, "prova-vpn")?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, test.clone())),
+    )
+}
+
+/// Come [`create`], con il programma che prova il Wi-Fi: un ospite non riceve il servizio, quindi crea un utente.
+pub(crate) fn create_wifi(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    add_services(directory)?;
+    let test = find(programs, "prova-wifi")?;
     create(
         directory,
         &["accesso", "sessione"].map(|name| (name, test.clone())),
@@ -948,6 +959,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
             std_library::graphics_server(),
         ),
         ("vpn", "network/nova-vpn-service", std_library::vpn()),
+        ("wifi", "network/nova-wifi-service", std_library::wifi()),
         (
             nova_clock_protocol::network::FOLLOWER,
             "services/nova-network-time",
@@ -1267,6 +1279,10 @@ const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
+const CRAFT_CHOICES: &str = "nova-permessi 1\n\
+                             1000 standard wordcraft documenti consenti\n\
+                             1000 standard wordcraft modifica-documenti consenti\n";
+
 const NO_POWER_SOUNDS: &str = "nova-suoni 1\nprofilo personalizzato\nvolume 100\nmuto no\nbase standard\n\
                                spento alimentazione.avvio\nspento alimentazione.spegnimento\n";
 const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
@@ -1289,6 +1305,7 @@ pub(crate) fn create_desktop(
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
         Script::Browser | Script::BrowserSites => ENGINE,
+        Script::WordCraft => crafts::SPACE,
         Script::Real => natural_voice::SPACE + browser,
         Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
         _ => 0,
@@ -1471,6 +1488,17 @@ fn prepare_desktop<'a>(
             package::seal(&folder, &SecretKey::new(&[1; 32]))?;
             add_translator(directory, &linux::translator()?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
+        }
+        Script::WordCraft => {
+            // Il disco contiene collegamenti agli stessi file: la cartella occupa quasi mezzo gibibyte.
+            let source = crafts::find("wordcraft")?.folder()?;
+            let folder = content.join("programmi/applicazioni/wordcraft");
+            image::execute(Command::new("cp").arg("-al").arg(source).arg(folder))?;
+            let choices = content.join("permessi");
+            fs::create_dir_all(&choices)?;
+            fs::write(choices.join("scelte.txt"), CRAFT_CHOICES)?;
+            add_translator(directory, &linux::translator()?)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = wordcraft\n")
         }
         Script::Shell => {
             install_terminal(&content, programs)?;
@@ -2523,6 +2551,19 @@ const DESKTOP: [&str; 4] = ["--package", "nova-desktop-test", "--example", "scri
 
 /// Un salvataggio incompleto fatto con altri strumenti.
 const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
+
+/// Il documento salvato da WordCraft si rilegge con il suo programma da riga di comando, su Linux.
+pub(crate) fn check_wordcraft(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let document = directory.join("Nova.docx");
+    let content = read_file(&volume, "/utenti/1000/documenti/Nova.docx")?;
+    fs::write(&document, content)?;
+    let text = crafts::find("wordcraft")?.read_text(&document)?;
+    if text.trim() != "Nova" {
+        return Err(format!("testo inatteso nel documento: {text:?}").into());
+    }
+    Ok(())
+}
 
 /// Sul disco restano solo le scelte dell'ultimo utente, e il file rovinato di chi è stato eliminato non c'è più.
 pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {

@@ -8,6 +8,9 @@ use crate::FrameAllocator;
 /// Segnala, insieme al numero delle pagine in uso, che il processo è terminato.
 const CLOSED: usize = 1 << (usize::BITS - 1);
 
+/// Nessun limite proprio: valgono solo quelli di chi ha avviato il processo.
+const UNLIMITED: usize = CLOSED - 1;
+
 /// Vero quando almeno un [`Budget`] è uscito dai limiti di [`Budget::watch`]. Chi conta le pagine può tenere dei
 /// blocchi: qui lascia solo un segno, e chi avvisa il processo lo fa più tardi.
 pub static CROSSED: AtomicBool = AtomicBool::new(false);
@@ -51,7 +54,7 @@ impl Budget {
         Arc::new(Self {
             parent,
             is_reserved,
-            limit: limit.min(CLOSED - 1),
+            limit: limit.min(UNLIMITED),
             used: AtomicUsize::new(0),
             watch: Watch {
                 low: AtomicUsize::new(0),
@@ -128,20 +131,23 @@ impl Budget {
     /// Conta altre pagine, se il limite lo consente e il processo non è terminato.
     #[must_use]
     pub fn take(&self, pages: usize) -> bool {
-        self.take_up_to(self.limit, pages)
+        self.take_up_to(self.limit, pages, true)
     }
 
-    /// Conta pagine usate da chi condivide quelle di questo processo.
+    /// Conta pagine usate da chi condivide quelle di questo processo. Se è terminato le rifiuta solo se aveva un limite
+    /// proprio, come un'applicazione. Senza, era soltanto un passaggio: chi ha avviato può vivere più a lungo, entro i
+    /// limiti di chi viene prima.
     fn take_for_other(&self, pages: usize) -> bool {
         // Chi a sua volta le condivide non ne ha di proprie.
         let margin = match self.companion() {
             Some(_) => 0,
             None => (self.limit / 16).min(MAX_MARGIN),
         };
-        self.take_up_to(self.limit - margin, pages)
+        self.take_up_to(self.limit - margin, pages, self.limit != UNLIMITED)
     }
 
-    fn take_up_to(&self, limit: usize, pages: usize) -> bool {
+    /// Con `must_be_open` rifiuta se il processo è terminato.
+    fn take_up_to(&self, limit: usize, pages: usize, must_be_open: bool) -> bool {
         if let Some(companion) = self.companion()
             && !companion.take_for_other(pages)
         {
@@ -150,8 +156,12 @@ impl Budget {
         let before = self
             .used
             .try_update(Ordering::SeqCst, Ordering::Relaxed, |used| {
-                // Se il processo è terminato, `CLOSED` supera qualunque limite.
-                used.checked_add(pages).filter(|used| *used <= limit)
+                let closed = used & CLOSED;
+                if closed != 0 && must_be_open {
+                    return None;
+                }
+                let used = (used & !CLOSED).checked_add(pages)?;
+                (used <= limit).then_some(used | closed)
             });
         if let Ok(before) = before {
             self.check(before + pages);
@@ -286,6 +296,37 @@ mod tests {
         child.give_back(30);
         drop((other, child));
         assert_eq!(used(&parent), 0);
+    }
+
+    #[test]
+    fn a_program_outlives_who_started_it() {
+        let session = Budget::new(100);
+        let application = session.share(50);
+        let shell = application.share(usize::MAX);
+        let copy = shell.share(usize::MAX);
+        let program = copy.share(usize::MAX);
+        assert!(shell.take(10) && program.take(10));
+        shell.close();
+        copy.close();
+        assert!(!shell.take(1) && !copy.take(1));
+        // Chi ha avviato continua, entro i limiti di chi viene prima.
+        assert!(program.take(30) && !program.take(1));
+        assert_eq!((used(&shell), used(&application)), (50, 50));
+        // Anche l'ultima pagina restituita si conta, e chi attende un avviso lo riceve.
+        session.watch(1, usize::MAX);
+        shell.give_back(10);
+        assert!(!session.take_crossed());
+        program.give_back(40);
+        assert!(session.take_crossed());
+        assert_eq!((used(&copy), used(&shell), used(&session)), (0, 0, 0));
+
+        // Quando termina l'applicazione, che ha un limite proprio, nessuno ne riceve altre.
+        let program = application.share(usize::MAX);
+        assert!(program.take(5));
+        application.close();
+        assert!(!program.take(1));
+        program.give_back(5);
+        assert_eq!(used(&session), 0);
     }
 
     #[test]

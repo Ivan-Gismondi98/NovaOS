@@ -1119,6 +1119,19 @@ impl Linux {
             number::FCHMODAT => self.record(first, second, 0).map(|_| 0),
             number::UTIMENSAT if second == 0 => self.files.get(first).map(|_| 0),
             number::UTIMENSAT => self.record(first, second, fourth).map(|_| 0),
+            // I file di NOVA OS non hanno attributi, come quelli di una chiavetta su Linux. Chi salva copia quelli del
+            // vecchio file, e con `ENOSYS` rinuncerebbe a salvare.
+            number::LISTXATTR | number::LLISTXATTR => self.record(HERE, first, 0).map(|_| 0),
+            number::FLISTXATTR => self.files.get(first).map(|_| 0),
+            number::FSETXATTR | number::FGETXATTR | number::FREMOVEXATTR => {
+                self.files.get(first).and(Err(Errno::NotSupported))
+            }
+            number::SETXATTR
+            | number::LSETXATTR
+            | number::GETXATTR
+            | number::LGETXATTR
+            | number::REMOVEXATTR
+            | number::LREMOVEXATTR => self.record(HERE, first, 0).and(Err(Errno::NotSupported)),
             number::UMASK => Ok(0o022),
             number::READLINK => self.read_link(HERE, first, second, third),
             number::READLINKAT => self.read_link(first, second, third, fourth),

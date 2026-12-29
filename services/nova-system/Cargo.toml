@@ -52,6 +52,8 @@ nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-clock-client = { path = "../nova-clock-client" }
 nova-update-client = { path = "../nova-update-client" }
 nova-volumes = { path = "../../storage/nova-volumes" }
+nova-wifi-client = { path = "../../network/nova-wifi-client" }
+nova-simulated-radio = { path = "../../drivers/nova-simulated-radio" }
 nova-vpn-client = { path = "../../network/nova-vpn-client" }
 
 [lints]

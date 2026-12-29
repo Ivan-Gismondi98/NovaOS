@@ -28,6 +28,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
 - `network/nova-encrypted-names`: [nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati);
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);
+- `drivers/nova-radio`, `drivers/nova-simulated-radio`, `network/nova-wifi`, `network/nova-wifi-protocol`, `network/nova-wifi-client`, `network/nova-wifi-service` e `network/nova-wifi-router`: [Wi-Fi](../network/wifi.md), con la scheda simulata e il router Linux della prova;
 - `storage/nova-external-disks`: [dischi esterni](../storage/dischi-esterni.md) per i programmi;
 - `storage/nova-volume-manager`: trova le partizioni e avvia i servizi dei file;
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
@@ -110,6 +111,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova usb` | Crea il file di una [chiavetta avviabile](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con NOVA OS |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova engine` | Compila Servo e prepara il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
+| `cargo nova craft` | Prepara il pacchetto di una delle [applicazioni di ArtCraft](../apps/artcraft.md) |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
 | `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
@@ -154,7 +156,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 ### Usare NOVA OS
 
-`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Si chiude con Spegni, dal menu dell'utente. La macchina ha 4 GiB di memoria, che occupa man mano che servono.
+`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Si chiude con Spegni, dal menu dell'utente. La macchina ha 15 GiB di memoria, che occupa man mano che servono. Se il computer, o Ubuntu in WSL, ne ha meno di 23, ne riceve 8 in meno di quelli presenti, e comunque almeno 4.
 
 | Opzione | Effetto |
 |---|---|
@@ -247,6 +249,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `vpn` | [VPN](../network/vpn-wireguard.md) con le conferme di un amministratore, un server che tace, l'orologio riportato indietro, servizi che si interrompono e controllo di ciò che passa sul cavo |
+| `wifi` | [Wi-Fi](../network/wifi.md) con una scheda simulata e un router Linux in un'altra macchina virtuale: ricerca, password sbagliata, collegamento con WPA2 e WPA3, interruzione, passaggio al cavo, falsa chiusura. La prima volta scarica circa 150 MB |
 | `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro, e un volume ext4 [allungato](../storage/riparazione-dischi.md#allungare-un-volume) |
 | `installazione-guidata` | [Installazione guidata](../boot/supporto.md#installazione-guidata) dal supporto, con mouse e tastiera, su un disco che contiene altro |
 | `installazione-voce` | La stessa installazione con la sola tastiera, ascoltando il [lettore dello schermo](../boot/supporto.md#lettore-dello-schermo) da una scheda audio |
@@ -332,6 +335,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |
 | `linux-segnali` | Segnali ricevuti, attesi e inviati tra programmi per Linux e tra i loro thread |
 | `linux-shell` | La shell e alcuni comandi di Ubuntu eseguono uno script |
+| `wordcraft` | Il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`, altrimenti si tralascia |
 | `linux-finestre` | Un programma per Linux con una [finestra propria](../compat/programmi-linux.md#finestre): testo, appunti, trascinamento, puntatore, tocco, menu, dimensioni e chiusura |
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |
 | `linux-thread` | Un programma per Linux con più thread, che usano insieme blocchi, file e altri programmi |

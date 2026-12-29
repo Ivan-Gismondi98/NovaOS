@@ -6,8 +6,8 @@
 use core::time::Duration;
 
 use nova_ethernet::{
-    Broken, Consumer, DESCRIBE, Description, Link, MAX_PACKET, Memory, OPEN, PORT_LENGTH, PROTOCOL,
-    Producer, Ring, reply,
+    Broken, Consumer, DESCRIBE, Description, Link, Memory, OPEN, PORT_LENGTH, PROTOCOL, Producer,
+    Ring, reply,
 };
 use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
@@ -66,6 +66,18 @@ impl Port {
         Ok((port, handles))
     }
 
+    /// Lato del client, dagli handle restituiti da [`Self::create`]. `None` se non sono quelli.
+    #[must_use]
+    pub fn join(handles: [Option<Handle>; MAX_HANDLES]) -> Option<Self> {
+        let [Some(memory), Some(other), Some(wake), None] = handles else {
+            return None;
+        };
+        let memory = SharedMemory(memory).map(true).ok();
+        let memory = memory.filter(|memory| memory.length() == PORT_LENGTH)?;
+        let rings = [Ring::Outgoing, Ring::Incoming];
+        Some(Self::new(memory, rings, Event(wake), Event(other)))
+    }
+
     fn new(memory: Mapping, [outgoing, incoming]: [Ring; 2], wake: Event, other: Event) -> Self {
         Self {
             memory: Shared(memory),
@@ -113,7 +125,10 @@ impl Port {
     }
 
     /// Riceve un pacchetto, se c'è, e ne restituisce la lunghezza.
-    pub fn receive(&mut self, target: &mut [u8; MAX_PACKET]) -> Result<Option<usize>, Broken> {
+    pub fn receive<const LENGTH: usize>(
+        &mut self,
+        target: &mut [u8; LENGTH],
+    ) -> Result<Option<usize>, Broken> {
         let received = self.incoming.pop(&self.memory, target)?;
         self.changed |= received.is_some();
         Ok(received)
@@ -154,6 +169,12 @@ impl Interface {
         &self.channel
     }
 
+    /// Lascia il canale a chi ha già aperto la porta.
+    #[must_use]
+    pub fn into_channel(self) -> Channel {
+        self.channel
+    }
+
     pub fn describe(&self) -> Result<Description, InterfaceError> {
         let mut answer = [0; Description::LENGTH];
         let received = self.ask(DESCRIBE, &mut answer)?;
@@ -165,17 +186,9 @@ impl Interface {
     /// Apre la porta. Quella precedente non funziona più.
     pub fn open(&self) -> Result<Port, InterfaceError> {
         let received = self.ask(OPEN, &mut [])?;
-        match (received.kind, received.handles) {
-            (reply::OPENED, [Some(memory), Some(other), Some(wake), None]) => {
-                let memory = SharedMemory(memory)
-                    .map(true)
-                    .ok()
-                    .filter(|memory| memory.length() == PORT_LENGTH)
-                    .ok_or(InterfaceError::Refused)?;
-                let rings = [Ring::Outgoing, Ring::Incoming];
-                Ok(Port::new(memory, rings, Event(wake), Event(other)))
-            }
-            (reply::BUSY, _) => Err(InterfaceError::Busy),
+        match received.kind {
+            reply::OPENED => Port::join(received.handles).ok_or(InterfaceError::Refused),
+            reply::BUSY => Err(InterfaceError::Busy),
             _ => Err(InterfaceError::Refused),
         }
     }

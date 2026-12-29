@@ -99,6 +99,8 @@ pub(crate) const TERMINAL: &str = "rustyterminal";
 const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera";
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
+/// WordCraft vero, al cui posto qui si apre Appunti.
+pub(crate) const WORDCRAFT: &str = "wordcraft";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -460,6 +462,12 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         if state.applications().favorites() == [name] {
             all.push(installed(name, None));
         }
+    }
+    if state.applications().favorites() == [WORDCRAFT] {
+        all.push(Installed {
+            title: "WordCraft".into(),
+            ..installed(WORDCRAFT, None)
+        });
     }
     // Solo negli scenari che le provano.
     for (name, title, description, icon) in [

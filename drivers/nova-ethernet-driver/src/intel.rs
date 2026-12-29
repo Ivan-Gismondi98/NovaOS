@@ -19,7 +19,7 @@ const RESET_TIMEOUT: Duration = Duration::from_secs(1);
 /// Tempo concesso a ciò che di solito è immediato.
 const TIMEOUT: Duration = Duration::from_millis(100);
 
-pub(crate) struct IntelCard {
+pub struct IntelCard {
     card: nova_intel_ethernet::Card,
     address: [u8; 6],
     incoming: Incoming,

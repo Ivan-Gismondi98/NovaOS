@@ -203,9 +203,14 @@ fn entry(name: &str, content: &str, options: &str) -> String {
 
 /// Chi chiama deve poi controllare l'impronta con [`verify`].
 pub(crate) fn download(url: &str, file: &Path) -> Result<(), Error> {
+    download_with("=https", url, file)
+}
+
+/// Come [`download`], con i protocolli indicati nella forma di `curl --proto`.
+pub(crate) fn download_with(protocols: &str, url: &str, file: &Path) -> Result<(), Error> {
     image::execute(
         Command::new("curl")
-            .args(["--proto", "=https", "--fail", "--location"])
+            .args(["--proto", protocols, "--fail", "--location"])
             .args(["--silent", "--show-error"])
             .args(["--retry", "3", "--connect-timeout", "30"])
             // Un collegamento quasi fermo si interrompe, uno lento no.

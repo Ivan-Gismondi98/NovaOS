@@ -1,13 +1,14 @@
-//! Scheda di rete in uso. Quando manca, o si ferma, se ne chiede un'altra.
+//! Schede di rete, con il cavo e Wi-Fi. Quando ne manca una, o si ferma, si chiede di nuovo.
 
 use core::time::Duration;
 
-use nova_ethernet::{Address, Link as Cable, MAX_PACKET};
+use nova_ethernet::{Address, Link as Cable, MAX_PACKET, SLOTS};
 use nova_ethernet_port::{Interface, InterfaceError, Port};
 use nova_net_stack::Link;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
-use nova_service::read_group;
+use nova_service::{Manager, read_group};
+use nova_wifi_client::{SERVICE, Wifi};
 
 /// Attesa prima di chiedere di nuovo una scheda. Raddoppia ogni volta, fino al massimo.
 const FIRST_RETRY: Duration = Duration::from_millis(200);
@@ -16,20 +17,40 @@ const LAST_RETRY: Duration = Duration::from_secs(20);
 /// non appartiene a un produttore.
 const NO_CARD: Address = Address([2, 0, 0, 0, 0, 1]);
 
+/// Scheda pronta.
 struct Used {
-    interface: Interface,
+    /// Verso il driver, o verso il servizio Wi-Fi: si chiude quando si ferma.
+    channel: Channel,
     port: Port,
+    address: Address,
 }
 
 impl Used {
-    fn open(driver: Channel) -> Result<(Self, Address), InterfaceError> {
+    fn open(driver: Channel) -> Result<Self, InterfaceError> {
         let interface = Interface::new(driver);
         let address = interface.describe()?.address;
         if !address.is_unicast() {
             return Err(InterfaceError::Refused);
         }
-        let port = open_port(&interface)?;
-        Ok((Self { interface, port }, address))
+        Ok(Self {
+            port: open_port(&interface)?,
+            channel: interface.into_channel(),
+            address,
+        })
+    }
+
+    fn open_wifi(wifi: Wifi) -> Option<Self> {
+        let (address, handles) = wifi.open_card().ok()?;
+        let address = Address(address);
+        Some(Self {
+            port: Port::join(handles).filter(|_| address.is_unicast())?,
+            channel: wifi.0,
+            address,
+        })
+    }
+
+    fn is_connected(&self) -> bool {
+        self.port.link().is_connected
     }
 }
 
@@ -46,45 +67,104 @@ fn open_port(interface: &Interface) -> Result<Port, InterfaceError> {
     }
 }
 
+/// Quando chiedere una scheda che manca, e l'attesa successiva.
+#[derive(Clone, Copy)]
+struct Retry(Duration, Duration);
+
+impl Retry {
+    fn start() -> Self {
+        Self(nova_rt::now(), FIRST_RETRY)
+    }
+
+    /// Vero se è il momento, e allora prepara la volta successiva.
+    fn take(&mut self, now: Duration) -> bool {
+        let is_due = now >= self.0;
+        if is_due {
+            *self = Self(now + self.1, (self.1 * 2).min(LAST_RETRY));
+        }
+        is_due
+    }
+}
+
+/// Posizioni in [`Card::used`].
+const CABLE: usize = 0;
+const WIFI: usize = 1;
+
+/// Una scheda con il cavo e una Wi-Fi, usate una alla volta: il cavo, quando è collegato, ha la precedenza.
+///
 /// I protocolli non prevedono errori: dopo il primo la scheda si lascia, e i pacchetti si perdono come con un cavo
 /// scollegato.
 pub(crate) struct Card {
-    used: Option<Used>,
+    used: [Option<Used>; 2],
+    current: usize,
     /// Della scheda in uso, o dell'ultima.
     address: Address,
-    /// Il computer ha una scheda, anche se il suo driver non è ancora pronto o si è fermato.
+    /// Il computer ha una scheda con il cavo, anche se il suo driver non è ancora pronto o si è fermato.
     exists: bool,
-    /// Quando chiederla e l'attesa successiva, se manca.
-    retry: (Duration, Duration),
+    retry: Retry,
+    /// Manca se non c'è un servizio Wi-Fi.
+    wifi_retry: Option<Retry>,
 }
 
 impl Card {
-    pub(crate) fn new(group: Option<Handle>) -> Self {
+    pub(crate) fn new(group: Option<Handle>, manager: &mut Manager) -> Result<Self, CallError> {
         let mut card = Self {
-            used: None,
+            used: [None, None],
+            current: CABLE,
             address: NO_CARD,
             exists: false,
-            retry: (nova_rt::now(), FIRST_RETRY),
+            retry: Retry::start(),
+            wifi_retry: Some(Retry::start()),
         };
         if let Some(group) = group {
             card.give(group);
         }
-        card
+        card.find_wifi(manager)?;
+        card.choose();
+        Ok(card)
     }
 
-    /// Usa la prima scheda funzionante di questo gruppo, se ne manca una. Falso se non cambia nulla.
-    pub(crate) fn give(&mut self, group: Handle) -> bool {
-        let mut has_changed = false;
+    /// Usa la prima scheda funzionante di questo gruppo, se ne manca una. Poi va chiamato [`Self::choose`].
+    pub(crate) fn give(&mut self, group: Handle) {
+        let used = &mut self.used[CABLE];
         let count = read_group(group, |driver| {
-            if self.used.is_none()
-                && let Ok((used, address)) = Used::open(driver)
-            {
-                self.used = Some(used);
-                self.address = address;
-                has_changed = true;
+            if used.is_none() {
+                *used = Used::open(driver).ok();
             }
         });
         self.exists = count > 0;
+    }
+
+    /// Chiede la scheda al servizio Wi-Fi, se manca ed è il momento. Poi va chiamato [`Self::choose`].
+    pub(crate) fn find_wifi(&mut self, manager: &mut Manager) -> Result<(), CallError> {
+        if let Some(retry) = &mut self.wifi_retry
+            && self.used[WIFI].is_none()
+            && retry.take(nova_rt::now())
+        {
+            match manager.connect(SERVICE)? {
+                Some(channel) => self.used[WIFI] = Used::open_wifi(Wifi(channel)),
+                None => self.wifi_retry = None,
+            }
+        }
+        Ok(())
+    }
+
+    /// Passa alla scheda collegata a una rete. Vero se ora è un'altra.
+    pub(crate) fn choose(&mut self) -> bool {
+        let is_connected = |used: &Option<Used>| used.as_ref().is_some_and(Used::is_connected);
+        let best = self
+            .used
+            .iter()
+            .position(is_connected)
+            .or_else(|| self.used[self.current].is_some().then_some(self.current))
+            .or_else(|| self.used.iter().position(Option::is_some));
+        let Some((best, used)) = best.and_then(|best| Some((best, self.used[best].as_ref()?)))
+        else {
+            return false;
+        };
+        let has_changed = best != self.current || used.address != self.address;
+        self.current = best;
+        self.address = used.address;
         has_changed
     }
 
@@ -92,75 +172,90 @@ impl Card {
         self.address
     }
 
-    /// Stato del cavo. `None` senza una scheda.
+    /// Stato del cavo, o della rete Wi-Fi. `None` senza una scheda.
     pub(crate) fn cable(&self) -> Option<Cable> {
-        self.used.as_ref().map(|used| used.port.link())
+        self.used[self.current]
+            .as_ref()
+            .map(|used| used.port.link())
     }
 
-    /// Oggetti da attendere: il canale verso il driver e i suoi avvisi.
-    pub(crate) fn objects(&self) -> [Option<&Handle>; 2] {
-        let used = self.used.as_ref();
-        [
-            used.map(|used| &used.interface.channel().0),
-            used.map(|used| used.port.event()),
-        ]
+    /// Oggetti da attendere: i canali verso i driver e i loro avvisi.
+    pub(crate) fn objects(&self) -> impl Iterator<Item = &Handle> {
+        let used = self.used.iter().flatten();
+        used.flat_map(|used| [&used.channel.0, used.port.event()])
     }
 
-    /// Lascia la scheda se il suo driver si è fermato: non invia messaggi di sua iniziativa, ma il canale si chiude.
+    /// Lascia le schede il cui driver si è fermato: non invia messaggi di sua iniziativa, ma il canale si chiude. Da
+    /// quella non in uso toglie i pacchetti arrivati, che non servono a nessuno.
     pub(crate) fn check(&mut self) {
-        self.try_use(|used| {
-            let received = used
-                .interface
-                .channel()
-                .receive(&mut [], Some(Duration::ZERO));
-            (received.err() == Some(CallError::TimedOut)).then_some(())
-        });
+        for index in 0..self.used.len() {
+            let is_current = index == self.current;
+            self.try_use(index, |used| {
+                let received = used.channel.receive(&mut [], Some(Duration::ZERO));
+                if !is_current {
+                    let mut packet = [0; MAX_PACKET];
+                    for _ in 0..SLOTS {
+                        if used.port.receive(&mut packet).ok()?.is_none() {
+                            break;
+                        }
+                    }
+                    used.port.notify().ok()?;
+                }
+                (received.err() == Some(CallError::TimedOut)).then_some(())
+            });
+        }
     }
 
     /// Avvisa il driver, se ci sono novità.
     pub(crate) fn notify(&mut self) {
-        self.try_use(|used| used.port.notify().ok());
+        self.try_use(self.current, |used| used.port.notify().ok());
     }
 
     /// Con `None` la scheda non è più utilizzabile, e si lascia.
-    fn try_use<T>(&mut self, action: impl FnOnce(&mut Used) -> Option<T>) -> Option<T> {
-        let result = action(self.used.as_mut()?);
+    fn try_use<T>(
+        &mut self,
+        index: usize,
+        action: impl FnOnce(&mut Used) -> Option<T>,
+    ) -> Option<T> {
+        let result = action(self.used[index].as_mut()?);
         if result.is_none() {
-            self.used = None;
-            self.retry = (nova_rt::now(), FIRST_RETRY);
+            self.used[index] = None;
+            if index == CABLE {
+                self.retry = Retry::start();
+            } else {
+                self.wifi_retry = Some(Retry::start());
+            }
         }
         result
     }
 
     /// Attesa prima della prossima richiesta.
     pub(crate) fn next_request(&self, now: Duration) -> Option<Duration> {
-        let is_missing = self.exists && self.used.is_none();
-        is_missing.then(|| self.retry.0.saturating_sub(now))
+        let is_missing = self.exists && self.used[CABLE].is_none();
+        let cable = is_missing.then_some(self.retry);
+        let wifi = self.wifi_retry.filter(|_| self.used[WIFI].is_none());
+        let next = cable.into_iter().chain(wifi).map(|retry| retry.0).min()?;
+        Some(next.saturating_sub(now))
     }
 
-    /// Vero se è il momento di chiedere una scheda.
+    /// Vero se è il momento di chiedere una scheda con il cavo.
     pub(crate) fn take_request(&mut self, now: Duration) -> bool {
-        let (at, delay) = self.retry;
-        let is_due = self.exists && self.used.is_none() && now >= at;
-        if is_due {
-            self.retry = (now + delay, (delay * 2).min(LAST_RETRY));
-        }
-        is_due
+        self.exists && self.used[CABLE].is_none() && self.retry.take(now)
     }
 }
 
 impl Link for Card {
     fn has_room(&self) -> bool {
         // Senza scheda i pacchetti si perdono, ma quelli diretti a questo computer devono passare.
-        let used = self.used.as_ref();
+        let used = self.used[self.current].as_ref();
         used.is_none_or(|used| used.port.has_room().unwrap_or(true))
     }
 
     fn send(&mut self, packet: &[u8]) {
-        self.try_use(|used| used.port.send(packet).ok());
+        self.try_use(self.current, |used| used.port.send(packet).ok());
     }
 
     fn receive(&mut self, target: &mut [u8; MAX_PACKET]) -> Option<usize> {
-        self.try_use(|used| used.port.receive(target).ok())?
+        self.try_use(self.current, |used| used.port.receive(target).ok())?
     }
 }

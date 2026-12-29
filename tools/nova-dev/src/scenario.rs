@@ -5,8 +5,9 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
+use crate::crafts::Craft;
 use crate::desktop::Script;
-use crate::{Error, arm64, engine, image, linux, natural_voice, std_library, vm, volume};
+use crate::{Error, arm64, crafts, engine, image, linux, natural_voice, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -122,6 +123,8 @@ pub(crate) enum Devices {
     Repairs,
     /// Come [`Self::Identity`], con un programma che usa la VPN e una scheda di rete.
     Vpn,
+    /// Una scheda Wi-Fi simulata e un router vero, in un'altra macchina virtuale con Linux.
+    Wifi,
     /// Come [`Self::Identity`], con un programma che usa il motore del browser: quello vero o uno finto.
     Engine {
         is_real: bool,
@@ -259,6 +262,7 @@ impl Devices {
                 | Self::Repairs
                 | Self::Engine { .. }
                 | Self::Vpn
+                | Self::Wifi
                 | Self::Timing
                 | Self::Components
                 | Self::Preferences
@@ -2895,6 +2899,32 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "wifi",
+        description: "ricerca delle reti, WPA2 e WPA3 con un router Linux, passaggio al cavo e ritorno dopo un'interruzione",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Wifi,
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Wi-Fi: reti trovate",
+            "Wi-Fi: scelte sbagliate rifiutate",
+            "Wi-Fi: collegato, connessione aperta",
+            " Mbit/s in emulazione",
+            "Wi-Fi: rete ritrovata dopo un'interruzione",
+            "Wi-Fi: dal cavo alla rete, senza scollegarsi",
+            "Wi-Fi: rete lasciata",
+            "Wi-Fi: WPA3, falsa chiusura ignorata",
+            "Wi-Fi: WPA3, falsa chiusura ignorata",
+            "Wi-Fi: prove concluse",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "componenti",
         description: "componenti in una finestra, con mouse, sola tastiera e tocco, anche dopo un guasto",
         program: Program::Kernel,
@@ -3607,6 +3637,24 @@ pub(crate) const ALL: &[Scenario] = &[
         devices: Devices::Desktop(Script::BrowserMemory),
         processor: Processor::Modern,
         processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "wordcraft",
+        description: "WordCraft, il programma ufficiale per Linux: si apre, scrive e si chiude; serve prima `cargo nova craft wordcraft --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::WordCraft),
+        processor: Processor::Modern,
+        processors: 4,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
@@ -4548,6 +4596,14 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 // Compilare Servo richiede fino a un'ora: si fa solo a richiesta.
                 println!(
                     "Scenario {}: tralasciato, manca `cargo nova engine --test`.",
+                    scenario.name
+                );
+                continue;
+            }
+            let needs_craft = matches!(scenario.devices, Devices::Desktop(Script::WordCraft));
+            if needs_craft && crafts::find("wordcraft").and_then(Craft::folder).is_err() {
+                println!(
+                    "Scenario {}: tralasciato, manca `cargo nova craft wordcraft --test`.",
                     scenario.name
                 );
                 continue;

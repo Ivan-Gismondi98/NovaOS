@@ -8,6 +8,7 @@ mod cargo;
 mod check;
 mod cli;
 mod components;
+mod crafts;
 mod debugger;
 mod dependencies;
 mod desktop;
@@ -48,6 +49,7 @@ mod timing;
 mod usb;
 mod vm;
 mod volume;
+mod wifi;
 mod windows;
 
 use std::process::ExitCode;
@@ -94,6 +96,7 @@ fn main() -> ExitCode {
         }
         Command::Repository(options) => repository::create(&options),
         Command::Release(options) => release::create(&options),
+        Command::Craft(name, key) => crafts::create(&name, key.as_deref()),
         Command::Engine(key) => engine::create(key.as_deref()),
         Command::Dependencies => dependencies::check(),
         Command::Fingerprints => fingerprints::print(),
