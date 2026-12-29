@@ -1,6 +1,6 @@
 # Wi-Fi
 
-**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). Manca il driver di una scheda vera. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md) e [0312](../decisions/0312-reti-wifi-e-password.md).
+**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). C'è anche il driver di una [scheda vera](#scheda-realtek), **mai ancora provato su un computer**. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md), [0312](../decisions/0312-reti-wifi-e-password.md) e [0316](../decisions/0316-driver-realtek-rtl8821ce.md).
 
 ## Reti ammesse
 
@@ -24,6 +24,25 @@ Un router impostato su «WPA/WPA2 misto» di solito usa TKIP per i messaggi dire
 | [Servizio di rete](servizio-di-rete.md) | Usa il Wi-Fi come una scheda con il cavo | Password e radio |
 
 Il servizio di rete usa il cavo quando è collegato, altrimenti il Wi-Fi. Nel passaggio l'indirizzo cambia e le connessioni aperte si chiudono.
+
+## Scheda Realtek
+
+`drivers/nova-wireless-driver` usa la **Realtek RTL8821CE** (`10ec:c821`), comune nei portatili economici dal 2017 in poi. Registri, code e radio sono in `drivers/nova-realtek-wifi`, che si prova anche su Linux.
+
+- **Programma della scheda:** lo scrive Realtek e non è nel repository. `cargo nova usb` e `cargo nova desktop` lo scaricano, ne controllano l'impronta e lo mettono nel driver. Le immagini delle prove non lo contengono.
+- **Canali:** da 1 a 13, da 36 a 64 e da 100 a 140. Da 52 in su, dove ci sono anche i radar, trasmette solo se negli ultimi 30 secondi ha sentito un punto di accesso.
+- **Velocità:** da 6 a 54 Mbit/s, secondo la forza del segnale.
+- **Se non parte:** con i [messaggi sullo schermo](../boot/avvio-da-chiavetta.md#se-il-computer-non-parte) compare «Wi-Fi Realtek pronto», oppure «Driver interrotto» con il motivo.
+
+Mancano: velocità più alte, correzione con la temperatura, risparmio energetico, Bluetooth e le schede Realtek simili.
+
+Nessuna macchina virtuale simula questa scheda. È stata provata così:
+
+- **su Linux**, con `cargo test -p nova-realtek-wifi`, contro una scheda simulata: accensione, consegna del programma, canali, collegamento, guasti e dati alterati;
+- **confronto con il driver di Linux**, eseguito a parte sulla stessa scheda simulata: gli stessi valori nei registri per accensione, canali e sensibilità, tranne le differenze volute (Bluetooth, cifratura, velocità più alte), e la stessa lettura di 200.000 messaggi casuali;
+- **in QEMU, una volta e con una modifica temporanea**: il driver completo, con la scheda simulata al posto dei registri, ha superato lo scenario `wifi`, con lo stesso router Linux.
+
+Restano da verificare su un computer vero la radio, gli interrupt e la stabilità.
 
 ## Scelta della rete
 
@@ -133,4 +152,4 @@ Nello scenario `impostazioni-wifi`, con lo stesso router e confrontando ogni pun
 
 `cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, o se il computer non verifica le false chiusure.
 
-La scheda è una Ethernet di QEMU che trasporta messaggi Wi-Fi: non prova radio, distanza, disturbi e velocità. Nessuna scheda e nessun router veri sono stati ancora usati. La prima volta la prova scarica circa 150 MB di [pacchetti di Ubuntu](../../LICENSES/README.md#router-per-la-prova-del-wi-fi).
+In questi due scenari la scheda è una Ethernet di QEMU che trasporta messaggi Wi-Fi: non prova radio, distanza, disturbi e velocità. Nessuna scheda e nessun router veri sono stati ancora usati. La prima volta la prova scarica circa 150 MB di [pacchetti di Ubuntu](../../LICENSES/README.md#router-per-la-prova-del-wi-fi).

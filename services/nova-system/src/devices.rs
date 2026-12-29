@@ -18,7 +18,7 @@ use nova_rt::ipc::{Channel, wait};
 use nova_sata_driver::MANIFEST as SATA;
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
-use nova_simulated_radio::MANIFEST as WIFI;
+use nova_simulated_radio::MANIFEST as SIMULATED_RADIO;
 use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
@@ -26,6 +26,7 @@ use nova_startup::{
     identity, read_news, restrict_to_input, take_disks, watch,
 };
 use nova_usb_driver::MANIFEST as USB;
+use nova_wireless_driver::MANIFEST as WIRELESS;
 
 use crate::Problem;
 use crate::cards::Cards;
@@ -62,8 +63,12 @@ pub(crate) struct Added {
     pub(crate) is_new: bool,
 }
 
-/// Driver delle schede Wi-Fi. Per ora esiste solo quello della radio simulata, presente nelle sole prove.
-const WIFI_PROGRAM: &str = "driver-wifi";
+/// Driver delle schede Wi-Fi, con il loro programma. Un'immagine ne contiene uno solo: quello della radio simulata, che
+/// userebbe una scheda con il cavo, è nelle sole prove.
+const WIFIS: [(&Manifest<'static>, &str); 2] = [
+    (&WIRELESS, "driver-wifi"),
+    (&SIMULATED_RADIO, "driver-radio-simulata"),
+];
 /// Presente solo dove il computer che ospita la macchina condivide gli appunti.
 const HOST_TEXT_PROGRAM: &str = "driver-appunti";
 
@@ -79,9 +84,9 @@ pub(crate) struct Devices {
     has_network: bool,
     has_audio: bool,
     has_wifi: bool,
+    /// Quale di [`WIFIS`] è in questa immagine.
+    wifi: Option<(&'static Manifest<'static>, &'static str)>,
     has_host_text: Cell<bool>,
-    /// C'è il driver delle schede Wi-Fi.
-    knows_wifi: bool,
     /// C'è il driver degli appunti in comune con un altro computer.
     knows_host_text: bool,
     /// Se ne possono collegare altri a computer acceso.
@@ -135,8 +140,10 @@ impl Devices {
             has_network: false,
             has_audio: false,
             has_wifi: false,
+            wifi: WIFIS
+                .into_iter()
+                .find(|(_, program)| resources.program(program).is_ok()),
             has_host_text: Cell::new(false),
-            knows_wifi: resources.program(WIFI_PROGRAM).is_ok(),
             knows_host_text: resources.program(HOST_TEXT_PROGRAM).is_ok(),
             inputs: Default::default(),
             screens: RefCell::new(GpuManager::new(SCREENS)),
@@ -353,11 +360,12 @@ impl Devices {
 
     /// Conta un dispositivo tra quelli del tipo che i driver sanno usare.
     fn register(&mut self, identity: Identity, is_late: bool) {
-        let is_wifi = self.knows_wifi && WIFI.suitability(identity).is_some();
+        let wifi = self.wifi.map(|(driver, _)| driver);
+        let wifi = wifi.filter(|driver| driver.suitability(identity).is_some());
+        let is_wifi = wifi.is_some();
         let drivers = [DISK, SATA, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
         let is_host_text = self.knows_host_text && HOST_TEXT.suitability(identity).is_some();
-        let driver = is_wifi
-            .then_some(&WIFI)
+        let driver = wifi
             .into_iter()
             .chain(is_host_text.then_some(&HOST_TEXT))
             .chain(&drivers)
@@ -406,8 +414,8 @@ impl Devices {
             needed.push(("driver-sata", &SATA));
         }
         // A parità di dispositivo vale il primo driver aggiunto.
-        if self.has_wifi {
-            needed.push((WIFI_PROGRAM, &WIFI));
+        if let Some((driver, program)) = self.wifi.filter(|_| self.has_wifi) {
+            needed.push((program, driver));
         }
         if self.has_network {
             needed.push(("driver-rete", &NETWORK));
@@ -521,7 +529,10 @@ impl Devices {
             Kind::Network => {
                 return Ok([self.card(&NETWORK, self.has_network, can_wait)?].into());
             }
-            Kind::Wifi => return Ok([self.card(&WIFI, self.has_wifi, can_wait)?].into()),
+            Kind::Wifi => {
+                let driver = self.wifi.map_or(&WIRELESS, |(driver, _)| driver);
+                return Ok([self.card(driver, self.has_wifi, can_wait)?].into());
+            }
             // Senza, lo schermo deve comparire subito lo stesso.
             Kind::HostText => {
                 return Ok([self.card(&HOST_TEXT, self.has_host_text.get(), false)?].into());
@@ -557,7 +568,7 @@ impl Devices {
     pub(crate) fn kinds(name: &str) -> &'static [Kind] {
         match name {
             name if name == NETWORK.name => &[Kind::Network],
-            name if name == WIFI.name => &[Kind::Wifi],
+            name if WIFIS.iter().any(|(driver, _)| driver.name == name) => &[Kind::Wifi],
             name if name == AUDIO.name => &[Kind::Audio],
             name if name == HOST_TEXT.name => &[Kind::HostText],
             name if name == INPUT.name => &[Kind::Input],

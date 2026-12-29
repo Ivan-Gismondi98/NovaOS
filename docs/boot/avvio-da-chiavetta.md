@@ -32,7 +32,7 @@ Al primo avvio si crea l'utente, che resta sulla chiavetta.
 | Porta | USB 2.0 o 3.0 | |
 | Schermo | Qualsiasi scheda grafica: si usa lo schermo preparato dal firmware | |
 | Tastiera e mouse | USB o interni PS/2 | Quelli interni collegati in altro modo (I2C) non funzionano: serve un mouse USB |
-| Rete | Una [scheda riconosciuta](../drivers/schede-di-rete.md#schede-riconosciute). Il Wi-Fi non c'è ancora | Il sistema parte lo stesso |
+| Rete | Una [scheda riconosciuta](../drivers/schede-di-rete.md#schede-riconosciute). Per il Wi-Fi solo la [Realtek RTL8821CE](../network/wifi.md#scheda-realtek), mai ancora provata | Il sistema parte lo stesso |
 
 Prima della prova è utile conoscere marca e modello del computer, processore, memoria, tipo di firmware, scheda grafica e scheda di rete. In Windows li mostra `msinfo32`: la voce «Modalità BIOS» dice «UEFI» oppure «Legacy».
 

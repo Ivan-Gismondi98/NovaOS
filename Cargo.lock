@@ -2063,6 +2063,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-realtek-wifi"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+]
+
+[[package]]
 name = "nova-recovery"
 version = "0.0.0"
 dependencies = [
@@ -2487,6 +2494,7 @@ dependencies = [
  "nova-volumes",
  "nova-vpn-client",
  "nova-wifi-client",
+ "nova-wireless-driver",
 ]
 
 [[package]]
@@ -2926,6 +2934,20 @@ dependencies = [
  "mock_instant",
  "nova-getrandom",
  "zeroize",
+]
+
+[[package]]
+name = "nova-wireless-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-ethernet",
+ "nova-ethernet-port",
+ "nova-radio",
+ "nova-realtek-wifi",
+ "nova-registers",
+ "nova-rt",
 ]
 
 [[package]]

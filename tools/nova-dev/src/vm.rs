@@ -1195,6 +1195,12 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     add("-device", usb::attached(device) + first);
                 }
             } else {
+                for place in portable::UNUSED {
+                    for function in 0..8 {
+                        let position = format!("addr={place:#x}.{function},multifunction=on");
+                        add("-device", format!("pci-testdev,{position}"));
+                    }
+                }
                 add("-device", port(1));
                 add(
                     "-device",
@@ -1789,8 +1795,9 @@ pub(crate) fn open(
     // Una presa non può stare nelle cartelle di Windows, e il suo percorso dev'essere corto.
     let sockets = WorkDir::create()?;
     let clipboard = host_text::path(&sockets.0);
-    let windows = host_text::Windows::start();
-    if windows.is_none() {
+    let is_shared = scenario.devices.has_host_text();
+    let windows = is_shared.then(host_text::Windows::start).flatten();
+    if is_shared && windows.is_none() {
         println!("NOVA OS e questo computer hanno appunti separati: si condividono solo in WSL.");
     }
     let text = windows.as_ref().map(|_| host_text::devices(&clipboard));

@@ -1,0 +1,31 @@
+[package]
+name = "nova-wireless-driver"
+description = "Driver delle schede Wi-Fi Realtek RTL8821CE per NOVA OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-wireless-driver"
+test = false
+bench = false
+
+[dependencies]
+nova-driver = { path = "../nova-driver" }
+nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-ethernet = { path = "../nova-ethernet" }
+nova-ethernet-port = { path = "../nova-ethernet-port" }
+nova-radio = { path = "../nova-radio" }
+nova-realtek-wifi = { path = "../nova-realtek-wifi" }
+nova-registers = { path = "../nova-registers" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

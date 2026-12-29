@@ -466,4 +466,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0313](0313-programmi-per-disegnare.md) | Conservare i programmi con cui il motore disegna | Approvata |
 | [0314](0314-claude-code-nel-terminale.md) | Claude Code nel terminale | Piano approvato, dettagli da rivedere |
 | [0315](0315-archivio-di-questo-computer.md) | Archivio di RustyStore solo su questo computer | Approvata, dettagli da rivedere |
-| [0316](0316-appunti-in-comune-con-il-computer.md) | Appunti in comune con il computer che ospita NOVA OS | Piano approvato, dettagli da rivedere |
+| [0316](0316-driver-realtek-rtl8821ce.md) | Driver Wi-Fi per la Realtek RTL8821CE | Driver e programma della scheda approvati, dettagli da rivedere |
+| [0317](0317-appunti-in-comune-con-il-computer.md) | Appunti in comune con il computer che ospita NOVA OS | Piano approvato, dettagli da rivedere |

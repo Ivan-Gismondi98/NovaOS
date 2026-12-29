@@ -18,8 +18,9 @@ use nova_supervision::{GROUP, PROTOCOL as SUPERVISION};
 
 use crate::{Child, Error, Owned, Resources};
 
-/// Pagine del gestore, comprese quelle dei driver.
-pub const DEVICE_PAGES: u64 = 3100;
+/// Pagine del gestore, comprese quelle dei driver, a cui le cede quando partono. Bastano per un portatile con due schede
+/// audio, due controller USB, rete con il cavo e Wi-Fi.
+pub const DEVICE_PAGES: u64 = 6000;
 /// Byte di un avviso del gestore.
 pub const MAX_NEWS: usize = 8 + MAX_NAME;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);

@@ -176,7 +176,8 @@ Peso 4, conclusa.
 - da fare: schede di rete dei computer attuali, provate su hardware
 - QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
 - QEMU, `wifi`: Wi-Fi con WPA3, con una scheda simulata e un router Linux
-- da fare: driver per una scheda Wi-Fi vera
+- da fare: driver per la scheda Wi-Fi Realtek RTL8821CE, scritto e provato solo su Linux con una scheda simulata
+- da fare: velocità Wi-Fi oltre 54 Mbit/s
 - QEMU, `impostazioni-wifi`: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade

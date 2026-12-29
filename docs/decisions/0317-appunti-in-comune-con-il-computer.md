@@ -1,4 +1,4 @@
-# 0316 — Appunti in comune con il computer che ospita NOVA OS
+# 0317 — Appunti in comune con il computer che ospita NOVA OS
 
 - **Stato:** Piano approvato, dettagli da rivedere
 - **Data:** 29 dicembre 2026
@@ -23,7 +23,7 @@ Con `cargo nova desktop` NOVA OS vive in una finestra di Windows, ma ha appunti 
 
 Un programma senza permesso che chiede gli appunti riceve ancora solo ciò che ha copiato da sé: la domanda a Windows non parte.
 
-Il driver prende il posto di quello dei numeri casuali, che il sistema non usa, perché i moduli all'avvio sono al massimo 16. Una versione installata non lo contiene.
+Il driver prende il posto di quello dei numeri casuali, che il sistema non usa, perché i moduli all'avvio sono al massimo 16. Una versione installata, o avviata da chiavetta, non lo contiene.
 
 ## Alternative
 
