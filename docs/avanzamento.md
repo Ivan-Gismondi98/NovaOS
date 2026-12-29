@@ -58,6 +58,7 @@ Peso 2, conclusa.
 - QEMU, `processo`: memoria propria di ogni programma
 - QEMU, `thread-programmi`: stack occupati al primo uso
 - QEMU, `servizi`: copia in scrittura della memoria di un processo
+- QEMU, `servizi`: avviso a un programma quando la sua memoria supera una soglia
 - da fare: swap facoltativo e configurabile
 
 ## Fase 4: Processori, interrupt e timer

@@ -1,11 +1,13 @@
 //! Avvio e controllo di altri programmi.
 
+use core::ops::RangeInclusive;
+
 use nova_abi::{Call, CallError, START_VERSION, StartHeader};
 
 pub use nova_abi::{Limits, Outcome, Priority, Usage};
 
 use crate::call;
-use crate::ipc::{Handle, simple};
+use crate::ipc::{Event, Handle, simple};
 
 /// Programma che si può avviare.
 #[derive(Debug)]
@@ -118,6 +120,14 @@ pub fn usage(handle: &Handle) -> Result<Usage, CallError> {
 /// Risorse usate da questo processo.
 pub fn own_usage() -> Result<Usage, CallError> {
     read_usage(0)
+}
+
+/// Segnala `event`, una volta sola, appena la memoria di questo processo e di quelli che ha avviato esce da `pages`, nel
+/// conto di [`Usage::pages`]: anche subito, se ne è già fuori. Prende il posto della richiesta precedente.
+pub fn watch_memory(event: &Event, pages: RangeInclusive<u64>) -> Result<(), CallError> {
+    let arguments = [event.0.raw(), *pages.start(), *pages.end()];
+    // SAFETY: la chiamata non legge né scrive la memoria del programma.
+    unsafe { call(Call::WatchMemory as u64, arguments) }.map(drop)
 }
 
 fn read_usage(handle: u64) -> Result<Usage, CallError> {
