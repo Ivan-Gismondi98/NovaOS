@@ -29,6 +29,8 @@ pub enum Fill {
     Whole,
     LeftHalf,
     RightHalf,
+    /// Tutto lo schermo, anche dove stanno barra e dock.
+    Screen,
 }
 
 /// Ultima memoria consegnata.
@@ -72,6 +74,10 @@ pub struct Window {
     pub(crate) restored: Option<Bounds>,
     /// Vale se c'è una posizione da riprendere.
     pub(crate) fill: Fill,
+    /// Parte che occupava prima di passare a schermo intero.
+    pub(crate) previous: Option<Fill>,
+    /// A schermo intero la barra del titolo si vede solo quando l'utente la richiama.
+    pub(crate) has_title_hidden: bool,
     /// Ultima configurazione inviata.
     sent: Option<Configuration>,
     /// Il programma deve ancora consegnare la memoria per `sent`.
@@ -119,6 +125,8 @@ impl Window {
             holds_bottom: false,
             restored: None,
             fill: Fill::Whole,
+            previous: None,
+            has_title_hidden: false,
             sent: None,
             is_waiting: false,
             attached: None,
@@ -153,8 +161,24 @@ impl Window {
         self.title.as_str()
     }
 
+    /// Occupa tutto lo spazio libero, o tutto lo schermo.
     pub fn is_maximized(&self) -> bool {
-        self.fill() == Some(Fill::Whole)
+        matches!(self.fill(), Some(Fill::Whole | Fill::Screen))
+    }
+
+    /// Occupa anche il posto di barra e dock.
+    pub fn is_full_screen(&self) -> bool {
+        self.fill() == Some(Fill::Screen)
+    }
+
+    /// Altezza della barra del titolo, se c'è e si vede.
+    #[must_use]
+    pub fn title_height(&self, style: Style) -> i32 {
+        if self.is_panel() || (self.has_title_hidden && self.is_full_screen()) {
+            0
+        } else {
+            style.title_height
+        }
     }
 
     /// Ridotta a icona dall'utente.
@@ -211,11 +235,7 @@ impl Window {
     /// Finestra intera, con la barra del titolo.
     pub fn bounds(&self, style: Style) -> Bounds {
         let content = self.content_bounds();
-        let title = if self.is_panel() {
-            0
-        } else {
-            style.title_height
-        };
+        let title = self.title_height(style);
         Bounds::new(
             content.x,
             content.y - title,

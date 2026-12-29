@@ -45,7 +45,10 @@ pub enum Operation {
     /// Immagine di ciò che mostra lo schermo.
     Screenshot,
     MinimizeWindow,
+    /// Tutto lo spazio che barra e dock lasciano libero.
     MaximizeWindow,
+    /// Tutto lo schermo, nascondendo barra e dock.
+    FullScreen,
     /// Metà sinistra dello schermo.
     TileLeft,
     TileRight,
@@ -63,7 +66,7 @@ pub enum Operation {
     DeletePermanently,
 }
 
-const NAMES: [(&str, Operation); 39] = [
+const NAMES: [(&str, Operation); 40] = [
     ("nessuna", Operation::Nothing),
     ("seleziona", Operation::Select),
     ("apri", Operation::Open),
@@ -91,6 +94,7 @@ const NAMES: [(&str, Operation); 39] = [
     ("immagine-dello-schermo", Operation::Screenshot),
     ("riduci-finestra", Operation::MinimizeWindow),
     ("ingrandisci-finestra", Operation::MaximizeWindow),
+    ("schermo-intero", Operation::FullScreen),
     ("affianca-a-sinistra", Operation::TileLeft),
     ("affianca-a-destra", Operation::TileRight),
     ("finestra-successiva", Operation::NextWindow),
@@ -145,6 +149,7 @@ impl Operation {
             Self::Screenshot => "Immagine dello schermo",
             Self::MinimizeWindow => "Riduci a icona",
             Self::MaximizeWindow => "Ingrandisci la finestra",
+            Self::FullScreen => "Schermo intero",
             Self::TileLeft => "Affianca la finestra a sinistra",
             Self::TileRight => "Affianca la finestra a destra",
             Self::NextWindow => "Passa a un'altra finestra",

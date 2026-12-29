@@ -148,6 +148,7 @@ fn clicks_and_keys() -> Vec<Binding> {
         (control_system, Key::Left, Operation::PreviousDesktop),
         (control_system, Key::Right, Operation::NextDesktop),
         (system, Key::Up, Operation::MaximizeWindow),
+        (Modifiers::NONE, Key::Function(11), Operation::FullScreen),
         (system, Key::Left, Operation::TileLeft),
         (system, Key::Right, Operation::TileRight),
         (system, Key::Down, Operation::MinimizeWindow),

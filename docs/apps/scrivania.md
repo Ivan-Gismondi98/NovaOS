@@ -44,6 +44,10 @@ Tra le applicazioni e il Cestino il dock mostra in miniatura le finestre ridotte
 
 La prima icona apre l'elenco di tutte le applicazioni installate, comprese quelle del sistema, in ordine alfabetico. Si può scrivere subito per cercarne una. Un clic o Invio la apre e chiude l'elenco; Esc lo chiude soltanto.
 
+### Barra e dock a schermo intero
+
+Davanti a una finestra [a schermo intero](../display/finestre.md#schermo-intero) barra e dock non si vedono. Li nasconde il servizio grafico, senza dirlo alla scrivania, che continua a disegnarli: così tornano subito.
+
 ### Trascinare le applicazioni nel dock
 
 Un'icona trascinata sul dock dall'elenco, dal launcher o dalle applicazioni aperte resta fissata dove la si lascia: le altre fanno posto. Trascinandola lungo il dock cambia posto; trascinandola fuori si toglie, ma l'applicazione resta installata. Esc annulla. Con le dita, negli elenchi l'icona va tenuta premuta un istante, altrimenti l'elenco scorre. Le scelte sono nella [decisione 0266](../decisions/0266-applicazioni-trascinate-nel-dock.md).
@@ -240,6 +244,11 @@ Lo scenario `ricerca-documenti`:
 - `anna`, NOVA Cosmic: apre una cartella con il tocco, poi quella con lo stesso nome di un'applicazione, che resta il primo risultato;
 - `luca`, NOVA Deep Blue con testo al 150%: raggiunge i documenti in fondo a un elenco che scorre, e ne apre uno.
 
+Lo scenario `schermo-intero`:
+
+- `mario`, NOVA Pure con mouse e tastiera: porta una finestra a schermo intero con il pulsante verde, richiama dock e barra dai bordi, apre un menu, usa il dock con la tastiera, scrive, passa a un'altra finestra e torna indietro;
+- `anna`, NOVA Deep Blue con dock laterale e testo al 150%: fa lo stesso con F11 e le dita, partendo da una finestra ingrandita.
+
 Lo scenario `dock`:
 
 - `mario`, NOVA Pure con il mouse: apre un'applicazione dall'elenco, riduce a icona due finestre e le riapre dalle miniature, poi apre il Cestino, ne sposta dentro un documento e vede cambiare l'icona. Trascina un'applicazione dall'elenco al dock, un'altra in un posto diverso, ne riporta fuori una e annulla con Esc;
@@ -284,6 +293,7 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Se nel dock manca lo spazio restano fuori prima le finestre ridotte a icona, che si trovano nel menu Finestre, poi le applicazioni chiuse. Il menu mostra dodici finestre.
 - La barra sta in alto o in basso, non di lato.
 - Le anteprime dal dock non si spengono, e da lì una finestra non si può chiudere.
+- Il dock si nasconde solo a schermo intero.
 - L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. In 4K, su GhismoPC, richiede al massimo 4,4 ms per immagine.
 - Con sei anteprime grandi insieme, in 4K, un'immagine richiede di solito 19,5 ms e al massimo 31,2: oltre i 16,7 ms necessari per 60 immagini al secondo ([misure](../decisions/0255-anteprime-dal-dock.md#costo)).
 - Barra e dock stanno sempre sul primo schermo, e sono opachi.

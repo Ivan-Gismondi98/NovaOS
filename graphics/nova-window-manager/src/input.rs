@@ -149,7 +149,7 @@ impl Window {
         let bounds = self.bounds(style);
         if bounds.contains(point) {
             let (x, y) = whole(point);
-            if y >= bounds.y + style.title_height {
+            if y >= bounds.y + self.title_height(style) {
                 return Some(Part::Content);
             }
             let start = if style.has_buttons_on_right {
@@ -243,12 +243,12 @@ impl WindowManager {
         {
             return;
         }
-        let is_maximized = self.window(window).is_some_and(Window::is_maximized);
+        let is_full = self.window(window).is_some_and(Window::is_full_screen);
         self.description = Some(Speech::new(match part {
             Part::Close => "Chiudi, pulsante",
             Part::Minimize => "Riduci a icona, pulsante",
-            _ if is_maximized => "Ripristina, pulsante",
-            _ => "Ingrandisci, pulsante",
+            _ if is_full => "Esci da schermo intero, pulsante",
+            _ => "Schermo intero, pulsante",
         }));
     }
 
@@ -261,6 +261,10 @@ impl WindowManager {
         let grab = Some(Grab::Content(window));
         self.pointer.grab == grab && !self.pointer.pressed.is_empty()
             || self.touch.grab == grab && !self.touch.fingers.is_empty()
+    }
+
+    pub(crate) fn is_pointer_used(&self) -> bool {
+        self.pointer.is_used
     }
 
     pub(crate) fn is_pointer_grabbed(&self) -> bool {
@@ -297,13 +301,16 @@ impl WindowManager {
         self.pointer.position = position;
         self.pointer.is_used = true;
         self.touch.is_used = false;
+        if self.touch.fingers.is_empty() {
+            self.hand = position;
+        }
         match self.pointer.grab {
             Some(Grab::Content(window)) => self.send_pointer(window),
             Some(grab) => self.pointer.grab = Some(self.drag(grab, position)),
-            None => self.hover(),
+            None => self.hover_if_idle(),
         }
+        self.follow_full_screens();
         if self.touch.fingers.is_empty() {
-            self.hand = position;
             self.follow_hand();
         }
         self.name_button();
@@ -330,6 +337,7 @@ impl WindowManager {
                 if let Some((window, _)) = title {
                     self.act_on_title(window, action);
                 }
+                self.update_full_screens();
                 self.hover();
             }
         } else {
@@ -352,6 +360,7 @@ impl WindowManager {
             && let Some(grab) = self.pointer.grab.take()
         {
             self.release(grab, self.pointer.position, LANDING, time);
+            self.update_full_screens();
             self.hover();
         }
     }
@@ -445,7 +454,11 @@ impl WindowManager {
                     self.pointer.is_used = false;
                     self.touch.is_used = true;
                     self.pointer.title_click = None;
-                    self.touch.grab = Some(self.press(position, true));
+                    self.touch.grab = Some(if self.touch_reveals(position) {
+                        Grab::Nothing
+                    } else {
+                        self.press(position, true)
+                    });
                 }
                 self.touch.fingers.push((finger, position));
             }
@@ -500,6 +513,7 @@ impl WindowManager {
                 self.touch.grab = None;
             }
         }
+        self.follow_full_screens();
         self.name_button();
     }
 
@@ -510,6 +524,7 @@ impl WindowManager {
         if self.touch.fingers.is_empty() {
             self.touch.grab = None;
         }
+        self.follow_full_screens();
     }
 
     /// Almeno un dito è sullo schermo.
@@ -757,7 +772,7 @@ impl WindowManager {
             match part {
                 Part::Close => self.close_requested(window, time),
                 Part::Minimize => self.minimize(window),
-                _ => self.toggle_maximized(window),
+                _ => self.toggle_full_screen(window),
             }
         }
     }

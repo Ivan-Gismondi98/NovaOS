@@ -84,6 +84,8 @@ pub(crate) enum Script {
     /// Tutto più grande, a scelta di ogni utente.
     Zoom,
     Previews,
+    /// Una finestra a schermo intero, con barra e dock richiamati dal bordo.
+    FullScreen,
     /// Le tre parti del dock e il Cestino.
     Dock,
     /// Scorciatoie scelte da ogni utente.
@@ -162,6 +164,7 @@ impl Script {
             Self::Zone => "fuso-orario",
             Self::Zoom => "ingrandimento",
             Self::Previews => "anteprime",
+            Self::FullScreen => "schermo-intero",
             Self::Dock => "dock",
             Self::Notifications => "notifiche",
             Self::Controls => "controlli",
@@ -302,6 +305,10 @@ pub(crate) fn check_zoom(directory: &Path, log: &Path, end: Instant) -> Result<(
 
 pub(crate) fn check_previews(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Previews, directory, log, end)
+}
+
+pub(crate) fn check_full_screen(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::FullScreen, directory, log, end)
 }
 
 pub(crate) fn check_dock(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

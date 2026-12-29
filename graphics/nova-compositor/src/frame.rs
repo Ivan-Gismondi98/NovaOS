@@ -89,8 +89,10 @@ pub(crate) struct Look {
     pub(crate) height: i32,
     pub(crate) title_height: i32,
     pub(crate) is_focused: bool,
-    /// Copre tutto lo schermo: niente ombra, bordo né angoli arrotondati.
+    /// Copre tutto lo spazio libero: niente ombra, bordo né angoli arrotondati.
     pub(crate) is_maximized: bool,
+    /// Copre anche barra e dock. La barra del titolo può essere alta zero.
+    pub(crate) is_full_screen: bool,
     pub(crate) buttons: TitleButtons,
     pub(crate) has_buttons_on_right: bool,
 }
@@ -162,7 +164,8 @@ impl Metrics<'_> {
     pub(crate) fn zones(&self, look: &Look) -> Vec<Zone> {
         let top = look.title_height;
         if look.is_maximized {
-            return vec![Zone::new(0, 0, look.width, top)];
+            let title = Zone::new(0, 0, look.width, top);
+            return if top > 0 { vec![title] } else { Vec::new() };
         }
         let margin = self.margin(look);
         let border = (self.border() as i32).min(look.width / 2);
@@ -362,7 +365,7 @@ impl Metrics<'_> {
             };
             if look.buttons.has_symbols {
                 let reach = if is_pointed { 4.1 } else { 3.4 };
-                self.symbol(part, look.is_maximized, center, reach, symbol, commands);
+                self.symbol(part, look.is_full_screen, center, reach, symbol, commands);
             }
         }
     }
@@ -447,14 +450,14 @@ impl Metrics<'_> {
     fn symbol(
         &self,
         part: Part,
-        is_maximized: bool,
+        is_full_screen: bool,
         center: Point,
         reach: f32,
         color: Color,
         commands: &mut Vec<Command>,
     ) {
         let width = SYMBOL_WIDTH * self.scale;
-        if part == Part::Maximize && is_maximized {
+        if part == Part::Maximize && is_full_screen {
             // Una finestra più piccola dello schermo.
             let square = self.around(center, reach * 1.6, reach * 1.6, 0.0);
             commands.push(Command::Stroke {
@@ -542,6 +545,7 @@ mod tests {
             title_height: 88,
             is_focused: true,
             is_maximized: false,
+            is_full_screen: false,
             buttons: TitleButtons::default(),
             has_buttons_on_right: false,
         };

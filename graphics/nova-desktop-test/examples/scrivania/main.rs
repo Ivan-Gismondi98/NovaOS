@@ -2926,6 +2926,78 @@ fn mario_dock(session: &mut Session) -> Outcome {
 }
 
 /// Il dock laterale con il testo al 150%, con il dito e con la tastiera.
+/// Una finestra a schermo intero, con barra e dock richiamati dal bordo con il mouse e con la tastiera.
+fn mario_full_screen(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.full_screen_button()?;
+    session.look("schermo-intero")?;
+    session.point_at(640, 799)?;
+    session.look("dock-dal-bordo")?;
+    session.point_at(640, 600)?;
+    session.look("dock-nascosto")?;
+    session.point_at(500, 0)?;
+    session.look("barra-dal-bordo")?;
+    session.click(Part::Bar, "Finestre")?;
+    session.look("menu")?;
+    // Il menu tiene la barra dov'è.
+    session.point_at(700, 500)?;
+    session.look("menu-aperto")?;
+    session.key(ESCAPE)?;
+    session.look("menu-chiuso")?;
+    session.click_at(300, 62)?;
+    session.look("campo")?;
+    session.write("intero")?;
+    session.look("scritto")?;
+    session.call(Shortcut::Dock, "t")?;
+    session.look("dock-con-la-tastiera")?;
+    session.key(ESCAPE)?;
+    session.look("dock-lasciato")?;
+    // Un'altra finestra davanti riporta barra e dock.
+    session.point_at(640, 799)?;
+    session.look("dock-di-nuovo")?;
+    session.click(Part::Dock, "Ricette")?;
+    session.look("ricette")?;
+    session.next_window()?;
+    session.look("di-nuovo-intero")?;
+    session.point_at(500, 0)?;
+    session.look("titolo")?;
+    session.full_screen_button()?;
+    session.look("come-prima")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Con il dito, il dock di lato e il testo grande. Il mouse non serve.
+fn anna_full_screen(session: &mut Session) -> Outcome {
+    // Il mouse è rimasto dov'era all'uscita di mario, e lì si aprirà un menu.
+    session.point_at(640, 500)?;
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Ricette")?;
+    session.look("ricette")?;
+    session.maximize()?;
+    session.look("ingrandita")?;
+    session.full_screen()?;
+    session.look("schermo-intero")?;
+    session.touch_at(3, 400)?;
+    session.look("dock-dal-bordo")?;
+    session.touch_at(700, 600)?;
+    session.look("dock-nascosto")?;
+    session.touch_at(700, 4)?;
+    session.look("barra-dal-bordo")?;
+    session.full_screen()?;
+    session.look("ancora-ingrandita")?;
+    session.full_screen()?;
+    session.look("di-nuovo-intero")?;
+    session.touch_at(700, 4)?;
+    session.look("barra-di-nuovo")?;
+    session.touch(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.touch(Part::Menu, "Spegni")
+}
+
 fn anna_dock(session: &mut Session) -> Outcome {
     session.has_stick = false;
     // Il mouse è rimasto dov'era all'uscita di mario: lì si aprirà RustyFiles.
@@ -3206,6 +3278,11 @@ const CONTROLS: [Turn; 2] = [
 const LAYOUTS: [Turn; 2] = [
     ("mario", "", mario_layout, End::LogOut),
     ("anna", DEEP_BLUE, anna_layout, End::ShutDown),
+];
+
+const FULL_SCREENS: [Turn; 2] = [
+    ("mario", "", mario_full_screen, End::LogOut),
+    ("anna", SIDE, anna_full_screen, End::ShutDown),
 ];
 
 const PREVIEWS: [Turn; 2] = [
@@ -3681,6 +3758,7 @@ fn main() -> Outcome {
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),
         Some("anteprime") => (PREVIEWS.to_vec(), &APPLICATIONS),
+        Some("schermo-intero") => (FULL_SCREENS.to_vec(), &APPLICATIONS),
         Some("dock") => (DOCKS.to_vec(), &[FILES, APPLICATIONS[0]]),
         Some("gesti") => (GESTURE_CHOICES.to_vec(), &APPLICATIONS),
         Some("notifiche") => (NOTIFICATIONS.to_vec(), &APPLICATIONS),

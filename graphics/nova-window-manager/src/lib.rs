@@ -19,6 +19,7 @@ extern crate alloc;
 mod cargo;
 mod desktop;
 mod desktops;
+mod full_screen;
 mod geometry;
 mod input;
 mod lock;

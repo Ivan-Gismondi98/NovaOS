@@ -1328,6 +1328,10 @@ fn prepare_desktop<'a>(
             &[(1001, COSMIC)][..],
             "preferita = appunti\npreferita = ricette\n",
         ),
+        Script::FullScreen => (
+            &[(1001, SIDE)][..],
+            "preferita = appunti\npreferita = ricette\n",
+        ),
         Script::Dock => {
             install_files(&content, programs)?;
             (
@@ -1943,17 +1947,23 @@ pub(crate) fn check_gestures(directory: &Path) -> Result<(), Error> {
     // Il ripristino con la tastiera vale solo fino alla fine della sessione.
     let own = "gesto-in = impostazioni swipe:3:su launcher\n";
     for (user, scroll, double_click, movement, speed, operation, others) in [
-        (1000, "attivo", 1450, 275, speed, "launcher", others),
-        (1001, "spento", 500, 100, "", "notifiche", own),
+        (
+            1000,
+            "attivo",
+            1450,
+            "movimento = 275%\n",
+            speed,
+            "launcher",
+            others,
+        ),
+        (1001, "spento", 500, "", "", "notifiche", own),
     ] {
         let expected = format!(
             "versione = 1\n\
              profilo = standard\n\
              scorrimento-naturale = {scroll}\n\
              doppio-clic = {double_click}\n\
-             durate = 100%\n\
-             movimento = {movement}%\n\
-             solo-gesti-semplici = spento\n\
+             {movement}\
              {speed}\
              gesto = swipe:3:su {operation}\n\
              {others}"
@@ -1983,9 +1993,6 @@ pub(crate) fn check_shortcuts(directory: &Path) -> Result<(), Error> {
              profilo = standard\n\
              scorrimento-naturale = spento\n\
              doppio-clic = 500\n\
-             durate = 100%\n\
-             movimento = 100%\n\
-             solo-gesti-semplici = spento\n\
              {keyboard}\
              tasti = {shortcut}\n"
         );

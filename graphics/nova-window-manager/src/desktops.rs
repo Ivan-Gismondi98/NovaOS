@@ -99,13 +99,17 @@ impl WindowManager {
         self.hover_if_idle();
     }
 
-    /// Si vede nel desktop attuale. Le superfici della scrivania si vedono in tutti. Con lo schermo bloccato si vede solo
+    /// Si vede nel desktop attuale. Le superfici della scrivania si vedono in tutti, ma una finestra a schermo
+    /// intero nasconde barra e dock. Con lo schermo bloccato si vede solo
     /// la schermata di accesso, che altrimenti è sempre nascosta.
     pub(crate) fn is_here(&self, window: &Window) -> bool {
         if self.is_locked || self.is_guard(window.key.client) {
             return self.is_locked && self.is_guard(window.key.client);
         }
-        window.is_panel() || (window.desktop == self.desktops.current && !window.is_minimized)
+        if window.is_panel() {
+            return !self.is_veiled(window);
+        }
+        window.desktop == self.desktops.current && !window.is_minimized
     }
 
     fn reaches(&self, index: u8) -> bool {

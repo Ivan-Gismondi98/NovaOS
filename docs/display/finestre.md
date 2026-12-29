@@ -73,8 +73,8 @@ Gli appunti restano nella memoria del servizio e si perdono alla fine della sess
 
 ## Finestre
 
-- Una finestra ingrandita lascia libero lo spazio di barra e dock. Le loro superfici stanno sopra a tutte le finestre, e solo la [scrivania](../apps/scrivania.md#superfici-della-scrivania) può averne.
-- La barra del titolo, con i pulsanti per chiudere, ridurre a icona e ingrandire, appartiene al servizio. Una parte resta sempre raggiungibile, anche dopo aver scollegato uno schermo.
+- Una finestra ingrandita lascia libero lo spazio di barra e dock; [a schermo intero](#schermo-intero) lo occupa. Le loro superfici stanno sopra a tutte le finestre, e solo la [scrivania](../apps/scrivania.md#superfici-della-scrivania) può averne.
+- La barra del titolo, con i pulsanti per chiudere, ridurre a icona e passare a schermo intero, appartiene al servizio. Una parte resta sempre raggiungibile, anche dopo aver scollegato uno schermo.
 - Un clic porta la finestra davanti e le assegna la tastiera.
 - Un doppio clic sulla barra ingrandisce la finestra o la riporta com'era. [L'utente può scegliere altro](../design/NOVA_INTERACTION_SETTINGS.md), anche per il clic centrale e il destro.
 - Una finestra ingrandita si stacca trascinando la barra di almeno 8 punti.
@@ -105,6 +105,12 @@ Quando si trascina un'applicazione, la scrivania ne disegna l'icona in una super
 
 Una finestra può lasciar uscire ciò che si trascina con `Request::Carry`, solo mentre ha il puntatore o un dito premuto. Fuori dai suoi bordi la scrivania ne sa il genere; il nome lo riceve se, dopo il rilascio, lo accetta nel dock. Se finisce sul Cestino elimina la finestra di partenza. Le altre applicazioni non sanno nulla. Le scelte sono nella [decisione 0267](../decisions/0267-trascinare-dalle-finestre.md).
 
+## Schermo intero
+
+Il pulsante verde e F11 danno a una finestra tutto lo schermo. Barra, dock e barra del titolo spariscono, e tornano quando il puntatore, un dito o la tastiera li richiama: in alto barra e titolo, con la finestra che si abbassa; sul lato del dock il dock, sopra alla finestra. Lo stesso comando riporta la finestra com'era.
+
+Vale per la finestra davanti a tutte: se ne arriva un'altra, barra e dock tornano. Un'applicazione non può chiederlo da sé. Le scelte sono nella [decisione 0268](../decisions/0268-schermo-intero.md).
+
 ## Schermo bloccato
 
 Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/identita.md#schermata-di-accesso) finché il programma iniziale non gli chiede di mostrare le finestre. Sistema+L o la voce "Blocca" del menu dell'utente lo bloccano di nuovo, e così dieci minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md). Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).
@@ -130,7 +136,7 @@ La posizione precedente torna con gli stessi tasti o trascinando via la finestra
 
 ## Pulsanti del titolo
 
-Tre sfere di vetro: la rossa chiude, l'ambra riduce a icona, la verde ingrandisce o ripristina. Stanno a sinistra del titolo, o a destra se l'utente lo sceglie nelle Impostazioni, sempre in quest'ordine. I simboli compaiono passandoci sopra; restano visibili con il contrasto aumentato, con il lettore dello schermo e dopo un tocco. Nelle finestre non in uso le sfere sono spente. Le scelte sono nella [decisione 0270](../decisions/0270-pulsanti-delle-finestre.md).
+Tre sfere di vetro: la rossa chiude, l'ambra riduce a icona, la verde passa a schermo intero e torna indietro. Stanno a sinistra del titolo, o a destra se l'utente lo sceglie nelle Impostazioni, sempre in quest'ordine. I simboli compaiono passandoci sopra; restano visibili con il contrasto aumentato, con il lettore dello schermo e dopo un tocco. Nelle finestre non in uso le sfere sono spente. Le scelte sono nella [decisione 0270](../decisions/0270-pulsanti-delle-finestre.md).
 
 ![Pulsanti delle finestre di NOVA OS: sfere rossa, ambra e verde con i simboli al passaggio del puntatore, la rossa premuta, e in NOVA Cosmic a destra del titolo, spente nella finestra non in uso](../design/prototipo/nova-os-pulsanti.jpg)
 
@@ -159,6 +165,7 @@ La disposizione è italiana, americana, britannica, francese, spagnola o tedesca
 | Sistema+L | Blocca lo schermo |
 | Sistema+Tab | Apre la panoramica |
 | Sistema+Su | Ingrandisce la finestra o la riporta com'era |
+| F11 | Schermo intero, o torna com'era |
 | Sistema+Giù | [Riduce a icona](#finestre-ridotte-a-icona) la finestra |
 | Sistema+Sinistra, Sistema+Destra | [Affianca](#finestre-affiancate) la finestra a un lato, o la riporta com'era |
 | Alt+F7 | Sposta la finestra con le frecce |

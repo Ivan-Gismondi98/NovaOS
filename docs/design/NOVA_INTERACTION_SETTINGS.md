@@ -22,7 +22,7 @@ Le pagine "Interazione e gesti" e "Tastiera" di [RustySettings](../apps/impostaz
 | Tempo della pressione | `tempo-pressione` | Da 500 a 10000 millisecondi | `3000` |
 | Continuando a premere | `pressione-lunga` | Una delle sette operazioni | Nessuna azione |
 | Tempo in più | `tempo-pressione-lunga` | Da 500 a 10000 millisecondi | `3000` |
-| Doppio clic, clic centrale e clic destro sul titolo | `titolo` | Una delle cinque operazioni | Il doppio clic ingrandisce |
+| Doppio clic, clic centrale e clic destro sul titolo | `titolo` | Una delle sei operazioni | Il doppio clic ingrandisce |
 
 Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le righe `velocita-puntatore`, `gesto`, `titolo`, `pressione`, `tempo-pressione` e le due del secondo grado che l'utente ha cambiato rispetto al profilo. Un profilo nuovo non cambia velocità del puntatore, durata, movimento e gesti semplici: dipendono dalla persona o dal suo mouse, non dal modo di lavorare.
 
@@ -41,7 +41,7 @@ Il file è `preferenze/<numero dell'utente>-gesti.txt`. Contiene soltanto le rig
 
 *Schermate reali in QEMU, affiancate.*
 
-La pagina "Tastiera" elenca ventuno operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
+La pagina "Tastiera" elenca ventidue operazioni del sistema. Di ognuna si può cambiare o togliere la scorciatoia, oppure riprendere quella iniziale.
 
 - Si tiene premuto Sistema, Maiusc+Sistema, Ctrl+Sistema o Ctrl+Alt, insieme a una lettera o a una cifra. Con Ctrl o Alt da soli un'applicazione perderebbe le proprie, come Ctrl+C.
 - Una combinazione già in uso non si toglie a un'altra operazione: la pagina dice quale la usa.

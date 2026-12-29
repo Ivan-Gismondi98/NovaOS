@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 294 voci, 8 sono complete, 219 funzionano solo in QEMU e 67 sono da fare.
+Su 295 voci, 8 sono complete, 220 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 294 voci, 8 sono complete, 219 funzionano solo in QEMU e 67 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 79 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 80 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -208,13 +208,13 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - I gesti con tre o più dita li riconosce un servizio a parte: se si ferma, clic, tasti e tocchi continuano e il servizio riparte. Provato in QEMU con uno schermo tattile virtuale; resta da provare con dita vere.
 - Due finestre si affiancano con Sistema e una freccia, o trascinandole al bordo dello schermo: un riquadro mostra prima il posto che prenderanno.
 - Una finestra si riduce a icona con il suo pulsante o con Sistema+Giù, e torna dov'era dal dock, dal menu Finestre o dalla panoramica.
-- I pulsanti delle finestre sono tre sfere di vetro: rossa per chiudere, ambra per ridurre a icona, verde per ingrandire. I simboli compaiono passandoci sopra, e restano visibili con il contrasto aumentato, con il lettore dello schermo o dopo un tocco. Ogni utente li sceglie a sinistra o a destra del titolo.
+- I pulsanti delle finestre sono tre sfere di vetro: rossa per chiudere, ambra per ridurre a icona, verde per lo schermo intero. I simboli compaiono passandoci sopra, e restano visibili con il contrasto aumentato, con il lettore dello schermo o dopo un tocco. Ogni utente li sceglie a sinistra o a destra del titolo.
 
 ![Pulsanti delle finestre di NOVA OS: sfere rossa, ambra e verde con i simboli al passaggio del puntatore, la rossa premuta, e in NOVA Cosmic a destra del titolo, spente nella finestra non in uso](docs/design/prototipo/nova-os-pulsanti.jpg)
 
 *Schermate reali in QEMU, ritagliate e ingrandite: puntatore su Riduci, pressione su Chiudi e, sotto, i pulsanti a destra in una finestra non in uso e in quella in uso.*
 
-- Le finestre ingrandite lasciano libero lo spazio della barra e del dock.
+- Le finestre ingrandite lasciano libero lo spazio della barra e del dock; a schermo intero, con il pulsante verde o F11, lo occupano tutto.
 - Su un portatile Intel, in QEMU con KVM, comporre un'immagine in Full HD richiede in media da 3 a 6 ms; in 4K, nel caso più pesante, da 12 a 14. Mentre si trascina una finestra in 4K, singole immagini arrivano a 29 ms: la causa è ancora da accertare, ma non è la consegna alla scheda grafica. La misura indica ora quale immagine è lenta e in quale fase.
 
 - Ogni utente sceglie che cosa fanno i gesti, da quattro profili o uno per uno. Il profilo Standard torna sempre con Ctrl+Alt+Esc.
@@ -281,6 +281,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 ![In NOVA Pure una cartella trascinata da RustyFiles nel dock, che le fa posto accanto al Cestino; in NOVA Deep Blue una cartella trascinata con un dito sul Cestino, con la scritta «Sposta nel Cestino»](docs/design/prototipo/nova-os-dock-dalle-finestre.jpg)
 
 *Schermate reali in QEMU, affiancate.*
+
+- A schermo intero barra e dock spariscono. Tornano appena il puntatore tocca il loro bordo, con un tocco o con la tastiera, e si nascondono di nuovo quando ci si allontana.
+
+![Una finestra di NOVA OS a schermo intero: senza barra né dock; con il dock richiamato dal bordo; con barra e pulsanti; e in NOVA Deep Blue con il dock di lato richiamato da un dito](docs/design/prototipo/nova-os-schermo-intero.jpg)
+
+*Schermate dello scenario `schermo-intero`, affiancate: in QEMU ogni punto è uguale.*
 
 - La ricerca si apre sopra a ogni finestra con Sistema+F, con Sistema+Spazio o con la lente nella barra. In una finestra di Windows, che tiene per sé Windows+F e Windows+Spazio, si usa Ctrl+Alt+R. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
 
