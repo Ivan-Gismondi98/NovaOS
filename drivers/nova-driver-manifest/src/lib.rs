@@ -44,6 +44,15 @@ pub const CONNECT_FIXED: u32 = 9;
 /// [`REMOVED`], anche se il gestore non ha quel dispositivo.
 pub const RELEASE: u32 = 15;
 
+/// Il computer sta per sospendersi. Dal proprietario al gestore: ferma i driver, finché non arriva [`RESUME`], e alla
+/// fine risponde [`SUSPENDED`]. Dal gestore a un driver: lascia il dispositivo e termina. Handle: un canale in cui il
+/// driver mette i client da ritrovare al risveglio.
+pub const SUSPEND: u32 = 16;
+/// Il computer si è risvegliato, o non si è sospeso: i driver ripartono.
+pub const RESUME: u32 = 17;
+/// Risposta a [`SUSPEND`]: nessun driver è in esecuzione.
+pub const SUSPENDED: u32 = 18;
+
 /// Dati di [`ADD_DEVICE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Addition {
@@ -75,7 +84,8 @@ impl Addition {
     }
 }
 
-/// Primo messaggio del gestore a un driver. Handle: il dispositivo.
+/// Primo messaggio del gestore a un driver. Handle: il dispositivo e, al risveglio del computer, il canale con i client
+/// lasciati dal driver precedente, vedere [`SUSPEND`].
 pub const DEVICE: u32 = 10;
 /// Il driver ha preparato il dispositivo e accetta richieste.
 pub const READY: u32 = 11;

@@ -109,6 +109,7 @@ enum Asked {
     Choice,
     Controls,
     Volume,
+    Suspension,
 }
 
 struct Desktop<'a> {
@@ -187,6 +188,12 @@ pub fn run(
         changed: options.changed,
     };
     desktop.state.set_can_lock(options.can_lock);
+    let can_suspend = match desktop.applications.perform(&Question::CanSuspend, TIMEOUT) {
+        Ok(()) => true,
+        Err(nova_app_client::Error::Refused(_)) => false,
+        Err(error) => return Err(format!("gestore delle applicazioni: {error:?}").into()),
+    };
+    desktop.state.set_can_suspend(can_suspend);
     if desktop.vpn.is_some() {
         desktop.state.offer_vpns();
     }
@@ -491,6 +498,14 @@ impl Desktop<'_> {
                             "La tua risposta non è stata registrata: l'applicazione non riceve quel permesso.",
                         );
                     }
+                    (Some(Asked::Suspension), Reply::Done) => {}
+                    (Some(Asked::Suspension), Reply::Refused(refusal)) => {
+                        println!("Computer non sospeso: {refusal:?}");
+                        self.state.notice(match refusal {
+                            Refusal::ExternalDisk => crate::EXTERNAL_DISK,
+                            _ => "Non è stato possibile sospendere il computer.",
+                        });
+                    }
                     (Some(Asked::Controls), Reply::Controls(controls)) => {
                         self.state.controls_read(Some(controls));
                     }
@@ -708,6 +723,7 @@ impl Desktop<'_> {
                 self.state.hold_read(gestures.presses());
             }
             Command::Lock => self.display.send(&Request::Lock, None)?,
+            Command::Suspend => self.ask(&Question::Suspend, Asked::Suspension)?,
             Command::End(_) => {}
         }
         Ok(())

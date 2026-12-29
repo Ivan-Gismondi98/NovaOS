@@ -135,6 +135,40 @@ pub(crate) fn correct_date(seconds: i64) -> Result<(), CallError> {
     Ok(())
 }
 
+/// Secondi dell'orologio della scheda madre, che continua a contare durante la sospensione.
+pub(crate) fn board_date() -> Option<u64> {
+    let date = nova_hal::board_date()?;
+    nova_time::calendar_seconds(
+        [date.year, date.month.into(), date.day.into()],
+        [date.hour, date.minute, date.second],
+    )
+}
+
+/// Il timer del processore indicato ha perso la propria scadenza.
+pub(crate) fn forget_timer(processor: usize) {
+    ARMED[processor].store(NEVER, Ordering::Relaxed);
+}
+
+/// Riprende dopo una sospensione cominciata alla data `before`, da [`board_date`]. L'orologio non conta il tempo passato, la
+/// data sì. Va chiamata dal primo processore con gli interrupt disabilitati.
+pub(crate) fn resume(before: Option<u64>) {
+    if let Some(source) = &mut TIME.lock().source {
+        source.clock.resume(u64::from(source.counter.read()));
+    }
+    let asleep = before
+        .zip(board_date())
+        .map_or(0, |(before, after)| after.saturating_sub(before));
+    let start = START_DATE.load(Ordering::Relaxed);
+    if start != 0 {
+        START_DATE.store(
+            start.saturating_add(asleep.saturating_mul(1_000_000_000)),
+            Ordering::Relaxed,
+        );
+    }
+    arm(0, now_nanos());
+    println!("Sospensione durata {asleep} secondi");
+}
+
 impl Time {
     fn now(&mut self) -> u64 {
         match &mut self.source {

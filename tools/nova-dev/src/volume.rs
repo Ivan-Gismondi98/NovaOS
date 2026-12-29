@@ -1489,6 +1489,7 @@ fn prepare_desktop<'a>(
         | Script::NaturalVoice
         | Script::SlowVoice
         | Script::Idle
+        | Script::Suspension(_)
         | Script::Setup
         | Script::SpokenSetup
         | Script::Repair
@@ -1581,6 +1582,7 @@ fn prepare_desktop<'a>(
             | Script::NaturalVoice
             | Script::SlowVoice
             | Script::Idle
+            | Script::Suspension(_)
     ) {
         if script == Script::Copies {
             fs::copy(find(programs, "copie")?, content.join("programmi/copie"))?;
@@ -1599,6 +1601,9 @@ fn prepare_desktop<'a>(
             "1000.txt".into(),
             "blocco-automatico = 1\nspegni-schermo = 1\n",
         )?;
+    }
+    if matches!(script, Script::Suspension(_)) {
+        write("1000.txt".into(), DEEP_BLUE)?;
     }
     if script == Script::Reader {
         write("1000.txt".into(), READER)?;
@@ -2583,6 +2588,29 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     expect_file(&volume, "/permessi/scelte.alterato", damaged)?;
     expect_file(&volume, "/permessi/scelte.txt", b"")?;
     expect_file(&volume, "/utenti/ospite/appunti.txt", b"")
+}
+
+/// Come [`check`], dopo due sospensioni: ciò che è successo in seguito è arrivato sul disco.
+pub(crate) fn check_suspension(directory: &Path) -> Result<(), Error> {
+    let operations = read_operations(&extract(directory)?)?;
+    let steps = [
+        "schermo-bloccato mario",
+        "sospensione-chiesta mario",
+        "computer-risvegliato sistema",
+        "schermo-sbloccato mario",
+    ];
+    let expected: Vec<_> = steps
+        .iter()
+        .cycle()
+        .take(2 * steps.len())
+        .map(|step| format!("NOVA {step} riuscita"))
+        .collect();
+    let is_step = |operation: &&String| steps.iter().any(|step| operation.contains(step));
+    let found: Vec<_> = operations.iter().filter(is_step).cloned().collect();
+    if found != expected {
+        return Err(format!("operazioni inattese: {operations:#?}").into());
+    }
+    Ok(())
 }
 
 /// Come [`check`], per utenti, cartelle personali e registro delle operazioni.

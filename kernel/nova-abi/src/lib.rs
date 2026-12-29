@@ -214,6 +214,11 @@ pub enum Call {
     /// Cambia il profilo di sistema, da subito e per tutti. All'avvio è [`Profile::Balanced`]. Argomenti: handle
     /// dell'intero computer, con il diritto [`Rights::WRITE`], e un [`Profile`].
     SetProfile = 51,
+    /// Sospende il computer conservando la memoria, e ritorna dopo il risveglio. Gli errori sono
+    /// [`CallError::Unavailable`] se il computer non lo prevede e [`CallError::Busy`] se un dispositivo è in uso: in
+    /// entrambi i casi non è successo nulla. Argomenti: handle dell'intero computer, con il diritto [`Rights::WRITE`], e
+    /// uno, oppure zero per sapere soltanto se il computer lo prevede.
+    Suspend = 52,
 }
 
 /// Byte che si possono chiedere insieme a [`Call::Random`].
@@ -394,6 +399,7 @@ impl Call {
             Self::Random,
             Self::WatchMemory,
             Self::SetProfile,
+            Self::Suspend,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -505,10 +511,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..52 {
+        for number in 0..53 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(52), None);
+        assert_eq!(Call::from_number(53), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

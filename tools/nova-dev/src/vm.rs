@@ -16,7 +16,8 @@ use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
     interaction, known_cards, linux, messages, network, portable, preferences, qmp, repairs,
-    screen, sdk, secure_boot, sharing, sound, std_library, timing, usb, volume, windows,
+    screen, sdk, secure_boot, sharing, sound, std_library, suspension, timing, usb, volume,
+    windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -267,10 +268,12 @@ pub(crate) fn boot(
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
     let check: Option<Function> = match scenario.devices {
+        Devices::Suspension => Some(suspension::check),
         Devices::Screens => Some(screen::check),
         Devices::KernelScreen => Some(messages::check),
         Devices::Inputs => Some(input::check),
         Devices::Ps2 => Some(input::check_ps2),
+        Devices::SuspendedPs2 => Some(suspension::check_ps2),
         Devices::Usb => Some(usb::check),
         Devices::UsbSound => Some(usb::check_sound),
         Devices::UsbDisks => Some(usb::check_disks),
@@ -338,6 +341,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::SlowVoice) => Some(desktop::check_slow_voice),
         Devices::Desktop(Script::NaturalVoice) => Some(desktop::check_natural_voice),
         Devices::Desktop(Script::Idle) => Some(desktop::check_idle),
+        Devices::Desktop(Script::Suspension(_)) => Some(desktop::check_suspension),
         Devices::Blank(Medium::Window) => Some(desktop::check_setup),
         Devices::Blank(Medium::Voice) => Some(desktop::check_spoken_setup),
         Devices::Damaged(Medium::Window) => Some(desktop::check_repair),
@@ -355,6 +359,8 @@ pub(crate) fn boot(
     let rest = match scenario.devices {
         Devices::Desktop(Script::Idle) => 60,
         Devices::Desktop(Script::Heard | Script::Voice) => 30,
+        // Due sospensioni, con il firmware che riparte ogni volta.
+        Devices::Desktop(Script::Suspension(_)) => 30,
         // L'emulazione prepara la voce naturale molto più lentamente di un processore vero.
         Devices::Desktop(Script::NaturalVoice) => 1500,
         Devices::Desktop(Script::SlowVoice) => 300,
@@ -447,6 +453,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
+        Devices::Desktop(Script::Suspension(_)) => volume::check_suspension(&work_dir.0)?,
         Devices::Desktop(Script::Files) => {
             external::check_files(&work_dir.0)?;
             volume::check_files(&work_dir.0)?;
@@ -713,7 +720,9 @@ fn qemu_args(
     image: Option<(&Path, &Scenario)>,
 ) -> Result<Vec<OsString>, Error> {
     let is_old = image.is_some_and(|(_, scenario)| scenario.devices.is_old());
-    let has_ps2 = image.is_none_or(|(_, scenario)| scenario.devices == Devices::Ps2);
+    let has_ps2 = image.is_none_or(|(_, scenario)| {
+        matches!(scenario.devices, Devices::Ps2 | Devices::SuspendedPs2)
+    });
     let mut args: Vec<OsString> = [
         "-machine",
         match (is_old, has_ps2) {
@@ -889,6 +898,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Isolated
+            | Devices::Suspension
             | Devices::Reserved
             | Devices::Disks(_)
             | Devices::Network
@@ -1021,7 +1031,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Ps2 => {
+        Devices::Ps2 | Devices::SuspendedPs2 => {
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
@@ -1106,7 +1116,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }
-        Devices::Direct | Devices::Isolated | Devices::IsolatedByAmd | Devices::Reserved => {
+        Devices::Direct
+        | Devices::Isolated
+        | Devices::Suspension
+        | Devices::IsolatedByAmd
+        | Devices::Reserved => {
+            if devices == Devices::Suspension {
+                let control = option_value(&qmp::path(directory))?;
+                add("-qmp", format!("unix:{control},server=on,wait=off"));
+            }
             let options = if devices == Devices::Direct {
                 "disable-legacy=on"
             } else {
@@ -1173,7 +1191,9 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             };
             let is_sata = matches!(
                 devices,
-                Devices::Disks(Interface::Sata) | Devices::Installed(Interface::Sata)
+                Devices::Disks(Interface::Sata)
+                    | Devices::Installed(Interface::Sata)
+                    | Devices::Desktop(Script::Suspension(Interface::Sata))
             );
             if matches!(devices, Devices::HotPlug { .. } | Devices::KnownCards) {
                 // Il sistema è su un disco che si può togliere, e un altro viene prima.
@@ -1212,7 +1232,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 let kind = match devices {
                     // Con 2^8 pagine accetta le stesse richieste del disco VirtIO.
                     Devices::Disks(Interface::Nvme) if index == 0 => "nvme,serial=prova,mdts=8",
-                    Devices::Installed(Interface::Nvme) => "nvme,serial=prova",
+                    Devices::Installed(Interface::Nvme)
+                    | Devices::Desktop(Script::Suspension(Interface::Nvme)) => "nvme,serial=prova",
                     Devices::Volumes(Interface::Nvme) => {
                         "nvme,serial=prova,logical_block_size=4096,physical_block_size=4096"
                     }
@@ -1433,6 +1454,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Quiet
                     | Script::Real
                     | Script::Layout
+                    | Script::Suspension(_)
                     | Script::Browser
                     | Script::BrowserSites
             )
@@ -1586,6 +1608,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::NaturalVoice
                     | Script::SlowVoice
                     | Script::Layout
+                    | Script::Suspension(_)
                     | Script::Vpn
                     | Script::Updates
                     | Script::Search

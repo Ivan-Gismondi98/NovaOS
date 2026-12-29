@@ -23,6 +23,7 @@ use nova_permissions_client::{
 };
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::{CallError, Rights, process};
+use nova_session_door::Suspension;
 use nova_supervision::session::is_deliberate;
 use nova_system_sounds_client::{Error as SoundError, SystemSounds};
 
@@ -607,6 +608,13 @@ impl Manager {
                 let device = controls::sound_device(&self.channels, index);
                 Ok(Reply::SoundDevice(device))
             }
+            Request::CanSuspend if self.channels.can_suspend() => Ok(Reply::Done),
+            Request::CanSuspend => Err(Refusal::Unavailable),
+            Request::Suspend => match self.channels.suspend() {
+                Suspension::Accepted => Ok(Reply::Done),
+                Suspension::ExternalDisk => Err(Refusal::ExternalDisk),
+                Suspension::Unavailable => Err(Refusal::Unavailable),
+            },
             Request::KeepRestored => match keep_restored() {
                 Ok(()) => Ok(Reply::Done),
                 Err(error) => {

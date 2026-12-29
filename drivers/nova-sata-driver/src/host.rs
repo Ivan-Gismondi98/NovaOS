@@ -136,6 +136,10 @@ impl Host {
         Ok(host)
     }
 
+    pub(crate) fn capacity(&self) -> usize {
+        self.disks.len()
+    }
+
     /// Posti dei dischi utilizzabili.
     pub(crate) fn disks(&self) -> impl Iterator<Item = usize> + Clone {
         (0..MAX_DISKS).filter(|index| self.sectors(*index).is_some())
@@ -145,6 +149,12 @@ impl Host {
     pub(crate) fn sectors(&self, disk: usize) -> Option<u64> {
         let disk = self.disks[disk].as_ref()?;
         (!disk.is_lost).then_some(disk.identity.sectors)
+    }
+
+    /// Distingue il disco da un altro messo al suo posto, se è utilizzabile.
+    pub(crate) fn mark(&self, disk: usize) -> Option<u32> {
+        let disk = self.disks.get(disk)?.as_ref()?;
+        (!disk.is_lost).then(|| disk.identity.mark())
     }
 
     /// Esegue un comando. Falso se il disco ha segnalato un errore, oppure non è più utilizzabile.

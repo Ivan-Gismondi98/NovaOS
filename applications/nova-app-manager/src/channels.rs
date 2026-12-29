@@ -13,7 +13,7 @@ use nova_permissions_client::Permissions;
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 use nova_secrets_client::Secrets;
-use nova_session_door::{Door as Services, Lost};
+use nova_session_door::{Door as Services, Lost, Suspension};
 use nova_system_sounds_client::SystemSounds;
 use nova_update_client::Updates;
 use nova_update_search_control::Search;
@@ -47,6 +47,29 @@ pub struct Channels {
 }
 
 impl Channels {
+    /// Vero se la sessione può sospendere il computer.
+    pub(crate) fn can_suspend(&mut self) -> bool {
+        let answer = self.door.as_ref().map(Services::can_suspend);
+        self.forget_door(answer).unwrap_or_default()
+    }
+
+    /// Chiede di sospendere il computer.
+    pub(crate) fn suspend(&mut self) -> Suspension {
+        let answer = self.door.as_ref().map(Services::suspend);
+        self.forget_door(answer).unwrap_or(Suspension::Unavailable)
+    }
+
+    /// Dopo un errore l'ingresso non si può più usare.
+    fn forget_door<T>(&mut self, answer: Option<Result<T, Lost>>) -> Option<T> {
+        match answer? {
+            Ok(answer) => Some(answer),
+            Err(Lost) => {
+                self.door = None;
+                None
+            }
+        }
+    }
+
     /// Chiede un altro canale verso ogni servizio che ha chiuso il proprio. Se intanto il servizio sta ripartendo, attende.
     pub(crate) fn renew(&mut self) {
         let door = &mut self.door;

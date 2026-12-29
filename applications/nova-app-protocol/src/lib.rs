@@ -82,6 +82,10 @@ pub enum Request<'a> {
     ChooseSoundDevice(Direction, u32),
     /// Porta tra i documenti ciò che le copie di sicurezza hanno finito di ripristinare.
     KeepRestored,
+    /// Chiede se la sessione può sospendere il computer. Risposta: [`Reply::Done`], o un rifiuto.
+    CanSuspend,
+    /// Chiede di bloccare lo schermo e sospendere il computer. [`Reply::Done`] arriva prima che si sospenda.
+    Suspend,
     /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
     GetNetwork,
     /// Chiede le risorse in uso nell'intero computer. Risposta: [`Reply::Usage`].
@@ -254,9 +258,11 @@ pub enum Refusal {
     Memory,
     /// Contiene il motore delle pagine, a cui serve più memoria di quella libera.
     EngineMemory,
+    /// È collegato un disco esterno, che va prima espulso.
+    ExternalDisk,
 }
 
-const REFUSALS: [Refusal; 10] = [
+const REFUSALS: [Refusal; 11] = [
     Refusal::Request,
     Refusal::NotFound,
     Refusal::Application,
@@ -267,6 +273,7 @@ const REFUSALS: [Refusal; 10] = [
     Refusal::Unavailable,
     Refusal::Memory,
     Refusal::EngineMemory,
+    Refusal::ExternalDisk,
 ];
 
 type Buffer = [u8; MAX_LENGTH];
@@ -329,6 +336,8 @@ impl<'a> Request<'a> {
             Self::OpenTrash => (16, Some(0)),
             Self::ShowDocument(path) => (17, write(buffer, &[], path)),
             Self::SearchDocuments(text) => (18, write(buffer, &[], text)),
+            Self::CanSuspend => (19, Some(0)),
+            Self::Suspend => (20, Some(0)),
         };
         Some((kind, length?))
     }
@@ -375,6 +384,8 @@ impl<'a> Request<'a> {
             16 if data.is_empty() => Self::OpenTrash,
             17 => Self::ShowDocument(str::from_utf8(data).ok()?),
             18 => Self::SearchDocuments(str::from_utf8(data).ok()?),
+            19 if data.is_empty() => Self::CanSuspend,
+            20 if data.is_empty() => Self::Suspend,
             _ => return None,
         })
     }
@@ -585,6 +596,8 @@ mod tests {
             Request::OpenTrash,
             Request::ShowDocument("Viaggi/orari di Lisbona.txt"),
             Request::SearchDocuments("due parole"),
+            Request::CanSuspend,
+            Request::Suspend,
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -605,6 +618,7 @@ mod tests {
             (8, b"\x00"),
             (14, b"foto\xff"),
             (16, b"\x00"),
+            (20, b"\x00"),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }

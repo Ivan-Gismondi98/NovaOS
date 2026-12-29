@@ -414,6 +414,7 @@ pub(crate) fn point(x: i32, y: i32) -> Point {
 fn state(name: &str, applications: Applications, services: &Services, now: u64) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
+    state.set_can_suspend(name != GUEST);
     if name != GUEST {
         state.offer_vpns();
     }
@@ -1440,6 +1441,11 @@ impl Session {
                     self.state.volume_set(Some(self.computer.controls));
                 }
                 Command::Lock => self.desk.request(client, &Request::Lock)?,
+                // Lo schermo si blocca prima che il computer si sospenda.
+                Command::Suspend if self.has_stick => {
+                    self.state.notice(nova_desktop::EXTERNAL_DISK);
+                }
+                Command::Suspend => self.desk.request(client, &Request::Lock)?,
                 Command::End(end) => self.end = Some(end),
             }
         }

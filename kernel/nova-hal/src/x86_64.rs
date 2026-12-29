@@ -13,6 +13,7 @@ mod registers;
 mod segments;
 mod serial;
 mod startup;
+mod suspend;
 mod topology;
 mod user;
 mod vectors;
@@ -36,12 +37,16 @@ pub use paging::{AddressSpace, activate_space, enable_protections};
 pub use pci::PciPorts;
 pub(crate) use processors::serve_requests;
 pub use processors::{
-    flush_all_processors, is_online, online_processors, processor_index, stop_other_processors,
-    wake_processor,
+    controller_of, flush_all_processors, is_online, online_processors, processor_index,
+    stop_other_processors, wake_processor,
 };
 pub use segments::ProcessorTables;
 pub use serial::SerialPort;
-pub use startup::{reset_processor, start_processor, write_startup_page};
+pub use startup::{protected_entry, reset_processor, start_processor, write_startup_page};
+pub use suspend::{
+    BoardDate, SleepRegisters, board_date, is_virtual_machine, leave_processor, resume_processor,
+    sleep,
+};
 pub use topology::topology;
 pub use user::{
     FAST_CALL, Position, Redirection, SystemCall, copy_shared, leave_user, run_user,

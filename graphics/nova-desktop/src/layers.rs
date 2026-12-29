@@ -44,6 +44,7 @@ pub(crate) const APPLICATION: WidgetId = WidgetId::new("applicazione");
 pub(crate) const FOLDER: WidgetId = WidgetId::new("cartella-del-dock");
 pub(crate) const SETTINGS_ITEM: WidgetId = WidgetId::new("impostazioni");
 pub(crate) const LOCK: WidgetId = WidgetId::new("blocca");
+pub(crate) const SUSPEND: WidgetId = WidgetId::new("sospendi");
 pub(crate) const LOG_OUT: WidgetId = WidgetId::new("esci");
 pub(crate) const RESTART: WidgetId = WidgetId::new("riavvia");
 pub(crate) const SHUT_DOWN: WidgetId = WidgetId::new("spegni");
@@ -600,6 +601,9 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
             if state.can_lock {
                 let shortcut = state.shortcut(Operation::LockScreen);
                 items.push(Node::menu_item(LOCK, "Blocca", shortcut.as_deref()));
+            }
+            if state.can_suspend {
+                items.push(Node::menu_item(SUSPEND, "Sospendi", None));
             }
             items.extend([
                 Node::menu_item(LOG_OUT, "Esci", None),

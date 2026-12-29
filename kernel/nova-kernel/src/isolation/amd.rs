@@ -130,6 +130,7 @@ impl Unit for AmdVi {
         let running = status::EVENTS_RUNNING | status::COMMANDS_RUNNING;
         wait(|| self.registers.read64(register::STATUS) & running == 0)?;
 
+        (self.tail, self.head) = (0, 0);
         for (register, value) in [
             (register::DEVICE_TABLE, amd::device_table(self.devices)),
             (register::COMMANDS, amd::queue(self.commands)),

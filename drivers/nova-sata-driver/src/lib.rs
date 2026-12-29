@@ -10,11 +10,15 @@ mod host;
 use nova_ahci::{CLASS, Command, INTERFACE, MAX_TRANSFER, SUBCLASS};
 use nova_block::{Description, PROTOCOL, SECTOR, removable, reply};
 use nova_disk_server::{Data, Direct, Operation, Server, Step};
-use nova_driver::{Action, Driver, Error, Group, MAX_MESSAGE, Reply, Request};
+use nova_driver::{Action, Driver, Error, Group, MAX_MESSAGE, Reply, Request, Saved};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_rt::device::Control;
 
 use crate::host::Host;
+
+/// Posti liberi in ciò che `nova-disk-server` ricorda di un client: il suo disco, e come riconoscerlo.
+const DISK: usize = 2;
+const MARK: usize = 4;
 
 pub const MANIFEST: Manifest<'_> = Manifest {
     name: "sata",
@@ -64,12 +68,7 @@ impl Driver for SataDriver {
             // Il disco non c'è più e il canale sta per chiudersi.
             return Ok(Reply::new(reply::FAILED));
         };
-        let description = Description {
-            sectors,
-            largest: MAX_TRANSFER / SECTOR as u32,
-            read_only: false,
-            block: 1,
-        };
+        let description = describe(sectors);
         let operation = match self.server.handle(request, buffer, description)? {
             Step::Reply(reply) => {
                 if let (true, Some(free)) = (reply.share, free) {
@@ -121,6 +120,37 @@ impl Driver for SataDriver {
         self.server.disconnect(client)
     }
 
+    /// Ciò che è già scritto deve sopravvivere anche se la batteria si scarica.
+    fn suspend(&mut self) -> Result<(), Error> {
+        // Un disco escluso dopo un errore non riceve più comandi.
+        for disk in 0..self.host.capacity() {
+            // Un disco che segnala un errore lo ripeterà a chi chiede di rendere permanenti i dati.
+            self.host.execute(disk, &Command::Flush)?;
+        }
+        Ok(())
+    }
+
+    fn save(&mut self, client: usize) -> Option<Saved> {
+        // Chi cerca dischi può ricominciare.
+        let disk = self.group.unit(client)?;
+        let mark = self.host.mark(disk)?;
+        let mut saved = self.server.save(client);
+        saved.state[DISK] = u8::try_from(disk).ok()?;
+        saved.state[MARK..MARK + 4].copy_from_slice(&mark.to_le_bytes());
+        Some(saved)
+    }
+
+    fn restore(&mut self, client: usize, saved: Saved) -> Result<bool, Error> {
+        let disk = usize::from(saved.state[DISK]);
+        let mark = self.host.mark(disk);
+        let is_same = mark.is_some_and(|mark| saved.state[MARK..MARK + 4] == mark.to_le_bytes());
+        let Some(sectors) = self.host.sectors(disk).filter(|_| is_same) else {
+            return Ok(false);
+        };
+        self.group.restore(client, disk);
+        self.server.restore(client, saved, describe(sectors))
+    }
+
     fn deadline(&self) -> Option<core::time::Duration> {
         self.group
             .has_closing()
@@ -129,5 +159,14 @@ impl Driver for SataDriver {
 
     fn next_action(&mut self) -> Option<Action> {
         self.group.next_closing().map(Action::Close)
+    }
+}
+
+fn describe(sectors: u64) -> Description {
+    Description {
+        sectors,
+        largest: MAX_TRANSFER / SECTOR as u32,
+        read_only: false,
+        block: 1,
     }
 }

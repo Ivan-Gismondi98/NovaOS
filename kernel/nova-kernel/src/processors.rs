@@ -177,6 +177,24 @@ fn start_one(
     Ok(())
 }
 
+/// Riavvia un processore fermo dalla pagina `page`. Vero quando `is_ready` lo conferma.
+///
+/// # Safety
+///
+/// Il processore non deve eseguire codice che serve ancora, e la pagina deve essere pronta.
+pub(crate) unsafe fn restart(controller: u8, page: u64, is_ready: impl Fn() -> bool) -> bool {
+    // SAFETY: garantito da chi chiama.
+    unsafe {
+        nova_hal::reset_processor(controller);
+        wait(RESET_DELAY, || false);
+        nova_hal::start_processor(controller, page);
+        if !wait(RETRY_DELAY, &is_ready) {
+            nova_hal::start_processor(controller, page);
+        }
+    }
+    wait(START_TIMEOUT, is_ready)
+}
+
 /// Attende che la condizione sia vera, al massimo per il tempo indicato.
 fn wait(limit: Duration, condition: impl Fn() -> bool) -> bool {
     let end = time::now() + limit;
