@@ -332,6 +332,12 @@ fn after_the_end_it_starts_again() {
     test.wait("seconda fine", |news| *news == News::Ended);
     let total = (test.horn.heard() - heard) as f64 / f64::from(RATE);
     assert!((total - 4.0).abs() < 0.06, "{total}");
+    // Un salto alla fine, da finito, la fa dire di nuovo.
+    for _ in 0..5 {
+        test.wall.news.lock().unwrap().clear();
+        test.player.seek(4.0);
+        test.wait("un'altra fine", |news| *news == News::Ended);
+    }
 }
 
 #[test]
@@ -661,6 +667,14 @@ fn a_page_can_give_a_film_in_pieces() {
     }
     page.source.set_end(End::Complete);
     page.test.wait("fine", |news| *news == News::Ended);
+    // Neanche un computer lento va oltre la fine.
+    let end = page.source.duration().unwrap();
+    for news in page.test.wall.news.lock().unwrap().iter() {
+        assert!(
+            !matches!(news, News::Position(time) if *time > end),
+            "{news:?}, fine a {end}"
+        );
+    }
     let colors = page.test.wall.colors.lock().unwrap();
     for color in 0..4 {
         let (_, heard) = *colors.iter().find(|(shown, _)| *shown == color).unwrap();

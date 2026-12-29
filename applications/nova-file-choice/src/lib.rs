@@ -3,7 +3,8 @@
 //! Un programma non vede i documenti: chiede al gestore delle applicazioni di aprire la finestra di sistema, e
 //! riceve un canale verso di lei, [`Pending`]. L'utente sceglie, e per quel canale arriva **una copia** del file, con
 //! il solo nome: non la sua cartella. Per salvarne uno il programma consegna il contenuto e un nome proposto, e riceve
-//! quello scelto. Un file grande arriva a parti, con [`Parts`]. Se l'utente rinuncia il canale si chiude. **Protocollo provvisorio.**
+//! quello scelto. Un file grande arriva a parti, con [`Parts`]. A chi
+//! può già usare i documenti basta il percorso, con [`Pending::path`]. Se l'utente rinuncia il canale si chiude. **Protocollo provvisorio.**
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -26,6 +27,8 @@ use protocol::{MAX_LENGTH, PROTOCOL};
 
 /// Nome con cui la finestra riceve il canale verso chi ha chiesto il file.
 pub const SERVICE: &str = "scelta-file";
+/// Secondo argomento della finestra, quando chi ha chiesto il file può già usare i documenti.
+pub const DOCUMENTS: &str = "documenti";
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Il programma invia la richiesta appena riceve il canale.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
@@ -83,15 +86,36 @@ impl Pending {
 
     /// Dopo [`Self::save`]: il nome del file salvato, o niente se l'utente ha rinunciato. Assente finché non decide.
     pub fn saved(&self) -> Option<Option<String>> {
+        self.text(protocol::SAVED)
+    }
+
+    fn text(&self, kind: u32) -> Option<Option<String>> {
         let mut data = [0; MAX_LENGTH];
         match self.0.receive(&mut data, NOW) {
             Err(CallError::TimedOut) => None,
-            Ok(received) if (received.protocol, received.kind) == (PROTOCOL, protocol::SAVED) => {
-                let name = str::from_utf8(&data[..received.length]).ok();
-                Some(name.filter(|name| !name.is_empty()).map(Into::into))
+            Ok(received) if (received.protocol, received.kind) == (PROTOCOL, kind) => {
+                let text = str::from_utf8(&data[..received.length]).ok();
+                Some(text.filter(|text| !text.is_empty()).map(Into::into))
             }
             _ => Some(None),
         }
+    }
+
+    /// Chiede quale file aprire. Risponde solo se il programma ha il permesso di usare i documenti, con [`Self::path`]. Il
+    /// canale è quello di `nova_display_client::Door::choose_file`.
+    pub fn path_to_open(channel: Channel, wanted: &Wanted) -> Result<Self, CallError> {
+        Self::request(channel, protocol::OPEN_PATH, wanted)
+    }
+
+    /// Come [`Self::path_to_open`], per un file che il programma creerà. `name` è il nome proposto.
+    pub fn path_to_save(channel: Channel, name: &str) -> Result<Self, CallError> {
+        send_text(&channel, protocol::SAVE_PATH, name)?;
+        Ok(Self(channel))
+    }
+
+    /// Il percorso scelto, dalla cartella dei documenti, o niente se l'utente ha rinunciato. Assente finché non decide.
+    pub fn path(&self) -> Option<Option<String>> {
+        self.text(protocol::PATH)
     }
 
     /// Da attendere insieme agli eventi della propria finestra.
@@ -212,6 +236,16 @@ fn send(channel: &Channel, kind: u32, name: &str, content: &[u8]) -> Result<(), 
     channel.send(&mut message, NOW)
 }
 
+fn send_text(channel: &Channel, kind: u32, text: &str) -> Result<(), CallError> {
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind,
+        data: &text.as_bytes()[..text.floor_char_boundary(MAX_LENGTH)],
+        ..Message::default()
+    };
+    channel.send(&mut message, NOW)
+}
+
 /// Che cosa vuole il programma.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -220,6 +254,18 @@ pub enum Request {
     OpenParts(Wanted),
     /// Un file da salvare, con il nome proposto.
     Save(Chosen),
+    /// Quale file aprire. Come [`Self::SavePath`], vale solo per chi può già usare i documenti.
+    OpenPath(Wanted),
+    /// Dove creare un file, con il nome proposto.
+    SavePath(String),
+}
+
+impl Request {
+    /// Vero se il programma vuole sapere dove si trova il file.
+    #[must_use]
+    pub fn wants_path(&self) -> bool {
+        matches!(self, Self::OpenPath(_) | Self::SavePath(_))
+    }
 }
 
 /// L'altra parte: la finestra con cui l'utente sceglie.
@@ -236,6 +282,8 @@ impl Asker {
         let request = match (received.protocol, received.kind) {
             (PROTOCOL, protocol::OPEN) => Request::Open(Wanted::decode(data)?),
             (PROTOCOL, protocol::OPEN_PARTS) => Request::OpenParts(Wanted::decode(data)?),
+            (PROTOCOL, protocol::OPEN_PATH) => Request::OpenPath(Wanted::decode(data)?),
+            (PROTOCOL, protocol::SAVE_PATH) => Request::SavePath(str::from_utf8(data).ok()?.into()),
             (PROTOCOL, protocol::SAVE) => {
                 let [memory, ..] = received.handles;
                 Request::Save(read(data, SharedMemory(memory?))?)
@@ -312,13 +360,16 @@ impl Asker {
 
     /// Il file è salvato con questo nome.
     pub fn saved(&self, name: &str) -> Result<(), CallError> {
-        let mut message = Message {
-            protocol: PROTOCOL,
-            kind: protocol::SAVED,
-            data: &name.as_bytes()[..name.floor_char_boundary(MAX_LENGTH)],
-            ..Message::default()
-        };
-        self.0.send(&mut message, NOW)
+        send_text(&self.0, protocol::SAVED, name)
+    }
+
+    /// Il percorso scelto, dalla cartella dei documenti.
+    pub fn give_path(&self, path: &str) -> Result<(), CallError> {
+        // Un percorso interrotto indicherebbe un altro file.
+        if path.len() > MAX_LENGTH {
+            return Err(CallError::Argument);
+        }
+        send_text(&self.0, protocol::PATH, path)
     }
 }
 

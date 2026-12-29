@@ -27,7 +27,7 @@ Il programma aggiunge una funzione solo se manca: quando Servo l'avrà, resterà
 - Un'animazione aggiunta così non si somma alle altre (`composite`) e non segue lo scorrimento della pagina. Una regola CSS con `!important` sull'animazione dell'elemento prevale.
 - `document.all` si legge per nome, numero e con `item`, ma non si chiama come una funzione: `document.all("nome")` dà errore.
 - Una pagina può riconoscere che le funzioni sono aggiunte. Il browser non si presenta come un altro.
-- Mancano ancora WebGL e IndexedDB. Per WebAssembly vedere la [decisione 0323](0323-webassembly.md). Per audio e video vedere la [decisione 0321](0321-audio-e-video.md).
+- Mancano ancora WebGL e IndexedDB. Per WebAssembly vedere la [decisione 0323](0323-webassembly.md). Per audio e video vedere la [decisione 0324](0324-audio-e-video.md).
 
 ## Alternative
 

@@ -25,6 +25,7 @@ use nova_rt::pipe::{self, Reader, Writer};
 use nova_terminal_client::Terminal;
 
 use crate::calls::USER;
+use crate::dialogs::DOCUMENTS;
 use crate::local::Local;
 use crate::polls::Poll;
 use crate::shared::MemoryFile;
@@ -919,6 +920,15 @@ impl Files {
             .share(audio::Access::ALL)
             .ok()?;
         Some(audio)
+    }
+
+    /// Apre la finestra con cui l'utente sceglie un file. Serve a chi ha le finestre e vede i documenti.
+    pub(crate) fn choose_file(&self) -> Result<Channel, Errno> {
+        let display = self.services.display.as_ref().ok_or(Errno::NotFound)?;
+        if !matches!(self.paths.find(DOCUMENTS), Place::Folder(_, b"")) {
+            return Err(Errno::NotFound);
+        }
+        display.choose_file().map_err(|_| Errno::TryAgain)
     }
 
     /// Aggiunge un file senza percorso. Le opzioni sono quelle di `open`.

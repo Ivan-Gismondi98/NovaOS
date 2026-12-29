@@ -17,8 +17,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
 use nova_linux_abi::{
-    Access, Errno, FileKind, FileRecord, PAGE, ProcessRecord, WakeRule, encode, name, number,
-    own_path, system_file,
+    Access, DIALOGS_PATH, Dialog, Errno, FileKind, FileRecord, PAGE, ProcessRecord, WakeRule,
+    encode, name, number, own_path, system_file,
 };
 use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
@@ -691,7 +691,7 @@ impl Linux {
         let program = self.files.program().to_vec();
         let content = Content::Copy(&state);
         self.processes
-            .start(number, &program, &content, &mut self.files, [0; 2])?;
+            .start(number, &program, content, &mut self.files, [0; 2])?;
         Ok(number)
     }
 
@@ -922,6 +922,30 @@ impl Linux {
         }
     }
 
+    /// Avvia il nuovo processo al posto della parte che questo thread stava recitando, e torna all'originale.
+    fn replace(
+        &mut self,
+        original: Box<Original>,
+        path: &[u8],
+        content: Result<Content<'_>, Errno>,
+        registers: &mut Registers,
+    ) -> Result<(), Errno> {
+        let new = self.processes.number;
+        // Chi lo avvia è l'originale.
+        self.processes.number = original.number;
+        let sets = [self.signals.ignored(), self.thread.signals.blocked.get()];
+        let files = &mut self.files;
+        let result =
+            content.and_then(|content| self.processes.start(new, path, content, files, sets));
+        self.processes.number = new;
+        if let Err(error) = result {
+            self.original = Some(original);
+            return Err(error);
+        }
+        self.join(*original, registers);
+        Ok(())
+    }
+
     fn execute(&mut self, registers: &mut Registers) -> Result<(), Errno> {
         let [path, arguments, variables, ..] = registers.arguments;
         // Gli altri thread dovrebbero sparire, ma nessuno può fermarli.
@@ -933,30 +957,30 @@ impl Linux {
         let arguments = self.texts(arguments)?;
         let variables = self.texts(variables)?;
         let image = load::examine(&mut self.files, path.clone(), arguments.clone());
+        // Il pacchetto può avere il suo, che allora vale.
+        if matches!(image, Err(Refusal::NotFound))
+            && path == DIALOGS_PATH
+            && Dialog::parse(&arguments).is_some()
+            && let Some(original) = self.original.take()
+        {
+            let chooser = self.files.choose_file();
+            let content = chooser.map(|chooser| Content::Dialog {
+                arguments: &arguments,
+                chooser,
+            });
+            return self.replace(original, &path, content, registers);
+        }
         let image = image.map_err(|refusal| match refusal {
             Refusal::NotFound => Errno::NotFound,
             Refusal::Unreadable => Errno::Access,
             _ => Errno::NotProgram,
         })?;
         if let Some(original) = self.original.take() {
-            image.close(&mut self.files)?;
-            let new = self.processes.number;
-            let files = &mut self.files;
-            let content = Content::Program {
+            let content = image.close(&mut self.files).map(|()| Content::Program {
                 arguments: &arguments,
                 variables: &variables,
-            };
-            // Chi lo avvia è l'originale.
-            self.processes.number = original.number;
-            let sets = [self.signals.ignored(), self.thread.signals.blocked.get()];
-            let result = self.processes.start(new, &path, &content, files, sets);
-            self.processes.number = new;
-            if let Err(error) = result {
-                self.original = Some(original);
-                return Err(error);
-            }
-            self.join(*original, registers);
-            return Ok(());
+            });
+            return self.replace(original, &path, content, registers);
         }
 
         // Il programma prende il posto di questo. Da qui non si può tornare indietro.

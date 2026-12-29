@@ -59,8 +59,9 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
   video.play();
   await once(video, "playing");
   document.title = "Suona";
-  await once(video, "waiting");
-  check(Math.abs(video.currentTime - 1.6) < 0.3 && video.readyState === 2, `attesa a ${video.currentTime}`);
+  // Un computer lento può fermarsi anche prima, per poi riprendere da solo.
+  do await once(video, "waiting"); while (video.currentTime < 1.3);
+  check(video.currentTime < 1.9 && video.readyState === 2, `attesa a ${video.currentTime}`);
   document.title = "Attende";
   // Un poco della stessa qualità, e poi l'altra da un'immagine chiave.
   await new Promise((done) => setTimeout(done, 300));
@@ -75,6 +76,7 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
 
   // Si salta mentre suona, e si dice di suonare a chi già suona: deve andare avanti lo stesso.
   for (const [from, isPaused] of [[0.5, false], [2.6, false], [0.8, true]]) {
+    document.title = `Salta a ${from}`;
     if (isPaused) video.pause();
     video.currentTime = from;
     video.play();

@@ -306,6 +306,8 @@ struct Stage {
     last_heard: (u64, Instant),
     /// Mai indietro senza un salto.
     position: f64,
+    /// La fine di un film consegnato dalla pagina, quando non arriva altro: non si va oltre.
+    end: f64,
     told: Instant,
     /// Parte di campione rimasta, a una velocità diversa da 1.
     rest: f64,
@@ -332,6 +334,7 @@ impl Stage {
             heard,
             last_heard: (heard, now),
             position: 0.0,
+            end: f64::INFINITY,
             told: now,
             rest: 0.0,
             recent: VecDeque::new(),
@@ -394,7 +397,7 @@ impl Stage {
         } else {
             self.base + since.elapsed().as_secs_f64() * self.rate
         };
-        self.position = self.position.max(time);
+        self.position = self.position.max(time).min(self.end);
         self.position
     }
 
@@ -420,6 +423,8 @@ impl Stage {
                 is_waiting = true;
                 is_first = true;
                 has_ended = false;
+                // Un salto alla fine fa finire il film un'altra volta, e va detto anche allora.
+                told = told.filter(|told| *told != News::Ended);
                 if ready.seek.is_some() {
                     let _ = shared.changed.wait_timeout(ready, TICK);
                     continue;
@@ -434,6 +439,10 @@ impl Stage {
             }
             // Un file finito prima del previsto, o un salto oltre la fine.
             let is_enough = ready.is_enough(&self.info);
+            self.end = ready
+                .duration
+                .filter(|_| ready.is_ended)
+                .unwrap_or(f64::INFINITY);
             if is_waiting && is_enough {
                 is_waiting = false;
                 if let Some(time) = target.take() {
@@ -492,7 +501,7 @@ impl Stage {
                             || now >= end.min(ready.sound_start) && self.info.has_sound)
                     {
                         has_ended = true;
-                        self.position = self.position.max(end);
+                        self.position = self.position.max(end).min(self.end);
                     }
                 } else if is_empty && !ready.is_ended {
                     is_waiting = true;

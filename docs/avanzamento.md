@@ -366,7 +366,10 @@ Peso 3, conclusa.
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
 - QEMU, `linux-finestre`: trascinamento dentro la stessa finestra, con mouse e dito
 - QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, copia, incolla e salva nei documenti
-- da fare: le altre applicazioni di ArtCraft
+- QEMU, `gridcraft`: GridCraft ufficiale calcola e salva un foglio, dalla finestra di sistema
+- QEMU, `deckcraft`: DeckCraft ufficiale crea e salva una presentazione
+- QEMU, `pdfcraft`: PDFCraft ufficiale apre un PDF dell'utente
+- da fare: le altre quattordici applicazioni di ArtCraft
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file
 - da fare: trascinamento tra i programmi con finestre e le altre applicazioni

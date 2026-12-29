@@ -1289,6 +1289,8 @@ const PHOTO: (&str, &[u8]) = (
     "Viaggi/Lisbona/panorama.jpg",
     include_bytes!("../../../graphics/nova-pictures/tests/immagini/panorama.jpg"),
 );
+/// Per lo scenario `pdfcraft`.
+const LETTER: (&str, &[u8]) = ("lettera.pdf", include_bytes!("../tests/lettera.pdf"));
 /// Per lo scenario `scelta-file`: un suono, e un file che ha solo il nome di un suono.
 const CHOICES: [(&str, &[u8]); 2] = [
     (
@@ -1325,10 +1327,11 @@ const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
 /// Senza il permesso per gli appunti, perché Ctrl+V deve funzionare lo stesso.
-const CRAFT_CHOICES: &str = "nova-permessi 1\n\
-                             1000 standard wordcraft documenti consenti\n\
-                             1000 standard wordcraft modifica-documenti consenti\n\
-                             1000 standard wordcraft appunti nega\n";
+const CRAFT_CHOICES: [&str; 3] = [
+    "documenti consenti",
+    "modifica-documenti consenti",
+    "appunti nega",
+];
 
 const CLAUDE_CODE_SETTINGS: &str = r#"{"hasCompletedOnboarding":true,"theme":"light"}"#;
 const CLAUDE_CODE_CHOICES: &str = "nova-permessi 1\n\
@@ -1353,7 +1356,7 @@ pub(crate) fn create_desktop(
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
         Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
-        Script::WordCraft => crafts::SPACE,
+        Script::Craft(_) => crafts::SPACE,
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
         Script::Real => natural_voice::SPACE + others,
@@ -1451,6 +1454,7 @@ fn prepare_desktop<'a>(
     }
     install_system(&content, programs, "impostazioni", SETTINGS)?;
     fs::create_dir_all(content.join("preferenze"))?;
+    let craft_favorite;
     let (themes, favorites) = match script {
         Script::Desktop => (
             &[(1001, COSMIC), (1002, DEEP_BLUE)][..],
@@ -1578,16 +1582,27 @@ fn prepare_desktop<'a>(
             add_translator(directory, &linux::translator()?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
         }
-        Script::WordCraft => {
+        Script::Craft(index) => {
             // Il disco contiene collegamenti agli stessi file: la cartella occupa quasi mezzo gibibyte.
-            let source = crafts::find("wordcraft")?.folder()?;
-            let folder = content.join("programmi/applicazioni/wordcraft");
+            let craft = &crafts::CRAFTS[index];
+            let source = craft.folder()?;
+            let folder = content.join("programmi/applicazioni").join(craft.name);
             image::execute(Command::new("cp").arg("-al").arg(source).arg(folder))?;
+            install_chooser(&content, programs)?;
+            if index == crafts::PDFCRAFT {
+                install_documents(&content, &[LETTER])?;
+            }
             let choices = content.join("permessi");
             fs::create_dir_all(&choices)?;
-            fs::write(choices.join("scelte.txt"), CRAFT_CHOICES)?;
+            let lines =
+                CRAFT_CHOICES.map(|choice| format!("1000 standard {} {choice}\n", craft.name));
+            fs::write(
+                choices.join("scelte.txt"),
+                format!("nova-permessi 1\n{}", lines.concat()),
+            )?;
             add_translator(directory, &linux::translator()?)?;
-            (&[(1001, DEEP_BLUE)][..], "preferita = wordcraft\n")
+            craft_favorite = format!("preferita = {}\n", craft.name);
+            (&[(1001, DEEP_BLUE)][..], craft_favorite.as_str())
         }
         Script::ClaudeCode => {
             claude_code::install(&content)?;
@@ -2696,15 +2711,22 @@ const DESKTOP: [&str; 4] = ["--package", "nova-desktop-test", "--example", "scri
 const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
 
 /// Il documento salvato da WordCraft si rilegge con il suo programma da riga di comando, su Linux.
-pub(crate) fn check_wordcraft(directory: &Path) -> Result<(), Error> {
+pub(crate) fn check_craft(directory: &Path, index: usize) -> Result<(), Error> {
+    // Il nome del file lo propone il programma: WordCraft usa il testo.
+    let (name, arguments, expected) = match index {
+        crafts::WORDCRAFT => ("NovaNova.docx", &["text"][..], "NovaNova"),
+        crafts::GRIDCRAFT => ("Book1.xlsx", &["cat", "--csv"][..], "2\n3\n5\n"),
+        crafts::DECKCRAFT => ("Presentation1.deckcraft", &["info"][..], "\"Nova\""),
+        // Il file aperto non cambia.
+        _ => return Ok(()),
+    };
     let volume = extract(directory)?;
-    // WordCraft propone come nome il testo.
-    let document = directory.join("NovaNova.docx");
-    let content = read_file(&volume, "/utenti/1000/documenti/NovaNova.docx")?;
+    let document = directory.join(name);
+    let content = read_file(&volume, &format!("/utenti/1000/documenti/{name}"))?;
     fs::write(&document, content)?;
-    let text = crafts::find("wordcraft")?.read_text(&document)?;
-    if text.trim() != "NovaNova" {
-        return Err(format!("testo inatteso nel documento: {text:?}").into());
+    let text = crafts::CRAFTS[index].read(arguments, &document)?;
+    if !text.contains(expected) {
+        return Err(format!("contenuto inatteso in {name}: {text:?}").into());
     }
     Ok(())
 }

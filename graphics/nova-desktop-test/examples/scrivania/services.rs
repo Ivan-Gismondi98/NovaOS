@@ -676,6 +676,10 @@ impl Owner for Services {
         self.0.borrow_mut().saved = Some(Some(name.into()));
     }
 
+    fn give_path(&mut self, _: &str) -> Result<(), String> {
+        Err("percorso non previsto".into())
+    }
+
     fn is_gone(&self) -> bool {
         false
     }

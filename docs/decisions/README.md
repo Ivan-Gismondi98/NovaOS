@@ -471,6 +471,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0318](0318-incollare-nei-programmi-linux-e-nel-terminale.md) | Copiare e incollare nei programmi per Linux e nel terminale | Da rivedere |
 | [0319](0319-cronologia-degli-appunti.md) | Cronologia degli appunti | Approvata, dettagli da rivedere |
 | [0320](0320-annullare-nei-campi-di-testo.md) | Annullare nei campi di testo | Approvata, dettagli da rivedere |
-| [0321](0321-audio-e-video.md) | Audio e video in NOVA Browser | Prima tappa approvata, dettagli da rivedere |
+| [0321](0321-scegliere-un-file-nei-programmi-linux.md) | Scegliere un file nei programmi per Linux | Da rivedere |
 | [0322](0322-film-a-tratti.md) | Film consegnati a tratti dai siti, come YouTube | Approvata, dettagli da rivedere |
 | [0323](0323-webassembly.md) | WebAssembly nelle pagine, con un interprete in Rust | Approvata, dettagli da rivedere |
+| [0324](0324-audio-e-video.md) | Audio e video in NOVA Browser | Prima tappa approvata, dettagli da rivedere |
