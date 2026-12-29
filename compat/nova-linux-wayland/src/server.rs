@@ -11,6 +11,7 @@ use core::time::Duration;
 use nova_display_protocol::{Cursor, Scale, Size, Title, WindowId};
 
 use crate::clipboard::{Copied, is_text};
+use crate::drag::Drag;
 use crate::input::Input;
 use crate::objects::{DISPLAY, Global, LAST, MAX_OBJECTS, Object};
 use crate::pixels::{Format, PIXEL, Picture, Rect, background};
@@ -86,10 +87,11 @@ pub struct Server<F> {
     /// Numero dell'ultima offerta degli appunti.
     pub(crate) last_offer: u32,
     pub(crate) pastes: VecDeque<F>,
+    pub(crate) drag: Option<Drag>,
 }
 
 impl Failure {
-    fn new(object: u32, code: u32, reason: &'static str) -> Self {
+    pub(crate) fn new(object: u32, code: u32, reason: &'static str) -> Self {
         Self {
             object,
             code,
@@ -128,6 +130,7 @@ impl<F> Default for Server<F> {
             selection: None,
             last_offer: LAST,
             pastes: VecDeque::new(),
+            drag: None,
         }
     }
 }
@@ -444,9 +447,16 @@ impl<F> Server<F> {
                 1 => {
                     self.selection.take_if(|selection| *selection == id);
                     self.remove(id);
+                    self.forget_dragged(id);
                     Ok(())
                 }
-                2 => Ok(()),
+                2 => {
+                    let actions = arguments.number()?;
+                    if let Some((_, Object::DataSource(copied))) = self.objects.get_mut(&id) {
+                        copied.actions = actions;
+                    }
+                    Ok(())
+                }
                 _ => Err(unknown(id)),
             },
             Object::DataOffer => match code {
@@ -466,14 +476,45 @@ impl<F> Server<F> {
                 0 | 3 | 4 => Ok(()),
                 _ => Err(unknown(id)),
             },
+            Object::DragOffer(_) => match code {
+                0 => {
+                    let _serial = arguments.number()?;
+                    self.accept(id, arguments.optional_text()?);
+                    Ok(())
+                }
+                1 => {
+                    let format = arguments.text()?;
+                    let file = self.file()?;
+                    self.request_dragged(id, format, file);
+                    Ok(())
+                }
+                2 => {
+                    self.remove_offer(id);
+                    Ok(())
+                }
+                3 => {
+                    self.finish_offer(id, true);
+                    Ok(())
+                }
+                4 => {
+                    let [actions, preferred] = arguments.numbers()?;
+                    self.set_offer_actions(id, actions, preferred);
+                    Ok(())
+                }
+                _ => Err(unknown(id)),
+            },
             Object::DataDevice => match code {
-                0 => Ok(()),
+                0 => {
+                    let [source, _origin, icon] = arguments.numbers()?;
+                    self.start_drag(id, source, icon)
+                }
                 1 => {
                     let source = arguments.number()?;
                     self.select(source);
                     Ok(())
                 }
                 2 => {
+                    self.forget_dragged(id);
                     self.remove(id);
                     Ok(())
                 }
@@ -679,7 +720,9 @@ impl<F> Server<F> {
             }
             1 => {
                 let buffer = arguments.number()?;
+                let offset = arguments.numbers()?.map(u32::cast_signed);
                 self.surface(id)?.pending.buffer = Some(buffer);
+                self.shift(id, offset)?;
             }
             2 | 9 => {
                 let area = Rect::new(arguments.numbers()?.map(u32::cast_signed));
@@ -703,7 +746,11 @@ impl<F> Server<F> {
                 callbacks.push(callback);
             }
             // Le parti opache servono solo a disegnare più in fretta.
-            4 | 10 => {}
+            4 => {}
+            10 => {
+                let offset = arguments.numbers()?.map(u32::cast_signed);
+                self.shift(id, offset)?;
+            }
             5 => {
                 let region = match arguments.number()? {
                     0 => None,
@@ -732,6 +779,12 @@ impl<F> Server<F> {
         Ok(())
     }
 
+    /// Sposta l'immagine rispetto a prima. Conta solo per quella che segue il puntatore.
+    fn shift(&mut self, id: u32, [x, y]: [i32; 2]) -> Outcome {
+        self.surface(id)?.pending.offset = (x, y);
+        Ok(())
+    }
+
     /// Ciò che il programma ha preparato diventa visibile.
     fn commit(&mut self, id: u32, reader: Reader<'_, F>) -> Outcome {
         let pending = core::mem::take(&mut self.surface(id)?.pending);
@@ -755,6 +808,10 @@ impl<F> Server<F> {
             surface.input = input;
         }
         surface.callbacks.extend(pending.callbacks);
+        let (x, y) = pending.offset;
+        let is_moved = (x, y) != (0, 0);
+        surface.offset.0 = surface.offset.0.saturating_add(x);
+        surface.offset.1 = surface.offset.1.saturating_add(y);
         let mut damage = pending.damage;
         let factor = surface.scale;
         if !pending.buffer_damage.is_empty() {
@@ -788,6 +845,9 @@ impl<F> Server<F> {
         if let Some(number) = released {
             // L'immagine è già copiata: il programma può riusarne subito la memoria.
             self.send(Event::new(number, 0));
+        }
+        if is_moved && self.is_dragged(id) {
+            self.place_icon();
         }
         self.show(id, damage)
     }
@@ -873,7 +933,7 @@ impl<F> Server<F> {
     }
 
     /// Una zona di una finestra è cambiata, in punti.
-    fn damage(&mut self, window: u32, area: Rect) {
+    pub(crate) fn damage(&mut self, window: u32, area: Rect) {
         let Some(Role::Window(window)) = self.surfaces.get(&window).map(|surface| &surface.role)
         else {
             return;
@@ -994,7 +1054,7 @@ impl<F> Server<F> {
     }
 
     /// Una superficie e tutte quelle che la contengono.
-    fn chain(&self, id: u32) -> Vec<u32> {
+    pub(crate) fn chain(&self, id: u32) -> Vec<u32> {
         let mut chain = Vec::from([id]);
         while let Some(parent) = chain
             .last()
@@ -1067,14 +1127,14 @@ impl<F> Server<F> {
         Some(())
     }
 
-    fn damage_whole(&mut self, id: u32) {
+    pub(crate) fn damage_whole(&mut self, id: u32) {
         if let Some((window, ..)) = self.window_of(id) {
             self.damage(window, Rect::sized(MAX_SIDE, MAX_SIDE));
         }
     }
 
     /// Toglie una superficie da quella che la contiene.
-    fn detach(&mut self, id: u32) {
+    pub(crate) fn detach(&mut self, id: u32) {
         self.damage_whole(id);
         let parent = self.surfaces.get(&id).and_then(Surface::parent);
         if let Some(parent) = parent.and_then(|parent| self.surfaces.get_mut(&parent)) {
@@ -1099,6 +1159,9 @@ impl<F> Server<F> {
     }
 
     fn close_window(&mut self, id: u32) {
+        if let Some(Role::Window(window)) = self.surfaces.get(&id).map(|surface| &surface.role) {
+            self.forget_dragging_window(window.id);
+        }
         let last = &mut self.last_window;
         if let Some(Role::Window(window)) =
             self.surfaces.get_mut(&id).map(|surface| &mut surface.role)

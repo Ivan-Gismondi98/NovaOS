@@ -3465,7 +3465,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "linux-finestre",
-        description: "un programma per Linux con una finestra propria: testo, puntatore, tocco, menu e dimensioni",
+        description: "un programma per Linux con una finestra propria: testo, trascinamento, puntatore, tocco, menu e dimensioni",
         program: Program::Kernel,
         optional_data: false,
         programs: false,

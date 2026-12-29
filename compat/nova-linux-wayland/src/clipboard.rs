@@ -1,6 +1,8 @@
 //! Appunti. Al programma si offre sempre un testo: che cosa contengano, e se lui li possa leggere, lo dice il servizio
 //! grafico quando li chiede. Ciò che copia si ritira subito, così resta anche dopo la sua fine.
 
+use alloc::vec::Vec;
+
 use crate::objects::{MAX_OBJECTS, Object};
 use crate::server::{Action, Server};
 use crate::wire::Event;
@@ -9,13 +11,19 @@ use crate::wire::Event;
 const TEXTS: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 /// Con cui i gestori delle password chiedono di non conservare un testo.
 const SECRET: &[u8] = b"x-kde-passwordManagerHint";
+/// Formati di una sorgente, al massimo.
+const MAX_FORMATS: usize = 256;
 
-/// Ciò che un programma mette negli appunti.
-#[derive(Clone, Copy, Debug, Default)]
+/// Ciò che un programma mette negli appunti, o trascina.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Copied {
     /// Posizione in [`TEXTS`] del nome migliore.
     text: Option<usize>,
     is_secret: bool,
+    /// Tutti i formati, che servono per trascinare.
+    pub(crate) formats: Vec<Vec<u8>>,
+    /// Azioni possibili trascinando.
+    pub(crate) actions: u32,
 }
 
 impl Copied {
@@ -23,6 +31,9 @@ impl Copied {
         let text = TEXTS.iter().position(|text| text.as_bytes() == format);
         self.text = self.text.into_iter().chain(text).min();
         self.is_secret |= format == SECRET;
+        if self.formats.len() < MAX_FORMATS {
+            self.formats.push(format.to_vec());
+        }
     }
 }
 
@@ -41,13 +52,10 @@ impl<F> Server<F> {
         let Some((_, Object::DataSource(copied))) = self.objects.get(&source) else {
             return;
         };
-        let copied = *copied;
+        let (is_text, is_secret) = (copied.text.is_some(), copied.is_secret);
         self.selection = Some(source);
-        if copied.text.is_some() {
-            self.actions.push_back(Action::Copy {
-                source,
-                is_secret: copied.is_secret,
-            });
+        if is_text {
+            self.actions.push_back(Action::Copy { source, is_secret });
             self.offer_clipboard();
         }
     }
@@ -85,14 +93,20 @@ impl<F> Server<F> {
         }
     }
 
-    pub(crate) fn offer_to(&mut self, device: u32, version: u32) {
-        // Un programma che non elimina le offerte vecchie non ne riceve di nuove.
+    /// Un oggetto creato dal servizio. Un programma che non elimina le offerte vecchie non ne riceve di nuove.
+    pub(crate) fn new_offer(&mut self, version: u32, object: Object<F>) -> Option<u32> {
         if self.objects.len() >= MAX_OBJECTS || self.last_offer == u32::MAX {
-            return;
+            return None;
         }
         self.last_offer += 1;
-        let offer = self.last_offer;
-        self.objects.insert(offer, (version, Object::DataOffer));
+        self.objects.insert(self.last_offer, (version, object));
+        Some(self.last_offer)
+    }
+
+    pub(crate) fn offer_to(&mut self, device: u32, version: u32) {
+        let Some(offer) = self.new_offer(version, Object::DataOffer) else {
+            return;
+        };
         self.send(Event::new(device, 0).number(offer));
         for text in TEXTS {
             self.send(Event::new(offer, 0).text(text));

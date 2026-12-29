@@ -3,6 +3,7 @@
 use alloc::rc::Rc;
 
 use crate::clipboard::Copied;
+use crate::drag::Offered;
 use crate::surface::{Buffer, Pool, Positioner, Region};
 
 /// `wl_display`, che esiste dall'inizio.
@@ -44,12 +45,14 @@ pub(crate) enum Object<F> {
     Frame,
     ShapeManager,
     Shape,
-    /// Appunti e trascinamenti, che per ora non escono dal programma.
+    /// Appunti e trascinamenti. I secondi non escono dal programma.
     DataManager,
     DataSource(Copied),
     DataDevice,
     /// Gli appunti, offerti al programma.
     DataOffer,
+    /// Dati trascinati sopra una superficie.
+    DragOffer(Offered),
 }
 
 /// Ciò che il programma può creare dal registro: nome, versione e oggetto.

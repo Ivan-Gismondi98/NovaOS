@@ -7,6 +7,9 @@ pub(crate) const MINIMUM: (i32, i32) = (320, 200);
 /// Il testo scritto dall'utente: posizione e dimensioni della striscia, un quadrato per lettera.
 pub(crate) const TEXT: [i32; 4] = [8, 8, 300, 20];
 pub(crate) const MENU: (i32, i32) = (96, 64);
+/// L'immagine che segue il puntatore mentre si trascina il testo, e la sua distanza.
+pub(crate) const DRAGGED: (i32, i32) = (48, 24);
+pub(crate) const SHIFT: (i32, i32) = (6, 10);
 
 const LETTER: i32 = 20;
 const MARK: i32 = 12;
@@ -52,6 +55,22 @@ impl Drawing {
             (false, true) => [70, 88, 130],
             (false, false) => [120, 60, 70],
         }
+    }
+
+    pub(crate) fn dragged(&self, x: i32, y: i32) -> [u8; 3] {
+        let (width, height) = DRAGGED;
+        let is_edge = x < 2 || y < 2 || x >= width - 2 || y >= height - 2;
+        if is_edge {
+            [90, 220, 170]
+        } else {
+            self.letter(x - 4, y - 4)
+        }
+    }
+
+    /// Il testo lasciato in un punto si aggiunge a quello che c'è, e lascia un segno.
+    pub(crate) fn drop_text(&mut self, place: (i32, i32), text: &str) {
+        self.marks.push(place);
+        self.text.push_str(text);
     }
 
     /// La metà inferiore del menu cancella tutto.

@@ -1704,6 +1704,25 @@ impl Session {
         self.click_secondary_at(x, y)
     }
 
+    /// Trascina tra due punti della finestra in uso, e guarda prima di rilasciare.
+    pub(crate) fn drag_inside(&mut self, from: (i32, i32), to: (i32, i32), name: &str) -> Outcome {
+        let from = self.inside(from)?;
+        let (x, y) = self.inside(to)?;
+        self.lift_from(from, Target::Place(x, y), name)
+    }
+
+    /// Lo stesso con un dito, che poi si alza.
+    pub(crate) fn drag_inside_with_a_finger(
+        &mut self,
+        from: (i32, i32),
+        to: (i32, i32),
+        name: &str,
+    ) -> Outcome {
+        let from = self.inside(from)?;
+        let (x, y) = self.inside(to)?;
+        self.carry_finger(from, Target::Place(x, y), name)
+    }
+
     /// Porta il puntatore su un componente, senza premere.
     pub(crate) fn point_to(&mut self, part: Part, label: &str) -> Outcome {
         let (x, y) = self.center(part, label)?;

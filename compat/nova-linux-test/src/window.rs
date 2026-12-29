@@ -1,17 +1,17 @@
 //! Una finestra, con il protocollo Wayland e senza librerie: disegno in memoria condivisa, una superficie dentro
-//! l'altra, un menu, puntatore, tastiera e appunti.
+//! l'altra, un menu, puntatore, tastiera, appunti e trascinamento.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_int, c_void};
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, PipeReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::{env, ptr, slice};
 
-use crate::drawing::{Drawing, MENU, MINIMUM, SIZE, TEXT};
+use crate::drawing::{DRAGGED, Drawing, MENU, MINIMUM, SHIFT, SIZE, TEXT};
 use crate::{READ, WRITE, mmap, munmap};
 
 const DISPLAY: u32 = 1;
@@ -22,6 +22,8 @@ const COPY: u32 = 46;
 const PASTE: u32 = 47;
 /// Formato dei testi negli appunti.
 const TEXT_FORMAT: &str = "text/plain;charset=utf-8";
+/// L'unica azione di chi trascina e di chi riceve.
+const COPY_ACTION: i32 = 1;
 const PRIMARY: u32 = 0x110;
 const SECONDARY: u32 = 0x111;
 
@@ -232,6 +234,18 @@ struct Window {
     offer: u32,
     /// Ciò che il programma ha copiato.
     copied: (u32, String),
+    dragged: Option<Dragged>,
+}
+
+/// Il testo che l'utente sta trascinando.
+struct Dragged {
+    source: u32,
+    icon: u32,
+    offer: u32,
+    /// Superficie sotto il puntatore, e dove.
+    pointed: (u32, (i32, i32)),
+    /// Da cui arriva il testo, dopo il rilascio.
+    reader: Option<PipeReader>,
 }
 
 struct Menu {
@@ -326,6 +340,7 @@ pub(crate) fn run() -> io::Result<()> {
         device,
         offer: 0,
         copied: (0, String::new()),
+        dragged: None,
     };
     while let Some((object, kind, data)) = window.connection.receive()? {
         if !window.handle(object, kind, &data)? {
@@ -374,6 +389,14 @@ impl Window {
                 let mut file = self.connection.file.take().ok_or(io::ErrorKind::NotFound)?;
                 file.write_all(self.copied.1.as_bytes())?;
             }
+            _ if self
+                .dragged
+                .as_ref()
+                .is_some_and(|dragged| dragged.source == object) =>
+            {
+                self.give(kind)?;
+            }
+            1..=4 if object == self.device => self.receive_dragged(kind, data)?,
             5 if object == self.device => self.offer = number(data, 0) as u32,
             _ if object == self.pointer => self.point(kind, data)?,
             _ if object == self.keyboard => return self.press(kind, data),
@@ -398,6 +421,10 @@ impl Window {
                     self.drawing.choose(y);
                     self.close_menu()?;
                     self.draw_text()?;
+                } else if surface == self.text && button == PRIMARY {
+                    if !self.drawing.text.is_empty() {
+                        return self.drag(number(data, 0));
+                    }
                 } else if surface == self.surface && button == PRIMARY {
                     self.drawing.marks.push((x, y));
                 } else if surface == self.surface && button == SECONDARY {
@@ -463,6 +490,93 @@ impl Window {
         Ok(())
     }
 
+    /// Trascina il testo, con un'immagine che segue il puntatore.
+    fn drag(&mut self, serial: i32) -> io::Result<()> {
+        let [source, icon] = [(); 2].map(|()| self.connection.object());
+        self.send(self.clipboard, 0, &[source as i32])?;
+        let request = Request::new(source, 0).text(TEXT_FORMAT);
+        self.connection.send(request, None)?;
+        self.send(source, 2, &[COPY_ACTION])?;
+        self.send(self.compositor, 0, &[icon as i32])?;
+        let start = [source, self.text, icon].map(u32::cast_signed);
+        self.send(self.device, 0, &[&start[..], &[serial]].concat())?;
+        self.dragged = Some(Dragged {
+            source,
+            icon,
+            offer: 0,
+            pointed: (0, (0, 0)),
+            reader: None,
+        });
+        self.show_at(icon, SHIFT, DRAGGED, Drawing::dragged)
+    }
+
+    /// Il puntatore che trascina passa sulle superfici, o lascia il testo.
+    fn receive_dragged(&mut self, kind: u32, data: &[u8]) -> io::Result<()> {
+        let Some(dragged) = &mut self.dragged else {
+            return Ok(());
+        };
+        match kind {
+            1 => {
+                dragged.pointed = (number(data, 1) as u32, position(data, 2));
+                dragged.offer = number(data, 4) as u32;
+                let offer = dragged.offer;
+                // Il testo non si può lasciare dov'è già.
+                if dragged.pointed.0 == self.surface {
+                    self.send(offer, 4, &[COPY_ACTION, COPY_ACTION])?;
+                    let request = Request::new(offer, 0).with(&[number(data, 0)]);
+                    self.connection.send(request.text(TEXT_FORMAT), None)?;
+                }
+            }
+            2 => {
+                let offer = std::mem::take(&mut dragged.offer);
+                self.send(offer, 2, &[])?;
+            }
+            3 => dragged.pointed.1 = position(data, 1),
+            4 => {
+                let (reader, writer) = io::pipe()?;
+                dragged.reader = Some(reader);
+                let request = Request::new(dragged.offer, 1).text(TEXT_FORMAT);
+                let writer = File::from(OwnedFd::from(writer));
+                self.connection.send(request, Some(&writer))?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Risponde a chi riceve il testo, che è questo stesso programma.
+    fn give(&mut self, kind: u32) -> io::Result<()> {
+        match kind {
+            1 => {
+                let mut file = self.connection.file.take().ok_or(io::ErrorKind::NotFound)?;
+                file.write_all(self.drawing.text.as_bytes())?;
+                drop(file);
+                let Some(dragged) = &mut self.dragged else {
+                    return Ok(());
+                };
+                let mut text = String::new();
+                if let Some(mut reader) = dragged.reader.take() {
+                    reader.read_to_string(&mut text)?;
+                }
+                let (offer, place) = (dragged.offer, dragged.pointed.1);
+                self.drawing.drop_text(place, &text);
+                self.send(offer, 3, &[])?;
+                self.send(offer, 2, &[])?;
+                self.draw_text()?;
+                self.draw()
+            }
+            // Annullato, oppure finito.
+            2 | 4 => {
+                if let Some(dragged) = self.dragged.take() {
+                    self.send(dragged.source, 1, &[])?;
+                    self.send(dragged.icon, 0, &[])?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn open_menu(&mut self, x: i32, y: i32, serial: i32) -> io::Result<()> {
         const TOP_LEFT: i32 = 5;
         const BOTTOM_RIGHT: i32 = 8;
@@ -509,6 +623,17 @@ impl Window {
     fn show(
         &mut self,
         surface: u32,
+        size: (i32, i32),
+        paint: impl Fn(&Drawing, i32, i32) -> [u8; 3],
+    ) -> io::Result<()> {
+        self.show_at(surface, (0, 0), size, paint)
+    }
+
+    /// Come [`Self::show`], spostando la superficie.
+    fn show_at(
+        &mut self,
+        surface: u32,
+        shift: (i32, i32),
         (width, height): (i32, i32),
         paint: impl Fn(&Drawing, i32, i32) -> [u8; 3],
     ) -> io::Result<()> {
@@ -554,7 +679,7 @@ impl Window {
             &[picture as i32, 0, width, height, width * 4, FORMAT],
         )?;
         self.send(pool, 1, &[])?;
-        self.send(surface, 1, &[picture as i32, 0, 0])?;
+        self.send(surface, 1, &[picture as i32, shift.0, shift.1])?;
         self.send(surface, 2, &[0, 0, width, height])?;
         self.send(surface, 6, &[])?;
         self.send(picture, 0, &[])?;
