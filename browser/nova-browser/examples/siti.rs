@@ -17,10 +17,11 @@ use std::{env, fs, thread};
 
 use comune::Window;
 use nova_browser::{
-    CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE, SETTINGS,
-    SETTINGS_LIST, STOP, TAB, start_local,
+    CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE,
+    SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
+use nova_display_protocol::Modifiers;
 use nova_engine_client::{FIRST_TAB, OWN_TABS};
 use nova_net_simulator::sites::{self, ADS, ANCIENT, BANK, HOME, NAMES, OLD, SHOP, Seen, Sites};
 use nova_net_simulator::tls;
@@ -138,6 +139,44 @@ fn look(test: &mut Test, addresses: &[String]) {
         );
         test.save(&format!("sito-{index}"));
     }
+}
+
+/// Un testo cercato in una pagina.
+fn check_find(test: &mut Test) {
+    const CONTROL: Modifiers = Modifiers {
+        shift: false,
+        control: true,
+        alt: false,
+        system: false,
+    };
+    const PLAIN: Modifiers = Modifiers {
+        control: false,
+        ..CONTROL
+    };
+    test.open("negozio.prova/cerca", "Cerca");
+    test.window.key(0x09, CONTROL);
+    for (text, found) in [
+        ("casa", "1 di 3"),
+        ("casa grande", "1 di 1"),
+        ("(di", "1 di 1"),
+        ("nascosta", "Nessuno"),
+        ("casa", "1 di 3"),
+    ] {
+        test.window.key(0x09, CONTROL);
+        test.window.write(text);
+        test.wait(text, |window| window.has(found));
+        test.rest(20);
+        test.save(&format!("cerca-{}", text.replace(' ', "-")));
+    }
+    // L'ultimo è in fondo alla pagina.
+    test.window.click(FIND_PREVIOUS);
+    test.wait("precedente", |window| window.has("3 di 3"));
+    test.rest(30);
+    test.save("cerca-in-fondo");
+    test.window.key(0x3c, PLAIN);
+    test.wait("da capo", |window| window.has("1 di 3"));
+    test.window.key(0x29, PLAIN);
+    assert!(test.window.find(FIND_PREVIOUS).is_none());
 }
 
 /// Notifiche con permesso, ed eliminazione di ciò che i siti hanno salvato, senza riavviare il motore.
@@ -324,6 +363,7 @@ fn check(test: &mut Test, seen: &Seen) {
     });
     let paid = seen.with("banca.prova/paga");
     assert_eq!(paid, ["POST https://banca.prova/paga [largo=si] somma=100"]);
+    check_find(test);
     test.open("negozio.prova/annunci", "Annunci mostrati");
     let ads = seen.with(ADS);
     assert_eq!(ads.len(), 2);

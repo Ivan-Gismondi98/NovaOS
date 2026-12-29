@@ -11,6 +11,7 @@ use crate::TITLE;
 use crate::address::shown;
 use crate::browser::{Asked, Browser, Cause, Notice, Safety, Shown, plain};
 use crate::downloads;
+use crate::find;
 use crate::pages;
 use crate::settings;
 
@@ -122,6 +123,9 @@ pub(crate) fn layers(
         );
         layer.modality = Modality::None;
         layers.push(layer);
+    }
+    if let Some(found) = browser.find() {
+        layers.push(find::show(found, tabs_height + bar_height, width, scale));
     }
     let state = browser.downloads.current.as_ref();
     layers.extend(state.and_then(|download| downloads::show_state(download, width, height, scale)));

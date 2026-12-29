@@ -422,6 +422,7 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/curioso") => page("Curioso", include_str!("../siti/curioso.html")),
         (SHOP, _, "/annunci") => page("Annunci", include_str!("../siti/annunci.html")),
         (SHOP, _, "/router") => page("Router", include_str!("../siti/router.html")),
+        (SHOP, _, "/cerca") => page("Cerca", include_str!("../siti/cerca.html")),
         (SHOP, _, "/notifiche") => page("", include_str!("../siti/notifiche.html")),
         (SHOP, _, "/schede") => page("", include_str!("../siti/schede.html")),
         (SHOP, _, "/aperta") => page("Aperta", include_str!("../siti/aperta.html")),

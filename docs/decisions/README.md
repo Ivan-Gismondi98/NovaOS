@@ -443,3 +443,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0303](0303-preferiti.md) | Preferiti di NOVA Browser | Approvata per delega, da rivedere |
 | [0304](0304-scaricare-i-file.md) | Scaricare i file dai siti | Approvata per delega, da rivedere |
 | [0305](0305-uso-quotidiano-del-browser.md) | Ingrandire le pagine, nome del sito sempre visibile e server che cambiano connessione | Approvata per delega, da rivedere |
+| [0306](0306-cercare-nella-pagina.md) | Cercare un testo nella pagina | Approvata per delega, da rivedere |

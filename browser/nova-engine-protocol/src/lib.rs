@@ -32,6 +32,8 @@ pub const MAX_HEADERS: usize = 64;
 pub const MAX_HEADER: usize = 16 << 10;
 /// Byte di un testo copiato o incollato.
 pub const MAX_CLIPBOARD: usize = 192 << 10;
+/// Byte di un testo da cercare nella pagina.
+pub const MAX_FOUND: usize = 256;
 /// Voci di un menu a scelta. Il motore tralascia quelle oltre.
 pub const MAX_CHOICES: usize = 1024;
 /// Byte di una voce.
@@ -207,6 +209,15 @@ pub struct Site {
 /// Nome e valore.
 pub type Header = (String, Vec<u8>);
 
+/// Quale risultato di una ricerca nella pagina.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Il primo da dove si trova la selezione, compresa.
+    Here,
+    Next,
+    Previous,
+}
+
 /// Dal browser al motore.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -226,6 +237,8 @@ pub enum Command {
     Scale(u16),
     /// Ingrandisce ciò che la pagina contiene, in percentuale tra [`ZOOMS`]. Vale anche per le prossime della stessa scheda.
     Zoom(u16),
+    /// Cerca un testo di al massimo [`MAX_FOUND`] byte nella pagina, e seleziona un risultato. Senza testo toglie la selezione.
+    Find(String, Step),
     /// Dimensione della pagina visibile. Non deve superare quella della memoria condivisa.
     Resize(Size),
     Move(Point),
@@ -380,6 +393,8 @@ pub enum Event {
     },
     /// Parte successiva di un file, al massimo [`MAX_PART`] byte.
     Piece(u32, Vec<u8>),
+    /// Esito di [`Command::Find`]: posizione di quello selezionato, da 1, e quanti sono. Entrambi 0 se non ce n'è.
+    Found(u32, u32),
     /// Il file è completo, oppure si è interrotto.
     Downloaded(u32, bool),
     /// La pagina vuole mostrare una notifica. Chi la riceve controlla se può.

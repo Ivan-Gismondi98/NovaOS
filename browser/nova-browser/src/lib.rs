@@ -11,6 +11,7 @@ mod browser;
 mod choices;
 mod downloads;
 mod engine;
+mod find;
 mod keys;
 mod pages;
 mod settings;
@@ -22,6 +23,7 @@ pub use downloads::{Keeper, PLACE, SAVE, STOP};
 pub use engine::start;
 #[cfg(target_os = "linux")]
 pub use engine::start_local;
+pub use find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS};
 pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST, SMALLER, TRACE,
 };

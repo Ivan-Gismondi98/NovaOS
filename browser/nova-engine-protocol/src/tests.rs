@@ -29,6 +29,9 @@ fn commands() -> Vec<Command> {
         Command::Reload,
         Command::Scale(150),
         Command::Zoom(300),
+        Command::Find("perché".into(), Step::Here),
+        Command::Find("a".repeat(MAX_FOUND), Step::Previous),
+        Command::Find(String::new(), Step::Next),
         Command::Leave,
         Command::Tab(u32::MAX),
         Command::Show(1),
@@ -164,6 +167,8 @@ fn events() -> Vec<Event> {
         },
         Event::Piece(1, vec![7; MAX_PART]),
         Event::Downloaded(1, true),
+        Event::Found(0, 0),
+        Event::Found(2, 3),
         Event::Notify {
             title: "Ciao".into(),
             text: String::new(),
@@ -284,6 +289,17 @@ fn a_page_cannot_be_infinitely_large_or_small() {
         let data = encode(&Command::Zoom(percent));
         assert!(matches!(
             receive::<Command>(&mut &data[..]),
+            Err(Fault::Format)
+        ));
+    }
+}
+
+#[test]
+fn a_found_text_has_a_place() {
+    for (place, count) in [(1, 0), (0, 1), (3, 2)] {
+        let data = encode(&Event::Found(place, count));
+        assert!(matches!(
+            receive::<Event>(&mut &data[..]),
             Err(Fault::Format)
         ));
     }

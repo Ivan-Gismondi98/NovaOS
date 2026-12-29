@@ -9,6 +9,7 @@
 
 mod downloads;
 mod drawing;
+mod find;
 mod fonts;
 mod input;
 mod network;
@@ -437,7 +438,7 @@ impl Tabs {
 }
 
 /// Un'azione sulla pagina di una scheda.
-fn act(command: Command, view: &WebView, page: &Page) {
+fn act(command: Command, view: &WebView, page: &Rc<Page>) {
     match command {
         Command::Back if view.can_go_back() => drop(view.go_back(1)),
         Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
@@ -445,6 +446,7 @@ fn act(command: Command, view: &WebView, page: &Page) {
         Command::Reload => view.reload(),
         Command::Zoom(percent) => view.set_page_zoom(f32::from(percent) / 100.0),
         Command::Paste(text) => input::paste(text, view, page),
+        Command::Find(text, step) => find::find(&text, step, view, page),
         _ => {
             if matches!(
                 command,

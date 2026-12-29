@@ -4,6 +4,8 @@ use nova_engine_client::{Key, Modifiers};
 
 pub(crate) const C: u16 = 0x06;
 pub(crate) const D: u16 = 0x07;
+pub(crate) const F: u16 = 0x09;
+pub(crate) const G: u16 = 0x0a;
 pub(crate) const L: u16 = 0x0f;
 pub(crate) const R: u16 = 0x15;
 pub(crate) const T: u16 = 0x17;
@@ -14,6 +16,7 @@ pub(crate) const ONE: u16 = 0x1e;
 pub(crate) const NINE: u16 = 0x26;
 pub(crate) const ESCAPE: u16 = 0x29;
 pub(crate) const TAB: u16 = 0x2b;
+pub(crate) const F3: u16 = 0x3c;
 pub(crate) const F5: u16 = 0x3e;
 pub(crate) const F6: u16 = 0x3f;
 pub(crate) const PAGE_UP: u16 = 0x4b;
