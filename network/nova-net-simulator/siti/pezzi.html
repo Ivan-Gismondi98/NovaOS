@@ -69,7 +69,7 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
   if (video.readyState < 3) await once(video, "playing");
   document.title = "Riprende";
   // Il film sa di essere finito solo dopo aver mostrato tutto: la fine va detta lo stesso.
-  while (video.currentTime < 3.9 || video.readyState > 2) await new Promise((done) => setTimeout(done, 50));
+  while (video.currentTime < 3.5 || video.readyState > 2) await new Promise((done) => setTimeout(done, 50));
   source.endOfStream();
   check(source.readyState === "ended", "non finito");
   if (!video.ended) await once(video, "ended");
