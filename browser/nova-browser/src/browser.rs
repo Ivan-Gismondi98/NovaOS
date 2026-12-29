@@ -198,6 +198,32 @@ pub(crate) struct Tab {
     /// Scheda con la pagina che ha aperto questa.
     opener: Option<u32>,
     find: Option<Find>,
+    timing: Option<Timing>,
+}
+
+/// Solo per la prova: tempi di un caricamento, senza dire di quale pagina.
+#[derive(Clone, Copy)]
+struct Timing {
+    start: Instant,
+    arrived: Option<Duration>,
+    first: Option<Duration>,
+    last: Instant,
+    images: u32,
+    longest: Duration,
+}
+
+impl Timing {
+    fn new() -> Self {
+        let start = Instant::now();
+        Self {
+            start,
+            arrived: None,
+            first: None,
+            last: start,
+            images: 0,
+            longest: Duration::ZERO,
+        }
+    }
 }
 
 impl Tab {
@@ -224,6 +250,7 @@ impl Tab {
             is_drawn: false,
             opener: None,
             find: None,
+            timing: None,
         }
     }
 
@@ -279,6 +306,8 @@ pub struct Browser {
     /// Momenti da scrivere nel registro: l'avvio del motore, finché non mostra una pagina.
     started: Option<Instant>,
     opened_first: Option<Instant>,
+    /// Solo per la prova: gesto che aspetta un'immagine.
+    touched: Option<Instant>,
     /// Risorse a cui non si è ancora risposto.
     requests: HashSet<u32>,
     /// Lo schermo più grande: nessuna pagina lo supera. Assente finché non è noto.
@@ -348,6 +377,7 @@ impl Browser {
             unclaimed: None,
             started: None,
             opened_first: None,
+            touched: None,
             requests: HashSet::new(),
             largest: None,
             space: (GUESSED, 100),
@@ -848,6 +878,12 @@ impl Browser {
 
     /// Manda un comando, se serve dopo aver detto di quale scheda parla. Un motore che non lo accetta è finito.
     fn send(&mut self, command: Command) {
+        if matches!(
+            command,
+            Command::Press(..) | Command::Scroll(..) | Command::KeyDown(..)
+        ) {
+            self.touched = Some(Instant::now());
+        }
         let is_common = matches!(
             command,
             Command::Tab(_)
@@ -1052,6 +1088,7 @@ impl Browser {
                 // Il motore ha fatto la sua parte: ora si attende il sito.
                 self.tab.opened = None;
                 self.tab.visit = Some((address.clone(), Instant::now()));
+                self.tab.timing = Some(Timing::new());
                 self.stop_again();
                 let unclaimed = self.unclaimed.take();
                 if unclaimed
@@ -1144,6 +1181,22 @@ impl Browser {
                         println!("Prima pagina in {:?}", start.elapsed());
                     }
                     self.tab.is_drawn = true;
+                    if let Some(start) = self.touched.take() {
+                        let elapsed = start.elapsed();
+                        if elapsed > Duration::from_millis(150) {
+                            println!("TEMPI gesto {} ms", elapsed.as_millis());
+                        }
+                    }
+                    if let Some(timing) = &mut self.tab.timing
+                        && timing.arrived.is_some()
+                    {
+                        timing.first.get_or_insert(timing.start.elapsed());
+                        if timing.images > 0 {
+                            timing.longest = timing.longest.max(timing.last.elapsed());
+                        }
+                        timing.last = Instant::now();
+                        timing.images += 1;
+                    }
                     self.tab.page.picture = Bitmap::new(size.width, size.height, pixels);
                 }
             }
@@ -1173,6 +1226,9 @@ impl Browser {
                 }
                 self.tab.waiting = None;
                 self.tab.opened = None;
+                if let Some(timing) = &mut self.tab.timing {
+                    timing.arrived.get_or_insert(timing.start.elapsed());
+                }
                 self.hear();
                 // Se arriva un'altra parte della cronologia, la pagina attesa è ancora in arrivo.
                 let arrived = self.tab.visit.take_if(|(visited, _)| *visited == address);
@@ -1196,6 +1252,17 @@ impl Browser {
             Event::Loading => self.tab.is_loading = !self.tab.is_stopped,
             Event::Loaded if self.tab.waiting.is_none() => {
                 self.tab.is_loading = false;
+                if let Some(timing) = self.tab.timing.take_if(|timing| timing.arrived.is_some()) {
+                    let ms = |time: Option<Duration>| time.unwrap_or_default().as_millis();
+                    println!(
+                        "TEMPI caricamento: indirizzo {} prima immagine {} completa {} immagini {} attesa più lunga {} ms",
+                        ms(timing.arrived),
+                        ms(timing.first),
+                        timing.start.elapsed().as_millis(),
+                        timing.images,
+                        timing.longest.as_millis()
+                    );
+                }
                 self.tab.is_stopped &= self.tab.visit.is_some();
                 self.tab.opened = None;
             }
