@@ -39,12 +39,15 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 | Blocchi per canale | 128 |
 | Percorso | 960 byte |
 | Memoria condivisa | Una per canale, fino a 4 MiB |
+| Memoria del servizio | 12 MB per ogni volume, programma compreso |
 
 ## Errori
 
 - Una richiesta errata riceve un rifiuto; un protocollo diverso chiude solo quel canale.
 - Chi non legge le risposte perde il canale, senza rallentare gli altri.
 - Dopo un errore del disco durante una modifica **il servizio termina**. Un nuovo avvio riparte dall'ultimo stato coerente: riavviarlo spetta a chi lo ha avviato, di norma il [gestore dei volumi](volumi.md).
+
+Se il servizio si ferma, le applicazioni aperte perdono i propri file fino al nuovo accesso: nessuna sa ancora ricollegarsi da sé. È successo il 29 dicembre 2026 a un utente vero, perché per eliminare un file la libreria elencava in memoria ogni suo blocco e lo spazio finiva. Ora ne basta poca, qualunque sia la dimensione del file: vedere [`rsext4-0008`](../../third_party/README.md).
 
 ## Prove
 

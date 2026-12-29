@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 335 voci, 8 sono complete, 255 funzionano solo in QEMU e 72 sono da fare.
+Su 336 voci, 8 sono complete, 255 funzionano solo in QEMU e 73 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -44,7 +44,7 @@ Su 335 voci, 8 sono complete, 255 funzionano solo in QEMU e 72 sono da fare.
 | 5 | Thread, processi e scheduler | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 15 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
@@ -479,7 +479,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 
 *Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
 
-- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla, anche con il tasto destro. Ogni finestra ha solo i permessi della propria applicazione.
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla con Ctrl+C e Ctrl+V o con il tasto destro. Ogni finestra ha solo i permessi della propria applicazione.
 
 ![RustyTerminal in NOVA OS con la shell del sistema: a sinistra file copiati, spostati, eliminati ed elencati, e una pausa fermata con Ctrl+C; a destra, in NOVA Deep Blue, le modifiche rifiutate senza il permesso](docs/design/prototipo/nova-os-shell.jpg)
 
@@ -618,7 +618,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - `git`, `python3.12`, `perl` e `curl`;
 - `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS, e i programmi che usano PulseAudio. Il microfono richiede il permesso;
 - programmi con finestre che usano Wayland, come la calcolatrice `galculator` e gli editor `l3afpad` e `featherpad`, scritti con GTK e Qt. La cornice è quella di NOVA OS, il testo segue la tastiera scelta nel sistema, e si copia e incolla tra questi programmi e gli altri. Dentro la stessa finestra il testo si trascina, con il mouse o con il dito;
-- [WordCraft](docs/apps/artcraft.md), una delle applicazioni di ArtCraft chieste per RustyStore: la versione ufficiale si apre, scrive e salva nei Documenti. Disegna con il processore, senza scheda grafica.
+- [WordCraft](docs/apps/artcraft.md), una delle applicazioni di ArtCraft chieste per RustyStore: la versione ufficiale si apre, scrive, copia, incolla e salva nei Documenti. Disegna con il processore, senza scheda grafica.
 
 ![WordCraft in NOVA OS, con un documento salvato](docs/design/prototipo/nova-os-wordcraft.jpg)
 

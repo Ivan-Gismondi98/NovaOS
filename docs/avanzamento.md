@@ -135,6 +135,7 @@ Peso 4, conclusa.
 Peso 3, conclusa.
 
 - QEMU, `file`: filesystem ext4 e servizio dei file con permessi
+- da fare: applicazioni che si ricollegano ai file quando il servizio riparte
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
@@ -364,7 +365,7 @@ Peso 3, conclusa.
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
 - QEMU, `linux-finestre`: trascinamento dentro la stessa finestra, con mouse e dito
-- QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, e salva nei documenti
+- QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, copia, incolla e salva nei documenti
 - da fare: le altre applicazioni di ArtCraft
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file

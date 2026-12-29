@@ -2693,8 +2693,9 @@ const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
 /// Il documento salvato da WordCraft si rilegge con il suo programma da riga di comando, su Linux.
 pub(crate) fn check_wordcraft(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    let document = directory.join("Nova.docx");
-    let content = read_file(&volume, "/utenti/1000/documenti/Nova.docx")?;
+    // WordCraft propone come nome il testo.
+    let document = directory.join("NovaNova.docx");
+    let content = read_file(&volume, "/utenti/1000/documenti/NovaNova.docx")?;
     fs::write(&document, content)?;
     let text = crafts::find("wordcraft")?.read_text(&document)?;
     if text.trim() != "NovaNova" {
