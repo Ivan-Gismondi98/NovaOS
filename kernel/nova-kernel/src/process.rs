@@ -14,11 +14,13 @@ use nova_elf::Program;
 use nova_hal::{Access, Exception, Lock, PAGE_SIZE, Position, Redirection};
 use nova_scheduler::{Affinity, Class, Limits, ThreadId};
 
+use crate::deferred::{self, Work};
 use crate::memory::{MemoryError, UserSpace};
-use crate::object::{Account, Capability, Charge, Object, ThreadEnd};
+use crate::object::{Account, Capability, Charge, Event, Object, ThreadEnd};
+use crate::sync::Mutex;
 use crate::threads::{self, SpawnError};
 use crate::wait::{AddressWaiters, Waiters, wait_for};
-use nova_memory::Budget;
+use nova_memory::{Budget, CROSSED};
 
 mod calls;
 
@@ -71,6 +73,24 @@ pub(crate) struct Launch {
     pub(crate) limits: Option<Limits>,
     /// Posto tra gli oggetti di chi lo avvia.
     pub(crate) charge: Charge,
+}
+
+/// Richiesta di [`nova_abi::Call::WatchMemory`], al massimo una per processo.
+struct MemoryWatch {
+    process: u64,
+    event: Arc<Event>,
+    budget: Arc<Budget>,
+}
+
+static MEMORY_WATCHES: Mutex<Vec<MemoryWatch>> = Mutex::new(Vec::new());
+
+/// Avvisa i processi la cui memoria è uscita dai limiti che hanno indicato.
+fn tell_crossed(_: usize) {
+    for watch in &*MEMORY_WATCHES.lock() {
+        if watch.budget.take_crossed() {
+            watch.event.signal();
+        }
+    }
 }
 
 const MAX_OPEN_HANDLES: usize = 256;
@@ -280,6 +300,13 @@ impl Process {
     /// Restituisce memoria e handle, che altri processi possono attendere.
     fn release(&self) {
         let owners = self.space.lock().clear();
+        let mut watches = MEMORY_WATCHES.lock();
+        watches.retain(|watch| watch.process != self.id);
+        if watches.is_empty() {
+            // A riposo lo heap contiene ciò che conteneva prima.
+            watches.shrink_to_fit();
+        }
+        drop(watches);
         // Fuori dal blocco: rilasciare un dispositivo richiede un'attesa.
         drop(owners);
         // Fuori dal blocco: eliminare una capability può risvegliare altri thread.
@@ -340,6 +367,24 @@ impl Process {
         })
     }
 
+    /// Senza evento toglie soltanto la richiesta precedente.
+    fn set_memory_watch(&self, event: Option<Arc<Event>>, low: u64, high: u64) -> Option<()> {
+        // Le pagine possono finire prima che il processo termini: il budget allora non c'è più.
+        let budget = self.space.lock().budget()?;
+        let pages = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
+        let mut watches = MEMORY_WATCHES.lock();
+        watches.retain(|watch| watch.process != self.id);
+        if let Some(event) = event {
+            budget.watch(pages(low), pages(high));
+            watches.push(MemoryWatch {
+                process: self.id,
+                event,
+                budget,
+            });
+        }
+        Some(())
+    }
+
     /// Nanosecondi di processore usati dai thread non ancora terminati.
     pub(crate) fn processor_time(&self) -> u64 {
         let threads = self.threads.lock();
@@ -387,6 +432,16 @@ fn finish_current(outcome: Outcome) -> ! {
 fn on_return(position: Option<Position>) -> Option<Redirection> {
     if threads::with_current_program(|process| process.is_stopping()) {
         finish_current(Outcome::Stopped);
+    }
+    // Chi conta le pagine può farlo mentre tiene dei blocchi: qui non ce ne sono.
+    if CROSSED.load(Ordering::Relaxed) && CROSSED.swap(false, Ordering::SeqCst) {
+        let work = Work {
+            run: tell_crossed,
+            argument: 0,
+        };
+        if deferred::push(work).is_err() {
+            CROSSED.store(true, Ordering::SeqCst);
+        }
     }
     // Fuori da questa memoria c'è il programma che ha chiesto l'interruzione: si trova già dove deve.
     let position =

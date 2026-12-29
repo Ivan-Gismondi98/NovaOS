@@ -74,6 +74,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Random` | Fornisce [numeri casuali](#numeri-casuali) dove il processore non ne ha |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
 | `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Senza handle risponde per il programma che chiama. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |
+| `WatchMemory` | Segnala un evento quando la memoria del processo e dei suoi discendenti esce da un intervallo, una volta sola. Serve ad accorgersi in tempo che sta finendo, senza chiederlo di continuo ([decisione 0288](../decisions/0288-avviso-di-memoria-quasi-piena.md)) |
 | Le altre | Handle, eventi, canali e flussi: vedere [Handle e messaggi](messaggi.md). Avvio di programmi: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md). Uso dei dispositivi: vedere [Dispositivi](dispositivi.md) |
 
 ## Thread

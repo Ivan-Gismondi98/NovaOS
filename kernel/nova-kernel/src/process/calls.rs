@@ -179,6 +179,7 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             process.control(first)?.write_port(port, value)?;
             Ok(0)
         }
+        Call::WatchMemory => process.watch_memory(first, second, third),
         Call::Random => {
             let length = usize::try_from(second).map_err(|_| CallError::Argument)?;
             let mut buffer = [0; MAX_RANDOM];
@@ -685,6 +686,18 @@ impl Process {
             redirection: Redirection::new(entry, stack).ok_or(CallError::Address)?,
         }));
         Ok(0)
+    }
+
+    fn watch_memory(&self, handle: u64, low: u64, high: u64) -> Result<u64, CallError> {
+        let event = match handle {
+            0 => None,
+            handle => match self.object(handle, Rights::SIGNAL)? {
+                Object::Event(event) => Some(event),
+                _ => return Err(CallError::Handle),
+            },
+        };
+        let result = self.set_memory_watch(event, low, high);
+        result.map(|()| 0).ok_or(CallError::Memory)
     }
 
     fn create_channel(&self, address: u64) -> Result<u64, CallError> {
