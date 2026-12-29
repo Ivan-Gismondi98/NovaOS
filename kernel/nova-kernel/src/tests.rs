@@ -526,26 +526,29 @@ fn check_timers() {
     assert!((1..50).contains(&interrupts), "interrupt: {interrupts}");
 
     ORDER.lock().clear();
-    let timers: Vec<_> = (0..time::MAX_TIMERS)
+    // Il kernel può occuparne uno, quello che mostra i messaggi se l'avvio non finisce.
+    let available = time::MAX_TIMERS - 1;
+    let timers: Vec<_> = (0..available)
         .map(|index| start_timer(NEVER, index))
         .collect();
     let extra = Work {
         run: record,
         argument: 0,
     };
+    let last = time::after(Duration::from_millis(NEVER), extra);
     assert!(
-        time::after(Duration::ZERO, extra).is_err(),
+        last.is_err() || time::after(Duration::ZERO, extra).is_err(),
         "limite dei timer ignorato"
     );
-    assert!(timers.into_iter().all(time::cancel));
-    for index in 0..time::MAX_TIMERS {
+    assert!(timers.into_iter().chain(last).all(time::cancel));
+    for index in 0..available {
         start_timer(5, index);
     }
     // `sleep` non è disponibile finché tutti i timer sono occupati.
-    while ORDER.lock().len() < time::MAX_TIMERS {
+    while ORDER.lock().len() < available {
         threads::yield_now();
     }
-    assert!(ORDER.lock().iter().copied().eq(0..time::MAX_TIMERS));
+    assert!(ORDER.lock().iter().copied().eq(0..available));
     println!("Timer provati");
 }
 
