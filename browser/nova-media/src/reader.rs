@@ -1,6 +1,7 @@
 //! Legge il file e lo decodifica, un poco prima di quando serve.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -13,11 +14,12 @@ use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Tr
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::{MetadataOptions, StandardTag};
 use symphonia::core::packet::Packet;
-use symphonia::core::units::{Time, TimeBase};
+use symphonia::core::units::{Time, TimeBase, Timestamp};
 
 use crate::feed::{Cursor, Feed};
 use crate::player::{Info, News};
-use crate::{Frame, Picture, RATE, audio, picture};
+use crate::source::{End, Next, Place, Source, Taken};
+use crate::{Frame, Picture, RATE, audio, picture, webm};
 
 /// Immagini pronte in attesa: in 1080p ciascuna pesa 8 MB.
 const PICTURES: usize = 5;
@@ -43,6 +45,15 @@ pub(crate) struct Ready {
     /// L'ultimo salto riuscito, finché chi mostra non lo vede.
     pub(crate) landed: Option<f64>,
     pub(crate) is_closed: bool,
+    /// Non arrivano altre immagini, o altro suono, anche se dell'altro ce n'è ancora.
+    pub(crate) has_all_pictures: bool,
+    pub(crate) has_all_sound: bool,
+    /// Mancano le immagini perché la pagina non le ha ancora consegnate, e non perché il computer è lento.
+    pub(crate) is_missing: bool,
+    /// Quante volte la pagina ha cambiato qualcosa nel film che consegna.
+    pub(crate) changes: u64,
+    /// La fine di un film consegnato dalla pagina, in secondi.
+    pub(crate) duration: Option<f64>,
 }
 
 impl Ready {
@@ -51,8 +62,9 @@ impl Ready {
         self.seek.is_none()
             && (self.is_ended
                 || self.is_stuffed()
-                || (info.size.is_none() || self.pictures.len() >= 2)
+                || (info.size.is_none() || self.has_all_pictures || self.pictures.len() >= 2)
                     && (!info.has_sound
+                        || self.has_all_sound
                         || self.sound.len() as f64 >= SOUND / 3.0 * f64::from(RATE)))
     }
 }
@@ -112,9 +124,12 @@ struct Reader {
 }
 
 /// Legge fino alla chiusura. `tell` riceve [`News::Known`] appena si sa che cosa c'è nel file, oppure l'errore.
-pub(crate) fn run(feed: &Feed, shared: &Shared, tell: &dyn Fn(News)) {
+pub(crate) fn run(feed: &Feed, source: Option<&Source>, shared: &Shared, tell: &dyn Fn(News)) {
     // Una libreria che si interrompe su un file rovinato non deve portare con sé la pagina.
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        if let Some(source) = source {
+            return read_source(source, shared, tell);
+        }
         let (mut reader, info) = Reader::open(feed)?;
         tell(News::Known(info));
         reader.read(shared)
@@ -385,17 +400,14 @@ impl Reader {
                 .as_secs_f64();
             // L'immagine di quell'istante comincia un poco prima.
             let end = time + length.max(0.02);
-            // Se il computer non fa in tempo, quelle in ritardo si saltano. Non tutte: qualcosa si deve vedere.
-            let is_late = end < shared.lock().now && time - self.made < SLOWEST;
-            let is_wanted = end > self.from && !is_late;
-            if let Some(picture) = video.decoder.decode(&packet.data, is_wanted)? {
-                self.made = time;
-                let mut ready = shared.lock();
-                if ready.seek.is_none() {
-                    ready.pictures.push_back((time, picture));
-                }
-                shared.changed.notify_all();
-            }
+            show(
+                &mut video.decoder,
+                &packet.data,
+                time..end,
+                self.from,
+                &mut self.made,
+                shared,
+            )?;
         } else if let Some(sound) = self
             .sound
             .as_mut()
@@ -421,7 +433,213 @@ impl Reader {
     }
 }
 
+/// Decodifica un'immagine e la mette in attesa, se serve ancora. `made` è l'ultima preparata.
+fn show(
+    decoder: &mut picture::Decoder,
+    data: &[u8],
+    time: Range<f64>,
+    from: f64,
+    made: &mut f64,
+    shared: &Shared,
+) -> Result<(), String> {
+    // Se il computer non fa in tempo, quelle in ritardo si saltano. Non tutte: qualcosa si deve vedere.
+    let is_late = time.end < shared.lock().now && time.start - *made < SLOWEST;
+    let is_wanted = time.end > from && !is_late;
+    if let Some(picture) = decoder.decode(data, is_wanted)? {
+        *made = time.start;
+        let mut ready = shared.lock();
+        if ready.seek.is_none() {
+            ready.pictures.push_back((time.start, picture));
+        }
+        shared.changed.notify_all();
+    }
+    Ok(())
+}
+
+/// Come [`Reader::read`], per un film che la pagina consegna a tratti: immagini e suono si prendono ciascuno dal suo posto.
+fn read_source(source: &Source, shared: &Shared, tell: &dyn Fn(News)) -> Result<(), String> {
+    let mut tracks = Tracks::default();
+    // Le tracce che ci sono e la durata, dopo averle dette.
+    let mut known: Option<([bool; 2], Option<f64>)> = None;
+    loop {
+        let (now, seen, room) = {
+            let mut ready = shared.lock();
+            if ready.is_closed {
+                return Ok(());
+            }
+            if known.is_some()
+                && let Some(time) = ready.seek.take()
+            {
+                ready.jump(time);
+                tracks.places = [Place::new(time), Place::new(time)];
+                tracks.made = f64::NEG_INFINITY;
+                shared.changed.notify_all();
+            }
+            (ready.now, ready.changes, ready.room())
+        };
+        if source.end() == End::Failed {
+            return Err("la pagina non ha potuto consegnare il film".into());
+        }
+        let duration = source.duration();
+        if known.is_none()
+            && let Some((video, sound)) = source.tracks()
+        {
+            shared.lock().duration = duration.filter(|time| time.is_finite());
+            tell(News::Known(Info {
+                duration: finite(duration),
+                size: video.as_ref().map(|track| track.size),
+                has_sound: sound.is_some(),
+                is_seekable: true,
+                title: None,
+            }));
+            known = Some(([video.is_some(), sound.is_some()], duration));
+        }
+        // Per ogni traccia: se manca qualcosa, e se è finita.
+        let mut is_missing = [false; 2];
+        let mut is_over = [false; 2];
+        if let Some((exists, told)) = &mut known {
+            if *told != duration {
+                *told = duration;
+                shared.lock().duration = duration.filter(|time| time.is_finite());
+                tell(News::Duration(finite(duration)));
+            }
+            // Prima il suono: una pausa si nota più di un'immagine in ritardo.
+            for index in [1, 0] {
+                if !exists[index] {
+                    is_over[index] = true;
+                    continue;
+                }
+                if !room[index] {
+                    continue;
+                }
+                match source.next(index == 0, &mut tracks.places[index], now) {
+                    Next::Taken(sample) if index == 0 => tracks.show(&sample, shared)?,
+                    Next::Taken(sample) => tracks.hear(&sample, shared)?,
+                    Next::Missing => is_missing[index] = true,
+                    Next::Over => is_over[index] = true,
+                }
+            }
+        }
+        let mut ready = shared.lock();
+        ready.is_missing = is_missing[0];
+        [ready.has_all_pictures, ready.has_all_sound] = is_over;
+        ready.is_ended = is_over == [true; 2];
+        shared.changed.notify_all();
+        // Si attende un cambiamento, o il posto per una traccia che ha ancora qualcosa.
+        while !ready.is_closed
+            && ready.changes == seen
+            && (known.is_none() || ready.seek.is_none())
+            && (0..2).all(|index| {
+                known.is_none() || is_missing[index] || is_over[index] || !ready.room()[index]
+            })
+        {
+            ready = shared
+                .changed
+                .wait(ready)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
+/// Immagini e suono di un film consegnato a tratti.
+struct Tracks {
+    places: [Place; 2],
+    picture: picture::Decoder,
+    sound: Option<(Arc<webm::Track>, audio::Decoder)>,
+    made: f64,
+    errors: u32,
+}
+
+impl Default for Tracks {
+    fn default() -> Self {
+        Self {
+            places: [Place::new(0.0), Place::new(0.0)],
+            picture: picture::Decoder::new(),
+            sound: None,
+            made: f64::NEG_INFINITY,
+            errors: 0,
+        }
+    }
+}
+
+impl Tracks {
+    fn show(&mut self, sample: &Taken, shared: &Shared) -> Result<(), String> {
+        let result = show(
+            &mut self.picture,
+            &sample.data,
+            sample.time..sample.time + sample.duration,
+            self.places[0].from(),
+            &mut self.made,
+            shared,
+        );
+        match result {
+            Ok(()) => self.errors = 0,
+            Err(error) if self.errors >= MAX_ERRORS => return Err(error),
+            Err(_) => self.errors += 1,
+        }
+        Ok(())
+    }
+
+    fn hear(&mut self, sample: &Taken, shared: &Shared) -> Result<(), String> {
+        // Un'altra qualità ha un altro inizio.
+        if self
+            .sound
+            .as_ref()
+            .is_none_or(|(track, _)| **track != *sample.track)
+        {
+            let decoder = audio::Decoder::for_track(&sample.track)
+                .ok_or("suono in un formato che non si conosce")?;
+            self.sound = Some((sample.track.clone(), decoder));
+        }
+        let Some((_, decoder)) = &mut self.sound else {
+            return Ok(());
+        };
+        if sample.is_jump {
+            decoder.reset();
+        }
+        let packet = Packet::new(
+            0,
+            Timestamp::new(0),
+            symphonia::core::units::Duration::new(0),
+            &*sample.data,
+        );
+        let frames = decoder.decode(&packet);
+        let mut ready = shared.lock();
+        if ready.seek.is_none() {
+            ready.add_sound(sample.time, &frames);
+        }
+        shared.changed.notify_all();
+        Ok(())
+    }
+}
+
+fn finite(seconds: Option<f64>) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds?).ok()
+}
+
 impl Ready {
+    /// Si riparte da `time`.
+    fn jump(&mut self, time: f64) {
+        self.seek = None;
+        self.landed = Some(time);
+        self.pictures.clear();
+        self.sound.clear();
+        self.sound_start = time;
+        self.now = time;
+        self.is_ended = false;
+        self.has_all_pictures = false;
+        self.has_all_sound = false;
+        self.is_missing = false;
+    }
+
+    /// Se c'è posto per altre immagini, e per altro suono.
+    fn room(&self) -> [bool; 2] {
+        [
+            self.pictures.len() < PICTURES,
+            (self.sound.len() as f64) < SOUND * f64::from(RATE),
+        ]
+    }
+
     /// Aggiunge suono che nel file comincia a `time`. Un buco diventa silenzio, ciò che c'è già si salta.
     fn add_sound(&mut self, time: f64, frames: &[Frame]) {
         let rate = f64::from(RATE);

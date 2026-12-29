@@ -6,7 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_media::{
-    Feed, Fetch, Frame, News, Picture, Player, RATE, Screen, Speaker, Support, support,
+    End, Feed, Fetch, Frame, News, Picture, Player, RATE, Refusal, Screen, Source, Speaker,
+    Support, source_support, support,
 };
 
 const COLORS: [[u8; 3]; 4] = [[0, 0, 255], [0, 255, 0], [255, 0, 0], [255, 255, 255]];
@@ -59,6 +60,7 @@ impl Speaker for Horn {
 #[derive(Default)]
 struct Wall {
     news: Mutex<Vec<News>>,
+    widths: Mutex<Vec<u32>>,
     /// Il colore al centro, e quanto suono era uscito quando è comparso.
     colors: Mutex<Vec<(usize, u64)>>,
     pictures: AtomicU64,
@@ -68,6 +70,7 @@ struct Wall {
 impl Screen for Wall {
     fn show(&self, picture: Picture) {
         self.pictures.fetch_add(1, Ordering::Relaxed);
+        self.widths.lock().unwrap().push(picture.width);
         assert_eq!(
             picture.pixels.len(),
             (picture.width * picture.height * 4) as usize
@@ -549,5 +552,358 @@ fn what_can_be_played() {
         "application/vnd.apple.mpegurl",
     ] {
         assert_eq!(support(kind), Support::No, "{kind}");
+    }
+}
+
+/// Le stesse immagini di [`FILM`] da sole, in due misure, e lo stesso suono.
+const SMALL: &[u8] = include_bytes!("file/pezzi-piccolo.webm");
+const LARGE: &[u8] = include_bytes!("file/pezzi-grande.webm");
+const TUNE: &[u8] = include_bytes!("file/pezzi-suono.webm");
+
+/// L'inizio di un file WebM, e i suoi tratti.
+fn cut(data: &[u8]) -> (&[u8], Vec<&[u8]>) {
+    let mark = [0x1F, 0x43, 0xB6, 0x75];
+    let places: Vec<_> = (0..data.len() - 4)
+        .filter(|place| data[*place..*place + 4] == mark)
+        .collect();
+    let ends = places.iter().skip(1).copied().chain([data.len()]);
+    let parts = places
+        .iter()
+        .zip(ends)
+        .map(|(start, end)| &data[*start..end]);
+    (&data[..places[0]], parts.collect())
+}
+
+/// Una pagina che consegna un film.
+struct Page {
+    test: Test,
+    source: Source,
+    video: u32,
+    sound: u32,
+}
+
+impl Page {
+    fn new() -> Self {
+        let source = Source::new();
+        let test = Test::new(source.link().as_bytes(), false);
+        let video = source.add_buffer("video/webm; codecs=\"vp9\"").unwrap();
+        let sound = source.add_buffer("audio/webm; codecs=\"opus\"").unwrap();
+        Self {
+            test,
+            source,
+            video,
+            sound,
+        }
+    }
+
+    fn ranges(&self, id: u32) -> Vec<(f64, f64)> {
+        let round = |time: f64| (time * 10.0).round() / 10.0;
+        let ranges = self.source.buffered(id).into_iter();
+        ranges
+            .map(|range| (round(range.start), round(range.end)))
+            .collect()
+    }
+
+    fn count(&self, is_it: impl Fn(&News) -> bool) -> usize {
+        let news = self.test.wall.news.lock().unwrap();
+        news.iter().filter(|news| is_it(news)).count()
+    }
+}
+
+#[test]
+fn a_page_can_give_a_film_in_pieces() {
+    let _quiet = quiet();
+    let page = Page::new();
+    let (video, pictures) = cut(SMALL);
+    let (sound, notes) = cut(TUNE);
+    page.source.append(page.video, video).unwrap();
+    assert_eq!(page.count(|news| matches!(news, News::Known(_))), 0);
+    page.source.append(page.sound, sound).unwrap();
+    let News::Known(info) = page
+        .test
+        .wait("contenuto", |news| matches!(news, News::Known(_)))
+    else {
+        panic!()
+    };
+    assert_eq!((info.size, info.has_sound), (Some((320, 180)), true));
+    page.test.player.play();
+    // Il suono arriva tutto. Le immagini arrivano fino a metà, e poi mancano per un po'.
+    for part in &notes {
+        page.source.append(page.sound, part).unwrap();
+    }
+    let half = pictures.len() / 2;
+    for part in &pictures[..half] {
+        page.source.append(page.video, part).unwrap();
+    }
+    page.test.wait("parte", |news| *news == News::Playing);
+    page.test.wait("attesa", |news| *news == News::Waiting);
+    let end = page.source.buffered(page.video)[0].end;
+    let Some(News::Position(time)) = page
+        .test
+        .wall
+        .news
+        .lock()
+        .unwrap()
+        .iter()
+        .rfind(|news| matches!(news, News::Position(_)))
+        .cloned()
+    else {
+        panic!()
+    };
+    assert!(
+        (time - end).abs() < 0.3,
+        "si ferma a {time}, e c'è fino a {end}"
+    );
+    assert_eq!(page.test.player.buffered().len(), 1);
+    // Un pezzo può finire a metà di un'immagine.
+    for part in pictures[half..].iter().flat_map(|part| part.chunks(700)) {
+        page.source.append(page.video, part).unwrap();
+    }
+    page.source.set_end(End::Complete);
+    page.test.wait("fine", |news| *news == News::Ended);
+    let colors = page.test.wall.colors.lock().unwrap();
+    for color in 0..4 {
+        let (_, heard) = *colors.iter().find(|(shown, _)| *shown == color).unwrap();
+        let error = heard as f64 / f64::from(RATE) - color as f64;
+        assert!(error.abs() < 0.06, "{color}: {error}");
+        assert_eq!(page.test.note(color * RATE as usize + 9600), Some(color));
+    }
+    assert!(colors.is_sorted_by_key(|(color, _)| *color));
+    assert!(colors.len() >= 100, "{}", colors.len());
+}
+
+#[test]
+fn a_page_can_jump_and_change_quality() {
+    let _quiet = quiet();
+    let page = Page::new();
+    let (small, small_parts) = cut(SMALL);
+    let (large, large_parts) = cut(LARGE);
+    page.source.append(page.sound, TUNE).unwrap();
+    page.source.append(page.video, small).unwrap();
+    page.source.append(page.video, small_parts[0]).unwrap();
+    page.test
+        .wait("contenuto", |news| matches!(news, News::Known(_)));
+    // Si salta dove non c'è ancora nulla: arriva dopo, ed è di un'altra qualità.
+    page.test.player.seek(2.5);
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(page.count(|news| matches!(news, News::Seeked(_))), 0);
+    page.source.abort(page.video);
+    page.source.append(page.video, large).unwrap();
+    for part in &large_parts[2..] {
+        page.source.append(page.video, part).unwrap();
+    }
+    page.test.wait("salto", |news| *news == News::Seeked(2.5));
+    assert_eq!(
+        page.ranges(page.video).len(),
+        2,
+        "{:?}",
+        page.ranges(page.video)
+    );
+    page.source.set_end(End::Complete);
+    page.test.player.play();
+    page.test.wait("fine", |news| *news == News::Ended);
+    let colors = page.test.wall.colors.lock().unwrap();
+    let seen: Vec<_> = colors
+        .iter()
+        .map(|(color, _)| *color)
+        .skip_while(|color| *color == 0)
+        .collect();
+    assert!(
+        seen.is_sorted() && seen.first() == Some(&2) && seen.last() == Some(&3),
+        "{seen:?}"
+    );
+    assert_eq!(page.test.wall.widths.lock().unwrap().last(), Some(&640));
+    assert_eq!(page.test.note(RATE as usize + 9600), Some(3));
+}
+
+#[test]
+fn a_better_quality_replaces_what_is_already_there() {
+    let _quiet = quiet();
+    let page = Page::new();
+    page.source.append(page.sound, TUNE).unwrap();
+    page.source.append(page.video, SMALL).unwrap();
+    page.test.player.play();
+    page.test.wait("parte", |news| *news == News::Playing);
+    let (start, parts) = cut(LARGE);
+    page.source.append(page.video, start).unwrap();
+    // Dal secondo 1 in poi: l'immagine chiave vecchia era a 1,5, e non si deve vedere nulla di rovinato.
+    for part in &parts[1..] {
+        page.source.append(page.video, part).unwrap();
+    }
+    assert_eq!(page.ranges(page.video), [(0.0, 4.0)]);
+    page.source.set_end(End::Complete);
+    page.test.wait("fine", |news| *news == News::Ended);
+    let colors = page.test.wall.colors.lock().unwrap();
+    assert!(colors.is_sorted_by_key(|(color, _)| *color));
+    assert!(colors.len() >= 100, "{}", colors.len());
+    let widths = page.test.wall.widths.lock().unwrap();
+    assert_eq!(
+        widths
+            .iter()
+            .position(|width| *width == 640)
+            .map(|place| place.abs_diff(30) < 6),
+        Some(true)
+    );
+    assert_eq!(page.count(|news| *news == News::Waiting), 0);
+}
+
+#[test]
+fn what_a_page_gives_is_kept_in_order() {
+    let source = Source::new();
+    let video = source.add_buffer("video/webm; codecs=vp9").unwrap();
+    let ranges = || -> Vec<(i64, i64)> {
+        let tenths = |time: f64| (time * 10.0).round() as i64;
+        let ranges = source.buffered(video).into_iter();
+        ranges
+            .map(|range| (tenths(range.start), tenths(range.end)))
+            .collect()
+    };
+    let (start, parts) = cut(LARGE);
+    assert_eq!(source.duration(), None);
+    assert!(matches!(
+        source.append(video, parts[0]),
+        Err(Refusal::Damaged(_))
+    ));
+    source.append(video, start).unwrap();
+    assert!(
+        source
+            .duration()
+            .is_some_and(|time| (time - 4.0).abs() < 0.1)
+    );
+    // In qualunque ordine, e due volte.
+    for index in [3, 1, 1, 0] {
+        source.append(video, parts[index]).unwrap();
+    }
+    assert_eq!(ranges(), [(0, 20), (30, 40)]);
+    // Togliere un tratto toglie anche ciò che non si capisce più.
+    source.remove(video, 0.5..0.6);
+    assert_eq!(ranges(), [(0, 5), (10, 20), (30, 40)]);
+    source.set_offset(video, 10.0);
+    source.append(video, parts[0]).unwrap();
+    assert_eq!(ranges()[3], (100, 110));
+    source.set_offset(video, 0.0);
+    source.set_window(video, 20.0..30.0);
+    source.append(video, parts[2]).unwrap();
+    assert_eq!(ranges().len(), 4, "fuori dagli istanti voluti");
+    source.set_window(video, 0.0..f64::INFINITY);
+    source.remove(video, 0.0..f64::INFINITY);
+    assert_eq!((ranges().len(), source.size()), (0, 0));
+    source.set_sequence(video, true);
+    for index in [2, 0] {
+        source.append(video, parts[index]).unwrap();
+        source.abort(video);
+    }
+    assert_eq!(ranges(), [(0, 20)]);
+    source.set_end(End::Complete);
+    assert!(
+        source
+            .duration()
+            .is_some_and(|time| (time - 2.0).abs() < 0.1)
+    );
+}
+
+#[test]
+fn a_page_cannot_give_too_much() {
+    let source = Source::new();
+    let video = source.add_buffer("video/webm; codecs=vp9").unwrap();
+    let mut time = 0.0;
+    let mut result = Ok(());
+    for _ in 0..20_000 {
+        source.set_offset(video, time);
+        result = source.append(video, LARGE);
+        if result.is_err() {
+            break;
+        }
+        time += 4.0;
+    }
+    assert_eq!(result, Err(Refusal::Full));
+    assert!(
+        (50 << 20..64 << 20).contains(&source.size()),
+        "{}",
+        source.size()
+    );
+    source.remove(video, 0.0..time / 2.0);
+    source.append(video, LARGE).unwrap();
+}
+
+#[test]
+fn a_strange_page_never_stops_the_program() {
+    let source = Source::new();
+    let ids: Vec<_> = (0..20)
+        .filter_map(|_| source.add_buffer("video/webm; codecs=\"vp9,opus\""))
+        .collect();
+    assert_eq!(ids.len(), 16);
+    let test = Test::new(source.link().as_bytes(), false);
+    test.player.play();
+    let mut seed = 7_u64;
+    for step in 0..400 {
+        let mut dice = |sides: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % sides
+        };
+        let id = ids[dice(2) as usize];
+        let time =
+            |value: u64| [f64::NAN, f64::INFINITY, -1.0, 0.0, 1.0, 2.5, 1e300][value as usize];
+        match dice(9) {
+            0 => source.remove(id, time(dice(7))..time(dice(7))),
+            1 => source.set_offset(id, time(dice(7))),
+            2 => source.set_window(id, time(dice(7))..time(dice(7))),
+            3 => source.set_sequence(id, dice(2) == 0),
+            4 => source.abort(id),
+            5 => source.set_end(if dice(2) == 0 {
+                End::Open
+            } else {
+                End::Complete
+            }),
+            6 => test.player.seek(time(dice(7))),
+            7 => source.set_duration(time(dice(7))),
+            _ => {
+                let mut data = FILM.to_vec();
+                let place = dice(data.len() as u64) as usize;
+                data[place] ^= dice(256) as u8;
+                let _ = source.append(id, &data);
+            }
+        }
+        let _ = (
+            source.whole_buffered(),
+            test.player.buffered(),
+            test.player.seekable(),
+        );
+        if step % 20 == 0 {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    source.remove_buffer(ids[0]);
+    // Un nome inventato è un file che non si conosce.
+    let test = Test::new(format!("NOVA-MEDIA-SOURCE:{:032}", 0).as_bytes(), false);
+    test.wait("errore", |news| matches!(news, News::Failed(_)));
+}
+
+#[test]
+fn what_a_page_can_give() {
+    for (kind, expected) in [
+        ("video/webm; codecs=\"vp9\"", true),
+        ("video/webm; codecs=\"vp09.00.51.08.01.01.01.01.00\"", true),
+        ("audio/webm; codecs=\"opus\"", true),
+        ("audio/webm; codecs=\"opus\"; channels=99", false),
+        (
+            "video/webm; codecs=\"vp9\"; width=1920; height=1080; framerate=60; bitrate=2000000",
+            true,
+        ),
+        (
+            "video/webm; codecs=\"vp9\"; width=3840; height=2160; framerate=30",
+            false,
+        ),
+        ("video/webm; codecs=\"vp9\"; width=99999", false),
+        ("video/webm; codecs=\"vp9\"; eotf=smpte2084", false),
+        ("video/webm; codecs=\"vp09.02.51.10.01.09.16.09.00\"", false),
+        ("video/webm; codecs=\"vp8\"", false),
+        ("video/mp4; codecs=\"avc1.42E01E\"", false),
+        ("audio/mp4; codecs=\"mp4a.40.2\"", false),
+        ("video/mp4; codecs=\"av01.0.08M.08\"", false),
+        ("video/webm", true),
+        ("", false),
+    ] {
+        assert_eq!(source_support(kind), expected, "{kind}");
     }
 }
