@@ -87,6 +87,18 @@ impl Place {
     }
 }
 
+/// Canale descritto al controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Channel {
+    pub transfer: Transfer,
+    pub packet: u16,
+    pub burst: u8,
+    /// Intervallo tra due trasferimenti, come esponente di 2 in unità di 125 microsecondi.
+    pub interval: u32,
+    /// Indirizzo della coda. Manca se la descrizione corregge solo la dimensione dei pacchetti.
+    pub ring: u64,
+}
+
 /// Memoria con cui si descrive un dispositivo al controller, per un comando alla volta.
 #[derive(Clone, Copy, Debug)]
 pub struct Contexts {
@@ -108,6 +120,59 @@ impl Contexts {
             memory,
             size: controller.context_size(),
         }
+    }
+
+    /// Come [`Self::new`], per un controller realizzato con un programma, che la legge con [`Self::device`] e
+    /// [`Self::channel`].
+    ///
+    /// # Panics
+    ///
+    /// Se la memoria è più corta di una pagina.
+    #[must_use]
+    pub fn for_program(memory: Registers) -> Self {
+        assert!(memory.length() >= crate::PAGE);
+        Self { memory, size: 32 }
+    }
+
+    /// Posto del dispositivo descritto.
+    #[must_use]
+    pub fn device(&self) -> Option<Place> {
+        let start = self.start(0);
+        let read = |offset| self.memory.read::<u32>(start + offset);
+        let (first, translator) = (read(0), read(8));
+        let [hub, port, ..] = translator.to_le_bytes();
+        Some(Place {
+            location: Location {
+                root: (read(4) >> 16) as u8,
+                route: first & 0xf_ffff,
+            },
+            speed: Speed::decode(first >> 20 & 0xf)?,
+            translator: (hub != 0).then_some((hub, port)),
+        })
+    }
+
+    /// Canale descritto in questo posto, vedere [`address_of`], se c'è.
+    #[must_use]
+    pub fn channel(&self, place: u8) -> Option<Channel> {
+        let is_included = self.memory.read::<u32>(4) & 1 << place != 0;
+        if place == 0 || !is_included {
+            return None;
+        }
+        let start = self.start(place);
+        let value: u32 = self.memory.read(start + 4);
+        let kind = value >> 3 & 7;
+        Some(Channel {
+            transfer: match kind & 3 {
+                0 => Transfer::Control,
+                1 => Transfer::Isochronous,
+                2 => Transfer::Bulk,
+                _ => Transfer::Interrupt,
+            },
+            packet: (value >> 16) as u16,
+            burst: (value >> 8) as u8,
+            interval: self.memory.read::<u32>(start) >> 16 & 0xff,
+            ring: self.memory.read_u64(start + 8) & !0xf,
+        })
     }
 
     /// Descrive un dispositivo a cui assegnare un indirizzo.

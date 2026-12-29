@@ -18,8 +18,9 @@ use nova_usb::{Configuration, Endpoint, Request as ControlRequest, first_languag
 use nova_usb_audio::{
     Control, Function, Stream, read_highest_volume, select, set_mute, set_rate, set_volume,
 };
-use nova_xhci::{Command, Controller, Location, Outcome, PAGE, Ring, Speed};
+use nova_xhci::{Command, Location, Outcome, PAGE, Ring, Speed};
 
+use crate::controller::Controller;
 use crate::host::{Host, Shared, allocate};
 use queue::{Queue, Room};
 

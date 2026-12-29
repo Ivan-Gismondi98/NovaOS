@@ -122,7 +122,8 @@ Peso 4, conclusa.
 - QEMU, `impostazioni-schede`: avviso e pagina per autorizzare e revocare le schede
 - QEMU, `ps2`: tastiera e touchpad interni dei portatili, con il controller PS/2
 - da fare: gesti con più dita sui touchpad dei portatili
-- da fare: porte USB dei computer senza controller 3.0 (EHCI)
+- QEMU, `chiavetta-usb2`: porte USB dei computer senza controller 3.0 (EHCI)
+- da fare: tastiere collegate ai controller USB 1.1 dei computer precedenti al 2009 circa (UHCI e OHCI)
 - da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 

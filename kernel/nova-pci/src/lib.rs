@@ -8,11 +8,13 @@
 #![forbid(unsafe_code)]
 
 mod interrupts;
+mod legacy;
 mod placement;
 mod reset;
 mod slot;
 
 pub use interrupts::{ENTRY_MASKED, ENTRY_SIZE, InterruptTable, Interrupts, SingleInterrupt};
+pub use legacy::FirmwareLock;
 pub use placement::{NoRoom, Windows};
 pub use reset::SavedConfiguration;
 pub use slot::{Power, Slot, Status};

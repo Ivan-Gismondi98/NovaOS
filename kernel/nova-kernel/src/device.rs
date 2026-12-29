@@ -22,8 +22,8 @@ use nova_boot_protocol::Framebuffer;
 use nova_hal::{Cache, DEVICE_INTERRUPTS, KeyboardController, Lock, PAGE_SIZE};
 use nova_memory::Budget;
 use nova_pci::{
-    Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, Function, InterruptTable, Interrupts, Kind,
-    Region, SavedConfiguration, Slot, command,
+    Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, FirmwareLock, Function, InterruptTable,
+    Interrupts, Kind, Region, SavedConfiguration, Slot, command,
 };
 use nova_speculation::{barrier, confine};
 
@@ -300,11 +300,7 @@ impl Device {
             let shared = regions.iter().any(|(address, other)| {
                 *address != function.address && overlap(&area, &pages(*other))
             });
-            if shared
-                || overlap(&area, &PROCESSOR_AREA)
-                || overlap(&area, &configuration_area)
-                || !region.start.is_multiple_of(PAGE_SIZE)
-            {
+            if shared || overlap(&area, &PROCESSOR_AREA) || overlap(&area, &configuration_area) {
                 println!("    regione {:#x} non utilizzabile", region.start);
                 *slot = None;
             }
@@ -451,6 +447,46 @@ impl Device {
         with_configuration(|configuration| {
             nova_pci::change_command(configuration, self.function.address, clear, set);
         });
+    }
+
+    /// Toglie al firmware un controller USB 2.0, che può usare per tastiere e chiavette. La richiesta si trova nella
+    /// configurazione, quindi il driver non può farla.
+    fn exclude_firmware(&self) {
+        /// Classe, sottoclasse e interfaccia dei controller EHCI.
+        const EHCI: u32 = 0x0c_03_20;
+        /// Registro con le funzionalità, all'inizio della prima regione.
+        const CAPABILITIES: u64 = 8;
+        const PAUSE: Duration = Duration::from_millis(5);
+        const ATTEMPTS: usize = 100;
+        let address = self.function.address;
+        let class = self.read_configuration(8).unwrap_or_default() >> 8;
+        let Some(region) = self.function.regions[0]
+            .filter(|region| class == EHCI && region.length >= CAPABILITIES + 4)
+        else {
+            return;
+        };
+        let area = pages(region);
+        let Ok(start) = memory::map_device(area.start, area.end - area.start) else {
+            return;
+        };
+        let register = start + (region.start - area.start) + CAPABILITIES;
+        // SAFETY: il registro appartiene alla regione, appena mappata per sempre, e leggerlo non ha effetti.
+        let capabilities = unsafe { (register as *const u32).read_volatile() };
+        let lock = with_configuration(|configuration| {
+            let lock = FirmwareLock::find(configuration, address, capabilities)?;
+            lock.request(configuration, address);
+            Some(lock)
+        });
+        let Some(lock) = lock else {
+            return;
+        };
+        for _ in 0..ATTEMPTS {
+            if with_configuration(|configuration| lock.is_free(configuration, address)) {
+                break;
+            }
+            pause(PAUSE);
+        }
+        with_configuration(|configuration| lock.exclude_firmware(configuration, address));
     }
 
     /// La scheda potrebbe non mostrare più l'immagine del firmware.
@@ -647,7 +683,8 @@ impl Control {
         // Chi non può usare la memoria vuole l'immagine del firmware, se c'è: la scheda resta com'è.
         let keeps_screen = !allow_dma && device.screen.lock().is_some();
         if !keeps_screen {
-            if !device.clean.swap(true, Ordering::Relaxed) {
+            let is_first = !device.clean.swap(true, Ordering::Relaxed);
+            if is_first {
                 // Senza ripristino resta lo stato lasciato dal firmware: ci pensa il driver.
                 device.reset();
             }
@@ -655,6 +692,9 @@ impl Control {
                 command::BUS_MASTER,
                 command::MEMORY | command::NO_LEGACY_INTERRUPT,
             );
+            if is_first {
+                device.exclude_firmware();
+            }
         }
         Ok(Arc::new(Self {
             device: Arc::clone(device),
@@ -669,7 +709,8 @@ impl Control {
     }
 
     /// Mappa i registri di una regione nel programma. Restituisce indirizzo e lunghezza. Le pagine
-    /// con la tabella degli interrupt restano assenti.
+    /// con la tabella degli interrupt restano assenti. Una regione più corta di una pagina può cominciare al suo interno: il
+    /// resto non appartiene a nessun altro dispositivo, come controlla [`Device::new`].
     pub(crate) fn map_region(
         self: &Arc<Self>,
         space: &Lock<UserSpace>,
@@ -697,7 +738,7 @@ impl Control {
             .lock()
             .add_registers(self, pages(region), reserved, Cache::Device)
             .map_err(|_| CallError::Memory)?;
-        Ok((address, region.length))
+        Ok((address + region.start % PAGE_SIZE, region.length))
     }
 
     fn ports(&self) -> Result<KeyboardController, CallError> {

@@ -270,6 +270,31 @@ fn reset_restores_the_configuration() {
 }
 
 #[test]
+fn takes_a_usb_controller_from_the_firmware() {
+    let mut machine = Machine::default();
+    machine.add_device(FIRST);
+    let capabilities = |position: u32| position << 8 | 0x16;
+    // Assente, fuori posto, oppure in un elenco che si richiude su sé stesso.
+    machine.set(FIRST, 0x60, 0x0001_6002, 0);
+    for position in [0, 0x10, 0x61, 0x60] {
+        let found = FirmwareLock::find(&mut machine, FIRST, capabilities(position));
+        assert_eq!(found, None);
+    }
+    machine.set(FIRST, 0x60, 0x0000_6802, 0);
+    machine.set(FIRST, 0x68, 0x0001_0001, 0x0101_0000);
+    machine.set(FIRST, 0x6c, 0xe000_201f, 0x1fff_ffff);
+    let lock = FirmwareLock::find(&mut machine, FIRST, capabilities(0x60)).unwrap();
+    lock.request(&mut machine, FIRST);
+    assert_eq!(machine.read(FIRST, 0x68), 0x0101_0001);
+    assert!(!lock.is_free(&mut machine, FIRST));
+    // Il firmware non risponde.
+    lock.exclude_firmware(&mut machine, FIRST);
+    assert!(lock.is_free(&mut machine, FIRST));
+    assert_eq!(machine.read(FIRST, 0x68), 0x0100_0001);
+    assert_eq!(machine.read(FIRST, 0x6c) & 0x1fff_ffff, 0);
+}
+
+#[test]
 fn a_device_alone_on_its_bus_is_reset_by_the_bridge() {
     let device = Address {
         bus: 5,

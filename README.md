@@ -43,7 +43,7 @@ Su 300 voci, 8 sono complete, 224 funzionano solo in QEMU e 68 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 25 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
@@ -110,7 +110,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 
 | Dispositivo | Supporto attuale |
 |---|---|
-| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati, anche con settori da 4096 byte (NVMe e USB). Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera |
+| Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati, anche con settori da 4096 byte (NVMe e USB). Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera. Le porte USB funzionano anche nei computer precedenti al 2012 circa, senza controller 3.0 |
 | Rete | Scheda VirtIO e Intel 82574L e 82576, simulate |
 | Audio | Scheda VirtIO e Intel HDA, il tipo presente in quasi tutti i computer, simulata. Cuffie e casse USB: il suono vi passa appena si collegano, e torna al computer quando si tolgono. Provate con un dispositivo simulato |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
@@ -125,7 +125,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, Wi-Fi, Bluetooth e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, Wi-Fi, Bluetooth e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->

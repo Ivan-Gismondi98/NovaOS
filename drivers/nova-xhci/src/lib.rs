@@ -11,11 +11,11 @@ mod location;
 mod ring;
 mod work;
 
-pub use context::{Contexts, Place, Speed, address_of};
+pub use context::{Channel, Contexts, Place, Speed, address_of};
 pub use controller::{Controller, Port, Structures};
 pub use location::Location;
-pub use ring::{EventRing, Ring};
-pub use work::{Command, Event, Outcome, Work};
+pub use ring::{EventRing, Reader, Ring};
+pub use work::{Command, Event, Outcome, Task, Work};
 
 /// Classe PCI dei controller USB, e valore che indica xHCI tra le loro interfacce.
 pub const CLASS: u8 = 0x0c;

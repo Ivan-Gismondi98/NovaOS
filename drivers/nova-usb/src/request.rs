@@ -67,6 +67,18 @@ impl Request {
         }
     }
 
+    /// Assegna un indirizzo, per i controller che non lo fanno da sé. Il dispositivo lo usa dopo la conferma.
+    #[must_use]
+    pub fn set_address(address: u8) -> Self {
+        Self {
+            kind: 0,
+            code: 5,
+            value: address.into(),
+            index: 0,
+            length: 0,
+        }
+    }
+
     /// Attiva una configurazione, con il numero di [`crate::Configuration::number`].
     #[must_use]
     pub fn set_configuration(number: u8) -> Self {
