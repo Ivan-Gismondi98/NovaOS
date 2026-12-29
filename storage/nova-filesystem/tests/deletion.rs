@@ -51,7 +51,7 @@ impl Disk for Sparse {
     }
 
     fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
-        for (number, part) in (sector..).zip(target.chunks_exact_mut(SECTOR)) {
+        for (number, part) in (sector..).zip(target.as_chunks_mut::<SECTOR>().0) {
             part.copy_from_slice(self.0.get(&number).unwrap_or(&[0; SECTOR]));
         }
         Ok(())
