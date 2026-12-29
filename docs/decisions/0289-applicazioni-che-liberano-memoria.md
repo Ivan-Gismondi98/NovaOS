@@ -1,8 +1,8 @@
 # 0289 — Applicazioni che liberano memoria quando sta finendo
 
-- **Stato:** Presa con la delega del 29 dicembre 2026, da rivedere
+- **Stato:** Approvata
 - **Data:** 29 dicembre 2026
-- **Approvata da:** Da approvare
+- **Approvata da:** Il Señor, il 29 dicembre 2026, con il riepilogo del lavoro svolto per sua delega
 - **Riferimenti:** REV19, Allegato A, cap. 8; decisioni [0210](0210-memoria-delle-applicazioni.md) e [0288](0288-avviso-di-memoria-quasi-piena.md); [piano della prima tappa](https://claude.ai/artifact/RsbFnHREHN3fhrsejuyULv)
 
 ## Contesto
@@ -34,7 +34,7 @@ Le anteprime del servizio grafico restano escluse: esistono solo mentre il loro 
 ## Conseguenze
 
 - La prima modifica a una finestra che ha liberato l'immagine la ridisegna tutta.
-- Un programma che chiede e libera di continuo blocchi grandi chiama il kernel ogni volta. Il costo in 4K va misurato su un computer fisico.
+- Un programma che chiede e libera di continuo blocchi grandi chiama il kernel ogni volta. Su GhismoPC, il 29 dicembre 2026, i tempi delle finestre in Full HD e in 4K non sono peggiorati rispetto al 27 dicembre.
 - Le due immagini condivise con il servizio grafico restano: servono a mostrare la finestra e la sua anteprima.
 - Con pochissima memoria la notifica può non riuscire ad aprire RustyMonitor, che come ogni applicazione ne chiede 32 MiB liberi.
 - La memoria che un'applicazione non sa di poter liberare resta occupata.

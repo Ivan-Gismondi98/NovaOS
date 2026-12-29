@@ -69,7 +69,17 @@ Vale anche per la panoramica. Stessa prova nel contenitore di sviluppo, con il p
 | Una | 18 ms | 19,5 ms | 10,6 ms | 11,1 ms |
 | Sei | 33 ms | 34,2 ms | 13,2 ms | 15,8 ms |
 
-Ogni immagine della comparsa ha gli stessi punti di prima. **Su GhismoPC la misura è da ripetere.**
+Ogni immagine della comparsa ha gli stessi punti di prima.
+
+La stessa misura su GhismoPC, il 29 dicembre 2026, in Ubuntu fuori da QEMU, in 4K al 200%. «Prima» è il programma del 28 dicembre eseguito di nuovo lo stesso giorno:
+
+| Il pannello compare con | Prima: tipico | Prima: massimo | Ora: tipico | Ora: massimo |
+|---|---|---|---|---|
+| Una anteprima | 3,5 ms | 4,7 ms | 2,3 ms | 4,0 ms |
+| Due | 6,5 ms | 7,7 ms | 4,0 ms | 4,8 ms |
+| Sei | 19,3 ms | 20,9 ms | 11,7 ms | 13,5 ms |
+
+Nessuna delle 600 immagini supera i 16,7 ms. **Resta oltre il limite un solo caso:** sei anteprime grandi aperte mentre una finestra cambia per intero. Richiede 17,0 ms di solito e 28,0 al massimo, contro 19,8 e 21,8 di prima; 381 immagini su 400 superano il limite.
 
 ## Alternative
 

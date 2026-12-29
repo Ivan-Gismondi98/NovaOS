@@ -298,5 +298,5 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Le anteprime dal dock non si spengono.
 - Il dock si nasconde solo a schermo intero.
 - L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. In 4K, su GhismoPC, richiede al massimo 4,4 ms per immagine.
-- Con sei anteprime grandi insieme, in 4K, su GhismoPC un'immagine richiedeva di solito 19,5 ms, oltre i 16,7 necessari per 60 immagini al secondo. Ora nel contenitore di sviluppo il tempo è meno della metà, ma su quel computer la misura è da ripetere ([misure](../decisions/0255-anteprime-dal-dock.md#anteprime-conservate)).
+- Con sei anteprime grandi aperte in 4K, se intanto una finestra cambia per intero, su GhismoPC un'immagine richiede di solito 17,0 ms, poco oltre i 16,7 necessari per 60 immagini al secondo. Quando il pannello compare ne bastano 11,7 ([misure](../decisions/0255-anteprime-dal-dock.md#anteprime-conservate)).
 - Barra e dock stanno sempre sul primo schermo, e sono opachi.
