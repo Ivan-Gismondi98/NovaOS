@@ -459,3 +459,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0308](0308-funzioni-mancanti.md) | Funzioni che i siti si aspettano e Servo non ha | Approvata per delega, da rivedere |
 | [0309](0309-conservare-i-cookie.md) | Conservare i cookie dopo la chiusura del browser | Approvata, dettagli da rivedere |
 | [0310](0310-programmi-per-disegnare.md) | Conservare i programmi con cui il motore disegna | Proposta |
+||||||| 102072db
+| [0311](0311-programmi-linux-con-vulkan.md) | Programmi per Linux che disegnano con Vulkan | Piano approvato, dettagli da rivedere |

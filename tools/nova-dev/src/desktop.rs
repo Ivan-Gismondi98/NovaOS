@@ -74,6 +74,8 @@ pub(crate) enum Script {
     BrowserMemory,
     /// Un programma per Linux con una finestra propria.
     LinuxWindows,
+    /// WordCraft, un programma vero per Linux che disegna con Vulkan.
+    WordCraft,
     /// La shell di NOVA OS in RustyTerminal.
     Shell,
     /// Una shell per Linux in RustyTerminal.
@@ -174,6 +176,7 @@ impl Script {
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
+            Self::WordCraft => "wordcraft",
             Self::Shell => "shell-dal-vivo",
             Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
@@ -460,6 +463,10 @@ pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) ->
     check(Script::LinuxWindows, directory, log, end)
 }
 
+pub(crate) fn check_wordcraft(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::WordCraft, directory, log, end)
+}
+
 pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Browser, directory, log, end)
 }
@@ -588,6 +595,8 @@ fn run(
             let message = line.split_once(' ').map_or("", |(_, message)| message);
             user.wait_patiently(message)
         }
+        // Un programma di altri disegna a modo suo: conta che lo schermo cambi, e poi resti fermo.
+        ["cambia", name, points] => user.see_change(name, points.parse()?),
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
         ["tre-dita-su", x, y] => user.swipe(3, (x.parse()?, y.parse()?)),
@@ -676,6 +685,7 @@ fn see(
         if result.is_ok() || Instant::now() >= end {
             let label = if result.is_ok() { name } else { "errata" };
             save(&found, &user.output(label))?;
+            user.remember(found);
             return result;
         }
         thread::sleep(POLL_INTERVAL);

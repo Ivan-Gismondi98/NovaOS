@@ -36,7 +36,7 @@ La libreria C è `glibc` 2.39. I programmi Rust di prova usano anche `musl`.
 
 | Programmi | Motivo |
 |---|---|
-| Con finestre che usano solo X11, OpenGL o Vulkan | C'è solo [Wayland](programmi-linux.md#finestre), senza accelerazione |
+| Con finestre che usano solo X11 o OpenGL | C'è solo [Wayland](programmi-linux.md#finestre), senza accelerazione |
 | Che dipendono da permessi e proprietari dei file | `chmod` riesce senza effetto, e i valori letti sono fittizi |
 | Che creano collegamenti, come `ln` | I volumi non li offrono |
 | Demoni che copiano sé stessi per ogni connessione | Le prese restano a un solo processo |

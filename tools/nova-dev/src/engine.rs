@@ -335,7 +335,7 @@ fn licenses(root: &Path, system: &Path) -> Result<String, Error> {
 }
 
 /// Pacchetto di Ubuntu da cui viene un file, e la sua versione.
-fn owner(path: &str) -> Result<(String, String), Error> {
+pub(crate) fn owner(path: &str) -> Result<(String, String), Error> {
     let found = Command::new("dpkg").args(["-S", path]).output()?;
     let found = String::from_utf8(found.stdout)?;
     let package = found
