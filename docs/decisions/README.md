@@ -428,3 +428,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0275](0275-voce-naturale.md) | Voce naturale del lettore dello schermo | Voce approvata, dettagli da rivedere |
 | [0276](0276-messaggi-del-kernel-sullo-schermo.md) | Messaggi del kernel sullo schermo | Approvata per delega, da rivedere |
 | [0277](0277-tastiera-e-touchpad-ps2.md) | Tastiera e touchpad PS/2 | Approvata per delega, da rivedere |
+| [0278](0278-porte-usb-2-senza-controller-3.md) | Porte USB dei computer senza controller 3.0 | Approvata per delega, da rivedere |

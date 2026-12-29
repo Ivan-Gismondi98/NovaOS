@@ -3,8 +3,9 @@
 use nova_driver::Error;
 use nova_registers::Registers;
 use nova_usb::{Configuration, Endpoint, HUB_CLASS, Transfer};
-use nova_xhci::{Controller, Location, PAGE, Port, Ring, Work, address_of};
+use nova_xhci::{Location, PAGE, Port, Ring, Work, address_of};
 
+use crate::controller::Controller;
 use crate::host::{PortState, Shared, allocate};
 
 /// Concentratori usati insieme, al massimo.

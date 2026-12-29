@@ -22,6 +22,7 @@ nova-block = { path = "../nova-block" }
 nova-disk-server = { path = "../nova-disk-server" }
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-ehci = { path = "../nova-ehci" }
 nova-hid = { path = "../nova-hid" }
 nova-input = { path = "../nova-input" }
 nova-input-server = { path = "../nova-input-server" }

@@ -91,6 +91,80 @@ impl Ring {
     }
 }
 
+/// Legge i lavori di una [`Ring`] al posto del controller. Serve a chi ne realizza uno con un programma, per esempio per
+/// controller di un tipo precedente.
+#[derive(Clone, Copy, Debug)]
+pub struct Reader {
+    memory: Registers,
+    address: u64,
+    next: usize,
+    cycle: u32,
+}
+
+impl Reader {
+    /// `address` è quello della coda, ancora nuova, con cui comincia `memory`. Il resto della memoria può essere di altri:
+    /// la fine della coda si riconosce dal rimando.
+    #[must_use]
+    pub fn new(memory: Registers, address: u64) -> Self {
+        Self {
+            memory,
+            address,
+            next: 0,
+            cycle: 1,
+        }
+    }
+
+    /// Posto del prossimo lavoro, come [`Ring::position`].
+    #[must_use]
+    pub fn position(&self) -> u64 {
+        (self.address + (self.next * SIZE) as u64) | u64::from(self.cycle)
+    }
+
+    /// Riprende da [`Ring::position`]. Falso se il posto non appartiene alla coda.
+    #[must_use]
+    pub fn move_to(&mut self, position: u64) -> bool {
+        let offset = (position & !0xf).checked_sub(self.address);
+        let index = offset.map(|offset| offset as usize / SIZE);
+        let Some(index) = index.filter(|index| *index < self.memory.length() / SIZE) else {
+            return false;
+        };
+        (self.next, self.cycle) = (index, position as u32 & 1);
+        true
+    }
+}
+
+impl Iterator for Reader {
+    type Item = (u64, Work);
+
+    /// Il prossimo lavoro e il suo indirizzo, se è già stato aggiunto.
+    fn next(&mut self) -> Option<Self::Item> {
+        // Al massimo un rimando, poi un lavoro.
+        for _ in 0..2 {
+            let start = self.next * SIZE;
+            if start + SIZE > self.memory.length() {
+                return None;
+            }
+            let control: u32 = self.memory.read(start + 12);
+            if control & 1 != self.cycle {
+                return None;
+            }
+            fence(Ordering::Acquire);
+            if Work::is_link(control) {
+                (self.next, self.cycle) = (0, self.cycle ^ 1);
+                continue;
+            }
+            self.next += 1;
+            let work = Work {
+                parameter: self.memory.read_u64(start),
+                status: self.memory.read(start + 8),
+                control: control & !1,
+            };
+            return Some((self.address + start as u64, work));
+        }
+        None
+    }
+}
+
 /// Coda degli avvisi del controller.
 #[derive(Debug)]
 pub struct EventRing {

@@ -1,14 +1,15 @@
-//! Controller USB xHCI con tastiere, mouse e dischi collegati: dichiarazione e driver.
+//! Controller USB xHCI ed EHCI con tastiere, mouse e dischi collegati: dichiarazione e driver.
 //!
 //! Tutte le tastiere e i mouse di un controller si presentano come un solo dispositivo, con il protocollo di
 //! `nova-input`: chi ne riceve gli eventi non deve sapere quando se ne collega o se ne toglie uno. I dischi invece
 //! hanno ciascuno il proprio canale, che si ottiene con il protocollo `nova_block::removable`. Un client che ha
-//! usato uno dei due protocolli non può passare all'altro. `host` usa il controller,
+//! usato uno dei due protocolli non può passare all'altro. `host` usa il controller, di uno dei due tipi in `controller`,
 //! `attach` riconosce i dispositivi collegati, `inputs` legge tastiere e mouse, `disks` usa i dischi.
 
 #![no_std]
 
 mod attach;
+mod controller;
 mod disks;
 mod host;
 mod hubs;
@@ -25,7 +26,7 @@ use nova_input_server::Server;
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
 use nova_sound::{PROTOCOL as SOUND, removable as removable_sound};
-use nova_xhci::{CLASS, INTERFACE, SUBCLASS};
+use nova_xhci::{CLASS, SUBCLASS};
 
 use crate::host::{Host, allocate};
 
@@ -83,9 +84,6 @@ impl Driver for UsbDriver {
     const PROTOCOL: u32 = PROTOCOL;
 
     fn start(control: Control) -> Result<Self, Error> {
-        if control.read_configuration(8)? >> 8 & 0xff != u32::from(INTERFACE) {
-            return Err(Error::Unusable("controller USB diverso da xHCI"));
-        }
         let [host] = allocate()?;
         Ok(Self {
             host: host.insert(Host::start(&control)?),
@@ -100,6 +98,7 @@ impl Driver for UsbDriver {
             DISK => {
                 let reply = self.host.disks.handle(request, buffer)?;
                 self.host.advance_disks()?;
+                self.host.push();
                 Ok(reply)
             }
             removable::PROTOCOL => {
@@ -109,6 +108,7 @@ impl Driver for UsbDriver {
             SOUND => {
                 let reply = self.host.sounds.handle(&request, buffer)?;
                 self.host.advance_sounds()?;
+                self.host.push();
                 Ok(reply)
             }
             removable_sound::PROTOCOL => {

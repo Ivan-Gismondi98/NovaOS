@@ -1165,6 +1165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-ehci"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
+ "nova-xhci",
+]
+
+[[package]]
 name = "nova-elf"
 version = "0.0.0"
 
@@ -2539,6 +2548,7 @@ dependencies = [
  "nova-disk-server",
  "nova-driver",
  "nova-driver-manifest",
+ "nova-ehci",
  "nova-hid",
  "nova-input",
  "nova-input-server",
