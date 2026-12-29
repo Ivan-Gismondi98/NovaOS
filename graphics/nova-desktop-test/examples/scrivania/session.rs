@@ -1432,6 +1432,10 @@ impl Session {
                     let request = Request::ShowPreviews(picture.window, previews);
                     self.desk.request(client, &request)?;
                 }
+                if self.state.takes_keyboard(part) {
+                    let request = Request::TakeKeyboard(picture.window);
+                    self.desk.request(client, &request)?;
+                }
             }
         }
         Ok(())

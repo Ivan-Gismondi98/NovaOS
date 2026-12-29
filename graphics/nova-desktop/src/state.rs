@@ -13,8 +13,8 @@ use nova_permissions::Resource;
 use nova_preferences::{Applications, Folders, Gestures, MAX_FAVORITES, Notifications};
 use nova_settings_index::Page;
 use nova_supervision::session::{LOG_OUT_CODE, RESTART_CODE, SHUT_DOWN_CODE};
-use nova_ui::core::{Action, Layer, Rect, TextEdit, WidgetId};
-use nova_ui::theme::ResolvedTheme;
+use nova_ui::core::{Action, Key, Layer, Rect, TextEdit, WidgetId};
+use nova_ui::theme::{DockPlacement, ResolvedTheme};
 use nova_ui::{Application, Drag, Shortcut, View};
 
 use crate::cards::Warned;
@@ -403,7 +403,7 @@ impl State {
             self.warn(title, text, Some(name));
         }
         self.running.retain(|(running, _)| *running != id);
-        self.close_peek();
+        self.leave_peek();
     }
 
     pub fn apply(&mut self, news: News) {
@@ -411,10 +411,11 @@ impl State {
             News::Closed(number) => {
                 if self.is_minimized(number) {
                     // Le icone del dock cambiano posto.
-                    self.close_peek();
+                    self.leave_peek();
                 }
                 let count = self.windows.len();
                 self.windows.retain(|window| window.number != number);
+                self.closed(number);
                 if self.windows.len() < count && self.leaving.is_none() {
                     self.play("interfaccia.finestra-chiusa");
                 }
@@ -568,6 +569,19 @@ impl State {
         if part != Part::Dock {
             return;
         }
+        let focused = view
+            .state(&self.face(part))
+            .and_then(|(frame, interaction)| {
+                let id = interaction.focus()?;
+                Some((id, frame.rect(id)?.center()))
+            });
+        self.focus_at(focused.and_then(|(id, center)| {
+            let index = position(id, APPLICATION, self.installed.len())?;
+            Some(Icon {
+                name: self.installed[index].name.clone(),
+                spot: (center.x, center.y),
+            })
+        }));
         let pointed = view.pointed(&self.face(part));
         let pointed = pointed.filter(|_| self.carried.is_none());
         let folder = |id| position(id, FOLDER, self.folders.paths().len());
@@ -603,14 +617,17 @@ impl State {
     pub fn focused(&mut self, part: Part, is_focused: bool) -> bool {
         if is_focused {
             self.keyboard = Some(part);
-            // Il pannello delle anteprime la riceve soltanto con un clic.
+            // Con un clic il pannello delle anteprime la riceve senza mostrarlo.
             return self.hold.is_none()
                 && self.carried.is_none()
-                && part != Part::Peek
+                && (part != Part::Peek || self.is_peek_called())
                 && (part != Part::Menu || self.is_menu_called);
         }
         if self.keyboard == Some(part) {
             self.keyboard = None;
+            if part == Part::Peek && self.is_peek_called() {
+                self.close_peek();
+            }
             // Edit Mode resta aperta: una pressione altrove non deve far perdere le modifiche.
             if part == Part::Menu && !self.is_editing() {
                 // L'utente ha premuto altrove: è tornato al lavoro.
@@ -625,8 +642,16 @@ impl State {
     /// L'utente chiama una parte con la tastiera. Restituisce quella a cui darla; un menu la prende da sé.
     pub fn called(&mut self, call: Call) -> Option<Part> {
         match call {
-            Call::Bar => Some(Part::Bar),
-            Call::Dock => Some(Part::Dock),
+            Call::Bar | Call::Dock => {
+                let part = if call == Call::Dock {
+                    Part::Dock
+                } else {
+                    Part::Bar
+                };
+                // La finestra in uso può perdere la tastiera prima che la parte la riceva: resta quella in uso.
+                self.keyboard = Some(part);
+                Some(part)
+            }
             Call::Launcher => {
                 self.toggle(Menu::Launcher);
                 self.is_menu_called = true;
@@ -923,6 +948,8 @@ impl State {
         } else if let Some((number, index)) = self.moved(id) {
             self.menu = None;
             self.commands.push(Command::MoveToDesktop(number, index));
+        } else if self.shut(id) {
+            // Il pannello resta aperto per le altre.
         } else if let Some(index) = position(id, WINDOW, self.windows.len()) {
             self.menu = None;
             self.close_peek();
@@ -1191,6 +1218,21 @@ impl Application for Face<'_> {
         (field == QUERY).then(|| self.state.choose_result(is_down))?
     }
 
+    /// Dal dock, la freccia verso il centro dello schermo porta alle finestre dell'applicazione.
+    fn key(&mut self, _focused: WidgetId, key: Key) -> bool {
+        let is_side = self
+            .state
+            .shown
+            .is_some_and(|shown| shown.look.placement == DockPlacement::Side);
+        let toward = if is_side { Key::Right } else { Key::Up };
+        if self.part != Part::Dock || key != toward || self.state.is_editing() {
+            return false;
+        }
+        // Senza finestre non succede nulla: le altre frecce scelgono un'altra icona.
+        self.state.enter_peek();
+        true
+    }
+
     fn shortcut(&mut self, shortcut: Shortcut) -> bool {
         if shortcut.code == DELETE
             && self.part == Part::Dock
@@ -1201,8 +1243,8 @@ impl Application for Face<'_> {
             return true;
         }
         let leaves = shortcut.code == ESCAPE && self.part != Part::Menu;
-        if leaves {
-            self.state.close_peek();
+        if leaves && self.state.leave_peek() {
+            return true;
         }
         if leaves && self.state.end_hold().is_none() {
             self.state.commands.push(Command::ReturnKeyboard);

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 304 voci, 8 sono complete, 227 funzionano solo in QEMU e 69 sono da fare.
+Su 304 voci, 8 sono complete, 228 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 304 voci, 8 sono complete, 227 funzionano solo in QEMU e 69 sono da fare.
 | 10 | Rete | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 80 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 81 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -256,7 +256,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, ritagliate e affiancate.*
 
-- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Chi sta scrivendo può continuare: il pannello non prende la tastiera. In 4K anche sei anteprime grandi compaiono entro il tempo di un'immagine, misurato finora solo nel contenitore di sviluppo.
+- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta, e un pulsante la chiude. Dal dock le apre anche una freccia della tastiera. Chi sta scrivendo può continuare: il pannello non prende la tastiera. In 4K anche sei anteprime grandi compaiono entro il tempo di un'immagine, misurato finora solo nel contenitore di sviluppo.
 
 ![Le anteprime accanto al dock: in NOVA Pure sopra l'icona, in NOVA Cosmic alla sua destra con la finestra di un altro desktop](docs/design/prototipo/nova-os-anteprime.jpg)
 

@@ -335,7 +335,11 @@ impl WindowManager {
             Request::Reserve(margins) => self.reserve(margins),
             Request::Activate(number) => self.activate(number),
             Request::TakeKeyboard(window) => {
-                self.focus(key(window));
+                let window = key(window);
+                if let Some(window) = self.window_mut(window) {
+                    window.awaits_keyboard = window.content().is_none();
+                }
+                self.focus(window);
                 self.follow_full_screens();
             }
             Request::ReturnKeyboard => {
@@ -1061,11 +1065,15 @@ impl WindowManager {
     /// La prima immagine di una finestra. Il focus passa solo se l'utente sta usando lo stesso programma,
     /// se nessuno lo ha o se è la prima finestra del programma: nessuno può così sottrarlo più tardi.
     fn appear(&mut self, key: WindowKey) {
-        if let Some((panel, _)) = self.window(key).and_then(|window| window.panel) {
-            if matches!(
-                panel.place,
-                Place::Menu { .. } | Place::MenuAbove { .. } | Place::Free | Place::Center
-            ) {
+        let shown = self.window(key);
+        let is_awaited = shown.is_some_and(|window| window.awaits_keyboard);
+        if let Some((panel, _)) = shown.and_then(|window| window.panel) {
+            if is_awaited
+                || matches!(
+                    panel.place,
+                    Place::Menu { .. } | Place::MenuAbove { .. } | Place::Free | Place::Center
+                )
+            {
                 self.focus(key);
             }
             return;

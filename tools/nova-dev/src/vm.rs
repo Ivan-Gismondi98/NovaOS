@@ -678,9 +678,15 @@ fn qemu_args(
     image: Option<(&Path, &Scenario)>,
 ) -> Result<Vec<OsString>, Error> {
     let is_old = image.is_some_and(|(_, scenario)| scenario.devices.is_old());
+    let has_ps2 = image.is_none_or(|(_, scenario)| scenario.devices == Devices::Ps2);
     let mut args: Vec<OsString> = [
         "-machine",
-        if is_old { "pc" } else { "q35" },
+        match (is_old, has_ps2) {
+            (true, _) => "pc",
+            (false, true) => "q35",
+            // Altrimenti tastiera e mouse PS/2 si aggiungono ai dispositivi che ogni scenario conta e usa.
+            (false, false) => "q35,i8042=off",
+        },
         "-accel",
         accelerator.options(),
         // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
