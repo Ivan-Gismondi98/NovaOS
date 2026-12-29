@@ -203,6 +203,11 @@ impl Folder {
         self.perform(Request::Rename { from, to })
     }
 
+    /// Come [`Self::rename`], ma se `to` esiste non lo sostituisce: l'errore è [`FileError::Exists`].
+    pub fn rename_new(&mut self, from: &[u8], to: &[u8]) -> Result<(), Error> {
+        self.perform(Request::RenameNew { from, to })
+    }
+
     /// Rende permanenti tutte le modifiche già concluse.
     pub fn sync(&mut self) -> Result<(), Error> {
         self.perform(Request::Sync)

@@ -15,6 +15,55 @@ pub enum Dialog {
     Save(String),
 }
 
+/// Tipi di file che un programma vuole mostrare.
+#[derive(Debug, Default)]
+pub struct Endings {
+    list: Vec<String>,
+    accepts_all: bool,
+}
+
+impl Endings {
+    /// Aggiunge un modello, come `*.txt`. Quelli che NOVA OS non sa confrontare accettano ogni file.
+    pub fn add(&mut self, pattern: &str) {
+        let ending = pattern
+            .strip_prefix("*.")
+            .filter(|ending| !ending.contains(['*', '?', '[']));
+        let Some(ending) = ending else {
+            self.accepts_all = true;
+            return;
+        };
+        let ending = ending.to_ascii_lowercase();
+        if !self.list.contains(&ending) {
+            self.list.push(ending);
+        }
+    }
+
+    #[must_use]
+    pub fn open(self) -> Dialog {
+        Dialog::Open(if self.accepts_all {
+            Vec::new()
+        } else {
+            self.list
+        })
+    }
+
+    /// Con il nome proposto dal programma, a cui aggiunge l'estensione se manca. La cartella la sceglie l'utente.
+    #[must_use]
+    pub fn save(&self, name: &str) -> Dialog {
+        let mut name = String::from(name.rsplit_once('/').map_or(name, |(_, name)| name));
+        let is_complete = self.accepts_all
+            || self.list.is_empty()
+            || name.rsplit_once('.').is_some_and(|(_, ending)| {
+                self.list.iter().any(|one| one.eq_ignore_ascii_case(ending))
+            });
+        if !is_complete && let Some(ending) = self.list.first() {
+            name.push('.');
+            name.push_str(ending);
+        }
+        Dialog::Save(name)
+    }
+}
+
 impl Dialog {
     /// Dagli argomenti, compreso il nome del programma. `None` per ciò che NOVA OS non mostra, come i messaggi e la
     /// scelta di una cartella.
@@ -27,8 +76,7 @@ impl Dialog {
         let mut is_file = false;
         let mut is_saving = false;
         let mut name = "";
-        let mut endings = Vec::new();
-        let mut accepts_all = false;
+        let mut endings = Endings::default();
         while let Some(argument) = arguments.next() {
             let argument = argument?;
             let (option, value) = match argument.split_once('=') {
@@ -44,15 +92,7 @@ impl Dialog {
                     let filter = value.or_else(|| arguments.next().flatten())?;
                     let patterns = filter.rsplit_once('|').map_or(filter, |(_, all)| all);
                     for pattern in patterns.split_whitespace() {
-                        match pattern.strip_prefix("*.") {
-                            Some(ending) if !ending.contains('*') => {
-                                let ending = ending.to_ascii_lowercase();
-                                if !endings.contains(&ending) {
-                                    endings.push(ending);
-                                }
-                            }
-                            _ => accepts_all = true,
-                        }
+                        endings.add(pattern);
                     }
                 }
                 "--title" if value.is_none() => drop(arguments.next()),
@@ -60,27 +100,13 @@ impl Dialog {
                 _ => {}
             }
         }
-        if !is_file {
-            return None;
-        }
-        if !is_saving {
-            if accepts_all {
-                endings.clear();
+        is_file.then(|| {
+            if is_saving {
+                endings.save(name)
+            } else {
+                endings.open()
             }
-            return Some(Self::Open(endings));
-        }
-        // La cartella la sceglie l'utente.
-        let mut name = String::from(name.rsplit_once('/').map_or(name, |(_, name)| name));
-        let is_complete = accepts_all
-            || endings.is_empty()
-            || name.rsplit_once('.').is_some_and(|(_, ending)| {
-                endings.iter().any(|one| one.eq_ignore_ascii_case(ending))
-            });
-        if !is_complete && let Some(ending) = endings.first() {
-            name.push('.');
-            name.push_str(ending);
-        }
-        Some(Self::Save(name))
+        })
     }
 }
 

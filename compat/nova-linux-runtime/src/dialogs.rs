@@ -4,6 +4,7 @@
 //! lo avvia, che ha l'ingresso al servizio grafico. Vale solo per chi ha il permesso di usare i documenti: dagli altri la
 //! finestra non riceve risposta.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use nova_file_choice::{Pending, Wanted};
@@ -33,25 +34,36 @@ pub(crate) fn run(channel: Channel, arguments: &[Vec<u8>], files: &mut Files) ->
     let Some(path) = path else {
         nova_rt::exit(CANCELLED);
     };
-    let line = [DOCUMENTS, b"/", path.as_bytes(), b"\n"].concat();
+    let mut line = place(&path);
+    line.push(b'\n');
     let is_written = files.write(1, &line) == Ok(line.len());
     nova_rt::exit(if is_written { CHOSEN } else { CANCELLED })
 }
 
-fn ask(channel: Channel, dialog: &Dialog) -> Result<Option<alloc::string::String>, CallError> {
-    let pending = match dialog {
-        Dialog::Open(endings) => {
-            let endings: Vec<_> = endings.iter().map(|ending| ending.as_str()).collect();
-            // Con estensioni troppo lunghe o troppo numerose si vedono tutti i file.
-            let wanted = Wanted::new(&endings, nova_file_choice::MAX_FILE);
-            Pending::path_to_open(channel, &wanted.unwrap_or_else(Wanted::any))?
-        }
-        Dialog::Save(name) => Pending::path_to_save(channel, name)?,
-    };
+fn ask(channel: Channel, dialog: &Dialog) -> Result<Option<String>, CallError> {
+    let pending = open(channel, dialog)?;
     loop {
         if let Some(path) = pending.path() {
             return Ok(path);
         }
         wait(&[pending.handle()], None)?;
     }
+}
+
+/// Dice alla finestra che cosa deve scegliere l'utente.
+pub(crate) fn open(channel: Channel, dialog: &Dialog) -> Result<Pending, CallError> {
+    match dialog {
+        Dialog::Open(endings) => {
+            let endings: Vec<_> = endings.iter().map(|ending| ending.as_str()).collect();
+            // Con estensioni troppo lunghe o troppo numerose si vedono tutti i file.
+            let wanted = Wanted::new(&endings, nova_file_choice::MAX_FILE);
+            Pending::path_to_open(channel, &wanted.unwrap_or_else(Wanted::any))
+        }
+        Dialog::Save(name) => Pending::path_to_save(channel, name),
+    }
+}
+
+/// Un file dei documenti, come lo vede il programma.
+pub(crate) fn place(path: &str) -> Vec<u8> {
+    [DOCUMENTS, b"/", path.as_bytes()].concat()
 }

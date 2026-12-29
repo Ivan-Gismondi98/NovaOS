@@ -17,6 +17,7 @@ mod load;
 mod local;
 mod memory;
 mod polls;
+mod portal;
 mod processes;
 mod pulse;
 mod shared;
@@ -93,13 +94,16 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     let services = Services {
         network,
         audio: audio.map(Rc::new),
-        display,
+        display: display.map(Rc::new),
         shared: shared.and_then(|memory| memory.map(true).ok()).map(Rc::new),
         windowed: wayland::Windowed::default(),
     };
     let Ok(mut files) = Files::new(folders, &directory, streams, services, terminal.clone()) else {
         panic!("cartelle non utilizzabili");
     };
+    if files.document_door().is_some() {
+        variables.push(portal::VARIABLE.as_bytes().to_vec());
+    }
     if files.inherit(inherited).is_none() {
         panic!("file ereditati errati");
     }

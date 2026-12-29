@@ -1232,11 +1232,17 @@ impl Linux {
                 const DIRECTORY: u64 = 0x200;
                 self.remove(first, second, third & DIRECTORY != 0)
             }
-            number::RENAME => self.rename(HERE, first, HERE, second),
-            number::RENAMEAT => self.rename(first, second, third, fourth),
+            number::RENAME => self.rename(HERE, first, HERE, second, false),
+            number::RENAMEAT => self.rename(first, second, third, fourth, false),
             // Le varianti, come lo scambio di due file, non esistono.
-            number::RENAMEAT2 if fifth != 0 => Err(Errno::Invalid),
-            number::RENAMEAT2 => self.rename(first, second, third, fourth),
+            number::RENAMEAT2 => {
+                /// Non sostituisce la destinazione.
+                const NEW: u64 = 1;
+                if fifth & !NEW != 0 {
+                    return Err(Errno::Invalid);
+                }
+                self.rename(first, second, third, fourth, fifth == NEW)
+            }
             number::TRUNCATE => {
                 let path = self.path(HERE, first)?;
                 let file = self.files.open(path, flags::WRITE_ONLY)?;
@@ -1717,10 +1723,17 @@ impl Linux {
         self.files.remove(&path, is_directory).map(|()| 0)
     }
 
-    fn rename(&mut self, base: u64, from: u64, other: u64, to: u64) -> Result<u64, Errno> {
+    fn rename(
+        &mut self,
+        base: u64,
+        from: u64,
+        other: u64,
+        to: u64,
+        is_new: bool,
+    ) -> Result<u64, Errno> {
         let from = self.path(base, from)?;
         let to = self.path(other, to)?;
-        self.files.rename(&from, &to).map(|()| 0)
+        self.files.rename(&from, &to, is_new).map(|()| 0)
     }
 
     /// Una copia del contenuto: le modifiche non arrivano al file, e quelle altrui non si vedono.

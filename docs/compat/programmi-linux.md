@@ -11,6 +11,7 @@ NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificar
 | Kernel | Non conosce Linux. Offre memoria a indirizzi scelti e rimanda le istruzioni `syscall` a una funzione dello stesso processo, vedere [Processi](../kernel/processi.md#programmi-di-altri-sistemi) |
 | `compat/nova-linux-runtime` | Carica il programma, ne prepara lo stack e ne traduce le chiamate |
 | `compat/nova-linux-wayland` | La parte del servizio grafico nel protocollo Wayland. Non chiama il sistema: si prova su Linux, anche con programmi veri |
+| `compat/nova-linux-bus` | Il portale a cui i programmi chiedono la finestra per i file, nel protocollo di D-Bus. Si prova su Linux |
 | `compat/nova-linux-pulse` | La parte del servizio audio nel protocollo di PulseAudio. Anche questo si prova su Linux |
 | `compat/nova-linux-abi` | Formato dei programmi, stack iniziale, regole della memoria, numeri e nomi delle chiamate. Si prova su Linux |
 | `compat/nova-linux-test` | Programma Rust ordinario per Linux, usato nelle prove |
@@ -83,6 +84,7 @@ Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [s
 Limiti:
 
 - ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 191 in tutto: con una ventina di processi insieme `fork` può rispondere `EMFILE`;
+- una presa locale offerta agli altri programmi esiste, ma nessuno la vede: `accept` attende senza fine, e chi si collega è rifiutato;
 - prese, `epoll` ed `eventfd` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono;
 - la porta locale scelta con `bind` prima di `connect` si ignora;
 - una porta TCP occupata si scopre con `listen`, non con `bind`;
@@ -142,7 +144,7 @@ Il suono avanza quando il programma chiama il sistema. Chi calcola a lungo senza
 
 ## Finestre
 
-Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre finestre con il protocollo Wayland, versione stabile di `xdg-shell`. Trova la presa da sé, con le variabili `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` e `XDG_SESSION_TYPE`. I motivi sono nella decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md).
+Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre finestre con il protocollo Wayland, versione stabile di `xdg-shell`. Trova la presa da sé, con le variabili `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` e `XDG_SESSION_TYPE`. Trova anche `WGPU_BACKEND=vulkan`: OpenGL non c'è, e alcuni programmi lo cercherebbero prima di accettare un componente che disegna con il processore. I motivi sono nella decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md).
 
 | Aspetto | Come funziona |
 |---|---|
@@ -152,7 +154,7 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Puntatore e tocco | Pulsanti, rotellina e dita. Chi non conosce il tocco riceve i movimenti del puntatore |
 | Appunti | Testi fino a 1 MiB, copiati e incollati con Ctrl+V. «Incolla» da un menu richiede il permesso di leggere gli appunti. Lo stesso vale per chi usa `ext_data_control_v1` ([decisione 0318](../decisions/0318-incollare-nei-programmi-linux-e-nel-terminale.md)) |
 | Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)) |
-| Aprire e salvare | Chi usa `zenity`, da solo o come riserva, apre la finestra di sistema e riceve il percorso di un file nei Documenti. Serve il permesso di leggerli ([decisione 0321](../decisions/0321-scegliere-un-file-nei-programmi-linux.md)) |
+| Aprire e salvare | Chi usa `zenity` o il portale di Linux apre la finestra di sistema e riceve il percorso di un file nei Documenti. Serve il permesso di leggerli (decisioni [0321](../decisions/0321-scegliere-un-file-nei-programmi-linux.md) e [0322](../decisions/0322-portale-per-scegliere-un-file.md)) |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 
 Se può modificare i documenti, un programma con finestre comincia dalla cartella `/documenti`; preferenze e file temporanei restano in `/dati` ([decisione 0310](../decisions/0310-programmi-linux-con-vulkan.md)).
@@ -179,9 +181,12 @@ Limiti:
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
 - `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, trascinamento, e mille connessioni con richieste a caso, che non devono interrompere nulla;
 - `cargo test --package nova-linux-pulse`: riproduzione, ritardi, pausa, fine, posizioni, microfono negato, e duemila connessioni con richieste a caso;
+- `cargo test --package nova-linux-bus`: scelta, rinuncia, filtri, nomi proposti, richieste errate, e ventimila messaggi alterati a caso;
 - `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, trascinamento, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario wordcraft`: il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`;
 - `cargo nova run --scenario gridcraft`, `deckcraft` e `pdfcraft`: un foglio e una presentazione salvati dalla finestra di sistema e riletti, e un PDF aperto. Serve prima `cargo nova craft <nome> --test`;
+- lo scenario di ognuna delle altre [applicazioni di ArtCraft](../apps/artcraft.md), con il suo nome: si apre e si chiude;
+- `cargo nova run --scenario notepadrr`: il programma ufficiale [NotepadRR](../apps/notepadrr.md) salva un testo con la finestra di sistema, chiesta al portale. Serve prima `cargo nova craft notepadrr --test`;
 - `cargo nova run --scenario claude-code`: il programma ufficiale [Claude Code](../apps/claude-code.md) si apre in RustyTerminal e riceve del testo. Serve prima `cargo nova claude-code`;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;

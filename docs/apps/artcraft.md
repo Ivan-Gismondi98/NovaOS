@@ -14,12 +14,28 @@
 | GridCraft, fogli di calcolo | 0.20.0 | In QEMU si apre, calcola e salva |
 | DeckCraft, presentazioni | 0.21.0 | In QEMU si apre, crea una presentazione e la salva |
 | PDFCraft, documenti PDF | 0.23.2 | In QEMU si apre e mostra un PDF. Le modifiche non sono state provate |
+| PhotoCraft, immagini a livelli | 0.25.0 | In QEMU si apre |
+| VectorCraft, disegno vettoriale | 0.27.0 | In QEMU si apre |
+| FilmCraft, montaggio video | 0.21.1 | In QEMU si apre con il progetto di esempio |
+| LightCraft, fotografie | 0.24.0 | In QEMU si apre con le fotografie di esempio. Può usare 2 GB di memoria |
+| EffectCraft, effetti visivi | 0.27.0 | In QEMU si apre |
+| AniCraft, animazioni | 0.3.0 | In QEMU si apre |
+| DesignCraft, impaginazione | 0.23.0 | In QEMU si apre |
+| FigCraft, interfacce | 0.21.0 | In QEMU si apre |
+| TextureCraft, superfici in tre dimensioni | 0.7.4 | In QEMU si apre |
+| MaterialCraft, materiali | 0.5.0 | In QEMU si apre |
+| SoundCraft, registrazione e mix | 0.21.0 | In QEMU si apre. Registra solo con il permesso di usare il microfono |
+| CADCraft, disegno tecnico | 0.22.1 | In QEMU si apre |
+| StencilCraft, sagome da taglio | 0.1.1 | In QEMU si apre |
+| Craft Anything, studio di programmi | 0.7.0 | In QEMU si apre. Le funzioni di intelligenza artificiale richiedono la rete, che non riceve |
+
+Per le ultime quattordici si è provato che si aprono, mostrano la schermata iniziale e si chiudono: lavorare a un documento vero resta da provare.
 
 ![GridCraft in NOVA OS: la finestra di sistema per scegliere dove salvare il foglio](../design/prototipo/nova-os-gridcraft.jpg)
 
 *Schermata reale in QEMU: la finestra per salvare è quella di NOVA OS.*
 
-Le altre quattordici aprono la loro finestra su Linux con lo stesso componente grafico, e non sono ancora state provate in NOVA OS. Nessun pacchetto è pubblicato: ognuno lo prepara sul proprio computer.
+Nessun pacchetto è pubblicato: ognuno lo prepara sul proprio computer.
 
 ## Preparare il pacchetto
 
@@ -28,9 +44,9 @@ cargo nova craft wordcraft --test
 cargo nova run --scenario wordcraft
 ```
 
-Al posto di `wordcraft` si può scrivere `gridcraft`, `deckcraft` o `pdfcraft`.
+Al posto di `wordcraft` si scrive il nome di un'altra applicazione, in minuscolo; per Craft Anything è `craft-anything`.
 
-Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/wordcraft.nova`, circa 480 MB: ogni pacchetto contiene la propria copia del componente grafico. Servono i pacchetti di Ubuntu `mesa-vulkan-drivers`, `libvulkan1`, `libwayland-client0`, `libwayland-cursor0`, `libxkbcommon0` e `xkb-data`. Al posto di `--test`, `--key <file>` firma con una chiave vera.
+Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/wordcraft.nova`, circa 480 MB: ogni pacchetto contiene la propria copia del componente grafico. Le applicazioni che suonano portano anche le descrizioni di ALSA, e VectorCraft e PDFCraft i propri caratteri e modelli. Servono i pacchetti di Ubuntu `mesa-vulkan-drivers`, `libvulkan1`, `libwayland-client0`, `libwayland-cursor0`, `libxkbcommon0` e `xkb-data`. Al posto di `--test`, `--key <file>` firma con una chiave vera.
 
 | Contenuto | Origine |
 |---|---|
@@ -45,7 +61,7 @@ Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta
 - **Documenti.** Al primo avvio ogni applicazione chiede di aprire e di salvare i tuoi file: vede solo la cartella Documenti e la propria.
 - **Aprire e salvare.** La finestra è [quella di NOVA OS](../decisions/0321-scegliere-un-file-nei-programmi-linux.md), limitata ai Documenti. «Salva con nome» non sostituisce un file che esiste già.
 - **Copia e incolla.** Con Ctrl+C e Ctrl+V. Il pulsante «Incolla» della barra richiede anche il permesso di leggere gli appunti, che l'applicazione chiede al primo avvio.
-- **Memoria.** Può usarne fino a 1,5 GB; la quantità si legge prima di installare.
+- **Memoria.** Può usarne fino a 1,5 GB, LightCraft 2; la quantità si legge prima di installare.
 - **Rete.** Non la riceve, quindi non controlla da sola se c'è una versione nuova.
 
 ## Limiti attuali
@@ -54,4 +70,5 @@ Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta
 - Dove QEMU imita il processore, nelle prove senza KVM, PDFCraft e DeckCraft possono mostrare sfumature che non ci sono. Succede allo stesso modo su Linux con il processore imitato, e non con uno vero.
 - Se rinunci a scegliere un file, PDFCraft può dire che manca un servizio di Linux: si può ignorare.
 - L'interfaccia è in inglese: la lingua di NOVA OS non arriva ancora ai programmi per Linux.
+- LightCraft crea alla prima apertura la cartella `Pictures/LightCraft Library` nei Documenti, con fotografie di esempio.
 - Stampa, dettatura e collaborazione in rete non sono state provate.

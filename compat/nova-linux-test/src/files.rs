@@ -2,10 +2,11 @@
 //! sola lettura.
 
 use std::ffi::{CStr, c_long};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, IntoRawFd};
-use std::os::unix::fs::{FileExt, MetadataExt};
+use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{self, Command};
 use std::{env, io, ptr};
@@ -15,11 +16,48 @@ use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code, syscall};
 const LINES: usize = 20_000;
 const PRIVATE: i32 = 2;
 const SHARED: i32 = 1;
+/// Errori di Linux.
+const NOT_FOUND: i32 = 2;
+const EXISTS: i32 = 17;
+const IN_USE: i32 = 98;
+const REFUSED: i32 = 111;
+
+/// Una presa offerta agli altri programmi: esiste, ma nessuno si collega.
+fn check_offered_socket() -> io::Result<()> {
+    let path = "lavoro/presa";
+    assert_eq!(code(UnixStream::connect(path)), NOT_FOUND);
+    let listener = UnixListener::bind(path)?;
+    fs::set_permissions(path, Permissions::from_mode(0o600))?;
+    assert_eq!(code(UnixListener::bind(path)), IN_USE);
+    assert_eq!(code(UnixStream::connect(path)), REFUSED);
+    // Uno spostamento che non deve sostituire nulla.
+    fs::write("lavoro/altro", "")?;
+    let move_new = |to: &CStr| {
+        const RENAMEAT2: c_long = 316;
+        const CURRENT: i64 = -100;
+        let from = c"lavoro/altro".as_ptr();
+        // SAFETY: i due percorsi finiscono con uno zero e restano validi.
+        code(crate::done(unsafe {
+            syscall(RENAMEAT2, CURRENT, from, CURRENT, to.as_ptr(), 1_i64) as i32
+        }))
+    };
+    assert_eq!(move_new(c"lavoro/presa"), EXISTS);
+    assert_eq!(move_new(c"lavoro/libero"), 0);
+    fs::remove_file("lavoro/libero")?;
+    // Lo stesso file, dal numero della cartella aperta.
+    let folder = File::open("lavoro")?;
+    let same = format!("/proc/self/fd/{}/presa", folder.as_raw_fd());
+    assert_eq!(code(UnixListener::bind(same)), IN_USE);
+    listener.set_nonblocking(true)?;
+    assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    fs::remove_file(path)
+}
 
 pub(crate) fn check() -> io::Result<()> {
     assert_eq!(env::current_dir()?, Path::new("/dati"));
     fs::create_dir_all("lavoro/interna")?;
     fs::create_dir_all("/dati/lavoro/interna")?;
+    check_offered_socket()?;
     fs::write("lavoro/uno.txt", "uno")?;
     assert_eq!(
         fs::read_to_string("/dati/./lavoro/interna/../uno.txt")?,
