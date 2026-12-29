@@ -210,6 +210,8 @@ pub(crate) enum Medium {
 pub(crate) enum Second {
     /// Già sul disco, da provare.
     Works,
+    /// Come [`Self::Works`], con Secure Boot attivo e il disco firmato con chiavi di prova.
+    Signed,
     /// Come [`Self::Works`], ma le manca un servizio indispensabile.
     Broken,
     /// Ha un kernel danneggiato, che il caricatore rifiuta.
@@ -2134,6 +2136,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "avvio-protetto",
+        description: "con Secure Boot partono solo programma di scelta, caricatore, configurazione, kernel e moduli firmati",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Slots(Second::Signed),
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "NOVA OS: avvio della versione 1.1.0, posto B",
+            "Versione del sistema: 1.1.0, in prova",
+            "Versione confermata",
+            "Sistema chiuso",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "versione-errata",
         description: "una nuova versione che non si avvia lascia il posto a quella precedente",
         program: Program::Kernel,
@@ -3288,6 +3308,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania di mario",
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "rustyvault-copia",
+        description: "archivio di password ripreso da una copia, dopo il rifiuto di una alterata e di una password sbagliata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::VaultCopy),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
             "Scrivania terminata: exit code: 11",
             "Sistema chiuso",
             "Spegnimento del computer",

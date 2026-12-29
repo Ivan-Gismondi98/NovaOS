@@ -1,4 +1,4 @@
-# 0280 — Schede, impostazioni e notifiche dei siti in NOVA Browser
+# 0300 — Schede, impostazioni e notifiche dei siti in NOVA Browser
 
 - **Stato:** Approvata per delega; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026

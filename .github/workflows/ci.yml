@@ -43,10 +43,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Installa QEMU, OVMF, mtools ed exfatprogs
+      - name: Installa QEMU, OVMF, mtools, exfatprogs e gli strumenti per Secure Boot
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf mtools exfatprogs
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf mtools exfatprogs openssl sbsigntool python3-virt-firmware
       - name: Installa la toolchain di rust-toolchain.toml
         run: rustup toolchain install
       - name: Esegue tutti gli scenari

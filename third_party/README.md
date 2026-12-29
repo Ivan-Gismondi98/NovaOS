@@ -170,7 +170,7 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0280](../docs/decisions/0280-schede-e-impostazioni-del-browser.md) e [0282](../docs/decisions/0282-connessioni-dei-siti.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md) e [0302](../docs/decisions/0302-connessioni-dei-siti.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 
@@ -183,7 +183,7 @@ I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0280
 - `replaced.rs` tratta come sole proporzioni quelle di un'immagine SVG senza misure: la segnala `image_cache.rs` di `servo-net`.
 - `flexbox/layout.rs` calcola la larghezza minima di una riga che non va a capo come somma di quelle degli elementi, non come la più grande.
 
-I motivi sono nelle decisioni [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md) e [0281](../docs/decisions/0281-resa-dei-siti.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
+I motivi sono nelle decisioni [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md) e [0301](../docs/decisions/0301-resa-dei-siti.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
 
 ## `servo-script-0001`: fogli di stile annunciati
 

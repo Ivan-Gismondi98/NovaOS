@@ -994,6 +994,7 @@ fn mario_vault(session: &mut Session) -> Outcome {
     session.write(PASSWORD)?;
     session.look("due-scritte")?;
     session.key(ENTER)?;
+    session.expect_work();
     session.look("chiave")?;
     session.click_in(Role::Button, "L'ho scritta")?;
     session.look("senza-voci")?;
@@ -1027,6 +1028,7 @@ fn mario_vault(session: &mut Session) -> Outcome {
     session.write("sbagliata")?;
     session.look("sbagliata")?;
     session.key(ENTER)?;
+    session.expect_work();
     session.look("rifiutata")?;
     session.click_in(Role::Button, "L'ho dimenticata")?;
     session.look("recupero")?;
@@ -1035,6 +1037,7 @@ fn mario_vault(session: &mut Session) -> Outcome {
     session.write(PASSWORD)?;
     session.look("giusta")?;
     session.key(ENTER)?;
+    session.expect_work();
     session.look("riaperto")?;
     session.click_in(Role::ListItem, "posta")?;
     session.look("voce")?;
@@ -1043,6 +1046,77 @@ fn mario_vault(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Sul computer nuovo l'archivio non c'è: mario lo riprende da una copia, dopo che una alterata e una password sbagliata
+/// sono state rifiutate, e lo ritrova quando riapre il programma.
+fn mario_vault_copy(session: &mut Session) -> Outcome {
+    const PASSWORD: &str = "cavallo batteria graffetta";
+    const COPY: &str = "Ho già una copia…";
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyVault")?;
+    session.look("nuovo")?;
+    // Chi rinuncia torna dov'era.
+    session.click_in(Role::Button, COPY)?;
+    session.look("quale")?;
+    session.click_in(Role::Button, "Annulla")?;
+    session.look("rinuncia")?;
+    session.click_in(Role::Button, COPY)?;
+    session.look("quale-di-nuovo")?;
+    session.click_in(Role::ListItem, files::DAMAGED_COPY)?;
+    session.look("scelta-rovinata")?;
+    session.click_in(Role::Button, "Scegli")?;
+    session.look("copia-rovinata")?;
+    session.write(PASSWORD)?;
+    session.look("password-rovinata")?;
+    session.key(ENTER)?;
+    // Ricavare la chiave dalla password è lento di proposito.
+    session.expect_work();
+    session.look("alterata")?;
+    session.click_in(Role::Button, "Indietro")?;
+    // La copia rifiutata non è diventata l'archivio.
+    session.look("ancora-nuovo")?;
+    session.click_in(Role::Button, COPY)?;
+    session.look("quale-buona")?;
+    session.click_in(Role::ListItem, files::GOOD_COPY)?;
+    session.look("scelta-buona")?;
+    session.click_in(Role::Button, "Scegli")?;
+    session.look("copia-buona")?;
+    session.write("sbagliata")?;
+    session.look("sbagliata")?;
+    session.key(ENTER)?;
+    session.expect_work();
+    session.look("rifiutata")?;
+    session.click_in(Role::Button, "Indietro")?;
+    session.look("nemmeno-questa")?;
+    session.click_in(Role::Button, COPY)?;
+    session.look("quale-ultima")?;
+    session.click_in(Role::ListItem, files::GOOD_COPY)?;
+    session.look("scelta-ultima")?;
+    session.click_in(Role::Button, "Scegli")?;
+    session.look("copia-ultima")?;
+    session.write(PASSWORD)?;
+    session.look("giusta")?;
+    session.key(ENTER)?;
+    session.expect_work();
+    session.look("ripresa")?;
+    session.close_window()?;
+    session.look("finestra-chiusa")?;
+    // Il programma riparte da capo: l'archivio ora è sul computer, e chiede la password.
+    session.click(Part::Dock, "RustyVault")?;
+    session.look("chiuso")?;
+    session.write(PASSWORD)?;
+    session.look("scritta")?;
+    session.key(ENTER)?;
+    session.expect_work();
+    session.look("riaperto")?;
+    session.click_in(Role::ListItem, "posta")?;
+    session.look("voce")?;
+    session.click_in(Role::Button, "Mostra")?;
+    session.look("mostrata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Anna non vede le password di mario: per lei l'archivio non c'è ancora.
@@ -1483,6 +1557,7 @@ const LINUX: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_linux, End::ShutDown),
 ];
 
+const VAULT_COPIES: [Turn; 1] = [("mario", "", mario_vault_copy, End::ShutDown)];
 const VAULTS: [Turn; 2] = [
     ("mario", "", mario_vault, End::LogOut),
     ("anna", DEEP_BLUE, anna_vault, End::ShutDown),
@@ -3853,6 +3928,7 @@ fn main() -> Outcome {
         Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
         Some("rustyvault") => (VAULTS.to_vec(), &[VAULT]),
+        Some("rustyvault-copia") => (VAULT_COPIES.to_vec(), &[VAULT]),
         Some("rustystore") => (STORES.to_vec(), &[STORE]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.

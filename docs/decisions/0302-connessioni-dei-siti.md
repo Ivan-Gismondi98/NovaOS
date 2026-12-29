@@ -1,9 +1,9 @@
-# 0282 — Più connessioni per i siti, richieste ripetute e fogli di stile annunciati
+# 0302 — Più connessioni per i siti, richieste ripetute e fogli di stile annunciati
 
 - **Stato:** Approvata per delega; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
 - **Approvata da:** Il Señor ha chiesto il 29 dicembre 2026 di correggere le pagine che si vedono male
-- **Riferimenti:** specifica, cap. 22; decisioni [0073](0073-rete-dei-programmi-linux.md), [0238](0238-siti-veri.md) e [0281](0281-resa-dei-siti.md)
+- **Riferimenti:** specifica, cap. 22; decisioni [0073](0073-rete-dei-programmi-linux.md), [0238](0238-siti-veri.md) e [0301](0301-resa-dei-siti.md)
 
 ## Contesto
 

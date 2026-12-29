@@ -2,6 +2,7 @@
 //! termine ne controllano anche il contenuto.
 
 use std::fs::{self, File};
+use std::io::Read as _;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -1407,6 +1408,13 @@ fn prepare_desktop<'a>(
             install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyvault\n")
         }
+        Script::VaultCopy => {
+            install_system(&content, programs, "rustyvault", VAULT)?;
+            install_documents(&content, &[])?;
+            install_chooser(&content, programs)?;
+            add_vault_copies(directory, &content)?;
+            (&[][..], "preferita = rustyvault\n")
+        }
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
@@ -1774,6 +1782,46 @@ fn add_packages(
         fs::write(chosen.join(file), &data.ok_or("file assente")?.1)?;
     }
     let files: Vec<_> = files.iter().map(|(name, data)| (*name, &**data)).collect();
+    add_versions(content, &files)
+}
+
+/// Password principale e contenuto dell'archivio di RustyVault negli scenari. Li scrive l'utente in
+/// `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
+const VAULT_PASSWORD: &str = "cavallo batteria graffetta";
+const VAULT_ENTRY: [&str; 3] = ["posta", "mario", "zattera verde fiume"];
+const VAULT_FILE: &str = "applicazioni/standard/rustyvault/password.vault";
+/// Una copia buona e una con un byte cambiato. I nomi sono anche in `examples/scrivania/files.rs`.
+const VAULT_COPY: &str = "Password di RustyVault.vault";
+const DAMAGED_VAULT_COPY: &str = "Copia rovinata.vault";
+
+/// Mette tra i documenti di mario un archivio fatto su un altro computer, cioè qui, e lo stesso alterato.
+fn add_vault_copies(directory: &Path, content: &Path) -> Result<(), Error> {
+    use nova_password_archive::{Archive, Entry, RecoveryKey, Text};
+    let mut source = File::open("/dev/urandom")?;
+    let mut random = |target: &mut [u8]| source.read_exact(target);
+    let recovery = RecoveryKey::generate(&mut random)?;
+    let mut archive = Archive::create(VAULT_PASSWORD, &recovery, &mut random)?;
+    let [title, user, password] = VAULT_ENTRY.map(|text| Text::new(text.into()));
+    archive.entries.push(Entry {
+        title,
+        user,
+        password,
+        ..Entry::default()
+    });
+    let good = archive.write(&mut random)?;
+    let mut damaged = good.clone();
+    if let Some(last) = damaged.last_mut() {
+        *last ^= 1;
+    }
+    let chosen = directory.join("scelte");
+    fs::create_dir_all(&chosen)?;
+    let files = [
+        (VAULT_COPY, good.as_slice()),
+        (DAMAGED_VAULT_COPY, damaged.as_slice()),
+    ];
+    for (name, data) in files {
+        fs::write(chosen.join(name), data)?;
+    }
     add_versions(content, &files)
 }
 
@@ -2773,19 +2821,42 @@ pub(crate) fn check_dock(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// L'archivio delle password è cifrato, e si apre anche su Linux con ciò che ha scritto l'utente nella prova, vedere
-/// `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
+/// L'archivio delle password è cifrato, e si apre anche su Linux con ciò che ha scritto l'utente nella prova.
 pub(crate) fn check_vault(directory: &Path) -> Result<(), Error> {
-    use nova_password_archive::{Archive, Opener};
-    const PATH: &str = "applicazioni/standard/rustyvault/password.vault";
     let volume = extract(directory)?;
-    let file = read_file(&volume, &format!("/utenti/1000/{PATH}"))?;
-    let archive = Archive::open(&file, Opener::Password("cavallo batteria graffetta"))?;
+    let file = expect_archive(&volume)?;
+    // La copia è lo stesso file cifrato, dove l'utente ha scelto.
+    let copy = format!("/utenti/1000/documenti/{VAULT_COPY}");
+    expect_file(&volume, &copy, &file)?;
+    // Chi lo ha solo aperto non ne ha uno.
+    expect_file(&volume, &format!("/utenti/1001/{VAULT_FILE}"), b"")
+}
+
+/// L'archivio del computer è la copia buona, byte per byte, e le copie non sono cambiate.
+pub(crate) fn check_vault_copy(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let file = expect_archive(&volume)?;
+    let chosen = directory.join("scelte");
+    if file != fs::read(chosen.join(VAULT_COPY))? {
+        return Err("l'archivio non è la copia scelta".into());
+    }
+    for name in [VAULT_COPY, DAMAGED_VAULT_COPY] {
+        let path = format!("/utenti/1000/documenti/{name}");
+        expect_file(&volume, &path, &fs::read(chosen.join(name))?)?;
+    }
+    Ok(())
+}
+
+/// L'archivio di mario, che contiene solo la voce della prova.
+fn expect_archive(volume: &Path) -> Result<Vec<u8>, Error> {
+    use nova_password_archive::{Archive, Opener};
+    let file = read_file(volume, &format!("/utenti/1000/{VAULT_FILE}"))?;
+    let archive = Archive::open(&file, Opener::Password(VAULT_PASSWORD))?;
     let [entry] = archive.entries.as_slice() else {
         return Err(format!("voci inattese: {}", archive.entries.len()).into());
     };
     let found = [&entry.title, &entry.user, &entry.password].map(|text| text.as_str());
-    if found != ["posta", "mario", "zattera verde fiume"] {
+    if found != VAULT_ENTRY {
         return Err("contenuto inatteso nell'archivio delle password".into());
     }
     if ["posta", "zattera"]
@@ -2794,14 +2865,7 @@ pub(crate) fn check_vault(directory: &Path) -> Result<(), Error> {
     {
         return Err("password in chiaro nel file".into());
     }
-    // La copia è lo stesso file cifrato, dove l'utente ha scelto.
-    expect_file(
-        &volume,
-        "/utenti/1000/documenti/Password di RustyVault.vault",
-        &file,
-    )?;
-    // Chi lo ha solo aperto non ne ha uno.
-    expect_file(&volume, &format!("/utenti/1001/{PATH}"), b"")
+    Ok(file)
 }
 
 /// Applicazioni installate da RustyStore, e l'archivio aggiunto, che resta di chi lo ha aggiunto.

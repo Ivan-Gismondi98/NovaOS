@@ -1,6 +1,6 @@
 # NOVA Browser
 
-La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md), [0280](../decisions/0280-schede-e-impostazioni-del-browser.md) e [0281](../decisions/0281-resa-dei-siti.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md), [0300](../decisions/0300-schede-e-impostazioni-del-browser.md) e [0301](../decisions/0301-resa-dei-siti.md), il programma che disegna le pagine in [Motore](motore.md).
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
@@ -129,7 +129,7 @@ Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS
 | archive.apache.org | Si vede bene, con HTTP/1.1 | Si vede bene |
 | nodejs.org | **Si usa, ma si vede male**: titolo in un riquadro scuro, righe del codice tutte con il numero 0, barra in alto vuota | Aperto, immagine non valutata |
 | packagist.org | Rifiutato: il certificato era più recente dell'orologio della prova, fermo al 26 dicembre | Si vede bene |
-| hex.pm | Senza stili: Servo li bloccava per errore, corretto con la decisione [0282](../decisions/0282-connessioni-dei-siti.md) | Come in NOVA OS |
+| hex.pm | Senza stili: Servo li bloccava per errore, corretto con la decisione [0302](../decisions/0302-connessioni-dei-siti.md) | Come in NOVA OS |
 
 - Gli altri siti non si sono potuti provare: la rete da cui si fanno le prove ne consente pochi. Mancano anche **DuckDuckGo**, di cui si è verificato solo che l'indirizzo della ricerca sia giusto, e i siti più usati.
 - Nove siti di fila non hanno interrotto il motore.
@@ -150,7 +150,7 @@ Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabil
 | ansa.it | Si vede bene, senza il logo |
 | it.wikipedia.org | Si apre, ma quattro icone in alto sono quadrati neri. Una volta la rete delle prove, che accettava 12 connessioni, lo ha rifiutato: ora ne accetta 64 |
 
-### Con la decisione 0281
+### Con la decisione 0301
 
 Provati di nuovo il 29 dicembre 2026 sullo stesso computer, con lo stesso motore eseguito direttamente su Linux e senza finestre: l'esito è di chi ha guardato le immagini. Sono dodici siti, aperti una volta ciascuno, più altri due in una seconda prova; il motore non si è mai interrotto.
 
@@ -164,9 +164,9 @@ Provati di nuovo il 29 dicembre 2026 sullo stesso computer, con lo stesso motore
 | youtube.com | Si vede bene la domanda sui cookie; i video non sono stati provati |
 | it.wikipedia.org, amazon.it, stackoverflow.com, duckduckgo.com, google.com | Si vedono bene |
 
-Da questa prova vengono le correzioni della decisione [0282](../decisions/0282-connessioni-dei-siti.md) e quelle sugli attributi doppi delle icone, che su questi siti restano da provare.
+Da questa prova vengono le correzioni della decisione [0302](../decisions/0302-connessioni-dei-siti.md) e quelle sugli attributi doppi delle icone, che su questi siti restano da provare.
 
-### Prima e dopo la decisione 0281
+### Prima e dopo la decisione 0301
 
 ![nodejs.org e crates.io, prima e dopo: compaiono logo, icone, titolo, disegni e numeri di riga](../design/prototipo/nova-os-resa.jpg)
 

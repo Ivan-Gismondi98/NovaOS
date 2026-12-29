@@ -1,4 +1,4 @@
-# 0281 — Resa dei siti di oggi in NOVA Browser
+# 0301 — Resa dei siti di oggi in NOVA Browser
 
 - **Stato:** Approvata per delega; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
