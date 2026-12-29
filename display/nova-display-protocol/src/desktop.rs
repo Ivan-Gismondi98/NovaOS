@@ -2,7 +2,7 @@
 //! finestre aperte.
 
 use crate::message::split;
-use crate::{Message, Title, word};
+use crate::{Cargo, Message, Title, word};
 
 /// Dove sta una superficie della scrivania, sul primo schermo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,6 +341,8 @@ pub enum News {
     Closed(u64),
     Notified(Notification),
     Desktops(Desktops),
+    /// Ciò che la scrivania ha accettato nel dock, vedere [`crate::Request::TakeCargo`].
+    Cargo(Cargo),
 }
 
 impl News {
@@ -386,6 +388,14 @@ impl News {
                 data[..2].copy_from_slice(&[*current, *count]);
                 (5, 2)
             }
+            Self::Cargo(cargo) => {
+                let mut length = 0;
+                cargo.encode(&mut |bytes: &[u8]| {
+                    data[length..length + bytes.len()].copy_from_slice(bytes);
+                    length += bytes.len();
+                });
+                (6, length)
+            }
         }
     }
 
@@ -398,6 +408,9 @@ impl News {
                 name: Title::decode(name)?,
                 message: Message::decode(message)?,
             }));
+        }
+        if kind == 6 {
+            return Cargo::decode(data).map(Self::Cargo);
         }
         if kind == 5 {
             let &[current, count] = data else {
@@ -429,6 +442,7 @@ impl News {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Load;
 
     #[test]
     fn news_survive_the_round_trip() {
@@ -454,6 +468,9 @@ mod tests {
         let (kind, length) = News::Closed(9).encode(&mut data);
         assert_eq!(News::decode(kind, &data[..length]), Some(News::Closed(9)));
         assert_eq!(News::decode(kind, &data[..length + 1]), None);
+        let news = News::Cargo(Cargo::named(Load::Folder, longest).unwrap());
+        let (kind, length) = news.encode(&mut data);
+        assert_eq!(News::decode(kind, &data[..length]), Some(news));
         data[12] = 8;
         assert_eq!(News::decode(2, &data[..14]), None);
         for (name, title, text) in [(longest, longest, longest), ("Ricette", "Pronto", "")] {

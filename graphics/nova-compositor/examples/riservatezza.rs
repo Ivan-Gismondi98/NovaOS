@@ -20,7 +20,7 @@ const NOTICE: &str = "«Lettore» sta leggendo lo schermo";
 fn main() -> Outcome {
     let output = std::env::args_os().nth(1).ok_or("manca la cartella")?;
     let output = Path::new(&output);
-    let mut desk = Desk::new()?;
+    let mut desk = Desk::in_session()?;
     desk.open((480, 320), "Scrivania", [notes; 2])?;
     // La seconda posizione è della prima esecuzione del lettore, già finita.
     let first = desk.open((360, 240), "Lettore", [colors; 2])?;
@@ -43,7 +43,7 @@ fn main() -> Outcome {
     desk.save(&output.join("ingrandita.bgrx"))?;
 
     // Due schermi. La finestra che ne cambia uno va ridisegnata nelle nuove dimensioni.
-    let mut desk = Desk::new()?;
+    let mut desk = Desk::in_session()?;
     desk.open(WINDOWS[0].0, WINDOWS[0].1, [notes; 2])?;
     let first = desk.open(WINDOWS[1].0, WINDOWS[1].1, [colors; 2])?;
     desk.close(first);
@@ -70,7 +70,7 @@ fn main() -> Outcome {
     // posizioni, e la disegnano in un altro, da cui dipende quale sta davanti.
     for asks_first in [false, true] {
         for is_front in [false, true] {
-            let mut desk = Desk::new()?;
+            let mut desk = Desk::in_session()?;
             let mut clients = [None; 2];
             for is_reader in [asks_first, !asks_first] {
                 let (size, title) = WINDOWS[usize::from(is_reader)];

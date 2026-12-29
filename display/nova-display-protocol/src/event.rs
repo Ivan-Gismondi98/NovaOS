@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use crate::{Image, Point, Scale, Shortcut, Size, WindowId, word};
+use crate::{Image, Load, Point, Scale, Shortcut, Size, WindowId, word};
 
 /// Byte di un evento.
 const LENGTH: usize = 24;
@@ -116,6 +116,13 @@ pub enum EventKind {
     /// Ciò che la scrivania mostra sotto al puntatore, vedere [`crate::Place::Carried`], è qui rispetto a questa sua
     /// superficie, anche quando ne sta fuori. Arriva a ogni spostamento dell'uno o dell'altra.
     CarriedMoved(Point),
+    /// Ciò che si trascina, vedere [`crate::Request::Carry`], è uscito dalla finestra di partenza, o ci è tornato. Arriva a
+    /// quella finestra, che finché è fuori non deve lasciarlo su nulla di proprio, e alla scrivania. Il nome non c'è.
+    CargoOut(Option<Load>),
+    /// L'utente lo ha lasciato fuori. Arriva alla scrivania, che può accettarlo con [`crate::Request::TakeCargo`].
+    CargoDropped,
+    /// La scrivania lo ha accettato nel Cestino: spetta alla finestra di partenza eliminarlo.
+    CargoDiscarded,
 }
 
 /// Disposizione della tastiera, uguale per tutte quelle collegate.
@@ -644,6 +651,9 @@ impl EventKind {
                 plain(24, layout as u8 | other << 4)
             }
             Self::CarriedMoved(position) => at(25, position, Duration::ZERO),
+            Self::CargoOut(load) => plain(26, load.map_or(0, |load| load as u8)),
+            Self::CargoDropped => plain(27, 0),
+            Self::CargoDiscarded => plain(28, 0),
         }
     }
 
@@ -729,6 +739,10 @@ impl EventKind {
                 }
             }
             25 => Self::CarriedMoved(record.point()),
+            26 if record.flag == 0 => Self::CargoOut(None),
+            26 => Self::CargoOut(Some(Load::decode(record.flag)?)),
+            27 => Self::CargoDropped,
+            28 => Self::CargoDiscarded,
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -771,7 +785,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 32] {
+    fn events() -> [Event; 36] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -835,6 +849,10 @@ mod tests {
             }),
             EventKind::Denied(Operation::Capture, Denial::Screen),
             EventKind::CarriedMoved(FAR),
+            EventKind::CargoOut(None),
+            EventKind::CargoOut(Some(Load::Items)),
+            EventKind::CargoDropped,
+            EventKind::CargoDiscarded,
             EventKind::TransparencyMeasured(TransparencyCost {
                 without: Duration::from_micros(2_345),
                 with: Duration::from_micros(4_000_000_000),
@@ -917,7 +935,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 26), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 29), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

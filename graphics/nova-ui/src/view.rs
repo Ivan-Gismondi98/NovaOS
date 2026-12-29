@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nova_display_protocol::{
-    Button, Cursor, EventKind, KeyboardLayout, Message, Modifiers, Phase, Pointing, Scale,
+    Button, Cargo, Cursor, EventKind, KeyboardLayout, Message, Modifiers, Phase, Pointing, Scale,
     ScreenInfo, Size, TransparencyCost,
 };
 use nova_icons::IconStore;
@@ -66,10 +66,14 @@ pub enum Drag {
         at: Point,
         /// Posto del componente trascinato.
         bounds: Rect,
+        /// È uscito dalla finestra, vedere [`Application::cargo`]. Allora `over` manca.
+        is_out: bool,
     },
     Dropped {
         source: WidgetId,
         over: Option<WidgetId>,
+        /// Lasciato fuori dalla finestra: decide chi lo riceve.
+        is_out: bool,
     },
     Cancelled,
 }
@@ -95,6 +99,9 @@ struct Dragging {
     has_moved: bool,
     /// Ultimo posto conosciuto.
     bounds: Rect,
+    /// Dove si trova il puntatore.
+    at: Point,
+    is_out: bool,
 }
 
 /// Ciò che arriva a una griglia di caratteri, vedere [`nova_ui_core::Node::grid`]. Righe e colonne si contano da zero.
@@ -212,6 +219,15 @@ pub trait Application {
 
     /// Un trascinamento prosegue o finisce. Ciò che si vede accanto al puntatore è un livello di [`Self::layers`].
     fn drag(&mut self, _drag: Drag) {}
+
+    /// Ciò che esce dalla finestra trascinando questo componente, verso il dock o il Cestino della scrivania.
+    fn cargo(&self, _source: WidgetId) -> Option<Cargo> {
+        None
+    }
+
+    /// Ciò che è stato lasciato fuori dalla finestra è finito nel Cestino della scrivania: spetta all'applicazione
+    /// eliminarlo.
+    fn discarded(&mut self) {}
 
     /// La rotellina si è mossa sopra a questo componente: verso il basso se `amount` è positivo. Falso se deve
     /// scorrere la zona che lo contiene.
@@ -637,6 +653,11 @@ impl View {
                 phase,
                 position,
             } => self.touch(app, finger, phase, point(position)),
+            EventKind::CargoOut(load) => self.set_out(app, load.is_some()),
+            EventKind::CargoDiscarded => {
+                app.discarded();
+                self.frame = None;
+            }
             EventKind::TouchFrame(time) => self.touch_frame(app, time),
             EventKind::Key {
                 code: input::ESCAPE,
@@ -822,6 +843,8 @@ impl View {
             start,
             has_moved: false,
             bounds: Rect::default(),
+            at: start,
+            is_out: false,
         });
     }
 
@@ -830,7 +853,13 @@ impl View {
         let Some(dragging) = &mut self.dragging else {
             return;
         };
-        let Dragging { source, start, .. } = *dragging;
+        dragging.at = at;
+        let Dragging {
+            source,
+            start,
+            is_out,
+            ..
+        } = *dragging;
         if !dragging.has_moved {
             if (at.x - start.x).hypot(at.y - start.y) <= self.pointing.allowed(slop) {
                 return;
@@ -841,7 +870,7 @@ impl View {
             self.send(app, UiEvent::PointerLeft);
             self.send(app, UiEvent::PointerMoved(at));
         }
-        let over = self.under(app, at);
+        let over = self.under(app, at).filter(|_| !is_out);
         let bounds = self.frame(app).and_then(|frame| frame.rect(source));
         let known = self.dragging.as_ref().map(|dragging| dragging.bounds);
         let Some(bounds) = bounds.or(known.filter(|_| app.outlives(source))) else {
@@ -858,6 +887,7 @@ impl View {
             start,
             at,
             bounds,
+            is_out,
         });
         self.frame = None;
     }
@@ -866,12 +896,36 @@ impl View {
         if let Some(Dragging {
             source,
             has_moved: true,
+            is_out,
             ..
         }) = self.dragging.take()
         {
-            let over = self.under(app, at);
-            app.drag(Drag::Dropped { source, over });
+            // Sotto a un'altra finestra questa ha ancora i suoi componenti.
+            let over = self.under(app, at).filter(|_| !is_out);
+            app.drag(Drag::Dropped {
+                source,
+                over,
+                is_out,
+            });
             self.frame = None;
+        }
+    }
+
+    /// Ciò che può uscire dalla finestra in questo momento.
+    #[must_use]
+    pub fn cargo(&self, app: &dyn Application) -> Option<Cargo> {
+        let dragging = self.dragging.as_ref()?;
+        dragging.has_moved.then(|| app.cargo(dragging.source))?
+    }
+
+    /// Il servizio grafico dice se è uscito.
+    fn set_out(&mut self, app: &mut dyn Application, is_out: bool) {
+        if let Some(dragging) = &mut self.dragging
+            && dragging.has_moved
+        {
+            dragging.is_out = is_out;
+            let at = dragging.at;
+            self.move_drag(app, at, 0.0);
         }
     }
 

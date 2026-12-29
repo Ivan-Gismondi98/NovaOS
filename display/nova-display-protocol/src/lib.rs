@@ -29,10 +29,13 @@
 //! con [`Request::OpenPanel`] e conosce titolo e programma di ogni finestra attraverso [`News`], ma non il
 //! contenuto. Riceve anche le notifiche dei programmi, inviate con [`Request::Notify`] da chi ha
 //! [`control::Rights::can_notify`].
+//!
+//! Ciò che l'utente trascina può uscire da una finestra solo verso la scrivania, con [`Request::Carry`].
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod cargo;
 pub mod control;
 mod desktop;
 mod event;
@@ -45,6 +48,7 @@ mod title;
 
 use core::time::Duration;
 
+pub use cargo::{Cargo, Destination, Load};
 pub use desktop::{
     Desktops, MAX_PREVIEWS, Margins, News, Notification, OpenWindow, Panel, Place, Previews,
     Shortcut, Slot,

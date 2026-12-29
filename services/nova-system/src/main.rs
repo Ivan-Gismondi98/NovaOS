@@ -1188,6 +1188,9 @@ impl System<'_> {
         let [mut has_changed, mut has_new_date, mut has_news] = [false; 3];
         loop {
             self.check()?;
+            // Il servizio grafico può ripartire in qualsiasi momento del giro, anche mentre la schermata di accesso si
+            // ricollega: allora non ha ancora l'aspetto dell'utente.
+            let links = self.services.look_links();
             // Prima degli ingressi: un programma che ne usa uno perché un servizio è ripartito deve già trovare
             // l'aspetto giusto.
             if let Some(look) = &mut desk.look {
@@ -1195,7 +1198,6 @@ impl System<'_> {
             }
             desk.lock.update(self, has_news)?;
             [has_changed, has_new_date, has_news] = [false; 3];
-            let links = self.services.look_links();
             if let Some(channel) = &desk.display
                 && !self.answer_door(channel)?
             {

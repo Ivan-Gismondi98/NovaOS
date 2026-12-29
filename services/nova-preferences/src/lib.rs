@@ -2,7 +2,7 @@
 //!
 //! [`Preferences`] le conserva e le scrive in un testo leggibile, uguale nel file, nei messaggi del servizio
 //! e in quelli per il servizio grafico. [`Applications`] fa lo stesso con le applicazioni preferite e recenti,
-//! [`Notifications`] con le notifiche e [`Gestures`] con mouse e gesti. [`protocol`] contiene le richieste al
+//! [`Folders`] con le cartelle del dock, [`Notifications`] con le notifiche e [`Gestures`] con mouse e gesti. [`protocol`] contiene le richieste al
 //! servizio e [`appearance`] ciò che ricevono i programmi con finestre.
 
 #![no_std]
@@ -12,6 +12,7 @@ extern crate alloc;
 
 pub mod appearance;
 mod applications;
+mod folders;
 mod gestures;
 mod notifications;
 pub mod protocol;
@@ -28,6 +29,7 @@ use nova_theme::{
 pub use applications::{
     Applications, Component, Group, Hidden, MAX_FAVORITES, MAX_RECENT, Movable, Order,
 };
+pub use folders::{Folders, MAX_FOLDERS, Unplaced};
 pub use gestures::{Gestures, POINTER_SPEEDS, PRESS_TIMES, ProfileError};
 pub use notifications::{MAX_MUTED, Notifications};
 pub use text::{Error, MAX_TEXT};

@@ -41,7 +41,17 @@ Tempo mediano per immagine del servizio grafico, su Linux nel contenitore di svi
 | Due | 10,1 ms | 23,9 ms |
 | Sei | 16,3 ms | 29,5 ms |
 
-A 60 immagini al secondo il limite è 16,7 ms. Il pannello, misurato sempre con la larghezza di sei anteprime, si ridisegna per intero solo mentre compare o scompare, per 200 ms: con sei finestre così grandi è al limite. Una finestra che cambia per intero lo superava già senza anteprime. **Su un computer fisico non è ancora misurato.**
+A 60 immagini al secondo il limite è 16,7 ms. Il pannello, misurato sempre con la larghezza di sei anteprime, si ridisegna per intero solo mentre compare o scompare, per 200 ms: con sei finestre così grandi è al limite. Una finestra che cambia per intero lo superava già senza anteprime.
+
+Su GhismoPC, il 28 dicembre 2026 in 4K:
+
+| Anteprime | Tempo per immagine |
+|---|---|
+| Una | 6,3 ms |
+| Due | 13,5 ms |
+| Sei grandi insieme | Tipico 19,5 ms, massimo 31,2 ms |
+
+**Con sei anteprime grandi il limite è superato:** qualche immagine si perde. Resta da migliorare. Il Señor ha provato le anteprime su quel computer, in una macchina virtuale, e le ha confermate.
 
 ## Alternative
 

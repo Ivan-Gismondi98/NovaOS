@@ -153,6 +153,7 @@ impl WindowManager {
 
     /// Ciò che l'utente trascina segue il puntatore o il dito, e dock e barra sanno dove si trova.
     pub(crate) fn follow_hand(&mut self) {
+        self.follow_cargo();
         let is_carried = |window: &Window| {
             let panel = window.panel();
             panel.is_some_and(|panel| panel.place == Place::Carried)
@@ -289,6 +290,9 @@ impl WindowManager {
         if let Some(number) = closed {
             return Some(News::Closed(*number));
         }
+        if let Some((_, cargo)) = self.accepted.filter(|(desktop, _)| *desktop == client) {
+            return Some(News::Cargo(cargo));
+        }
         if self.known_desktops != self.desktops {
             return Some(News::Desktops(self.desktops));
         }
@@ -307,6 +311,7 @@ impl WindowManager {
             News::Open(window) => drop(known.insert(window.number, *window)),
             News::Closed(number) => drop(known.remove(number)),
             News::Desktops(desktops) => self.known_desktops = *desktops,
+            News::Cargo(_) => self.accepted = None,
             News::Notified(_) => drop(self.notifications.pop_front()),
         }
     }

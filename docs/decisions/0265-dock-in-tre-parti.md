@@ -57,7 +57,7 @@ Tempo mediano per immagine del servizio grafico, su Linux nel contenitore di svi
 | Tre | 3,2 ms | 0,4 ms |
 | Sei | 4,2 ms | 0,4 ms |
 
-A 60 immagini al secondo il limite è 16,7 ms. Il massimo misurato è 4,5 ms. **Su un computer fisico non è ancora misurato.**
+A 60 immagini al secondo il limite è 16,7 ms. Il massimo misurato è 4,5 ms. Su GhismoPC l'ingrandimento del dock richiede al massimo 4,4 ms.
 
 ## Alternative
 
@@ -74,8 +74,8 @@ A 60 immagini al secondo il limite è 16,7 ms. Il massimo misurato è 4,5 ms. **
 ## Tappe seguenti
 
 1. Approvata: applicazioni trascinate nel dock e fuori dal dock, nella [decisione 0266](0266-applicazioni-trascinate-nel-dock.md).
-2. Da approvare: trascinamento dalle finestre, che richiede una funzione nuova del servizio grafico.
+2. Approvata: trascinamento dalle finestre, nella [decisione 0267](0267-trascinare-dalle-finestre.md).
 
 ## Verifica
 
-Su Linux, prove di `nova-desktop`, `nova-window-manager`, `nova-compositor` e `rusty-files`. In QEMU lo scenario `dock` confronta ogni punto dello schermo, con il dock in basso in NOVA Pure usato con il mouse e con quello laterale in NOVA Deep Blue, con testo al 150%, usato con dita e tastiera.
+Su Linux, prove di `nova-desktop`, `nova-window-manager`, `nova-compositor` e `rusty-files`. In QEMU lo scenario `dock` confronta ogni punto dello schermo, con il dock in basso in NOVA Pure usato con il mouse e con quello laterale in NOVA Deep Blue, con testo al 150%, usato con dita e tastiera. Il 28 dicembre 2026 Il Señor ha provato questa tappa sul proprio computer, in una macchina virtuale, e l'ha confermata.

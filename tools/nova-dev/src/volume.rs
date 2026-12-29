@@ -2748,6 +2748,24 @@ pub(crate) fn check_security(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Cartelle rimaste nel dock, e ciò che dal dock è finito nel Cestino.
+pub(crate) fn check_dock(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    for user in [1000, 1001] {
+        let path = format!("/preferenze/{user}-cartelle.txt");
+        expect_file(&volume, &path, b"versione = 1\ncartella = Ricette\n")?;
+    }
+    for path in [
+        "1000/documenti/lettera.txt",
+        "1001/documenti/Viaggi/spese.csv",
+    ] {
+        if read_file(&volume, &format!("/utenti/{path}")).is_ok_and(|content| !content.is_empty()) {
+            return Err(format!("{path} non è nel Cestino").into());
+        }
+    }
+    Ok(())
+}
+
 /// L'archivio delle password è cifrato, e si apre anche su Linux con ciò che ha scritto l'utente nella prova, vedere
 /// `graphics/nova-desktop-test`, `examples/scrivania/main.rs`.
 pub(crate) fn check_vault(directory: &Path) -> Result<(), Error> {

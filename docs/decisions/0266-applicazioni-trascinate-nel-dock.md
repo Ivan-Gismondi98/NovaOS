@@ -49,8 +49,8 @@ Su Linux, nel contenitore di sviluppo e con uno schermo 3840×2160 al 200%, il s
 - Con la tastiera si usano ancora la puntina del launcher ed Edit Mode, che fanno le stesse cose.
 - Il lettore dello schermo legge il nome dell'applicazione e la scritta accanto all'icona.
 - Il protocollo del servizio grafico ha un posto e un evento in più. Nessuna modifica al kernel e nessuna libreria nuova.
-- Dalle finestre, per esempio da RustyFiles o RustyStore, non si trascina ancora nel dock: è la terza tappa, da approvare.
+- Dalle finestre di RustyFiles e RustyStore si trascina con la terza tappa, nella [decisione 0267](0267-trascinare-dalle-finestre.md).
 
 ## Verifica
 
-Su Linux, prove di `nova-desktop`, `nova-window-manager`, `nova-ui` e `nova-preferences`. In QEMU lo scenario `dock` confronta ogni punto dello schermo: con il mouse un'applicazione entra dall'elenco, cambia posto, esce, e con Esc torna; con un dito una entra dall'elenco e una esce, con il dock di lato e il testo al 150%. Non è ancora provato su un computer fisico.
+Su Linux, prove di `nova-desktop`, `nova-window-manager`, `nova-ui` e `nova-preferences`. In QEMU lo scenario `dock` confronta ogni punto dello schermo: con il mouse un'applicazione entra dall'elenco, cambia posto, esce, e con Esc torna; con un dito una entra dall'elenco e una esce, con il dock di lato e il testo al 150%. Il 28 dicembre 2026 Il Señor ha provato questa tappa sul proprio computer, in una macchina virtuale, e l'ha confermata.

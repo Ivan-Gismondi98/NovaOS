@@ -148,7 +148,7 @@ impl Files {
             let width = scaled(400.0).min(width - 2.0 * base::SPACE_4);
             layers.push(show_dialog(dialog, width));
         }
-        if let Some(dragged) = &self.dragged {
+        if let Some(dragged) = self.dragged.as_ref().filter(|dragged| !dragged.is_out) {
             layers.push(self.show_dragged(dragged, width, scale));
         }
         layers

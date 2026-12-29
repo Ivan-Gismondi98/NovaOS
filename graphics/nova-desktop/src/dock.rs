@@ -1,17 +1,17 @@
 //! Dock in tre parti: vedere la ADR 0265.
 //!
 //! Prima l'elenco delle applicazioni e quelle fissate, poi ciò che è soltanto aperto e le finestre ridotte a icona, infine
-//! il Cestino. Le miniature delle finestre le disegna il servizio grafico, come nella panoramica.
+//! le cartelle fissate e il Cestino. Le miniature delle finestre le disegna il servizio grafico, come nella panoramica.
 
 use nova_display_protocol::{Point, Previews, Slot};
 use nova_ui::View;
 use nova_ui::core::{Align, Layer, Length, Node, Rect, Surface, WidgetId, Zoom, dock_window_area};
 use nova_ui::theme::{DockPlacement, DockSize, ResolvedTheme, base};
 
-use crate::carry::Carried;
+use crate::carry::What;
 use crate::edit::DockLook;
 use crate::installed::FILES;
-use crate::layers::{APPLICATION, BORDER, DOCK, WINDOW, with_icon};
+use crate::layers::{APPLICATION, BORDER, DOCK, FOLDER, WINDOW, with_icon};
 use crate::{Command, Installed, Part, State, zoom};
 
 /// Apre l'elenco di tutte le applicazioni.
@@ -38,9 +38,11 @@ enum Item {
     Application(usize),
     /// Finestra ridotta a icona: posto nell'elenco di tutte.
     Window(usize),
+    /// Posto tra le cartelle fissate.
+    Folder(usize),
     Trash,
     Separator,
-    /// Posto lasciato all'applicazione che si trascina.
+    /// Posto lasciato a ciò che si trascina.
     Gap,
 }
 
@@ -48,8 +50,10 @@ enum Item {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Spot {
     Outside,
-    /// Posto tra le applicazioni fissate, senza contare quella trascinata.
+    /// Posto tra le applicazioni o tra le cartelle fissate, senza contare quella trascinata.
     Place(usize),
+    /// Sul Cestino, che può riceverlo.
+    Trash,
     /// Sul dock, che non può averne altre.
     Full,
 }
@@ -95,7 +99,7 @@ fn pitch(item: Item, look: DockLook) -> f32 {
     let pitch = sized(base::SIZE_DOCK_PITCH, look.size);
     let icon = sized(base::SIZE_DOCK_ICON, look.size);
     let length = match (item, look.placement) {
-        (Item::All | Item::Application(_) | Item::Trash | Item::Gap, _) => icon,
+        (Item::All | Item::Application(_) | Item::Folder(_) | Item::Trash | Item::Gap, _) => icon,
         (Item::Window(_), DockPlacement::Bottom) => thumbnail(look).0,
         (Item::Window(_), DockPlacement::Side) => thumbnail(look).1,
         (Item::Separator, _) => SEPARATOR,
@@ -113,8 +117,12 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
     let find = |name: &String| state.find(name);
     let mut pinned: Vec<usize> = state.favorites().iter().filter_map(find).collect();
     let carried = state.carried.as_ref();
-    pinned.retain(|index| carried.is_none_or(|carried| carried.index != *index));
-    let gap = carried.and_then(Carried::place);
+    pinned.retain(|index| carried.is_none_or(|carried| carried.what != What::Application(*index)));
+    let gap = |can_have: fn(What) -> bool| carried.filter(|it| can_have(it.what))?.place;
+    let folder_gap = gap(What::is_folder);
+    let gap = gap(What::is_application);
+    let mut folders: Vec<usize> = (0..state.folders.paths().len()).collect();
+    folders.retain(|index| carried.is_none_or(|carried| carried.what != What::Folder(*index)));
     let mut running: Vec<usize> = Vec::new();
     for index in state
         .running
@@ -122,7 +130,8 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
         .filter_map(|(_, name)| state.find(name))
     {
         // Quella trascinata ha già il suo posto tra le fissate.
-        let is_placed = gap.is_some() && carried.is_some_and(|carried| carried.index == index);
+        let is_placed = gap.is_some()
+            && carried.is_some_and(|carried| carried.what == What::Application(index));
         if !pinned.contains(&index) && !running.contains(&index) && !is_placed {
             running.push(index);
         }
@@ -138,11 +147,19 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
         if let Some(gap) = gap {
             first.insert(gap.min(first.len()), Item::Gap);
         }
+        let mut last: Vec<Item> = Vec::new();
+        if state.find(FILES).is_some() {
+            last.extend(folders.iter().copied().map(Item::Folder));
+            if let Some(gap) = folder_gap {
+                last.insert(gap.min(last.len()), Item::Gap);
+            }
+            last.push(Item::Trash);
+        }
         let open = running.iter().copied().map(Item::Application);
         let parts: [Vec<Item>; 3] = [
             [Item::All].into_iter().chain(first).collect(),
             open.chain(shown.into_iter().map(Item::Window)).collect(),
-            state.find(FILES).map(|_| Item::Trash).into_iter().collect(),
+            last,
         ];
         let parts = parts.into_iter().filter(|part| !part.is_empty());
         let items: Vec<Item> = parts.collect::<Vec<_>>().join(&Item::Separator);
@@ -151,7 +168,7 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
             return items;
         }
         let is_closed = |index: &usize| !state.is_running(&state.installed[*index].name);
-        if windows.pop().is_some() {
+        if windows.pop().is_some() || folders.pop().is_some() {
             continue;
         }
         if let Some(last) = pinned.iter().rposition(is_closed) {
@@ -163,7 +180,7 @@ fn items(state: &State, look: DockLook) -> Vec<Item> {
 }
 
 /// Dove si trova un punto della superficie del dock. Attorno al dock c'è un margine: chi trascina non deve essere preciso.
-pub(crate) fn spot(state: &State, position: Point) -> Spot {
+pub(crate) fn spot(state: &State, what: What, position: Point) -> Spot {
     let Some(shown) = &state.shown else {
         return Spot::Outside;
     };
@@ -181,22 +198,45 @@ pub(crate) fn spot(state: &State, position: Point) -> Spot {
         DockPlacement::Side => (y, x),
     };
     let first = start(look);
+    let step = sized(base::SIZE_DOCK_PITCH, look.size);
     let near = |value: f32, from: f32, to: f32| value >= from - NEAR && value <= to + NEAR;
     if !near(across, BORDER, BORDER + width) || !near(along, first, first + length) {
         return Spot::Outside;
     }
-    let place = (along - first) / sized(base::SIZE_DOCK_PITCH, look.size);
+    if what.is_application() {
+        let count = |item: &&Item| matches!(item, Item::Application(_) | Item::Gap);
+        let count = items.iter().skip(1).take_while(count).count();
+        return Spot::Place(place(&items[1..=count], first + step, along, step));
+    }
+    // Le cartelle e il Cestino sono in fondo.
+    let Some(trash) = items.iter().position(|item| *item == Item::Trash) else {
+        return Spot::Outside;
+    };
+    let before = |index: usize| items[..index].iter().map(|item| pitch(*item, look));
+    if what.is_disposable() && along >= first + before(trash).sum::<f32>() {
+        return Spot::Trash;
+    }
+    if !what.is_folder() {
+        return Spot::Outside;
+    }
+    let count = |item: &&Item| matches!(item, Item::Folder(_) | Item::Gap);
+    let start = trash - items[..trash].iter().rev().take_while(count).count();
+    let from = first + before(start).sum::<f32>();
+    Spot::Place(place(&items[start..trash], from, along, step))
+}
+
+/// Posto tra questi elementi, il primo dei quali comincia in `from`.
+fn place(items: &[Item], from: f32, along: f32, step: f32) -> usize {
+    let place = (along - from) / step;
     let is_open = items.contains(&Item::Gap);
     // Le altre si scostano da metà icona in poi. Quando il posto c'è già conta dove si trova.
     let place = if is_open {
         place.floor()
     } else {
         place.round()
-    } - 1.0;
-    let count = |item: &&Item| matches!(item, Item::Application(_) | Item::Gap);
-    let pinned = items.iter().skip(1).take_while(|item| count(item)).count();
-    let last = pinned - usize::from(is_open);
-    Spot::Place((place.max(0.0) as usize).min(last))
+    };
+    let last = items.len() - usize::from(is_open);
+    (place.max(0.0) as usize).min(last)
 }
 
 pub(crate) fn dock(state: &State, theme: &ResolvedTheme) -> Layer {
@@ -276,6 +316,10 @@ fn node(state: &State, item: Item, look: DockLook) -> Node {
                 None => window("application"),
             }
         }
+        Item::Folder(index) => {
+            let id = FOLDER.item(index as u32);
+            Node::dock_item(id, "folder", size, state.folder_name(index), false)
+        }
         Item::Trash if state.has_trash => {
             Node::dock_item(TRASH, "trash-full", size, "Cestino, non vuoto", false)
         }
@@ -305,6 +349,12 @@ impl State {
             "" => self.owner(window.application),
             title => title,
         }
+    }
+
+    /// Nome di una cartella del dock, senza quelle che la contengono.
+    pub(crate) fn folder_name(&self, index: usize) -> &str {
+        let path = self.folders.paths()[index].as_str();
+        path.rsplit_once('/').map_or(path, |(_, name)| name)
     }
 
     /// Nel Cestino dell'utente c'è qualcosa.

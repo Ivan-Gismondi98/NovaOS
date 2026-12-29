@@ -43,6 +43,10 @@ pub enum Request<'a> {
     ReadNotifications,
     /// Lo sostituisce, con un testo della stessa forma.
     SaveNotifications(&'a str),
+    /// Cartelle del dock. Risposta: [`Reply::Text`], per [`crate::Folders::parse`].
+    ReadFolders,
+    /// Le sostituisce tutte, con un testo della stessa forma.
+    SaveFolders(&'a str),
     /// Come usare mouse, tasti e gesti. Risposta: [`Reply::Text`], per [`crate::Gestures::parse`].
     ReadGestures,
     /// Una o più scelte, nel formato di [`crate::Gestures::changed`].
@@ -128,6 +132,8 @@ impl<'a> Request<'a> {
             Self::SaveNotifications(text) => (26, write(buffer, text.as_bytes())),
             Self::ReadGestures => (27, write(buffer, &[])),
             Self::ChangeGestures(text) => (28, write(buffer, text.as_bytes())),
+            Self::ReadFolders => (29, write(buffer, &[])),
+            Self::SaveFolders(text) => (30, write(buffer, text.as_bytes())),
         };
         Some((kind, data?))
     }
@@ -150,6 +156,8 @@ impl<'a> Request<'a> {
             26 => Self::SaveNotifications(str::from_utf8(data).ok()?),
             27 if data.is_empty() => Self::ReadGestures,
             28 => Self::ChangeGestures(str::from_utf8(data).ok()?),
+            29 if data.is_empty() => Self::ReadFolders,
+            30 => Self::SaveFolders(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }

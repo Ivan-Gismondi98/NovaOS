@@ -927,6 +927,7 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.look("aggiunto")?;
     session.click_in(Role::Button, "Indietro")?;
     session.look("applicazioni")?;
+    session.carry_out("Disegno", Target::Place(1200, 400), "non-installata")?;
     session.click_in(Role::ListItem, "Disegno")?;
     session.look("disegno")?;
     session.reach(Role::TextField, "La tua password")?;
@@ -955,6 +956,11 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.look("launcher")?;
     session.click(Part::Menu, "Disegno")?;
     session.look("aperta")?;
+    // Ora che è installata può entrare nel dock.
+    session.click(Part::Dock, "RustyStore")?;
+    session.look("di-nuovo-elenco")?;
+    session.carry_out("Disegno", Target::Dock("RustyStore"), "sul-dock")?;
+    session.look("fissata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -2892,6 +2898,28 @@ fn mario_dock(session: &mut Session) -> Outcome {
     let ricette = (Part::Dock, "Ricette");
     session.carry(ricette, Target::Place(480, 600), "tolta")?;
     session.look("solo-aperta")?;
+    // Da RustyFiles: una cartella e un documento escono dalla finestra.
+    session.click(Part::Dock, rusty_files::TITLE)?;
+    session.look("rustyfiles")?;
+    session.click_in(Role::NavigationItem, "Documenti")?;
+    session.look("documenti-di-nuovo")?;
+    session.carry_out("Viaggi", Target::Place(1220, 300), "cartella-in-viaggio")?;
+    session.look("cartella-lasciata")?;
+    session.carry_out(
+        "Viaggi",
+        Target::Dock(rusty_files::TITLE),
+        "cartella-sul-dock",
+    )?;
+    session.look("cartella-fissata")?;
+    session.carry_out("Ricette", Target::Dock("Viaggi"), "altra-cartella")?;
+    session.look("due-cartelle")?;
+    session.carry_out("lettera.txt", Target::Dock("Cestino"), "sul-cestino")?;
+    session.look("lettera-nel-cestino")?;
+    session.click(Part::Dock, "Viaggi")?;
+    session.look("viaggi")?;
+    let viaggi = (Part::Dock, "Viaggi");
+    session.carry(viaggi, Target::Place(1220, 300), "cartella-fuori")?;
+    session.look("cartella-tolta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -2932,6 +2960,13 @@ fn anna_dock(session: &mut Session) -> Outcome {
     // RustyFiles si apre direttamente sul Cestino.
     session.touch(Part::Dock, "Cestino")?;
     session.look("cestino")?;
+    // Con il dito, da una finestra.
+    session.click_in(Role::NavigationItem, "Documenti")?;
+    session.look("documenti")?;
+    session.carry_out_with_a_finger("Viaggi", Target::Dock("Cestino"), "viaggi-sul-cestino")?;
+    session.look("viaggi-nel-cestino")?;
+    session.carry_out_with_a_finger("Ricette", Target::Dock("Applicazioni"), "cartella")?;
+    session.look("cartella-fissata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -3419,8 +3454,7 @@ fn voce(output: &Path, is_slow: bool) -> Outcome<String> {
     let session = &mut mario;
     session.look("benvenuto")?;
     // Prima dell'accesso nessuno ha ancora scelto il lettore.
-    session.line("tasti ctrl meta_l ret");
-    session.line("attendi Lettore dello schermo pronto");
+    session.turn_reader_on()?;
     if is_slow {
         session.line("attendi-con-calma Voce naturale pronta");
     }

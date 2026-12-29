@@ -11,7 +11,7 @@ use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
+    Button, Cargo, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
     Request, ScreenInfo, Shortcut, Size, Speech, Title, TransparencyCost, WindowId,
 };
 use nova_file_chooser::Chooser;
@@ -121,6 +121,8 @@ pub(crate) struct Picture {
     last: (Image, Vec<u8>),
     /// Programma per Linux, che disegna da sé.
     foreign: Option<Foreign>,
+    /// Ciò che il servizio sa di poter lasciare uscire.
+    cargo: Option<Cargo>,
 }
 
 impl Picture {
@@ -132,6 +134,7 @@ impl Picture {
             size: None,
             last: (Image::First, Vec::new()),
             foreign: None,
+            cargo: None,
         }
     }
 
@@ -155,6 +158,11 @@ impl Picture {
         if let Some(text) = self.view.take_description(app) {
             let request = Request::Describe(self.window, Speech::new(&text));
             desk.request(client, &request)?;
+        }
+        let cargo = self.view.cargo(app);
+        if cargo != self.cargo {
+            self.cargo = cargo;
+            desk.request(client, &Request::Carry(self.window, cargo))?;
         }
         self.view.draw(app)?;
         let pixels = self.view.image().ok_or("immagine assente")?.frame();
@@ -462,11 +470,16 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
 }
 
 pub(crate) fn restyle(desk: &mut Desk, preferences: &Preferences, now: u64) -> Outcome {
+    // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
+    let automatic = std::env::var_os("NOVA_TRASPARENZA").is_some();
+    restyle_with(desk, preferences, now, automatic)
+}
+
+/// `automatic` è la trasparenza che il servizio grafico sceglie da solo.
+fn restyle_with(desk: &mut Desk, preferences: &Preferences, now: u64, automatic: bool) -> Outcome {
     let quarters = nova_time_zone::utc_quarters(preferences.time_zone, now * 60);
     let minute = (now as i64 + 15 * i64::from(quarters)).rem_euclid(24 * 60);
     let time = MinuteOfDay::new((minute / 60) as u8, (minute % 60) as u8).ok_or("ora")?;
-    // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
-    let automatic = std::env::var_os("NOVA_TRASPARENZA").is_some();
     let (theme, mut appearance) = preferences
         .at(time, automatic)
         .map_err(|error| format!("{error:?}"))?;
@@ -590,7 +603,12 @@ impl Session {
     ) -> Outcome<Self> {
         let mut desk = Desk::new()?;
         let computer = Computer::new(0);
-        restyle(&mut desk, &Preferences::default(), computer.now)?;
+        if user.is_some() {
+            restyle(&mut desk, &Preferences::default(), computer.now)?;
+        } else {
+            // Appena acceso, il servizio grafico non ha ancora ricevuto preferenze: non misura la trasparenza.
+            restyle_with(&mut desk, &Preferences::default(), computer.now, false)?;
+        }
         desk.windows.lock();
         let purpose = match user {
             Some(_) => Purpose::LogIn,
@@ -634,6 +652,19 @@ impl Session {
         self.desk.windows.set_can_lock(password.is_some());
         self.desk.windows.unlock();
         self.open()
+    }
+
+    /// Accende il lettore prima dell'accesso. Il servizio grafico applica di nuovo l'aspetto iniziale, e misura la
+    /// trasparenza.
+    pub(crate) fn turn_reader_on(&mut self) -> Outcome {
+        self.line("tasti ctrl meta_l ret");
+        self.line("attendi Lettore dello schermo pronto");
+        let preferences = Preferences {
+            reads_aloud: true,
+            ..Preferences::default()
+        };
+        restyle(&mut self.desk, &preferences, self.computer.now)?;
+        self.settle()
     }
 
     /// Sistema+L.
@@ -1006,6 +1037,17 @@ impl Session {
                 self.state.set_layout(layout, other);
                 continue;
             }
+            match event.kind {
+                EventKind::CargoOut(load) => {
+                    self.state.cargo_out(load);
+                    continue;
+                }
+                EventKind::CargoDropped => {
+                    self.state.cargo_dropped();
+                    continue;
+                }
+                _ => {}
+            }
             if let EventKind::Called(shortcut) = event.kind {
                 if let Some(part) = self.state.called(shortcut)
                     && let Some((picture, ..)) = &shell.parts[part as usize]
@@ -1327,7 +1369,11 @@ impl Session {
                 Command::AskToClose(number) => {
                     self.desk.request(client, &Request::AskToClose(number))?;
                 }
-                Command::SaveApplications | Command::SaveNotifications => {}
+                Command::SaveApplications | Command::SaveFolders | Command::SaveNotifications => {}
+                Command::TakeCargo(destination) => {
+                    self.desk
+                        .request(client, &Request::TakeCargo(destination))?;
+                }
                 Command::ShowDock(look) => {
                     shell.preview = look;
                     if let Some(style) = shell.current_style() {
@@ -1747,7 +1793,29 @@ impl Session {
     }
 
     fn lift(&mut self, (part, label): (Part, &str), to: Target<'_>, name: &str) -> Outcome {
-        let (x, y) = self.center(part, label)?;
+        let from = self.center(part, label)?;
+        self.lift_from(from, to, name)
+    }
+
+    /// Trascina un elemento fuori dalla finestra dell'applicazione in uso, e guarda prima di rilasciare.
+    pub(crate) fn carry_out(&mut self, label: &str, to: Target<'_>, name: &str) -> Outcome {
+        let from = self.find_in(Role::ListItem, label)?;
+        self.lift_from(from, to, name)?;
+        self.hold_button(false)
+    }
+
+    /// Lo stesso con un dito, che prima resta fermo.
+    pub(crate) fn carry_out_with_a_finger(
+        &mut self,
+        label: &str,
+        to: Target<'_>,
+        name: &str,
+    ) -> Outcome {
+        let from = self.find_in(Role::ListItem, label)?;
+        self.carry_finger(from, to, name)
+    }
+
+    fn lift_from(&mut self, (x, y): (i32, i32), to: Target<'_>, name: &str) -> Outcome {
         let (to_x, to_y) = self.target(to)?;
         self.point_at(x, y)?;
         self.hold_button(true)?;
@@ -1769,7 +1837,11 @@ impl Session {
         to: Target<'_>,
         name: &str,
     ) -> Outcome {
-        let (x, y) = self.center(part, label)?;
+        let from = self.center(part, label)?;
+        self.carry_finger(from, to, name)
+    }
+
+    fn carry_finger(&mut self, (x, y): (i32, i32), to: Target<'_>, name: &str) -> Outcome {
         let (to_x, to_y) = self.target(to)?;
         let touch = |session: &mut Self, action: &str, phase, (x, y), time| {
             let place = format!("{} {}", session.pixels(x), session.pixels(y));

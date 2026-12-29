@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 290 voci, 8 sono complete, 217 funzionano solo in QEMU e 65 sono da fare.
+Su 291 voci, 8 sono complete, 218 funzionano solo in QEMU e 65 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 290 voci, 8 sono complete, 217 funzionano solo in QEMU e 65 sono da fare.
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 78 | 10 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 79 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
@@ -269,6 +269,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate dello scenario `dock`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
+- Si trascina anche dalle finestre: un'applicazione da RustyStore al dock, una cartella da RustyFiles accanto al Cestino, un documento sul Cestino. Finché non si lascia l'icona, nessun altro programma sa che cosa si sta spostando.
+
+![In NOVA Pure una cartella trascinata da RustyFiles nel dock, che le fa posto accanto al Cestino; in NOVA Deep Blue una cartella trascinata con un dito sul Cestino, con la scritta «Sposta nel Cestino»](docs/design/prototipo/nova-os-dock-dalle-finestre.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
 - La ricerca si apre sopra a ogni finestra con Sistema+F, con Sistema+Spazio o con la lente nella barra. In una finestra di Windows, che tiene per sé Windows+F e Windows+Spazio, si usa Ctrl+Alt+R. Trova applicazioni, singole impostazioni e comandi come «blocca lo schermo» o «spegni», che chiede conferma. Si usa senza lasciare la tastiera.
 
 ![La ricerca di NOVA OS: in NOVA Pure applicazioni, impostazioni e comandi per «ri», e in NOVA Deep Blue, con il testo grande, un comando scelto con le frecce](docs/design/prototipo/nova-os-ricerca.jpg)
@@ -346,7 +352,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Le applicazioni dispongono di pulsanti, menu, campi, elenchi, interruttori, cursori e domande di conferma.
 - In ogni campo il testo si seleziona, copia, taglia e incolla, anche tra applicazioni diverse. Un'applicazione legge gli appunti solo quando è l'utente a incollare, o con il suo permesso.
 - Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
-- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano con una voce naturale, o con una più semplice se il computer non è abbastanza potente, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale; su un computer fisico la voce non è ancora stata ascoltata.
+- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano con una voce naturale, o con una più semplice se il computer non è abbastanza potente, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale, e la voce naturale è stata ascoltata e approvata da una macchina virtuale su Windows. Con NOVA OS avviato direttamente su un computer fisico non è ancora stata provata.
 
 ![La stessa scrivania di NOVA OS prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](docs/design/prototipo/nova-os-preferenze.jpg)
 
@@ -384,7 +390,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Una copia compare solo quando è completa e confrontata con l'originale. Se il computer si spegne a metà, l'originale resta intatto. Nessun file viene sostituito.
 - Ciò che si elimina va nel Cestino e si può ripristinare. Solo l'eliminazione definitiva chiede conferma. Quasi ogni azione si può annullare.
 - Una cartella diventa un archivio ZIP con un pulsante, e un archivio mostra il proprio contenuto prima di essere estratto. Quelli danneggiati, o con nomi che porterebbero un file altrove, si rifiutano interi.
-- I file si trascinano con il mouse su una cartella, una chiavetta o il Cestino, e accanto al puntatore si legge che cosa succederà.
+- I file si trascinano con il mouse o con un dito su una cartella, una chiavetta o il Cestino, e accanto al puntatore si legge che cosa succederà.
 - Sulle chiavette si copia e si sposta allo stesso modo. Dopo ogni azione RustyFiles salva tutto e dice che il disco si può togliere, senza doverlo espellere.
 - Un disco vuoto o danneggiato si prepara da RustyFiles, dopo una conferma che dice quale disco si cancella. Nella stessa finestra gli si può dare un nome.
 
