@@ -150,13 +150,15 @@ const PROGRAMS: [(&str, &str, &str); 43] = [
 ];
 
 /// Servizi che ne hanno bisogno: cartella ed eseguibile. Quello grafico la richiede solo per essere compilato.
-const SERVICES: [(&str, &str); 4] = [
+const SERVICES: [(&str, &str); 5] = [
     ("graphics/nova-graphics-server", GRAPHICS_SERVER),
     (VOICE_DIRECTORY, VOICE),
     ("network/nova-vpn-service", VPN),
     ("services/nova-network-time", NETWORK_TIME),
+    ("network/nova-encrypted-names", ENCRYPTED_NAMES),
 ];
 const NETWORK_TIME: &str = "nova-network-time";
+const ENCRYPTED_NAMES: &str = "nova-encrypted-names";
 const VPN: &str = "nova-vpn-service";
 const GRAPHICS_SERVER: &str = "nova-graphics-server";
 const VOICE: &str = "nova-voice";
@@ -185,6 +187,11 @@ pub(crate) fn vpn() -> PathBuf {
 /// Il servizio che chiede l'ora alla rete, compilato da [`programs`].
 pub(crate) fn network_time() -> PathBuf {
     service(NETWORK_TIME)
+}
+
+/// Il servizio che traduce i nomi con un server cifrato, compilato da [`programs`].
+pub(crate) fn encrypted_names() -> PathBuf {
+    service(ENCRYPTED_NAMES)
 }
 
 fn service(name: &str) -> PathBuf {

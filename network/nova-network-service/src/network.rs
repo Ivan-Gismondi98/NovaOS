@@ -14,7 +14,9 @@ use nova_net_stack::{
     Connection as Inner, Listener as InnerListener, Query, Refusal as StackRefusal, Stack,
 };
 use nova_permissions_client::Profile;
-use nova_permissions_client::firewall::{Direction, Place, Router, Subject, Traffic, Transport};
+use nova_permissions_client::firewall::{
+    Direction, Firewall, Place, Router, Subject, Traffic, Transport,
+};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Event, Handle, Message};
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources};
@@ -23,6 +25,7 @@ use crate::card::Card;
 use crate::connection::{CHUNK, Connection};
 use crate::guard::Guard;
 use crate::messages::Messages;
+use crate::names::{Names, Question as NameQuestion};
 use crate::tunnel::Tunnel;
 
 /// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 256 oggetti a processo e ciascuna
@@ -52,6 +55,8 @@ pub struct Client {
     pub(crate) access: Access,
     /// Il servizio della VPN. I canali che consegna ad altri non lo sono.
     pub(crate) is_vpn: bool,
+    /// Il servizio che traduce i nomi con un server cifrato, come sopra.
+    pub(crate) is_translator: bool,
 }
 
 /// Controlla il traffico di una porta.
@@ -107,10 +112,17 @@ fn place(guard: &Guard, stack: &Stack) -> Place {
     firewall.map_or(Place::Public, |firewall| firewall.place(router))
 }
 
+/// Chi sta traducendo un nome.
+enum Search {
+    /// Il server indicato dalla rete, in chiaro.
+    Plain(Query),
+    Encrypted(NameQuestion),
+}
+
 struct Lookup {
     /// Numero del client.
     client: u64,
-    query: Query,
+    search: Search,
     /// Riceve l'esito.
     channel: Channel,
 }
@@ -120,6 +132,25 @@ struct Listener {
     inner: InnerListener,
     /// Riceve le connessioni. Il client lo chiude quando non le vuole più.
     channel: Channel,
+}
+
+/// Consegna l'esito di una traduzione. `None` se il nome non ha indirizzi.
+fn tell_lookup(channel: &Channel, answer: Option<Addresses>) {
+    let mut data = [0; MAX_LENGTH];
+    let (kind, length) = if let Some(addresses) = answer {
+        (reply::ADDRESSES, addresses.encode(&mut data))
+    } else {
+        data[0] = Refusal::NotFound as u8;
+        (reply::REFUSED, 1)
+    };
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind,
+        data: &data[..length],
+        ..Message::default()
+    };
+    // Chi non attende più ha chiuso il canale.
+    let _ = channel.send(&mut message, Some(Duration::ZERO));
 }
 
 /// Client che vuole sapere quando cambia il cavo.
@@ -143,6 +174,7 @@ pub struct Network {
     messages: Vec<Messages>,
     tunnel: Tunnel,
     lookups: Vec<Lookup>,
+    names: Names,
     listeners: Vec<Listener>,
     /// Uno per client.
     watchers: Vec<Watcher>,
@@ -179,6 +211,7 @@ impl Network {
             messages: Vec::new(),
             tunnel,
             lookups: Vec::new(),
+            names: Names::default(),
             listeners: Vec::new(),
             watchers: Vec::new(),
             wake: Event::new()?,
@@ -196,6 +229,7 @@ impl Network {
             .flatten()
             .chain([&self.wake.0])
             .chain(self.guard.object())
+            .chain(self.names.object())
             .chain(listeners.map(|listener| &listener.channel.0))
     }
 
@@ -211,7 +245,16 @@ impl Network {
         let messages = messages.filter_map(|messages| messages.time_left(now, &mut self.stack));
         let guard = self.guard.time_left(now);
         let card = self.card.next_request(now);
-        let others = stack.into_iter().chain(guard).chain(card);
+        let lookups = self.lookups.iter();
+        let names = lookups.filter_map(|lookup| match &lookup.search {
+            Search::Encrypted(question) => Some(question.time_left(now)),
+            Search::Plain(_) => None,
+        });
+        let others = stack
+            .into_iter()
+            .chain(guard)
+            .chain(card)
+            .chain(names.min());
         ends.chain(messages).chain(others).min()
     }
 
@@ -246,6 +289,8 @@ impl Network {
         if self.guard.refresh(manager)? || place != self.place {
             self.apply_rules();
         }
+        self.choose_names();
+        self.names.work();
         self.answer_lookups();
         self.transfer(now);
         self.has_news = self.stack.poll(now, &mut self.card);
@@ -274,6 +319,20 @@ impl Network {
             }
         }
         self.messages.iter_mut().for_each(Messages::forget);
+    }
+
+    /// Segue la scelta dell'amministratore. Le domande iniziate prima, in chiaro o a un altro server, si interrompono.
+    fn choose_names(&mut self) {
+        let server = self.guard.firewall().and_then(Firewall::names);
+        if !self.names.choose(server) {
+            return;
+        }
+        for lookup in mem::take(&mut self.lookups) {
+            if let Search::Plain(query) = lookup.search {
+                self.stack.cancel(query);
+            }
+            tell_lookup(&lookup.channel, None);
+        }
     }
 
     fn tell_watchers(&mut self) {
@@ -364,30 +423,24 @@ impl Network {
 
     /// Consegna gli esiti delle traduzioni concluse.
     fn answer_lookups(&mut self) {
+        let now = nova_rt::now();
         for lookup in mem::take(&mut self.lookups) {
-            let answer = match self.stack.answer(lookup.query) {
-                Ok(answer) => answer.ok().and_then(Addresses::new),
-                Err(query) => {
-                    self.lookups.push(Lookup { query, ..lookup });
-                    continue;
-                }
+            let answer = match lookup.search {
+                Search::Plain(query) => match self.stack.answer(query) {
+                    Ok(answer) => Ok(answer.ok().and_then(Addresses::new)),
+                    Err(query) => Err(Search::Plain(query)),
+                },
+                Search::Encrypted(question) => match self.names.answer(&question, now) {
+                    Some(answer) => Ok(answer),
+                    None => Err(Search::Encrypted(question)),
+                },
             };
-            let mut data = [0; MAX_LENGTH];
-            let (kind, length) = if let Some(addresses) = answer {
-                (reply::ADDRESSES, addresses.encode(&mut data))
-            } else {
-                data[0] = Refusal::NotFound as u8;
-                (reply::REFUSED, 1)
-            };
-            let mut message = Message {
-                protocol: PROTOCOL,
-                kind,
-                data: &data[..length],
-                ..Message::default()
-            };
-            // Chi non attende più ha chiuso il canale.
-            let _ = lookup.channel.send(&mut message, Some(Duration::ZERO));
+            match answer {
+                Ok(answer) => tell_lookup(&lookup.channel, answer),
+                Err(search) => self.lookups.push(Lookup { search, ..lookup }),
+            }
         }
+        self.names.forget_answers();
     }
 
     /// Consegna le connessioni arrivate, finché il client ne può avere altre. Le altre attendono.
@@ -454,6 +507,7 @@ impl Network {
             owner,
             access,
             is_vpn: false,
+            is_translator: false,
         }
     }
 
@@ -484,10 +538,11 @@ impl Network {
         self.watchers
             .retain(|watcher| watcher.client != client.owner.number);
         for lookup in mem::take(&mut self.lookups) {
-            if lookup.client == client.owner.number {
-                self.stack.cancel(lookup.query);
-            } else {
-                self.lookups.push(lookup);
+            match lookup.search {
+                _ if lookup.client != client.owner.number => self.lookups.push(lookup),
+                Search::Plain(query) => self.stack.cancel(query),
+                // La risposta arriverà, e nessuno la attende.
+                Search::Encrypted(_) => {}
             }
         }
         for listener in mem::take(&mut self.listeners) {
@@ -631,6 +686,23 @@ impl Network {
                     ..Reply::new(reply::TUNNEL_STATUS)
                 };
             }
+            Some(Question::Names) if !client.is_translator => Refusal::Denied,
+            Some(Question::Names) => {
+                let lookups = self.lookups.iter();
+                let pending = lookups.filter_map(|lookup| match &lookup.search {
+                    Search::Encrypted(question) => Some(question.repeat()),
+                    Search::Plain(_) => None,
+                });
+                match self.names.join(pending) {
+                    Ok(channel) => {
+                        return Reply {
+                            handles: [Some(channel.0), None, None, None],
+                            ..Reply::new(reply::NAMES)
+                        };
+                    }
+                    Err(_) => Refusal::Full,
+                }
+            }
             None => Refusal::Request,
         };
         buffer[0] = refusal as u8;
@@ -650,6 +722,7 @@ impl Network {
             name_servers: configuration.map_or([None; 3], |new| new.name_servers),
             addresses_v6: [addresses.next(), addresses.next()],
             router_card: self.stack.router_address().map(|address| address.0),
+            names: self.names.state(),
         }
     }
 
@@ -661,14 +734,24 @@ impl Network {
             return Err(Refusal::Full);
         }
         let [channel, far] = Channel::pair().map_err(|_| Refusal::Full)?;
-        let query = self.stack.resolve(name).map_err(|refusal| match refusal {
-            StackRefusal::NoAddress => Refusal::NoAddress,
-            StackRefusal::Full => Refusal::Full,
-            _ => Refusal::Name,
-        })?;
+        // Finché non si conosce la scelta dell'amministratore, un nome in chiaro potrebbe tradirla.
+        if self.guard.is_unknown() {
+            return Err(Refusal::NotFound);
+        }
+        self.choose_names();
+        let search = if self.names.is_encrypted() {
+            Search::Encrypted(self.names.ask(name).ok_or(Refusal::Name)?)
+        } else {
+            let query = self.stack.resolve(name);
+            Search::Plain(query.map_err(|refusal| match refusal {
+                StackRefusal::NoAddress => Refusal::NoAddress,
+                StackRefusal::Full => Refusal::Full,
+                _ => Refusal::Name,
+            })?)
+        };
         self.lookups.push(Lookup {
             client: client.owner.number,
-            query,
+            search,
             channel,
         });
         Ok(far)

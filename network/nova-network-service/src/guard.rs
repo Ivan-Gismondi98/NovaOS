@@ -116,6 +116,12 @@ impl Guard {
         self.firewall.as_ref()
     }
 
+    /// Vero se non si sa ancora che cosa vuole l'amministratore. Senza il servizio dei permessi, come nelle prove della
+    /// sola rete, non c'è nulla da sapere.
+    pub(crate) fn is_unknown(&self) -> bool {
+        self.firewall.is_none() && self.retry.is_some()
+    }
+
     /// Vero se il traffico non deve passare. Senza regole le applicazioni non usano la rete.
     pub(crate) fn blocks(&self, traffic: &Traffic<'_>) -> bool {
         match &self.firewall {
@@ -147,6 +153,12 @@ fn read_all(permissions: &Permissions, timeout: Option<Duration>) -> Result<Fire
             Err(error) => return Err(error),
             Ok(_) => return Err(Error::Protocol),
         }
+    }
+    match permissions.ask(&Request::GetNames, timeout) {
+        Ok((Reply::Names(server), _)) => firewall.set_names(Some(server)),
+        Err(Error::Refused(Refusal::NotFound)) => {}
+        Err(error) => return Err(error),
+        Ok(_) => return Err(Error::Protocol),
     }
     Ok(firewall)
 }

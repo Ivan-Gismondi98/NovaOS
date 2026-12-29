@@ -28,6 +28,7 @@ use nova_display_protocol::{
 use nova_file_choice::{Chosen, Wanted};
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
+use nova_net_protocol::names::State as NamesState;
 use nova_package::{SecretKey, hand_over};
 use nova_package_protocol::{Application, Refusal as PackageRefusal};
 use nova_permissions::Resource;
@@ -395,6 +396,10 @@ impl Services for Fake {
             FirewallChange::SetPlace(router, place) => firewall.set_place(router, place),
             FirewallChange::Add(rule) => firewall.add(rule, true),
             FirewallChange::Remove(rule) => firewall.remove(&rule),
+            FirewallChange::SetNames(server) => {
+                firewall.set_names(server);
+                Ok(())
+            }
         }
         .unwrap();
         Ok(())
@@ -1772,6 +1777,7 @@ fn connected(role: rusty_settings::Role) -> Window {
                 address: Some(([10, 0, 2, 15].into(), 24)),
                 router: Some([10, 0, 2, 2].into()),
                 router_card: Some(ROUTER.0),
+                names: NamesState::default(),
                 ..Status::default()
             }),
             firewall: Some(firewall),
@@ -1834,6 +1840,50 @@ fn an_administrator_protects_the_network() {
     let field = window.node(Role::TextField, "La tua password");
     assert!(field.invalid);
     assert_eq!(firewall(&window).place(Some(ROUTER)), Place::Private);
+}
+
+#[test]
+fn an_administrator_chooses_who_translates_the_names() {
+    const SERVER: &str = "Indirizzo e nome del server, come 9.9.9.9 dns.esempio.it";
+    let mut window = connected(rusty_settings::Role::Administrator);
+    let names = |window: &Window| {
+        let world = window.world.borrow();
+        let firewall = world.connection.firewall.as_ref().unwrap();
+        firewall.names().map(ToString::to_string)
+    };
+    assert!(window.has("Spenti"));
+    assert!(!window.has("Cifra i nomi"));
+    unlock(&mut window, Ok(()));
+    for wrong in ["", "9.9.9.9", "dns.esempio.it", "9.9.9.9 locale"] {
+        fill(&mut window, SERVER, wrong);
+        window.click(Role::Button, "Cifra i nomi");
+        assert!(window.node(Role::TextField, SERVER).invalid, "{wrong}");
+        assert_eq!(names(&window), None);
+        for _ in wrong.chars() {
+            window.press(0x2a);
+        }
+    }
+    fill(&mut window, SERVER, " 9.9.9.9 Dns.Esempio.it");
+    window.enter();
+    assert_eq!(names(&window).as_deref(), Some("9.9.9.9 dns.esempio.it"));
+    for (state, text) in [
+        (NamesState::Waiting, "Mi sto collegando"),
+        (NamesState::Ready, "non vede quali siti cerchi"),
+        (NamesState::Unreachable, "nessun nome esce in chiaro"),
+        (NamesState::Certificate, "non dimostra di essere"),
+        (NamesState::Date, "Regolala in Data e ora"),
+        (NamesState::Server, "Scegline un altro"),
+    ] {
+        if let Some(status) = &mut window.world.borrow_mut().connection.status {
+            status.names = state;
+        }
+        std::thread::sleep(window.settings.pause().unwrap());
+        window.settings.work();
+        window.view.invalidate();
+        assert!(window.has(text), "{text}");
+    }
+    window.click(Role::Button, "Spegni");
+    assert_eq!(names(&window), None);
 }
 
 #[test]

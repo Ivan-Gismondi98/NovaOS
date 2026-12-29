@@ -212,6 +212,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "scorciatoie"
         | "fuso-orario"
         | "ora-di-rete"
+        | "nomi-cifrati"
         | "ingrandimento"
         | "notifiche"
         | "controlli"

@@ -97,6 +97,7 @@ members = [
     "network/nova-net-stack",
     "network/nova-network-service",
     "network/nova-nts",
+    "network/nova-encrypted-names",
     "network/nova-tls",
     "network/nova-vpn-client",
     "network/nova-vpn-protocol",

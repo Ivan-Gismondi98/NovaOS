@@ -953,6 +953,11 @@ fn add_services(directory: &Path) -> Result<(), Error> {
             "services/nova-network-time",
             std_library::network_time(),
         ),
+        (
+            nova_net_protocol::names::TRANSLATOR,
+            "network/nova-encrypted-names",
+            std_library::encrypted_names(),
+        ),
     ] {
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
@@ -1320,7 +1325,11 @@ fn prepare_desktop<'a>(
             format!("identificativo = {name}\nnome = {title}\nversione = 1.0.0\neditore = Prova\n");
         let has_permissions = matches!(
             script,
-            Script::Settings | Script::Network | Script::Packages | Script::Permissions
+            Script::Settings
+                | Script::Network
+                | Script::Names
+                | Script::Packages
+                | Script::Permissions
         );
         if name == "ricette" {
             // Altrove si avvierebbe solo dopo le domande.
@@ -1375,9 +1384,11 @@ fn prepare_desktop<'a>(
             (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], favorites)
         }
         Script::Settings => (&[(1001, GLASS)][..], ""),
-        Script::Network | Script::NetworkTime | Script::Shortcuts | Script::Zoom => {
-            (&[(1001, DEEP_BLUE)][..], "")
-        }
+        Script::Network
+        | Script::NetworkTime
+        | Script::Names
+        | Script::Shortcuts
+        | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -1546,14 +1557,21 @@ fn prepare_desktop<'a>(
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("correzione.txt"), DATE_CORRECTION)?;
     }
+    if script == Script::Names {
+        let folder = content.join("permessi");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("firewall.txt"), names_file("altro.prova"))?;
+    }
+    if matches!(script, Script::NetworkTime | Script::Names) {
+        let folder = content.join("autorita");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;
+    }
     if script == Script::NetworkTime {
         let folder = content.join("orologio");
         fs::create_dir_all(&folder)?;
         // Scelto prima della prova: non risponde.
         fs::write(folder.join("rete.txt"), "server = annunci.prova\n")?;
-        let folder = content.join("autorita");
-        fs::create_dir_all(&folder)?;
-        fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;
     }
     if !matches!(
         script,
@@ -2155,6 +2173,28 @@ pub(crate) fn check_network_time(directory: &Path) -> Result<(), Error> {
     expected.push("orologio data-modificata ora-di-rete riuscita");
     if changes != expected {
         return Err(format!("modifiche della data inattese: {changes:#?}").into());
+    }
+    Ok(())
+}
+
+/// Il file delle protezioni, con il solo server dei nomi. L'indirizzo è quello del router simulato.
+fn names_file(server: &str) -> String {
+    format!("nova-firewall 1\nnomi 10.0.2.2 {server}\n")
+}
+
+/// Il server scelto vale anche al prossimo avvio, e il registro dice chi l'ha cambiato.
+pub(crate) fn check_names(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let server = names_file(nova_net_simulator::tls::VALID);
+    expect_file(&volume, "/permessi/firewall.txt", server.as_bytes())?;
+    let mut changes = read_operations(&volume)?;
+    changes.retain(|change| change.starts_with("permessi "));
+    let expected = [
+        "permessi amministrazione-firewall mario riuscita",
+        "permessi nomi-cifrati rete riuscita",
+    ];
+    if changes != expected {
+        return Err(format!("modifiche inattese: {changes:#?}").into());
     }
     Ok(())
 }

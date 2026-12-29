@@ -1,20 +1,26 @@
-//! Pagina della rete: indirizzi, fiducia nella rete in uso e applicazioni bloccate.
+//! Pagina della rete: indirizzi, fiducia nella rete in uso, nomi cifrati e applicazioni bloccate.
 
 use std::time::{Duration, Instant};
 
 use nova_net_protocol::Status;
-use nova_permissions::firewall::{Direction, Firewall, Place, Router, Rule, Subject, Transport};
+use nova_net_protocol::names::State;
+use nova_permissions::firewall::{
+    Direction, Firewall, MAX_SERVER_NAME, NameServer, Place, Router, Rule, Subject, Transport,
+};
 use nova_permissions::{Profile, Resource};
-use nova_ui::core::{Action, ButtonStyle, Length, Node, TextRole, WidgetId};
+use nova_ui::core::{Action, ButtonStyle, EditCommand, Length, Node, TextEdit, TextRole, WidgetId};
 use nova_ui::theme::{ResolvedTheme, base};
 
-use crate::account::Refusal;
+use crate::account::{Refusal, field};
 use crate::pages::{arrange, caption, fact, group, heading};
 use crate::{Page, Settings};
 
 const PLACE: WidgetId = WidgetId::new("fiducia-rete");
 const BLOCK: WidgetId = WidgetId::new("blocca-rete");
 const REMOVE: WidgetId = WidgetId::new("togli-blocco");
+const NAMES: WidgetId = WidgetId::new("server-nomi");
+const ENCRYPT: WidgetId = WidgetId::new("cifra-nomi");
+const EXPOSE: WidgetId = WidgetId::new("nomi-in-chiaro");
 const PLACES: [(Place, &str); 2] = [(Place::Public, "Pubblica"), (Place::Private, "Privata")];
 /// Ogni quanto si rileggono gli indirizzi mentre la pagina è aperta.
 const REFRESH: Duration = Duration::from_secs(2);
@@ -35,11 +41,14 @@ pub enum FirewallChange {
     /// Vale anche dopo il prossimo avvio.
     Add(Rule),
     Remove(Rule),
+    /// Server cifrato dei nomi, o nessuno.
+    SetNames(Option<NameServer>),
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Network {
     connection: Connection,
+    names: TextEdit,
     read_at: Option<Instant>,
 }
 
@@ -97,6 +106,30 @@ fn describe(rule: &Rule, is_permanent: bool) -> String {
     text
 }
 
+/// Come va la traduzione dei nomi con il server scelto.
+fn explain(state: State) -> &'static str {
+    match state {
+        State::Plain | State::Waiting => "Mi sto collegando al server.",
+        State::Ready => {
+            "Chi gestisce la rete non vede quali siti cerchi: lo sa solo il server. L'indirizzo a cui ti colleghi, e a \
+             volte il nome del sito, si vedono ancora."
+        }
+        State::Unreachable => {
+            "Il server non risponde. Finché non torna, i siti e i servizi cercati per nome non si aprono: nessun nome \
+             esce in chiaro."
+        }
+        State::Certificate => {
+            "Chi risponde non dimostra di essere il server scelto. Non ha ricevuto nessun nome, e i siti non si aprono."
+        }
+        State::Date => {
+            "La data del computer è troppo lontana da quella vera per riconoscere il server. Regolala in Data e ora."
+        }
+        State::Server => {
+            "Il server non sa tradurre i nomi con una connessione cifrata. Scegline un altro."
+        }
+    }
+}
+
 fn link(status: Option<&Status>) -> Vec<Node> {
     let Some(status) = status else {
         return vec![caption(
@@ -126,6 +159,10 @@ fn link(status: Option<&Status>) -> Vec<Node> {
 impl Settings {
     pub(crate) fn open_network(&mut self) {
         self.read_network();
+        let firewall = self.network.connection.firewall.as_ref();
+        let server = firewall.and_then(Firewall::names);
+        let text = server.map(ToString::to_string).unwrap_or_default();
+        self.network.names = TextEdit::with_text(&text);
         // Serve a sapere se è un amministratore, e toglie le password scritte altrove.
         self.open_account();
     }
@@ -192,6 +229,7 @@ impl Settings {
                 "Gli altri computer possono raggiungere le applicazioni a cui lo hai permesso."
             }),
         ]));
+        nodes.push(self.show_names(firewall, theme.text_scale.factor()));
         let mut blocks = vec![
             heading("Applicazioni bloccate"),
             caption("Una bloccata non usa la rete, qualunque utente la apra."),
@@ -230,6 +268,48 @@ impl Settings {
         nodes
     }
 
+    fn show_names(&self, firewall: &Firewall, scale: f32) -> Node {
+        let mut nodes = vec![heading("Nomi cifrati")];
+        let is_on = firewall.names().is_some();
+        if let Some(server) = firewall.names() {
+            let state = self.network.connection.status.unwrap_or_default().names;
+            nodes.push(fact("Server", &server.to_string()));
+            nodes.push(Node::paragraph(explain(state), TextRole::Body));
+        } else {
+            nodes.push(fact("Stato", "Spenti"));
+            nodes.push(caption(
+                "Per aprire un sito il computer ne chiede l'indirizzo al server indicato dalla rete. Senza cifrarla, chi gestisce la rete può leggere e \
+                 cambiare quella domanda.",
+            ));
+        }
+        if self.account.is_unlocked {
+            nodes.extend([
+                field(
+                    NAMES,
+                    "Indirizzo e nome del server, come 9.9.9.9 dns.esempio.it",
+                    &self.network.names,
+                    self.account.error(NAMES),
+                    scale,
+                ),
+                Node::row([
+                    Node::button(
+                        ENCRYPT,
+                        if is_on { "Usa questo server" } else { "Cifra i nomi" },
+                        ButtonStyle::Secondary,
+                    ),
+                    Node::button(EXPOSE, "Spegni", ButtonStyle::Secondary).disabled(!is_on),
+                    Node::spacer().height(Length::Content),
+                ])
+                .gap(base::SPACE_2),
+                caption(
+                    "Vale per tutti gli utenti. Il server vede ogni nome cercato: scegline uno di cui ti fidi, che offra \
+                     DNS su TLS.",
+                ),
+            ]);
+        }
+        group(nodes)
+    }
+
     fn rule_name(&self, rule: &Rule) -> String {
         let Some(subject) = &rule.application else {
             return "Tutto il computer".into();
@@ -245,6 +325,31 @@ impl Settings {
             return false;
         }
         match *action {
+            Action::Edit(NAMES, command) => {
+                let edit = &mut self.network.names;
+                // L'indirizzo più lungo, uno spazio e il nome.
+                let is_full = edit.text().len() > 40 + MAX_SERVER_NAME;
+                if !(matches!(command, EditCommand::Insert(_)) && is_full) {
+                    edit.apply(command);
+                }
+                self.account.edited();
+            }
+            Action::Submit(NAMES) | Action::Activate(ENCRYPT) => {
+                let text = self.network.names.text().trim().to_lowercase();
+                if let Some(server) = NameServer::parse(&text) {
+                    self.network.names = TextEdit::with_text(&server.to_string());
+                    self.account.edited();
+                    self.change_firewall(&FirewallChange::SetNames(Some(server)));
+                } else {
+                    let problem = "Scrivi l'indirizzo, uno spazio e il nome completo del server";
+                    self.account.refuse(NAMES, problem);
+                }
+            }
+            Action::Activate(EXPOSE) => {
+                self.network.names = TextEdit::default();
+                self.account.edited();
+                self.change_firewall(&FirewallChange::SetNames(None));
+            }
             Action::Activate(id) => {
                 let Some(change) = self.firewall_change(id) else {
                     return false;

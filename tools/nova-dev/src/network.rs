@@ -82,13 +82,40 @@ pub(crate) fn start_sites(directory: &Path) -> io::Result<()> {
 /// Come [`start`], solo con indirizzi IPv4 e con il server dell'ora. L'orologio della macchina virtuale parte due ore
 /// indietro.
 pub(crate) fn start_time(directory: &Path) -> io::Result<()> {
+    serve_time(directory, |router| router.asked_times().into())
+}
+
+/// Come [`start_time`]. Il resoconto dice come è stato chiesto ogni nome.
+pub(crate) fn start_names(directory: &Path) -> io::Result<()> {
+    serve_time(directory, |router| {
+        let [plain, encrypted] = router.asked_names();
+        let plain = plain.iter().map(|name| format!("in chiaro {name}"));
+        let encrypted = encrypted.iter().map(|name| format!("cifrato {name}"));
+        plain.chain(encrypted).collect()
+    })
+}
+
+fn serve_time(
+    directory: &Path,
+    report: impl Fn(&Router) -> Vec<String> + Send + 'static,
+) -> io::Result<()> {
     /// 26 dicembre 2026, 11:30 UTC: vedere [`crate::desktop::CLOCK`].
     const DATE: Duration = Duration::from_secs(1_798_243_200 + 11 * 3600 + 30 * 60);
     let mut router = Router::with_time(ROUTER, DATE);
     router.has_v6 = false;
-    serve_then(directory, router, |router| {
-        Some(router.asked_times().into())
-    })
+    serve_then(directory, router, move |router| Some(report(router)))
+}
+
+/// Nessun nome deve essere passato in chiaro. Chi ha il certificato sbagliato non ne ha ricevuti: l'unico chiesto è quello
+/// del server dell'ora, dopo averne scelto uno vero.
+pub(crate) fn check_names(directory: &Path) -> Result<(), Error> {
+    let report = read_report(directory)?;
+    let seen: BTreeSet<_> = report.lines().collect();
+    let expected = format!("cifrato {}", tls::VALID);
+    if seen == BTreeSet::from([&*expected]) {
+        return Ok(());
+    }
+    Err(format!("nomi chiesti inattesi: {seen:#?}").into())
 }
 
 /// Il server dell'ora deve aver risposto a ogni nome scelto e a nessun altro. Chi ha un certificato sbagliato non riceve

@@ -1802,6 +1802,8 @@ fn anna_network(session: &mut Session) -> Outcome {
     session.click_in(Role::NavigationItem, "Rete")?;
     session.look("rete")?;
     session.click_in(Role::Radio, "Pubblica")?;
+    session.wheel(4)?;
+    session.look("piu-in-basso")?;
     session.click_in(Role::Switch, "Blocca Ricette")?;
     session.look("invariata")?;
     session.click(Part::Bar, session.name)?;
@@ -2669,6 +2671,7 @@ fn anna_zone(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+const NAME_SERVER: &str = "Indirizzo e nome del server, come 9.9.9.9 dns.esempio.it";
 const TIME_SERVER: &str = "Server, come ora.esempio.it";
 
 /// Sceglie da chi prendere l'ora.
@@ -2713,6 +2716,61 @@ fn anna_time(session: &mut Session) -> Outcome {
     session.look("impostazioni")?;
     session.click_in(Role::NavigationItem, "Data e ora")?;
     session.look("data-e-ora")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Il server dei nomi non è quello scelto: nessun nome si traduce, e quello dell'ora non si trova. Con quello giusto sì.
+fn mario_names(session: &mut Session) -> Outcome {
+    session.use_names("altro.prova");
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Data e ora")?;
+    session.look("data-e-ora")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    follow(session, "tls.prova", "senza-nomi")?;
+    session.click_in(Role::Button, "Spegni")?;
+    session.look("ora-spenta")?;
+    session.click_in(Role::NavigationItem, "Rete")?;
+    session.look("server-falso")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password-rete")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("rete-modificabile")?;
+    session.click_in(Role::TextField, NAME_SERVER)?;
+    session.look("campo")?;
+    session.control(A)?;
+    session.write("10.0.2.2 tls.prova")?;
+    session.key(ENTER)?;
+    session.look("cifrati")?;
+    session.click_in(Role::NavigationItem, "Data e ora")?;
+    session.look("di-nuovo-data-e-ora")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("di-nuovo-password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("di-nuovo-modificabile")?;
+    follow(session, "tls.prova", "ora-giusta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// La scelta vale per tutti.
+fn anna_names(session: &mut Session) -> Outcome {
+    session.use_names("tls.prova");
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Rete")?;
+    session.look("rete")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -3538,6 +3596,11 @@ const ZONES: [Turn; 2] = [
     ("anna", "aspetto = automatico\n", anna_zone, End::ShutDown),
 ];
 
+const NAMES: [Turn; 2] = [
+    ("mario", "", mario_names, End::LogOut),
+    ("anna", DEEP_BLUE, anna_names, End::ShutDown),
+];
+
 const TIMES: [Turn; 2] = [
     ("mario", "", mario_time, End::LogOut),
     ("anna", DEEP_BLUE, anna_time, End::ShutDown),
@@ -4026,6 +4089,7 @@ fn main() -> Outcome {
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
         Some("ingrandimento") => (ZOOMS.to_vec(), &[]),
         Some("ora-di-rete") => (TIMES.to_vec(), &[]),
+        Some("nomi-cifrati") => (NAMES.to_vec(), &[]),
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),

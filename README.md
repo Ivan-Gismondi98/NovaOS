@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 34% fatto, 66% da fare.**
 
-Su 312 voci, 8 sono complete, 235 funzionano solo in QEMU e 69 sono da fare.
+Su 313 voci, 8 sono complete, 236 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 312 voci, 8 sono complete, 235 funzionano solo in QEMU e 69 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 35% | 0 | 12 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 82 | 8 | 8 | in corso |
@@ -159,12 +159,18 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Il firewall blocca per applicazione, indirizzo, porta e tipo di rete, anche a connessione aperta. Nelle reti pubbliche nessuno raggiunge le applicazioni.
 - Ricevere connessioni e raggiungere i dispositivi di casa richiedono due permessi distinti.
 - I programmi possono cifrare le connessioni con TLS 1.3, tutto in Rust. Un certificato scaduto, falso o di un altro sito viene sempre rifiutato.
+- Può [cifrare i nomi](docs/network/servizio-di-rete.md#nomi-cifrati) dei siti cercati, con DNS su TLS e il server che un amministratore sceglie. All'inizio è spento. Se il server non risponde, o non dimostra di essere quello scelto, nessun nome esce in chiaro. Provato in QEMU con un server simulato.
+
+![Pagina Rete di NOVA OS, due volte: un server dei nomi con il certificato di un altro non riceve nessun nome, poi quello scelto li traduce](docs/design/prototipo/nova-os-nomi-cifrati.jpg)
+
+*Schermate reali in QEMU, affiancate, con server simulati.*
+
 - Riconosce il cavo scollegato e ricollegato.
 - Può far passare il traffico da una [VPN WireGuard](docs/network/vpn-wireguard.md), cifrato da un programma separato. Se la VPN cade la rete si ferma e nessun dato esce in chiaro, nemmeno se un servizio si interrompe. Le chiavi restano cifrate con la password dell'utente, e ogni VPN va confermata da un amministratore. Provato in QEMU con un server simulato.
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe riparte da solo, ma le applicazioni già aperte vanno riaperte per usare di nuovo la rete. Mancano multicast, nomi DNS cifrati e l'interfaccia del firewall. TLS non è ancora stato provato con siti veri.
+**Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe riparte da solo, ma le applicazioni già aperte vanno riaperte per usare di nuovo la rete. Mancano multicast e l'interfaccia per le regole del firewall con indirizzi e porte. TLS non è ancora stato provato con siti veri.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
 <!-- fine area: rete -->

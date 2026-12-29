@@ -15,10 +15,11 @@ use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
+use nova_net_protocol::names::State as NamesState;
 use nova_net_simulator::{time, tls};
 use nova_package::{MAX_HEAD, Package, SecretKey};
 use nova_package_protocol::{Application, Refusal as PackageRefusal};
-use nova_permissions::firewall::{self, Firewall, Place, Router};
+use nova_permissions::firewall::{self, Firewall, NameServer, Place, Router};
 use nova_permissions::{Evaluation, Profile, Resource, Rule, rule};
 use nova_preferences::{Gestures, Preferences};
 use nova_sound::{Direction, Name};
@@ -90,6 +91,22 @@ struct World {
 }
 
 impl World {
+    /// Il server dei nomi è quello simulato: con il nome di un altro mostra il certificato sbagliato.
+    fn reach_names(&mut self) {
+        let firewall = self.connection.firewall.as_ref();
+        let server = firewall.and_then(Firewall::names);
+        let state = server.map_or(NamesState::Plain, |server| {
+            if server.name == tls::VALID {
+                NamesState::Ready
+            } else {
+                NamesState::Certificate
+            }
+        });
+        if let Some(status) = &mut self.connection.status {
+            status.names = state;
+        }
+    }
+
     /// Installa un'applicazione, o la aggiorna.
     fn add_package(&mut self, manifest: Manifest) {
         self.packages.retain(|known| known.name != manifest.name);
@@ -283,6 +300,15 @@ impl Services {
             }
         }
         evaluation
+    }
+
+    /// Il server dei nomi scelto prima che cominci la sessione.
+    pub(crate) fn use_names(&self, server: &str) {
+        let mut world = self.0.borrow_mut();
+        if let Some(firewall) = &mut world.connection.firewall {
+            firewall.set_names(NameServer::parse(&format!("10.0.2.2 {server}")));
+        }
+        world.reach_names();
     }
 
     /// Le protezioni scelte da mario valgono anche per chi entra dopo.
@@ -487,6 +513,7 @@ fn status() -> Status {
         name_servers: [Some([10, 0, 2, 2].into()), None, None],
         addresses_v6: [None; 2],
         router_card: Some(ROUTER.0),
+        names: NamesState::Plain,
     }
 }
 
@@ -497,6 +524,10 @@ fn apply(firewall: &mut Firewall, change: FirewallChange) -> Result<(), Refusal>
         FirewallChange::SetPlace(router, place) => firewall.set_place(router, place),
         FirewallChange::Add(rule) => firewall.add(rule, true),
         FirewallChange::Remove(rule) => firewall.remove(&rule),
+        FirewallChange::SetNames(server) => {
+            firewall.set_names(server);
+            Ok(())
+        }
     }
     .map_err(|_| Refusal::Unavailable)
 }
@@ -1007,7 +1038,9 @@ impl rusty_settings::Services for Services {
     fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal> {
         let mut world = self.0.borrow_mut();
         let firewall = world.connection.firewall.as_mut();
-        apply(firewall.ok_or(Refusal::Unavailable)?, change.clone())
+        apply(firewall.ok_or(Refusal::Unavailable)?, change.clone())?;
+        world.reach_names();
+        Ok(())
     }
 
     fn date(&mut self) -> u64 {
@@ -1039,6 +1072,11 @@ impl rusty_settings::Services for Services {
         let mut known = TIME_SERVERS.into_iter();
         let known = known.find(|TimeSource(name, _)| *name == servers);
         world.time_source = known.unwrap_or_default();
+        let status = world.connection.status.unwrap_or_default();
+        if !servers.is_empty() && status.names == NamesState::Certificate {
+            // Il nome del server resta senza indirizzo.
+            world.time_source.1 = Some(Err(TimeFailure::Network));
+        }
         if world.time_source.1 == Some(Ok(())) {
             world.now = world.first + TimeSource::AHEAD;
             world.is_changed = true;

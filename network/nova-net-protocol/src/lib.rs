@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod message;
+pub mod names;
 pub mod stream;
 pub mod tunnel;
 
@@ -41,6 +42,7 @@ const TUNNEL_LIST: u32 = 9;
 const TUNNEL_START: u32 = 10;
 const TUNNEL_STOP: u32 = 11;
 const TUNNEL_STATUS: u32 = 12;
+const NAMES: u32 = 13;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -75,6 +77,8 @@ pub mod reply {
     pub const TUNNEL: u32 = 13;
     /// Dati: 1 se il traffico è affidato alla VPN, altrimenti 0.
     pub const TUNNEL_STATUS: u32 = 14;
+    /// Handle: canale per i messaggi di [`super::names`].
+    pub const NAMES: u32 = 15;
 }
 
 /// Che cosa può fare un programma oltre a collegarsi a Internet.
@@ -157,6 +161,9 @@ pub enum Request<'a> {
     TunnelStop,
     /// Chiede se il traffico è affidato alla VPN.
     TunnelStatus,
+    /// Chiede il canale da cui arrivano i nomi da tradurre con un server cifrato. Vale solo per il servizio
+    /// [`names::TRANSLATOR`]. Un canale nuovo sostituisce quello di prima.
+    Names,
 }
 
 impl<'a> Request<'a> {
@@ -170,6 +177,7 @@ impl<'a> Request<'a> {
             (TUNNEL_START, data) => Start::decode(data).map(Self::TunnelStart),
             (TUNNEL_STOP, []) => Some(Self::TunnelStop),
             (TUNNEL_STATUS, []) => Some(Self::TunnelStatus),
+            (NAMES, []) => Some(Self::Names),
             (SHARE, &[bits]) => Access::from_bits(bits).map(Self::Share),
             (SHARE_APPLICATION, &[bits, profile, ref name @ ..])
                 if (1..=MAX_APPLICATION).contains(&name.len()) =>
@@ -209,6 +217,7 @@ impl<'a> Request<'a> {
             }
             Self::TunnelStop => (TUNNEL_STOP, 0),
             Self::TunnelStatus => (TUNNEL_STATUS, 0),
+            Self::Names => (NAMES, 0),
             Self::Share(access) => {
                 buffer[0] = access.bits();
                 (SHARE, 1)
@@ -373,10 +382,12 @@ pub struct Status {
     pub addresses_v6: [Option<Ipv6Addr>; 2],
     /// Indirizzo della scheda del router IPv4, da cui si riconosce la rete.
     pub router_card: Option<[u8; 6]>,
+    /// Come si traducono i nomi.
+    pub names: names::State,
 }
 
 impl Status {
-    pub const LENGTH: usize = 60;
+    pub const LENGTH: usize = 61;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::LENGTH] {
@@ -402,7 +413,8 @@ impl Status {
             *target = address.unwrap_or(Ipv6Addr::UNSPECIFIED).octets();
         }
         data[53..59].copy_from_slice(&self.router_card.unwrap_or_default());
-        data[59] = self.is_connected.into();
+        data[59] = self.names as u8;
+        data[60] = self.is_connected.into();
         data
     }
 
@@ -412,6 +424,8 @@ impl Status {
         if connected > 1 {
             return None;
         }
+        let (&names, data) = data.split_last()?;
+        let names = names::State::decode(names)?;
         let (data, card) = data.split_last_chunk::<6>()?;
         let (data, others) = data.split_first_chunk::<21>()?;
         let (addresses, &[prefix]) = data.as_chunks::<4>() else {
@@ -441,6 +455,7 @@ impl Status {
                 (!address.is_unspecified()).then_some(address)
             }),
             router_card: (*card != [0; 6]).then_some(*card),
+            names,
         })
     }
 }
@@ -472,6 +487,7 @@ mod tests {
             Request::Bind(address_v6),
             Request::TunnelStop,
             Request::TunnelStatus,
+            Request::Names,
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
@@ -486,6 +502,7 @@ mod tests {
             name_servers: [Some(Ipv4Addr::new(10, 0, 2, 3)), None, None],
             addresses_v6: [Some(Ipv6Addr::LOCALHOST), None],
             router_card: Some([2, 0, 0, 0, 0, 1]),
+            names: names::State::Certificate,
         };
         for status in [Status::default(), full] {
             assert_eq!(Status::decode(&status.encode()), Some(status));
