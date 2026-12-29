@@ -365,7 +365,7 @@ fn check_pieces(test: &mut Test) {
         test.wait(title, move |window| {
             let shown = window.browser.title().unwrap_or_default();
             assert!(!shown.starts_with("Errore"), "{shown}");
-            shown == &format!("{title} - NOVA Browser")
+            shown == format!("{title} - NOVA Browser")
         });
         test.save(&format!("pezzi-{title}"));
     }
