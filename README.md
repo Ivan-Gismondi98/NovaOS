@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 317 voci, 8 sono complete, 243 funzionano solo in QEMU e 66 sono da fare.
+Su 320 voci, 8 sono complete, 244 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 317 voci, 8 sono complete, 243 funzionano solo in QEMU e 66 sono da fare.
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 12 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 84 | 6 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 85 | 8 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -555,6 +555,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Chi pubblica un'applicazione può cambiare chiave: quella vecchia autorizza la nuova, e da quel momento non vale più.
 - All'avvio il sistema ricontrolla la firma e consegna solo i permessi concessi: documenti, rete, microfono, schermo, appunti.
 - I caratteri di altre scritture si installano a parte, dallo stesso posto, e li pubblica solo il progetto NOVA OS. Il sistema ne tiene una sola copia in memoria, che ogni applicazione può solo leggere. In QEMU quattro applicazioni in più occupano insieme 7 MiB invece di 48. I testi delle finestre li useranno con la prossima tappa.
+- Quando la memoria sta finendo le applicazioni aperte liberano ciò che possono preparare di nuovo, prima quelle nascoste. Nessuna viene chiusa. In QEMU, con 918 MiB, si apre così una finestra che prima veniva rifiutata.
 - Gli archivi firmati offrono applicazioni e aggiornamenti attraverso la rete.
 - Con il [kit per scrivere applicazioni](docs/development/kit-applicazioni.md) si passa da una cartella vuota a un pacchetto firmato senza il repository e senza rete: `nova-sdk new`, `test`, `build` e `package`.
 - Un'applicazione suona e, se l'utente lo consente, registra dal microfono con poche righe di Rust. Il modello `suono` del kit è un registratore completo.

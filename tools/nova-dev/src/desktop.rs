@@ -62,6 +62,8 @@ pub(crate) enum Script {
     Monitor,
     /// Immagini dello schermo, salvate o scartate.
     Shot,
+    /// Applicazioni aperte finché la memoria sta per finire.
+    FullMemory,
     /// NOVA Browser con il motore vero e le pagine che contiene.
     Browser,
     /// NOVA Browser con il motore vero e siti simulati.
@@ -166,6 +168,7 @@ impl Script {
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
             Self::Shot => "schermata",
+            Self::FullMemory => "memoria-piena",
             Self::Browser => "browser",
             Self::BrowserSites => "browser-siti",
             Self::BrowserFaults => "browser-guasti",
@@ -324,6 +327,10 @@ pub(crate) fn check_shortcuts(directory: &Path, log: &Path, end: Instant) -> Res
 
 pub(crate) fn check_zoom(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Zoom, directory, log, end)
+}
+
+pub(crate) fn check_full_memory(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::FullMemory, directory, log, end)
 }
 
 pub(crate) fn check_previews(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

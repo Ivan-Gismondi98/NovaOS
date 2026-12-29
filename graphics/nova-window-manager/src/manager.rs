@@ -1,4 +1,4 @@
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 use core::time::Duration;
 
@@ -537,6 +537,18 @@ impl WindowManager {
             self.pointing = pointing;
             for client in self.clients.values_mut() {
                 client.outbox.set_pointing(pointing);
+            }
+        }
+    }
+
+    /// La memoria sta finendo: i programmi senza una finestra in vista, o tutti, liberano ciò che possono preparare di
+    /// nuovo.
+    pub fn free_memory(&mut self, is_for_all: bool) {
+        let here = self.windows.iter().filter(|window| self.is_here(window));
+        let seen: BTreeSet<_> = here.map(|window| window.key.client).collect();
+        for (id, client) in &mut self.clients {
+            if is_for_all || !seen.contains(id) {
+                client.outbox.free_memory();
             }
         }
     }

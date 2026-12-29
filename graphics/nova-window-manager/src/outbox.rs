@@ -52,6 +52,17 @@ impl Outbox {
         });
     }
 
+    /// Chi non ha ancora letto la richiesta precedente non ne riceve un'altra.
+    pub(crate) fn free_memory(&mut self) {
+        let event = Event {
+            window: WindowId(0),
+            kind: EventKind::MemoryLow,
+        };
+        if !self.contains(event) {
+            self.push(event);
+        }
+    }
+
     /// L'evento va perso se il programma è rimasto indietro.
     pub(crate) fn push_input(&mut self, event: Event) {
         if self.is_full || self.events.len() >= MAX_WAITING {

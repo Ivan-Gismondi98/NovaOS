@@ -9,6 +9,8 @@
 
 extern crate alloc;
 
+mod memory;
+
 use alloc::string::String;
 use core::fmt;
 
@@ -17,6 +19,8 @@ use nova_audio_protocol::Device;
 use nova_net_protocol::Status;
 use nova_permissions::{Evaluation, Resource, Resources};
 use nova_sound::Direction;
+
+pub use memory::MemoryLevel;
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4150_0002;

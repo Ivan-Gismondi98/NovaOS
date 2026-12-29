@@ -256,7 +256,7 @@ Scenario `tempi-finestre`: quanto impiega il servizio a mostrare una finestra tr
 - Un permesso ritirato vale dal prossimo avvio del programma. Gli appunti contengono solo testo.
 - La lettura riguarda uno schermo intero: non si può scegliere una sola finestra.
 - Il servizio grafico riserva 218 MiB, anche con un solo schermo: con meno di 1 GB di memoria i programmi con finestre possono non trovare posto.
-- Se la memoria finisce mentre un programma lavora, quel programma può interrompersi. Con meno di 32 MiB liberi le applicazioni nuove non partono, e la scrivania lo dice (decisione [0210](../decisions/0210-memoria-delle-applicazioni.md)).
+- Se la memoria finisce mentre un programma lavora, quel programma può interrompersi. Prima il sistema chiede a tutti di liberare ciò che possono preparare di nuovo: `nova-ui` lascia l'immagine della finestra, le icone e i testi disposti (decisione [0289](../decisions/0289-applicazioni-che-liberano-memoria.md)). Se anche così restano meno di 32 MiB le applicazioni nuove non partono, e la scrivania lo dice (decisione [0210](../decisions/0210-memoria-delle-applicazioni.md)).
 - I [tempi](verifica-fase-12.md#tempi) sono misurati su un computer reale, ma non alla frequenza di 144 Hz del suo monitor.
 - I [componenti](../design/componenti.md) mostrano menu e domande solo dentro la finestra.
 - Mancano finestre di dialogo legate a un'altra e menu fuori dai bordi. Le finestre si affiancano solo a due a due.

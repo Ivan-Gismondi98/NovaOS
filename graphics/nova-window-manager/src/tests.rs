@@ -1413,6 +1413,40 @@ fn programs_learn_how_the_user_clicks() {
 }
 
 #[test]
+fn hidden_programs_are_the_first_to_free_memory() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut programs: Vec<_> = (0..3).map(|_| Program::new(&mut manager)).collect();
+    let mut windows: Vec<_> = programs
+        .iter_mut()
+        .map(|program| program.show_key(&mut manager, 1))
+        .collect();
+    // Il secondo ha un'altra finestra in vista.
+    windows.push(programs[1].show_key(&mut manager, 2));
+    manager.minimize(windows[0]);
+    manager.minimize(windows[1]);
+    programs.push(desktop);
+    let told = |manager: &mut WindowManager, programs: &mut Vec<Program>| -> Vec<_> {
+        let programs = programs.iter_mut();
+        let events = programs.map(|program| program.take(manager, 0));
+        events
+            .map(|events| {
+                let requests = events.iter().filter(|kind| **kind == EventKind::MemoryLow);
+                requests.count()
+            })
+            .collect()
+    };
+    told(&mut manager, &mut programs);
+    // Chi non legge non accumula richieste.
+    manager.free_memory(false);
+    manager.free_memory(false);
+    assert_eq!(told(&mut manager, &mut programs), [1, 0, 0, 0]);
+    manager.free_memory(true);
+    assert_eq!(told(&mut manager, &mut programs), [1; 4]);
+}
+
+#[test]
 fn the_pointer_and_the_windows_stay_in_place_when_everything_grows() {
     let mut manager = manager();
     let at = |x, y| Point {

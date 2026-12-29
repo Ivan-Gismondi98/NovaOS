@@ -3504,6 +3504,29 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "memoria-piena",
+        description: "applicazioni aperte finché la memoria sta per finire: liberano ciò che possono preparare di nuovo",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::FullMemory),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Memoria della sessione: scarsa",
+            // Se le applicazioni non ne liberassero, l'ultima finestra non si aprirebbe. Lo fanno prima, all'arrivo di
+            // questo livello, oppure quando si apre: dipende da quanto occupa il sistema.
+            "Memoria della sessione: quasi piena",
+            "Memoria della sessione: normale",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "browser",
         description: "NOVA Browser con Servo: pagine, moduli, siti esclusi, dita e ingrandimento; serve prima `cargo nova engine --test`",
         program: Program::Kernel,

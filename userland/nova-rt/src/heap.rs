@@ -48,14 +48,38 @@ unsafe impl Allocator for Pages {
     }
 }
 
+/// Da qui un blocco ha pagine proprie, che si possono restituire anche se intorno c'è altro ancora in uso. Sono le
+/// immagini delle finestre, le fotografie, i file interi.
+const LARGE: usize = 1 << 20;
+const PAGE: usize = 4096;
+/// Byte del blocco, se è grande. Dipende solo da ciò che chi libera la memoria indica di nuovo.
+fn large(size: usize, align: usize) -> Option<usize> {
+    (size >= LARGE && align <= PAGE).then(|| size.next_multiple_of(PAGE))
+}
+
+/// Restituisce le ultime pagine di un blocco grande.
+///
+/// # Safety
+///
+/// Il blocco è lungo `length` byte, e nessuno usa quelli dopo `rest`.
+unsafe fn shorten(start: *mut u8, length: usize, rest: usize) {
+    if let Some(end) = NonNull::new(start.wrapping_add(rest))
+        && rest < length
+    {
+        // SAFETY: garantito da chi chiama.
+        let result = unsafe { unmap(end, length - rest) };
+        debug_assert!(result.is_ok(), "blocco sconosciuto");
+    }
+}
+
 /// Memoria dinamica del programma, che cresce chiedendo pagine al kernel. Si usa con
 /// `#[global_allocator]`.
 pub struct Heap {
     busy: AtomicBool,
-    state: UnsafeCell<Dlmalloc<Pages>>,
+    small: UnsafeCell<Dlmalloc<Pages>>,
 }
 
-// SAFETY: a `state` si accede solo in `with`, uno alla volta.
+// SAFETY: a `small` si accede solo in `with`, uno alla volta.
 unsafe impl Sync for Heap {}
 
 impl Heap {
@@ -64,7 +88,7 @@ impl Heap {
     pub const fn new() -> Self {
         Self {
             busy: AtomicBool::new(false),
-            state: UnsafeCell::new(Dlmalloc::new_with_allocator(Pages)),
+            small: UnsafeCell::new(Dlmalloc::new_with_allocator(Pages)),
         }
     }
 
@@ -74,31 +98,71 @@ impl Heap {
             hint::spin_loop();
         }
         // SAFETY: `busy` garantisce che nessun altro usi lo stato fino alla fine dell'azione.
-        let result = action(unsafe { &mut *self.state.get() });
+        let result = action(unsafe { &mut *self.small.get() });
         self.busy.store(false, Ordering::Release);
         result
     }
+
+    /// Restituisce al kernel la memoria libera che il programma tiene per usarla di nuovo, dove intorno non c'è altro.
+    pub fn release(&self) {
+        // SAFETY: riguarda solo memoria che nessuno usa.
+        self.with(|heap| unsafe { heap.trim(0) });
+    }
 }
 
-// SAFETY: `Dlmalloc` rispetta le stesse regole, con gli stessi parametri.
+// SAFETY: un blocco grande ha pagine proprie, e per gli altri `Dlmalloc` rispetta le stesse regole, con gli stessi
+// parametri.
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: garantito da chi chiama.
-        self.with(|heap| unsafe { heap.malloc(layout.size(), layout.align()) })
+        match large(layout.size(), layout.align()) {
+            Some(length) => map(length).map_or(ptr::null_mut(), NonNull::as_ptr),
+            // SAFETY: garantito da chi chiama.
+            None => self.with(|heap| unsafe { heap.malloc(layout.size(), layout.align()) }),
+        }
     }
 
     unsafe fn dealloc(&self, start: *mut u8, layout: Layout) {
-        // SAFETY: garantito da chi chiama.
-        self.with(|heap| unsafe { heap.free(start, layout.size(), layout.align()) });
+        match large(layout.size(), layout.align()) {
+            // SAFETY: garantito da chi chiama.
+            Some(length) => unsafe { shorten(start, length, 0) },
+            // SAFETY: garantito da chi chiama.
+            None => self.with(|heap| unsafe { heap.free(start, layout.size(), layout.align()) }),
+        }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if large(layout.size(), layout.align()).is_some() {
+            // Le pagine nuove sono già azzerate.
+            // SAFETY: garantito da chi chiama.
+            return unsafe { self.alloc(layout) };
+        }
         // SAFETY: garantito da chi chiama.
         self.with(|heap| unsafe { heap.calloc(layout.size(), layout.align()) })
     }
 
     unsafe fn realloc(&self, start: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        // SAFETY: garantito da chi chiama.
-        self.with(|heap| unsafe { heap.realloc(start, layout.size(), layout.align(), new_size) })
+        let (size, align) = (layout.size(), layout.align());
+        match (large(size, align), large(new_size, align)) {
+            (None, None) => {
+                // SAFETY: garantito da chi chiama.
+                return self.with(|heap| unsafe { heap.realloc(start, size, align, new_size) });
+            }
+            (Some(length), Some(rest)) if rest <= length => {
+                // SAFETY: chi chiama rinuncia a ciò che supera la nuova dimensione.
+                unsafe { shorten(start, length, rest) };
+                return start;
+            }
+            _ => {}
+        }
+        // SAFETY: chi chiama garantisce che la nuova dimensione, con lo stesso allineamento, sia valida. I due blocchi
+        // sono distinti e lunghi almeno quanto ciò che si copia, e il primo poi non serve più.
+        unsafe {
+            let new = self.alloc(Layout::from_size_align_unchecked(new_size, align));
+            if !new.is_null() {
+                start.copy_to_nonoverlapping(new, size.min(new_size));
+                self.dealloc(start, layout);
+            }
+            new
+        }
     }
 }

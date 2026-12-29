@@ -207,6 +207,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustyfiles"
         | "monitor"
         | "schermata"
+        | "memoria-piena"
         | "rustydisks"
         | "rustysecurity"
         | "rustysecurity-protetto"

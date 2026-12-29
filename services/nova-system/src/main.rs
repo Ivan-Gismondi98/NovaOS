@@ -74,9 +74,9 @@ use volumes::Volumes;
 const PAGE: u64 = 4096;
 /// Pagine che restano al programma iniziale. Circa 2300 servono a lui e alle copie dei programmi dei servizi, che tiene
 /// per riavviarli. Le altre servono quando avvia un programma, che per un momento sta due volte in memoria: quello che
-/// ha letto e la copia del kernel. Con il massimo bastano per 8 MiB ciascuna, con il minimo per circa 5: su un computer
-/// con poca memoria le finestre non trovano comunque posto.
-const MINIMUM_OWN_PAGES: u64 = 4900;
+/// ha letto e la copia del kernel. Con il massimo bastano per 8 MiB ciascuna, con il minimo per circa 7: la scrivania ne
+/// occupa quasi 6.
+const MINIMUM_OWN_PAGES: u64 = 5900;
 const MAXIMUM_OWN_PAGES: u64 = 6400;
 /// Parte della memoria del computer da cui si calcolano: un trentaduesimo.
 const OWN_SHARE: u64 = 32;
