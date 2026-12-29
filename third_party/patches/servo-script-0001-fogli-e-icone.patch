@@ -1,0 +1,498 @@
+diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
+--- a/css/stylesheet_loader.rs	2026-12-29 05:31:55.546925010 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 05:31:55.630815220 +0000
+@@ -539,7 +539,9 @@
+         )
+         .with_global_scope(&global)
+         .referrer_policy(referrer_policy)
+-        .integrity_metadata(integrity_metadata);
++        .integrity_metadata(integrity_metadata)
++        // NOVA OS: without it, a Content Security Policy with nonces refuses the style sheet.
++        .cryptographic_nonce_metadata(element.upcast::<Element>().nonce_value());
+ 
+         document.fetch_blocking(LoadType::Stylesheet(url), request, context);
+     }
+diff -ruN a/dom/document/document.rs b/dom/document/document.rs
+--- a/dom/document/document.rs	2026-12-29 05:31:55.561602457 +0000
++++ b/dom/document/document.rs	2026-12-29 05:31:55.643973997 +0000
+@@ -743,6 +743,10 @@
+     /// The cached favicon for that document.
+     #[no_trace]
+     favicon: RefCell<Option<Image>>,
++    /// NOVA OS: files with the shapes that `<use>` takes from outside the page.
++    #[no_trace]
++    #[ignore_malloc_size_of = "Trusted"]
++    use_files: RefCell<crate::dom::svg::external_use::UseFiles>,
+     /// Whether an explicit `<link rel="icon">` was ever found in this [`Document`].
+     ever_had_favicon_link: Cell<bool>,
+ 
+@@ -2153,6 +2157,11 @@
+             .insert(key, preload_id);
+     }
+ 
++    /// NOVA OS: see [`crate::dom::svg::external_use`].
++    pub(crate) fn use_files(&self) -> RefMut<'_, crate::dom::svg::external_use::UseFiles> {
++        self.use_files.borrow_mut()
++    }
++
+     pub(crate) fn fetch_blocking<Listener: FetchResponseListener>(
+         &self,
+         load: LoadType,
+@@ -4518,6 +4527,7 @@
+             active_sandboxing_flag_set: Cell::new(creation_sandboxing_flag_set),
+             creation_sandboxing_flag_set: Cell::new(creation_sandboxing_flag_set),
+             favicon: RefCell::new(None),
++            use_files: Default::default(),
+             ever_had_favicon_link: Cell::new(false),
+             websockets: DOMTracker::new(),
+             active_media_elements: Default::default(),
+diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
+--- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 05:31:55.676003370 +0000
+@@ -0,0 +1,349 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: `<use href="icons.svg#name">`, the shapes that a page takes from a file.
++//!
++//! The file is read as text, and only the elements with the wanted identifiers are copied in the
++//! picture drawn for the `<svg>` element. Nothing of the file enters the page.
++//! <https://svgwg.org/svg2-draft/struct.html#UseElement>
++
++use std::rc::Rc;
++
++use bytes::Bytes;
++use html5ever::{local_name, ns};
++use js::context::JSContext;
++use net_traits::request::{Destination, RequestId};
++use net_traits::{FetchMetadata, NetworkError, ResourceFetchTiming};
++use servo_url::ServoUrl;
++
++use crate::dom::bindings::inheritance::Castable;
++use crate::dom::bindings::refcounted::Trusted;
++use crate::dom::bindings::reflector::DomGlobal;
++use crate::dom::csp::{GlobalCspReporting, Violation};
++use crate::dom::document::Document;
++use crate::dom::element::Element;
++use crate::dom::globalscope::GlobalScope;
++use crate::dom::node::Node;
++use crate::dom::performance::performanceresourcetiming::InitiatorType;
++use crate::dom::svg::svgsvgelement::SVGSVGElement;
++use crate::fetch::fetch::{RequestWithGlobalScope, create_a_potential_cors_request};
++use crate::fetch::network_listener::{
++    FetchResponseListener, ResourceTimingListener, submit_timing,
++};
++
++/// Files of a page, and the size of each.
++const MAX_FILES: usize = 32;
++const MAX_FILE: usize = 4 << 20;
++/// Text copied in a single picture.
++const MAX_COPY: usize = 256 << 10;
++
++pub(crate) type UseFiles = Vec<(ServoUrl, UseFile)>;
++
++pub(crate) enum UseFile {
++    /// The elements to draw again when it arrives.
++    Loading(Vec<Trusted<SVGSVGElement>>),
++    /// Empty if it could not be read.
++    Loaded(Rc<str>),
++}
++
++impl SVGSVGElement {
++    /// Copies the shape of an element that refers to another file. False if it does not.
++    pub(crate) fn process_external_use_element(
++        &self,
++        cx: &mut JSContext,
++        use_element: &Element,
++        copy: &mut String,
++    ) -> bool {
++        let spaces = [ns!(), ns!(xlink)];
++        let address = spaces.iter().find_map(|space| {
++            use_element
++                .get_attribute_with_namespace(cx, space, &local_name!("href"))
++                .map(|attribute| attribute.value().to_string())
++        });
++        let Some(address) = address.filter(|address| !address.starts_with('#')) else {
++            return false;
++        };
++        let document = self.upcast::<Node>().owner_doc();
++        let Ok(mut url) = document.base_url().join(&address) else {
++            return false;
++        };
++        let Some(name) = url.fragment().filter(|name| !name.is_empty()) else {
++            return false;
++        };
++        let name = name.to_owned();
++        url.set_fragment(None);
++        let Some(text) = self.use_file(&document, url) else {
++            return true;
++        };
++        if copy_shape(&text, &name, copy) {
++            // The copy of the element, not the one of the page.
++            for space in spaces {
++                use_element.remove_attribute(cx, &space, &local_name!("href"));
++            }
++            use_element.set_string_attribute(cx, &local_name!("href"), format!("#{name}").into());
++        }
++        true
++    }
++
++    /// The text of a file, if it is already here. Otherwise this element is drawn again later.
++    fn use_file(&self, document: &Document, url: ServoUrl) -> Option<Rc<str>> {
++        {
++            let mut files = document.use_files();
++            let count = files.len();
++            match files.iter_mut().find(|(known, _)| *known == url) {
++                Some((_, UseFile::Loaded(text))) => return Some(text.clone()),
++                Some((_, UseFile::Loading(waiting))) => {
++                    waiting.push(Trusted::new(self));
++                    return None;
++                },
++                None if count >= MAX_FILES => return None,
++                None => files.push((url.clone(), UseFile::Loading(vec![Trusted::new(self)]))),
++            }
++        }
++        let global = document.global();
++        // Like the other browsers, never from another origin.
++        let request = create_a_potential_cors_request(
++            Some(document.webview_id()),
++            url.clone(),
++            Destination::Image,
++            None,
++            Some(true),
++            global.get_referrer(),
++        )
++        .with_global_scope(&global);
++        let listener = UseFileListener {
++            document: Trusted::new(document),
++            url,
++            data: Vec::new(),
++            is_good: true,
++        };
++        document.fetch_background(request, listener);
++        None
++    }
++}
++
++struct UseFileListener {
++    document: Trusted<Document>,
++    url: ServoUrl,
++    data: Vec<u8>,
++    is_good: bool,
++}
++
++impl FetchResponseListener for UseFileListener {
++    fn process_request_body(&mut self, _: &GlobalScope, _: RequestId) {}
++
++    fn process_response(
++        &mut self,
++        _: &mut JSContext,
++        _: &GlobalScope,
++        _: RequestId,
++        metadata: Result<FetchMetadata, NetworkError>,
++    ) {
++        self.is_good = metadata.is_ok_and(|metadata| metadata.metadata().status.is_success());
++    }
++
++    fn process_response_chunk(
++        &mut self,
++        _: &mut JSContext,
++        _: &GlobalScope,
++        _: RequestId,
++        chunk: Bytes,
++    ) {
++        self.is_good &= self.data.len() + chunk.len() <= MAX_FILE;
++        if self.is_good {
++            self.data.extend_from_slice(&chunk);
++        }
++    }
++
++    fn process_response_eof(
++        mut self,
++        cx: &mut JSContext,
++        global: &GlobalScope,
++        _: RequestId,
++        response: Result<(), NetworkError>,
++        timing: ResourceFetchTiming,
++    ) {
++        let data = std::mem::take(&mut self.data);
++        let text = match self.is_good && response.is_ok() {
++            true => String::from_utf8(data).unwrap_or_default(),
++            false => String::new(),
++        };
++        let document = self.document.root();
++        let waiting = {
++            let mut files = document.use_files();
++            let file = files.iter_mut().find(|(url, _)| *url == self.url);
++            file.map(|(_, file)| std::mem::replace(file, UseFile::Loaded(text.into())))
++        };
++        if let Some(UseFile::Loading(waiting)) = waiting {
++            for element in waiting {
++                element
++                    .root()
++                    .invalidate_cached_serialized_subtree_and_rasterization_result(cx.no_gc());
++            }
++        }
++        submit_timing(cx, global, &self, &response, &timing);
++    }
++
++    fn process_csp_violations(
++        &mut self,
++        cx: &mut JSContext,
++        global: &GlobalScope,
++        _: RequestId,
++        violations: Vec<Violation>,
++    ) {
++        global.report_csp_violations(cx, violations, None, None);
++    }
++}
++
++impl ResourceTimingListener for UseFileListener {
++    fn resource_timing_information(&self) -> (InitiatorType, ServoUrl) {
++        (InitiatorType::LocalName("use".into()), self.url.clone())
++    }
++}
++
++/// A tag or a comment, and where it ends.
++fn tag_end(text: &str) -> Option<usize> {
++    for (start, end) in [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")] {
++        if text.starts_with(start) {
++            return Some(text.find(end)? + end.len());
++        }
++    }
++    let mut quote = None;
++    for (at, byte) in text.bytes().enumerate() {
++        match quote {
++            Some(open) if byte == open => quote = None,
++            Some(_) => {},
++            None if byte == b'"' || byte == b'\'' => quote = Some(byte),
++            None if byte == b'>' => return Some(at + 1),
++            None => {},
++        }
++    }
++    None
++}
++
++/// The value of an attribute of a tag.
++fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
++    let mut rest = tag;
++    loop {
++        let equals = rest.find('=')?;
++        let key = rest[..equals].split_ascii_whitespace().last()?;
++        let after = rest[equals + 1..].trim_start();
++        let quote = after.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
++        let end = after[1..].find(quote)? + 1;
++        if key == name {
++            return Some(&after[1..end]);
++        }
++        rest = &after[end + 1..];
++    }
++}
++
++/// The element with an identifier, with everything it contains.
++fn find_element<'a>(text: &'a str, name: &str) -> Option<&'a str> {
++    let mut at = 0;
++    let mut open: Option<(usize, usize)> = None;
++    while let Some(next) = text[at..].find('<') {
++        let start = at + next;
++        let end = start + tag_end(&text[start..])?;
++        let tag = &text[start..end];
++        at = end;
++        if tag.starts_with("<!") || tag.starts_with("<?") {
++            continue;
++        }
++        let is_closing = tag.starts_with("</");
++        let is_whole = tag.ends_with("/>");
++        match &mut open {
++            None if !is_closing && attribute(tag, "id") == Some(name) => {
++                if is_whole {
++                    return Some(tag);
++                }
++                open = Some((start, 1));
++            },
++            None => {},
++            Some((from, depth)) => {
++                if is_closing {
++                    *depth -= 1;
++                    if *depth == 0 {
++                        return Some(&text[*from..end]);
++                    }
++                } else if !is_whole {
++                    *depth += 1;
++                }
++            },
++        }
++    }
++    None
++}
++
++/// The identifiers that a piece of the file needs, such as those of its gradients.
++fn references(piece: &str) -> Vec<String> {
++    let mut names = Vec::new();
++    for (start, ends) in [("url(#", ")"), ("href=\"#", "\""), ("href='#", "'")] {
++        for part in piece.split(start).skip(1) {
++            if let Some((name, _)) = part.split_once(ends) &&
++                !names.iter().any(|known| known == name)
++            {
++                names.push(name.to_owned());
++            }
++        }
++    }
++    names
++}
++
++/// Adds a shape of the file, and those it needs. False if there is no such shape.
++fn copy_shape(text: &str, name: &str, copy: &mut String) -> bool {
++    let mut wanted = vec![name.to_owned()];
++    let mut at = 0;
++    while let Some(name) = wanted.get(at).cloned() {
++        at += 1;
++        // Another `<use>` of the same picture may have taken it already.
++        if find_element(copy, &name).is_some() {
++            continue;
++        }
++        let Some(piece) = find_element(text, &name) else {
++            if at == 1 {
++                return false;
++            }
++            continue;
++        };
++        if copy.len() + piece.len() > MAX_COPY {
++            return at > 1;
++        }
++        for name in references(piece) {
++            if !wanted.contains(&name) {
++                wanted.push(name);
++            }
++        }
++        // The copy does not declare the prefix.
++        copy.push_str(&piece.replace("xlink:href=", "href="));
++    }
++    true
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_shape_comes_with_what_it_needs() {
++        let file = "<?xml version=\"1.0\"?><!-- <a id='s'/> --><svg><defs><linearGradient id='g'>\
++            <stop/></linearGradient></defs><symbol id=\"s\" title='>'><g><path fill='url(#g)'/></g>\
++            </symbol><symbol id='t'/></svg>";
++        let mut copy = String::new();
++        assert!(copy_shape(file, "s", &mut copy));
++        assert_eq!(
++            copy,
++            "<symbol id=\"s\" title='>'><g><path fill='url(#g)'/></g></symbol>\
++             <linearGradient id='g'><stop/></linearGradient>"
++        );
++        assert!(copy_shape(file, "t", &mut copy));
++        assert!(!copy_shape(file, "missing", &mut copy));
++    }
++
++    #[test]
++    fn broken_files_give_nothing() {
++        for file in ["", "<", "<svg", "<a id='s'>", "<a id=s/>", "</a></a>", "<a id='s'><b></a"] {
++            assert_eq!(find_element(file, "s"), None);
++        }
++    }
++}
+diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
+--- a/dom/svg/mod.rs	2026-12-29 05:31:55.603097886 +0000
++++ b/dom/svg/mod.rs	2026-12-29 05:31:55.676115018 +0000
+@@ -2,6 +2,7 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
++pub(crate) mod external_use;
+ pub(crate) mod svgaelement;
+ pub(crate) mod svgcircleelement;
+ pub(crate) mod svgdefselement;
+diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 05:31:55.604756094 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 05:31:55.677312236 +0000
+@@ -24,6 +24,7 @@
+ use xml5ever::serialize::TraversalScope;
+ 
+ use crate::dom::bindings::codegen::Bindings::DocumentBinding::DocumentMethods;
++use crate::dom::bindings::codegen::Bindings::DocumentFragmentBinding::DocumentFragmentMethods;
+ use crate::dom::bindings::codegen::Bindings::NodeBinding::NodeMethods;
+ use crate::dom::bindings::inheritance::Castable;
+ use crate::dom::bindings::reflector::DomGlobal;
+@@ -31,6 +32,7 @@
+ use crate::dom::bindings::str::DOMString;
+ use crate::dom::console::Console;
+ use crate::dom::document::Document;
++use crate::dom::document::documentfragment::DocumentFragment;
+ use crate::dom::element::attributes::storage::AttrRef;
+ use crate::dom::element::{AttributeMutation, Element};
+ use crate::dom::iterators::ShadowIncluding;
+@@ -102,14 +104,18 @@
+             return;
+         }
+ 
+-        self.process_use_elements(cx, &cloned_node);
++        let external = self.process_use_elements(cx, &cloned_node);
+ 
+         let Ok(xml_source) = cloned_node.xml_serialize(TraversalScope::IncludeNode) else {
+             *self.cached_serialized_data_url.borrow_mut() = Some(Err(()));
+             return;
+         };
+ 
+-        let xml_source: String = xml_source.into();
++        let mut xml_source: String = xml_source.into();
++        // NOVA OS: shapes from other files, which are text and never enter the page.
++        if !external.is_empty() && let Some(end) = xml_source.rfind("</") {
++            xml_source.insert_str(end, &external);
++        }
+         let base64_encoded_source = base64::engine::general_purpose::STANDARD.encode(xml_source);
+         let data_url = format!("data:image/svg+xml;base64,{base64_encoded_source}");
+         match ServoUrl::parse(&data_url) {
+@@ -118,14 +124,18 @@
+         };
+     }
+ 
+-    fn process_use_elements(&self, cx: &mut JSContext, root_node: &Node) {
++    fn process_use_elements(&self, cx: &mut JSContext, root_node: &Node) -> String {
++        let mut external = String::new();
+         for node in root_node.traverse_preorder(ShadowIncluding::No) {
+             if let Some(element) = node.downcast::<Element>() &&
+                 element.local_name() == &local_name!("use")
+             {
+-                self.process_single_use_element(cx, element, root_node)
++                if !self.process_external_use_element(cx, element, &mut external) {
++                    self.process_single_use_element(cx, element, root_node)
++                }
+             }
+         }
++        external
+     }
+ 
+     fn process_single_use_element(
+@@ -140,7 +150,14 @@
+         };
+ 
+         let document = self.upcast::<Node>().owner_doc();
+-        let Some(referenced_element) = document.GetElementById(cx, id_string) else {
++        // NOVA OS: inside a shadow tree, the identifiers are those of the tree.
++        let referenced_element = match self.upcast::<Node>().containing_shadow_root() {
++            Some(root) => root
++                .upcast::<DocumentFragment>()
++                .GetElementById(cx, id_string),
++            None => document.GetElementById(cx, id_string),
++        };
++        let Some(referenced_element) = referenced_element else {
+             return;
+         };
+         let referenced_node = referenced_element.upcast::<Node>();
+@@ -171,7 +188,7 @@
+         let _ = root_node.AppendChild(cx, &cloned_node);
+     }
+ 
+-    fn invalidate_cached_serialized_subtree_and_rasterization_result(&self, no_gc: &NoGC) {
++    pub(crate) fn invalidate_cached_serialized_subtree_and_rasterization_result(&self, no_gc: &NoGC) {
+         let owner_window = self.owner_window();
+         owner_window
+             .image_cache()

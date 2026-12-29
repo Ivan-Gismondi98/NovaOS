@@ -141,6 +141,29 @@ fn look(test: &mut Test, addresses: &[String]) {
     }
 }
 
+/// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito.
+fn check_icons(test: &mut Test, seen: &Seen) {
+    test.open("negozio.prova/icone", "Icone");
+    let top = test.window.find(PAGE).unwrap().bounds.y as usize;
+    // La pagina intera arriva poco dopo.
+    test.rest(100);
+    test.save("icone");
+    let width = test.window.size.0 as usize;
+    let frame = test.window.view.image().unwrap().frame();
+    let pixels = frame.as_chunks::<4>().0;
+    let color = |row: usize| pixels[(top + 30 + 60 * row) * width + 30];
+    for (row, dominant) in [0, 1, 2].into_iter().enumerate() {
+        let color = color(row);
+        for channel in 0..3 {
+            let expected = if channel == dominant { 200 } else { 0 };
+            assert!(color[channel].abs_diff(expected) < 3, "{row}: {color:?}");
+        }
+    }
+    assert!(color(3)[..3].iter().all(|channel| *channel > 200));
+    let asked = seen.with("disegni.svg").len();
+    assert_eq!(asked, 1, "una volta sola, e solo al proprio sito");
+}
+
 /// Un testo cercato in una pagina.
 fn check_find(test: &mut Test) {
     const CONTROL: Modifiers = Modifiers {
@@ -363,6 +386,7 @@ fn check(test: &mut Test, seen: &Seen) {
     });
     let paid = seen.with("banca.prova/paga");
     assert_eq!(paid, ["POST https://banca.prova/paga [largo=si] somma=100"]);
+    check_icons(test, seen);
     check_find(test);
     test.open("negozio.prova/annunci", "Annunci mostrati");
     let ads = seen.with(ADS);

@@ -1,0 +1,29 @@
+# 0307 — Icone prese da un file o da un componente della pagina
+
+- **Stato:** Approvata per delega; i dettagli sono da rivedere
+- **Data:** 29 dicembre 2026
+- **Approvata da:** Il Señor ha segnalato il 29 dicembre 2026 che i siti non mostrano tutte le immagini
+- **Riferimenti:** specifica, cap. 22; decisioni [0239](0239-memoria-e-resa-di-nova-browser.md) e [0301](0301-resa-dei-siti.md)
+
+## Contesto
+
+Molti siti tengono le icone in un solo file SVG e le richiamano con `<use href="icone.svg#nome">`. La pagina iniziale di ANSA lo fa in 194 punti. Servo capisce solo le icone scritte nella pagina stessa. Non trova nemmeno quelle dentro ai componenti con un albero proprio.
+
+## Decisione
+
+| Tema | Scelta | Motivo |
+|---|---|---|
+| Dove si corregge | In `servo-script`, con la modifica che `cargo nova engine` applica già a una copia | È il punto in cui Servo prepara il disegno |
+| Che cosa si copia | Solo il disegno richiesto, con le sfumature e le parti che usa | Un file può contenere centinaia di icone |
+| Come | Come testo, nel disegno. Nulla del file entra nella pagina | Un file SVG può contenere programmi: qui non si eseguono |
+| Da dove | Solo dallo stesso sito, con le regole di sicurezza che la pagina dichiara | È la regola degli altri browser |
+| Limiti | 32 file per pagina, 4 MB ciascuno, 256 KB per disegno | Una pagina non deve consumare la memoria del motore |
+
+## Limiti
+
+- Le regole di stile della pagina che riguardano l'interno di un'icona presa da un file non valgono. Il colore e il riempimento dell'icona sì.
+- Un file modificato dopo il caricamento si rilegge solo ricaricando la pagina.
+
+## Alternative
+
+- **Inserire le icone nella pagina** con un programma: più semplice, ma la pagina le vedrebbe cambiare, e molti siti lo vietano.
