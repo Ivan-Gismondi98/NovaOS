@@ -11,6 +11,11 @@ Molti siti tengono le icone in un solo file SVG e le richiamano con `<use href="
 
 Un terzo difetto faceva sparire le icone già disegnate, per esempio riaprendo ANSA. Servo tiene un solo disegno per tutte le icone uguali, e lo eliminava quando la pagina ne toglieva una.
 
+Due prove su siti veri, nella stessa notte, hanno trovato altre cause:
+
+- **ANSA, dalla seconda apertura:** le immagini aspettavano in coda. Servo chiede a gruppi di 10 i numeri con cui le consegna a chi disegna, e ogni richiesta attende che la pagina sia libera. Con 170 immagini pronte insieme le icone, ultime in coda, comparivano dopo molti secondi.
+- **Reddit:** la libreria del sito ripete l'attributo `xmlns`. Per copiare il disegno Servo lo scrive in XML, che non ammette ripetizioni, e lo rifiuta tutto.
+
 ## Decisione
 
 | Tema | Scelta | Motivo |
@@ -21,6 +26,8 @@ Un terzo difetto faceva sparire le icone già disegnate, per esempio riaprendo A
 | Da dove | Solo dallo stesso sito, con le regole di sicurezza che la pagina dichiara | È la regola degli altri browser |
 | Limiti | 32 file per pagina, 4 MB ciascuno, 256 KB per disegno | Una pagina non deve consumare la memoria del motore |
 | Icone uguali | Il disegno resta finché lo usa almeno un elemento | Disegnarle una per una costerebbe tempo e memoria |
+| Immagini in coda | Numeri a gruppi di 256 | Una sola attesa invece di decine. Sono solo contatori, non occupano memoria |
+| Ciò che XML rifiuta | Dalla copia si tolgono commenti, `xmlns` ripetuti e nomi come `@click` o `:class` | Non cambiano il disegno, ma lo facevano rifiutare |
 
 ## Limiti
 

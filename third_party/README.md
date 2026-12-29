@@ -195,6 +195,6 @@ I motivi sono nelle decisioni [0239](../docs/decisions/0239-memoria-e-resa-di-no
 
 Un sito può accettare solo i fogli di stile che annuncia con una parola scelta ogni volta, ripetuta nell'attributo `nonce`. Servo non riportava la parola nella richiesta, e bloccava anche i fogli annunciati: il sito restava senza stile. La modifica la riporta. Un foglio senza la parola giusta resta bloccato.
 
-Un sito può anche tenere le icone in un file SVG e richiamarle con `<use>`. Servo capisce solo quelle scritte nella pagina. `external_use.rs` legge il file, solo dallo stesso sito, e copia nel disegno le parti richieste. Le icone dentro a un componente si cercano nel suo albero. Scelte e limiti: [decisione 0307](../docs/decisions/0307-icone-da-altri-file.md).
+Un sito può anche tenere le icone in un file SVG e richiamarle con `<use>`. Servo capisce solo quelle scritte nella pagina. `external_use.rs` legge il file, solo dallo stesso sito, e copia nel disegno le parti richieste. Le icone dentro a un componente si cercano nel suo albero. Dalla copia del disegno, che è in XML, si tolgono commenti e attributi che XML rifiuta: prima bastava un `xmlns` ripetuto per non vedere l'icona. Scelte e limiti: [decisione 0307](../docs/decisions/0307-icone-da-altri-file.md).
 
 Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.

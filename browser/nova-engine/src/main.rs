@@ -150,6 +150,9 @@ fn preferences() -> Preferences {
     preferences.dom_composition_event_enabled = true;
     preferences.layout_css_aspect_ratio_enabled = true;
     preferences.layout_css_font_variations_enabled = true;
+    // I numeri con cui WebRender riconosce le immagini si chiedono a gruppi, uno alla volta, passando dalla pagina. Con 10,
+    // il valore di Servo, le ultime icone di un sito pieno di foto aspettavano molti secondi.
+    preferences.image_key_batch_size = 256;
     preferences.layout_css_backdrop_filter_enabled = true;
     preferences.dom_exec_command_enabled = true;
     preferences.dom_offscreen_canvas_enabled = true;

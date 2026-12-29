@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 05:31:55.546925010 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 05:31:55.630815220 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 06:01:54.791160234 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 06:01:54.820578382 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 05:31:55.561602457 +0000
-+++ b/dom/document/document.rs	2026-12-29 05:31:55.643973997 +0000
+--- a/dom/document/document.rs	2026-12-29 06:01:54.796632994 +0000
++++ b/dom/document/document.rs	2026-12-29 06:01:54.829266589 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -48,7 +48,7 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              active_media_elements: Default::default(),
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 05:31:55.676003370 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 06:01:54.842164053 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -400,8 +400,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 05:31:55.603097886 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 05:31:55.676115018 +0000
+--- a/dom/svg/mod.rs	2026-12-29 06:01:54.810050452 +0000
++++ b/dom/svg/mod.rs	2026-12-29 06:01:54.842180006 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -411,9 +411,9 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 05:31:55.604756094 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 05:31:55.677312236 +0000
-@@ -24,6 +24,7 @@
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 06:01:54.810398525 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:01:54.842142761 +0000
+@@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
  use crate::dom::bindings::codegen::Bindings::DocumentBinding::DocumentMethods;
@@ -421,19 +421,37 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
  use crate::dom::bindings::codegen::Bindings::NodeBinding::NodeMethods;
  use crate::dom::bindings::inheritance::Castable;
  use crate::dom::bindings::reflector::DomGlobal;
-@@ -31,6 +32,7 @@
+ use crate::dom::bindings::root::{DomRoot, LayoutDom};
  use crate::dom::bindings::str::DOMString;
++use crate::dom::comment::Comment;
  use crate::dom::console::Console;
  use crate::dom::document::Document;
 +use crate::dom::document::documentfragment::DocumentFragment;
  use crate::dom::element::attributes::storage::AttrRef;
  use crate::dom::element::{AttributeMutation, Element};
  use crate::dom::iterators::ShadowIncluding;
-@@ -102,14 +104,18 @@
+@@ -53,6 +56,15 @@
+     cached_serialized_data_url: AtomicRefCell<Option<Result<ServoUrl, ()>>>,
+ }
+ 
++/// NOVA OS: an attribute without a namespace that can be written as it is.
++fn is_kept_by_xml(name: &str) -> bool {
++    let is_first = |byte: u8| byte.is_ascii_alphabetic() || byte == b'_';
++    name != "xmlns" &&
++        name.bytes().next().is_some_and(is_first) &&
++        name.bytes()
++            .all(|byte| is_first(byte) || byte.is_ascii_digit() || matches!(byte, b'-' | b'.'))
++}
++
+ impl SVGSVGElement {
+     fn new_inherited(
+         local_name: LocalName,
+@@ -102,14 +114,19 @@
              return;
          }
  
 -        self.process_use_elements(cx, &cloned_node);
++        Self::remove_what_xml_refuses(cx, &cloned_node);
 +        let external = self.process_use_elements(cx, &cloned_node);
  
          let Ok(xml_source) = cloned_node.xml_serialize(TraversalScope::IncludeNode) else {
@@ -450,11 +468,43 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          let base64_encoded_source = base64::engine::general_purpose::STANDARD.encode(xml_source);
          let data_url = format!("data:image/svg+xml;base64,{base64_encoded_source}");
          match ServoUrl::parse(&data_url) {
-@@ -118,14 +124,18 @@
+@@ -118,14 +135,50 @@
          };
      }
  
 -    fn process_use_elements(&self, cx: &mut JSContext, root_node: &Node) {
++    /// NOVA OS: a page can write what the copy, which is XML, cannot hold: comments with `--`, and
++    /// names such as `@click`, `:class` or a second `xmlns`. The whole picture would be refused.
++    fn remove_what_xml_refuses(cx: &mut JSContext, root_node: &Node) {
++        let nodes: Vec<DomRoot<Node>> = root_node
++            .traverse_preorder(ShadowIncluding::No)
++            .collect();
++        for node in nodes {
++            if node.is::<Comment>() {
++                node.remove_self(cx);
++                continue;
++            }
++            let Some(element) = node.downcast::<Element>() else {
++                continue;
++            };
++            let refused: Vec<LocalName> = element
++                .attrs()
++                .borrow()
++                .iter()
++                .filter(|attr| *attr.namespace() == ns!() && !is_kept_by_xml(attr.name()))
++                .map(|attr| attr.name().clone())
++                .collect();
++            for name in refused {
++                let link = (&*name == "xlink:href" && !element.has_attribute(&local_name!("href")))
++                    .then(|| element.get_string_attribute(&name));
++                element.remove_attribute(cx, &ns!(), &name);
++                if let Some(link) = link {
++                    element.set_string_attribute(cx, &local_name!("href"), link);
++                }
++            }
++        }
++    }
++
 +    fn process_use_elements(&self, cx: &mut JSContext, root_node: &Node) -> String {
 +        let mut external = String::new();
          for node in root_node.traverse_preorder(ShadowIncluding::No) {
@@ -471,7 +521,7 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
      }
  
      fn process_single_use_element(
-@@ -140,7 +150,14 @@
+@@ -140,7 +193,14 @@
          };
  
          let document = self.upcast::<Node>().owner_doc();
@@ -487,7 +537,7 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
              return;
          };
          let referenced_node = referenced_element.upcast::<Node>();
-@@ -171,7 +188,7 @@
+@@ -171,7 +231,7 @@
          let _ = root_node.AppendChild(cx, &cloned_node);
      }
  
