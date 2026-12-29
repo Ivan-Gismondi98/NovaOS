@@ -25,8 +25,8 @@ const PROGRAM: &str = "/usr/bin/nova-engine";
 /// Thread del motore. Servo ne usa circa 40, e altri mentre passa da una pagina all'altra.
 const THREADS: NonZero<u32> = NonZero::new(96).unwrap();
 /// Memoria del motore, al massimo. Superarla chiude solo lui. Una pagina semplice ne usa circa 440 MiB, diversi siti
-/// veri uno dopo l'altro 300 di più.
-pub const MEMORY: u64 = 1 << 30;
+/// molto usati più di 1 GiB.
+pub const MEMORY: u64 = 5 << 29;
 /// Attesa più lunga di una risposta. La prima immagine richiede molti secondi, durante i quali il motore non risponde.
 pub const LIMIT: Duration = Duration::from_secs(120);
 

@@ -32,4 +32,5 @@ all = { level = "warn", priority = -1 }
 
 # Le connessioni passano dal browser: vedere third_party/README.md.
 [patch.crates-io]
+servo-layout = { path = "../../third_party/servo-layout" }
 servo-net = { path = "../../third_party/servo-net" }
