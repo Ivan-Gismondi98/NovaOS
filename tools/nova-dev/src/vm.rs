@@ -685,7 +685,9 @@ impl Accelerator {
     fn processor(self, scenario: &Scenario) -> Option<&'static str> {
         match self {
             Self::Tcg => scenario.processor.model(),
-            Self::Kvm => Some("host"),
+            // La seconda parte serve per vedere che il contatore del processore ha una frequenza fissa: QEMU lo nasconde alle macchine
+            // che si potrebbero spostare su un altro computer.
+            Self::Kvm => Some("host,migratable=no"),
         }
     }
 }
@@ -2071,7 +2073,7 @@ mod tests {
         let image = Some((path, &crate::scenario::DEFAULT));
         let args = qemu_args(Accelerator::Kvm, path, path, path, image).unwrap();
         assert!(args.contains(&"kvm,kernel-irqchip=split".into()));
-        assert!(args.contains(&"host".into()));
+        assert!(args.contains(&"host,migratable=no".into()));
     }
 
     #[test]

@@ -18,12 +18,16 @@ timer del processore → nova-hal → time → coda dei lavori → thread dei la
 | Parte | Dove | Compito |
 |---|---|---|
 | Lettura delle tabelle ACPI | `kernel/nova-acpi` | Contatore di riferimento ed elenco dei processori |
-| `Clock`, `TimerQueue` | `kernel/nova-time` | Calcolo del tempo e ordine delle scadenze |
+| `Clock`, `Pace`, `TimerQueue` | `kernel/nova-time` | Calcolo del tempo dal contatore di riferimento e da quello del processore, ordine delle scadenze |
 | Controller, timer, contatore | `kernel/nova-hal` | Accesso all'hardware |
 | `time` | `kernel/nova-kernel` | `now`, `after`, `cancel`, `sleep` |
 | `deferred` | `kernel/nova-kernel` | Coda dei lavori rinviati |
 
 `nova-acpi` e `nova-time` non contengono codice `unsafe`.
+
+## Contatore del processore
+
+Se il processore dichiara che il proprio contatore ha una frequenza fissa, dopo un secondo l'orologio passa a quello ([decisione 0299](../decisions/0299-orologio-rapido.md)): si legge senza blocchi e senza uscire dalla macchina virtuale. Il contatore ACPI serve a misurarlo e, ogni secondo, a controllarlo. Il messaggio di avvio è `Orologio: contatore del processore a … MHz`.
 
 ## Regole
 
@@ -39,6 +43,7 @@ timer del processore → nova-hal → time → coda dei lavori → thread dei la
 | Situazione | Comportamento |
 |---|---|
 | Contatore ACPI o controller assenti, oppure fermi | Panic con il motivo |
+| Il contatore del processore non tiene il passo di quello ACPI, o differisce tra i processori | Messaggio, e l'orologio torna a quello ACPI senza andare indietro |
 | Tabella ACPI non valida | Ignorata, con un messaggio |
 | Nessun posto per un nuovo timer | `after` e `sleep` restituiscono un errore |
 | Coda dei lavori piena | I timer restano in attesa e si riprova dopo un millisecondo |
@@ -47,7 +52,7 @@ timer del processore → nova-hal → time → coda dei lavori → thread dei la
 
 ## Prove
 
-Su Linux: tabelle ACPI alterate o tronche, un'ora di letture con il contatore che ricomincia, ordine e annullamento dei timer.
+Su Linux: tabelle ACPI alterate o tronche, un'ora di letture con il contatore che ricomincia, ordine e annullamento dei timer; misura del contatore del processore, e uno che cambia passo.
 
 In QEMU, scenario `tempo`: l'orologio non torna indietro e coincide con quello della scheda madre; i timer scattano in ordine; un interrupt arrivato mentre sono disabilitati non va perso. Lo scenario è stato controllato alterando il codice: con una frequenza errata, senza conferma degli interrupt o con blocchi che non li disabilitano, fallisce.
 

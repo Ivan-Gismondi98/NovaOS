@@ -4,6 +4,8 @@ prova sed "mela tre" sed -n 's/3/tre/p' frutta.txt
 prova grep 2:pera\ 1 grep -nE '^p.*[0-9]$' frutta.txt
 prova sort "$(printf 'pera 1\nuva 2\nmela 3')" sort -k2n frutta.txt
 sequenza uniq "2 a" "printf 'a\na\nb\n' | uniq -c | head -n 1 | sed 's/^ *//'"
+# Ogni programma usa un canale del disco per ogni cartella: qui sono in funzione dodici insieme.
+sequenza "catena di programmi" insieme "echo insieme | cat | cat | cat | cat | cat | cat | cat | cat | cat | cat | cat"
 sequenza "cut, tail, tr" UVA "tail -n 1 frutta.txt | cut -d' ' -f1 | tr a-z A-Z"
 sequenza "wc, tee" 1000 'cat numeri.txt | tee copia.txt | wc -l && cmp numeri.txt copia.txt'
 sequenza "head, yes" "$(printf 'si\nsi')" 'set +o pipefail; yes si | head -n 2'

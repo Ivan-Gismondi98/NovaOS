@@ -18,13 +18,13 @@ use core::time::Duration;
 
 use nova_driver_manifest::{CLIENT, DEVICE, PING, PONG, PROTOCOL, READY, SUSPEND};
 use nova_rt::device::{Control, Device};
-use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
-use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
+use nova_rt::ipc::{Channel, Handle, Message, Received, SHORT_WAIT, wait};
+use nova_rt::{CallError, MAX_HANDLES};
 
 /// Per un driver USB sono, per esempio, tastiera, mouse, avvisi, quattro dischi e i volumi in uso. Il posto di chi ha
 /// appena finito si libera solo dopo un giro, quindi ne serve qualcuno in più.
 pub const MAX_CLIENTS: usize = 16;
-pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;
+pub const MAX_EVENTS: usize = SHORT_WAIT - 1 - MAX_CLIENTS;
 /// Byte di una richiesta o di una risposta.
 pub const MAX_MESSAGE: usize = 1024;
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -214,7 +214,7 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
     let mut pending = [None::<u32>; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
     loop {
-        let mut handles = [&manager.0; MAX_WAIT];
+        let mut handles = [&manager.0; SHORT_WAIT];
         let mut count = 1;
         for (client, pending) in clients.iter().zip(&pending) {
             if let (Some(client), None) = (client, pending) {
