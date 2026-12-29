@@ -49,6 +49,7 @@ fn commands() -> Vec<Command> {
         Command::Programs(vec![1; MAX_PART]),
         Command::Programs(Vec::new()),
         Command::Restore("è\n".repeat(MAX_COOKIES / 3)),
+        Command::Finish,
         Command::Download(7, true),
         Command::Copy,
         Command::Cut,

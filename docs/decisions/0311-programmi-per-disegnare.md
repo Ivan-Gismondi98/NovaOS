@@ -20,7 +20,7 @@ Il motore non riceve permessi, cartelle o servizi in più.
 ## Conseguenze
 
 - Al primo avvio la preparazione impegna il processore e chi apre subito una pagina la vede qualche secondo dopo, 4 su un computer recente. Succede anche dopo un aggiornamento delle librerie grafiche.
-- I programmi dipendono dal processore e dalla versione delle librerie: se cambiano, le librerie non li riconoscono e se ne preparano altri. Il file ha al massimo 8 MiB; oggi occupa circa 600 KB.
+- I programmi dipendono dal processore e dalla versione delle librerie: se cambiano, le librerie non li riconoscono e se ne preparano altri. Il file ha al massimo 8 MiB; oggi occupa circa 600 KB. Quelli che nessuno ha usato nella sessione non si conservano oltre.
 - Un modo di disegnare che la pagina di preparazione non contiene si compila ancora quando serve, a ogni avvio.
 
 ## Alternative

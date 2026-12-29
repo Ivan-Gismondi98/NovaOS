@@ -12,9 +12,16 @@ use nova_engine_protocol::{Event, MAX_PART, MAX_PROGRAMS};
 
 use crate::output::Output;
 
+struct Program {
+    data: Vec<u8>,
+    /// Le librerie lo hanno chiesto o preparato da quando il motore è partito. Gli altri possono essere di una versione
+    /// precedente, e non si conservano oltre.
+    is_used: bool,
+}
+
 #[derive(Default)]
 struct Store {
-    programs: HashMap<Vec<u8>, Vec<u8>>,
+    programs: HashMap<Vec<u8>, Program>,
     /// Byte di nomi e contenuti, con le loro lunghezze.
     length: usize,
     /// Il browser non li ha ancora.
@@ -32,20 +39,31 @@ fn store() -> MutexGuard<'static, Store> {
 }
 
 impl Store {
-    fn put(&mut self, name: &[u8], program: &[u8]) {
-        let length = 8 + name.len() + program.len();
-        if self.length + length > MAX_PROGRAMS || self.programs.contains_key(name) {
+    fn put(&mut self, name: &[u8], data: &[u8], is_used: bool) {
+        let length = 8 + name.len() + data.len();
+        if self.programs.contains_key(name) {
             return;
         }
+        if self.length + length > MAX_PROGRAMS {
+            self.programs.retain(|_, program| program.is_used);
+            let lengths = self.programs.iter();
+            self.length = lengths
+                .map(|(name, kept)| 8 + name.len() + kept.data.len())
+                .sum();
+            if self.length + length > MAX_PROGRAMS {
+                return;
+            }
+        }
         self.length += length;
-        self.programs.insert(name.into(), program.into());
+        let data = data.into();
+        self.programs.insert(name.into(), Program { data, is_used });
         self.has_new = true;
     }
 
     fn write(&self) -> Vec<u8> {
         let mut data = Vec::with_capacity(self.length);
-        for (name, program) in &self.programs {
-            for part in [name, program] {
+        for (name, program) in self.programs.iter().filter(|(_, program)| program.is_used) {
+            for part in [name, &program.data] {
                 data.extend((part.len() as u32).to_le_bytes());
                 data.extend(part);
             }
@@ -64,7 +82,7 @@ impl Store {
             let Some(program) = take(&mut data) else {
                 return;
             };
-            self.put(name, program);
+            self.put(name, program, false);
         }
     }
 }
@@ -126,7 +144,7 @@ unsafe extern "C" fn put(
             slice::from_raw_parts(data.cast::<u8>(), length),
         )
     };
-    store().put(name, data);
+    store().put(name, data, true);
 }
 
 /// Lunghezza del programma, copiato solo se c'è posto. Zero se manca.
@@ -145,12 +163,13 @@ unsafe extern "C" fn get(
     // SAFETY: come in `put`.
     let name = unsafe { slice::from_raw_parts(name.cast::<u8>(), name_length) };
     let mut store = store();
-    if store.programs.contains_key(name) {
-        store.are_known |= !store.has_new;
-    }
-    let Some(program) = store.programs.get(name) else {
+    let store = &mut *store;
+    let Some(program) = store.programs.get_mut(name) else {
         return 0;
     };
+    program.is_used = true;
+    store.are_known |= !store.has_new;
+    let program = &program.data;
     let length = program.len() as isize;
     if length <= room && !target.is_null() {
         // SAFETY: `target` è un blocco scrivibile di `room` byte, che bastano, e non può essere dentro a `store`.
