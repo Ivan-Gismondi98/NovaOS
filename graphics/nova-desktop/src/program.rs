@@ -786,6 +786,9 @@ impl Desktop<'_> {
                     let request = Request::ShowPreviews(shown.surface.id(), previews);
                     self.display.send(&request, None)?;
                 }
+                if self.state.takes_keyboard(part) {
+                    self.take_keyboard(part)?;
+                }
             }
         }
         Ok(())
