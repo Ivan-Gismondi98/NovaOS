@@ -887,8 +887,16 @@ fn what_a_page_can_give() {
         ("audio/webm; codecs=\"opus\"", true),
         ("audio/webm; codecs=\"opus\"; channels=99", false),
         (
-            "video/webm; codecs=\"vp9\"; width=1920; height=1080; framerate=60; bitrate=2000000",
+            "video/webm; codecs=\"vp9\"; width=1920; height=1080; framerate=30; bitrate=2000000",
             true,
+        ),
+        (
+            "video/webm; codecs=\"vp9\"; width=1280; height=720; framerate=60",
+            true,
+        ),
+        (
+            "video/webm; codecs=\"vp9\"; width=1920; height=1080; framerate=60",
+            false,
         ),
         (
             "video/webm; codecs=\"vp9\"; width=3840; height=2160; framerate=30",

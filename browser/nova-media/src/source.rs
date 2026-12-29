@@ -419,6 +419,35 @@ impl Source {
         })
     }
 
+    /// La stessa consegna continua con un altro tipo. `false` se non si può riprodurre.
+    #[must_use]
+    pub fn change_type(&self, id: u32, kind: &str) -> bool {
+        let Some((has_video, has_sound)) = crate::formats::source_contents(kind) else {
+            return false;
+        };
+        self.abort(id);
+        self.change_buffer(id, |buffer| {
+            buffer.parser = Parser::new();
+            // Ciò che è già arrivato resta, e quindi anche ciò che deve arrivare è dello stesso genere.
+            let is_same = (!buffer.is_known())
+                || (has_video, has_sound) == (buffer.video.is_some(), buffer.sound.is_some());
+            if is_same {
+                (buffer.has_video, buffer.has_sound) = (has_video, has_sound);
+            }
+            is_same
+        })
+        .unwrap_or(false)
+    }
+
+    /// Toglie tutto: la pagina non consegna più nulla.
+    pub fn clear(&self) {
+        self.change(|state| {
+            state.buffers = Vec::new();
+            state.duration = None;
+            state.end = End::Open;
+        });
+    }
+
     pub fn remove_buffer(&self, id: u32) {
         self.change(|state| state.buffers.retain(|buffer| buffer.id != id));
     }

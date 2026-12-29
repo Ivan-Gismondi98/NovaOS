@@ -436,6 +436,7 @@ impl Screen for Show {
                     title: info.title,
                 })
             }
+            News::Duration(duration) => PlayerEvent::DurationChanged(duration),
             News::Position(time) => PlayerEvent::PositionChanged(time),
             News::Seeked(time) => PlayerEvent::SeekDone(time),
             News::Playing => PlayerEvent::StateChanged(PlaybackState::Playing),

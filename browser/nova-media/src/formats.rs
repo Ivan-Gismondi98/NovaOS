@@ -56,11 +56,17 @@ pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
         return None;
     }
     let mut contents = None;
+    // Larghezza, altezza e immagini al secondo.
+    let mut sizes = [None; 3];
     for part in parts {
         let (name, value) = part.split_once('=')?;
         let value = value.trim().trim_matches('"').to_ascii_lowercase();
         // Un numero scritto male non è un limite rispettato.
         let is_within = |limit: f64| value.parse::<f64>().is_ok_and(|value| value <= limit);
+        let mut is_size = |place: usize, limit| {
+            sizes[place] = value.parse::<f64>().ok();
+            is_within(limit)
+        };
         let is_good = match name.trim().to_ascii_lowercase().as_str() {
             "codecs" => {
                 let mut found = (false, false);
@@ -76,9 +82,9 @@ pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
                 contents = Some(found);
                 true
             }
-            "width" => is_within(1920.0),
-            "height" => is_within(1088.0),
-            "framerate" => is_within(60.0),
+            "width" => is_size(0, 1920.0),
+            "height" => is_size(1, 1088.0),
+            "framerate" => is_size(2, 60.0),
             "channels" => is_within(8.0),
             "eotf" => value == "bt709",
             _ => true,
@@ -86,6 +92,12 @@ pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
         if !is_good {
             return None;
         }
+    }
+    // Le immagini si decodificano senza la scheda grafica: a 60 al secondo si arriva a 1280x720.
+    if let [Some(width), Some(height), Some(rate)] = sizes
+        && width * height * rate > 1920.0 * 1088.0 * 30.0
+    {
+        return None;
     }
     let contents = contents.unwrap_or((container == "video/webm", true));
     (container == "video/webm" || !contents.0).then_some(contents)

@@ -214,6 +214,7 @@ fn main() {
     test.wait("programmi pronti", |_| own.join("programmi").exists());
     if addresses.is_empty() {
         check_video(&mut test, &sites.seen);
+        check_pieces(&mut test);
         check_controls(&mut test);
         check_big_file(&mut test);
         check(&mut test, &sites.seen);
@@ -352,6 +353,42 @@ fn check_video(test: &mut Test, seen: &Seen) {
     let heard = tape.lock().unwrap().heard();
     test.rest(30);
     assert!((tape.lock().unwrap().heard() - heard).abs() < f64::EPSILON);
+}
+
+/// Un sito che consegna il film a tratti: finiti quelli il film attende, e poi riprende dove era.
+fn check_pieces(test: &mut Test) {
+    let before = test.tapes.lock().unwrap().len();
+    test.open("negozio.prova/pezzi", "Premi sul film");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(300.0, top + 200.0);
+    for title in ["Suona", "Attende", "Riprende", "Finito"] {
+        test.wait(title, move |window| {
+            let shown = window.browser.title().unwrap_or_default();
+            assert!(!shown.starts_with("Errore"), "{shown}");
+            shown == &format!("{title} - NOVA Browser")
+        });
+        test.save(&format!("pezzi-{title}"));
+    }
+    // Con l'attesa il suono si interrompe, e quello dopo comincia dove il primo è arrivato.
+    let tapes = test.tapes.lock().unwrap();
+    let [first, second] = &tapes[before..] else {
+        panic!("{} suoni", tapes.len() - before)
+    };
+    let (mut first, mut second) = (first.lock().unwrap(), second.lock().unwrap());
+    let place = first.heard();
+    let whole = place + second.heard();
+    println!("film a tratti: attesa a {place:.2} s, in tutto {whole:.2} s di suono");
+    assert!((1.4..1.8).contains(&place) && (3.9..4.1).contains(&whole));
+    for note in 0..4 {
+        let time = f64::from(note) + 0.2;
+        let ups = if time < place {
+            first.note(time)
+        } else {
+            second.note(time + 0.2 - place)
+        };
+        let expected = 20 << note;
+        assert!(ups.abs_diff(expected) <= expected / 10 + 1, "{note}: {ups}");
+    }
 }
 
 /// I comandi che il browser disegna sopra a un video che li chiede.
