@@ -123,7 +123,7 @@ Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabil
 | stackoverflow.com | **Non si entra:** resta sulla verifica di sicurezza di Cloudflare |
 | amazon.it | Si vede bene |
 | ansa.it | Si vede bene, senza il logo |
-| it.wikipedia.org | Aperto in una prova precedente; in questa, ultimo di otto, la connessione è stata rifiutata. Causa da trovare |
+| it.wikipedia.org | Si apre, ma quattro icone in alto sono quadrati neri. Una volta la rete delle prove, che accettava 12 connessioni, lo ha rifiutato: ora ne accetta 64 |
 
 ## Misure
 
