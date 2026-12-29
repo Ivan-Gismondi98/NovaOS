@@ -118,6 +118,10 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 `nova-wireguard` usa `gotatun-noise`, con licenza MPL-2.0, e le librerie di RustCrypto e dalek: l'elenco completo è in [vpn.md](vpn.md).
 
+### Applicazioni di ArtCraft
+
+`cargo nova craft` prepara pacchetti separati da NOVA OS, con il programma ufficiale, Mesa e LLVM: l'elenco e ciò che comporta sono in [artcraft.md](artcraft.md).
+
 ### Voce del lettore dello schermo
 
 `browser/nova-engine` usa Servo, con licenza MPL-2.0, e oltre 500 librerie, alcune in C e C++, anche con licenza LGPL. Restano in un programma e in un pacchetto separati da NOVA OS: l'elenco completo e ciò che comporta sono in [motore-browser.md](motore-browser.md).

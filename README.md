@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 322 voci, 8 sono complete, 247 funzionano solo in QEMU e 67 sono da fare.
+Su 324 voci, 8 sono complete, 248 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 322 voci, 8 sono complete, 247 funzionano solo in QEMU e 67 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 86 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 35% | 0 | 10 | 4 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -595,13 +595,18 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 - i comandi comuni, come `ls`, `cp`, `grep`, `sed`, `find` e `tar`;
 - `git`, `python3.12`, `perl` e `curl`;
 - `aplay`, `arecord` e `mpg123`, che suonano e registrano senza configurazione, tramite ALSA o OSS, e i programmi che usano PulseAudio. Il microfono richiede il permesso;
-- programmi con finestre che usano Wayland, come la calcolatrice `galculator` e gli editor `l3afpad` e `featherpad`, scritti con GTK e Qt. La cornice è quella di NOVA OS, il testo segue la tastiera scelta nel sistema, e si copia e incolla tra questi programmi e gli altri. Dentro la stessa finestra il testo si trascina, con il mouse o con il dito.
+- programmi con finestre che usano Wayland, come la calcolatrice `galculator` e gli editor `l3afpad` e `featherpad`, scritti con GTK e Qt. La cornice è quella di NOVA OS, il testo segue la tastiera scelta nel sistema, e si copia e incolla tra questi programmi e gli altri. Dentro la stessa finestra il testo si trascina, con il mouse o con il dito;
+- [WordCraft](docs/apps/artcraft.md), una delle applicazioni di ArtCraft chieste per RustyStore: la versione ufficiale si apre, scrive e salva nei Documenti. Disegna con il processore, senza scheda grafica.
+
+![WordCraft in NOVA OS, con un documento salvato](docs/design/prototipo/nova-os-wordcraft.jpg)
+
+*Schermata reale in QEMU. Il pacchetto si prepara con un comando e non è ancora pubblicato.*
 
 ![Un editor di Ubuntu, scritto con GTK, in una finestra di NOVA OS](docs/design/prototipo/nova-os-programma-linux.jpg)
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
 
-**Limiti:** non funzionano i programmi con finestre che usano solo X11 o l'accelerazione grafica, e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
+**Limiti:** non funzionano i programmi con finestre che usano solo X11 o richiedono una scheda grafica, e quelli che richiedono il kernel Linux, come i contenitori. L'[elenco delle prove](docs/compat/programmi-provati.md) indica versioni e compiti.
 
 **Approfondimenti:** [funzionamento e chiamate tradotte](docs/compat/programmi-linux.md), [terminale](docs/compat/terminale.md)
 <!-- fine area: linux -->

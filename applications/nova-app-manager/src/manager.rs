@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-use nova_app_manifest::Platform;
+use nova_app_manifest::{Manifest, Platform};
 use nova_app_protocol::{
     DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, Outcome, PROTOCOL, Refusal, Reply, Request,
     SERVICE, SHOW_PAGE,
@@ -399,11 +399,14 @@ impl Manager {
 
     /// Byte liberi per la sessione. Rifiuta un'altra applicazione se sono quasi finiti, anche dopo aver chiesto a quelle
     /// aperte di liberarne.
-    fn check_memory(&mut self, name: &str, uses_engine: bool) -> Result<u64, Refusal> {
-        let (needed, refusal) = if uses_engine {
+    fn check_memory(&mut self, manifest: &Manifest) -> Result<u64, Refusal> {
+        let name = &manifest.name;
+        let (needed, refusal) = if manifest.uses_engine {
             (ENGINE_MEMORY, Refusal::EngineMemory)
         } else {
-            (FREE_MEMORY, Refusal::Memory)
+            // Chi ne dichiara molta la usa quasi tutta per aprirsi: senza, si interromperebbe a metà.
+            let own = manifest.memory.map_or(0, |memory| u64::from(memory) << 20);
+            (own.max(FREE_MEMORY), Refusal::Memory)
         };
         let display = self.display.as_mut();
         let free = self.pressure.make_room(needed / PAGE, display);
@@ -731,7 +734,7 @@ impl Manager {
         }
         let is_linux = application.manifest.platform == Platform::Linux;
         let uses_engine = application.manifest.uses_engine;
-        let free = self.check_memory(name, uses_engine)?;
+        let free = self.check_memory(&application.manifest)?;
         if (is_linux || uses_engine) && !nova_launcher::supports_linux() {
             return Err(Refusal::Compatibility);
         }

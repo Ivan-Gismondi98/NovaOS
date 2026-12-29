@@ -5,8 +5,9 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
+use crate::crafts::Craft;
 use crate::desktop::Script;
-use crate::{Error, arm64, engine, image, linux, natural_voice, std_library, vm, volume};
+use crate::{Error, arm64, crafts, engine, image, linux, natural_voice, std_library, vm, volume};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -3617,6 +3618,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "wordcraft",
+        description: "WordCraft, il programma ufficiale per Linux: si apre, scrive e si chiude; serve prima `cargo nova craft wordcraft --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::WordCraft),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "linux-finestre",
         description: "un programma per Linux con una finestra propria: testo, trascinamento, puntatore, tocco, menu e dimensioni",
         program: Program::Kernel,
@@ -4548,6 +4567,14 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 // Compilare Servo richiede fino a un'ora: si fa solo a richiesta.
                 println!(
                     "Scenario {}: tralasciato, manca `cargo nova engine --test`.",
+                    scenario.name
+                );
+                continue;
+            }
+            let needs_craft = matches!(scenario.devices, Devices::Desktop(Script::WordCraft));
+            if needs_craft && crafts::find("wordcraft").and_then(Craft::folder).is_err() {
+                println!(
+                    "Scenario {}: tralasciato, manca `cargo nova craft wordcraft --test`.",
                     scenario.name
                 );
                 continue;
