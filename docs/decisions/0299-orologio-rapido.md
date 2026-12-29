@@ -26,7 +26,8 @@ La decisione 0006 aveva scelto il contatore ACPI prevedendo di aggiungere quello
 - All'avvio l'orologio è quello ACPI. Intanto il primo processore misura il TSC per un secondo, poi l'orologio prosegue con quello, senza salti.
 - La lettura non usa blocchi. L'ultima ora letta è comune a tutti i processori: nessuno ne riceve una precedente.
 - All'avvio di ogni altro processore si controlla che il suo contatore stia tra due letture del primo. Se non è così, si resta con quello ACPI.
-- Ogni secondo il primo processore confronta i due contatori. Con una differenza oltre l'1 per mille torna a quello ACPI e ripete la misura. Alla terza volta rinuncia.
+- Ogni secondo il primo processore confronta i due contatori. Con una differenza oltre il 5 per mille torna a quello ACPI e ripete la misura. Alla terza volta in poco tempo rinuncia.
+- La misura si ripete su periodi sempre più lunghi, il doppio ogni volta. In WSL il contatore ACPI non è regolare: su GhismoPC, ogni mezzo minuto circa, passa da 0,7 millesimi in meno a 1,3 in più, probabilmente perché WSL corregge la propria ora. Un solo secondo di misura può quindi sbagliare di 2 minuti al giorno, un'ora di pochi secondi.
 - Dopo una sospensione si resta con quello ACPI: il firmware può azzerare i contatori, anche solo su alcuni processori.
 - Con `--kvm`, QEMU riceve `-cpu host,migratable=no`: altrimenti nasconde che il contatore è fisso. La macchina virtuale di prova non si sposta da un computer all'altro.
 

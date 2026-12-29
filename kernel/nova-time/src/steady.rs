@@ -52,11 +52,13 @@ impl Pace {
     pub fn agrees(&self, first: Instant, second: Instant) -> bool {
         /// Le due letture di un istante non sono simultanee.
         const MARGIN: u64 = 50_000;
+        // In una macchina virtuale quello di riferimento può seguire un orologio che il sistema ospite rallenta e accelera di
+        // qualche millesimo, per correggere la propria ora.
         let expected = second.nanos.saturating_sub(first.nanos);
         let found = self
             .nanos(second.cycles)
             .saturating_sub(self.nanos(first.cycles));
-        second.cycles >= first.cycles && expected.abs_diff(found) <= MARGIN + expected / 1000
+        second.cycles >= first.cycles && expected.abs_diff(found) <= MARGIN + expected / 200
     }
 
     /// In hertz.
@@ -64,6 +66,72 @@ impl Pace {
     pub fn frequency(&self) -> u64 {
         let frequency = (u128::from(NANOS_PER_SECOND) << 32) / u128::from(self.rate.max(1));
         u64::try_from(frequency).unwrap_or(u64::MAX)
+    }
+}
+
+/// Segue il contatore veloce confrontandolo con quello di riferimento, e ne misura la frequenza su periodi sempre più lunghi.
+#[derive(Clone, Copy, Debug)]
+pub struct Follower {
+    origin: Instant,
+    last: Instant,
+    pace: Pace,
+    /// Quanto deve durare il periodo della prossima misura.
+    next: u64,
+}
+
+impl Follower {
+    /// Come [`Pace::measure`].
+    #[must_use]
+    pub fn new(first: Instant, second: Instant) -> Option<Self> {
+        Some(Self {
+            origin: first,
+            last: second,
+            pace: Pace::measure(first, second)?,
+            next: second.nanos.saturating_sub(first.nanos) * 2,
+        })
+    }
+
+    #[must_use]
+    pub fn pace(&self) -> &Pace {
+        &self.pace
+    }
+
+    /// Ultimo istante in cui i contatori erano d'accordo.
+    #[must_use]
+    pub fn last(&self) -> Instant {
+        self.last
+    }
+
+    /// Nanosecondi per cui i contatori sono stati d'accordo.
+    #[must_use]
+    pub fn age(&self) -> u64 {
+        self.last.nanos.saturating_sub(self.origin.nanos)
+    }
+
+    /// Porta avanti l'ora fino a `nanos`, se è più indietro.
+    pub fn advance_to(&mut self, nanos: u64) {
+        self.pace.start.nanos = self.pace.start.nanos.max(nanos);
+    }
+
+    /// Falso se il contatore veloce non ha tenuto il passo. Dopo una misura migliore l'ora prosegue da dove era.
+    pub fn check(&mut self, now: Instant) -> bool {
+        if !self.pace.agrees(self.last, now) {
+            return false;
+        }
+        self.last = now;
+        if self.age() >= self.next
+            && let Some(better) = Pace::measure(self.origin, now)
+        {
+            self.pace = Pace {
+                start: Instant {
+                    nanos: self.pace.nanos(now.cycles),
+                    ..now
+                },
+                ..better
+            };
+            self.next = self.next.saturating_mul(2);
+        }
+        true
     }
 }
 
@@ -112,6 +180,38 @@ mod tests {
             other(0, start.cycles + 1),
         ] {
             assert_eq!(Pace::measure(start, end), None);
+        }
+    }
+
+    /// Come in WSL: l'orologio di riferimento va da 660 parti per milione in meno a 1330 in più, e ricomincia ogni 30 secondi.
+    #[test]
+    fn a_reference_that_is_adjusted_is_followed() {
+        const PERIOD: u64 = 30;
+        for phase in 0..PERIOD {
+            let (mut nanos, mut last_time) = (0, 0);
+            let mut instants = (0..3600).map(|second| {
+                let place = i64::try_from((second + phase) % PERIOD).unwrap();
+                let instant = Instant {
+                    nanos,
+                    cycles: second * FREQUENCY,
+                };
+                nanos = (nanos + NANOS_PER_SECOND)
+                    .saturating_add_signed((1330 - place * 1990 / 29) * 1000);
+                instant
+            });
+            let mut follower =
+                Follower::new(instants.next().unwrap(), instants.next().unwrap()).unwrap();
+            let mut average = 0;
+            for instant in instants {
+                assert!(follower.check(instant), "{instant:?}");
+                let time = follower.pace().nanos(instant.cycles);
+                assert!(time > last_time);
+                last_time = time;
+                average = instant.nanos;
+            }
+            // Un secondo in un'ora, da una misura iniziale che ne sbaglierebbe quasi cinque.
+            assert!(last_time.abs_diff(average) < NANOS_PER_SECOND);
+            assert_eq!(follower.age(), average);
         }
     }
 

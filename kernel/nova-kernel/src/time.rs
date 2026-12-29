@@ -18,7 +18,7 @@ use nova_hal::{
     ReferenceCounter,
 };
 use nova_scheduler::ThreadId;
-use nova_time::{Clock, Full, Instant, NANOS_PER_SECOND, Pace, TimerId, TimerQueue};
+use nova_time::{Clock, Follower, Full, Instant, NANOS_PER_SECOND, Pace, TimerId, TimerQueue};
 
 use crate::acpi::AcpiTables;
 use crate::deferred::{self, Work};
@@ -50,8 +50,8 @@ enum Steady {
     Unused,
     /// Si misura da questo istante, se c'è.
     Measuring(Option<Instant>),
-    /// È l'orologio; coincideva con quello di riferimento a questo istante.
-    Used(Pace, Instant),
+    /// È l'orologio.
+    Used(Follower),
 }
 
 /// Copia di [`Steady::Used`] da leggere senza blocco. La versione cambia prima e dopo i valori; è zero se non si usa.
@@ -65,6 +65,8 @@ static LATEST: AtomicU64 = AtomicU64::new(0);
 const CHECK: u64 = NANOS_PER_SECOND;
 /// Dopo questi confronti sbagliati si rinuncia. Uno può dipendere da una macchina virtuale rimasta ferma.
 const MAX_FAILURES: u8 = 3;
+/// Dopo questo tempo senza differenze, quelle precedenti non contano più.
+const RELIABLE: u64 = 60 * NANOS_PER_SECOND;
 
 /// Che cosa fare alla scadenza.
 #[derive(Clone, Copy)]
@@ -237,7 +239,7 @@ pub(crate) fn resume(before: Option<u64>) {
 impl Source {
     fn now(&mut self) -> u64 {
         let nanos = match &self.steady {
-            Steady::Used(pace, _) => pace.nanos(nova_hal::ordered_cycles()),
+            Steady::Used(follower) => follower.pace().nanos(nova_hal::ordered_cycles()),
             _ => self.clock.update(u64::from(self.counter.read())),
         };
         never_back(nanos)
@@ -263,25 +265,38 @@ impl Source {
     /// Fa avanzare misura e confronti. Va chiamata dal primo processore, più spesso di quanto il contatore di riferimento
     /// ricominci.
     fn check_steady(&mut self) {
+        // Il secondo valore è lo stesso istante secondo l'orologio in uso, che può scostarsi da quello di riferimento.
         let last = match &self.steady {
             Steady::Unused => return,
-            Steady::Measuring(first) => *first,
-            Steady::Used(_, last) => Some(*last),
+            Steady::Measuring(first) => first.map(|first| (first, first.nanos)),
+            Steady::Used(follower) => {
+                let last = follower.last();
+                Some((last, follower.pace().nanos(last.cycles)))
+            }
         };
         let now = self.now();
-        if last.is_some_and(|last| now.saturating_sub(last.nanos) < CHECK) {
+        if last.is_some_and(|(_, nanos)| now.saturating_sub(nanos) < CHECK) {
             return;
         }
         let Some(instant) = self.instant() else {
             return;
         };
-        let Some(last) = last else {
+        let Some((last, _)) = last else {
             self.steady = Steady::Measuring(Some(instant));
             return;
         };
         match &mut self.steady {
-            Steady::Used(pace, last) if pace.agrees(*last, instant) => *last = instant,
-            Steady::Used(..) => {
+            Steady::Used(follower) => {
+                let before = *follower.pace();
+                if follower.check(instant) {
+                    if follower.age() > RELIABLE {
+                        self.failures = 0;
+                    }
+                    if *follower.pace() != before {
+                        publish(Some(follower.pace()));
+                    }
+                    return;
+                }
                 self.failures += 1;
                 self.stop_steady(self.failures < MAX_FAILURES);
                 report(
@@ -293,11 +308,12 @@ impl Source {
                     0,
                 );
             }
-            _ => match Pace::measure(last, instant) {
-                Some(mut pace) => {
-                    pace.start.nanos = pace.start.nanos.max(LATEST.load(Ordering::Relaxed));
+            _ => match Follower::new(last, instant) {
+                Some(mut follower) => {
+                    follower.advance_to(LATEST.load(Ordering::Relaxed));
+                    let pace = *follower.pace();
                     publish(Some(&pace));
-                    self.steady = Steady::Used(pace, instant);
+                    self.steady = Steady::Used(follower);
                     report(
                         |mega| println!("Orologio: contatore del processore a {mega} MHz"),
                         usize::try_from(pace.frequency() / 1_000_000).unwrap_or(0),
@@ -311,7 +327,9 @@ impl Source {
     /// Torna al contatore di riferimento.
     fn stop_steady(&mut self, can_retry: bool) {
         publish(None);
-        self.clock.advance_to(LATEST.load(Ordering::Relaxed));
+        // Il tempo passato dall'ultimo confronto è già contato.
+        self.clock.update(u64::from(self.counter.read()));
+        self.clock.set(LATEST.load(Ordering::Relaxed));
         self.steady = if can_retry {
             Steady::Measuring(None)
         } else {
