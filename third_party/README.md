@@ -217,4 +217,6 @@ Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagin
 
 Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai. Inoltre Servo fermava un video quando la pagina chiamava `play` mentre già andava, come fa YouTube dopo ogni salto: ora continua.
 
+Un disegno SVG si ridisegna anche quando cambia qualcosa al suo interno: Servo se ne accorgeva solo se cambiava l'elemento `svg` o un suo figlio diretto. Il pulsante di YouTube restava per questo sempre su ▶.
+
 `nova.rs` permette al motore di aggiungere funzioni proprie alla pagina, prima dei suoi programmi: così i siti possono [consegnare un film a tratti](../docs/decisions/0322-film-a-tratti.md). Per questo il motore si compila solo con la modifica, cioè con `cargo nova engine`.

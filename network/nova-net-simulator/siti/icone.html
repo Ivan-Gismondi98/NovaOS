@@ -6,7 +6,13 @@
 <svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="rgb(200, 0, 200)"/></svg>
 <div><svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="rgb(200, 0, 200)"/></svg></div>
 <div id="riscritta"><svg viewBox="0 0 10 10" @click="x" :class="y"><!-- a -- b --><path d="M0 0h10v10H0z" fill="rgb(0, 200, 200)"/></svg></div>
+<svg viewBox="0 0 10 10"><g><path id="cambia" d="M0 0h1v1H0z" fill="rgb(200, 0, 0)"/></g></svg>
 <script>
+// Come i pulsanti dei lettori video: il disegno resta, cambiano gli attributi di ciò che contiene.
+setTimeout(() => {
+  cambia.setAttribute("d", "M0 0h10v10H0z");
+  cambia.setAttribute("fill", "rgb(200, 200, 0)");
+}, 200);
 // Come fanno alcune librerie: copiano gli attributi uno a uno, e ripetono xmlns.
 riscritta.firstChild.setAttribute("xmlns", "http://www.w3.org/2000/svg");
 // Il disegno uguale che resta deve vedersi ancora.
