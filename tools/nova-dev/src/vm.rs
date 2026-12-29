@@ -15,8 +15,8 @@ use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
-    interaction, known_cards, linux, network, portable, preferences, qmp, repairs, screen, sdk,
-    sharing, sound, std_library, timing, usb, volume, windows,
+    interaction, known_cards, linux, messages, network, portable, preferences, qmp, repairs,
+    screen, sdk, sharing, sound, std_library, timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -250,6 +250,7 @@ pub(crate) fn boot(
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
     let check: Option<Function> = match scenario.devices {
         Devices::Screens => Some(screen::check),
+        Devices::KernelScreen => Some(messages::check),
         Devices::Inputs => Some(input::check),
         Devices::Usb => Some(usb::check),
         Devices::UsbSound => Some(usb::check_sound),
@@ -925,6 +926,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
         }
         Devices::FirmwareScreen => add("-device", "VGA".into()),
+        Devices::KernelScreen => {
+            add("-device", format!("VGA,id={}", screen::CARD));
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
         Devices::Screens => {
             add("-device", port(0));
             add(

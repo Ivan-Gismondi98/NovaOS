@@ -129,6 +129,11 @@ pub struct MemoryMap<'a> {
 }
 
 impl<'a> MemoryMap<'a> {
+    pub(crate) const EMPTY: Self = Self {
+        regions: &[],
+        end: 0,
+    };
+
     pub(crate) fn new(regions: &'a [RawRegion]) -> Result<Self, MapError> {
         let mut previous_start = 0;
         // Fine più alta tra tutte le aree già viste e tra le sole aree assegnabili.

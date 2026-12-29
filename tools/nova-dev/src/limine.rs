@@ -43,22 +43,37 @@ pub(crate) fn program(output_dir: &Path) -> Result<PathBuf, Error> {
     Ok(program)
 }
 
-/// Traduce la configurazione di `boot/nova-boot-loader` in quella di Limine.
-pub(crate) fn config(content: &str) -> String {
+/// Secondi in cui si può scegliere una voce del menu.
+const MENU_SECONDS: u32 = 3;
+
+/// Traduce la configurazione di `boot/nova-boot-loader` in quella di Limine. Con `has_menu` si può scegliere, per pochi
+/// secondi, di vedere sullo schermo i messaggi del kernel.
+pub(crate) fn config(content: &str, has_menu: bool) -> String {
+    // Senza menu l'avvio è immediato.
+    let seconds = if has_menu { MENU_SECONDS } else { 0 };
+    let mut text = format!("timeout: {seconds}\neditor_enabled: no\n");
+    text.push_str(&entry("NOVA OS", content, ""));
+    if has_menu {
+        let name = "NOVA OS, con i messaggi sullo schermo";
+        text.push_str(&entry(name, content, " messaggi=schermo"));
+    }
+    text
+}
+
+/// Voce del menu. `options` si aggiunge ai parametri del kernel.
+fn entry(name: &str, content: &str, options: &str) -> String {
     let position = if content.contains("posizione = fissa") {
         "no"
     } else {
         "yes"
     };
-    // Avvio immediato, senza menu. `kaslr` sposta il kernel a ogni avvio.
-    let mut text = format!(
-        "timeout: 0\neditor_enabled: no\n\n/NOVA OS\nprotocol: limine\nkaslr: {position}\n"
-    );
+    // `kaslr` sposta il kernel a ogni avvio.
+    let mut text = format!("\n/{name}\nprotocol: limine\nkaslr: {position}\n");
     for (key, value) in content.lines().filter_map(|line| line.split_once('=')) {
         let value = value.trim();
         let line = match (key.trim(), value.split_once(' ')) {
             ("kernel", _) => format!("path: boot():{value}\n"),
-            ("parametri", _) => format!("cmdline: {value}\n"),
+            ("parametri", _) => format!("cmdline: {}\n", format!("{value}{options}").trim()),
             ("schermo", _) => format!("resolution: {value}\n"),
             ("modulo", Some((name, path))) => {
                 format!("module_path: boot():{path}\nmodule_string: {name}\n")
@@ -117,9 +132,19 @@ mod tests {
     fn configurations_are_translated() {
         let text = config(
             "kernel = /k.elf\nparametri = prova=a volume=b\nmodulo = nome /m.elf\nposizione = fissa\n",
+            false,
         );
         assert!(text.contains("\nkaslr: no\npath: boot():/k.elf\ncmdline: prova=a volume=b\n"));
         assert!(text.ends_with("module_path: boot():/m.elf\nmodule_string: nome\n"));
+    }
+
+    #[test]
+    fn the_menu_can_show_kernel_messages() {
+        let text = config("kernel = /k.elf\nparametri =\nmodulo = nome /m.elf\n", true);
+        assert!(text.starts_with("timeout: 3\n"));
+        assert_eq!(text.matches("module_string: nome\n").count(), 2);
+        assert_eq!(text.matches("cmdline: \n").count(), 1);
+        assert_eq!(text.matches("cmdline: messaggi=schermo\n").count(), 1);
     }
 
     #[test]

@@ -9,6 +9,7 @@ use nova_interaction::{Button, Key as GestureKey, Modifiers, Operation};
 use nova_renderer::VelloEngine;
 use nova_theme::{TextScale, Theme, themes};
 use nova_ui_core::{Action, Frame, Interaction, Key, Rect, Scene, UiEvent};
+use nova_ui_prototype::boot_font;
 use nova_ui_prototype::boot_logo;
 use nova_ui_prototype::cost::{self, TransparencyMode};
 use nova_ui_prototype::desktop::{
@@ -28,7 +29,8 @@ const USAGE: &str = "Uso:
   nova-ui-prototype schermate <uscita>
   nova-ui-prototype misure
   nova-ui-prototype semantica
-  nova-ui-prototype logo-avvio <file>";
+  nova-ui-prototype logo-avvio <file>
+  nova-ui-prototype caratteri-avvio <file>";
 const SCREEN: (f32, f32) = (1536.0, 864.0);
 const DRAWING_STACK: usize = 2 << 20;
 const SAMPLES: usize = 60;
@@ -49,6 +51,9 @@ fn main() -> ExitCode {
         ["logo-avvio", output] => boot_logo::render()
             .map_err(Into::into)
             .and_then(|image| Ok(std::fs::write(output, image)?)),
+        ["caratteri-avvio", output] => {
+            std::fs::write(output, boot_font::render()).map_err(Into::into)
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

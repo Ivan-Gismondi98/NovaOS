@@ -18,6 +18,16 @@
 | `halt` | Ferma il processore |
 | `provoke`, `exit_emulator` | Servono solo alle prove in QEMU |
 
+## Messaggi sullo schermo
+
+Il kernel scrive i messaggi sulla porta seriale e ne conserva gli ultimi 16 KiB in memoria. Se il firmware ha lasciato uno schermo, li mostra anche lì:
+
+- quando si ferma, con il motivo in evidenza;
+- dopo 60 secondi, se nessun programma ha ancora usato lo schermo;
+- dall'inizio, con il [parametro](../boot/protocollo-di-avvio.md#parametri-riconosciuti) `messaggi=schermo`.
+
+Durante un blocco non attende altri processori e non alloca memoria. I caratteri e la loro disposizione stanno in `kernel/nova-boot-screen`, che si prova anche su Linux. I motivi delle scelte sono nella decisione [0276](../decisions/0276-messaggi-del-kernel-sullo-schermo.md).
+
 ## Eccezioni
 
 Il kernel gestisce le 32 eccezioni definite dal processore. Ogni ingresso salva i registri e chiama la funzione indicata a `init`:

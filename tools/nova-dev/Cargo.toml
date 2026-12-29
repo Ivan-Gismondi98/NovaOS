@@ -15,6 +15,7 @@ nova-linux-abi = { path = "../../compat/nova-linux-abi" }
 nova-backup = { path = "../../storage/nova-backup" }
 nova-password-archive = { path = "../../applications/nova-password-archive" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
+nova-boot-screen = { path = "../../kernel/nova-boot-screen" }
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-device-access = { path = "../../services/nova-device-access" }
 nova-diagnostics = { path = "../../services/nova-diagnostics" }

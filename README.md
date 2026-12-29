@@ -32,18 +32,18 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 291 voci, 8 sono complete, 218 funzionano solo in QEMU e 65 sono da fare.
+Su 294 voci, 8 sono complete, 219 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
 | 0 | Fondazioni e ambiente di sviluppo | `████████░░` 83% | 5 | 0 | 1 | 1 | conclusa |
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
-| 2 | Protocollo di avvio e HAL | `███░░░░░░░` 37% | 0 | 3 | 1 | 1 | conclusa |
+| 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 44% | 0 | 24 | 3 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 24 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
@@ -79,8 +79,15 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermo di avvio reale, in QEMU.*
 
+<p align="center">
+  <img src="docs/design/prototipo/nova-os-blocco.jpg" alt="Schermata di NOVA OS dopo un blocco provocato: titolo, istruzioni, ultimi messaggi del kernel e, in arancione, il motivo" width="560">
+</p>
+
+*Blocco provocato apposta, in QEMU: il motivo resta sullo schermo.*
+
 - Si avvia da UEFI tramite Limine e mostra il logo appena controlla la memoria.
 - Ha anche un caricatore proprio in Rust, ancora in prova e usato solo su richiesta. Se il kernel di una versione è danneggiato, fa partire subito l'altra.
+- Se il sistema si blocca, scrive sullo schermo il motivo e gli ultimi messaggi: i computer comuni non hanno una porta da cui leggerli in altro modo.
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza. Con più CPU, ogni programma riceve la memoria più vicina al processore che lo esegue.
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.

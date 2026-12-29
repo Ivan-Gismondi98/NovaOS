@@ -47,6 +47,9 @@ pub(crate) fn requested<'a>(info: &BootInfo<'a>) -> Option<&'a str> {
 
 /// Esegue la prova e chiude QEMU con il suo esito.
 pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
+    if name == "schermo-blocco" {
+        stop_on_screen();
+    }
     panic::exit_emulator_on_panic();
     match name {
         "avvio" => {}
@@ -244,6 +247,14 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
 fn expect_exception(fault: Fault) {
     nova_hal::provoke(fault);
     panic!("il processore non ha segnalato l'errore: {fault:?}");
+}
+
+/// Il kernel si ferma davvero, come su un computer: lo schermo lo controlla `nova-dev`.
+fn stop_on_screen() -> ! {
+    println!("Messaggi sullo schermo");
+    // Il tempo di guardarli.
+    sleep(4000);
+    panic!("motivo di prova");
 }
 
 fn check_module(info: &BootInfo<'_>) {

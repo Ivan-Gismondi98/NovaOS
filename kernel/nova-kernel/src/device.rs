@@ -31,7 +31,7 @@ use crate::isolation::{self, Boundary};
 use crate::memory::{self, ContiguousPages, UserSpace};
 use crate::object::{Charge, Event, SharedMemory};
 use crate::wait::Waiters;
-use crate::{threads, time};
+use crate::{boot_screen, threads, time};
 
 pub(crate) use slots::{exist as has_slots, init as init_slots, report_to, stop_reports};
 
@@ -403,6 +403,13 @@ impl Device {
         });
     }
 
+    /// La scheda potrebbe non mostrare più l'immagine del firmware.
+    fn lose_screen(&self) {
+        if self.screen.lock().take().is_some() {
+            boot_screen::forget();
+        }
+    }
+
     /// Riporta il dispositivo allo stato iniziale, interrompendo anche i trasferimenti in corso.
     /// Falso se non è possibile. Uno che non c'è più non ha niente in corso.
     fn reset(&self) -> bool {
@@ -415,7 +422,7 @@ impl Device {
         let Some(saved) = &self.saved else {
             return false;
         };
-        *self.screen.lock() = None;
+        self.lose_screen();
         let address = self.function.address;
         self.change_command(command::BUS_MASTER | command::MEMORY, 0);
         for _ in 0..100 {
@@ -642,11 +649,22 @@ impl Control {
         Ok((address, region.length))
     }
 
+    /// Forma dell'immagine lasciata dal firmware.
+    pub(crate) fn screen_mode(&self) -> Result<ScreenMode, CallError> {
+        let screen = self.device.screen.lock().ok_or(CallError::Unavailable)?;
+        Ok(ScreenMode {
+            width: screen.width,
+            height: screen.height,
+            pitch: screen.pitch,
+            colors: [screen.red, screen.green, screen.blue].map(|color| ColorBits {
+                size: color.size,
+                shift: color.shift,
+            }),
+        })
+    }
+
     /// Rende accessibile l'immagine lasciata dal firmware. Restituisce l'indirizzo del primo punto.
-    pub(crate) fn map_screen(
-        self: &Arc<Self>,
-        space: &Lock<UserSpace>,
-    ) -> Result<(u64, ScreenMode), CallError> {
+    pub(crate) fn map_screen(self: &Arc<Self>, space: &Lock<UserSpace>) -> Result<u64, CallError> {
         let screen = *self.device.screen.lock();
         let screen = screen.ok_or(CallError::Unavailable)?;
         let area = screen_pages(&screen);
@@ -656,16 +674,8 @@ impl Control {
             .lock()
             .add_registers(self, area, 0..0, Cache::WriteCombining)
             .map_err(|_| CallError::Memory)?;
-        let mode = ScreenMode {
-            width: screen.width,
-            height: screen.height,
-            pitch: screen.pitch,
-            colors: [screen.red, screen.green, screen.blue].map(|color| ColorBits {
-                size: color.size,
-                shift: color.shift,
-            }),
-        };
-        Ok((address + offset, mode))
+        boot_screen::hand_over();
+        Ok(address + offset)
     }
 
     /// Assegna memoria condivisa con il dispositivo. Restituisce l'indirizzo per il programma e
@@ -829,7 +839,7 @@ impl Drop for Control {
             interrupts,
         } = mem::take(&mut *self.state.lock());
         if active || changed {
-            *device.screen.lock() = None;
+            device.lose_screen();
         } else if device.screen.lock().is_some() {
             // Nessuno ha cambiato la scheda, che continua a mostrare l'immagine del firmware.
             device.in_use.store(false, Ordering::SeqCst);

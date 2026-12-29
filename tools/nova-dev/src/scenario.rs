@@ -75,6 +75,8 @@ pub(crate) enum Devices {
     ExternalDisks,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
     FirmwareScreen,
+    /// Come sopra, ma lo usa solo il kernel, per i propri messaggi.
+    KernelScreen,
     /// Un disco con una partizione ext4, anch'esso controllato.
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi. Con NVMe il disco ha settori da 4096 byte.
@@ -1387,6 +1389,23 @@ pub(crate) const ALL: &[Scenario] = &[
             "Schermo del firmware aggiornato",
             "Driver dello schermo del firmware sostituito",
             KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "schermo-blocco",
+        description: "messaggi del kernel sullo schermo, fino al motivo di un blocco",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::KernelScreen,
+        processor: Processor::Basic,
+        processors: 2,
+        // Il kernel resta fermo: è il controllo a chiudere QEMU.
+        exit_code: 0,
+        messages: &[
+            "Schermata di avvio mostrata",
+            "Messaggi sullo schermo",
+            "[PANIC]",
         ],
     },
     Scenario {
