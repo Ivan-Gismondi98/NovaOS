@@ -13,6 +13,7 @@ extern crate alloc;
 mod disk;
 
 use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::time::Duration;
@@ -26,7 +27,7 @@ use nova_file_server::{Client, Memory, Outcome, Server};
 use nova_filesystem::Ext4FileSystem;
 use nova_ntfs::NtfsFileSystem;
 use nova_rt::heap::Heap;
-use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
+use nova_rt::ipc::{Channel, Handle, Message, Received, wait_with};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_WAIT, log_format};
 use nova_vfs::{Error as FileError, FileSystem};
@@ -202,6 +203,7 @@ fn serve<F: FileSystem>(owner: &Channel, files: F, is_changed: &mut bool) -> Res
     let mut server = Server::new(files);
     let mut connections: Vec<Connection> = Vec::with_capacity(MAX_CLIENTS);
     let mut buffer = [0; MAX_LENGTH];
+    let mut numbers = vec![0; MAX_WAIT];
     // Momento della prima modifica non ancora permanente.
     let mut changed: Option<Duration> = None;
     loop {
@@ -212,7 +214,7 @@ fn serve<F: FileSystem>(owner: &Channel, files: F, is_changed: &mut bool) -> Res
         let ready = {
             let channels = connections.iter().map(|connection| &connection.channel.0);
             let handles: Vec<_> = core::iter::once(&owner.0).chain(channels).collect();
-            wait(&handles, timeout)
+            wait_with(&mut numbers, &handles, timeout)
         };
         if ready == Err(CallError::TimedOut) || timeout == NOW {
             *is_changed = server.is_changed();

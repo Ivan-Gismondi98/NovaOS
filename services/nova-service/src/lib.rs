@@ -16,14 +16,14 @@ use core::fmt::Debug;
 use core::iter;
 use core::time::Duration;
 
-use nova_rt::ipc::{Channel, Handle, Message, wait};
-use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
+use nova_rt::ipc::{Channel, Handle, Message, SHORT_WAIT, wait};
+use nova_rt::{CallError, MAX_HANDLES};
 
 pub use audit::Audit;
 pub use manager::{Manager, NewClient, read_group};
 
 pub const MAX_CLIENTS: usize = 15;
-pub const MAX_EVENTS: usize = MAX_WAIT - 1 - MAX_CLIENTS;
+pub const MAX_EVENTS: usize = SHORT_WAIT - 1 - MAX_CLIENTS;
 /// Byte di una richiesta o di una risposta.
 pub const MAX_MESSAGE: usize = 1024;
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -178,7 +178,7 @@ fn serve<S: Service>(manager: &mut Manager) -> Result<(), Error<S::Error>> {
         } else {
             service.timeout()
         };
-        let mut handles = [&manager.channel().0; MAX_WAIT];
+        let mut handles = [&manager.channel().0; SHORT_WAIT];
         let mut count = 1;
         let first_event = 1 + clients.iter().flatten().count();
         let channels = clients.iter().flatten().map(|client| &client.channel.0);

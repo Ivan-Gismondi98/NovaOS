@@ -4,9 +4,7 @@ use core::num::NonZeroU64;
 use core::ptr;
 use core::time::Duration;
 
-use nova_abi::{
-    Call, CallError, FOREVER, MAX_HANDLES, MAX_WAIT, MESSAGE_VERSION, MessageHeader, Rights,
-};
+use nova_abi::{Call, CallError, FOREVER, MAX_HANDLES, MESSAGE_VERSION, MessageHeader, Rights};
 
 use crate::call;
 
@@ -59,11 +57,23 @@ pub(crate) fn nanoseconds(timeout: Option<Duration>) -> u64 {
     })
 }
 
+/// Numero massimo di oggetti per [`wait`].
+pub const SHORT_WAIT: usize = 64;
+
 /// Attende che uno degli oggetti sia pronto e ne restituisce la posizione: un evento segnalato, un
-/// canale con messaggi o chiuso dall'altra parte. Accetta al massimo [`MAX_WAIT`] oggetti; senza
+/// canale con messaggi o chiuso dall'altra parte. Accetta al massimo [`SHORT_WAIT`] oggetti; senza
 /// `timeout` attende per sempre.
 pub fn wait(handles: &[&Handle], timeout: Option<Duration>) -> Result<usize, CallError> {
-    let mut numbers = [0; MAX_WAIT];
+    wait_with(&mut [0; SHORT_WAIT], handles, timeout)
+}
+
+/// Come [`wait`], per un numero di oggetti fino a [`MAX_WAIT`](crate::MAX_WAIT). `numbers` ha almeno un posto per
+/// ognuno: chi ne attende molti lo tiene fuori dallo stack, che in alcuni programmi è di poche pagine.
+pub fn wait_with(
+    numbers: &mut [u64],
+    handles: &[&Handle],
+    timeout: Option<Duration>,
+) -> Result<usize, CallError> {
     let list = numbers
         .get_mut(..handles.len())
         .ok_or(CallError::Argument)?;
