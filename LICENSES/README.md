@@ -105,12 +105,13 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 ### Wi-Fi
 
-`nova-wifi` usa le librerie di RustCrypto. Oltre a quelle già elencate servono le quattro qui sotto. Verificato il 29 dicembre 2026.
+`nova-wifi` usa le librerie di RustCrypto. Per WPA3 usa anche `p256`, già nell'[elenco delle connessioni cifrate](tls.md) con ciò che richiede. In più servono le cinque qui sotto. Verificato il 29 dicembre 2026.
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso |
 |---|---|---|---|---|
 | `aes-kw` | 0.3.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/key-wraps | Collegato |
 | `ccm` | 0.6.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs | Collegato |
+| `hash2curve` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves | Collegato |
 | `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes | Collegato |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes | Collegato |
 

@@ -362,7 +362,7 @@ fn security(security: nova_wifi::Security) -> Security {
         nova_wifi::Security::Wpa2 => Security::Wpa2,
         nova_wifi::Security::Unsupported(Unsupported::Obsolete) => Security::Obsolete,
         nova_wifi::Security::Unsupported(Unsupported::Enterprise) => Security::Enterprise,
-        nova_wifi::Security::Unsupported(Unsupported::Wpa3) => Security::Wpa3,
+        nova_wifi::Security::Wpa3 => Security::Wpa3,
         nova_wifi::Security::Unsupported(Unsupported::Unknown) => Security::Unknown,
     }
 }
