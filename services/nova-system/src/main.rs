@@ -72,12 +72,12 @@ use volumes::Volumes;
 
 /// Byte di una pagina.
 const PAGE: u64 = 4096;
-/// Pagine che restano al programma iniziale. Circa 2300 servono a lui e alle copie dei programmi dei servizi, che tiene
+/// Pagine che restano al programma iniziale. Circa 3000 servono a lui e alle copie dei programmi dei servizi, che tiene
 /// per riavviarli. Le altre servono quando avvia un programma, che per un momento sta due volte in memoria: quello che
 /// ha letto e la copia del kernel. Con il massimo bastano per 8 MiB ciascuna, con il minimo per circa 7: la scrivania ne
 /// occupa quasi 6.
-const MINIMUM_OWN_PAGES: u64 = 5900;
-const MAXIMUM_OWN_PAGES: u64 = 6400;
+const MINIMUM_OWN_PAGES: u64 = 6700;
+const MAXIMUM_OWN_PAGES: u64 = 7200;
 /// Parte della memoria del computer da cui si calcolano: un trentaduesimo.
 const OWN_SHARE: u64 = 32;
 /// Pagine che i servizi devono lasciare alla sessione.
