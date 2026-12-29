@@ -36,7 +36,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, BROWSER, CLAUDE_CODE, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT,
-    STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS, WORDCRAFT,
+    STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -1714,15 +1714,87 @@ fn mario_wordcraft(session: &mut Session) -> Outcome {
     }
     session.line("cambia incollato 150");
     session.line("tasti ctrl s");
-    session.line("cambia salva 2000");
-    // La finestra di WordCraft si allunga dopo aver letto la cartella.
-    session.line("riposa 10");
-    session.line("cambia cartella 0");
-    // «Save».
-    session.point_at(808, 517)?;
+    choose_in_craft(session, "salva", 100_000)?;
+    session.line("cambia salvato 0");
+    session.close_window()?;
+    session.line("con-calma");
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+fn mario_gridcraft(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "GridCraft")?;
+    session.line("cambia aperta 200000");
+    // Due numeri e la loro somma, scritta con la tastiera italiana: =a1+a2.
+    let sum = ["shift 0", "a", "1", "bracket_right", "a", "2", "ret"];
+    for keys in ["2", "ret", "3", "ret"].into_iter().chain(sum) {
+        session.line(&format!("tasti {keys}"));
+        session.line("riposa 2");
+    }
+    session.line("cambia scritto 300");
+    session.line("tasti ctrl s");
+    choose_in_craft(session, "salva", 100_000)?;
+    session.line("cambia salvato 0");
+    close_craft(session)
+}
+
+fn mario_deckcraft(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "DeckCraft")?;
+    session.line("cambia aperta 200000");
+    // «Blank Presentation».
+    session.point_at(328, 285)?;
     session.line("premi");
     session.line("rilascia");
-    session.line("cambia salvato 20000");
+    session.line("cambia vuota 100000");
+    session.line("riposa 10");
+    session.line("cambia pronta 0");
+    // Il titolo della prima diapositiva.
+    session.point_at(700, 370)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("riposa 10");
+    for key in ["shift n", "o", "v", "a"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 4");
+    }
+    session.line("cambia scritto 150");
+    session.line("tasti ctrl s");
+    choose_in_craft(session, "salva", 100_000)?;
+    session.line("cambia salvato 0");
+    close_craft(session)
+}
+
+fn mario_pdfcraft(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "PDFCraft")?;
+    session.line("cambia aperta 200000");
+    session.line("tasti ctrl o");
+    session.line("cambia documenti 100000");
+    // «lettera.pdf», dopo due cartelle e un altro file.
+    session.point_at(560, 437)?;
+    session.line("premi");
+    session.line("rilascia");
+    choose_in_craft(session, "scelta", 300)?;
+    session.line("cambia letto 0");
+    close_craft(session)
+}
+
+/// Aspetta che nella finestra di sistema per i file cambino almeno `points` punti, e ne preme il pulsante a destra.
+fn choose_in_craft(session: &mut Session, name: &str, points: u32) -> Outcome {
+    session.line(&format!("cambia {name} {points}"));
+    session.line("riposa 3");
+    session.point_at(1005, 669)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("riposa 10");
+    Ok(())
+}
+
+fn close_craft(session: &mut Session) -> Outcome {
     session.close_window()?;
     session.line("con-calma");
     session.look("chiusa")?;
@@ -4760,7 +4832,19 @@ fn main() -> Outcome {
         ),
         Some("wordcraft") => (
             vec![("mario", "", mario_wordcraft, End::ShutDown)],
-            &[WORDCRAFT],
+            &["wordcraft"],
+        ),
+        Some("gridcraft") => (
+            vec![("mario", "", mario_gridcraft, End::ShutDown)],
+            &["gridcraft"],
+        ),
+        Some("deckcraft") => (
+            vec![("mario", "", mario_deckcraft, End::ShutDown)],
+            &["deckcraft"],
+        ),
+        Some("pdfcraft") => (
+            vec![("mario", "", mario_pdfcraft, End::ShutDown)],
+            &["pdfcraft"],
         ),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),

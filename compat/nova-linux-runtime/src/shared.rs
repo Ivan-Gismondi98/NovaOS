@@ -9,9 +9,13 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::ops::Range;
 
-use nova_linux_abi::{Errno, PAGE, round_up};
+use nova_linux_abi::{Access, Errno, PAGE, round_up};
 
 use crate::memory::{DISCARD, Memory, READ_WRITE};
+
+/// Indirizzi tenuti liberi dopo un file che si è già allungato, perché possa farlo ancora senza spostarsi: ogni volta si
+/// copierebbe per intero. Non occupano memoria.
+const SPARE: u64 = 1 << 30;
 
 #[derive(Default)]
 pub(crate) struct MemoryFile {
@@ -26,6 +30,8 @@ pub(crate) struct MemoryFile {
 pub(crate) struct View {
     file: Weak<MemoryFile>,
     whole: Range<u64>,
+    /// Fine degli indirizzi tenuti liberi dopo [`Self::whole`].
+    spare: u64,
     /// Parti che il programma ha chiesto e non ha ancora tolto. Senza, il contenuto resta qui finché il file è aperto:
     /// spostarlo occuperebbe anche le pagine mai usate, e certi programmi riservano molto più di ciò che usano.
     used: Vec<Range<u64>>,
@@ -182,12 +188,11 @@ impl Memory {
         let end = end.ok_or(Errno::NoMemory)?;
         let index = file.place.get().and_then(|(start, last)| {
             let mut views = self.views.iter();
-            let index = views.position(|view| view.whole == (start..last))?;
-            (last - start >= end).then_some(index)
+            views.position(|view| view.whole == (start..last))
         });
         let index = match index {
-            Some(index) => index,
-            None => self.place(file, end)?,
+            Some(index) if self.extend(index, file, end)? => index,
+            _ => self.place(file, end)?,
         };
         let view = &mut self.views[index];
         let start = view.whole.start + position;
@@ -195,13 +200,49 @@ impl Memory {
         Ok(start)
     }
 
+    /// Fa vedere un file per almeno `length` byte allo stesso posto. Falso se non c'è spazio.
+    fn extend(&mut self, index: usize, file: &Rc<MemoryFile>, length: u64) -> Result<bool, Errno> {
+        let View { whole, spare, .. } = &self.views[index];
+        let (whole, spare) = (whole.clone(), *spare);
+        if whole.end - whole.start >= length {
+            return Ok(true);
+        }
+        let length = round_up(file.length.get())
+            .ok_or(Errno::NoMemory)?
+            .max(length);
+        let end = whole.start.checked_add(length).ok_or(Errno::NoMemory)?;
+        if end > spare {
+            return Ok(false);
+        }
+        self.protect(&(whole.end..end), READ_WRITE)?;
+        self.views[index].whole.end = end;
+        file.place.set(Some((whole.start, end)));
+        Ok(true)
+    }
+
     /// Porta il file tra gli indirizzi del programma, con spazio per almeno `length` byte. Se era altrove, gli
     /// indirizzi di prima restano ma non lo rappresentano più: il programma sta per toglierli.
     fn place(&mut self, file: &Rc<MemoryFile>, length: u64) -> Result<usize, Errno> {
+        let has_grown = file.place.get().is_some();
         file.refresh(self)?;
-        let whole = round_up(file.length.get()).ok_or(Errno::NoMemory)?;
-        let start = self.find(whole.max(length))?;
-        self.add(start.clone(), READ_WRITE)?;
+        let length = round_up(file.length.get())
+            .ok_or(Errno::NoMemory)?
+            .max(length);
+        let spacious =
+            has_grown.then(|| self.find(length.checked_add(SPARE).ok_or(Errno::NoMemory)?));
+        let (start, spare) = match spacious {
+            Some(Ok(all)) => {
+                self.add(all.clone(), Access::default())?;
+                let start = all.start..all.start + length;
+                self.protect(&start, READ_WRITE)?;
+                (start, all.end)
+            }
+            _ => {
+                let start = self.find(length)?;
+                self.add(start.clone(), READ_WRITE)?;
+                (start.clone(), start.end)
+            }
+        };
         let content = file.content.take();
         self.write(start.start, content.len() as u64)?
             .copy_from_slice(&content);
@@ -209,6 +250,7 @@ impl Memory {
         self.views.push(View {
             file: Rc::downgrade(file),
             whole: start,
+            spare,
             used: Vec::new(),
         });
         Ok(self.views.len() - 1)
@@ -216,6 +258,7 @@ impl Memory {
 
     /// Il programma non vuole più vedere questi indirizzi. Restituisce quelli che non riguardano alcun file.
     pub(crate) fn hide(&mut self, range: &Range<u64>) -> Result<Vec<Range<u64>>, Errno> {
+        self.give_back(range)?;
         let mut rest = vec![range.clone()];
         let mut hidden = Vec::new();
         for view in &mut self.views {
@@ -250,7 +293,21 @@ impl Memory {
 
     /// Libera anche quelli dei file aperti che il programma non vede, se vuole usare proprio `range`.
     pub(crate) fn vacate(&mut self, range: &Range<u64>) -> Result<(), Errno> {
+        self.give_back(range)?;
         self.forget(|view| overlap(&view.whole, range))
+    }
+
+    /// Il programma ha scelto indirizzi tra quelli tenuti liberi: tornano a sua disposizione.
+    fn give_back(&mut self, range: &Range<u64>) -> Result<(), Errno> {
+        for index in 0..self.views.len() {
+            let View { whole, spare, .. } = &mut self.views[index];
+            let free = whole.end..*spare;
+            if overlap(&free, range) {
+                *spare = whole.end;
+                self.remove(&free)?;
+            }
+        }
+        Ok(())
     }
 
     /// Toglie le parti scelte da `is_chosen`, tra quelle che il programma non vede.
@@ -259,6 +316,7 @@ impl Memory {
             (self.views.iter()).position(|view| view.used.is_empty() && is_chosen(view))
         {
             let whole = self.views[index].whole.clone();
+            let all = whole.start..self.views[index].spare;
             if let Some(file) = self.views[index].file.upgrade()
                 && file.place.get() == Some((whole.start, whole.end))
             {
@@ -266,7 +324,7 @@ impl Memory {
                 file.place.set(None);
             }
             self.views.swap_remove(index);
-            self.remove(&whole)?;
+            self.remove(&all)?;
         }
         Ok(())
     }

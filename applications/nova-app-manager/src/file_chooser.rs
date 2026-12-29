@@ -30,10 +30,11 @@ pub(crate) struct FileChooser {
 }
 
 impl FileChooser {
-    /// Apre la finestra per l'applicazione `owner`, e restituisce il canale da consegnarle. L'applicazione può finire
+    /// Apre la finestra per l'applicazione `owner`, che con `has_documents` può già usare i documenti, e restituisce il canale da consegnarle. L'applicazione può finire
     /// prima: il canale si chiude, e la finestra termina da sola.
     pub(crate) fn open(
         owner: &str,
+        has_documents: bool,
         is_saving: bool,
         relays: &mut [Relay],
     ) -> Result<(Self, Channel), Error> {
@@ -42,6 +43,7 @@ impl FileChooser {
         let (entrance, display) = Entrance::new(program).ok_or(Error::Memory)?;
         let child = spawn(
             owner,
+            has_documents,
             is_saving,
             relays,
             [(nova_display_client::SERVICE, display), (SERVICE, far)],
@@ -63,6 +65,7 @@ impl FileChooser {
 
 fn spawn(
     owner: &str,
+    has_documents: bool,
     is_saving: bool,
     relays: &mut [Relay],
     services: [(&'static str, Channel); 2],
@@ -71,6 +74,7 @@ fn spawn(
     let mut command = Command::new(PROGRAM);
     command
         .arg(owner)
+        .args(has_documents.then_some(nova_file_choice::DOCUMENTS))
         // Un file alla volta, in due copie: quella letta e quella consegnata.
         .share_memory(nova_launcher::DISPLAY_MEMORY + 2 * u64::from(MAX_FILE))
         .folder("/documenti", Path::new(DOCUMENTS), is_saving);

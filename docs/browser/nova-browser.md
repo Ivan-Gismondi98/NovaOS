@@ -79,7 +79,7 @@ Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in fil
 
 Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
 
-Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Scelte e limiti: decisioni [0321](../decisions/0321-audio-e-video.md) e [0322](../decisions/0322-film-a-tratti.md).
+Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Scelte e limiti: decisioni [0324](../decisions/0324-audio-e-video.md) e [0322](../decisions/0322-film-a-tratti.md).
 
 ### Notifiche dei siti
 

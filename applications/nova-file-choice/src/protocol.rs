@@ -21,6 +21,12 @@ pub(crate) const PARTS: u32 = 6;
 pub(crate) const GET: u32 = 7;
 /// La parte è nella memoria. Dati: la sua lunghezza su quattro byte.
 pub(crate) const GOT: u32 = 8;
+/// Come [`OPEN`], per un programma che può già usare i documenti e vuole sapere quale file usare. Dati: [`Wanted`], di cui valgono le estensioni.
+pub(crate) const OPEN_PATH: u32 = 9;
+/// Come sopra, per un file da creare. Dati: il nome proposto.
+pub(crate) const SAVE_PATH: u32 = 10;
+/// L'utente ha scelto. Dati: il percorso dalla cartella dei documenti.
+pub(crate) const PATH: u32 = 11;
 /// Byte di una parte, al massimo.
 pub const PART: usize = 1 << 20;
 /// Byte di un messaggio: un nome ne occupa al massimo 255, che diventano il triplo se non è in UTF-8.
@@ -30,7 +36,7 @@ pub const MAX_FILE: u32 = 64 << 20;
 const MAX_NAME: usize = MAX_LENGTH - NUMBER;
 /// Estensioni accettate insieme, e lunghezza di ognuna.
 const MAX_ENDINGS: usize = 16;
-const MAX_ENDING: usize = 8;
+const MAX_ENDING: usize = 16;
 
 const NUMBER: usize = size_of::<u32>();
 const LENGTH: usize = size_of::<u64>();
@@ -168,7 +174,7 @@ mod tests {
             &["WAV"][..],
             &[""],
             &["tar.gz"],
-            &["troppolunga"],
+            &["estensionetroppolunga"],
             &["a"; 17],
         ] {
             assert_eq!(Wanted::new(endings, 1), None);

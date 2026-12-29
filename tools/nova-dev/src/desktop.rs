@@ -13,7 +13,7 @@ use crate::interaction::User;
 use crate::scenario::Interface;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
-use crate::{Error, components, engine, host_text, hotplug, linux, network, usb, volume};
+use crate::{Error, components, crafts, engine, host_text, hotplug, linux, network, usb, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
@@ -78,8 +78,9 @@ pub(crate) enum Script {
     BrowserMemory,
     /// Un programma per Linux con una finestra propria.
     LinuxWindows,
-    /// WordCraft, un programma vero per Linux che disegna con Vulkan.
-    WordCraft,
+    /// Un'applicazione di ArtCraft, un programma vero per Linux che disegna con Vulkan.
+    /// Indica quale in [`crate::crafts::CRAFTS`].
+    Craft(usize),
     /// Claude Code, nella versione ufficiale: la prima schermata, senza rete.
     ClaudeCode,
     /// La shell di NOVA OS in RustyTerminal.
@@ -190,7 +191,7 @@ impl Script {
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
-            Self::WordCraft => "wordcraft",
+            Self::Craft(index) => crafts::CRAFTS[index].name,
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
             Self::SharedClipboard => "appunti-condivisi",
@@ -505,8 +506,12 @@ pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) ->
     check(Script::LinuxWindows, directory, log, end)
 }
 
-pub(crate) fn check_wordcraft(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
-    check(Script::WordCraft, directory, log, end)
+pub(crate) fn check_craft<const INDEX: usize>(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::Craft(INDEX), directory, log, end)
 }
 
 pub(crate) fn check_claude_code(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

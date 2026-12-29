@@ -3,7 +3,7 @@
 - **Stato:** Approvata; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
 - **Approvata da:** Il Señor, il 29 dicembre 2026: «Sì, YouTube prima di tutto»
-- **Riferimenti:** specifica, cap. 22; decisioni [0308](0308-funzioni-mancanti.md) e [0321](0321-audio-e-video.md)
+- **Riferimenti:** specifica, cap. 22; decisioni [0308](0308-funzioni-mancanti.md) e [0324](0324-audio-e-video.md)
 
 ## Contesto
 

@@ -23,14 +23,46 @@ pub(crate) struct Craft {
     memory: u32,
 }
 
-pub(crate) const CRAFTS: [Craft; 1] = [Craft {
-    name: "wordcraft",
-    title: "WordCraft",
-    description: "Scrive documenti e apre quelli di Word",
-    version: "0.22.0",
-    sha256: "44e619c10939af38dc94b10a5092f3d427899b1dafad6119a5b82aea800d6293",
-    memory: 1536,
-}];
+pub(crate) const CRAFTS: [Craft; 4] = [
+    Craft {
+        name: "wordcraft",
+        title: "WordCraft",
+        description: "Scrive documenti e apre quelli di Word",
+        version: "0.22.0",
+        sha256: "44e619c10939af38dc94b10a5092f3d427899b1dafad6119a5b82aea800d6293",
+        memory: 1536,
+    },
+    Craft {
+        name: "gridcraft",
+        title: "GridCraft",
+        description: "Fogli di calcolo, anche quelli di Excel",
+        version: "0.20.0",
+        sha256: "c990bb81168d50382ac5194b09cb93db4cd37a21ccd517c190f5557f57233165",
+        memory: 1536,
+    },
+    Craft {
+        name: "deckcraft",
+        title: "DeckCraft",
+        description: "Presentazioni, anche quelle di PowerPoint",
+        version: "0.21.0",
+        sha256: "d2a1687892d614aa22e727b9b90d459ce563fc2709c7a3f47462cf70e164a65e",
+        memory: 1536,
+    },
+    Craft {
+        name: "pdfcraft",
+        title: "PDFCraft",
+        description: "Legge, unisce e modifica i PDF",
+        version: "0.23.2",
+        sha256: "82285d45bd9ca450ac4531328d45bb25f1a6063ce9a8ef3e80ca76578ea4857e",
+        memory: 1536,
+    },
+];
+/// Posizioni in [`CRAFTS`].
+pub(crate) const WORDCRAFT: usize = 0;
+pub(crate) const GRIDCRAFT: usize = 1;
+pub(crate) const DECKCRAFT: usize = 2;
+pub(crate) const PDFCRAFT: usize = 3;
+
 const SOURCE: &str = "https://github.com/storytold";
 const PUBLISHER: &str = "ArtCraft Team";
 /// Disegna con il processore ciò che di solito fa una scheda grafica.
@@ -98,13 +130,13 @@ impl Craft {
         .into())
     }
 
-    /// Testo di un documento, letto dal programma ufficiale da riga di comando.
-    pub(crate) fn read_text(&self, document: &Path) -> Result<String, Error> {
+    /// Contenuto di un documento, letto dal programma ufficiale da riga di comando.
+    pub(crate) fn read(&self, command: &[&str], document: &Path) -> Result<String, Error> {
         let Self { name, version, .. } = self;
         let program = output().join(format!(
             "originali/{name}-{version}-linux-x86_64/bin/{name}-cli"
         ));
-        let result = Command::new(program).arg("text").arg(document).output()?;
+        let result = Command::new(program).args(command).arg(document).output()?;
         if !result.status.success() {
             return Err(String::from_utf8_lossy(&result.stderr).into_owned().into());
         }
@@ -220,18 +252,30 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     Ok(())
 }
 
+/// I file di una cartella e delle sue sottocartelle.
+fn list(folder: &Path, files: &mut Vec<PathBuf>) -> Result<(), Error> {
+    for file in fs::read_dir(folder)? {
+        let path = file?.path();
+        if path.is_dir() {
+            list(&path, files)?;
+        } else {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
 /// Condizioni dell'applicazione, di ciò che contiene e delle librerie di Ubuntu.
 fn licenses(original: &Path, libraries: &Path) -> Result<String, Error> {
     let mut text = String::new();
-    let mut files = fs::read_dir(original)?
-        .map(|file| Ok(file?.path()))
-        .collect::<Result<Vec<_>, Error>>()?;
+    let mut files = Vec::new();
+    list(original, &mut files)?;
     files.sort();
     for file in files {
-        let name = file.file_name().unwrap_or_default();
         // Le istruzioni per l'uso non sono condizioni.
-        if name != "README.md" {
-            add(&mut text, &file, Path::new(name))?;
+        let name = file.strip_prefix(original)?;
+        if name != Path::new("README.md") {
+            add(&mut text, &file, name)?;
         }
     }
     let mut packages = BTreeSet::new();

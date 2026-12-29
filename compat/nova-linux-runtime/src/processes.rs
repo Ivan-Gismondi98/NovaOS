@@ -107,6 +107,11 @@ pub(crate) enum Content<'a> {
         arguments: &'a [Vec<u8>],
         variables: &'a [Vec<u8>],
     },
+    /// Attende la scelta di un file, vedere [`crate::dialogs`].
+    Dialog {
+        arguments: &'a [Vec<u8>],
+        chooser: Channel,
+    },
     /// Prosegue questo programma, nello stato indicato.
     Copy(&'a [u8]),
 }
@@ -218,7 +223,7 @@ impl Processes {
         &mut self,
         number: u64,
         path: &[u8],
-        content: &Content<'_>,
+        content: Content<'_>,
         files: &mut Files,
         [ignored, blocked]: [u64; 2],
     ) -> Result<(), Errno> {
@@ -449,7 +454,7 @@ fn give(
     channel: &Channel,
     translator: &[u8],
     path: &[u8],
-    content: &Content<'_>,
+    content: Content<'_>,
     files: &mut Files,
     signals: Ends,
     terminal: Option<&Terminal>,
@@ -457,6 +462,7 @@ fn give(
     let send = |kind, data: &[u8], handle| {
         send(channel, kind, data, handle, TIMEOUT).map_err(|_| Errno::Io)
     };
+    let is_copy = matches!(content, Content::Copy(_));
     for argument in [translator, path] {
         send(Kind::Argument, argument, None)?;
     }
@@ -465,12 +471,19 @@ fn give(
             arguments,
             variables,
         } => {
-            for argument in *arguments {
+            for argument in arguments {
                 send(Kind::Argument, argument, None)?;
             }
-            for variable in *variables {
+            for variable in variables {
                 send(Kind::Variable, variable, None)?;
             }
+        }
+        Content::Dialog { arguments, chooser } => {
+            for argument in arguments {
+                send(Kind::Argument, argument, None)?;
+            }
+            let name = nova_file_choice::SERVICE.as_bytes();
+            send(Kind::Service, name, Some(chooser.0))?;
         }
         Content::Copy(state) => send(Kind::State, state, None)?,
     }
@@ -495,7 +508,7 @@ fn give(
         send(Kind::Signals, b"", Some(handle))?;
     }
     send(Kind::Directory, &files.paths.current, None)?;
-    for (data, handle) in files.inheritance(matches!(content, Content::Copy(_)))? {
+    for (data, handle) in files.inheritance(is_copy)? {
         send(Kind::File, &data, handle)?;
     }
     send(Kind::End, b"", None)

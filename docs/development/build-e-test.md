@@ -354,6 +354,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `linux-segnali` | Segnali ricevuti, attesi e inviati tra programmi per Linux e tra i loro thread |
 | `linux-shell` | La shell e alcuni comandi di Ubuntu eseguono uno script |
 | `wordcraft` | Il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo, lo copia e lo incolla, e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`, altrimenti si tralascia |
+| `gridcraft`, `deckcraft`, `pdfcraft` | Altri tre programmi ufficiali di ArtCraft: un foglio con un calcolo e una presentazione, salvati dalla finestra di sistema e riletti su Linux; un PDF aperto. Serve prima `cargo nova craft <nome> --test` |
 | `claude-code` | Il programma ufficiale [Claude Code](../apps/claude-code.md) si apre in RustyTerminal, riceve del testo e chiede l'accesso. Serve prima `cargo nova claude-code`, altrimenti si tralascia |
 | `linux-finestre` | Un programma per Linux con una [finestra propria](../compat/programmi-linux.md#finestre): testo, appunti, trascinamento, puntatore, tocco, menu, dimensioni e chiusura |
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |
