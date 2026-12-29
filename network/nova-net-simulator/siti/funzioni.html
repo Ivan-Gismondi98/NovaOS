@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>Funzioni</title>
+<style>
+  body { margin: 0; }
+  div { width: 60px; height: 30px; background: #36c; }
+</style>
+<div id="moved"></div>
+<div id="back"></div>
+<div id="stopped"></div>
+<div id="held"></div>
+<p id="outer"></p>
+<script>
+  // Ogni prova riuscita aggiunge la sua lettera. Il titolo le mostra in ordine quando ci sono tutte.
+  const done = new Set();
+  const right = (letter, is_right) => {
+    if (is_right) done.add(letter);
+    if (done.size === 9) document.title = [...done].sort().join("");
+  };
+  const x = (element) => Math.round(element.getBoundingClientRect().left);
+  const slide = { transform: ["translateX(0)", "translateX(200px)"] };
+
+  // Resta dov'è arrivata.
+  moved.animate([{ transform: "none" }, { transform: "translateX(200px)" }], { duration: 300, fill: "forwards" })
+    .finished.then(() => right("a", x(moved) === 200));
+  // Torna al suo posto.
+  const return_ = back.animate(slide, 300);
+  return_.onfinish = () => right("b", x(back) === 0 && back.getAnimations().length === 0);
+  // Annullata.
+  const endless = stopped.animate({ opacity: [1, 0] }, { duration: 1000, iterations: Infinity });
+  endless.addEventListener("cancel", () => right("c", document.getAnimations().includes(endless) === false));
+  endless.cancel();
+  // Ferma a metà.
+  const pause = held.animate([{ marginLeft: "0px" }, { marginLeft: "200px" }], 1000);
+  pause.pause();
+  pause.currentTime = 500;
+  requestAnimationFrame(() => requestAnimationFrame(() => right("d", x(held) === 100 && pause.playState === "paused")));
+  // In un componente.
+  const inner = document.createElement("div");
+  outer.attachShadow({ mode: "open" }).append(inner);
+  inner.animate(slide, { duration: 50, fill: "both" }).onfinish = () => right("e", x(inner) === 200);
+  // Un valore non può aggiungere altre regole alla pagina.
+  held.animate([{ color: "red} } div { height: 1px } @keyframes z { 0% {" }], 1000);
+  requestAnimationFrame(() => right("f", moved.offsetHeight === 30));
+
+  requestIdleCallback((idle) => right("g", idle.timeRemaining() > 0 && !idle.didTimeout));
+  crypto.subtle.digest("SHA-256", new TextEncoder().encode("abc"))
+    .then((hash) => right("h", new Uint8Array(hash)[0] === 0xba && new Uint8Array(hash)[31] === 0xad));
+  const canvas = new OffscreenCanvas(8, 8).getContext("2d");
+  canvas.fillRect(0, 0, 8, 8);
+  right("i", canvas.getImageData(1, 1, 1, 1).data[3] === 255);
+</script>
+</html>
