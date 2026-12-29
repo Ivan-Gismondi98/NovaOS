@@ -874,6 +874,7 @@ fn qemu_args(
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
         Some(Devices::Desktop(Script::FullMemory)) => "918",
+        // Quanta ne ha un computer vero modesto. QEMU la occupa solo man mano che serve.
         Some(
             Devices::Windows
             | Devices::Interaction
@@ -888,7 +889,7 @@ fn qemu_args(
             | Devices::Blank(Medium::Window | Medium::Voice)
             | Devices::Damaged(Medium::Window)
             | Devices::Sharing { .. },
-        ) => "1024",
+        ) => "4096",
         Some(
             Devices::Graphics
             | Devices::Applications
