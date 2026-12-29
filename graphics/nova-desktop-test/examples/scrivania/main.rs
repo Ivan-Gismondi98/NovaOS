@@ -1719,6 +1719,38 @@ fn anna_shot(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Finestre di RustyShot che riempiono la memoria.
+const MANY_SHOTS: u32 = 9;
+
+/// Quando la memoria sta per finire le finestre liberano la propria immagine. Poi tornano uguali a prima.
+fn mario_full_memory(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("appunti")?;
+    session.minimize()?;
+    session.look("ridotta")?;
+    for count in 1..=MANY_SHOTS {
+        session.print()?;
+        session.look(&format!("immagine-{count}"))?;
+    }
+    session.click(Part::Dock, "Appunti")?;
+    // Fermo sul dock ne mostrerebbe l'anteprima.
+    session.point_at(100, 300)?;
+    session.look("riaperta")?;
+    session.minimize()?;
+    session.look("di-nuovo-ridotta")?;
+    for count in 1..=MANY_SHOTS {
+        session.click_in(Role::Button, "Scarta")?;
+        session.look(&format!("scartata-{count}"))?;
+    }
+    session.click(Part::Dock, "Appunti")?;
+    session.point_at(100, 300)?;
+    session.look("alla-fine")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Una shell vera e i suoi programmi, nella finestra del terminale.
 fn mario_terminal(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -3778,6 +3810,8 @@ const SHELLS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_shell, End::ShutDown),
 ];
 
+const FULL_MEMORY: [Turn; 1] = [("mario", "", mario_full_memory, End::ShutDown)];
+
 const TERMINALS: [Turn; 2] = [
     ("mario", "", mario_terminal, End::LogOut),
     ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
@@ -4354,6 +4388,7 @@ fn main() -> Outcome {
         Some("rustyvault") => (VAULTS.to_vec(), &[VAULT]),
         Some("rustyvault-copia") => (VAULT_COPIES.to_vec(), &[VAULT]),
         Some("rustystore") => (STORES.to_vec(), &[STORE]),
+        Some("memoria-piena") => (FULL_MEMORY.to_vec(), &[SHOT, APPLICATIONS[0]]),
         Some("schermata") => (SHOTS.to_vec(), &[SHOT, APPLICATIONS[0]]),
         // Dopo la prova: l'immagine salvata, e lo schermo che doveva mostrare.
         Some("confronta") => {

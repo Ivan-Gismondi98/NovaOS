@@ -1,5 +1,6 @@
 //! Prove di avvio di altri programmi.
 
+use alloc::vec;
 use core::ptr;
 use core::time::Duration;
 
@@ -100,6 +101,35 @@ fn check_usage(program: &Program) {
     expect(usage(&child.0), CallError::Closed);
 }
 
+/// Un blocco grande torna al sistema anche se quelli vicini restano, e cambia dimensione senza perdere il contenuto.
+fn check_heap() {
+    const SIZE: usize = 1 << 20;
+    const LARGE: u64 = SIZE as u64 / 4096;
+    let used = || ok(own_usage()).pages;
+    crate::HEAP.release();
+    let before = used();
+    let [first, second, third] = [1_u8, 2, 3].map(|value| vec![value; SIZE]);
+    assert!(used() >= before + 3 * LARGE, "blocchi non contati");
+    drop(second);
+    crate::HEAP.release();
+    assert!(used() < before + 5 * LARGE / 2, "blocco non restituito");
+    let zeros = {
+        drop(first);
+        vec![0_u8; SIZE - 5000]
+    };
+    assert!(zeros.iter().all(|byte| *byte == 0), "blocco non azzerato");
+    let mut text = third;
+    text.truncate(5);
+    for size in [SIZE + 9000, SIZE, 100, 5] {
+        text.reserve_exact(size - text.len());
+        text.shrink_to(size);
+        assert!(text == [3; 5], "contenuto perso");
+    }
+    drop((zeros, text));
+    crate::HEAP.release();
+    assert!(used() < before + LARGE / 4, "memoria trattenuta");
+}
+
 /// Un programma sa quando la sua memoria, con quella di chi ha avviato, esce da un intervallo.
 fn check_memory_watch(program: &Program) {
     const SIZE: usize = 64 * 4096;
@@ -176,6 +206,7 @@ pub(crate) fn start_programs(handle: u64) {
 
     check_usage(&program);
     check_memory_watch(&program);
+    check_heap();
 
     // Comunicazione con un programma avviato.
     let [near, far] = ok(Channel::pair());

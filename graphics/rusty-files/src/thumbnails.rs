@@ -40,6 +40,12 @@ impl Thumbnails {
         self.loading = None;
     }
 
+    /// Tiene solo quelle di questi elementi.
+    pub(crate) fn keep(&mut self, items: &[Item]) {
+        let shown: Vec<_> = items.iter().take(MAX_SHOWN).filter_map(key).collect();
+        self.ready.retain(|key, _| shown.contains(key));
+    }
+
     fn next(&self, items: &[Item]) -> Option<Key> {
         let mut keys = items.iter().take(MAX_SHOWN).filter_map(key);
         keys.find(|key| !self.ready.contains_key(key))
@@ -75,8 +81,7 @@ impl Thumbnails {
             Err(_) => None,
         };
         if self.ready.len() >= MAX_SHOWN {
-            let shown: Vec<_> = items.iter().take(MAX_SHOWN).filter_map(key).collect();
-            self.ready.retain(|key, _| shown.contains(key));
+            self.keep(items);
         }
         let is_ready = picture.is_some();
         self.ready.insert(next, picture);
@@ -135,6 +140,12 @@ mod tests {
         file.unwrap().set_modified(later).unwrap();
         let items = folder::read(&place).unwrap();
         assert_eq!(load(&mut thumbnails, &items), 1);
+
+        // Se la memoria sta finendo restano quelle che si vedono.
+        thumbnails.keep(&items);
+        assert!(!thumbnails.is_waiting(&items));
+        thumbnails.keep(&[]);
+        assert!(thumbnails.is_waiting(&items));
         fs::remove_dir_all(place).unwrap();
     }
 }

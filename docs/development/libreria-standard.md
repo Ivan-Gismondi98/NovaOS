@@ -33,6 +33,8 @@ Un servizio dichiarato sul disco trova con il nome `gestore` il canale verso il 
 
 `std::os::nova::CommandExt` avvia un programma con meno diritti: `folder` indica le sole cartelle da concedere, `no_folders` nessuna, `service` un canale da consegnare, `max_threads` il numero massimo di thread, compresi quelli dei programmi che avvierà, `max_memory` la memoria, che si dimezza se non è disponibile, `share_memory` un limite di memoria da occupare solo quando serve, `signals` gli handle con cui avvisare i programmi di un livello di compatibilità, `in_background` una classe che cede il processore a chi si sta usando, `can_place` il permesso di tradurre [programmi per Linux](../compat/programmi-linux.md). Lo usa l'avvio delle [applicazioni](../services/permessi.md).
 
+`std::os::nova::release_memory()` restituisce al sistema la memoria libera che il programma tiene per usarla di nuovo. Un blocco da 1 MiB in su torna al sistema appena si libera, senza chiamarla. `nova-ui` la usa quando la memoria sta finendo ([decisione 0289](../decisions/0289-applicazioni-che-liberano-memoria.md)).
+
 Queste aggiunte alle funzioni di `std` sono provvisorie. I programmi ordinari non ne hanno bisogno.
 
 ## Rete

@@ -543,6 +543,14 @@ impl Server {
                     }
                     continue;
                 }
+                Ok(received)
+                    if (received.protocol, received.kind)
+                        == (control::PROTOCOL, control::FREE_MEMORY)
+                        && matches!(data[..received.length], [0 | 1]) =>
+                {
+                    self.windows.free_memory(data[0] == 1);
+                    continue;
+                }
                 Ok(received) if received.protocol == control::PROTOCOL => {
                     Access::decode(received.kind, &data[..received.length])
                 }
