@@ -22,6 +22,7 @@ use crate::address::{
     SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse, server, shown,
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES};
+use crate::downloads::{self, Downloads, Keeper, Reception};
 use crate::keys;
 use crate::pages;
 use crate::settings::{
@@ -174,6 +175,8 @@ pub(crate) struct Tab {
     is_muted: bool,
     /// Il motore ha una sua pagina, a cui si può tornare.
     is_drawn: bool,
+    /// Scheda con la pagina che ha aperto questa.
+    opener: Option<u32>,
 }
 
 impl Tab {
@@ -195,6 +198,7 @@ impl Tab {
             asked: 0,
             is_muted: false,
             is_drawn: false,
+            opener: None,
         }
     }
 
@@ -274,6 +278,7 @@ pub struct Browser {
     pub(crate) settings_scroll: f32,
     pub(crate) start_scroll: f32,
     notifications: VecDeque<Message>,
+    pub(crate) downloads: Downloads,
 }
 
 /// Un punto della pagina, che può essere fuori da essa.
@@ -337,6 +342,7 @@ impl Browser {
             settings_scroll: 0.0,
             start_scroll: 0.0,
             notifications: VecDeque::new(),
+            downloads: Downloads::default(),
         }
     }
 
@@ -344,6 +350,13 @@ impl Browser {
     #[must_use]
     pub fn with_choices(mut self, file: PathBuf) -> Self {
         self.choices = Choices::load(file);
+        self
+    }
+
+    /// Senza, i file che i siti danno da salvare si rifiutano.
+    #[must_use]
+    pub fn with_keeper(mut self, keeper: Box<dyn Keeper>) -> Self {
+        self.downloads.keeper = Some(keeper);
         self
     }
 
@@ -531,12 +544,14 @@ impl Browser {
         }
         let place = self.place(number);
         if number == self.visible {
-            let next = if place + 1 < self.order.len() {
+            let beside = if place + 1 < self.order.len() {
                 place + 1
             } else {
                 place - 1
             };
-            self.select(self.order[next]);
+            // Si torna da dove si è venuti.
+            let opener = self.tab.opener.filter(|opener| self.order.contains(opener));
+            self.select(opener.unwrap_or(self.order[beside]));
         }
         self.order.remove(place);
         self.rest.retain(|tab| tab.number != number);
@@ -556,6 +571,7 @@ impl Browser {
         let mut tab = Tab::new(number);
         tab.shown = Shown::Page;
         tab.is_loading = true;
+        tab.opener = Some(self.tab.number);
         self.rest.push(tab);
         self.order.insert(self.place(self.tab.number) + 1, number);
         Ok(())
@@ -804,6 +820,7 @@ impl Browser {
                 | Command::Sites
                 | Command::Forget(..)
                 | Command::Trust(_)
+                | Command::Download(..)
         );
         if self.motor.is_some() && !is_common && self.target != self.tab.number {
             self.target = self.tab.number;
@@ -834,6 +851,7 @@ impl Browser {
         self.unclaimed = None;
         self.requests.clear();
         self.held.clear();
+        self.downloads.lose();
         self.everywhere(|browser| {
             let tab = &mut browser.tab;
             tab.is_loading = false;
@@ -927,6 +945,31 @@ impl Browser {
         true
     }
 
+    /// Al posto di una pagina è arrivato un file: si torna a quella di prima.
+    fn leave_visit(&mut self, tab: u32) {
+        let is_empty = self.inside(tab, |browser| {
+            let tab = &mut browser.tab;
+            (tab.is_loading, tab.is_stopped) = (false, false);
+            (tab.waiting, tab.visit, tab.opened) = (None, None, None);
+            let is_empty = ["", "about:blank"].contains(&tab.page.address.as_str());
+            if is_empty && tab.shown == Shown::Page {
+                browser.show(Shown::Start);
+            }
+            browser.describe();
+            is_empty
+        });
+        // Una scheda aperta solo per il file.
+        if is_empty == Some(true) && tab >= OWN_TABS && self.order.len() > 1 {
+            self.close_tab(tab);
+        }
+    }
+
+    fn stop_download(&mut self) {
+        if let Some(number) = self.downloads.drop_current() {
+            self.send(Command::Download(number, false));
+        }
+    }
+
     /// Smette di aspettare un sito che non risponde. Vero se lo ha fatto.
     fn give_up(&mut self) -> bool {
         let longest = self.longest_visit;
@@ -976,6 +1019,32 @@ impl Browser {
             Event::Opened(tab) => self.add_tab(tab)?,
             Event::Sites(sites) => self.sites = sites,
             Event::Notify { title, text } => self.notify(&title, &text),
+            Event::Download {
+                number,
+                tab,
+                host,
+                name,
+                length,
+            } => {
+                self.leave_visit(tab);
+                match self.downloads.receive(number, &host, &name, length) {
+                    Reception::Asked => {
+                        self.focus = (self.focus.0.wrapping_add(1), downloads::SAVE)
+                    }
+                    Reception::Ignored => self.send(Command::Download(number, false)),
+                    Reception::Refused(reason) => {
+                        self.remark = Some(reason);
+                        self.send(Command::Download(number, false));
+                    }
+                }
+            }
+            Event::Piece(number, piece) => {
+                if !self.downloads.add(number, &piece) {
+                    self.stop_download();
+                    self.remark = Some(downloads::TOO_LONG);
+                }
+            }
+            Event::Downloaded(number, is_complete) => self.downloads.finish(number, is_complete),
             // Restano a chi legge i messaggi.
             Event::Tab(_) | Event::Closed => {}
             // Resta a chi ha la rete.
@@ -1109,6 +1178,9 @@ impl Browser {
                 | Event::Failed(_)
                 | Event::Withdraw(_)
                 | Event::Cancel(_)
+                | Event::Download { .. }
+                | Event::Piece(..)
+                | Event::Downloaded(..)
         );
         let Some(heard) = self.heard.or(common.then_some(self.visible)) else {
             // La scheda è appena stata chiusa. L'immagine va comunque tolta di mezzo, e le risposte sono attese.
@@ -1541,10 +1613,24 @@ impl Application for Browser {
             Action::Activate(NEW_TAB) => self.open_tab(),
             Action::Activate(CONFIRM) | Action::Submit(ANSWER) => self.confirm(),
             Action::Activate(CANCEL) | Action::Dismiss(DIALOG | MENU) => {
-                if self.remark.take().is_none() {
+                if self.remark.take().is_some() {
+                } else if self.downloads.asked().is_some() {
+                    self.stop_download();
+                    self.focus(PAGE);
+                } else {
                     self.reply(Answer::Dismiss);
                 }
             }
+            Action::Activate(downloads::SAVE) => {
+                if let Some(download) = &mut self.downloads.current {
+                    let number = download.number;
+                    download.stage = downloads::Stage::Arriving;
+                    self.send(Command::Download(number, true));
+                    self.focus(PAGE);
+                }
+            }
+            Action::Activate(downloads::STOP) => self.stop_download(),
+            Action::Activate(downloads::PLACE) => self.downloads.place(),
             Action::Activate(REFUSE) => self.decide_notifications(false),
             Action::Activate(MUTE) => {
                 self.reply(Answer::Dismiss);
@@ -1722,7 +1808,11 @@ impl Application for Browser {
 
     #[cfg(target_os = "nova")]
     fn handles(&self) -> Vec<&nova_rt::ipc::Handle> {
-        self.motor.iter().map(|motor| motor.arrived()).collect()
+        let keeper = self.downloads.keeper.iter();
+        let arrived = self.motor.iter().map(|motor| motor.arrived());
+        arrived
+            .chain(keeper.filter_map(|keeper| keeper.handle()))
+            .collect()
     }
 
     fn work(&mut self) -> bool {
@@ -1733,7 +1823,7 @@ impl Application for Browser {
             self.start_motor(largest);
             return true;
         }
-        let mut has_changed = false;
+        let mut has_changed = self.downloads.work();
         self.has_more = false;
         self.hear();
         self.everywhere(|browser| has_changed |= browser.give_up());

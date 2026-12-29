@@ -1438,6 +1438,10 @@ fn prepare_desktop<'a>(
         Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::BrowserMemory => {
             let is_real = matches!(script, Script::Browser | Script::BrowserSites);
             install_browser(directory, programs, script)?;
+            if script == Script::BrowserSites {
+                install_documents(&content, &[])?;
+                install_chooser(&content, programs)?;
+            }
             if is_real {
                 (&[(1001, LARGER)][..], "preferita = nova-browser\n")
             } else {
@@ -2004,6 +2008,14 @@ pub(crate) fn check_shots(directory: &Path) -> Result<(), Error> {
     fs::write(&path, saved)?;
     crate::desktop::compare_shot(directory, &path, "mario-chiusa", None)?;
     Ok(())
+}
+
+/// Il file dato da un sito è nella cartella scelta da mario, intero e con il nome che gli ha dato.
+pub(crate) fn check_download(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let folder = "/utenti/1000/documenti/Viaggi";
+    let path = format!("{folder}/Ricevuta perché 2.txt");
+    expect_file(&volume, &path, nova_net_simulator::sites::RECEIPT)
 }
 
 /// Copia i documenti di un utente in una cartella nuova.

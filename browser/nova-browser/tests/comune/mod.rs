@@ -2,9 +2,11 @@
 
 #![allow(dead_code, reason = "ogni prova ne usa una parte")]
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
-use nova_browser::{Browser, Start};
+use nova_browser::{Browser, Keeper, Start};
 use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Point, Scale, ScreenInfo, Size, TransparencyCost,
 };
@@ -18,6 +20,30 @@ pub(crate) struct Window {
     pub(crate) view: View,
     /// In pixel.
     pub(crate) size: (u32, u32),
+}
+
+#[derive(Default)]
+pub(crate) struct Files {
+    /// Nome proposto e contenuto.
+    pub(crate) asked: Vec<(String, Vec<u8>)>,
+    pub(crate) answer: Option<Option<String>>,
+    pub(crate) refusal: Option<&'static str>,
+}
+
+/// La finestra di sistema con cui si salva un file.
+#[derive(Clone, Default)]
+pub(crate) struct Kept(pub(crate) Rc<RefCell<Files>>);
+
+impl Keeper for Kept {
+    fn ask(&mut self, name: &str, content: &[u8]) -> Result<(), &'static str> {
+        let mut files = self.0.borrow_mut();
+        files.asked.push((name.into(), content.into()));
+        files.refusal.take().map_or(Ok(()), Err)
+    }
+
+    fn answer(&mut self) -> Option<Option<String>> {
+        self.0.borrow_mut().answer.take()
+    }
 }
 
 impl Window {
@@ -49,6 +75,14 @@ impl Window {
         let browser = std::mem::replace(&mut self.browser, Browser::new(start));
         self.browser = browser.with_choices(file.into());
         self.view.invalidate();
+    }
+
+    pub(crate) fn keep_files(&mut self) -> Kept {
+        let kept = Kept::default();
+        let start: Start = Box::new(|_, _| Err(std::io::ErrorKind::Other.into()));
+        let browser = std::mem::replace(&mut self.browser, Browser::new(start));
+        self.browser = browser.with_keeper(Box::new(kept.clone()));
+        kept
     }
 
     /// Scorre un elenco finché il componente si vede tutto.

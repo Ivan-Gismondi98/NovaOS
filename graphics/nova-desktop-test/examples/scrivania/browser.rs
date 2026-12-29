@@ -11,6 +11,7 @@ use nova_net_simulator::sites::{ANCIENT, HOME, NAMES, Sites};
 use nova_net_simulator::tls::{AUTHORITY, REFUSED};
 
 use crate::Outcome;
+use crate::services::Services;
 
 /// La rete di questa prova, e ciò che ora impedisce di usarla.
 #[derive(Default)]
@@ -61,7 +62,7 @@ pub(crate) fn set_obstacle(reason: Option<Reason>) {
 }
 
 /// Le scelte di un utente valgono finché dura la prova.
-pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str) -> Browser {
+pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Services) -> Browser {
     let mut network = INTERNET.get_or_init(Internet::default).local.clone();
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
@@ -69,7 +70,8 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str) -> Browser {
     let mut browser = Browser::new(Box::new(move |size, _| {
         start_local(&engine, size, network.clone(), &[AUTHORITY])
     }))
-    .with_choices(env::temp_dir().join(format!("nova-browser-{}-{user}", process::id())));
+    .with_choices(env::temp_dir().join(format!("nova-browser-{}-{user}", process::id())))
+    .with_keeper(Box::new(services));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));
     browser

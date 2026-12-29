@@ -17,8 +17,8 @@ use std::{env, fs, thread};
 
 use comune::Window;
 use nova_browser::{
-    BACK, CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SETTINGS,
-    SETTINGS_LIST, TAB, start_local,
+    BACK, CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE,
+    SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_engine_client::{FIRST_TAB, OWN_TABS};
@@ -187,6 +187,60 @@ fn check_settings(test: &mut Test) {
     });
 }
 
+/// File dati da un sito, che non prendono il posto della pagina.
+fn check_files(test: &mut Test, seen: &Seen) {
+    let kept = test.window.keep_files();
+    test.open("negozio.prova/scarica", "Scarica");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    let tabs = test
+        .window
+        .nodes()
+        .iter()
+        .filter(|node| node.name == "Scarica")
+        .count();
+    for (y, name) in [(25.0, "Ricevuta perché.txt"), (85.0, "archivio nuovo.zip")] {
+        test.window.click_at(100.0, top + y);
+        test.wait(name, |window| window.has("vuole darti") && window.has(name));
+        test.rest(20);
+        test.save(&format!("file-{y}"));
+        assert_eq!(test.window.browser.title(), Some("Scarica - NOVA Browser"));
+        test.window.click(SAVE);
+        test.wait("dove", |window| window.has("Scegli dove salvarlo"));
+        test.save("file-dove");
+        kept.0.borrow_mut().answer = Some(Some(name.into()));
+        test.wait("salvato", |window| window.has("Salvato come"));
+        test.window.click(STOP);
+        test.rest(10);
+        let now = test
+            .window
+            .nodes()
+            .iter()
+            .filter(|node| node.name == "Scarica")
+            .count();
+        assert_eq!(now, tabs);
+    }
+    let asked = std::mem::take(&mut kept.0.borrow_mut().asked);
+    assert_eq!(
+        asked[0],
+        ("Ricevuta perché.txt".into(), sites::RECEIPT.into())
+    );
+    assert_eq!(asked[1], ("archivio nuovo.zip".into(), b"PK".into()));
+    assert_eq!(seen.with("/ricevuta").len(), 1);
+
+    test.window.click_at(100.0, top + 145.0);
+    test.wait("lungo", |window| window.has("lungo.zip"));
+    test.window.click(SAVE);
+    test.wait("in arrivo", |window| window.has(" kB") || window.has(" MB"));
+    test.save("file-in-arrivo");
+    test.window.click(STOP);
+    test.window.click_at(100.0, top + 205.0);
+    test.wait("tagliato", |window| window.has("tagliato.zip"));
+    test.window.click(SAVE);
+    test.wait("interrotto", |window| window.has("si è interrotto"));
+    test.window.click(STOP);
+    assert!(kept.0.borrow().asked.is_empty());
+}
+
 /// Le schede condividono l'accesso, e una pagina ne apre solo se l'utente ha fatto qualcosa.
 fn check_tabs(test: &mut Test, seen: &Seen) {
     let title = |test: &mut Test, title: &'static str| {
@@ -327,6 +381,7 @@ fn check(test: &mut Test, seen: &Seen) {
     test.window.browser.set_longest_visit(LIMIT);
 
     check_tabs(test, seen);
+    check_files(test, seen);
     test.open("negozio.prova/conto", "Ciao Anna");
     while test.window.find(CLEAR).is_none() {
         test.window.click(BACK);

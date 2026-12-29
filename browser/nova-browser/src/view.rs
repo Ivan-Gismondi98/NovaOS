@@ -10,6 +10,7 @@ use nova_ui::theme::{ResolvedTheme, base};
 use crate::TITLE;
 use crate::address::shown;
 use crate::browser::{Asked, Browser, Cause, Notice, Safety, Shown, plain};
+use crate::downloads;
 use crate::pages;
 use crate::settings;
 
@@ -120,6 +121,8 @@ pub(crate) fn layers(
         layer.modality = Modality::None;
         layers.push(layer);
     }
+    let state = browser.downloads.current.as_ref();
+    layers.extend(state.and_then(|download| downloads::show_state(download, width, height, scale)));
     let dialog_width = (DIALOG_WIDTH * scale).min(width - 2.0 * base::SPACE_4);
     if let Some(remark) = browser.remark {
         layers.push(dialog(
@@ -128,6 +131,8 @@ pub(crate) fn layers(
             vec![Node::button(CONFIRM, "Ho capito", ButtonStyle::Primary)],
             dialog_width,
         ));
+    } else if let Some(download) = browser.downloads.asked() {
+        layers.push(downloads::show_question(download, dialog_width));
     } else if let Some(asked) = browser.question() {
         layers.push(match &asked.question {
             Question::Choice { .. } => {
@@ -461,7 +466,7 @@ fn cut(text: &str) -> String {
     }
 }
 
-fn dialog(title: &str, mut nodes: Vec<Node>, buttons: Vec<Node>, width: f32) -> Layer {
+pub(crate) fn dialog(title: &str, mut nodes: Vec<Node>, buttons: Vec<Node>, width: f32) -> Layer {
     nodes.insert(0, Node::paragraph(title, TextRole::Heading));
     let mut row = vec![Node::spacer().height(Length::Content)];
     row.extend(buttons);

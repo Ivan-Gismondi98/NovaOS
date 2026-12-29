@@ -2356,6 +2356,22 @@ async fn http_network_fetch(
 
     let response_body = response.body.clone();
 
+    // NOVA OS: un file da salvare non è una pagina. Con 204 resta quella di prima.
+    if nova::is_download(request, &response) {
+        let length = response_stream
+            .headers()
+            .get(http::header::CONTENT_LENGTH)
+            .filter(|_| !response_stream.body().is_encoded())
+            .and_then(|length| length.to_str().ok()?.parse().ok());
+        nova::offer(request, &response, length, response_stream.into_body());
+        response.status = HttpStatus::new(StatusCode::NO_CONTENT, Vec::new());
+        response
+            .headers
+            .insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        *response_body.lock() = ResponseBody::Done(vec![]);
+        return response;
+    }
+
     // We're about to spawn a future to be waited on here
     let (done_sender, done_receiver) = unbounded_channel();
     *done_chan = Some((done_sender.clone(), done_receiver));

@@ -12,8 +12,10 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::task::{Context, Poll};
 
+use bytes::Bytes;
 use futures::Future;
-use http::Method;
+use http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use http::{HeaderValue, Method};
 use http::uri::Uri;
 use http_body_util::{BodyExt, Empty};
 use hyper::body::Incoming;
@@ -31,6 +33,7 @@ use servo_url::{ImmutableOrigin, ServoUrl};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tower::Service;
 
+use crate::async_runtime::spawn_task;
 use crate::connector::{BoxedBody, ServoClient};
 
 /// Con chi collegarsi.
@@ -90,6 +93,76 @@ pub(crate) fn check(request: &Request, response: &Response) {
         let Some(failed) = FAILED.get()
     {
         failed(&request.current_url());
+    }
+}
+
+/// Un file che un sito dà da salvare.
+pub struct Offer {
+    pub view: Option<WebViewId>,
+    pub address: ServoUrl,
+    /// Intestazione `Content-Disposition`, che può contenere il nome.
+    pub disposition: Option<Vec<u8>>,
+    /// Byte del file, se il sito lo dice.
+    pub length: Option<u64>,
+    /// Il contenuto, che si legge solo quando lo si chiede. Lasciarlo cadere chiude la connessione.
+    pub parts: Pin<Box<dyn futures::Stream<Item = io::Result<Bytes>> + Send>>,
+}
+
+pub type Offered = Box<dyn Fn(Offer) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+static OFFERED: OnceLock<Offered> = OnceLock::new();
+
+/// Indica chi riceve i file da salvare, una volta sola e prima di avviare Servo. Senza, si mostrano come pagine.
+pub fn set_offered(offered: Offered) -> bool {
+    OFFERED.set(offered).is_ok()
+}
+
+/// La risposta a una pagina è un file da salvare: lo dice il sito, o non si saprebbe mostrare.
+pub(crate) fn is_download(request: &Request, response: &Response) -> bool {
+    let is_page = matches!(
+        request.destination,
+        Destination::Document | Destination::Frame | Destination::IFrame
+    );
+    if !is_page || OFFERED.get().is_none() || !response.status.in_range(200..=299) {
+        return false;
+    }
+    let text = |name| {
+        let value = response.headers.get(name).map(|value: &HeaderValue| value.as_bytes());
+        let first = value.and_then(|value| value.split(|byte| *byte == b';').next());
+        first.map(|first| String::from_utf8_lossy(first).trim().to_ascii_lowercase())
+    };
+    if text(CONTENT_DISPOSITION).is_some_and(|kind| !kind.is_empty() && kind != "inline") {
+        return true;
+    }
+    // Senza un tipo, o con uno che non lo è, Servo guarda il contenuto.
+    let Some(kind) = text(CONTENT_TYPE).filter(|kind| kind.contains('/')) else {
+        return false;
+    };
+    let is_shown = ["text/", "image/", "audio/", "video/", "multipart/", "*/", "unknown/"]
+        .iter()
+        .any(|start| kind.starts_with(start)) ||
+        ["xml", "json", "javascript", "ecmascript", "/ogg", "/x-unknown-content-type"]
+            .iter()
+            .any(|end| kind.ends_with(end));
+    !is_shown || kind == "text/calendar" || kind == "text/csv" || kind == "text/vcard"
+}
+
+/// Consegna il file a chi lo salva.
+pub(crate) fn offer(
+    request: &Request,
+    response: &Response,
+    length: Option<u64>,
+    parts: impl futures::Stream<Item = io::Result<Bytes>> + Send + 'static,
+) {
+    if let Some(offered) = OFFERED.get() {
+        let disposition = response.headers.get(CONTENT_DISPOSITION);
+        spawn_task(offered(Offer {
+            view: request.target_webview_id,
+            address: request.current_url(),
+            disposition: disposition.map(|value| value.as_bytes().to_vec()),
+            length,
+            parts: Box::pin(parts),
+        }));
     }
 }
 
