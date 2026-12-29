@@ -12,8 +12,8 @@ use core::time::Duration;
 
 use nova_linux_abi::Errno;
 use nova_linux_signals::bit;
-use nova_rt::ipc::{self, Handle, wait};
-use nova_rt::{MAX_WAIT, thread};
+use nova_rt::ipc::{self, Handle, SHORT_WAIT, wait};
+use nova_rt::thread;
 
 use crate::files::Open;
 use crate::sockets::Waited;
@@ -159,7 +159,7 @@ impl Pause {
             Event::Handles(handles) => handles.len(),
             _ => 0,
         };
-        count + self.alarms.len() + self.children.len() <= MAX_WAIT
+        count + self.alarms.len() + self.children.len() <= SHORT_WAIT
     }
 
     pub(crate) fn join() -> Self {
@@ -193,7 +193,7 @@ impl Pause {
         let alarms = self.alarms.iter().flatten().map(|alarm| &alarm.0);
         let mut handles: Vec<_> = alarms.chain(&self.children).chain(others).collect();
         // Chi ne ha di più limita la durata, vedere `Linux::listen`.
-        handles.truncate(MAX_WAIT);
+        handles.truncate(SHORT_WAIT);
         if handles.is_empty() {
             let _ = nova_rt::sleep(self.rest().unwrap_or(Duration::MAX));
         } else {
