@@ -5,7 +5,7 @@
 <video id="film" width="640" height="360"></video>
 <p id="state"></p>
 <script>
-  film.src = location.search ? "/colori.webm" : "/minuto.webm";
+  film.src = location.pathname === "/breve" ? "/colori.webm" : "/minuto.webm";
   // Ogni prova riuscita aggiunge la sua lettera. Quando ci sono tutte, il titolo invita a premere sul video.
   const done = new Set();
   const right = (letter, is_right) => {

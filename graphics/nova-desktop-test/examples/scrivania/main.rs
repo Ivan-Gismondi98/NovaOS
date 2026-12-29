@@ -1417,7 +1417,7 @@ fn mario_watches(session: &mut Session) -> Outcome {
     session.browse("Pronto.")?;
     session.look("inizio")?;
     session.line("attendi-con-calma Programmi del motore conservati");
-    let address = "negozio.prova/video?breve";
+    let address = "negozio.prova/breve";
     open_site(session, address, "Premi sul video - ", "video")?;
     session.click_page((200, 100))?;
     session.browse("Finito - ")?;
