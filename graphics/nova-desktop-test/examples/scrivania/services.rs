@@ -30,12 +30,13 @@ use nova_update_search_control::{
     Activity, Choice, Found, Outcome as SearchOutcome, State as Search,
 };
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, State as VpnState, Summary};
+use nova_wifi_protocol::{Failure as WifiFailure, Phase as WifiPhase, Security};
 use rusty_settings::Services as _;
 use rusty_settings::{
     BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
-    Installation, PackageError, PackageFile, Page, Permission, Question, Refusal, Role, SavedVpn,
-    SearchChange, SearchError, Sounds, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
-    WRONG_SOUND, facts, heard,
+    Installation, NearNetwork, PackageError, PackageFile, Page, Permission, Question, Refusal,
+    Role, SavedVpn, SearchChange, SearchError, Sounds, UpdateError, UpdateFile, User, VpnChange,
+    VpnError, Vpns, WRONG_SOUND, Wifi, WifiChange, facts, heard,
 };
 use rusty_shot::Places;
 
@@ -43,7 +44,7 @@ use crate::browser;
 use crate::cards::{Cards, Model};
 use crate::copies::Copies;
 use crate::files;
-use crate::session::{BROWSER, STORE, TERMINAL};
+use crate::session::{BROWSER, STORE, TERMINAL, TOOLS};
 use crate::shell;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
@@ -53,7 +54,12 @@ pub(crate) const MARIO: &str = "cavallo batteria graffetta";
 /// Password di anna, scelta dalle prove del servizio delle identità.
 pub(crate) const PASSWORD: &str = "sole in terrazza";
 
+/// Password delle reti del router, in `network/nova-wifi-router`.
+pub(crate) const WIFI_PASSWORD: &str = "buonasera a tutti";
+
 struct World {
+    /// Assente senza la radio.
+    wifi: Option<Wifi>,
     preferences: Preferences,
     is_changed: bool,
     gestures: Gestures,
@@ -223,6 +229,10 @@ impl Services {
         if shell::is_installed() {
             applications.push(entry(TERMINAL, "RustyTerminal", terminal));
         }
+        if std::env::args().nth(2).as_deref() == Some("terminale-strumenti") {
+            let network = permission(Resource::Network, "Scaricare ciò che chiedi.");
+            applications.push(entry(TOOLS, "Strumenti", vec![network]));
+        }
         if browser::is_installed() {
             let internet = permission(Resource::Network, "Aprire i siti e cercare.");
             // Le applicazioni ordinarie possono avvisare senza chiederlo.
@@ -234,6 +244,7 @@ impl Services {
             applications.push(entry(BROWSER, nova_browser::TITLE, vec![internet, notices]));
         }
         Self(Rc::new(RefCell::new(World {
+            wifi: None,
             preferences,
             is_changed: false,
             gestures: Gestures::default(),
@@ -395,6 +406,56 @@ impl Services {
             entries: entries.map(|vpn| (vpn.id, vpn.name.clone())).collect(),
             state: world.vpns.state,
         }
+    }
+
+    /// Le reti del router, in `network/nova-wifi-router`.
+    pub(crate) fn use_radio(&self, connected: Option<&str>) {
+        let networks = [
+            ("", Security::Wpa2),
+            ("NOVA aperta", Security::Open),
+            ("NOVA diretta", Security::Wpa3),
+            ("NOVA prova", Security::Wpa2),
+            ("NOVA tre", Security::Wpa3),
+        ];
+        self.0.borrow_mut().wifi = Some(Wifi {
+            phase: match connected {
+                Some(_) => WifiPhase::Connected,
+                None => WifiPhase::Idle,
+            },
+            failure: None,
+            is_searching: false,
+            ssid: connected.unwrap_or_default().into(),
+            networks: networks
+                .map(|(name, security)| NearNetwork {
+                    ssid: name.into(),
+                    signal: -50,
+                    security,
+                })
+                .into(),
+            saved: Vec::new(),
+        });
+    }
+
+    pub(crate) fn is_wifi_connected(&self) -> Option<bool> {
+        let world = self.0.borrow();
+        let wifi = world.wifi.as_ref()?;
+        Some(wifi.phase == WifiPhase::Connected)
+    }
+
+    /// Lo stesso Wi-Fi, per i Controlli rapidi.
+    pub(crate) fn quick_wifi(&self) -> Option<nova_desktop::Wifi> {
+        let world = self.0.borrow();
+        let wifi = world.wifi.as_ref()?;
+        let near = wifi.networks.iter().map(|network| &network.ssid);
+        Some(nova_desktop::Wifi {
+            phase: wifi.phase,
+            failure: wifi.failure,
+            ssid: wifi.ssid.clone(),
+            known: near
+                .filter(|ssid| wifi.saved.contains(ssid))
+                .cloned()
+                .collect(),
+        })
     }
 
     /// Dove trovare le applicazioni da installare.
@@ -995,6 +1056,40 @@ impl rusty_settings::Services for Services {
     fn change_cards(&mut self, change: CardChange) -> Result<(), CardError> {
         let world = &mut *self.0.borrow_mut();
         world.cards.change(change, world.now * 60)
+    }
+
+    fn wifi(&mut self) -> Option<Wifi> {
+        self.0.borrow().wifi.clone()
+    }
+
+    /// Senza attese: il servizio vero cerca e si collega in qualche secondo.
+    fn change_wifi(&mut self, change: WifiChange<'_>) -> Result<(), WifiFailure> {
+        let mut world = self.0.borrow_mut();
+        let wifi = world.wifi.as_mut().ok_or(WifiFailure::NoRadio)?;
+        match change {
+            WifiChange::Search => return Ok(()),
+            WifiChange::Connect { ssid, password, .. } => {
+                if password != Some(WIFI_PASSWORD) {
+                    wifi.failure = Some(WifiFailure::WrongPassphrase);
+                    return Ok(());
+                }
+                wifi.saved.push(ssid.into());
+                wifi.ssid = ssid.into();
+            }
+            WifiChange::ConnectSaved(ssid) => wifi.ssid = ssid.into(),
+            WifiChange::Disconnect => wifi.ssid.clear(),
+            WifiChange::Forget(ssid) => {
+                wifi.saved.retain(|saved| saved != ssid);
+                return Ok(());
+            }
+        }
+        wifi.failure = None;
+        wifi.phase = if wifi.ssid.is_empty() {
+            WifiPhase::Idle
+        } else {
+            WifiPhase::Connected
+        };
+        Ok(())
     }
 
     fn vpns(&mut self) -> Option<Vpns> {

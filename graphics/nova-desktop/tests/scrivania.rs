@@ -10,7 +10,7 @@ use std::time::Duration;
 use nova_app_protocol::{Controls, Network, System, Volume};
 use nova_desktop::{
     BAR, Command, DOCK, Document, Documents, End, Finder, Installed, MENU, Menu, NOTE, Part, State,
-    VpnChange, Vpns,
+    VpnChange, Vpns, Wifi, WifiChange,
 };
 use nova_device_access_protocol::{Card, Function, MAX_FUNCTIONS, State as CardState};
 use nova_display_protocol::{
@@ -27,6 +27,7 @@ use nova_ui::theme::{DockPlacement, MinuteOfDay};
 use nova_ui::{Application as _, View};
 use nova_update_search_control::{Choice, Found, State as SearchState};
 use nova_vpn_protocol::{Failure, Phase as VpnPhase};
+use nova_wifi_protocol::{Failure as WifiFailure, Phase as WifiPhase};
 
 /// Barra di uno schermo largo 1280 punti, con il tema indicato.
 struct Desk {
@@ -1017,6 +1018,80 @@ fn quick_controls_show_only_what_is_known() {
 }
 
 #[test]
+fn a_known_wireless_network_is_switched_from_the_quick_controls() {
+    let mut desk = Desk::new("", &["Agenda"]);
+    desk.state.offer_wifi();
+    desk.state.called(Shortcut::Controls);
+    assert_eq!(
+        desk.state.take_commands(),
+        [
+            Command::Wifi(Some(WifiChange::Search)),
+            Command::ReadControls
+        ]
+    );
+    let mut menu = desk.view(Part::Menu);
+    desk.state.controls_read(Some(Controls {
+        network: Some(Network::Unplugged),
+        ..Controls::default()
+    }));
+    let has = |desk: &mut Desk, menu: &mut View, name: &str| {
+        menu.invalidate();
+        let nodes = menu.semantics(&desk.state.face(Part::Menu));
+        nodes.iter().any(|node| node.name == name)
+    };
+    // Senza una scheda Wi-Fi la rete può arrivare solo dal cavo.
+    desk.state.wifi_read(None, true);
+    assert!(has(&mut desk, &mut menu, "Cavo scollegato"));
+
+    let mut wifi = Wifi {
+        phase: WifiPhase::Idle,
+        failure: None,
+        ssid: Vec::new(),
+        known: Vec::new(),
+    };
+    desk.state.wifi_read(Some(wifi.clone()), true);
+    assert!(has(&mut desk, &mut menu, "Non collegata"));
+    assert!(has(&mut desk, &mut menu, "Non collegato"));
+
+    wifi.known = vec![b"Casa".to_vec(), b"Ufficio".to_vec()];
+    desk.state.wifi_read(Some(wifi.clone()), true);
+    menu.invalidate();
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Wi-Fi Ufficio");
+    let connect = WifiChange::Connect(b"Ufficio".to_vec());
+    assert_eq!(commands, [Command::Wifi(Some(connect))]);
+    // Finché non c'è risposta non si chiede altro.
+    assert_eq!(desk.click(Part::Menu, Some(&mut menu), "Wi-Fi Casa"), []);
+
+    wifi.phase = WifiPhase::Connected;
+    wifi.ssid = b"Ufficio".to_vec();
+    desk.state.wifi_read(Some(wifi.clone()), true);
+    assert!(!has(&mut desk, &mut menu, "Wi-Fi Casa"));
+    let commands = desk.click(Part::Menu, Some(&mut menu), "Wi-Fi Ufficio");
+    assert_eq!(commands, [Command::Wifi(Some(WifiChange::Disconnect))]);
+
+    wifi.phase = WifiPhase::Idle;
+    wifi.failure = Some(WifiFailure::Silence);
+    desk.state.wifi_read(Some(wifi.clone()), true);
+    let failed = "Il Wi-Fi non si è collegato: nelle Impostazioni c'è il motivo.";
+    assert!(has(&mut desk, &mut menu, failed));
+    desk.state.wifi_read(Some(wifi.clone()), false);
+    let refused = "Il Wi-Fi non ha accettato la richiesta. Riprova dalle Impostazioni.";
+    assert!(has(&mut desk, &mut menu, refused));
+
+    // Una scelta fatta mentre lo stato si rilegge non va persa.
+    wifi.failure = None;
+    desk.state.wifi_read(Some(wifi.clone()), true);
+    desk.state.set_now(desk.state.next_change().unwrap());
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::ReadControls, Command::Wifi(None)]);
+    menu.invalidate();
+    assert_eq!(desk.click(Part::Menu, Some(&mut menu), "Wi-Fi Casa"), []);
+    desk.state.wifi_read(Some(wifi), true);
+    let connect = WifiChange::Connect(b"Casa".to_vec());
+    assert_eq!(desk.state.take_commands(), [Command::Wifi(Some(connect))]);
+}
+
+#[test]
 fn a_vpn_is_switched_from_the_quick_controls() {
     let mut desk = Desk::new("", &["Agenda"]);
     desk.state.offer_vpns();
@@ -1078,13 +1153,26 @@ fn a_vpn_is_switched_from_the_quick_controls() {
     let failed = "La VPN non si è collegata: nelle Impostazioni c'è il motivo.";
     assert!(has(&mut desk, failed));
     desk.state.vpn_refused(Failure::Locked);
-    desk.state.vpns_read(Some(vpns));
+    desk.state.vpns_read(Some(vpns.clone()));
     let refused = "La VPN non ha accettato la richiesta. Riprova dalle Impostazioni.";
     assert!(has(&mut desk, refused));
     // Il servizio non c'è più.
     desk.state.vpns_read(None);
     let mut menu = desk.view(Part::Menu);
     assert_eq!(switches(&mut menu, &mut desk), [""; 0]);
+
+    // Una scelta fatta mentre lo stato si rilegge non va persa.
+    desk.state.vpns_read(Some(vpns.clone()));
+    desk.state.controls_read(Some(Controls::default()));
+    desk.state.set_now(desk.state.next_change().unwrap());
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::ReadControls, Command::ReadVpns]);
+    let mut menu = desk.view(Part::Menu);
+    let name = switches(&mut menu, &mut desk).remove(0);
+    assert_eq!(desk.click(Part::Menu, Some(&mut menu), &name), []);
+    desk.state.vpns_read(Some(vpns));
+    let commands = desk.state.take_commands();
+    assert!(matches!(commands[..], [Command::ChangeVpn(_)]));
 }
 
 #[test]

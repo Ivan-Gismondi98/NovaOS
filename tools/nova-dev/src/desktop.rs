@@ -48,6 +48,8 @@ pub(crate) enum Script {
     Network,
     /// VPN aggiunta da un file, usata ed eliminata.
     Vpn,
+    /// Reti Wi-Fi scelte dalle Impostazioni e dai Controlli rapidi, con un router vero.
+    Wifi,
     /// Una nuova versione del sistema installata da un file, e provata dopo il riavvio.
     Updates,
     /// Una nuova versione cercata in rete, annunciata sulla scrivania e scaricata.
@@ -80,6 +82,8 @@ pub(crate) enum Script {
     Shell,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
+    /// Come la precedente, con git e Python, più memoria e la rete solo se concessa.
+    Tools,
     /// Permessi chiesti al primo avvio di un'applicazione.
     Permissions,
     /// Notifiche di un'applicazione e del sistema, e le scelte dell'utente.
@@ -163,6 +167,7 @@ impl Script {
             Self::Settings => "impostazioni",
             Self::Network => "impostazioni-rete",
             Self::Vpn => "impostazioni-vpn",
+            Self::Wifi => "impostazioni-wifi",
             Self::Updates => "impostazioni-aggiornamenti",
             Self::Search => "impostazioni-ricerca",
             Self::Packages => "impostazioni-applicazioni",
@@ -179,6 +184,7 @@ impl Script {
             Self::WordCraft => "wordcraft",
             Self::Shell => "shell-dal-vivo",
             Self::Terminal => "terminale",
+            Self::Tools => "terminale-strumenti",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
@@ -269,6 +275,10 @@ pub(crate) fn check_vpn(directory: &Path, log: &Path, end: Instant) -> Result<()
     check(Script::Vpn, directory, log, end)
 }
 
+pub(crate) fn check_wifi(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Wifi, directory, log, end)
+}
+
 pub(crate) fn check_updates(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Updates, directory, log, end)
 }
@@ -318,6 +328,10 @@ pub(crate) fn compare_shot(
 
 pub(crate) fn check_shell(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Shell, directory, log, end)
+}
+
+pub(crate) fn check_tools(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Tools, directory, log, end)
 }
 
 pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

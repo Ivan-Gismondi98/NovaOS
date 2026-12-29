@@ -15,7 +15,7 @@ Le applicazioni di ArtCraft, richieste per RustyStore, sono programmi in Rust pe
 |---|---|---|
 | Disegno | Il pacchetto contiene Mesa `lavapipe`, che esegue Vulkan con il processore e consegna le immagini in memoria condivisa | Il sistema non cambia e il programma non riceve alcun accesso alla scheda grafica |
 | Programma | L'archivio ufficiale, con versione e impronta fissate nel codice, senza modifiche | Nome e marchio sono dei loro autori, e le copie non ufficiali in circolazione sono molte |
-| Memoria | Nuova chiave del manifesto `memoria`, da 128 a 2048 MiB, solo per i programmi con `finestre = sì` | Il limite resta basso per gli altri. RustyStore e le Impostazioni mostrano la quantità prima di installare |
+| Memoria | Nuova chiave del manifesto `memoria`, da 128 a 2048 MiB, solo per i programmi con `finestre = sì`. Dal 29 dicembre 2026 anche con `terminale = sì`, per la seconda tappa del piano approvato per il terminale | Il limite resta basso per gli altri. RustyStore e le Impostazioni mostrano la quantità prima di installare |
 | Avvio | L'applicazione non si apre se non è libera almeno la memoria dichiarata | Finita la memoria il programma si chiude senza poter salvare |
 | Documenti | Se può modificarli, un programma con finestre ha `/documenti` come cartella iniziale. Preferenze e copie temporanee restano in `/dati`, con le variabili `XDG_…_HOME` | WordCraft propone di salvare nella cartella iniziale: in `/dati` l'utente non ritroverebbe il file. Un programma che ignora quelle variabili può lasciare file nascosti tra i documenti |
 | Pubblicazione | Nessuna: il pacchetto si prepara in locale | Richiede la chiave definitiva, il controllo delle licenze e un'autorizzazione separata |

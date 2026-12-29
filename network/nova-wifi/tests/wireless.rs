@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use nova_wifi::{
-    Address, Credentials, Failure, Passphrase, Phase, Problem, Reception, Ssid, Wireless,
+    Address, Choice, Credentials, Failure, Passphrase, Phase, Problem, Reception, Ssid, Wireless,
 };
 
 const OWN: Address = Address([0x02, 0, 0, 0, 0, 0x01]);
@@ -19,6 +19,8 @@ struct Point {
     signal: i8,
     name: &'static str,
     is_on: bool,
+    /// Dice il proprio nome solo a chi la chiama.
+    is_hidden: bool,
     /// Protezione annunciata. Vuota se la rete è aperta.
     security: &'static [u8],
     joined: u32,
@@ -32,6 +34,7 @@ impl Point {
             signal,
             name,
             is_on: true,
+            is_hidden: false,
             security: &[],
             joined: 0,
         }
@@ -52,10 +55,15 @@ impl Point {
     }
 
     fn announcement(&self, subtype: u8, to: Address) -> Vec<u8> {
+        let name = if self.is_hidden && subtype == 8 {
+            ""
+        } else {
+            self.name
+        };
         let mut body = vec![0; 8];
         body.extend([100, 0, 1, 0]);
-        body.extend([0, self.name.len() as u8]);
-        body.extend(self.name.as_bytes());
+        body.extend([0, name.len() as u8]);
+        body.extend(name.as_bytes());
         body.extend([3, 1, self.channel]);
         body.extend(self.security);
         self.management(subtype, to, &body)
@@ -64,6 +72,9 @@ impl Point {
     fn answer(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
         let is_for_us = bytes[4..10] == self.address().0;
         match bytes[0] >> 4 {
+            4 if self.is_hidden && !bytes.windows(4).any(|part| part == self.name.as_bytes()) => {
+                None
+            }
             4 => Some(self.announcement(5, OWN)),
             11 if is_for_us => Some(self.management(11, OWN, &[0, 0, 2, 0, 0, 0])),
             0 if is_for_us && bytes[0] == 0 => {
@@ -72,6 +83,15 @@ impl Point {
             }
             _ => None,
         }
+    }
+}
+
+fn choice(ssid: Ssid, credentials: Credentials) -> Choice {
+    Choice {
+        ssid,
+        credentials,
+        is_hidden: false,
+        needs_wpa3: false,
     }
 }
 
@@ -138,7 +158,8 @@ impl World {
 
     fn connect(&mut self, name: &str) {
         let name = Ssid::new(name.as_bytes()).unwrap();
-        self.computer.connect(name, Credentials::None, self.now);
+        self.computer
+            .connect(choice(name, Credentials::None), self.now);
     }
 }
 
@@ -219,12 +240,35 @@ fn wrong_choices_end_with_a_reason() {
     let name = Ssid::new(b"Casa").unwrap();
     let passphrase = Passphrase::new("buongiorno", &name).unwrap();
     let credentials = Credentials::Passphrase(passphrase);
-    world.computer.connect(name, credentials, world.now);
+    world.computer.connect(choice(name, credentials), world.now);
     assert_eq!(world.computer.problem(), None);
     world.wait(SECOND, |computer| computer.phase() == Phase::Idle);
     assert_eq!(world.computer.problem(), Some(Problem::Security));
     assert_eq!(world.points[0].joined, 0);
-    assert_eq!(world.computer.target(), None);
+    assert!(world.computer.target().is_none());
+}
+
+#[test]
+fn a_hidden_network_is_joined_only_by_calling_it() {
+    let mut point = Point::new(NEAR, 6, -40, "Casa");
+    point.is_hidden = true;
+    let mut world = World::new(vec![point]);
+    world.connect("Casa");
+    world.wait(SECOND, |computer| computer.phase() == Phase::Idle);
+    assert_eq!(world.computer.problem(), Some(Problem::NotFound));
+    assert_eq!(world.computer.networks()[0].ssid, None);
+
+    let name = Ssid::new(b"Casa").unwrap();
+    let hidden = Choice {
+        is_hidden: true,
+        ..choice(name, Credentials::None)
+    };
+    world.computer.connect(hidden, world.now);
+    world.wait(SECOND, |computer| computer.phase() == Phase::Connected);
+    world.points[0].is_on = false;
+    world.wait(11 * SECOND, |computer| computer.phase() == Phase::Waiting);
+    world.points[0].is_on = true;
+    world.wait(31 * SECOND, |computer| computer.phase() == Phase::Connected);
 }
 
 const WPA2: &[u8] = &[
@@ -247,7 +291,7 @@ fn a_weaker_twin_is_never_joined() {
         let name = Ssid::new(b"Casa").unwrap();
         let passphrase = Passphrase::new("buongiorno", &name).unwrap();
         let credentials = Credentials::Passphrase(passphrase);
-        world.computer.connect(name, credentials, world.now);
+        world.computer.connect(choice(name, credentials), world.now);
         while world.now < 20 * SECOND {
             world.step();
             // Neanche se quella vera smette di farsi sentire.
@@ -255,6 +299,19 @@ fn a_weaker_twin_is_never_joined() {
         }
         assert_eq!(world.points[0].joined == 0, has_wpa3);
     }
+    // Lo si può sapere da un collegamento precedente.
+    let mut twin = Point::new(NEAR, 1, -30, "Casa");
+    twin.security = WPA2;
+    let mut world = World::new(vec![twin]);
+    let name = Ssid::new(b"Casa").unwrap();
+    let passphrase = Passphrase::new("buongiorno", &name).unwrap();
+    let known = Choice {
+        needs_wpa3: true,
+        ..choice(name, Credentials::Passphrase(passphrase))
+    };
+    world.computer.connect(known, world.now);
+    world.wait(SECOND, |computer| computer.phase() == Phase::Idle);
+    assert_eq!(world.computer.problem(), Some(Problem::Security));
 }
 
 #[test]

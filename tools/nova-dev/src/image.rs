@@ -412,7 +412,7 @@ fn uses_manager(scenario: &Scenario) -> bool {
 /// moduli non possono essere di più.
 fn device_programs(scenario: &Scenario) -> [(&'static str, &'static str, &'static str); 14] {
     DEVICE_PROGRAMS.map(|program| match program.0 {
-        "nova-random-driver" if scenario.devices == Devices::Wifi => (
+        "nova-random-driver" if scenario.devices.has_radio() => (
             "nova-simulated-radio",
             "::/nova/driver-wifi.elf",
             "driver-wifi",

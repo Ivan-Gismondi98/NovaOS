@@ -21,8 +21,6 @@ const NETWORK: &str = "rete";
 /// Con cui la shell di NOVA OS chiede di aprire le applicazioni: vedere `applications/nova-app-manager`. I programmi per
 /// Linux non lo ricevono.
 const APPLICATIONS: &str = "applicazioni";
-/// Il resto della memoria ricevuta serve alla finestra.
-const MEMORY: u64 = 64 << 20;
 /// Alla chiusura i programmi possono salvare ciò che stavano facendo.
 const GOODBYE: Duration = Duration::from_secs(1);
 /// Percorso che `userland/nova-launcher` dà alla shell di NOVA OS.
@@ -41,8 +39,9 @@ struct Hosted {
 }
 
 impl Hosted {
-    /// Avvia `command` con gli argomenti `arguments`, nelle cartelle di questo programma.
-    fn start(command: &str, arguments: &[String]) -> Result<Self, Box<dyn Error>> {
+    /// Avvia `command` con gli argomenti `arguments`, nelle cartelle di questo programma. Può usare `memory` byte: il resto
+    /// di quelli ricevuti serve alla finestra.
+    fn start(command: &str, arguments: &[String], memory: u64) -> Result<Self, Box<dyn Error>> {
         let failed = |error| format!("terminale: {error:?}");
         let mut host = Host::new(size(24, 80, (0, 0))).map_err(failed)?;
         let start = host.prepare().map_err(failed)?;
@@ -58,7 +57,7 @@ impl Hosted {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .max_memory(MEMORY)
+            .share_memory(memory)
             .service(nova_terminal_client::SERVICE, give(start.terminal.0));
         if is_native {
             command.writes_to(give(start.output.0))?;
@@ -177,17 +176,17 @@ fn size(rows: usize, columns: usize, (width, height): (u16, u16)) -> Size {
     }
 }
 
-/// Argomenti: nome dell'applicazione, programma da avviare e i suoi argomenti.
+/// Argomenti: nome dell'applicazione, byte di memoria che può usare, programma da avviare e i suoi argomenti.
 pub fn run() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args().skip(1).collect();
-    let [name, command, arguments @ ..] = &arguments[..] else {
+    let [name, memory, command, arguments @ ..] = &arguments[..] else {
         return Err("manca il programma da avviare".into());
     };
     let display = take_service(nova_display_client::SERVICE)
         .and_then(Handle::from_raw)
         .ok_or("nessuno schermo")?;
     let door = Door(Channel(display));
-    let program = Hosted::start(command, arguments)?;
+    let program = Hosted::start(command, arguments, memory.parse()?)?;
     let mut terminal = Terminal::new(name.as_str(), Box::new(program));
     let points =
         |(width, height)| nova_display_client::Size::new(width, height).ok_or("dimensioni");

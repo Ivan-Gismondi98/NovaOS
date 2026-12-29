@@ -22,4 +22,4 @@ pub use frame::{Address, MAX_ETHERNET};
 pub use keys::{Credentials, Passphrase};
 pub use scan::{MAX_NETWORKS, Network, Reception, Scan, probe_request};
 pub use station::{Failure, Refused, State, Station};
-pub use wireless::{Phase, Problem, Wireless};
+pub use wireless::{Choice, Phase, Problem, Wireless};

@@ -110,11 +110,13 @@ impl Scan {
         }
     }
 
-    /// Reti trovate, dal segnale più forte.
+    /// Reti trovate, dal segnale più forte. A parità di segnale vale il nome: l'elenco non cambia ordine da solo.
     #[must_use]
     pub fn networks(mut self) -> Vec<Network> {
-        self.0
-            .sort_by_key(|network| core::cmp::Reverse(network.signal));
+        self.0.sort_by(|one, other| {
+            let signal = other.signal.cmp(&one.signal);
+            signal.then_with(|| one.ssid.cmp(&other.ssid))
+        });
         self.0
     }
 }

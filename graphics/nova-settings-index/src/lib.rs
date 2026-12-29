@@ -14,6 +14,7 @@ pub enum Page {
     Sounds,
     Applications,
     Network,
+    Wifi,
     Vpn,
     Account,
     Time,
@@ -24,7 +25,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Look,
         Self::Desktop,
         Self::Screens,
@@ -33,6 +34,7 @@ impl Page {
         Self::Sounds,
         Self::Applications,
         Self::Network,
+        Self::Wifi,
         Self::Vpn,
         Self::Account,
         Self::Time,
@@ -53,6 +55,7 @@ impl Page {
             Self::Sounds => "Suoni",
             Self::Applications => "Applicazioni e permessi",
             Self::Network => "Rete",
+            Self::Wifi => "Wi-Fi",
             Self::Vpn => "VPN",
             Self::Account => "Account",
             Self::Time => "Data e ora",
@@ -74,6 +77,7 @@ impl Page {
             Self::Sounds => "volume",
             Self::Applications => "shield",
             Self::Network => "network",
+            Self::Wifi => "wifi",
             Self::Vpn => "vpn",
             Self::Account => "user",
             Self::Time => "clock",
@@ -96,6 +100,7 @@ impl Page {
             Self::Sounds => "suoni",
             Self::Applications => "applicazioni",
             Self::Network => "rete",
+            Self::Wifi => "wifi",
             Self::Vpn => "vpn",
             Self::Account => "account",
             Self::Time => "ora",
@@ -113,7 +118,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 46] = [
+const SETTINGS: [(&str, &str, Page); 49] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -266,6 +271,21 @@ const SETTINGS: [(&str, &str, Page); 46] = [
         "Schede collegate",
         "thunderbolt pci express autorizza revoca periferica scheda disco sicurezza",
         Page::Cards,
+    ),
+    (
+        "Wi-Fi",
+        "wifi wireless rete senza fili collega scollega password segnale",
+        Page::Wifi,
+    ),
+    (
+        "Reti Wi-Fi conservate",
+        "wifi password dimentica elimina automatico",
+        Page::Wifi,
+    ),
+    (
+        "Collega a una rete Wi-Fi nascosta",
+        "wifi nome ssid altra rete",
+        Page::Wifi,
     ),
     (
         "VPN",

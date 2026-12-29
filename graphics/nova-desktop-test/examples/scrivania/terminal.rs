@@ -18,9 +18,18 @@ pub(crate) struct Shell {
     /// `attesa` ripete ogni riga finché non viene interrotto.
     is_waiting: bool,
     ending: Option<Ending>,
+    /// L'utente ha concesso la rete all'applicazione.
+    has_network: bool,
 }
 
 impl Shell {
+    pub(crate) fn new(has_network: bool) -> Self {
+        Self {
+            has_network,
+            ..Self::default()
+        }
+    }
+
     fn enter(&mut self) {
         if std::mem::take(&mut self.has_marks) {
             self.shown += &format!("\r{PROMPT}{}", self.line);
@@ -33,6 +42,10 @@ impl Shell {
         }
         match line.as_str() {
             "colori" => self.shown += &COLORS.replace('\n', "\r\n"),
+            "memoria" => self.shown += "300 MiB scritti\r\n",
+            "versioni" => self.shown += "Prima nota\r\n",
+            "rete" if self.has_network => self.shown += "Rete concessa: ciao\r\n",
+            "rete" => self.shown += "Rete negata\r\n",
             "attesa" => {
                 self.shown += "In attesa\r\n";
                 self.is_waiting = true;

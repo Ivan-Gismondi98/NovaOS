@@ -20,6 +20,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
 | Applicazioni e permessi | Per ogni applicazione installata, la versione, i permessi che chiede, il motivo e un interruttore. Un amministratore [ne installa e ne rimuove](#installare-applicazioni) |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
+| [Wi-Fi](#wi-fi) | Rete in uso, reti vicine, reti conservate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
 | [Data e ora](#data-e-ora) | Fuso orario; per un amministratore, data e ora del computer, anche da un server in rete |
 | [Copie di sicurezza](#copie-di-sicurezza) | Disco delle copie, chiave di recupero, copia immediata e documenti da ripristinare |
@@ -89,6 +90,19 @@ Mostra lo stato del collegamento e gli indirizzi, che si aggiornano da soli. Le 
 **Nomi cifrati** nasconde a chi gestisce la rete i nomi dei siti cercati. Si scrivono l'indirizzo del server scelto e il nome del suo certificato, come `9.9.9.9 dns.esempio.it`. All'inizio è spento, e NOVA OS non suggerisce un server: chi lo gestisce vede tutti i nomi. La pagina dice se il server risponde; se non risponde i nomi non si trovano, e nessuno torna in chiaro. Vedere la [decisione 0283](../decisions/0283-nomi-cifrati.md).
 
 Un amministratore riscrive la propria password prima di cambiarle, di nuovo dopo 5 minuti o cambiando pagina. Gli altri le vedono soltanto. Le scelte sono nella [decisione 0152](../decisions/0152-pagina-della-rete.md).
+
+## Wi-Fi
+
+![Il Wi-Fi in NOVA OS: a sinistra la rete accesa dai Controlli rapidi in NOVA Pure, a destra la pagina Wi-Fi in NOVA Deep Blue](../design/prototipo/nova-os-wifi.jpg)
+
+*Schermate reali in QEMU, affiancate. La scheda è simulata, il router è una macchina virtuale con Linux.*
+
+1. La pagina cerca le reti vicine e ne mostra protezione e segnale. Quelle con una protezione superata, o che chiedono un nome utente, non si possono scegliere.
+2. «Collega» chiede la password. Se la rete la accetta, si conserva cifrata; altrimenti la pagina dice perché il collegamento non è riuscito.
+3. Dopo ogni accesso il computer si collega da solo a una delle reti conservate. «Dimentica» elimina la password.
+4. «Rete nascosta» serve per una rete che non mostra il proprio nome.
+
+Una rete aperta si può usare dopo un avviso, ma non si conserva. Ogni utente vede solo le proprie reti conservate; un ospite non può scegliere la rete. Come funziona e con quali reti: [Wi-Fi](../network/wifi.md). Le scelte sono nella [decisione 0312](../decisions/0312-reti-wifi-e-password.md).
 
 ## VPN
 
@@ -166,6 +180,8 @@ Nello scenario `impostazioni-vpn`, con un server WireGuard simulato:
 - `mario` sceglie il file, legge il riassunto, riscrive la password, si collega, spegne la VPN dai Controlli rapidi e la elimina;
 - `anna`, utente standard, non può aggiungerne e non vede quella di `mario`;
 - nel registro ci sono le quattro operazioni, senza nome né server, e tra i segreti non si legge nulla della VPN.
+
+Nello scenario `impostazioni-wifi`, con un router Linux, le prove descritte in [Wi-Fi](../network/wifi.md#prove).
 
 Nello scenario `impostazioni-applicazioni`:
 
@@ -278,7 +294,7 @@ Il disco del sistema non si può revocare. Le prese Thunderbolt non sono ancora 
 
 ## Limiti attuali
 
-- Gli indirizzi si vedono ma non si scelgono: li assegna il router. Manca il Wi-Fi.
+- Gli indirizzi si vedono ma non si scelgono: li assegna il router. La pagina Wi-Fi funziona solo con la scheda simulata, finché manca il driver di una vera.
 - La data non si può leggere dalla rete. Se Windows, sullo stesso computer, sposta l'orologio per l'ora legale, va regolata di nuovo.
 - Non tutti i fusi orari sono nell'elenco: per gli altri si sceglie un luogo con la stessa ora.
 - Le disposizioni della tastiera sono dodici: mancano, tra le altre, quelle svizzera, portoghese e persiana, e la scrittura di cinese, giapponese e coreano.

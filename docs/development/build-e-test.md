@@ -249,7 +249,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |
 | `vpn` | [VPN](../network/vpn-wireguard.md) con le conferme di un amministratore, un server che tace, l'orologio riportato indietro, servizi che si interrompono e controllo di ciò che passa sul cavo |
-| `wifi` | [Wi-Fi](../network/wifi.md) con una scheda simulata e un router Linux in un'altra macchina virtuale: ricerca, password sbagliata, collegamento con WPA2 e WPA3, interruzione, passaggio al cavo, falsa chiusura. La prima volta scarica circa 150 MB |
+| `wifi` | [Wi-Fi](../network/wifi.md) con una scheda simulata e un router Linux in un'altra macchina virtuale: ricerca, password sbagliata, collegamento con WPA2 e WPA3, interruzione, passaggio al cavo, falsa chiusura, password conservate e rete nascosta. La prima volta scarica circa 150 MB |
 | `riparazione-esterna` | [Riparazione](../storage/riparazione-dischi.md) di un disco USB danneggiato, con i dischi tolti durante il lavoro, e un volume ext4 [allungato](../storage/riparazione-dischi.md#allungare-un-volume) |
 | `installazione-guidata` | [Installazione guidata](../boot/supporto.md#installazione-guidata) dal supporto, con mouse e tastiera, su un disco che contiene altro |
 | `installazione-voce` | La stessa installazione con la sola tastiera, ascoltando il [lettore dello schermo](../boot/supporto.md#lettore-dello-schermo) da una scheda audio |
@@ -278,6 +278,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `impostazioni` | [Impostazioni](../apps/impostazioni.md) con mouse e tastiera: le scelte valgono subito e restano sul disco |
 | `impostazioni-rete` | [Pagina Rete](../apps/impostazioni.md#rete): un amministratore rende privata la rete e blocca un'applicazione, un altro utente non può cambiarlo |
 | `impostazioni-vpn` | [Pagina VPN](../apps/impostazioni.md#vpn): una VPN aggiunta da un file, collegata, spenta dai Controlli rapidi ed eliminata |
+| `impostazioni-wifi` | [Pagina Wi-Fi](../apps/impostazioni.md#wi-fi): password sbagliata e giusta, rete lasciata e ritrovata dai Controlli rapidi, un altro utente che non vede le reti conservate |
 | `impostazioni-applicazioni` | [Applicazioni da un file](../apps/impostazioni.md#installare-applicazioni): file alterati rifiutati, una installata, aperta e aggiornata, una rimossa |
 | `impostazioni-schede` | [Pagina Schede collegate](../apps/impostazioni.md#schede-collegate): una scheda di rete e un disco collegati a computer acceso, autorizzati, ricordati e revocati |
 | `impostazioni-ricerca` | Domanda sulla [ricerca giornaliera](../apps/impostazioni.md#dalla-rete), avviso, scaricamento da un server fuori dalla rete locale, riavvio e conferma |
@@ -289,6 +290,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `suoni-spenti` | Riavvio e spegnimento senza attese, con i suoni di avvio e spegnimento spenti o con il computer in silenzio |
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
 | `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
+| `terminale-strumenti` | `git` e Python di Ubuntu in RustyTerminal: più memoria con [`memoria`](../apps/pacchetti.md), e la rete solo se concessa |
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, il volume di un altro allungato, e uno nuovo creato, eliminato e creato di nuovo |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |

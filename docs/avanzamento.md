@@ -177,7 +177,7 @@ Peso 4, conclusa.
 - QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
 - QEMU, `wifi`: Wi-Fi con WPA3, con una scheda simulata e un router Linux
 - da fare: driver per una scheda Wi-Fi vera
-- da fare: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
+- QEMU, `impostazioni-wifi`: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
 - QEMU, `vpn`: chiavi della VPN conservate cifrate, con la conferma di un amministratore e il registro
@@ -280,6 +280,7 @@ Peso 8, in corso.
 - QEMU, `shell`: shell di NOVA OS compatibile con bash, che esegue script
 - QEMU, `shell-dal-vivo`: la shell di NOVA OS in RustyTerminal, da usare dal vivo
 - QEMU, `shell-dal-vivo`: comandi di base per i file da usare nella shell
+- QEMU, `terminale-strumenti`: programmi per Linux da terminale con più memoria e la rete solo se concessa
 - QEMU, `shell-dal-vivo`: applicazioni installate aperte dalla shell scrivendone il nome
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera
