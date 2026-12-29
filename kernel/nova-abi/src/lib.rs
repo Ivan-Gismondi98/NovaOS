@@ -206,6 +206,11 @@ pub enum Call {
     /// impiegare decine di millisecondi. L'errore è [`CallError::Unavailable`] se il kernel non riesce a raccogliere
     /// abbastanza valori imprevedibili. Argomenti: indirizzo e byte, da 1 a [`MAX_RANDOM`].
     Random = 49,
+    /// Segnala un evento, una volta sola, appena le pagine in uso di questo processo e dei suoi discendenti sono meno del
+    /// primo numero o più del secondo: anche subito, se lo sono già. Prende il posto della richiesta precedente; con zero
+    /// come handle la toglie soltanto. Argomenti: handle dell'evento, con il diritto [`Rights::SIGNAL`], e i due numeri di
+    /// pagine, da confrontare con [`Usage::pages`].
+    WatchMemory = 50,
 }
 
 /// Byte che si possono chiedere insieme a [`Call::Random`].
@@ -384,6 +389,7 @@ impl Call {
             Self::ReadPort,
             Self::WritePort,
             Self::Random,
+            Self::WatchMemory,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -495,10 +501,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..50 {
+        for number in 0..51 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(50), None);
+        assert_eq!(Call::from_number(51), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

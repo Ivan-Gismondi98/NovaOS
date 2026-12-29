@@ -32,14 +32,14 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 309 voci, 8 sono complete, 232 funzionano solo in QEMU e 69 sono da fare.
+Su 310 voci, 8 sono complete, 233 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
 | 0 | Fondazioni e ambiente di sviluppo | `████████░░` 83% | 5 | 0 | 1 | 1 | conclusa |
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
 | 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
-| 3 | Memoria | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
+| 3 | Memoria | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
@@ -92,6 +92,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
+- Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
 - Legge i programmi caricati all'avvio dove si trovano, senza copiarli: resta più memoria per quelli grandi.
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.

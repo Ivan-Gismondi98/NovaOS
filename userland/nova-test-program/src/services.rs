@@ -5,7 +5,9 @@ use core::time::Duration;
 
 use nova_rt::ipc::{Channel, Event, Handle, wait};
 use nova_rt::memory::SharedMemory;
-use nova_rt::process::{Launch, Limits, Outcome, Priority, Process, Program, own_usage, usage};
+use nova_rt::process::{
+    Launch, Limits, Outcome, Priority, Process, Program, own_usage, usage, watch_memory,
+};
 use nova_rt::{Call, CallError, Rights};
 
 use crate::behavior::Behavior;
@@ -83,6 +85,48 @@ fn check_usage(program: &Program) {
     expect(usage(&child.0), CallError::Closed);
 }
 
+/// Un programma sa quando la sua memoria, con quella di chi ha avviato, esce da un intervallo.
+fn check_memory_watch(program: &Program) {
+    const SIZE: usize = 64 * 4096;
+    let event = ok(Event::new());
+    let is_told = || match wait(&[&event.0], Some(Duration::from_millis(100))) {
+        Ok(_) => true,
+        Err(CallError::TimedOut) => false,
+        Err(error) => panic!("avviso non atteso: {error:?}"),
+    };
+    let used = ok(own_usage()).pages;
+    ok(watch_memory(&event, 0..=used + 40));
+    assert!(!is_told(), "avviso senza motivo");
+    let memory = ok(SharedMemory::new(SIZE));
+    assert!(is_told() && !is_told(), "memoria cresciuta senza avviso");
+    ok(watch_memory(&event, used + 40..=u64::MAX));
+    assert!(!is_told(), "avviso senza motivo");
+    drop(memory);
+    assert!(is_told(), "memoria restituita senza avviso");
+    // Conta anche ciò che usano gli altri, e chi è già fuori lo sa subito.
+    ok(watch_memory(&event, 0..=used + PAGES / 2));
+    let child = ok(program.start(PAGES, [Behavior::Spin as u64, 0], None));
+    assert!(is_told(), "programma avviato senza avviso");
+    ok(watch_memory(&event, 0..=0));
+    assert!(is_told(), "limite già superato");
+    ok(watch_memory(&event, 0..=used));
+    ok(child.stop());
+    let _ = wait_outcome(&child);
+    let watched = ok(event.0.duplicate(Rights::WAIT));
+    for (handle, error) in [
+        (watched.raw(), CallError::Rights),
+        (child.0.raw(), CallError::Rights),
+        (ok(SharedMemory::new(4096)).0.raw(), CallError::Rights),
+        (u64::MAX, CallError::Handle),
+    ] {
+        expect(raw(Call::WatchMemory, [handle, 0, 0]), error);
+    }
+    let _ = is_told();
+    ok(raw(Call::WatchMemory, [0; 3]));
+    drop(ok(SharedMemory::new(SIZE)));
+    assert!(!is_told(), "richiesta non tolta");
+}
+
 pub(crate) fn start_programs(handle: u64) {
     let owner = channel(handle);
     let program = Program(one_handle(ok(owner.receive(&mut [], None))));
@@ -116,6 +160,7 @@ pub(crate) fn start_programs(handle: u64) {
     ok(child.stop());
 
     check_usage(&program);
+    check_memory_watch(&program);
 
     // Comunicazione con un programma avviato.
     let [near, far] = ok(Channel::pair());
