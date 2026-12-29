@@ -12,9 +12,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
+use nova_display_protocol::{
+    Button, Configuration, EventKind, Modifiers, Phase, Point, Scale, Size,
+};
 use nova_ui::core::{Role, SemanticNode};
-use nova_ui::{Application as _, View};
+use nova_ui::{Application as _, Cargo, Load, View};
 use rusty_files::{Content, Disk, Disks, Files, Label, Place};
 
 const DELETE: u16 = 0x4c;
@@ -414,6 +416,7 @@ fn a_document_chosen_elsewhere_is_shown() {
     // Un file eliminato nel frattempo: resta la sua cartella.
     window.files.show_page("mostra Viaggi/assente.txt");
     window.wait();
+    assert_eq!(window.message(), "«assente.txt» non c'è più.");
     assert_eq!(window.names(), ["Lisbona", "spese.csv"]);
     window.files.show_page("sconosciuta Ricette");
     window.wait();
@@ -978,4 +981,89 @@ fn dragging_to_another_disk_copies() {
     assert!(window.find(Role::Text, "Lascia su una cartella").is_some());
     window.release();
     assert!(!stick.join("lettera.txt").exists());
+}
+
+/// Prima fermo su un elemento, poi verso un altro.
+#[test]
+fn a_finger_that_waits_moves_a_file_into_a_folder() {
+    let mut window = Window::new();
+    let unit = Point::UNIT as f32;
+    let mut place = |name| {
+        let center = window.find(Role::ListItem, name).unwrap().bounds.center();
+        Point {
+            x: (center.x * unit) as i32,
+            y: (center.y * unit) as i32,
+        }
+    };
+    let (from, to) = (place("lettera.txt"), place("Ricette"));
+    for (seconds, phase, position) in [
+        (0, Phase::Down, from),
+        (1, Phase::Moved, to),
+        (1, Phase::Up, to),
+    ] {
+        window.send(EventKind::Touch {
+            finger: 1,
+            phase,
+            position,
+        });
+        window.send(EventKind::TouchFrame(Duration::from_secs(seconds)));
+    }
+    window.wait();
+    assert_eq!(window.read("Ricette/lettera.txt"), "Gentile");
+}
+
+#[test]
+fn what_leaves_the_window_can_reach_the_dock_and_the_trash() {
+    let mut window = Window::new();
+    let folder = |path| Cargo::named(Load::Folder, path);
+    let cargo = |window: &Window| window.view.cargo(&window.files);
+    assert_eq!(cargo(&window), None);
+    window.drag("Viaggi", Role::ListItem, "Ricette");
+    assert_eq!(cargo(&window), folder("Viaggi"));
+    let is_described = |window: &mut Window, text: &str| {
+        let nodes = window.view.semantics(&window.files);
+        nodes.iter().any(|node| node.name.contains(text))
+    };
+    assert!(is_described(&mut window, "Sposta in"));
+    // Fuori, la cartella che sta sotto a un'altra finestra non riceve nulla.
+    window.send(EventKind::CargoOut(Some(Load::Folder)));
+    assert!(!is_described(&mut window, "Sposta in"));
+    assert_eq!(cargo(&window), folder("Viaggi"));
+    window.release();
+    assert!(window.root.join("Viaggi/spese.csv").exists());
+    assert_eq!(cargo(&window), None);
+
+    // Il Cestino della scrivania. Si elimina ciò che è stato lasciato, anche se la scelta è cambiata.
+    window.item("lettera.txt");
+    window.drag("lettera.txt", Role::ListItem, "Ricette");
+    assert_eq!(cargo(&window), Some(Cargo::items()));
+    window.send(EventKind::CargoOut(Some(Load::Items)));
+    window.release();
+    window.item("Ricette");
+    window.send(EventKind::CargoDiscarded);
+    assert_eq!(window.message(), "1 elemento nel Cestino.");
+    assert_eq!(window.names(), ["Ricette", "Viaggi"]);
+    window.press("Annulla");
+    assert_eq!(window.read("lettera.txt"), "Gentile");
+    // Senza qualcosa lasciato fuori non si elimina nulla.
+    window.item("lettera.txt");
+    window.send(EventKind::CargoDiscarded);
+    assert_eq!(window.read("lettera.txt"), "Gentile");
+
+    // Rientrato, vale di nuovo ciò che c'è nella finestra.
+    window.drag("lettera.txt", Role::ListItem, "Ricette");
+    window.send(EventKind::CargoOut(Some(Load::Items)));
+    window.send(EventKind::CargoOut(None));
+    window.release();
+    assert_eq!(window.read("Ricette/lettera.txt"), "Gentile");
+
+    // Da un altro disco serve una conferma, perché non c'è un Cestino.
+    window.plug();
+    window.go(STICK);
+    window.item("foto.jpg");
+    window.drag("foto.jpg", Role::NavigationItem, "Documenti");
+    window.send(EventKind::CargoOut(Some(Load::Items)));
+    window.release();
+    window.send(EventKind::CargoDiscarded);
+    assert!(window.find(Role::Button, "Elimina per sempre").is_some());
 }

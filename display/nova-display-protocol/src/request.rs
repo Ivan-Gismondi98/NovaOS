@@ -1,4 +1,7 @@
-use crate::{Area, Image, Margins, Message, Panel, Previews, Size, Speech, Title, WindowId, word};
+use crate::{
+    Area, Cargo, Destination, Image, Margins, Message, Panel, Previews, Size, Speech, Title,
+    WindowId, word,
+};
 
 /// Zone di un [`Damage`], al massimo.
 pub const MAX_AREAS: usize = 16;
@@ -150,6 +153,11 @@ pub enum Request {
     /// Ciò che un lettore dello schermo può dire del componente in uso, di qualsiasi programma. Vale solo per la
     /// finestra che riceve la tastiera: di ogni altra non si legge nulla.
     Describe(WindowId, Speech),
+    /// Ciò che l'utente sta trascinando può uscire da questa finestra, o non più. Vale solo mentre la finestra ha il
+    /// puntatore o un dito premuto. Effetto: [`crate::EventKind::CargoOut`].
+    Carry(WindowId, Option<Cargo>),
+    /// Accetta ciò che l'utente ha appena lasciato, dopo [`crate::EventKind::CargoDropped`]. Spetta alla scrivania.
+    TakeCargo(Destination),
     /// Passa alla disposizione di tastiera seguente, fino allo sblocco. Spetta solo alla schermata di accesso: chiunque
     /// altro perde il canale. Effetto: [`crate::EventKind::KeyboardSet`].
     NextKeyboard,
@@ -269,6 +277,17 @@ impl Request {
                 put(text.as_bytes());
                 24
             }
+            Self::Carry(window, cargo) => {
+                put(&window.0.to_le_bytes());
+                if let Some(cargo) = cargo {
+                    cargo.encode(&mut put);
+                }
+                28
+            }
+            Self::TakeCargo(destination) => {
+                put(&[*destination as u8]);
+                29
+            }
             Self::AskToClose(number) => {
                 put(&number.to_le_bytes());
                 17
@@ -319,6 +338,8 @@ impl Request {
             (25, []) => return Some(Self::NextKeyboard),
             (26, []) => return Some(Self::SwitchKeyboard),
             (18, []) => return Some(Self::DescribeScreens),
+            (29, [0]) => return Some(Self::TakeCargo(Destination::Dock)),
+            (29, [1]) => return Some(Self::TakeCargo(Destination::Trash)),
             (20, &[index]) => return Some(Self::ShowDesktop(index)),
             (21, _) => {
                 let (number, index) = data.split_first_chunk()?;
@@ -365,6 +386,8 @@ impl Request {
             }
             (15, []) => Some(Self::TakeKeyboard(window)),
             (22, _) => Some(Self::ShowPreviews(window, Previews::decode(rest)?)),
+            (28, []) => Some(Self::Carry(window, None)),
+            (28, _) => Some(Self::Carry(window, Some(Cargo::decode(rest)?))),
             (24, _) => Some(Self::Describe(window, Speech::decode(rest)?)),
             _ => None,
         }
@@ -388,7 +411,7 @@ fn decode_damage(data: &[u8]) -> Option<Damage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MAX_PREVIEWS, Place, Slot};
+    use crate::{Load, MAX_PREVIEWS, Place, Slot};
 
     const WINDOW: WindowId = WindowId(0x0102_0304);
 
@@ -476,6 +499,11 @@ mod tests {
             Request::Notify(Message::new("Fatto", "")),
             Request::Describe(WINDOW, Speech::new("Elimina, pulsante")),
             Request::Describe(WINDOW, Speech::new(said)),
+            Request::Carry(WINDOW, None),
+            Request::Carry(WINDOW, Some(Cargo::items())),
+            Request::Carry(WINDOW, Cargo::named(Load::Folder, longest)),
+            Request::TakeCargo(Destination::Dock),
+            Request::TakeCargo(Destination::Trash),
             Request::ShowPreviews(WINDOW, Previews::default()),
             Request::ShowPreviews(
                 WINDOW,
@@ -516,6 +544,7 @@ mod tests {
                             | Request::Notify(..)
                             | Request::ShowPreviews(..)
                             | Request::Describe(..)
+                            | Request::Carry(..)
                     ));
                 }
             }
@@ -532,7 +561,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 20, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 30, &data[..round % data.len()]);
         }
     }
 
@@ -541,6 +570,10 @@ mod tests {
         let zero_size = [0; 12];
         for (kind, data) in [
             (0, &[0; 4][..]),
+            (28, &[0; 5]),
+            (28, &[0; 3]),
+            (29, &[2]),
+            (29, &[]),
             (18, &[0; 4]),
             (19, &[0; 4]),
             (17, &[0; 4]),

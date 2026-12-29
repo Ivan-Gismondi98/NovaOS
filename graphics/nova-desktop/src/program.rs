@@ -12,7 +12,7 @@ use nova_display_client::{
     Display, Door, EVENTS_LENGTH, Error, EventKind, Incoming, Margins, Panel, Size, Window,
     WindowId,
 };
-use nova_display_protocol::{Event, Previews, Request};
+use nova_display_protocol::{Event, News as DisplayNews, Previews, Request};
 use nova_preferences::Gestures;
 use nova_preferences_client::{
     Door as PreferencesDoor, Error as SaveError, Request as Preference, Settings,
@@ -203,6 +203,10 @@ pub fn run(
             Ok(applications) => desktop.state.set_applications(applications),
             Err(error) => println!("Applicazioni preferite non lette: {error:?}"),
         }
+        match memory.perform(|settings| settings.read_folders(TIMEOUT)) {
+            Ok(folders) => desktop.state.set_folders(folders),
+            Err(error) => println!("Cartelle del dock non lette: {error:?}"),
+        }
         match memory.perform(|settings| settings.read_notifications(TIMEOUT)) {
             Ok(notifications) => desktop.state.set_notifications(notifications),
             Err(error) => println!("Scelte sulle notifiche non lette: {error:?}"),
@@ -352,6 +356,10 @@ impl Desktop<'_> {
                 Err(Error::TimedOut) => return Ok(()),
                 Err(error) => return Err(error.into()),
                 Ok(Incoming::News(news)) => {
+                    if matches!(news, DisplayNews::Cargo(_)) {
+                        // Può essere stata appena installata.
+                        self.refresh();
+                    }
                     self.state.apply(news);
                     continue;
                 }
@@ -377,6 +385,8 @@ impl Desktop<'_> {
                     self.pass(part, kind)?;
                 }
             }
+            EventKind::CargoOut(load) => self.state.cargo_out(load),
+            EventKind::CargoDropped => self.state.cargo_dropped(),
             EventKind::KeyboardSet { layout, other } => self.state.set_layout(layout, other),
             EventKind::Called(shortcut) => {
                 if let Some(part) = self.state.called(shortcut) {
@@ -537,6 +547,14 @@ impl Desktop<'_> {
         );
     }
 
+    fn save_folders(&mut self) {
+        let text = self.state.folders().to_string();
+        self.save(
+            &Preference::SaveFolders(&text),
+            "Le cartelle del dock non sono state salvate: valgono fino all'uscita.",
+        );
+    }
+
     fn save_notifications(&mut self) {
         let text = self.state.notifications().to_string();
         self.save(
@@ -675,6 +693,10 @@ impl Desktop<'_> {
                 self.display.send(&Request::AskToClose(number), None)?;
             }
             Command::SaveApplications => self.save_applications(),
+            Command::SaveFolders => self.save_folders(),
+            Command::TakeCargo(destination) => {
+                self.display.send(&Request::TakeCargo(destination), None)?;
+            }
             Command::SaveNotifications => self.save_notifications(),
             Command::ShowDock(look) => {
                 self.preview = look;
@@ -775,6 +797,7 @@ impl Desktop<'_> {
         self.parts = [const { None }; Part::COUNT];
         self.margins = Margins::default();
         self.state.forget_windows();
+        self.state.cargo_out(None);
         self.state.forget_zoom();
         self.state.set_width(0.0);
         Ok(())

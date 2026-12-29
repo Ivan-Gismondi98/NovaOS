@@ -103,6 +103,8 @@ La scrivania dispone i riquadri con `ShowPreviews`, e il servizio grafico ci dis
 
 Quando si trascina un'applicazione, la scrivania ne disegna l'icona in una superficie `Place::Carried`. Il servizio la tiene sotto al puntatore o al primo dito, senza darle input, e dice a barra e dock dove si trova la mano con `EventKind::CarriedMoved`. Per le applicazioni la superficie è vietata e l'evento non arriva mai. Le scelte sono nella [decisione 0266](../decisions/0266-applicazioni-trascinate-nel-dock.md).
 
+Una finestra può lasciar uscire ciò che si trascina con `Request::Carry`, solo mentre ha il puntatore o un dito premuto. Fuori dai suoi bordi la scrivania ne sa il genere; il nome lo riceve se, dopo il rilascio, lo accetta nel dock. Se finisce sul Cestino elimina la finestra di partenza. Le altre applicazioni non sanno nulla. Le scelte sono nella [decisione 0267](../decisions/0267-trascinare-dalle-finestre.md).
+
 ## Schermo bloccato
 
 Il servizio parte bloccato: mostra solo la [schermata di accesso](../services/identita.md#schermata-di-accesso) finché il programma iniziale non gli chiede di mostrare le finestre. Sistema+L o la voce "Blocca" del menu dell'utente lo bloccano di nuovo, e così dieci minuti senza usare il computer, o il tempo scelto nelle [preferenze](../services/preferenze.md). Le scelte sono nella [decisione 0134](../decisions/0134-accesso-e-blocco.md).

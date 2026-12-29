@@ -14,12 +14,13 @@ use nova_desktop::{
 };
 use nova_device_access_protocol::{Card, Function, MAX_FUNCTIONS, State as CardState};
 use nova_display_protocol::{
-    Button, Configuration, Desktops, EventKind, KeyboardLayout, Message, Modifiers, News,
-    Notification, OpenWindow, Phase, Place, Point, Pointing, Scale, Shortcut, Size, Title,
+    Button, Cargo, Configuration, Desktops, Destination, EventKind, KeyboardLayout, Load, Message,
+    Modifiers, News, Notification, OpenWindow, Phase, Place, Point, Pointing, Scale, Shortcut,
+    Size, Title,
 };
 use nova_interaction::Operation;
 use nova_permissions::{Evaluation, Resource};
-use nova_preferences::{Applications, Component, Preferences};
+use nova_preferences::{Applications, Component, Folders, Preferences};
 use nova_settings_index::Page;
 use nova_ui::core::{Action, Command as Drawing, Role, WidgetId};
 use nova_ui::theme::{DockPlacement, MinuteOfDay};
@@ -2837,4 +2838,170 @@ fn a_finger_scrolls_the_list_or_drags_what_it_held() {
         assert!(desk.state.place(Part::Carried, &mut desk.bar).is_none());
         assert_eq!(desk.state.take_commands(), []);
     }
+}
+
+fn folders(paths: &[&str]) -> Folders {
+    let mut folders = Folders::default();
+    for path in paths {
+        folders.place(path, usize::MAX).unwrap();
+    }
+    folders
+}
+
+#[test]
+fn a_window_brings_applications_and_folders_to_the_dock() {
+    for style in ["", "dock = lato\ndimensione-dock = 140%"] {
+        let mut desk = Desk::new(style, &["Agenda", "Banca", "RustyFiles"]);
+        let mut applications = Applications::default();
+        applications.toggle_favorite("agenda");
+        desk.state.set_applications(applications);
+        desk.state.set_folders(folders(&["Foto/estate"]));
+        let first = ["Applicazioni", "Agenda", "estate", "Cestino"];
+        assert_eq!(docked(&mut desk), first);
+        let agenda = middle(&mut desk, "Agenda");
+        let estate = middle(&mut desk, "estate");
+
+        // Finché non la si lascia si vede solo che è un'applicazione.
+        desk.state.cargo_out(Some(Load::Application));
+        assert_eq!(labels(&mut desk, Part::Carried)[1], "Applicazione");
+        let (_, closed) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        desk.state.pressed(Part::Dock, carried(agenda));
+        let (_, open) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        assert_ne!(open, closed);
+        assert_eq!(desk.state.take_commands(), []);
+        desk.state.cargo_dropped();
+        let take = Command::TakeCargo(Destination::Dock);
+        assert_eq!(desk.state.take_commands(), std::slice::from_ref(&take));
+        // Intanto il posto resta, anche se la mano si sposta.
+        desk.state.pressed(Part::Dock, carried(FAR));
+        let (_, waiting) = desk.state.place(Part::Dock, &mut desk.bar).unwrap();
+        assert_eq!(waiting, open);
+        let banca = Cargo::named(Load::Application, "banca").unwrap();
+        desk.state.apply(News::Cargo(banca));
+        assert_eq!(desk.state.take_commands(), [Command::SaveApplications]);
+        assert!(desk.state.applications().is_favorite("banca"));
+        assert!(desk.state.place(Part::Carried, &mut desk.bar).is_none());
+        // Senza averla accettata non si aggiunge nulla.
+        let ignota = Cargo::named(Load::Application, "rustyfiles").unwrap();
+        desk.state.apply(News::Cargo(ignota));
+        assert_eq!(desk.state.take_commands(), []);
+
+        // Una cartella va tra le altre, anche se la si lascia sulle applicazioni.
+        desk.state.cargo_out(Some(Load::Folder));
+        desk.state.pressed(Part::Dock, carried(agenda));
+        desk.state.cargo_dropped();
+        assert_eq!(desk.state.take_commands(), [take]);
+        let viaggi = Cargo::named(Load::Folder, "Viaggi").unwrap();
+        desk.state.apply(News::Cargo(viaggi));
+        assert_eq!(desk.state.take_commands(), [Command::SaveFolders]);
+        assert_eq!(desk.state.folders().paths(), ["Viaggi", "Foto/estate"]);
+
+        // Rientrata nella finestra, o lasciata altrove, non succede nulla.
+        for (position, is_dropped) in [(estate, false), (FAR, true)] {
+            desk.state.cargo_out(Some(Load::Folder));
+            desk.state.pressed(Part::Dock, carried(position));
+            if is_dropped {
+                desk.state.cargo_dropped();
+            } else {
+                desk.state.cargo_out(None);
+            }
+            assert!(desk.state.place(Part::Carried, &mut desk.bar).is_none());
+            assert_eq!(desk.state.take_commands(), []);
+        }
+
+        // Un'applicazione tolta nel frattempo.
+        desk.state.cargo_out(Some(Load::Application));
+        desk.state.pressed(Part::Dock, carried(agenda));
+        desk.state.cargo_dropped();
+        let missing = Cargo::named(Load::Application, "sparita").unwrap();
+        desk.state.apply(News::Cargo(missing));
+        assert!(matches!(desk.state.menu(), Some(Menu::Notice(_))));
+    }
+}
+
+#[test]
+fn the_trash_of_the_dock_receives_documents() {
+    for style in ["", "dock = lato\ntesto = 200%"] {
+        let mut desk = Desk::new(style, &["RustyFiles"]);
+        desk.state.set_folders(folders(&["a", "b", "c", "d"]));
+        let trash = middle(&mut desk, "Cestino");
+        let folder = middle(&mut desk, "b");
+        for (load, position, text) in [
+            (Load::Items, trash, Some("Sposta nel Cestino")),
+            (Load::Folder, trash, Some("Sposta nel Cestino")),
+            (
+                Load::Folder,
+                folder,
+                Some("Il dock ha già quattro cartelle"),
+            ),
+            (Load::Items, folder, None),
+            (Load::Application, trash, None),
+        ] {
+            desk.state.cargo_out(Some(load));
+            desk.state.pressed(Part::Dock, carried(position));
+            // Il titolo, la scritta se c'è, e l'icona.
+            let shown = labels(&mut desk, Part::Carried);
+            let shown = (shown.len() == 3).then(|| shown[1].as_str());
+            assert_eq!(shown, text);
+            desk.state.cargo_dropped();
+            let expected = match (load, text) {
+                (_, Some("Sposta nel Cestino")) => vec![Command::TakeCargo(Destination::Trash)],
+                (Load::Application, _) => vec![Command::TakeCargo(Destination::Dock)],
+                _ => vec![],
+            };
+            assert_eq!(desk.state.take_commands(), expected);
+            desk.state.cargo_out(None);
+        }
+        assert_eq!(desk.state.folders().paths().len(), 4);
+    }
+}
+
+#[test]
+fn folders_of_the_dock_open_move_and_leave() {
+    let mut desk = Desk::new("", &["RustyFiles"]);
+    desk.state.set_folders(folders(&["Viaggi", "Foto/estate"]));
+    let mut dock = desk.view(Part::Dock);
+    let commands = desk.click(Part::Dock, Some(&mut dock), "estate");
+    assert_eq!(commands, [Command::ShowDocument("Foto/estate".into())]);
+
+    // Al suo interno: sul Cestino resta tra le cartelle, perché non elimina nulla.
+    let trash = middle(&mut desk, "Cestino");
+    let release = |desk: &mut Desk, name: &str, position| {
+        let start = middle(desk, name);
+        let mut view = lift(desk, Part::Dock, name);
+        desk.state.pressed(Part::Dock, carried(start));
+        desk.state.pressed(Part::Dock, carried(position));
+        let event = button(Button::Primary, false);
+        view.handle(&mut desk.state.face(Part::Dock), event);
+        let commands = desk.state.take_commands();
+        assert!(!commands.contains(&Command::TakeCargo(Destination::Trash)));
+        assert!(commands.contains(&Command::SaveFolders));
+    };
+    release(&mut desk, "Viaggi", trash);
+    assert_eq!(desk.state.folders().paths(), ["Foto/estate", "Viaggi"]);
+    release(&mut desk, "estate", FAR);
+    assert_eq!(desk.state.folders().paths(), ["Viaggi"]);
+
+    // Con Canc, dopo averla raggiunta con la tastiera.
+    let mut dock = desk.view(Part::Dock);
+    dock.handle(&mut desk.state.face(Part::Dock), EventKind::Focused(true));
+    for _ in 0..8 {
+        dock.handle(&mut desk.state.face(Part::Dock), key(0x2b));
+        desk.state.observe(Part::Dock, &mut dock);
+        let commands = desk.state.take_commands();
+        assert_eq!(commands, []);
+        let nodes = dock.semantics(&desk.state.face(Part::Dock));
+        if nodes
+            .iter()
+            .any(|node| node.focused && node.name == "Viaggi")
+        {
+            break;
+        }
+    }
+    dock.handle(&mut desk.state.face(Part::Dock), key(0x4c));
+    assert_eq!(desk.state.take_commands(), [Command::SaveFolders]);
+    assert_eq!(docked(&mut desk), ["Applicazioni", "RustyFiles", "Cestino"]);
+    // Un altro Canc, sul Cestino o su niente, non fa nulla.
+    dock.handle(&mut desk.state.face(Part::Dock), key(0x4c));
+    assert_eq!(desk.state.take_commands(), []);
 }
