@@ -462,7 +462,10 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
     ];
     for name in [TOOLS, WINDOWS] {
         if state.applications().favorites() == [name] {
-            all.push(installed(name, None));
+            all.push(Installed {
+                permissions: services.declared(name),
+                ..installed(name, None)
+            });
         }
     }
     if state.applications().favorites() == [WORDCRAFT] {
@@ -1405,7 +1408,11 @@ impl Session {
                             let shell = Live::new(self.name, can_change, Rc::clone(&self.wanted));
                             Box::new(Terminal::new("RustyTerminal", Box::new(shell)))
                         }
-                        TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
+                        TOOLS => {
+                            let allowed = self.services.evaluate(TOOLS).allowed;
+                            let shell = Tools::new(allowed.contains(Resource::Network));
+                            Box::new(Terminal::new("Strumenti", Box::new(shell)))
+                        }
                         _ => Box::new(Notes::default()),
                     };
                     self.desk.request(client, &request)?;

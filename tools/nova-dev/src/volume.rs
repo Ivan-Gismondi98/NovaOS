@@ -1306,6 +1306,7 @@ pub(crate) fn create_desktop(
     let extra = match script {
         Script::Browser | Script::BrowserSites => ENGINE,
         Script::WordCraft => crafts::SPACE,
+        Script::Tools => TOOLS_SPACE,
         Script::Real => natural_voice::SPACE + browser,
         Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
         _ => 0,
@@ -1506,8 +1507,12 @@ fn prepare_desktop<'a>(
             install_documents(&content, &[])?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyterminal\n")
         }
+        Script::Tools => {
+            install_tools(directory, programs, true)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = strumenti\n")
+        }
         Script::Terminal => {
-            install_tools(directory, programs)?;
+            install_tools(directory, programs, false)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = strumenti\n")
         }
         Script::Zone => (&[(1001, "aspetto = automatico\n")][..], ""),
@@ -1774,6 +1779,8 @@ fn install_system(
     Ok(())
 }
 
+/// Byte in più nel disco per git, Python e le loro librerie.
+const TOOLS_SPACE: u64 = 128 << 20;
 /// Comandi della shell.
 const SHELL_COMMANDS: [&str; 15] = [
     "brush", "cat", "cp", "date", "head", "ls", "mkdir", "mv", "rm", "rmdir", "sleep", "sort",
@@ -1806,14 +1813,28 @@ fn add_terminal(content: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Erro
     Ok(())
 }
 
-/// Installa un'applicazione per Linux che si usa da un terminale, e ciò che serve per eseguirla.
-fn install_tools(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+/// Installa un'applicazione per Linux che si usa da un terminale, e ciò che serve per eseguirla. Con `is_large` contiene
+/// anche git e Python, dichiara più memoria e può chiedere la rete.
+fn install_tools(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    is_large: bool,
+) -> Result<(), Error> {
     let content = content_path(directory);
     let folder = content.join("programmi/applicazioni/strumenti");
-    linux::copy_shell(&folder.join(nova_app_manifest::ROOT))?;
+    let root = folder.join(nova_app_manifest::ROOT);
+    let more = if is_large {
+        linux::copy_shell_with_tools(&root)?;
+        "memoria = 512\npermesso = rete: Scaricare ciò che chiedi.\n"
+    } else {
+        linux::copy_shell(&root)?;
+        ""
+    };
     fs::write(folder.join(nova_app_manifest::PROGRAM), linux::SHELL)?;
-    let manifest = "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
-                    ambiente = linux\nterminale = sì\n";
+    let manifest = format!(
+        "identificativo = strumenti\nnome = Strumenti\nversione = 1.0.0\neditore = Prova\n\
+         ambiente = linux\nterminale = sì\n{more}"
+    );
     fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, &linux::translator()?)?;

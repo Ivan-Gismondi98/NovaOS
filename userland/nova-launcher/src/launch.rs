@@ -176,17 +176,7 @@ pub fn command(
         give(&mut command, nova_system_sounds_client::SERVICE, sounds.0);
     }
     if let Some(display) = display.filter(|_| application.manifest.has_window()) {
-        let other = match (is_linux || is_shell, uses_engine) {
-            (true, _) => LINUX_MEMORY,
-            (_, true) => ENGINE_MEMORY,
-            _ => 0,
-        };
-        // Il manifesto la indica solo per le finestre dei programmi per Linux.
-        let own = application
-            .manifest
-            .memory
-            .map_or(other, |memory| u64::from(memory) << 20);
-        command.share_memory(DISPLAY_MEMORY + own);
+        command.share_memory(DISPLAY_MEMORY + own_memory(application));
         give(&mut command, nova_display_client::SERVICE, display);
     }
     let access = Access {
@@ -208,6 +198,21 @@ pub fn command(
     Ok(command)
 }
 
+/// Byte per un'applicazione, oltre a quelli della sua finestra. Il manifesto li indica solo per i programmi per Linux.
+fn own_memory(application: &Application) -> u64 {
+    let manifest = &application.manifest;
+    let other = if manifest.platform == Platform::Linux || manifest.uses_terminal {
+        LINUX_MEMORY
+    } else if manifest.uses_engine {
+        ENGINE_MEMORY
+    } else {
+        0
+    };
+    manifest
+        .memory
+        .map_or(other, |memory| u64::from(memory) << 20)
+}
+
 /// RustyTerminal con la shell del sistema. Un'applicazione installata non può ancora chiederlo: per funzionare in un
 /// terminale un programma di NOVA OS deve conoscerne il servizio, che non è tra quelli offerti a chi le scrive.
 fn shell_command(application: &Application, has_documents: bool) -> io::Result<Command> {
@@ -218,7 +223,10 @@ fn shell_command(application: &Application, has_documents: bool) -> io::Result<C
     let home = if has_documents { "/documenti" } else { "/dati" };
     let mut command = Command::new(TERMINAL);
     command
-        .arg(&application.manifest.title)
+        .args([
+            &application.manifest.title,
+            &own_memory(application).to_string(),
+        ])
         .arg(program)
         .env_clear()
         .env("HOME", home)
@@ -235,7 +243,12 @@ fn linux_command(application: &Application, private: &Path) -> io::Result<Comman
     let program = Path::new("/applicazione").join(PROGRAM);
     let mut command = if application.manifest.uses_terminal {
         let mut command = Command::new(TERMINAL);
-        command.args([&application.manifest.title, TRANSLATOR]);
+        command
+            .args([
+                &application.manifest.title,
+                &own_memory(application).to_string(),
+            ])
+            .arg(TRANSLATOR);
         command
     } else {
         let mut command = Command::new(TRANSLATOR);
