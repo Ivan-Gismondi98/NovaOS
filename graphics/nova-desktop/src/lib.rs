@@ -41,6 +41,9 @@ mod zoom;
 pub const NO_ENGINE_MEMORY: &str =
     "Per questa applicazione servono 700 MB di memoria liberi: chiudine altre e riprova.";
 
+/// Perché il computer non si sospende.
+pub const EXTERNAL_DISK: &str = "Prima di sospendere il computer espelli i dischi esterni.";
+
 pub use carry::CARRIED;
 pub use documents::{Document, Documents, Finder};
 pub use edit::DockLook;

@@ -55,7 +55,8 @@ pub struct Manifest {
     pub system: Version,
     pub kind: Kind,
     pub platform: Platform,
-    /// Si usa da un terminale, e si apre nella sua finestra. Per ora riguarda solo le applicazioni per Linux.
+    /// Si usa da un terminale, e si apre nella sua finestra. Tra i programmi di NOVA OS per ora vale solo per la shell del
+    /// sistema: uno installato non si avvia.
     pub uses_terminal: bool,
     /// Applicazione per Linux che apre finestre proprie, con il protocollo Wayland.
     pub opens_windows: bool,
@@ -219,7 +220,8 @@ impl Manifest {
                 return Err(Error::Repeated(index + 1));
             }
         }
-        if terminal.is_some() && platform.is_none() {
+        // Le finestre di un programma di NOVA OS non si dichiarano.
+        if terminal == Some(false) && platform.is_none() {
             return Err(Error::Missing("ambiente"));
         }
         // Un programma per Linux ne ha già uno: quello che lo esegue.
@@ -429,8 +431,10 @@ mod tests {
         let linux = format!("{BASE}terminale = sì\nambiente = linux\n");
         let linux = Manifest::parse(&linux).unwrap();
         assert!(linux.uses_terminal && linux.has_window());
-        let nova = format!("{BASE}terminale = sì\n");
+        let nova = format!("{BASE}finestre = sì\n");
         assert_eq!(Manifest::parse(&nova), Err(Error::Missing("ambiente")));
+        let shell = Manifest::parse(&format!("{BASE}terminale = sì\n")).unwrap();
+        assert!(shell.uses_terminal && shell.has_window() && shell.platform == Platform::Nova);
         let other = format!("{BASE}ambiente = linux\nterminale = no\n");
         assert_eq!(Manifest::parse(&other), Err(Error::Line(6)));
         let windows = format!("{BASE}ambiente = linux\nfinestre = sì\n");

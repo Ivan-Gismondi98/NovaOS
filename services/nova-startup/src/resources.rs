@@ -12,7 +12,7 @@ use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::Program;
 use nova_rt::{CallError, Rights};
 use nova_supervision::system::{
-    BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, START,
+    BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, SECURE_BOOT, START,
 };
 
 use crate::Error;
@@ -60,6 +60,8 @@ pub struct Resources {
     pub volume: Option<Guid>,
     /// Partizione da cui viene il kernel.
     pub boot: Option<Guid>,
+    /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente se non si sa.
+    pub secure_boot: Option<bool>,
     /// Permette di sapere quante risorse del computer sono in uso.
     pub machine: Option<Handle>,
     pub pages: u64,
@@ -75,6 +77,7 @@ impl Resources {
             received: Cell::new(0),
             volume: None,
             boot: None,
+            secure_boot: None,
             machine: None,
             pages: 0,
         };
@@ -93,6 +96,12 @@ impl Resources {
                 (PROTOCOL, BOOT_PARTITION, None) => {
                     let id = data.try_into().map_err(|_| Error::Reply)?;
                     resources.boot = Some(Guid(id));
+                }
+                (PROTOCOL, SECURE_BOOT, None) => {
+                    let [is_active] = data else {
+                        return Err(Error::Reply);
+                    };
+                    resources.secure_boot = Some(*is_active != 0);
                 }
                 (PROTOCOL, PROGRAM, Some(program)) => {
                     let name = str::from_utf8(data).map_err(|_| Error::Reply)?;

@@ -1,6 +1,6 @@
 # 0251 — Shell di NOVA OS
 
-- **Stato:** Piano approvato. Prima tappa realizzata, da rivedere; le altre aspettano il proprio via libera
+- **Stato:** Piano approvato. Prima tappa realizzata, da rivedere. La seconda è nella [0284](0284-shell-dal-vivo.md), la terza e la quarta nella [0295](0295-comandi-per-i-file.md)
 - **Data:** 28 dicembre 2026
 - **Approvata da:** Il Señor, il 28 dicembre 2026, prima per lo studio e poi per il piano, «parti dalla prima tappa»
 - **Riferimenti:** decisioni [0022](0022-libreria-standard.md), [0159](0159-rustyterminal.md), [0161](0161-terminale.md) e [0163](0163-schermo-del-terminale.md)

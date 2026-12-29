@@ -24,6 +24,11 @@ impl Group {
         self.clients[client]
     }
 
+    /// Un client conservato durante la sospensione usa di nuovo la sua unità.
+    pub fn restore(&mut self, client: usize, unit: usize) {
+        self.clients[client] = Some(unit);
+    }
+
     /// Un client che usa un'unità ne ha ottenuto una parte per un altro.
     pub fn share(&mut self, client: usize, other: usize) {
         self.clients[other] = self.clients[client];

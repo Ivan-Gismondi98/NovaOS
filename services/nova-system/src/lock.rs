@@ -80,12 +80,8 @@ impl Lock {
                 Some(news) => wait(&[news], Some(Duration::ZERO)).is_ok(),
                 None => false,
             };
-        if has_news && !self.is_locked {
-            self.is_locked = true;
-            self.next = Duration::ZERO;
-            let audit = &mut system.services.audit;
-            audit.record("schermo-bloccato", &self.name, Outcome::Success);
-            system.services.signals.send(signals::LOCKED);
+        if has_news {
+            self.lock(system);
         }
         let [link, _] = system.services.look_links();
         if link.is_none() || link != self.link {
@@ -106,6 +102,34 @@ impl Lock {
             }
         }
         Ok(())
+    }
+
+    /// Vero se l'utente può sbloccare lo schermo dopo averlo bloccato.
+    pub(crate) fn can_lock(&self) -> bool {
+        self.news.is_some()
+    }
+
+    fn lock(&mut self, system: &mut System<'_>) {
+        if self.is_locked {
+            return;
+        }
+        self.is_locked = true;
+        self.next = Duration::ZERO;
+        let audit = &mut system.services.audit;
+        audit.record("schermo-bloccato", &self.name, Outcome::Success);
+        system.services.signals.send(signals::LOCKED);
+    }
+
+    /// Nasconde subito le finestre, prima che il computer si sospenda. Falso se non è possibile. La schermata che chiede
+    /// la password parte con [`Self::update`].
+    pub(crate) fn hide(&mut self, system: &mut System<'_>) -> Result<bool, Problem> {
+        if !self.can_lock() {
+            return Ok(false);
+        }
+        self.lock(system);
+        // Un servizio grafico che si è interrotto riparte bloccato.
+        self.show(&mut system.services, &system.base)?;
+        Ok(true)
     }
 
     fn answered(

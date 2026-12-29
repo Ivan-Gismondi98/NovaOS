@@ -17,6 +17,9 @@ const WIDE: u8 = 2;
 /// Uguale per tutti i processori, perché un programma può passare dall'uno all'altro.
 static REGISTERS: AtomicU8 = AtomicU8::new(UNKNOWN);
 
+/// Nome delle istruzioni di [`has_wide_vectors`], da mostrare all'avvio.
+pub const WIDE_VECTORS: Option<&str> = Some("AVX");
+
 /// Vero se i programmi possono usare le istruzioni AVX.
 #[must_use]
 pub fn has_wide_vectors() -> bool {

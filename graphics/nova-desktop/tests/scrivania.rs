@@ -530,6 +530,16 @@ fn commands_in_the_search_follow_what_the_user_can_do() {
     let commands = desk.state.take_commands();
     assert_eq!(commands, [Command::ReturnKeyboard, Command::Lock]);
 
+    let mut menu = find(&mut desk, "sospendi");
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), [""; 0]);
+    desk.state.called(Shortcut::Search);
+    desk.state.take_commands();
+    desk.state.set_can_suspend(true);
+    let mut menu = find(&mut desk, "sospendi");
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::ReturnKeyboard, Command::Suspend]);
+
     for (title, is_quiet) in [
         ("Attiva Non disturbare", true),
         ("Disattiva Non disturbare", false),

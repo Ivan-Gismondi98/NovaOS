@@ -7,6 +7,8 @@ git              | git                                | controllo di versione
 build-essential  | cc                                 | compilatore C e linker richiesti da Rust
 qemu-system-x86  | qemu-system-x86_64                 | macchina virtuale x86-64
 ovmf             | /usr/share/OVMF/OVMF_CODE_4M.fd    | firmware UEFI virtuale
+qemu-system-arm  | qemu-system-aarch64                | macchina virtuale ARM64 nelle prove
+qemu-efi-aarch64 | /usr/share/AAVMF/AAVMF_CODE.fd     | firmware UEFI virtuale per ARM64
 gdb              | gdb                                | debugger
 nasm             | nasm                               | assembler
 xorriso          | xorriso                            | immagini ISO

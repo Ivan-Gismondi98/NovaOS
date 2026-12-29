@@ -25,14 +25,16 @@ const MAX_SETTINGS: usize = 5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
     Lock,
+    Suspend,
     Screenshot,
     Quiet,
     End(End),
 }
 
 impl Act {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Lock,
+        Self::Suspend,
         Self::Screenshot,
         Self::Quiet,
         Self::End(End::LogOut),
@@ -44,6 +46,7 @@ impl Act {
     fn words(self) -> &'static str {
         match self {
             Self::Lock => "blocco password",
+            Self::Suspend => "sospensione riposo standby",
             Self::Screenshot => "immagine schermata screenshot foto",
             Self::Quiet => "notifiche avvisi silenzio",
             Self::End(End::LogOut) => "uscita sessione utente logout",
@@ -55,6 +58,7 @@ impl Act {
     fn icon(self) -> &'static str {
         match self {
             Self::Lock => "lock",
+            Self::Suspend => "moon",
             Self::Screenshot => "image",
             Self::Quiet => "bell",
             Self::End(End::LogOut) => "user",
@@ -144,6 +148,7 @@ impl State {
     fn offers(&self, act: Act) -> bool {
         match act {
             Act::Lock => self.can_lock,
+            Act::Suspend => self.can_suspend,
             Act::Screenshot => self.find(SHOT).is_some(),
             Act::Quiet | Act::End(_) => true,
         }
@@ -152,6 +157,7 @@ impl State {
     fn act_title(&self, act: Act) -> &'static str {
         match act {
             Act::Lock => "Blocca lo schermo",
+            Act::Suspend => "Sospendi il computer",
             Act::Screenshot => "Cattura lo schermo",
             Act::Quiet if self.notifications.is_quiet => "Disattiva Non disturbare",
             Act::Quiet => "Attiva Non disturbare",
@@ -217,6 +223,7 @@ impl State {
                 self.close_menu();
                 match act {
                     Act::Lock => self.commands.push(Command::Lock),
+                    Act::Suspend => self.commands.push(Command::Suspend),
                     Act::Screenshot => self.take_screenshot(),
                     Act::Quiet => self.toggle_quiet(),
                     Act::End(_) => {}
@@ -245,6 +252,7 @@ impl State {
                     Act::Lock => self.shortcut(Operation::LockScreen).unwrap_or_default(),
                     Act::Screenshot => self.shortcut(Operation::Screenshot).unwrap_or_default(),
                     Act::Quiet => "Notifiche".into(),
+                    Act::Suspend => "Blocca anche lo schermo".into(),
                     Act::End(_) => "Chiede conferma".into(),
                 };
                 Node::list_item(id, act.icon(), title, detail).symbol()

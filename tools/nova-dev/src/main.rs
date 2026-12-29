@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod arm64;
 mod backups;
 mod cargo;
 mod check;
@@ -42,6 +43,7 @@ mod secure_boot;
 mod sharing;
 mod sound;
 mod std_library;
+mod suspension;
 mod timing;
 mod usb;
 mod vm;

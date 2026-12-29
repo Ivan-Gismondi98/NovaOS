@@ -127,20 +127,23 @@ pub(crate) fn init(info: &BootInfo<'_>) {
         free as u64 * PAGE_SIZE / 1024,
         reclaimed as u64 * PAGE_SIZE / 1024
     );
+    let [execution, user_access] = nova_hal::PROTECTION_NAMES;
     println!(
-        "Protezioni: dati non eseguibili, SMEP {}, SMAP {}",
+        "Protezioni: dati non eseguibili, {execution} {}, {user_access} {}",
         yes_no(protections.user_execution),
         yes_no(protections.user_access)
     );
     println!("Esecuzione speculativa: {defenses}");
-    println!(
-        "Istruzioni AVX nei programmi: {}",
-        if nova_hal::has_wide_vectors() {
-            "permesse"
-        } else {
-            "vietate"
-        }
-    );
+    if let Some(name) = nova_hal::WIDE_VECTORS {
+        println!(
+            "Istruzioni {name} nei programmi: {}",
+            if nova_hal::has_wide_vectors() {
+                "permesse"
+            } else {
+                "vietate"
+            }
+        );
+    }
 }
 
 /// Prepara ciò che i programmi condividono con il kernel, se il processore richiede tabelle separate.
@@ -255,6 +258,18 @@ fn map_kernel(
                 frames.allocate()
             })?
         };
+    }
+    for (address, physical) in nova_hal::board_pages() {
+        let access = Access {
+            cache: Cache::Device,
+            ..Access::READ_WRITE
+        };
+        // SAFETY: registri di dispositivi, che la HAL usa solo in modo volatile.
+        unsafe {
+            space.map(address, physical, PAGE_SIZE, access, &mut || {
+                frames.allocate()
+            })?;
+        }
     }
 
     for region in info.memory().iter() {
@@ -1458,6 +1473,15 @@ pub(crate) fn map_outside(physical: u64, length: u64, cache: Cache) -> Result<u6
     })
 }
 
+/// Pagina per il codice di avvio dei processori, che non si restituisce mai.
+pub(crate) fn startup_page(info: &BootInfo<'_>) -> Option<u64> {
+    if nova_hal::STARTS_IN_LOW_MEMORY {
+        low_page(info)
+    } else {
+        with(|memory| memory.frames.allocate())
+    }
+}
+
 /// Cerca una pagina libera sotto il primo MiB, che l'allocatore non usa mai.
 pub(crate) fn low_page(info: &BootInfo<'_>) -> Option<u64> {
     info.memory()
@@ -1469,7 +1493,7 @@ pub(crate) fn low_page(info: &BootInfo<'_>) -> Option<u64> {
         .map(|(start, _)| start)
 }
 
-/// Rende eseguibile una pagina ottenuta da [`low_page`], allo stesso indirizzo virtuale e fisico,
+/// Rende eseguibile una pagina ottenuta da [`startup_page`], allo stesso indirizzo virtuale e fisico,
 /// finché `operation` non termina. `operation` riceve l'indirizzo da cui scriverla.
 pub(crate) fn with_startup_page<T>(
     page: u64,

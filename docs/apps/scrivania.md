@@ -89,6 +89,7 @@ Si apre con Sistema+F, con Sistema+Spazio, con Ctrl+Alt+R o con la lente nella b
 | Comando | Effetto |
 |---|---|
 | Blocca lo schermo | Come Sistema+L. Manca a chi non ha una password, per esempio l'ospite |
+| Sospendi il computer | Blocca lo schermo e [sospende](../kernel/alimentazione.md#sospensione). È anche nel menu dell'utente. Manca se il computer o l'utente non può |
 | Cattura lo schermo | Apre [RustyShot](rustyshot.md), se è installato |
 | Attiva o disattiva Non disturbare | Come dai Controlli rapidi |
 | Esci, Riavvia, Spegni | Chiedono conferma, con Annulla già scelto |

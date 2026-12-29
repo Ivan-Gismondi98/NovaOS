@@ -13,6 +13,7 @@ mod registers;
 mod segments;
 mod serial;
 mod startup;
+mod suspend;
 mod topology;
 mod user;
 mod vectors;
@@ -28,28 +29,48 @@ pub use defenses::{
 };
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
-    ReferenceCounter, board_seconds, controller_id, device_message, enable_interrupts,
-    init_interrupts, interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
+    REFERENCE_NAME, ReferenceCounter, board_seconds, controller_id, device_message,
+    enable_interrupts, init_interrupts, interrupt_controller, measure_timer, set_timer,
+    wait_for_interrupt,
 };
 pub use keyboard::KeyboardController;
+#[cfg(test)]
+pub(crate) use paging::Native;
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub use pci::PciPorts;
-pub(crate) use processors::serve_requests;
 pub use processors::{
-    flush_all_processors, is_online, online_processors, processor_index, stop_other_processors,
-    wake_processor,
+    controller_of, flush_all_processors, is_online, online_processors, processor_index,
+    stop_other_processors, wake_processor,
 };
+pub(crate) use processors::{is_controller, serve_requests};
 pub use segments::ProcessorTables;
 pub use serial::SerialPort;
-pub use startup::{reset_processor, start_processor, write_startup_page};
+pub use startup::{
+    STARTS_IN_LOW_MEMORY, protected_entry, reset_processor, start_processor, write_startup_page,
+};
+pub use suspend::{board_date, is_virtual_machine, leave_processor, resume_processor, sleep};
 pub use topology::topology;
 pub use user::{
     FAST_CALL, Position, Redirection, SystemCall, copy_shared, leave_user, run_user,
     set_thread_pointer, set_user_handlers, set_user_stack,
 };
-pub use vectors::{VectorState, has_wide_vectors};
+pub use vectors::{VectorState, WIDE_VECTORS, has_wide_vectors};
 
-use crate::{Access, CpuInfo, MAX_PROCESSORS, Outcome};
+use crate::{Access, CpuInfo, FirmwareCalls, MAX_PROCESSORS, Outcome, PowerRegisters};
+
+/// Parti che mancano prima di poter completare l'avvio: nessuna.
+pub const MISSING: Option<&str> = None;
+
+/// Nomi delle protezioni in [`crate::Protections`].
+pub const PROTECTION_NAMES: [&str; 2] = ["SMEP", "SMAP"];
+
+/// Dispositivi a un indirizzo fisso da mappare nelle tabelle del kernel. Qui nessuno: si usano con istruzioni dedicate.
+pub fn board_pages() -> impl Iterator<Item = (u64, u64)> {
+    iter::empty()
+}
+
+/// Riguarda solo ARM64: qui il kernel non chiama il firmware.
+pub fn set_firmware_calls(_calls: Option<FirmwareCalls>) {}
 
 /// Porta del dispositivo `isa-debug-exit` di QEMU, configurata da tools/nova-dev.
 const DEBUG_EXIT: u16 = 0xf4;
@@ -114,11 +135,7 @@ pub fn random_address_bits() -> u64 {
             }
         }
     }
-    let mut value = cycles();
-    // Distribuisce i bit bassi, i più variabili, su tutto il valore.
-    value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
-    value ^ value >> 31
+    crate::mix(cycles())
 }
 
 /// Porta dalla cache alla memoria ciò che contiene l'intervallo, per i dispositivi che leggono solo
@@ -216,19 +233,25 @@ pub unsafe fn restart(register: Option<(u16, u8)>) -> ! {
     halt()
 }
 
-/// Spegne il computer. Ritorna solo se non ci riesce.
-///
-/// `ports` sono i registri di controllo dell'alimentazione, zero se manca il secondo, e `kinds` i valori
-/// che indicano lo spegnimento. `enable` è la porta, con il valore da scrivervi, che ne affida il controllo al
-/// sistema operativo, se il firmware non l'ha già fatto.
+/// Ferma gli altri processori e spegne il computer. Ritorna solo se non ci riesce, senza fermare nulla quando mancano i
+/// registri.
 ///
 /// # Safety
 ///
 /// Tutto deve provenire dalle tabelle del firmware.
-pub unsafe fn power_off(ports: [u16; 2], kinds: [u8; 2], enable: Option<(u16, u8)>) {
+pub unsafe fn power_off(registers: Option<PowerRegisters>) {
     const ENABLED: u16 = 1;
     const KIND: u16 = 7 << 10;
     const START: u16 = 1 << 13;
+    let Some(PowerRegisters {
+        ports,
+        kinds,
+        enable,
+    }) = registers
+    else {
+        return;
+    };
+    stop_other_processors();
     // SAFETY: garantito da chi chiama. Lo spegnimento interrompe anche i dispositivi.
     unsafe {
         if let Some((port, value)) = enable

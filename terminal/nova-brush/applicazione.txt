@@ -1,0 +1,8 @@
+identificativo = rustyterminal
+nome = RustyTerminal
+versione = 0.0.0
+editore = NOVA OS
+descrizione = Comandi e programmi da usare con la tastiera
+terminale = sì
+permesso = documenti: Leggere i tuoi documenti con i comandi che scrivi.
+permesso = modifica-documenti: Creare, spostare ed eliminare documenti con i comandi che scrivi.

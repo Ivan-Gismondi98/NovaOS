@@ -27,6 +27,7 @@ use crate::entropy;
 use crate::memory::{self, MemoryError, USER_END};
 use crate::object::{self, Capability, ContentCharge, Event, Object, SharedMemory, ThreadEnd};
 use crate::pipe::{self, Closed};
+use crate::suspend;
 use crate::threads::{self, Interruption, SpawnError};
 use crate::time;
 use crate::wait::{WaitError, Waiters, wait_for};
@@ -246,6 +247,19 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             match process.object(first, Rights::WRITE)? {
                 Object::Machine => threads::set_profile(profile),
                 _ => return Err(CallError::Handle),
+            }
+            Ok(0)
+        }
+        Call::Suspend => {
+            match process.object(first, Rights::WRITE)? {
+                Object::Machine => {}
+                _ => return Err(CallError::Handle),
+            }
+            match second {
+                0 if suspend::is_available() => {}
+                0 => return Err(CallError::Unavailable),
+                1 => suspend::suspend()?,
+                _ => return Err(CallError::Argument),
             }
             Ok(0)
         }

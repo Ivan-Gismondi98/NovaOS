@@ -12,6 +12,14 @@ pub struct Identity {
 }
 
 impl Identity {
+    /// Numero breve che distingue un disco da un altro: non serve a difendersi da chi ne vuole imitare uno.
+    #[must_use]
+    pub fn mark(&self) -> u32 {
+        self.name.iter().fold(0x811c_9dc5, |mark, byte| {
+            (mark ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+        })
+    }
+
     /// Rifiuta i dispositivi che non sono dischi, quelli senza posizioni di 48 bit e i settori diversi da 512 byte.
     pub fn read(data: &[u8; IDENTITY_BYTES]) -> Result<Self, Error> {
         const NOT_ATA: u16 = 1 << 15;

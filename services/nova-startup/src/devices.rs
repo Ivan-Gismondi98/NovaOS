@@ -6,7 +6,8 @@ use core::time::Duration;
 use nova_block::removable;
 use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, Addition, CONNECT, CONNECT_FIXED, CONNECTED,
-    Identity, MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, RELEASE, REMOVED, UNAVAILABLE,
+    Identity, MAX_MANIFEST, MAX_NAME, Manifest, PROTOCOL, RELEASE, REMOVED, RESUME, SUSPEND,
+    SUSPENDED, UNAVAILABLE,
 };
 use nova_input_client::Input;
 use nova_rt::Rights;
@@ -90,6 +91,37 @@ pub fn give(manager: &Child, owned: &Owned, is_late: bool) -> Result<(), Error> 
 /// Chiede al gestore di lasciare un dispositivo, che resta a chi lo ha affidato. Alla fine arriva [`News::Removed`].
 pub fn release(manager: &Child, number: u32) -> Result<(), Error> {
     manager.send(RELEASE, &number.to_le_bytes(), None)
+}
+
+/// Tempo entro cui il gestore ferma tutti i driver, anche quelli che non rispondono.
+const SUSPEND_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Ferma tutti i driver prima della sospensione e ne attende la fine. Fino a [`resume`] nessuno ripartirà. I client dei
+/// dischi interni restano collegati, e attendono. `on_news` riceve gli avvisi che intanto arrivano dal gestore.
+pub fn suspend<E: From<Error>>(
+    manager: &Child,
+    mut on_news: impl FnMut(News<'_>) -> Result<(), E>,
+) -> Result<(), E> {
+    manager.send(SUSPEND, &[], None)?;
+    let end = nova_rt::now() + SUSPEND_TIMEOUT;
+    loop {
+        let mut data = [0; MAX_NEWS];
+        match manager.news(&mut data)? {
+            Some(received) if received.kind == SUSPENDED => return Ok(()),
+            Some(mut received) => {
+                on_news(read_news(&mut received, &data)?.ok_or(Error::Reply)?)?;
+            }
+            None => {
+                let left = end.saturating_sub(nova_rt::now());
+                nova_rt::ipc::wait(&manager.handles(), Some(left)).map_err(Error::Call)?;
+            }
+        }
+    }
+}
+
+/// Dopo [`suspend`] fa ripartire i driver, che il computer sia stato sospeso o no.
+pub fn resume(manager: &Child) -> Result<(), Error> {
+    manager.send(RESUME, &[], None)
 }
 
 pub fn identity(device: &Device) -> Result<Identity, Error> {

@@ -994,6 +994,7 @@ dependencies = [
 name = "nova-boot-selector"
 version = "0.0.0"
 dependencies = [
+ "nova-boot-protocol",
  "nova-boot-slots",
  "nova-partition",
  "uefi",
@@ -1049,6 +1050,10 @@ dependencies = [
  "nova-rt",
  "nova-service",
 ]
+
+[[package]]
+name = "nova-commands"
+version = "0.0.0"
 
 [[package]]
 name = "nova-dev"
@@ -1633,6 +1638,13 @@ dependencies = [
  "nova-rt",
  "nova-secrets-client",
  "nova-system-sounds-client",
+]
+
+[[package]]
+name = "nova-line-editor"
+version = "0.0.0"
+dependencies = [
+ "unicode-width",
 ]
 
 [[package]]

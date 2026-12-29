@@ -7,6 +7,8 @@ use nova_update_protocol::Versions;
 pub struct Facts {
     pub firewall: Option<Firewall>,
     pub versions: Option<Versions>,
+    /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente anche se non si sa.
+    pub secure_boot: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,30 @@ pub(crate) struct Protection {
     pub(crate) state: &'static str,
     pub(crate) is_active: bool,
     pub(crate) text: String,
+}
+
+/// Che cosa controlla il firmware prima di avviare il computer.
+fn boot(secure_boot: Option<bool>) -> Protection {
+    let (state, text) = match secure_boot {
+        Some(true) => (
+            "Protetto",
+            "Secure Boot è attivo: il computer avvia solo programmi firmati. All'accensione nessuno controlla ancora i servizi e le applicazioni sul disco.",
+        ),
+        Some(false) => (
+            "Non protetto",
+            "Secure Boot è spento, o questo computer non lo ha: chi lo ha davanti può avviare un altro sistema da una chiavetta.",
+        ),
+        None => (
+            "Sconosciuto",
+            "Il programma che ha avviato il computer non dice se Secure Boot è attivo. Nel dubbio consideralo spento.",
+        ),
+    };
+    Protection {
+        title: "Avvio",
+        state,
+        is_active: secure_boot == Some(true),
+        text: text.into(),
+    }
 }
 
 /// In ordine: ciò che manca del tutto viene per ultimo.
@@ -103,12 +129,7 @@ pub(crate) fn list(facts: &Facts) -> Vec<Protection> {
             false,
             "NOVA OS non cifra ancora il disco: chi lo collega a un altro computer può leggere i documenti di tutti.",
         ),
-        always(
-            "Avvio",
-            "Non protetto",
-            false,
-            "NOVA OS non usa ancora Secure Boot: chi ha il computer davanti può avviare un altro sistema da una chiavetta.",
-        ),
+        boot(facts.secure_boot),
     ]
 }
 
@@ -128,6 +149,7 @@ mod tests {
                 ready: None,
                 failed: None,
             }),
+            secure_boot: Some(false),
         };
         let active = |facts: &Facts| {
             let list = list(facts).into_iter();
@@ -137,6 +159,19 @@ mod tests {
         };
         assert_eq!(active(&facts), ["Firewall", "Sistema", "Applicazioni"]);
         assert_eq!(active(&Facts::default()), ["Applicazioni"]);
+        // Solo una risposta certa del firmware conta come protezione.
+        let boot = |secure_boot| {
+            let facts = Facts {
+                secure_boot,
+                ..Facts::default()
+            };
+            let boot = list(&facts).pop().unwrap();
+            assert_eq!(boot.title, "Avvio");
+            (boot.state, boot.is_active)
+        };
+        assert_eq!(boot(Some(true)), ("Protetto", true));
+        assert_eq!(boot(Some(false)), ("Non protetto", false));
+        assert_eq!(boot(None), ("Sconosciuto", false));
         assert!(list(&facts)[0].text.contains("Altri 2 blocchi"));
     }
 }

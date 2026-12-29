@@ -47,6 +47,7 @@ use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::security::Protections;
 use crate::services::{Services, TimeSource};
+use crate::shell::Live;
 use crate::shot;
 use crate::store::{self, Shop};
 use crate::terminal::Shell as Tools;
@@ -93,6 +94,9 @@ const BROWSER_DESCRIPTION: &str = "Pagine web con un motore isolato";
 const CHOOSER: &str = "scelta-file";
 /// Programmi per Linux, con la loro shell.
 pub(crate) const TOOLS: &str = "strumenti";
+/// La shell di NOVA OS.
+pub(crate) const TERMINAL: &str = "rustyterminal";
+const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera";
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
@@ -255,6 +259,8 @@ pub(crate) struct Computer {
     /// Minuti dal 1970, regolati da un amministratore o da [`START`].
     now: u64,
     time_source: TimeSource,
+    /// Il firmware impone Secure Boot, e la macchina virtuale non può sospendersi.
+    is_protected: bool,
 }
 
 impl Computer {
@@ -271,7 +277,21 @@ impl Computer {
             search: None,
             now: START + correction,
             time_source: TimeSource::default(),
+            is_protected: false,
         }
+    }
+
+    /// Un computer che ha avviato una versione firmata, con Secure Boot attivo.
+    pub(crate) fn with_secure_boot() -> Self {
+        let mut computer = Self {
+            is_protected: true,
+            ..Self::new(0)
+        };
+        computer.controls.system = Some(System {
+            version: [1, 0, 0],
+            ready: None,
+        });
+        computer
     }
 
     /// Un computer che segue un server dell'ora che non risponde.
@@ -414,6 +434,7 @@ pub(crate) fn point(x: i32, y: i32) -> Point {
 fn state(name: &str, applications: Applications, services: &Services, now: u64) -> State {
     let mut state = State::new(name);
     state.set_can_lock(name != GUEST);
+    state.set_can_suspend(name != GUEST);
     if name != GUEST {
         state.offer_vpns();
     }
@@ -460,6 +481,7 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         ),
         (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "screenshot"),
         (STORE, rusty_store::TITLE, STORE_DESCRIPTION, "store"),
+        (TERMINAL, "RustyTerminal", TERMINAL_DESCRIPTION, "terminal"),
         (VAULT, rusty_vault::TITLE, VAULT_DESCRIPTION, "vault"),
     ] {
         let mut favorites = state.applications().favorites().iter();
@@ -568,9 +590,13 @@ impl Session {
             services.add_store();
         }
         let (has_disks, has_pictures) = (is_favorite(DISKS), is_favorite(PHOTOS));
+        let mut state = state(name, applications, &services, computer.now);
+        if computer.is_protected {
+            state.set_can_suspend(false);
+        }
         Self {
             desk,
-            state: state(name, applications, &services, computer.now),
+            state,
             shell: None,
             applications: Vec::new(),
             last_number: 0,
@@ -943,7 +969,7 @@ impl Session {
                 running.app.work();
                 running.picture.view.invalidate();
             }
-            if running.name == TOOLS {
+            if [TOOLS, TERMINAL].contains(&&*running.name) {
                 // Ciò che il programma ha appena scritto.
                 running.app.work();
             }
@@ -1253,6 +1279,10 @@ impl Session {
                             let size = |(width, height)| (width as u32, height as u32);
                             ("Finestre", size(linux::SIZE), size(linux::MINIMUM))
                         }
+                        TERMINAL => {
+                            let minimum = rusty_terminal::MINIMUM;
+                            ("RustyTerminal", rusty_terminal::SIZE, minimum)
+                        }
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
@@ -1336,7 +1366,10 @@ impl Session {
                             ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
-                        SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),
+                        SECURITY => Box::new(Security::new(Box::new(Protections::new(
+                            self.name,
+                            self.computer.is_protected,
+                        )))),
                         SHOT => {
                             let places = Box::new(self.services.clone());
                             Box::new(shot::open(&mut self.desk, &self.output, self.name, places)?)
@@ -1351,6 +1384,12 @@ impl Session {
                             Box::new(Safe::new(self.services.clone(), Rc::clone(&self.vault))),
                             vault::random,
                         )),
+                        TERMINAL => {
+                            let allowed = self.services.evaluate(TERMINAL).allowed;
+                            let can_change = allowed.contains(Resource::DocumentChanges);
+                            let shell = Live::new(self.name, can_change);
+                            Box::new(Terminal::new("RustyTerminal", Box::new(shell)))
+                        }
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
@@ -1368,7 +1407,7 @@ impl Session {
                         app,
                         name: name.clone(),
                         title: if [
-                            BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, VAULT,
+                            BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, TERMINAL, VAULT,
                         ]
                         .contains(&&*name)
                         {
@@ -1440,6 +1479,11 @@ impl Session {
                     self.state.volume_set(Some(self.computer.controls));
                 }
                 Command::Lock => self.desk.request(client, &Request::Lock)?,
+                // Lo schermo si blocca prima che il computer si sospenda.
+                Command::Suspend if self.has_stick => {
+                    self.state.notice(nova_desktop::EXTERNAL_DISK);
+                }
+                Command::Suspend => self.desk.request(client, &Request::Lock)?,
                 Command::End(end) => self.end = Some(end),
             }
         }
@@ -2112,6 +2156,8 @@ impl Session {
                 ':' => self.line("tasti shift dot"),
                 '-' => self.line("tasti slash"),
                 '/' => self.line("tasti shift 7"),
+                ';' => self.line("tasti shift comma"),
+                '>' => self.line("tasti shift less"),
                 _ => self.line(&format!("tasti {letter}")),
             }
             self.desk.windows.text(letter);

@@ -83,7 +83,9 @@ Opzione di run:
   --image <file>       Avvia un'immagine già pronta invece di crearla
 
 Variabili di ambiente:
-  NOVA_QEMU            Eseguibile di QEMU, predefinito qemu-system-x86_64";
+  NOVA_QEMU            Eseguibile di QEMU, predefinito qemu-system-x86_64
+  NOVA_QEMU_ARM64      Come sopra per gli scenari arm64-*, predefinito qemu-system-aarch64
+  NOVA_ARM64_FIRMWARE_CODE e NOVA_ARM64_FIRMWARE_VARS: firmware degli scenari arm64-*";
 
 /// Aiuto completo, con l'elenco degli scenari.
 pub(crate) fn usage() -> String {

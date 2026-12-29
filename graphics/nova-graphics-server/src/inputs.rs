@@ -147,21 +147,25 @@ impl Inputs {
     /// può essere cambiato.
     pub(crate) fn read(&mut self, ready: Option<usize>, windows: &mut WindowManager) -> bool {
         let now = nova_rt::now();
-        let mut has_news = self.manager.next_tick().is_some_and(|tick| tick <= now);
-        if has_news {
-            self.manager.tick(now, windows);
-        }
+        let mut has_news = false;
         for outcome in self.gestures.read() {
             has_news = true;
             report(self.manager.gesture(outcome, windows, now));
         }
+        // Dopo un ritardo il rilascio del tasto può essere già arrivato, ma l'attesa indica un solo oggetto pronto.
+        // Prima di ripeterlo si legge da tutti, o ne uscirebbe una lettera che nessuno ha scritto.
+        let is_due = self.manager.next_tick().is_some_and(|tick| tick <= now);
         // Dall'ultimo: togliere un dispositivo sposta quelli che lo seguono.
         for index in (0..self.devices.len()).rev() {
             // L'attesa ha consumato l'avviso, quindi si legge tutto.
-            if ready.is_some_and(|ready| ready / 2 == index) || self.devices[index].has_more {
+            let is_ready = ready.is_some_and(|ready| ready / 2 == index);
+            if is_due || is_ready || self.devices[index].has_more {
                 has_news = true;
                 self.read_device(index, windows);
             }
+        }
+        if is_due && !self.devices.iter().any(|device| device.has_more) {
+            self.manager.tick(now, windows);
         }
         // Vale fino alla fine della sessione o a una nuova scelta: ciò che è salvato non cambia.
         if self.manager.take_restored()

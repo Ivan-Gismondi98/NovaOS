@@ -150,5 +150,5 @@ Entrambi riescono anche con il kernel ottimizzato e con 1 e 8 processori. `dispo
 - Dispositivi collegati a computer acceso solo tramite gli avvisi di PCI Express: non quelli gestiti dal firmware con ACPI, né le basi con altri collegamenti al loro interno.
 - La rimozione senza preavviso non è provata: QEMU preme sempre il pulsante.
 - Ogni collegamento lascia nel kernel una pagina di indirizzi per la tabella degli interrupt.
-- Nessun risparmio energetico.
+- Un dispositivo inattivo resta acceso. Tutti si spengono solo con la [sospensione](alimentazione.md#sospensione).
 - I trasferimenti in corso si considerano conclusi dopo l'attesa prevista dallo standard.

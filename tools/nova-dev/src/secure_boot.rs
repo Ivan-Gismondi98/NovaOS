@@ -104,6 +104,16 @@ impl Signer {
         )
     }
 
+    /// Copia in `target` il volume del programma di scelta, che firma con la chiave indicata.
+    fn sign_selector(&self, key: &str, unsigned: &Path, target: &Path) -> Result<(), Error> {
+        let program = self.directory.join("scelta.efi");
+        read(unsigned, SELECTOR_FILE, &program)?;
+        let signed = self.directory.join("scelta-firmata.efi");
+        self.sign(key, &program, &signed)?;
+        fs::copy(unsigned, target)?;
+        write(target, &signed, SELECTOR_FILE)
+    }
+
     /// Lega Limine alla configurazione, e la configurazione ai file che nomina. Poi firma Limine.
     ///
     /// `change` può togliere qualcosa dalla configurazione prima della firma.
@@ -222,6 +232,65 @@ struct Refusal {
     forbidden: &'static str,
 }
 
+/// Disco firmato, e ciò che serve per alterarlo.
+struct Protected {
+    /// Con cui avviarlo.
+    options: VmOptions,
+    signer: Signer,
+    /// Volumi di avvio e del programma di scelta firmati, e quello non firmato.
+    signed: PathBuf,
+    selector: PathBuf,
+    unsigned: PathBuf,
+}
+
+impl Protected {
+    fn create(
+        options: &VmOptions,
+        directory: &Path,
+        boot_image: &Path,
+        programs: &[(&str, PathBuf)],
+        second: Second,
+    ) -> Result<Self, Error> {
+        let output = boot_image.parent().ok_or("immagine senza cartella")?;
+        let signer = Signer::create(directory, output)?;
+        let template = options.ovmf_vars.clone();
+        let template = template.unwrap_or_else(|| vm::UBUNTU_OVMF_VARS.into());
+        let options = VmOptions {
+            ovmf_code: Some(FIRMWARE.into()),
+            ovmf_vars: Some(signer.write_variables(&template)?),
+            timeout: options.timeout,
+            kvm: options.kvm,
+            debugger: None,
+        };
+        let signed = directory.join("firmata.img");
+        fs::copy(boot_image, &signed)?;
+        signer.protect(&signed, |text| text)?;
+        let unsigned = image::selector_path(boot_image);
+        // Il nome che `installed::create` cerca accanto a `signed`.
+        let selector = image::selector_path(&signed);
+        signer.sign_selector(KEYS[2], &unsigned, &selector)?;
+        installed::create(directory, &signed, programs, second)?;
+        Ok(Self {
+            options,
+            signer,
+            signed,
+            selector,
+            unsigned,
+        })
+    }
+}
+
+/// Prepara un disco firmato con la scrivania di [`Second::Unused`]. Restituisce le opzioni con cui avviarlo.
+pub(crate) fn create(
+    options: &VmOptions,
+    directory: &Path,
+    boot_image: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<VmOptions, Error> {
+    let disk = Protected::create(options, directory, boot_image, programs, Second::Unused)?;
+    Ok(disk.options)
+}
+
 /// Prepara un disco con le due versioni firmate, prova che le alterazioni si rifiutano e lascia il disco intatto.
 /// Restituisce le opzioni con cui avviarlo.
 pub(crate) fn prepare(
@@ -231,27 +300,19 @@ pub(crate) fn prepare(
     scenario: &Scenario,
     programs: &[(&str, PathBuf)],
 ) -> Result<VmOptions, Error> {
-    let output = boot_image.parent().ok_or("immagine senza cartella")?;
-    let signer = Signer::create(directory, output)?;
-    let template = options.ovmf_vars.clone();
-    let template = template.unwrap_or_else(|| vm::UBUNTU_OVMF_VARS.into());
-    let options = VmOptions {
-        ovmf_code: Some(FIRMWARE.into()),
-        ovmf_vars: Some(signer.write_variables(&template)?),
-        timeout: options.timeout,
-        kvm: options.kvm,
-        debugger: None,
-    };
-
+    let Protected {
+        options,
+        signer,
+        signed,
+        selector,
+        unsigned,
+    } = Protected::create(options, directory, boot_image, programs, Second::Signed)?;
     let copy = |source: &Path, name: &str| -> Result<PathBuf, Error> {
         let target = directory.join(name);
         fs::copy(source, &target)?;
         Ok(target)
     };
-    let unsigned = image::selector_path(boot_image);
-    let signed = copy(boot_image, "firmata.img")?;
     let plain_config = copy(boot_image, "senza-impronta.img")?;
-    signer.protect(&signed, |text| text)?;
     // Come se chi prepara la versione avesse dimenticato l'impronta del kernel.
     signer.protect(&plain_config, |text| {
         let lines = text.lines().map(|line| match line.split_once('#') {
@@ -260,18 +321,8 @@ pub(crate) fn prepare(
         });
         lines.map(|line| format!("{line}\n")).collect()
     })?;
-    let program = signer.directory.join("scelta.efi");
-    read(&unsigned, SELECTOR_FILE, &program)?;
-    let with_selector = |key: &str, name: &str| -> Result<PathBuf, Error> {
-        let target = copy(&unsigned, name)?;
-        let output = signer.directory.join("scelta-firmata.efi");
-        signer.sign(key, &program, &output)?;
-        write(&target, &output, SELECTOR_FILE)?;
-        Ok(target)
-    };
-    // Lo stesso nome che avrebbe accanto a `signed`.
-    let selector = with_selector(KEYS[2], "firmata.scelta.img")?;
-    installed::create(directory, &signed, programs, Second::Signed)?;
+    let foreign = directory.join("estranea.scelta.img");
+    signer.sign_selector(STRANGER, &unsigned, &foreign)?;
 
     let altered = |source: &Path, name: &str, path: &str| -> Result<PathBuf, Error> {
         let target = copy(source, name)?;
@@ -291,7 +342,7 @@ pub(crate) fn prepare(
         Refusal {
             name: "programma di scelta firmato da altri",
             part: Part::Selector,
-            volume: with_selector(STRANGER, "estranea.scelta.img")?,
+            volume: foreign,
             expected: &[DENIED],
             forbidden: SELECTOR_STARTED,
         },

@@ -10,7 +10,7 @@ use crate::boot_screen;
 static OUTPUT: Lock<()> = Lock::new(());
 
 pub(crate) fn init() {
-    SerialPort::com1().init();
+    SerialPort::first().init();
 }
 
 pub(crate) fn print(arguments: fmt::Arguments<'_>) {
@@ -22,7 +22,7 @@ pub(crate) fn print(arguments: fmt::Arguments<'_>) {
 /// essersi fermato.
 pub(crate) fn print_now(arguments: fmt::Arguments<'_>) {
     // La seriale non restituisce errori, e non ci sarebbe comunque dove segnalarli.
-    let _ = Output(SerialPort::com1()).write_fmt(arguments);
+    let _ = Output(SerialPort::first()).write_fmt(arguments);
 }
 
 /// Esegue `operation` mentre nessun altro scrive messaggi.

@@ -17,7 +17,7 @@ use crate::qmp::{self, Qmp};
 use crate::screen::{CARD, Screenshot, Size, Viewer, path, save, screenshot, trace};
 use crate::usb::unplug;
 use crate::windows::{Expected, SCREEN};
-use crate::{Error, external, volume};
+use crate::{Error, external, suspension, volume};
 
 /// Tempo concesso al sistema per mostrare l'effetto di un'azione.
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
@@ -63,6 +63,8 @@ pub(crate) struct User<'a> {
     speed: i64,
     /// Attesa per la prossima schermata.
     patience: Duration,
+    /// Sospensioni del computer finora.
+    suspensions: usize,
 }
 
 impl<'a> User<'a> {
@@ -83,6 +85,7 @@ impl<'a> User<'a> {
             pause: Duration::ZERO,
             speed: 100,
             patience: LIMIT,
+            suspensions: 0,
         })
     }
 
@@ -95,6 +98,13 @@ impl<'a> User<'a> {
     pub(crate) fn next_limit(&mut self) -> Instant {
         self.end
             .min(Instant::now() + mem::replace(&mut self.patience, LIMIT))
+    }
+
+    /// Attende che il computer si sospenda e lo risveglia.
+    pub(crate) fn wake(&mut self) -> Result<(), Error> {
+        self.suspensions += 1;
+        let end = self.end.min(Instant::now() + BOOT_LIMIT);
+        suspension::wake(&mut self.qmp, self.log, self.suspensions, end)
     }
 
     /// Collega o scollega il cavo della scheda di rete.

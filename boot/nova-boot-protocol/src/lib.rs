@@ -17,6 +17,7 @@ mod acpi;
 mod framebuffer;
 mod memory;
 mod raw;
+pub mod secure_boot;
 
 use core::time::Duration;
 
@@ -28,7 +29,7 @@ pub use raw::{RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion};
 /// Primi otto byte della struttura.
 pub const MAGIC: u64 = u64::from_le_bytes(*b"NOVABOOT");
 /// Cambia a ogni modifica della struttura: non c'è compatibilità tra versioni diverse.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 pub const MAX_REGIONS: usize = 256;
 pub const MAX_MODULES: usize = 16;
@@ -39,7 +40,11 @@ pub const PAGE_SIZE: u64 = 4096;
 /// Limite degli indirizzi fisici di x86-64 e di ARM64: 52 bit.
 pub const PHYSICAL_LIMIT: u64 = 1 << 52;
 /// Inizio della metà superiore dello spazio virtuale con pagine a quattro livelli.
+#[cfg(not(target_arch = "aarch64"))]
 const HIGHER_HALF: u64 = 0xffff_8000_0000_0000;
+/// Come sopra: su ARM64 ogni metà ha 48 bit invece di 47.
+#[cfg(target_arch = "aarch64")]
+const HIGHER_HALF: u64 = 0xffff_0000_0000_0000;
 
 /// Motivo per cui il kernel non può usare i dati di avvio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +170,12 @@ impl<'a> BootInfo<'a> {
     #[must_use]
     pub fn boot_partition(&self) -> Option<[u8; 16]> {
         Some(self.raw.boot_partition).filter(|id| *id != [0; 16])
+    }
+
+    /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente se chi ha caricato il kernel non lo sa.
+    #[must_use]
+    pub fn secure_boot(&self) -> Option<bool> {
+        secure_boot::from_number(self.raw.secure_boot)
     }
 
     #[must_use]

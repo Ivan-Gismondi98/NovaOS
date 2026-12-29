@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::scenario::{self, Devices, Program, Scenario};
-use crate::{Error, cargo, limine, std_library, volume};
+use crate::{Error, arm64, cargo, limine, std_library, volume};
 
 const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 /// Volume di avvio di una versione installata.
@@ -19,6 +19,8 @@ const SELECTOR_BYTES: u64 = 16 * 1024 * 1024;
 const SECTOR_BYTES: u64 = 512;
 /// Percorso che il firmware x86-64 cerca su un supporto senza voci di avvio registrate.
 const BOOT_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
+/// Come sopra, per ARM64.
+const ARM64_BOOT_FILE: &str = "::/EFI/BOOT/BOOTAA64.EFI";
 /// Caricatore di una delle due versioni installate. Lo stesso percorso è in boot/nova-boot-selector.
 const SLOT_BOOT_FILE: &str = "::/nova/avvio.efi";
 /// Configurazione del caricatore. Lo stesso percorso è in boot/nova-boot-loader.
@@ -207,6 +209,10 @@ impl Builder {
                     builder.loader_program(loader)?;
                 }
                 Program::Uefi => builder.build(cargo::BUILD_UEFI)?,
+                Program::Arm64Kernel => {
+                    builder.build(cargo::BUILD_ARM64)?;
+                    limine::arm64_program(&builder.output_dir)?;
+                }
             }
         }
         Ok(builder)
@@ -272,6 +278,26 @@ impl Builder {
                     .target_dir
                     .join("x86_64-unknown-uefi/debug/nova-uefi-app.efi");
                 write_image(&image, IMAGE_BYTES, &[(&program, BOOT_FILE)])?;
+            }
+            Program::Arm64Kernel => {
+                let kernel = self
+                    .target_dir
+                    .join(arm64::TARGET)
+                    .join("debug/nova-kernel");
+                let loader = limine::arm64_program(&self.output_dir)?;
+                let config = image.with_extension("conf");
+                fs::write(&config, limine::config(&loader_config(scenario), false))?;
+                let module = image.with_extension("txt");
+                let mut files = vec![
+                    (loader.as_path(), ARM64_BOOT_FILE),
+                    (config.as_path(), LIMINE_FILE),
+                    (kernel.as_path(), KERNEL_FILE),
+                ];
+                if scenario.optional_data {
+                    fs::write(&module, MODULE)?;
+                    files.push((&module, MODULE_FILE));
+                }
+                write_smaller(&image, INSTALLED_BYTES, &files)?;
             }
             Program::Kernel => {
                 let programs = self.target_dir.join("x86_64-unknown-none/debug");
@@ -417,7 +443,8 @@ fn loader_start(scenario: &str) -> String {
     let test = if is_real {
         String::new()
     } else {
-        format!(" prova={scenario}")
+        let test = scenario.strip_prefix(arm64::PREFIX).unwrap_or(scenario);
+        format!(" prova={test}")
     };
     format!("kernel = /nova/kernel.elf\nparametri ={test}")
 }

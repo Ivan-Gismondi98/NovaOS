@@ -18,7 +18,7 @@ pub use link::{Broken, Link, Replies, no_network};
 #[cfg(target_os = "linux")]
 pub use local::Local;
 pub use nova_engine_protocol::{
-    Answer, Area, Button, Choice, Command, Cursor, Event, FIRST_TAB, Header, Key, MAX_CLIPBOARD, MAX_FOUND,
-    MAX_HOST, MAX_PART, MAX_SIDE, MAX_SITES, MAX_TABS, MAX_TEXT, Modifiers, OWN_TABS, PIXEL, Point,
-    Question, Reply, Request, SCALES, Site, Size, Step, Traces, WINDOW, ZOOMS,
+    Answer, Area, Button, Choice, Command, Cursor, Event, FIRST_TAB, Header, Key, MAX_CLIPBOARD,
+    MAX_FOUND, MAX_HOST, MAX_PART, MAX_SIDE, MAX_SITES, MAX_TABS, MAX_TEXT, Modifiers, OWN_TABS,
+    PIXEL, Point, Question, Reply, Request, SCALES, Site, Size, Step, Traces, WINDOW, ZOOMS,
 };

@@ -56,11 +56,44 @@ impl Clock {
         self.nanos
     }
 
+    /// Riparte da `value` senza contare il tempo trascorso: il contatore si è fermato o azzerato con la sospensione.
+    pub fn resume(&mut self, value: u64) {
+        self.last = value & self.mask;
+    }
+
     /// Nanosecondi dopo i quali il contatore ricomincia.
     #[must_use]
     pub fn period(&self) -> u64 {
         self.mask * NANOS_PER_SECOND / self.frequency
     }
+}
+
+/// Secondi dal 1970 di una data del calendario gregoriano, dal 1970 in poi. `None` se la data non esiste.
+#[must_use]
+pub fn calendar_seconds(
+    [year, month, day]: [u16; 3],
+    [hour, minute, second]: [u8; 3],
+) -> Option<u64> {
+    const DAYS: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let is_leap = |year: u64| {
+        year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+    };
+    let (year, month, day) = (u64::from(year), usize::from(month), u64::from(day));
+    let length = |index: usize| DAYS[index] + u64::from(index == 1 && is_leap(year));
+    if year < 1970
+        || !(1..=12).contains(&month)
+        || !(1..=length(month - 1)).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    let years: u64 = (1970..year)
+        .map(|year| 365 + u64::from(is_leap(year)))
+        .sum();
+    let days = years + (0..month - 1).map(length).sum::<u64>() + day - 1;
+    Some(((days * 24 + u64::from(hour)) * 60 + u64::from(minute)) * 60 + u64::from(second))
 }
 
 /// Converte nanosecondi in scatti di un timer, per eccesso: un timer non deve scattare prima.
@@ -104,6 +137,38 @@ mod tests {
             u64::from(u32::MAX) * NANOS_PER_SECOND
         );
         assert_eq!(clock.period(), u64::from(u32::MAX) * NANOS_PER_SECOND);
+    }
+
+    #[test]
+    fn suspension_is_not_counted() {
+        let mut clock = Clock::new(24, 1000, 5000);
+        assert_eq!(clock.update(7000), 2 * NANOS_PER_SECOND);
+        clock.resume(10);
+        assert_eq!(clock.update(1010), 3 * NANOS_PER_SECOND);
+    }
+
+    #[test]
+    fn calendar_dates_become_seconds() {
+        assert_eq!(calendar_seconds([1970, 1, 1], [0, 0, 0]), Some(0));
+        assert_eq!(
+            calendar_seconds([2000, 2, 29], [23, 59, 59]),
+            Some(951_868_799)
+        );
+        assert_eq!(
+            calendar_seconds([2030, 1, 2], [3, 4, 0]),
+            Some(1_893_553_440)
+        );
+        for wrong in [
+            [2026, 2, 29],
+            [2100, 2, 29],
+            [2026, 13, 1],
+            [2026, 0, 1],
+            [2026, 4, 31],
+            [1969, 1, 1],
+        ] {
+            assert_eq!(calendar_seconds(wrong, [0, 0, 0]), None);
+        }
+        assert_eq!(calendar_seconds([2026, 1, 1], [24, 0, 0]), None);
     }
 
     #[test]

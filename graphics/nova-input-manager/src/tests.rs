@@ -515,6 +515,19 @@ fn a_held_key_repeats_until_released() {
 }
 
 #[test]
+fn a_key_released_before_a_delay_does_not_repeat() {
+    let mut desk = Desk::new(KeyboardLayout::Italian);
+    desk.key(A, true);
+    let due = desk.input.next_tick().unwrap();
+    // Il servizio si ferma oltre l'attesa, e trova insieme il rilascio e l'ora di ripetere: legge prima gli eventi.
+    desk.key(A, false);
+    assert_eq!(desk.input.next_tick(), None);
+    desk.input
+        .tick(due + Duration::from_secs(1), &mut desk.windows);
+    assert_eq!(desk.text(), "a");
+}
+
+#[test]
 fn a_lost_device_releases_what_it_held() {
     let mut desk = Desk::new(KeyboardLayout::Italian);
     desk.point(960, 560);

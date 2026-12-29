@@ -30,6 +30,7 @@ mod pipe;
 mod power;
 mod process;
 mod processors;
+mod suspend;
 mod sync;
 mod system;
 mod tests;
@@ -74,11 +75,13 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     memory::init(&info);
     boot_screen::show(&info);
     let tables = acpi::read_tables(&info);
-    power::init(tables.reset, tables.power_off);
+    power::init(&tables);
     if let Some(nodes) = &tables.nodes {
         memory::set_nodes(nodes);
     }
     time::init(&tables, info.date());
+    let page = tables.sleep.and_then(|_| memory::low_page(&info));
+    suspend::init(tables.sleep, page);
     let place = processors::start(&info, &tables);
     memory::separate_programs();
 
@@ -107,8 +110,19 @@ fn first_thread(raw: &RawBootInfo) {
     let Ok(info) = raw.validate() else {
         return;
     };
+    if let Some(missing) = nova_hal::MISSING {
+        println!(
+            "Avvio incompleto su {}: mancano {missing}",
+            nova_hal::ARCHITECTURE
+        );
+    }
+    // Le prove che non usano le parti mancanti si eseguono comunque.
     if let Some(name) = tests::requested(&info) {
         tests::run(name, &info);
+    }
+    if nova_hal::MISSING.is_some() {
+        println!("Il kernel resta in attesa, senza programmi.");
+        return;
     }
     let Some(system) = system::start(&info) else {
         println!("Programma iniziale assente: il kernel resta in attesa.");

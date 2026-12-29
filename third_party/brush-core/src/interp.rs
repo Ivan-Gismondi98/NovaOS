@@ -389,6 +389,13 @@ impl Execute for ast::Pipeline {
         shell: &mut Shell<impl extensions::ShellExtensions>,
         params: &ExecutionParameters,
     ) -> Result<ExecutionResult, error::Error> {
+        use crate::extensions::ProcessLauncher as _;
+
+        // Abandon everything up to the whole program, loops included.
+        if shell.process_launcher().is_interrupted() {
+            return Err(error::ErrorKind::Interrupted.into());
+        }
+
         // Capture current timing if so requested.
         let stopwatch = self
             .timed
