@@ -13,6 +13,7 @@ use nova_system_sounds::{Profile, Volume};
 use nova_update_protocol::Versions;
 use nova_update_search_control::State as SearchState;
 use nova_vpn_protocol::Summary;
+use nova_wifi_protocol::Failure as WifiFailure;
 
 use crate::Page;
 use crate::account::{Question, Refusal, User};
@@ -23,6 +24,7 @@ use crate::online::{SearchChange, SearchError};
 use crate::packages::{PackageError, PackageFile};
 use crate::updates::{Installation, UpdateError, UpdateFile};
 use crate::vpn::{VpnChange, VpnError, Vpns};
+use crate::wifi::{Wifi, WifiChange};
 
 /// Servizi del sistema, o le loro veci nelle prove. Gli errori sono frasi per l'utente.
 pub trait Services {
@@ -111,6 +113,12 @@ pub trait Services {
 
     /// Cambia le protezioni, dopo una risposta positiva a [`Question::Administer`].
     fn change_firewall(&mut self, change: &FirewallChange) -> Result<(), Refusal>;
+
+    /// Reti Wi-Fi vicine e conservate, e quella in uso. Assenti se la sessione non può sceglierle.
+    fn wifi(&mut self) -> Option<Wifi>;
+
+    /// L'esito di un collegamento si legge poi con [`Self::wifi`].
+    fn change_wifi(&mut self, change: WifiChange<'_>) -> Result<(), WifiFailure>;
 
     /// Le VPN conservate e quella in uso. Assenti se la sessione non le può usare.
     fn vpns(&mut self) -> Option<Vpns>;

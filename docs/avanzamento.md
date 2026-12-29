@@ -177,7 +177,7 @@ Peso 4, conclusa.
 - QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
 - QEMU, `wifi`: Wi-Fi con WPA3, con una scheda simulata e un router Linux
 - da fare: driver per una scheda Wi-Fi vera
-- da fare: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
+- QEMU, `impostazioni-wifi`: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
 - QEMU, `vpn`: chiavi della VPN conservate cifrate, con la conferma di un amministratore e il registro

@@ -138,6 +138,9 @@ pub(crate) fn show_desktop() -> u32 {
         vpn: take_service(nova_vpn_client::SERVICE)
             .and_then(Handle::from_raw)
             .map(|handle| nova_vpn_client::Door(Channel(handle))),
+        wifi: take_service(nova_wifi_client::SERVICE)
+            .and_then(Handle::from_raw)
+            .map(|handle| nova_wifi_client::Door(Channel(handle))),
         cards: take_service(nova_device_access_client::SERVICE)
             .and_then(Handle::from_raw)
             .map(|handle| nova_device_access_client::Cards(Channel(handle))),

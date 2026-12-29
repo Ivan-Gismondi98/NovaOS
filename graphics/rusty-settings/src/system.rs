@@ -48,14 +48,18 @@ use nova_update_search_control::{
     Error as SearchFailure, Request as SearchRequest, Search, State as SearchState,
 };
 use nova_vpn_client::{Door as VpnDoor, Error as VpnFailure, Summary, Vpn};
+use nova_wifi_client::{
+    Door as WifiDoor, Error as WifiError, Failure as WifiFailure, Link as WifiLink,
+    Phase as WifiPhase,
+};
 
 use crate::installation::{PackageSource, Worker, describe, open_package};
 use crate::{
     BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
-    InstallError, Installation, MINIMUM, PackageError, PackageFile, Page, Permission, Question,
-    Refusal as UserRefusal, Role, SIZE, SavedVpn, SearchChange, SearchError, Services, Sounds,
-    TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, facts, heard,
-    list_profiles, read_profile, save_profile,
+    InstallError, Installation, MINIMUM, NearNetwork, PackageError, PackageFile, Page, Permission,
+    Question, Refusal as UserRefusal, Role, SIZE, SavedVpn, SearchChange, SearchError, Services,
+    Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, Wifi,
+    WifiChange, facts, heard, list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -111,6 +115,7 @@ pub struct System {
     vpn_door: Option<VpnDoor>,
     /// Assente prima dell'uso, e dopo un'interruzione del servizio.
     vpn: Option<Vpn>,
+    wifi: Option<WifiLink>,
     /// Apre la finestra per scegliere un file.
     display: Rc<DisplayDoor>,
     /// File che l'utente sta scegliendo.
@@ -150,6 +155,8 @@ impl System {
             backups: service(nova_backup_control::SERVICE).map(Backups),
             vpn_door: service(nova_vpn_client::SERVICE).map(VpnDoor),
             vpn: None,
+            wifi: service(nova_wifi_client::SERVICE)
+                .map(|channel| WifiLink::new(WifiDoor(channel))),
             display,
             file: None,
             updates: service(nova_update_client::SERVICE).map(Updates),
@@ -734,6 +741,61 @@ impl Services for System {
             })
         });
         vpns.ok()
+    }
+
+    fn wifi(&mut self) -> Option<Wifi> {
+        let link = self.wifi.as_mut()?;
+        let saved = link.perform(nova_wifi_client::Wifi::saved);
+        let saved = match saved {
+            Err(WifiError::Unavailable) => return None,
+            saved => saved.unwrap_or_default(),
+        };
+        let found = link.perform(|wifi| Ok((wifi.state()?, wifi.networks()?)));
+        match found {
+            Ok((state, networks)) => Some(Wifi {
+                phase: state.phase,
+                failure: state.failure,
+                is_searching: state.is_searching,
+                ssid: state.ssid,
+                networks: networks
+                    .into_iter()
+                    .map(|network| NearNetwork {
+                        ssid: network.ssid,
+                        signal: network.signal,
+                        security: network.security,
+                    })
+                    .collect(),
+                saved,
+            }),
+            Err(WifiError::Refused(failure)) => Some(Wifi {
+                phase: WifiPhase::Idle,
+                failure: Some(failure),
+                is_searching: false,
+                ssid: Vec::new(),
+                networks: Vec::new(),
+                saved,
+            }),
+            Err(WifiError::Unavailable) => None,
+        }
+    }
+
+    fn change_wifi(&mut self, change: WifiChange<'_>) -> Result<(), WifiFailure> {
+        let link = self.wifi.as_mut().ok_or(WifiFailure::NoRadio)?;
+        let result = link.perform(|wifi| match change {
+            WifiChange::Search => wifi.search(),
+            WifiChange::Connect {
+                ssid,
+                password,
+                is_hidden,
+            } => wifi.connect(ssid, password, is_hidden),
+            WifiChange::ConnectSaved(ssid) => wifi.connect_saved(ssid),
+            WifiChange::Disconnect => wifi.disconnect(),
+            WifiChange::Forget(ssid) => wifi.forget(ssid),
+        });
+        result.map_err(|error| match error {
+            WifiError::Refused(failure) => failure,
+            WifiError::Unavailable => WifiFailure::NoRadio,
+        })
     }
 
     fn describe_vpn(&mut self, id: u32) -> Option<Summary> {

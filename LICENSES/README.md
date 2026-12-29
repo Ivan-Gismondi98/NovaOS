@@ -151,7 +151,7 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 
 ### Router per la prova del Wi-Fi
 
-Non è nel repository né in NOVA OS: per lo scenario `wifi` `cargo nova` scarica i pacchetti di Ubuntu 24.04 da `archive.ubuntu.com`, ne controlla l'impronta e li avvia in un'altra macchina virtuale. Vedere la [decisione 0294](../docs/decisions/0294-servizio-wifi.md).
+Non è nel repository né in NOVA OS: per gli scenari `wifi` e `impostazioni-wifi` `cargo nova` scarica i pacchetti di Ubuntu 24.04 da `archive.ubuntu.com`, ne controlla l'impronta e li avvia in un'altra macchina virtuale. Vedere la [decisione 0294](../docs/decisions/0294-servizio-wifi.md).
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Verificato il |
 |---|---|---|---|---|---|

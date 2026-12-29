@@ -326,6 +326,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         base,
         services,
         vpn_secrets: None,
+        wifi_secrets: None,
         card_doors: Vec::new(),
         known_cards,
         sounds_session: None,
@@ -450,6 +451,8 @@ struct System<'a> {
     pages: u64,
     /// Segreti consegnati al servizio della VPN, se la sessione lo ha raggiunto.
     vpn_secrets: Option<u32>,
+    /// Lo stesso per il servizio Wi-Fi.
+    wifi_secrets: Option<u32>,
     /// Schede in attesa. Un ospite non ha ingressi, perché non può decidere.
     card_doors: Vec<CardDoor>,
     known_cards: KnownCards,
@@ -480,6 +483,8 @@ struct Desk {
     preferences: Option<Channel>,
     /// Ingresso al servizio della VPN, che senza richieste non occupa memoria.
     vpn: Option<Channel>,
+    /// Ingresso al servizio Wi-Fi.
+    wifi: Option<Channel>,
     /// Ingresso con cui la sessione ritrova i servizi che si sono interrotti.
     services: Option<Channel>,
     user: User,
@@ -606,7 +611,13 @@ impl System<'_> {
         let clock = self.services.open_clock(&self.base)?;
         let network = self.services.open_network(&self.base)?;
         let audio = self.services.open_audio(&self.base)?;
-        let wifi = self.open_wifi(user)?;
+        // Un ospite non lo riceve: la rete vale per tutto il computer.
+        let has_wifi = self.services.has_wifi && user.role != Role::Guest;
+        if has_wifi {
+            // Il servizio torna alle reti conservate anche se nessuno lo usa.
+            self.open_wifi(user)?;
+        }
+        let [wifi_door, wifi] = Channel::pair()?;
         let has_display = self.services.has_display;
         self.check_external()?;
         let external = self.external.open()?;
@@ -645,7 +656,7 @@ impl System<'_> {
                 clock.map(|clock| (nova_clock_client::SERVICE, clock.0)),
                 network.map(|network| (nova_net_client::SERVICE, network.0)),
                 audio.map(|audio| (nova_audio_client::SERVICE, audio.0)),
-                wifi.map(|wifi| (nova_wifi_client::SERVICE, wifi.0)),
+                has_wifi.then_some((nova_wifi_client::SERVICE, wifi)),
                 has_display.then_some((nova_display_client::SERVICE, display)),
                 sounds.map(|sounds| (nova_system_sounds_client::SERVICE, sounds.0)),
                 look.is_some()
@@ -663,6 +674,7 @@ impl System<'_> {
             display: has_display.then_some(display_door),
             preferences: look.as_ref().map(|_| preferences_door),
             vpn: has_vpn.then_some(vpn_door),
+            wifi: has_wifi.then_some(wifi_door),
             services: Some(services_door),
             user: user.clone(),
             look,
@@ -682,6 +694,10 @@ impl System<'_> {
         // Le chiavi e la rete non restano a chi entra dopo.
         if let Some(id) = self.vpn_secrets.take() {
             self.services.close_vpn(&self.base)?;
+            self.close_secrets(id)?;
+        }
+        // Il computer resta collegato, ma le password conservate non si leggono più.
+        if let Some(id) = self.wifi_secrets.take() {
             self.close_secrets(id)?;
         }
         let audit = &mut self.services.audit;
@@ -772,7 +788,6 @@ impl System<'_> {
             nova_clock_client::SERVICE => services.open_clock(base)?.map(|it| it.0),
             nova_net_client::SERVICE => services.open_network(base)?.map(|it| it.0),
             nova_audio_client::SERVICE => services.open_audio(base)?.map(|it| it.0),
-            nova_wifi_client::SERVICE => self.open_wifi(user)?.map(|it| it.0),
             nova_system_sounds_client::SERVICE => self.open_sounds(user)?.map(|it| it.0),
             _ => None,
         };
@@ -785,12 +800,47 @@ impl System<'_> {
         Ok(channel)
     }
 
-    /// Canale verso il servizio Wi-Fi, che un ospite non riceve: la rete vale per tutto il computer.
+    /// Come [`Self::answer_door`], per il Wi-Fi.
+    fn answer_wifi_door(&mut self, door: &Channel, user: &User) -> Result<bool, Problem> {
+        let mut problem = None;
+        let is_open = nova_wifi_client::answer_door(door, || match self.open_wifi(user) {
+            Ok(wifi) => wifi,
+            Err(error) => {
+                problem = Some(error);
+                None
+            }
+        });
+        problem.map_or(Ok(is_open), Err)
+    }
+
+    /// Canale verso il servizio Wi-Fi, che riceve le password conservate dall'utente. La sessione non può leggerle.
     fn open_wifi(&mut self, user: &User) -> Result<Option<Wifi>, Problem> {
-        if user.role == Role::Guest {
-            return Ok(None);
+        if self.wifi_secrets.is_some()
+            && let Some(wifi) = self.services.share_wifi(&self.base)?
+        {
+            return Ok(Some(wifi));
         }
-        self.services.open_wifi(&self.base, &user.name)
+        // È la prima richiesta, o il servizio è ripartito.
+        if let Some(id) = self.wifi_secrets.take() {
+            self.close_secrets(id)?;
+        }
+        let (id, secrets) = self.open_service_secrets(user, nova_wifi_client::SERVICE)?;
+        self.wifi_secrets = Some(id);
+        self.services.open_wifi(&self.base, &user.name, secrets)
+    }
+
+    /// Segreti che un servizio conserva per l'utente.
+    fn open_service_secrets(
+        &mut self,
+        user: &User,
+        name: &'static str,
+    ) -> Result<(u32, Secrets), Problem> {
+        let request = Secret::OpenService {
+            user: user.id,
+            name,
+        };
+        let session = self.services.ask_secrets(&self.base, &request)?;
+        session.ok_or(Problem::Reply)
     }
 
     /// Come [`Self::answer_door`], per la VPN.
@@ -818,12 +868,7 @@ impl System<'_> {
         if let Some(id) = self.vpn_secrets.take() {
             self.close_secrets(id)?;
         }
-        let request = Secret::OpenService {
-            user: user.id,
-            name: nova_vpn_client::SERVICE,
-        };
-        let session = self.services.ask_secrets(&self.base, &request)?;
-        let (id, secrets) = session.ok_or(Problem::Reply)?;
+        let (id, secrets) = self.open_service_secrets(user, nova_vpn_client::SERVICE)?;
         self.vpn_secrets = Some(id);
         self.services.open_vpn(&self.base, &user.name, secrets)
     }
@@ -1249,6 +1294,11 @@ impl System<'_> {
             {
                 desk.vpn = None;
             }
+            if let Some(channel) = &desk.wifi
+                && !self.answer_wifi_door(channel, &desk.user)?
+            {
+                desk.wifi = None;
+            }
             self.answer_cards(&desk.user, desk.lock.is_locked())?;
             let mut must_suspend = false;
             if let Some(channel) = &desk.services
@@ -1278,9 +1328,15 @@ impl System<'_> {
             let changes = desk.look.as_ref().and_then(Look::changes);
             let date = desk.look.as_ref().and_then(Look::date);
             let signals = [changes, date, desk.lock.news()];
-            let doors = [&desk.display, &desk.preferences, &desk.vpn, &desk.services]
-                .into_iter()
-                .flatten();
+            let doors = [
+                &desk.display,
+                &desk.preferences,
+                &desk.vpn,
+                &desk.wifi,
+                &desk.services,
+            ]
+            .into_iter()
+            .flatten();
             let handles = signals.into_iter().flatten();
             let handles = handles.chain(doors.map(|door| &door.0));
             let handles = handles.chain(program.handles()).chain(desk.lock.handles());
