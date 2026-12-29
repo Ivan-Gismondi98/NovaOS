@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 19:09:14.039540186 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 19:09:14.062300858 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 20:52:21.799822084 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 20:52:21.861298304 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 19:09:14.043482098 +0000
-+++ b/dom/document/document.rs	2026-12-29 19:09:14.066470033 +0000
+--- a/dom/document/document.rs	2026-12-29 20:52:21.806341206 +0000
++++ b/dom/document/document.rs	2026-12-29 20:52:21.861909545 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -47,8 +47,8 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
 diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
---- a/dom/event/mouseevent.rs	2026-12-29 19:09:14.044981455 +0000
-+++ b/dom/event/mouseevent.rs	2026-12-29 19:09:14.067850931 +0000
+--- a/dom/event/mouseevent.rs	2026-12-29 20:52:21.808762889 +0000
++++ b/dom/event/mouseevent.rs	2026-12-29 20:52:21.862506613 +0000
 @@ -586,7 +586,9 @@
              let Some(node) = target.downcast::<Node>() else {
                  return 0;
@@ -72,21 +72,20 @@ diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
  
          // 2. Return the value of the event’s pageY attribute.
 diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
---- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:09:14.047758534 +0000
-+++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:09:14.070471130 +0000
-@@ -483,6 +483,11 @@
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 20:52:21.814026404 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 20:52:21.881345480 +0000
+@@ -483,6 +483,10 @@
              .as_ref()
              .is_some_and(|player| !player.lock().unwrap().paused());
  
 +        // NOVA OS: `play` on an element that is already playing must not pause it. An element that waits for data does
-+        // not pause its player either: the player waits by itself, and tells when it goes on.
-+        let should_pause = self.paused.get() ||
-+            self.ended_playback(LoopCondition::Included) ||
-+            self.error.get().is_some();
++        // not pause its player either: the player waits by itself, and tells when it goes on. The same at the end: a
++        // player paused a moment before saying that it has ended would never say it.
++        let should_pause = self.paused.get() || self.error.get().is_some();
          if self.is_potentially_playing() && !is_playing {
              if let Some(ref player) = *self.player.borrow() {
                  let player = player.lock().unwrap();
-@@ -497,7 +502,8 @@
+@@ -497,7 +501,8 @@
                      error!("Could not play media: {error:?}");
                  }
              }
@@ -96,7 +95,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
              let Some(ref player) = *self.player.borrow() &&
              let Err(error) = player.lock().unwrap().pause()
          {
-@@ -970,7 +976,12 @@
+@@ -970,7 +975,12 @@
  
      /// <https://html.spec.whatwg.org/multipage/#allowed-to-play>
      fn is_allowed_to_play(&self) -> bool {
@@ -110,7 +109,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
      }
  
      /// <https://html.spec.whatwg.org/multipage/#notify-about-playing>
-@@ -1080,7 +1091,8 @@
+@@ -1080,7 +1090,8 @@
                  // > to fire an event named waiting at the element.
                  if was_potentially_playing &&
                      !self.ended_playback(LoopCondition::Included) &&
@@ -120,7 +119,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
                      !self.is_paused_for_user_interaction() &&
                      !self.is_paused_for_in_band_content()
                  {
-@@ -1619,6 +1631,7 @@
+@@ -1619,6 +1630,7 @@
  
          // its node document is allowed to use the "autoplay" feature.
          // TODO: Feature policy: https://html.spec.whatwg.org/iframe-embed-object.html#allowed-to-use
@@ -128,7 +127,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
      }
  
      /// <https://html.spec.whatwg.org/multipage/#concept-media-load-resource>
-@@ -2472,6 +2485,8 @@
+@@ -2472,6 +2484,8 @@
                      !this.Paused() {
                      // Step 3.2.1. Set the paused attribute to true.
                      this.paused.set(true);
@@ -137,7 +136,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
  
                      // Step 3.2.2. Fire an event named pause at the media element.
                      this.upcast::<EventTarget>().fire_event(cx, atom!("pause"));
-@@ -2943,20 +2958,29 @@
+@@ -2943,20 +2957,29 @@
  
      fn playback_state_changed(&self, cx: &mut JSContext, state: &PlaybackState) {
          let mut media_session_playback_state = MediaSessionPlaybackState::None_;
@@ -169,7 +168,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
                  // Do not send the media session playback state change event
                  // in this case as a None_ state is expected to clean up the
                  // session.
-@@ -3419,8 +3443,15 @@
+@@ -3419,8 +3442,15 @@
      fn Play(&self, cx: &mut CurrentRealm) -> RootedPromise {
          let promise = Promise::new_in_realm(cx);
  
@@ -188,7 +187,7 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
          // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 19:09:14.076126638 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 20:52:21.863333030 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -540,8 +539,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 19:09:14.054442855 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 19:09:14.076142544 +0000
+--- a/dom/svg/mod.rs	2026-12-29 20:52:21.824762651 +0000
++++ b/dom/svg/mod.rs	2026-12-29 20:52:21.863592362 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -551,8 +550,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
---- a/dom/svg/svgelement.rs	2026-12-29 19:09:14.054499049 +0000
-+++ b/dom/svg/svgelement.rs	2026-12-29 19:09:14.076080708 +0000
+--- a/dom/svg/svgelement.rs	2026-12-29 20:52:21.824930109 +0000
++++ b/dom/svg/svgelement.rs	2026-12-29 20:52:21.863751429 +0000
 @@ -34,7 +34,7 @@
  use crate::dom::element::{AttributeMutation, Element};
  use crate::dom::node::focus::FocusTrigger;
@@ -603,8 +602,8 @@ diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
          matches!(
              attr.local_name(),
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 19:09:14.054831508 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 19:09:14.076103964 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 20:52:21.825234614 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 20:52:21.863920042 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -739,8 +738,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2026-12-29 19:09:14.055666711 +0000
-+++ b/dom/userscripts.rs	2026-12-29 19:09:14.063072226 +0000
+--- a/dom/userscripts.rs	2026-12-29 20:52:21.826164773 +0000
++++ b/dom/userscripts.rs	2026-12-29 20:52:21.864078369 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -821,8 +820,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-29 19:09:14.058467180 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 19:09:14.079338452 +0000
+--- a/dom/window/windowproxy.rs	2026-12-29 20:52:21.830183343 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 20:52:21.864229681 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -835,8 +834,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-29 19:09:14.059528483 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 19:09:14.080408453 +0000
+--- a/event_loop/script_thread.rs	2026-12-29 20:52:21.831791026 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 20:52:21.864642392 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -902,8 +901,8 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          debug!("Done processing messages");
  
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 19:09:14.059930699 +0000
-+++ b/lib.rs	2026-12-29 19:09:14.079974409 +0000
+--- a/lib.rs	2026-12-29 20:52:21.832446121 +0000
++++ b/lib.rs	2026-12-29 20:52:21.865019206 +0000
 @@ -39,6 +39,8 @@
  pub(crate) mod messaging;
  pub(crate) mod mime;
@@ -915,7 +914,7 @@ diff -ruN a/lib.rs b/lib.rs
  mod runtime;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 19:09:14.061973758 +0000
++++ b/nova.rs	2026-12-29 20:52:21.865063920 +0000
 @@ -0,0 +1,14 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -932,8 +931,8 @@ diff -ruN a/nova.rs b/nova.rs
 +/// scripts of the browser can take from there the native functions they need.
 +pub static PREPARE: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
 diff -ruN a/resources/media-controls.js b/resources/media-controls.js
---- a/resources/media-controls.js	2026-12-29 19:09:14.060077660 +0000
-+++ b/resources/media-controls.js	2026-12-29 19:09:14.081039500 +0000
+--- a/resources/media-controls.js	2026-12-29 20:52:21.832631319 +0000
++++ b/resources/media-controls.js	2026-12-29 20:52:21.865159941 +0000
 @@ -57,7 +57,6 @@
        </span>
        <button id="mute-button" class="button muteButton"></button>
