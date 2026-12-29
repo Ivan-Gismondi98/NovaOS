@@ -19,6 +19,8 @@ struct Store {
     length: usize,
     /// Il browser non li ha ancora.
     has_new: bool,
+    /// Quelli arrivati dal browser servono ancora: le librerie ne hanno usato uno prima di prepararne altri.
+    are_known: bool,
     /// Ciò che è arrivato finora.
     arriving: Vec<u8>,
 }
@@ -79,6 +81,11 @@ pub(crate) fn receive(part: &[u8]) {
     }
 }
 
+/// Dopo un aggiornamento le librerie non riconoscono quelli conservati, che vanno preparati di nuovo.
+pub(crate) fn are_known() -> bool {
+    store().are_known
+}
+
 /// Dà al browser tutti i programmi, se ce ne sono di nuovi.
 pub(crate) fn hand_over(output: &Output) {
     let data = {
@@ -137,7 +144,10 @@ unsafe extern "C" fn get(
     }
     // SAFETY: come in `put`.
     let name = unsafe { slice::from_raw_parts(name.cast::<u8>(), name_length) };
-    let store = store();
+    let mut store = store();
+    if store.programs.contains_key(name) {
+        store.are_known |= !store.has_new;
+    }
     let Some(program) = store.programs.get(name) else {
         return 0;
     };

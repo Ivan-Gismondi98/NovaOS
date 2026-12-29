@@ -44,8 +44,10 @@ impl Programs {
         }
         let data = std::mem::take(&mut self.arriving);
         // Senza, il prossimo motore li prepara di nuovo.
-        if let Some(Err(error)) = safe.map(|safe| safe.write(&PROGRAMS, &data)) {
-            eprintln!("programmi del motore non conservati: {error}");
+        match safe.map(|safe| safe.write(&PROGRAMS, &data)) {
+            Some(Ok(())) => println!("Programmi del motore conservati"),
+            Some(Err(error)) => eprintln!("programmi del motore non conservati: {error}"),
+            None => {}
         }
     }
 }

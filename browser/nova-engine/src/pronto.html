@@ -32,7 +32,8 @@ const next = () => {
   const part = parts.shift();
   if (part) part.style.visibility = "visible";
   else if (scrollY < 200) scrollBy(0, 40);
-  else document.title = "Pronto";
+  else return document.title = "Pronto";
+  requestAnimationFrame(() => requestAnimationFrame(next));
 };
-setInterval(next, 120);
+next();
 </script></body></html>

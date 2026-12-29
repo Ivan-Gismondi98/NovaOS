@@ -1342,6 +1342,8 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Consenti sempre")?;
     session.browse("Pronto.")?;
     session.look("inizio")?;
+    // Nell'emulazione sono più lenti dell'attesa massima: aprire subito una pagina li farebbe perdere.
+    session.line("attendi-con-calma Programmi del motore conservati");
     for (address, title, name) in [
         ("negozio.prova", "Negozio - ", "negozio"),
         ("negozio.prova/sposta", "Arrivato - ", "spostato"),

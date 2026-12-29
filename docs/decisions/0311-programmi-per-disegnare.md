@@ -10,7 +10,7 @@ Il 29 dicembre, su un computer vero, le pagine comparivano con lentezza e a scat
 
 ## Decisione
 
-1. Appena pronto, il motore disegna una pagina propria, che nessuno vede e che contiene ciò che i siti usano di più. Smette appena l'utente apre una pagina.
+1. Appena pronto, il motore disegna una pagina propria, che nessuno vede e che contiene ciò che i siti usano di più. La prima volta il browser aspetta che finisca, al massimo 10 secondi, prima di chiedere quella voluta dall'utente: dopo non potrebbe più conservare nulla. Le volte successive basta che le librerie riconoscano un programma conservato.
 2. Le librerie grafiche chiedono i programmi al motore (estensione EGL `EGL_ANDROID_blob_cache`) e non al disco. Il motore li dà al browser, che li conserva e li ridà al motore successivo.
 3. **Il browser li accetta solo se quel motore non ha ancora aperto nessuna pagina.** Sono codice che verrà eseguito: un sito che inganna il motore non deve lasciarvi nulla per la volta dopo.
 4. Sul disco sono cifrati e autenticati come i [cookie](0309-conservare-i-cookie.md): un file alterato si ignora. Senza i segreti dell'utente non si conservano.
@@ -19,7 +19,7 @@ Il motore non riceve permessi, cartelle o servizi in più.
 
 ## Conseguenze
 
-- Al primo avvio la preparazione impegna il processore per qualche secondo. Chi apre subito una pagina può aspettare fino alla fine del disegno in corso.
+- Al primo avvio la preparazione impegna il processore e chi apre subito una pagina la vede qualche secondo dopo, 4 su un computer recente. Succede anche dopo un aggiornamento delle librerie grafiche.
 - I programmi dipendono dal processore e dalla versione delle librerie: se cambiano, le librerie non li riconoscono e se ne preparano altri. Il file ha al massimo 8 MiB; oggi occupa circa 600 KB.
 - Un modo di disegnare che la pagina di preparazione non contiene si compila ancora quando serve, a ogni avvio.
 
