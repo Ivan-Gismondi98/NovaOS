@@ -1364,6 +1364,7 @@ fn prepare_desktop<'a>(
                 | Script::Names
                 | Script::Packages
                 | Script::Permissions
+                | Script::Shell
         );
         if name == "ricette" {
             // Altrove si avvierebbe solo dopo le domande.
@@ -2336,6 +2337,9 @@ const SHELL_HISTORY: &str = "echo prova riuscita\n\
                              sleep 300\n\
                              head -n 1 lettera.txt; tail -n 1 lettera.txt; sort bilancio.csv; wc -l lettera.txt\n\
                              date > ora.txt; wc -l ora.txt; mkdir vuota; rmdir vuota; rm ora.txt\n\
+                             appunti\n\
+                             wordcraft\n\
+                             rustyshot\n\
                              exit\n\
                              while true; do true; done\n";
 

@@ -6,7 +6,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 |---|---|---|---|
 | `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch) e [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
-| `brush-core` | 0.6.0 | [crates.io](https://crates.io/crates/brush-core/0.6.0), MIT | [`brush-core-0001`](patches/brush-core-0001-nova-os.patch), [`-0002`](patches/brush-core-0002-uso-dal-vivo.patch); tolti esempi e prove |
+| `brush-core` | 0.6.0 | [crates.io](https://crates.io/crates/brush-core/0.6.0), MIT | [`brush-core-0001`](patches/brush-core-0001-nova-os.patch), [`-0002`](patches/brush-core-0002-uso-dal-vivo.patch), [`-0003`](patches/brush-core-0003-applicazioni.patch); tolti esempi e prove |
 | `brush-builtins` | 0.3.0 | [crates.io](https://crates.io/crates/brush-builtins/0.3.0), MIT | [`brush-builtins-0001`](patches/brush-builtins-0001-nova-os.patch); tolte le prove |
 | `argon2` | 0.6.0 | [crates.io](https://crates.io/crates/argon2/0.6.0), MIT OR Apache-2.0 | [`argon2-0001`](patches/argon2-0001-senza-sse2.patch); tolti i test, che richiedono altre librerie |
 | `gotatun-crypto` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-crypto/0.1.0), MPL-2.0 | [`gotatun-crypto-0001`](patches/gotatun-crypto-0001-motore-in-rust.patch); aggiunto il testo della licenza |
@@ -138,6 +138,10 @@ Nulla è stato inviato agli autori: lo decide il responsabile del progetto. Le d
 
 - Chi avvia i comandi può dire che l'utente ha premuto Ctrl+C: la shell abbandona ciò che sta eseguendo, cicli compresi, con il codice 130 e senza un messaggio.
 - Un flusso della shell può dichiararsi un terminale, così `[ -t 0 ]` risponde il vero.
+
+## `brush-core-0003`: applicazioni
+
+Un nome che non è un comando arriva a chi avvia i programmi, che può riconoscerlo: `terminal/nova-brush` lo cerca tra le applicazioni installate. Di suo non riconosce nulla, e la shell si comporta come prima.
 
 ## `brush-builtins-0001`: supporto di NOVA OS
 

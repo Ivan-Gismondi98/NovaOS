@@ -461,6 +461,7 @@ impl<'a, SE: extensions::ShellExtensions> SimpleCommand<'a, SE> {
             }
             _ => self.shell.resolve_external_command(&self.command_name),
         };
+        let path = path.or_else(|| self.shell.process_launcher().find(&self.command_name));
 
         if let Some(path) = path {
             self.execute_via_external(&path)

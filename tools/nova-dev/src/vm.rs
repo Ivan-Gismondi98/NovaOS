@@ -381,6 +381,8 @@ pub(crate) fn boot(
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
         Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
+        // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
+        Devices::Desktop(Script::Shell) => 40,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
         Devices::Desktop(Script::WordCraft) => 1200,
         Devices::Blank(Medium::Voice) => 120,

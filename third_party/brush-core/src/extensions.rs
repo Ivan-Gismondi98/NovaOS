@@ -118,6 +118,18 @@ pub trait ProcessLauncher: Clone + Default + Send + Sync + 'static {
         std::io::ErrorKind::Unsupported.into()
     }
 
+    /// Returns what to start for a command that is neither known to the shell nor in the search
+    /// path, or `None` if there is no such command. The path is given back in the
+    /// [`LaunchRequest`]; it doesn't have to exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the command, as written.
+    fn find(&self, name: &str) -> Option<std::path::PathBuf> {
+        let _ = name;
+        None
+    }
+
     /// Returns whether the user has asked, e.g. with Ctrl+C, to abandon what the shell is
     /// running. Checked before each pipeline; until this returns `false` again, none starts.
     fn is_interrupted(&self) -> bool {

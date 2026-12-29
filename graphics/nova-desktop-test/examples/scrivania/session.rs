@@ -47,7 +47,7 @@ use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::security::Protections;
 use crate::services::{Services, TimeSource};
-use crate::shell::Live;
+use crate::shell::{Live, Wanted as WantedApplications};
 use crate::shot;
 use crate::store::{self, Shop};
 use crate::terminal::Shell as Tools;
@@ -379,6 +379,8 @@ pub(crate) struct Session {
     has_pictures: bool,
     /// RustyFiles può chiedere di aprire RustyDisks.
     opener: Opener,
+    /// Chieste dalla shell di NOVA OS.
+    wanted: WantedApplications,
     /// Ciò che si è scelto nel dock o nella ricerca, e RustyFiles non ha ancora mostrato.
     page: Wanted,
     /// L'archivio di RustyVault, che resta quando la finestra si chiude.
@@ -505,7 +507,8 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
     // Negli altri scenari il manifesto non dichiara permessi, e nessuno avvia Ricette dove li dichiara. In `launcher`
     // Ricette è da sola nel dock solo dopo averla usata.
     let is_new = state.applications().recent().is_empty();
-    if is_new && state.applications().favorites() == [second] {
+    let has_shell = state.applications().favorites() == [TERMINAL];
+    if has_shell || is_new && state.applications().favorites() == [second] {
         all[2].permissions = services.declared(second);
     }
     state.set_installed(all);
@@ -622,6 +625,7 @@ impl Session {
             has_disks,
             has_pictures,
             opener: Opener::default(),
+            wanted: WantedApplications::default(),
             page: Wanted::default(),
             vault: vault::Stored::default(),
             clocks: 0,
@@ -1161,6 +1165,9 @@ impl Session {
         let folder = self.output.join("file");
         let (name, has_pictures) = (self.name, self.has_pictures);
         let create_documents = || files::create_all(&folder, name, has_pictures);
+        for name in self.wanted.take() {
+            self.state.open(&name);
+        }
         let mut commands = self.state.take_commands();
         let asked = self.opener.take();
         commands.extend(asked.as_ref().map(|asked| {
@@ -1395,7 +1402,7 @@ impl Session {
                         TERMINAL => {
                             let allowed = self.services.evaluate(TERMINAL).allowed;
                             let can_change = allowed.contains(Resource::DocumentChanges);
-                            let shell = Live::new(self.name, can_change);
+                            let shell = Live::new(self.name, can_change, Rc::clone(&self.wanted));
                             Box::new(Terminal::new("RustyTerminal", Box::new(shell)))
                         }
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),

@@ -9,7 +9,7 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use core::time::Duration;
 
-use nova_app_protocol::{MAX_LENGTH, PROTOCOL, SHOW_PAGE};
+use nova_app_protocol::{MAX_LENGTH, OPEN, PROTOCOL, SHOW_PAGE};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
@@ -45,6 +45,8 @@ pub enum Incoming {
     MemoryAlert(MemoryAlert),
     /// Solo alle impostazioni e a RustyFiles: la pagina che l'utente vuole vedere.
     Page(String),
+    /// Solo alla scrivania: l'applicazione che l'utente ha chiesto di aprire altrove.
+    Open(String),
 }
 
 /// Collegamento della scrivania, o di un'applicazione del sistema, con il gestore.
@@ -56,6 +58,7 @@ pub struct Applications {
     /// Conta solo l'ultima.
     page: Option<String>,
     alert: Option<MemoryAlert>,
+    wanted: VecDeque<String>,
 }
 
 impl Applications {
@@ -66,6 +69,7 @@ impl Applications {
             ended: VecDeque::new(),
             page: None,
             alert: None,
+            wanted: VecDeque::new(),
         }
     }
 
@@ -132,6 +136,7 @@ impl Applications {
                 Incoming::Ended(ended) => self.ended.push_back(ended),
                 Incoming::Page(page) => self.page = Some(page),
                 Incoming::MemoryAlert(alert) => self.alert = Some(alert),
+                Incoming::Open(name) => self.wanted.push_back(name),
                 Incoming::Reply(Reply::Refused(refusal)) => return Err(Error::Refused(refusal)),
                 Incoming::Reply(reply) => return Ok(reply),
             }
@@ -160,6 +165,9 @@ impl Applications {
         }
         if let Some(alert) = self.alert.take() {
             return Ok(Some(Incoming::MemoryAlert(alert)));
+        }
+        if let Some(name) = self.wanted.pop_front() {
+            return Ok(Some(Incoming::Open(name)));
         }
         match self.receive(NOW) {
             Ok(incoming) => Ok(Some(incoming)),
@@ -211,6 +219,10 @@ impl Applications {
         if received.kind == SHOW_PAGE {
             let page = str::from_utf8(data).map_err(|_| Error::Protocol)?;
             return Ok(Incoming::Page(page.into()));
+        }
+        if received.kind == OPEN {
+            let name = str::from_utf8(data).map_err(|_| Error::Protocol)?;
+            return Ok(Incoming::Open(name.into()));
         }
         let reply = Reply::decode(received.kind, data);
         reply.map(Incoming::Reply).ok_or(Error::Protocol)
