@@ -446,6 +446,8 @@ fn check(test: &mut Test, seen: &Seen) {
     });
     test.window.click(RELOAD);
     test.wait("interrotta", |window| window.has("Ricarica"));
+    // La pagina seguente può usare una connessione che si sta ancora chiudendo.
+    test.rest(20);
     test.window.visit("negozio.prova/muto");
     test.rest(50);
     test.window.click(RELOAD);

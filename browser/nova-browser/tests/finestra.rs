@@ -373,6 +373,34 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
     }
 }
 
+/// Le due notizie vengono da thread diversi del motore.
+#[test]
+fn a_failure_told_after_the_address_is_explained() {
+    let mut test = Test::with_page();
+    let address = "https://banca.it/";
+    let arrival = |address: &str| Event::Address {
+        address: address.into(),
+        has_back: true,
+        has_forward: false,
+    };
+    test.tell([Event::Visit(address.into())]);
+    test.report(Report::Failed(
+        server("banca.it", 443),
+        Reason::Unsafe(Refusal::Expired),
+    ));
+    test.tell([arrival(address), Event::Failed(address.into())]);
+    assert!(test.window.has("è scaduto"));
+    // Di una pagina già lasciata non si parla più.
+    test.window.click(RETRY);
+    test.tell([
+        Event::Visit(address.into()),
+        arrival(address),
+        arrival("https://altro.it/"),
+        Event::Failed(address.into()),
+    ]);
+    assert!(!test.window.has("interrotta"));
+}
+
 #[test]
 fn a_slow_site_does_not_keep_the_window() {
     let mut test = Test::with_page();

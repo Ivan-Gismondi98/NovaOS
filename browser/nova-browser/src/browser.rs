@@ -171,6 +171,8 @@ pub(crate) struct Tab {
     opened: Option<Instant>,
     /// Pagina di un sito in arrivo, e da quando.
     visit: Option<(String, Instant)>,
+    /// Pagina di cui è appena arrivato l'indirizzo. Il motore può dire dopo che non è riuscito a caricarla.
+    arrived: Option<(String, Instant)>,
     /// L'utente ha interrotto la pagina in arrivo.
     is_stopped: bool,
     cursor: PageCursor,
@@ -201,6 +203,7 @@ impl Tab {
             is_loading: false,
             opened: None,
             visit: None,
+            arrived: None,
             is_stopped: false,
             cursor: PageCursor::Arrow,
             questions: VecDeque::new(),
@@ -941,13 +944,11 @@ impl Browser {
 
     /// Mostra perché una pagina non è arrivata. Falso se questa scheda non la attendeva.
     fn miss(&mut self, address: String) -> bool {
-        // Prima ne può essere stata chiesta un'altra.
-        if self
-            .tab
-            .visit
-            .take_if(|(visited, _)| *visited == address)
-            .is_none()
-        {
+        // Prima ne può essere stata chiesta un'altra. Il suo indirizzo può essere già arrivato, da un altro thread.
+        let is_it = |(visited, _): &mut (String, Instant)| *visited == address;
+        let is_visited = self.tab.visit.take_if(is_it).is_some();
+        let arrived = self.tab.arrived.take_if(is_it);
+        if !is_visited && arrived.is_none_or(|(_, start)| start.elapsed() > UNCLAIMED) {
             return false;
         }
         self.tab.is_loading = false;
@@ -1134,9 +1135,12 @@ impl Browser {
                 self.tab.opened = None;
                 self.hear();
                 // Se arriva un'altra parte della cronologia, la pagina attesa è ancora in arrivo.
-                self.tab.visit.take_if(|(visited, _)| *visited == address);
+                let arrived = self.tab.visit.take_if(|(visited, _)| *visited == address);
+                self.tab.arrived = arrived.map(|(address, _)| (address, Instant::now()));
                 self.tab.is_stopped &= self.tab.visit.is_some();
-                self.failures.clear();
+                let current = server(&address).map(|(server, _)| server);
+                self.failures
+                    .retain(|server, _| Some(&*server) == current.as_ref());
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
                 self.tab.page.has_forward = has_forward;
