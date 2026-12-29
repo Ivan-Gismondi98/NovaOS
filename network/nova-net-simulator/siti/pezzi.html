@@ -76,6 +76,7 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
 
   // Si salta mentre suona, e si dice di suonare a chi già suona: deve andare avanti lo stesso.
   for (const [from, isPaused] of [[0.5, false], [2.6, false], [0.8, true]]) {
+    document.title = `Salta a ${from}`;
     if (isPaused) video.pause();
     video.currentTime = from;
     video.play();

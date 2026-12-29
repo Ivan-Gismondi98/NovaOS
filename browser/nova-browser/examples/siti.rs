@@ -362,7 +362,7 @@ fn check_pieces(test: &mut Test) {
     test.open("negozio.prova/pezzi", "Premi sul film");
     let top = test.window.find(PAGE).unwrap().bounds.y;
     test.window.click_at(300.0, top + 200.0);
-    for title in ["Suona", "Attende", "Riprende", "Finito"] {
+    for title in ["Suona", "Attende", "Riprende", "Salta a 2.6", "Finito"] {
         test.wait(title, move |window| {
             let shown = window.browser.title().unwrap_or_default();
             assert!(!shown.starts_with("Errore"), "{shown}");
