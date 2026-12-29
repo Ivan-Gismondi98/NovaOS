@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_app_protocol::{Controls, FilesPage, Network, System, Volume};
-use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State};
+use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State, WifiChange};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
@@ -441,6 +441,7 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
     state.set_can_suspend(name != GUEST);
     if name != GUEST {
         state.offer_vpns();
+        state.offer_wifi();
     }
     state.set_applications(applications);
     state.set_time(now);
@@ -1471,7 +1472,32 @@ impl Session {
                 Command::ReadHold => {
                     self.state.hold_read(self.services.gestures().presses());
                 }
-                Command::ReadControls => self.state.controls_read(Some(self.computer.controls)),
+                Command::ReadControls => {
+                    let mut controls = self.computer.controls;
+                    if let Some(is_connected) = self.services.is_wifi_connected() {
+                        controls.network = Some(if is_connected {
+                            Network::Connected
+                        } else {
+                            Network::Unplugged
+                        });
+                    }
+                    self.state.controls_read(Some(controls));
+                }
+                Command::Wifi(change) => {
+                    let result = match &change {
+                        Some(WifiChange::Search) | None => Ok(()),
+                        Some(WifiChange::Connect(ssid)) => {
+                            let change = rusty_settings::WifiChange::ConnectSaved(ssid);
+                            self.services.change_wifi(change)
+                        }
+                        Some(WifiChange::Disconnect) => {
+                            let change = rusty_settings::WifiChange::Disconnect;
+                            self.services.change_wifi(change)
+                        }
+                    };
+                    result.map_err(|error| format!("{error:?}"))?;
+                    self.state.wifi_read(self.services.quick_wifi(), true);
+                }
                 Command::ReadVpns => self.state.vpns_read(Some(self.services.quick_vpns())),
                 Command::ChangeVpn(change) => {
                     let change = match change {
@@ -2795,9 +2821,37 @@ impl Session {
         } else {
             Network::Unplugged
         });
+        self.update_controls()
+    }
+
+    /// I controlli rapidi aperti rileggono lo stato.
+    pub(crate) fn update_controls(&mut self) -> Outcome {
         let next = self.state.next_change().ok_or("controlli chiusi")?;
         self.state.set_now(next);
         self.settle()
+    }
+
+    /// Il computer ha la radio dello scenario `impostazioni-wifi`, e può essere già collegato.
+    pub(crate) fn use_radio(&mut self, connected: Option<&str>) {
+        self.services.use_radio(connected);
+    }
+
+    /// Preme il primo pulsante `label` dopo un testo.
+    pub(crate) fn click_beside(&mut self, text: &str, label: &str) -> Outcome {
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        let mut applications = self.applications.iter_mut();
+        let running = applications.find(|running| running.client == key.client);
+        let running = running.ok_or("applicazione assente")?;
+        let nodes = running.picture.view.semantics(&*running.app);
+        let mut nodes = nodes.iter().skip_while(|node| node.name != text);
+        let node = nodes.find(|node| node.role == Role::Button && node.name == label);
+        let center = node
+            .ok_or_else(|| format!("{label} assente"))?
+            .bounds
+            .center();
+        let place = self.desk.windows.window(key).ok_or("finestra")?;
+        let place = place.content_bounds();
+        self.click_at(place.x + center.x as i32, place.y + center.y as i32)
     }
 
     /// L'applicazione avviata per ultima si interrompe da sola, dopo aver scritto il testo che lo chiede.

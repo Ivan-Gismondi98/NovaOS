@@ -3,11 +3,13 @@
 //! Le regole del Wi-Fi sono in `nova-wifi`; qui si collegano la radio, il servizio di rete e le richieste dei programmi.
 //! Al servizio di rete appare una scheda con il cavo collegato quando lo è la rete.
 //!
-//! Una rete si usa solo se qualcuno l'ha scelta: nessun collegamento automatico, nemmeno alle reti aperte.
+//! Una rete si usa solo se qualcuno l'ha scelta. Quando accetta la password, questa si conserva tra i segreti
+//! dell'utente, e dal suo prossimo accesso il collegamento è automatico. Alle reti aperte non lo è mai.
 
 #![cfg(target_os = "nova")]
 #![forbid(unsafe_code)]
 
+mod memory;
 mod outlet;
 mod radio;
 mod service;

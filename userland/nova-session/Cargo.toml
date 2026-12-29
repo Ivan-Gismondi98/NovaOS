@@ -36,6 +36,7 @@ nova-update-search = { path = "../../services/nova-update-search" }
 nova-update-client = { path = "../../services/nova-update-client" }
 nova-device-access-client = { path = "../../services/nova-device-access-client" }
 nova-vpn-client = { path = "../../network/nova-vpn-client" }
+nova-wifi-client = { path = "../../network/nova-wifi-client" }
 
 [lints]
 workspace = true

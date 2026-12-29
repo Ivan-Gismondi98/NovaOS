@@ -1444,6 +1444,8 @@ dependencies = [
  "nova-update-search-control",
  "nova-vpn-client",
  "nova-vpn-protocol",
+ "nova-wifi-client",
+ "nova-wifi-protocol",
  "nova-window-manager",
 ]
 
@@ -1501,6 +1503,8 @@ dependencies = [
  "nova-vfs",
  "nova-vpn-client",
  "nova-vpn-protocol",
+ "nova-wifi-client",
+ "nova-wifi-protocol",
  "nova-window-manager",
  "png",
  "rusty-disks",
@@ -2275,6 +2279,18 @@ name = "nova-wallpaper"
 version = "0.0.0"
 
 [[package]]
+name = "nova-wifi-client"
+version = "0.0.0"
+dependencies = [
+ "nova-rt",
+ "nova-wifi-protocol",
+]
+
+[[package]]
+name = "nova-wifi-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-window-manager"
 version = "0.0.0"
 dependencies = [
@@ -2903,6 +2919,8 @@ dependencies = [
  "nova-update-search-control",
  "nova-vpn-client",
  "nova-vpn-protocol",
+ "nova-wifi-client",
+ "nova-wifi-protocol",
 ]
 
 [[package]]

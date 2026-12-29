@@ -248,6 +248,11 @@ impl Second {
 }
 
 impl Devices {
+    /// Vero con la radio simulata e il router Wi-Fi.
+    pub(crate) fn has_radio(self) -> bool {
+        matches!(self, Self::Wifi | Self::Desktop(Script::Wifi))
+    }
+
     /// Vero se il sistema completo parte dal suo programma iniziale.
     pub(crate) fn has_system(self) -> bool {
         matches!(
@@ -2900,7 +2905,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "wifi",
-        description: "ricerca delle reti, WPA2 e WPA3 con un router Linux, passaggio al cavo e ritorno dopo un'interruzione",
+        description: "ricerca delle reti, WPA2 e WPA3 con un router Linux, password conservate, reti nascoste, passaggio al cavo e ritorno dopo un'interruzione",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2919,6 +2924,10 @@ pub(crate) const ALL: &[Scenario] = &[
             "Wi-Fi: rete lasciata",
             "Wi-Fi: WPA3, falsa chiusura ignorata",
             "Wi-Fi: WPA3, falsa chiusura ignorata",
+            "Wi-Fi: rete nascosta",
+            "Wi-Fi: password conservate",
+            "Wi-Fi: rete conservata, collegamento automatico",
+            "Wi-Fi: rete nascosta ritrovata",
             "Wi-Fi: prove concluse",
             "Sistema chiuso",
             KERNEL_FINISHED,
@@ -3119,6 +3128,26 @@ pub(crate) const ALL: &[Scenario] = &[
         optional_data: false,
         programs: false,
         devices: Devices::Desktop(Script::Vpn),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "impostazioni-wifi",
+        description: "rete Wi-Fi scelta con la sua password, lasciata e ritrovata dai controlli rapidi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Wifi),
         processor: Processor::Modern,
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.

@@ -155,13 +155,19 @@ fn contains(frame: &[u8], text: &[u8]) -> bool {
     frame.windows(text.len()).any(|part| part == text)
 }
 
-/// Accende il router e attende NOVA OS sul socket della rete, in altri thread.
-pub(crate) fn start(directory: &Path, output: &Path, log: &Path) -> Result<Router, Error> {
+/// Accende il router e attende NOVA OS sul socket della rete, in altri thread. `has_cable` vale se il computer ha anche
+/// una scheda con il cavo.
+pub(crate) fn start(
+    directory: &Path,
+    output: &Path,
+    log: &Path,
+    has_cable: bool,
+) -> Result<Router, Error> {
     let [kernel, content] = prepare(output)?;
     let socket = directory.join("radio.sock");
     let radio = UnixListener::bind(&socket)?;
     let computer = UnixListener::bind(network::path(directory))?;
-    let control = qmp::path(directory);
+    let control = has_cable.then(|| qmp::path(directory));
     let log = log.with_extension("router.log");
     let mut arguments: Vec<String> = [
         "-machine",
@@ -204,7 +210,7 @@ pub(crate) fn start(directory: &Path, output: &Path, log: &Path) -> Result<Route
         log,
     };
     thread::spawn(move || {
-        if let Err(error) = connect(&radio, &computer, &control, &air) {
+        if let Err(error) = connect(&radio, &computer, control.as_deref(), &air) {
             eprintln!("avviso: radio simulata interrotta: {error}");
         }
     });
@@ -212,8 +218,8 @@ pub(crate) fn start(directory: &Path, output: &Path, log: &Path) -> Result<Route
 }
 
 impl Router {
-    /// Controlla ciò che è passato in aria.
-    pub(crate) fn check(&self) -> Result<(), Error> {
+    /// Controlla che in aria nulla di segreto sia passato in chiaro.
+    pub(crate) fn check_page(&self) -> Result<(), Error> {
         let air = lock(&self.air);
         println!(
             "{REPORT}{} messaggi dal router e {} da NOVA OS, {} cifrati. Log del router: {}",
@@ -225,6 +231,17 @@ impl Router {
         if !air.leaks.is_empty() {
             return Err(air.leaks.join("\n").into());
         }
+        // Almeno la richiesta di un indirizzo.
+        if air.encrypted == 0 {
+            return Err("nessun messaggio cifrato".into());
+        }
+        Ok(())
+    }
+
+    /// Lo stesso, dopo una connessione vera e una falsa chiusura.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        self.check_page()?;
+        let air = lock(&self.air);
         // Se i dati non fossero passati da qui il controllo non varrebbe nulla.
         if air.encrypted < 1000 {
             return Err("troppo pochi messaggi cifrati".into());
@@ -247,17 +264,19 @@ fn lock(air: &Mutex<Air>) -> std::sync::MutexGuard<'_, Air> {
 fn connect(
     radio: &UnixListener,
     computer: &UnixListener,
-    control: &Path,
+    control: Option<&Path>,
     air: &Arc<Mutex<Air>>,
 ) -> io::Result<()> {
     let (radio, _) = radio.accept()?;
     let from_router = radio.try_clone()?;
     let shared = air.clone();
-    let path = control.to_path_buf();
-    thread::spawn(move || until_end(receive_from_router(from_router, &path, &shared)));
+    let path = control.map(Path::to_path_buf);
+    thread::spawn(move || until_end(receive_from_router(from_router, path.as_deref(), &shared)));
     let (computer, _) = computer.accept()?;
-    // NOVA OS impiega secondi ad arrivare alle schede: trova il cavo già scollegato.
-    network::set_cable(&mut Qmp::connect(control)?, CARD, false)?;
+    if let Some(control) = control {
+        // NOVA OS impiega secondi ad arrivare alle schede: trova il cavo già scollegato.
+        network::set_cable(&mut Qmp::connect(control)?, CARD, false)?;
+    }
     lock(air).computer = Some(computer.try_clone()?);
     until_end(receive_from_computer(computer, radio, air));
     Ok(())
@@ -276,7 +295,11 @@ fn until_end(result: io::Result<()>) {
 }
 
 /// Un messaggio radio per volta, dopo la sua lunghezza.
-fn receive_from_router(mut radio: UnixStream, control: &Path, air: &Mutex<Air>) -> io::Result<()> {
+fn receive_from_router(
+    mut radio: UnixStream,
+    control: Option<&Path>,
+    air: &Mutex<Air>,
+) -> io::Result<()> {
     let mut data = vec![0; 1 << 16];
     loop {
         let mut length = [0; 2];
@@ -292,8 +315,9 @@ fn receive_from_router(mut radio: UnixStream, control: &Path, air: &Mutex<Air>) 
             air.note(0, frame);
             (envelope, frame)
         } else if envelope.signal == 0 {
-            let control = control.to_path_buf();
-            thread::spawn(move || until_end(plug(&control)));
+            if let Some(control) = control.map(Path::to_path_buf) {
+                thread::spawn(move || until_end(plug(&control)));
+            }
             continue;
         } else {
             // Come farebbe un estraneo: indirizzi giusti, nessuna chiave.

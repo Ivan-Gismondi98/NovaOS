@@ -312,8 +312,8 @@ impl Remote for Network {
 
 impl Remote for Wifi {
     const TARGET: Target = Target::Wifi;
-    /// Chiede sempre un canale per la sessione dell'utente indicato.
-    type Request<'a> = &'a str;
+    /// Chiede sempre un canale. Come per la VPN, con quello dei segreti se la sessione è nuova.
+    type Request<'a> = (WifiRequest<'a>, Cell<Option<Handle>>);
     type Reply = Self;
 
     fn new(channel: Channel) -> Self {
@@ -324,8 +324,8 @@ impl Remote for Wifi {
         self.0
     }
 
-    fn send(&self, user: &&str) -> Result<(), Problem> {
-        Ok(Self::send(self, &WifiRequest::OpenSession(user), NOW)?)
+    fn send(&self, (request, handle): &Self::Request<'_>) -> Result<(), Problem> {
+        Ok(Self::send(self, request, handle.take(), NOW)?)
     }
 
     fn receive(&self) -> Result<Self, Problem> {
@@ -575,7 +575,7 @@ pub(crate) struct Services {
     pub(crate) has_display: bool,
     pub(crate) has_preferences: bool,
     pub(crate) has_vpn: bool,
-    has_wifi: bool,
+    pub(crate) has_wifi: bool,
     pub(crate) audit: Audit,
     pub(crate) signals: Signals,
     cable: Cable,
@@ -935,12 +935,20 @@ impl Services {
         self.open_optional(base)
     }
 
-    /// Canale verso il servizio Wi-Fi per la sessione di un utente. Manca se non c'è una scheda.
-    pub(crate) fn open_wifi(&mut self, base: &Base, user: &str) -> Result<Option<Wifi>, Problem> {
-        if !self.has_wifi {
-            return Ok(None);
-        }
-        self.ask_optional::<Wifi>(base, &user)
+    /// Apre la sessione di un utente nel servizio Wi-Fi, che da qui torna da solo alle reti conservate.
+    pub(crate) fn open_wifi(
+        &mut self,
+        base: &Base,
+        user: &str,
+        secrets: Secrets,
+    ) -> Result<Option<Wifi>, Problem> {
+        let request = WifiRequest::OpenSession(user);
+        self.ask_optional::<Wifi>(base, &(request, Cell::new(Some(secrets.0.0))))
+    }
+
+    /// Un altro canale per la sessione già aperta con [`Self::open_wifi`]. Manca se il servizio è ripartito.
+    pub(crate) fn share_wifi(&mut self, base: &Base) -> Result<Option<Wifi>, Problem> {
+        self.ask_optional::<Wifi>(base, &(WifiRequest::Share, Cell::new(None)))
     }
 
     /// Apre la sessione di un utente nel servizio della VPN, che parte solo quando serve.

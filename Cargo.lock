@@ -859,6 +859,7 @@ dependencies = [
  "nova-update-client",
  "nova-update-search-control",
  "nova-vpn-client",
+ "nova-wifi-client",
 ]
 
 [[package]]
@@ -2306,6 +2307,7 @@ dependencies = [
  "nova-update-search",
  "nova-update-search-control",
  "nova-vpn-client",
+ "nova-wifi-client",
 ]
 
 [[package]]
@@ -2862,6 +2864,7 @@ dependencies = [
  "nova-ethernet-port",
  "nova-radio",
  "nova-rt",
+ "nova-secrets-client",
  "nova-service",
  "nova-wifi",
  "nova-wifi-protocol",

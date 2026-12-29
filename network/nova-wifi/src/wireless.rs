@@ -47,13 +47,21 @@ pub enum Problem {
     Link(Failure),
 }
 
+/// Una rete da usare.
+#[derive(Debug)]
+pub struct Choice {
+    pub ssid: Ssid,
+    pub credentials: Credentials,
+    /// La rete non dice il proprio nome: per trovarla bisogna chiamarla, e chi ascolta lo scopre.
+    pub is_hidden: bool,
+    /// La rete ammette WPA3: una con lo stesso nome e solo WPA2 può essere di chi vuole scoprire la password.
+    pub needs_wpa3: bool,
+}
+
 struct Target {
-    ssid: Ssid,
-    credentials: Credentials,
+    choice: Choice,
     /// La rete ha già accettato la password: da qui in poi si insiste.
     was_connected: bool,
-    /// La rete ammette WPA3: una con lo stesso nome e solo WPA2 può essere di chi vuole scoprire la password.
-    needs_wpa3: bool,
     wrong: u32,
     delay: Duration,
 }
@@ -77,8 +85,8 @@ pub struct Wireless {
     station: Station,
     target: Option<Target>,
     search: Option<Search>,
-    /// Domanda da trasmettere sul canale appena raggiunto.
-    probe: Option<Vec<u8>>,
+    /// Domande da trasmettere sul canale appena raggiunto.
+    probes: Vec<Vec<u8>>,
     networks: Vec<Network>,
     /// Ricerche concluse.
     searches: u32,
@@ -99,7 +107,7 @@ impl Wireless {
             station: Station::new(own),
             target: None,
             search: None,
-            probe: None,
+            probes: Vec::new(),
             networks: Vec::new(),
             searches: 0,
             retry: None,
@@ -139,16 +147,16 @@ impl Wireless {
     }
 
     /// Sceglie una rete. L'esito si legge con [`Self::phase`] e [`Self::problem`].
-    pub fn connect(&mut self, ssid: Ssid, credentials: Credentials, now: Duration) {
+    pub fn connect(&mut self, choice: Choice, now: Duration) {
         self.disconnect();
         self.target = Some(Target {
-            ssid,
-            credentials,
+            choice,
             was_connected: false,
-            needs_wpa3: false,
             wrong: 0,
             delay: FIRST_RETRY,
         });
+        // Una ricerca già iniziata non ha chiamato la rete nascosta.
+        self.search = None;
         self.search(now);
     }
 
@@ -169,8 +177,8 @@ impl Wireless {
 
     /// Rete scelta.
     #[must_use]
-    pub fn target(&self) -> Option<&Ssid> {
-        self.target.as_ref().map(|target| &target.ssid)
+    pub fn target(&self) -> Option<&Choice> {
+        self.target.as_ref().map(|target| &target.choice)
     }
 
     #[must_use]
@@ -214,7 +222,7 @@ impl Wireless {
 
     /// Prossimo messaggio da trasmettere su [`Self::channel`].
     pub fn transmit(&mut self) -> Option<Vec<u8>> {
-        if let Some(probe) = self.probe.take() {
+        if let Some(probe) = self.probes.pop() {
             return Some(probe);
         }
         let is_home = self
@@ -342,7 +350,11 @@ impl Wireless {
         if let Some(search) = &mut self.search {
             search.until = now + if is_away { SHORT_LISTENING } else { LISTENING };
             self.last_channel = self.channels[search.index];
-            self.probe = Some(probe_request(self.own, None));
+            let choice = self.target.as_ref().map(|target| &target.choice);
+            let hidden = choice.filter(|choice| choice.is_hidden);
+            self.probes = vec![probe_request(self.own, None)];
+            self.probes
+                .extend(hidden.map(|choice| probe_request(self.own, Some(&choice.ssid))));
         }
     }
 
@@ -354,19 +366,20 @@ impl Wireless {
         let Some(target) = &mut self.target else {
             return;
         };
-        let has_name = |network: &&Network| network.ssid.as_ref() == Some(&target.ssid);
+        let choice = &mut target.choice;
+        let has_name = |network: &&Network| network.ssid.as_ref() == Some(&choice.ssid);
         let has_wpa3 = |network: &Network| network.security == Security::Wpa3;
         let knows_wpa3 =
-            matches!(&target.credentials, Credentials::Passphrase(it) if it.password.is_some());
+            matches!(&choice.credentials, Credentials::Passphrase(it) if it.password.is_some());
         let is_wpa3 = self.networks.iter().filter(has_name).any(has_wpa3);
-        target.needs_wpa3 |= knows_wpa3 && is_wpa3;
-        let target = &*target;
-        let has_name = |network: &&Network| network.ssid.as_ref() == Some(&target.ssid);
-        let is_expected = |network: &&Network| match target.credentials {
+        choice.needs_wpa3 |= knows_wpa3 && is_wpa3;
+        let choice = &*choice;
+        let has_name = |network: &&Network| network.ssid.as_ref() == Some(&choice.ssid);
+        let is_expected = |network: &&Network| match choice.credentials {
             Credentials::None => network.security == Security::Open,
             Credentials::Passphrase(_) => {
                 network.security == Security::Wpa3
-                    || network.security == Security::Wpa2 && !target.needs_wpa3
+                    || network.security == Security::Wpa2 && !choice.needs_wpa3
             }
         };
         let mut candidates = self.networks.iter().filter(has_name).peekable();
@@ -377,7 +390,7 @@ impl Wireless {
                 self.retry = Some(now + FIRST_RETRY);
                 return;
             };
-            let (ssid, credentials) = (&target.ssid, &target.credentials);
+            let (ssid, credentials) = (&choice.ssid, &choice.credentials);
             let joined = self
                 .station
                 .connect(network, ssid, credentials, random, now);

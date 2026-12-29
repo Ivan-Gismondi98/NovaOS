@@ -30,6 +30,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vpn: service(nova_vpn_client::SERVICE)
             .ok()
             .map(nova_vpn_client::Door),
+        wifi: service(nova_wifi_client::SERVICE)
+            .ok()
+            .map(nova_wifi_client::Door),
         cards: service(nova_device_access_client::SERVICE)
             .ok()
             .map(nova_device_access_client::Cards),

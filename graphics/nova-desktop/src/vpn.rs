@@ -31,6 +31,10 @@ pub(crate) struct Quick {
     is_offered: bool,
     /// Attende una risposta del servizio.
     is_waiting: bool,
+    /// Attende l'esito di ciò che l'utente ha chiesto, non solo una lettura.
+    is_changing: bool,
+    /// Richiesta fatta durante una lettura: parte appena questa finisce.
+    next: Option<VpnChange>,
     vpns: Vpns,
     /// Perché l'ultima richiesta non è riuscita.
     refused: Option<Failure>,
@@ -88,7 +92,11 @@ impl State {
     /// Risposta a [`Command::ReadVpns`] o a [`Command::ChangeVpn`]. Senza servizio non ci sono VPN.
     pub fn vpns_read(&mut self, vpns: Option<Vpns>) {
         self.vpn.is_waiting = false;
+        self.vpn.is_changing = false;
         self.vpn.vpns = vpns.unwrap_or_default();
+        if let Some(change) = self.vpn.next.take() {
+            self.change_vpn(change);
+        }
     }
 
     /// L'ultimo [`Command::ChangeVpn`] non è riuscito.
@@ -107,11 +115,18 @@ impl State {
             return false;
         };
         if !self.vpn.is_waiting {
-            self.vpn.is_waiting = true;
-            self.vpn.refused = None;
-            self.commands.push(Command::ChangeVpn(change));
+            self.change_vpn(change);
+        } else if !self.vpn.is_changing {
+            self.vpn.next = Some(change);
         }
         true
+    }
+
+    fn change_vpn(&mut self, change: VpnChange) {
+        self.vpn.is_waiting = true;
+        self.vpn.is_changing = true;
+        self.vpn.refused = None;
+        self.commands.push(Command::ChangeVpn(change));
     }
 
     /// Un traffico fermo si vede anche quando l'utente ha nascosto la rete.

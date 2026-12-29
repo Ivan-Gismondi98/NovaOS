@@ -47,12 +47,13 @@ use nova_update_search_control::{
     State as SearchState,
 };
 use nova_vpn_protocol::{Failure as VpnFailure, Phase, Summary};
+use nova_wifi_protocol::{Failure as WifiFailure, Phase as WifiPhase, Security};
 use rusty_settings::{
     BackupContents, CardChange, CardError, CardList, Connection, EVENTS, Entry, Event,
-    FirewallChange, Grant, Installation, PackageError, PackageFile, Page, Permission, Question,
-    Refusal, SavedVpn, SearchChange, SearchError, Services, Settings, Sounds, UpdateError,
-    UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, heard, list_profiles, read_profile,
-    save_profile,
+    FirewallChange, Grant, Installation, NearNetwork, PackageError, PackageFile, Page, Permission,
+    Question, Refusal, SavedVpn, SearchChange, SearchError, Services, Settings, Sounds,
+    UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, Wifi, WifiChange, heard,
+    list_profiles, read_profile, save_profile,
 };
 
 const CATALOG: &str = include_str!("../../../assets/audio/catalogo.txt");
@@ -89,6 +90,8 @@ struct World {
     connection: Connection,
     /// Assenti se la sessione non le può usare.
     vpns: Option<Vpns>,
+    wifi: Option<Wifi>,
+    wifi_changes: Vec<String>,
     vpn_changes: Vec<VpnChange>,
     /// Perché il servizio della VPN rifiuta ogni modifica.
     vpn_error: Option<VpnError>,
@@ -407,6 +410,41 @@ impl Services for Fake {
 
     fn vpns(&mut self) -> Option<Vpns> {
         self.0.borrow().vpns.clone()
+    }
+
+    fn wifi(&mut self) -> Option<Wifi> {
+        self.0.borrow().wifi.clone()
+    }
+
+    fn change_wifi(&mut self, change: WifiChange<'_>) -> Result<(), WifiFailure> {
+        let mut world = self.0.borrow_mut();
+        let name = |ssid: &[u8]| String::from_utf8(ssid.into()).unwrap();
+        let text = match change {
+            WifiChange::Search => return Ok(()),
+            WifiChange::Connect {
+                ssid,
+                password,
+                is_hidden,
+            } => format!("collega {} {password:?} {is_hidden}", name(ssid)),
+            WifiChange::ConnectSaved(ssid) => format!("torna a {}", name(ssid)),
+            WifiChange::Disconnect => "scollega".into(),
+            WifiChange::Forget(ssid) => format!("dimentica {}", name(ssid)),
+        };
+        world.wifi_changes.push(text);
+        let wifi = world.wifi.as_mut().unwrap();
+        match change {
+            WifiChange::Connect { ssid, .. } | WifiChange::ConnectSaved(ssid) => {
+                wifi.phase = WifiPhase::Joining;
+                wifi.ssid = ssid.into();
+            }
+            WifiChange::Disconnect => {
+                wifi.phase = WifiPhase::Idle;
+                wifi.ssid.clear();
+            }
+            WifiChange::Forget(ssid) => wifi.saved.retain(|saved| saved != ssid),
+            WifiChange::Search => {}
+        }
+        Ok(())
     }
 
     fn describe_vpn(&mut self, id: u32) -> Option<Summary> {
@@ -2072,6 +2110,139 @@ fn a_failed_vpn_says_why_and_a_guest_has_none() {
     window.world.borrow_mut().vpns = None;
     window.click(Role::NavigationItem, "VPN");
     assert!(window.has("Un ospite non può usare le VPN."));
+}
+
+fn near(ssid: &str, signal: i8, security: Security) -> NearNetwork {
+    NearNetwork {
+        ssid: ssid.into(),
+        signal,
+        security,
+    }
+}
+
+fn wireless(role: rusty_settings::Role, wifi: Option<Wifi>) -> Window {
+    let mut window = Window::new(World {
+        user: Some(User {
+            name: "mario".into(),
+            role,
+        }),
+        wifi,
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Wi-Fi");
+    window
+}
+
+fn refresh(window: &mut Window) {
+    std::thread::sleep(window.settings.pause().unwrap());
+    window.settings.work();
+    window.view.invalidate();
+}
+
+#[test]
+fn a_wireless_network_is_chosen_with_its_password() {
+    let wifi = Wifi {
+        phase: WifiPhase::Idle,
+        failure: None,
+        is_searching: false,
+        ssid: Vec::new(),
+        networks: vec![
+            near("Casa", -40, Security::Wpa3),
+            near("Ufficio", -70, Security::Wpa2),
+            near("Bar", -80, Security::Open),
+            near("Vecchia", -80, Security::Obsolete),
+            near("", -80, Security::Wpa2),
+        ],
+        saved: vec![b"Ufficio".to_vec()],
+    };
+    let mut window = wireless(rusty_settings::Role::Standard, Some(wifi));
+    for text in [
+        "Nessuna rete in uso",
+        "Protetta con WPA3, segnale forte",
+        "Protetta con WPA2, segnale medio",
+        "Aperta, senza password, segnale debole",
+        "Protezione superata: non si può usare, segnale debole",
+        "C'è anche una rete che nasconde il proprio nome.",
+        "Reti conservate",
+    ] {
+        assert!(window.has(text), "{text}");
+    }
+
+    // La prima è nuova: serve la password.
+    window.click(Role::Button, "Collega");
+    assert!(window.has("Collega a Casa"));
+    window.fill(&[("Password della rete", "corta")]);
+    window.click(Role::Button, "Collega");
+    assert!(window.node(Role::TextField, "Password della rete").invalid);
+    window.fill(&[("Password della rete", " e lunga")]);
+    window.click(Role::Button, "Collega");
+    assert!(window.has("Casa: collegamento in corso"));
+    {
+        let mut world = window.world.borrow_mut();
+        assert_eq!(
+            world.wifi_changes,
+            ["collega Casa Some(\"corta e lunga\") false"]
+        );
+        world.wifi_changes.clear();
+        let wifi = world.wifi.as_mut().unwrap();
+        wifi.phase = WifiPhase::Idle;
+        wifi.ssid.clear();
+        wifi.failure = Some(WifiFailure::WrongPassphrase);
+    }
+    refresh(&mut window);
+    assert!(window.has("Casa: collegamento non riuscito. La password non è quella giusta."));
+
+    window.click(Role::Button, "Rete nascosta");
+    window.click(Role::Button, "Collega");
+    assert!(window.node(Role::TextField, "Nome della rete").invalid);
+    window.fill(&[("Nome della rete", "Segreta")]);
+    window.fill(&[("Password della rete", "buongiorno")]);
+    window.click(Role::Button, "Collega");
+    window.world.borrow_mut().wifi.as_mut().unwrap().phase = WifiPhase::Connected;
+    refresh(&mut window);
+    assert!(window.has("Segreta: collegata"));
+    window.click(Role::Button, "Scollega");
+    window.click(Role::Button, "Dimentica");
+    assert!(!window.has("Reti conservate"));
+    assert_eq!(
+        window.world.borrow().wifi_changes,
+        [
+            "collega Segreta Some(\"buongiorno\") true",
+            "scollega",
+            "dimentica Ufficio"
+        ]
+    );
+}
+
+#[test]
+fn a_known_network_needs_no_password_and_an_open_one_warns() {
+    let mut wifi = Wifi {
+        phase: WifiPhase::Idle,
+        failure: None,
+        is_searching: false,
+        ssid: Vec::new(),
+        networks: vec![near("Casa", -40, Security::Wpa2)],
+        saved: vec![b"Casa".to_vec()],
+    };
+    let mut window = wireless(rusty_settings::Role::Standard, Some(wifi.clone()));
+    window.click(Role::Button, "Collega");
+    assert_eq!(window.world.borrow().wifi_changes, ["torna a Casa"]);
+
+    // Una rete aperta con lo stesso nome può essere di chiunque.
+    wifi.networks[0].security = Security::Open;
+    let mut window = wireless(rusty_settings::Role::Standard, Some(wifi));
+    window.click(Role::Button, "Collega");
+    assert!(!window.has("Password della rete"));
+    window.click(Role::Button, "Collega");
+    assert_eq!(
+        window.world.borrow().wifi_changes,
+        ["collega Casa None false"]
+    );
+
+    let mut window = wireless(rusty_settings::Role::Standard, None);
+    assert!(window.has("Non c'è una scheda Wi-Fi utilizzabile."));
+    let mut window = wireless(rusty_settings::Role::Guest, None);
+    assert!(window.has("Un ospite non può scegliere la rete Wi-Fi: vale per tutto il computer."));
 }
 
 fn functions(class: u8, subclass: u8) -> [Option<Function>; MAX_FUNCTIONS] {

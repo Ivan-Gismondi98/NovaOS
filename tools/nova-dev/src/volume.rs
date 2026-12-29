@@ -1405,6 +1405,7 @@ fn prepare_desktop<'a>(
         }
         Script::Settings => (&[(1001, GLASS)][..], ""),
         Script::Network
+        | Script::Wifi
         | Script::NetworkTime
         | Script::Names
         | Script::Shortcuts
@@ -2905,6 +2906,22 @@ pub(crate) fn check_vpn_page(directory: &Path) -> Result<(), Error> {
     }
     expect_file(&volume, "/utenti/1000/documenti/Casa.conf", VPN.1)?;
     check_hidden_vpn(&volume, &operations)
+}
+
+/// La password e il nome della rete non devono comparire nel registro né, leggibili, tra i segreti.
+pub(crate) fn check_wifi_page(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let secrets = read_file(&volume, "/segreti/1000.txt")?;
+    let log = read_operations(&volume)?.join("\n");
+    for text in ["buonasera", "NOVA tre"] {
+        let is_in_secrets = secrets
+            .windows(text.len())
+            .any(|part| part == text.as_bytes());
+        if is_in_secrets || log.contains(text) {
+            return Err(format!("dato del Wi-Fi visibile: {text}").into());
+        }
+    }
+    Ok(())
 }
 
 /// Come [`check`], per il registro delle operazioni della VPN, che non deve dire dove si collega l'utente.
