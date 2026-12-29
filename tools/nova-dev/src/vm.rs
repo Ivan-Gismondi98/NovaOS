@@ -287,6 +287,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
         Devices::Desktop(Script::Store) => Some(desktop::check_store),
         Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
+        Devices::Desktop(Script::VaultCopy) => Some(desktop::check_vault_copy),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
@@ -337,6 +338,8 @@ pub(crate) fn boot(
         // L'emulazione prepara la voce naturale molto più lentamente di un processore vero.
         Devices::Desktop(Script::NaturalVoice) => 1500,
         Devices::Desktop(Script::SlowVoice) => 300,
+        // Ricavare una chiave da una password è lento di proposito, e in emulazione ancora di più.
+        Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
         Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
@@ -401,6 +404,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
         Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
+        Devices::Desktop(Script::VaultCopy) => volume::check_vault_copy(&work_dir.0)?,
         Devices::Desktop(Script::Dock) => volume::check_dock(&work_dir.0)?,
         Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
         Devices::Desktop(Script::Vpn) => {

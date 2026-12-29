@@ -3,6 +3,9 @@
 use nova_password_archive::{Entry, Error, MIN_PASSWORD};
 use nova_passwords::{Origin, Warning, check, reused};
 
+pub(crate) const DAMAGED_COPY: &str = "Questa copia è alterata o incompleta e non si può aprire. Torna indietro per \
+                                       sceglierne un'altra.";
+
 pub(crate) fn explain(error: Error) -> &'static str {
     match error {
         Error::Key => "Non è quella giusta.",

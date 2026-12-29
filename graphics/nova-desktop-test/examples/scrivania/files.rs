@@ -161,6 +161,22 @@ pub(crate) fn create_with_packages(place: &Path, user: &str, output: &Path) -> O
     create_with(place, user, &packages, &[])
 }
 
+/// Copie dell'archivio di RustyVault nello scenario `rustyvault-copia`, che `tools/nova-dev` scrive in `scelte`, accanto a
+/// `output`. Un byte della seconda è cambiato.
+pub(crate) const GOOD_COPY: &str = "Password di RustyVault.vault";
+pub(crate) const DAMAGED_COPY: &str = "Copia rovinata.vault";
+
+/// La cartella con i documenti di un utente e quelle copie.
+pub(crate) fn create_with_copies(place: &Path, user: &str, output: &Path) -> Outcome<PathBuf> {
+    let (documents, _) = create(place, user)?;
+    for name in [GOOD_COPY, DAMAGED_COPY] {
+        let path = documents.join(name);
+        fs::copy(package(output, name), &path)?;
+        File::open(path)?.set_modified(UNIX_EPOCH + DOCUMENTS_TIME)?;
+    }
+    Ok(documents)
+}
+
 fn create_with(
     place: &Path,
     user: &str,

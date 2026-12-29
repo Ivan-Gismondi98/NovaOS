@@ -1443,6 +1443,7 @@ dependencies = [
  "nova-package",
  "nova-package-protocol",
  "nova-partition",
+ "nova-password-archive",
  "nova-permissions",
  "nova-preferences",
  "nova-preferences-client",

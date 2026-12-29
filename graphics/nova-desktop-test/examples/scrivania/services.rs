@@ -390,6 +390,16 @@ impl Services {
         self.0.borrow_mut().request = Some((owner, FileRequest::Save(file)));
     }
 
+    /// Un'applicazione chiede un file da leggere.
+    pub(crate) fn ask_file(&self, owner: &'static str, wanted: Wanted) {
+        self.0.borrow_mut().request = Some((owner, FileRequest::Open(wanted)));
+    }
+
+    /// Il file scelto, o niente se l'utente ha rinunciato.
+    pub(crate) fn take_chosen(&self) -> Option<Option<Chosen>> {
+        self.0.borrow_mut().chosen.take()
+    }
+
     /// Con quale nome l'utente ha salvato il file, o niente se ha rinunciato.
     pub(crate) fn take_saved(&self) -> Option<Option<String>> {
         self.0.borrow_mut().saved.take()
