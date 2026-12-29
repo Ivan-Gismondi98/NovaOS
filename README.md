@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 300 voci, 8 sono complete, 224 funzionano solo in QEMU e 68 sono da fare.
+Su 304 voci, 8 sono complete, 227 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -52,7 +52,7 @@ Su 300 voci, 8 sono complete, 224 funzionano solo in QEMU e 68 sono da fare.
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 80 | 10 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
-| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 46% | 0 | 13 | 1 | 3 | in corso |
+| 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `██░░░░░░░░` 26% | 0 | 8 | 7 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
