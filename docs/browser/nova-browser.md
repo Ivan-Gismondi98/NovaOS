@@ -129,7 +129,7 @@ Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS
 | archive.apache.org | Si vede bene, con HTTP/1.1 | Si vede bene |
 | nodejs.org | **Si usa, ma si vede male**: titolo in un riquadro scuro, righe del codice tutte con il numero 0, barra in alto vuota | Aperto, immagine non valutata |
 | packagist.org | Rifiutato: il certificato era più recente dell'orologio della prova, fermo al 26 dicembre | Si vede bene |
-| hex.pm | Senza stili: arrivano da un indirizzo che la rete delle prove non consente | Come in NOVA OS |
+| hex.pm | Senza stili: Servo li bloccava per errore, corretto con la decisione [0282](../decisions/0282-connessioni-dei-siti.md) | Come in NOVA OS |
 
 - Gli altri siti non si sono potuti provare: la rete da cui si fanno le prove ne consente pochi. Mancano anche **DuckDuckGo**, di cui si è verificato solo che l'indirizzo della ricerca sia giusto, e i siti più usati.
 - Nove siti di fila non hanno interrotto il motore.
@@ -150,7 +150,21 @@ Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabil
 | ansa.it | Si vede bene, senza il logo |
 | it.wikipedia.org | Si apre, ma quattro icone in alto sono quadrati neri. Una volta la rete delle prove, che accettava 12 connessioni, lo ha rifiutato: ora ne accetta 64 |
 
-Questo elenco precede la decisione [0281](../decisions/0281-resa-dei-siti.md), che corregge la causa probabile del centro vuoto di GitHub e delle immagini mancanti di Reddit: vanno provati di nuovo.
+### Con la decisione 0281
+
+Provati di nuovo il 29 dicembre 2026 sullo stesso computer, con lo stesso motore eseguito direttamente su Linux e senza finestre: l'esito è di chi ha guardato le immagini. Sono dodici siti, aperti una volta ciascuno, più altri due in una seconda prova; il motore non si è mai interrotto.
+
+| Sito | Esito |
+|---|---|
+| github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro**, senza un errore che dica perché |
+| reddit.com | Testi e immagini ci sono; **mancano le icone** per votare, commentare e condividere |
+| ansa.it | Si vede bene, compresa la foto principale |
+| repubblica.it | Riquadro sui cookie tagliato in alto, e pagina quasi vuota dietro finché non si risponde |
+| corriere.it | Discreto: ci sono testata, icone e foto, con una larga fascia bianca |
+| youtube.com | Si vede bene la domanda sui cookie; i video non sono stati provati |
+| it.wikipedia.org, amazon.it, stackoverflow.com, duckduckgo.com, google.com | Si vedono bene |
+
+Da questa prova vengono le correzioni della decisione [0282](../decisions/0282-connessioni-dei-siti.md) e quelle sugli attributi doppi delle icone, che su questi siti restano da provare.
 
 ### Prima e dopo la decisione 0281
 
