@@ -1,6 +1,6 @@
 # Applicazioni di ArtCraft
 
-[ArtCraft](https://getartcraft.com/apps) è una raccolta di applicazioni scritte in Rust per documenti, immagini, suoni e video. In NOVA OS si usano le versioni ufficiali per Linux, senza modifiche e con il loro nome. Non fanno parte del sistema: chi le vuole le installa. I motivi delle scelte sono nella [decisione 0310](../decisions/0311-programmi-linux-con-vulkan.md).
+[ArtCraft](https://getartcraft.com/apps) è una raccolta di applicazioni scritte in Rust per documenti, immagini, suoni e video. In NOVA OS si usano le versioni ufficiali per Linux, senza modifiche e con il loro nome. Non fanno parte del sistema: chi le vuole le installa. I motivi delle scelte sono nella [decisione 0310](../decisions/0310-programmi-linux-con-vulkan.md).
 
 ![WordCraft in NOVA OS: un documento con una parola scritta, salvato nei documenti dell'utente](../design/prototipo/nova-os-wordcraft.jpg)
 

@@ -1,4 +1,4 @@
-# 0311 — Programmi per Linux che disegnano con Vulkan
+# 0310 — Programmi per Linux che disegnano con Vulkan
 
 - **Stato:** Piano approvato, dettagli da rivedere
 - **Data:** 29 dicembre 2026

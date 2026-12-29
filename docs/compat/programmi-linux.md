@@ -143,7 +143,7 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)) |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 
-Se può modificare i documenti, un programma con finestre comincia dalla cartella `/documenti`; preferenze e file temporanei restano in `/dati` ([decisione 0310](../decisions/0311-programmi-linux-con-vulkan.md)).
+Se può modificare i documenti, un programma con finestre comincia dalla cartella `/documenti`; preferenze e file temporanei restano in `/dati` ([decisione 0310](../decisions/0310-programmi-linux-con-vulkan.md)).
 
 Limiti:
 
