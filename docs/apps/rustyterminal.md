@@ -16,6 +16,10 @@ ambiente = linux
 terminale = sì
 ```
 
+Se serve più memoria la si dichiara, per esempio con `memoria = 512`: sono i MiB per il programma e per quelli che avvia, e la finestra ha i propri. Senza, sono 128. RustyStore e le Impostazioni mostrano la quantità, e se non è libera l'applicazione non si apre. La rete c'è solo se il manifesto la chiede e l'utente la concede.
+
+Un programma installato così si apre anche dalla [shell](shell.md#applicazioni), scrivendone il nome. Ha una finestra sua, con le sue cartelle: la shell e i suoi comandi non vedono i file del pacchetto.
+
 Senza `ambiente = linux`, `terminale = sì` vale solo per la shell del sistema: un'applicazione installata non si avvia.
 
 ## Uso
@@ -44,6 +48,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 
 - **Su Linux:** tasti, dimensione, selezione nelle due direzioni, testo su più righe, cronologia che resta ferma mentre arriva altro testo, programmi che usano il puntatore, chiusura, titolo.
 - **In QEMU, scenario `terminale`:** due utenti usano `bash` di Ubuntu, uno con mouse e tastiera e uno con il tocco.
+- **In QEMU, scenario `terminale-strumenti`:** `git` e Python di Ubuntu in un'applicazione che dichiara 512 MiB. Python ne scrive 300, git salva una nota. La rete funziona per chi la concede, ed è negata a chi rifiuta.
 - **In QEMU, scenario `shell-dal-vivo`:** la [shell di NOVA OS](shell.md#prove).
 
 ## Limiti attuali

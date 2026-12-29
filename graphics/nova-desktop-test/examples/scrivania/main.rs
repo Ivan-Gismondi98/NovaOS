@@ -2053,6 +2053,42 @@ fn anna_linux(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// git e Python in un'applicazione che dichiara più memoria: la rete c'è solo per chi la concede.
+fn mario_tools(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Strumenti")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    use_tools(session)?;
+    session.click(Part::Menu, "Esci")
+}
+
+fn anna_tools(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Strumenti")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    use_tools(session)?;
+    session.click(Part::Menu, "Spegni")
+}
+
+fn use_tools(session: &mut Session) -> Outcome {
+    session.look("aperta")?;
+    for tool in ["memoria", "versioni", "rete"] {
+        session.line("con-calma");
+        session.write(tool)?;
+        session.key(ENTER)?;
+        session.look(tool)?;
+    }
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")
+}
+
 /// La finestra si chiude con la shell, ma dopo un errore resta da leggere.
 fn anna_terminal(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -3946,6 +3982,11 @@ const TERMINALS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
 ];
 
+const LARGE_TOOLS: [Turn; 2] = [
+    ("mario", "", mario_tools, End::LogOut),
+    ("anna", DEEP_BLUE, anna_tools, End::ShutDown),
+];
+
 const SHORTCUTS: [Turn; 2] = [
     ("mario", "", mario_shortcuts, End::LogOut),
     ("anna", DEEP_BLUE, anna_shortcuts, End::ShutDown),
@@ -4528,6 +4569,7 @@ fn main() -> Outcome {
         }
         Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
+        Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
         Some("wordcraft") => (
             vec![("mario", "", mario_wordcraft, End::ShutDown)],

@@ -290,6 +290,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `suoni-spenti` | Riavvio e spegnimento senza attese, con i suoni di avvio e spegnimento spenti o con il computer in silenzio |
 | `rustyfiles` | [RustyFiles](../apps/rustyfiles.md) con documenti veri e una chiavetta: schede, copia, ricerca, archivi ZIP, annullamento e Cestino |
 | `terminale` | [RustyTerminal](../apps/rustyterminal.md): `bash` di Ubuntu, copia e incolla, Ctrl+C, chiusura |
+| `terminale-strumenti` | `git` e Python di Ubuntu in RustyTerminal: più memoria con [`memoria`](../apps/pacchetti.md), e la rete solo se concessa |
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, il volume di un altro allungato, e uno nuovo creato, eliminato e creato di nuovo |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |

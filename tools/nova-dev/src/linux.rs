@@ -121,6 +121,12 @@ const SHELL_SCRIPTS: [(&str, &str); 3] = [
     ("attesa", "#!/usr/bin/bash\necho In attesa\nexec cat\n"),
     ("errore", "#!/usr/bin/bash\necho Qualcosa non va\nexit 3\n"),
 ];
+/// Come sopra, per i programmi di [`copy_tools`]: 300 MiB scritti davvero, un archivio di git, una connessione.
+const TOOL_SCRIPTS: [(&str, &str); 3] = [
+    ("memoria", include_str!("linux/memoria.py")),
+    ("versioni", include_str!("linux/versioni.sh")),
+    ("rete", include_str!("linux/rete.py")),
+];
 const COLORS: &str =
     include_str!("../../../graphics/nova-desktop-test/examples/scrivania/terminale/colori.txt");
 /// Avvia la shell.
@@ -148,6 +154,16 @@ pub(crate) fn copy_shell(root: &Path) -> Result<(), Error> {
     let (name, folder) = TERMINAL_FILES[2];
     fs::copy(Path::new(folder).join(name), descriptions.join(name))?;
     copy_libraries(&sources, root)
+}
+
+/// Aggiunge alla shell di [`copy_shell`] git, Python e gli altri programmi di Ubuntu.
+pub(crate) fn copy_shell_with_tools(root: &Path) -> Result<(), Error> {
+    copy_tools(root)?;
+    copy_shell(root)?;
+    for (name, text) in TOOL_SCRIPTS {
+        fs::write(root.join("usr/bin").join(name), text)?;
+    }
+    Ok(())
 }
 
 /// Mette nella cartella di un'applicazione il programma di prova che apre una finestra.

@@ -44,7 +44,7 @@ use crate::browser;
 use crate::cards::{Cards, Model};
 use crate::copies::Copies;
 use crate::files;
-use crate::session::{BROWSER, STORE, TERMINAL};
+use crate::session::{BROWSER, STORE, TERMINAL, TOOLS};
 use crate::shell;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
@@ -228,6 +228,10 @@ impl Services {
         ];
         if shell::is_installed() {
             applications.push(entry(TERMINAL, "RustyTerminal", terminal));
+        }
+        if std::env::args().nth(2).as_deref() == Some("terminale-strumenti") {
+            let network = permission(Resource::Network, "Scaricare ciò che chiedi.");
+            applications.push(entry(TOOLS, "Strumenti", vec![network]));
         }
         if browser::is_installed() {
             let internet = permission(Resource::Network, "Aprire i siti e cercare.");

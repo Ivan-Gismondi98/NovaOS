@@ -333,6 +333,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::WordCraft) => Some(desktop::check_wordcraft),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
+        Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
@@ -388,6 +389,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
+        // Python e git leggono molti file.
+        Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
         Devices::Desktop(Script::WordCraft) => 1200,
         Devices::Blank(Medium::Voice) => 120,
@@ -857,7 +860,9 @@ fn qemu_args(
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(
             Devices::Engine { is_real: true }
-            | Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserFaults),
+            | Devices::Desktop(
+                Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::Tools,
+            ),
         ) => "2048",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(Script::NaturalVoice | Script::SlowVoice | Script::WordCraft)) => {
@@ -1539,6 +1544,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Updates
                     | Script::Search
                     | Script::Store
+                    | Script::Tools
                     | Script::Heard
                     | Script::Quiet
                     | Script::Real
