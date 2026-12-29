@@ -1415,7 +1415,7 @@ fn mario_file(session: &mut Session) -> Outcome {
     session.look("cartella")?;
     session.click_in(Role::TextField, "Nome del file")?;
     session.write(" 2")?;
-    session.look("nome")?;
+    session.look("nome-del-file")?;
     session.click_in(Role::Button, "Salva")?;
     session.browse("Salvato come")?;
     session.click_in(Role::Button, "Chiudi")?;
