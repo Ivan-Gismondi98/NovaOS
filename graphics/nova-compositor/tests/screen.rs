@@ -742,6 +742,81 @@ fn previews_replace_the_windows_they_show() {
     assert!(computer.memory.0 == expected);
 }
 
+/// Mentre compare, l'anteprima già calcolata si riusa e segue comunque la finestra.
+#[test]
+fn a_preview_reads_the_window_only_where_it_changes() {
+    let mut computer = Computer::new((800, 600), 200);
+    let rights = Rights {
+        is_desktop: true,
+        ..Rights::default()
+    };
+    let desktop = Program {
+        rights,
+        ..Program::new("Scrivania")
+    };
+    computer.client = computer.manager.connect(desktop).unwrap();
+    computer.open(1, size(600, 400), "Prova");
+    computer.answer(|x, y| [(x * 7) as u8, (y * 3) as u8, x as u8, 255]);
+    computer.update();
+    let Some(News::Open(open)) = computer.manager.news(computer.client) else {
+        panic!("manca la finestra")
+    };
+    let window = WindowId(2);
+    computer.request(&Request::OpenPanel {
+        window,
+        panel: Panel {
+            place: Place::PreviewsAbove { x: 400, y: 20 },
+            border: 8,
+            gap: 0,
+            radius: 8,
+        },
+        size: size(340, 240),
+    });
+    computer.answer(|_, _| [90, 90, 90, 200]);
+    let slot = Slot {
+        number: open.number,
+        x: 20,
+        y: 20,
+        width: 300,
+        height: 200,
+        corner: 24,
+    };
+    computer.request(&Request::ShowPreviews(window, Previews::new([slot])));
+
+    let start = Duration::from_secs(5);
+    let mut read = Vec::new();
+    let mut show = |computer: &mut Computer, time| {
+        computer.canvas.set_clock(start + time);
+        let before = computer.memories.read.get();
+        computer.update();
+        read.push(computer.memories.read.get() - before);
+    };
+    for time in [0, 40, 80] {
+        show(&mut computer, Duration::from_millis(time));
+    }
+    let part = Area {
+        x: 101,
+        y: 203,
+        size: size(333, 51),
+    };
+    computer.paint(1, part, [200, 100, 0, 255]);
+    for time in [120, 160, 400] {
+        show(&mut computer, Duration::from_millis(time));
+    }
+    let expected = computer.redrawn();
+    assert!(computer.memory.0 == expected);
+    // La finestra è 1200 per 800 pixel, l'anteprima 600 per 400: alla prima immagine si legge tutta.
+    let whole = 1200 * 800 * 4;
+    assert!(read[0] >= whole, "{read:?}");
+    assert!(read[1] < whole && read[2] == read[1], "{read:?}");
+    // Poi solo la parte cambiata, che è alta un ottavo.
+    assert!(
+        read[3] > read[4] && read[3] < read[4] + whole / 2,
+        "{read:?}"
+    );
+    assert_eq!(read[4], read[1]);
+}
+
 /// Con `NOVA_IMMAGINI` salva le schermate da guardare.
 #[test]
 fn the_wallpaper_is_decoded_and_shown() {

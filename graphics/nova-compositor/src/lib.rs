@@ -29,6 +29,7 @@ mod glass;
 mod notice;
 mod spans;
 mod strip;
+mod thumbnail;
 mod wallpaper;
 mod zone;
 

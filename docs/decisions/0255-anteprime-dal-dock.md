@@ -51,7 +51,25 @@ Su GhismoPC, il 28 dicembre 2026 in 4K:
 | Due | 13,5 ms |
 | Sei grandi insieme | Tipico 19,5 ms, massimo 31,2 ms |
 
-**Con sei anteprime grandi il limite è superato:** qualche immagine si perde. Resta da migliorare. Il Señor ha provato le anteprime su quel computer, in una macchina virtuale, e le ha confermate.
+Con sei anteprime grandi il limite era superato: qualche immagine si perdeva. Il Señor ha provato le anteprime su quel computer, in una macchina virtuale, e le ha confermate.
+
+### Anteprime conservate
+
+Dal 29 dicembre 2026 il servizio grafico conserva i pixel delle anteprime visibili. Prima, mentre il pannello compariva, ogni immagine rileggeva da capo tutte le finestre.
+
+- Di un'anteprima si ricalcolano solo le righe in cui la finestra è cambiata.
+- Alla prima immagine il pannello è ancora invisibile: quel tempo serve a calcolare le anteprime.
+- La dissolvenza di pannelli e anteprime si applica in un passaggio solo.
+- Tutte insieme occupano al massimo 16 MiB: le altre si calcolano ogni volta, come prima. Quando il pannello si chiude non resta nulla.
+
+Vale anche per la panoramica. Stessa prova nel contenitore di sviluppo, con il pannello che compare in 4K al 200% davanti a finestre di 3200×1800 pixel. I tempi non si confrontano con quelli delle tabelle precedenti, presi in un altro momento e con un pannello diverso:
+
+| Anteprime | Prima: tipico | Prima: massimo | Ora: tipico | Ora: massimo |
+|---|---|---|---|---|
+| Una | 18 ms | 19,5 ms | 10,6 ms | 11,1 ms |
+| Sei | 33 ms | 34,2 ms | 13,2 ms | 15,8 ms |
+
+Ogni immagine della comparsa ha gli stessi punti di prima. **Su GhismoPC la misura è da ripetere.**
 
 ## Alternative
 
