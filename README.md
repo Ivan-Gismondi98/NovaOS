@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 327 voci, 8 sono complete, 249 funzionano solo in QEMU e 70 sono da fare.
+Su 327 voci, 8 sono complete, 250 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 327 voci, 8 sono complete, 249 funzionano solo in QEMU e 70 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 32% | 0 | 13 | 7 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 35% | 0 | 14 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 86 | 7 | 8 | in corso |
@@ -178,7 +178,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La scheda è simulata: mancano il driver di una scheda vera, WPA3 e la finestra per scegliere la rete.
+**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La scheda è simulata: mancano il driver di una scheda vera e la finestra per scegliere la rete.
 
 **Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe riparte da solo, ma le applicazioni già aperte vanno riaperte per usare di nuovo la rete. Mancano multicast e l'interfaccia per le regole del firewall con indirizzi e porte. TLS non è ancora stato provato con siti veri.
 

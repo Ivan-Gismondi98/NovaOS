@@ -52,6 +52,8 @@ struct Target {
     credentials: Credentials,
     /// La rete ha già accettato la password: da qui in poi si insiste.
     was_connected: bool,
+    /// La rete ammette WPA3: una con lo stesso nome e solo WPA2 può essere di chi vuole scoprire la password.
+    needs_wpa3: bool,
     wrong: u32,
     delay: Duration,
 }
@@ -143,6 +145,7 @@ impl Wireless {
             ssid,
             credentials,
             was_connected: false,
+            needs_wpa3: false,
             wrong: 0,
             delay: FIRST_RETRY,
         });
@@ -348,13 +351,23 @@ impl Wireless {
         if !matches!(self.station.state(), State::Idle | State::Failed(_)) {
             return;
         }
-        let Some(target) = &self.target else {
+        let Some(target) = &mut self.target else {
             return;
         };
         let has_name = |network: &&Network| network.ssid.as_ref() == Some(&target.ssid);
+        let has_wpa3 = |network: &Network| network.security == Security::Wpa3;
+        let knows_wpa3 =
+            matches!(&target.credentials, Credentials::Passphrase(it) if it.password.is_some());
+        let is_wpa3 = self.networks.iter().filter(has_name).any(has_wpa3);
+        target.needs_wpa3 |= knows_wpa3 && is_wpa3;
+        let target = &*target;
+        let has_name = |network: &&Network| network.ssid.as_ref() == Some(&target.ssid);
         let is_expected = |network: &&Network| match target.credentials {
             Credentials::None => network.security == Security::Open,
-            Credentials::Passphrase(_) => network.security == Security::Wpa2,
+            Credentials::Passphrase(_) => {
+                network.security == Security::Wpa3
+                    || network.security == Security::Wpa2 && !target.needs_wpa3
+            }
         };
         let mut candidates = self.networks.iter().filter(has_name).peekable();
         let problem = if candidates.peek().is_none() {

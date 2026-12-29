@@ -2900,7 +2900,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "wifi",
-        description: "ricerca delle reti, WPA2 con un router Linux, passaggio al cavo e ritorno dopo un'interruzione",
+        description: "ricerca delle reti, WPA2 e WPA3 con un router Linux, passaggio al cavo e ritorno dopo un'interruzione",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -2917,6 +2917,9 @@ pub(crate) const ALL: &[Scenario] = &[
             "Wi-Fi: rete ritrovata dopo un'interruzione",
             "Wi-Fi: dal cavo alla rete, senza scollegarsi",
             "Wi-Fi: rete lasciata",
+            "Wi-Fi: WPA3, falsa chiusura ignorata",
+            "Wi-Fi: WPA3, falsa chiusura ignorata",
+            "Wi-Fi: prove concluse",
             "Sistema chiuso",
             KERNEL_FINISHED,
         ],

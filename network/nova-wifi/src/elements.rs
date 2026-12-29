@@ -9,6 +9,8 @@ pub(crate) const RSN: u8 = 48;
 pub(crate) const MORE_RATES: u8 = 50;
 pub(crate) const HT_OPERATION: u8 = 61;
 pub(crate) const VENDOR: u8 = 221;
+/// Altre caratteristiche della sicurezza.
+pub(crate) const RSN_EXTENSION: u8 = 244;
 
 /// Velocità di 802.11b e g, in unità da 500 kbit/s; quelle con il bit alto sono obbligatorie.
 pub(crate) const BASIC_RATES: [u8; 8] = [0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24];
@@ -18,7 +20,12 @@ const STANDARD: [u8; 3] = [0x00, 0x0f, 0xac];
 /// Primo WPA, che ha preceduto WPA2.
 const OLD_WPA: [u8; 4] = [0x00, 0x50, 0xf2, 0x01];
 const CCMP: u8 = 4;
+/// Codici dei messaggi di controllo a più destinatari, con AES-128-CMAC.
+const BIP: u8 = 6;
 const PROTECTION_REQUIRED: u16 = 0x0040;
+const PROTECTION_CAPABLE: u16 = 0x0080;
+/// In [`RSN_EXTENSION`]: il punto di WPA3 si ricava in modo diretto.
+const DIRECT: u8 = 0x20;
 
 /// Elementi di un messaggio, fino al primo incompleto.
 pub(crate) struct Elements<'a>(pub(crate) &'a [u8]);
@@ -99,6 +106,8 @@ pub enum Security {
     Open,
     /// WPA2 con una password.
     Wpa2,
+    /// WPA3 con una password, anche se la rete accetta ancora chi conosce solo WPA2.
+    Wpa3,
     Unsupported(Unsupported),
 }
 
@@ -109,8 +118,6 @@ pub enum Unsupported {
     Obsolete,
     /// Chiede un nome utente, come nelle aziende.
     Enterprise,
-    /// Ammette solo WPA3.
-    Wpa3,
     /// Un tipo sconosciuto o una descrizione errata.
     Unknown,
 }
@@ -122,28 +129,52 @@ pub(crate) enum Agreement {
     Sha1 = 2,
     /// WPA2 con SHA-256.
     Sha256 = 6,
+    /// WPA3.
+    Sae = 8,
 }
 
-/// Sicurezza ricavata da un annuncio, con l'accordo da usare per WPA2.
-pub(crate) fn security(elements: &[u8], has_privacy: bool) -> (Security, Option<Agreement>) {
+/// Ciò che una rete protetta ammette, tra quello che si sa usare.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Offer {
+    pub(crate) wpa2: Option<Agreement>,
+    pub(crate) has_wpa3: bool,
+    /// Il punto di WPA3 si può ricavare in modo diretto.
+    pub(crate) is_direct: bool,
+    /// Protegge anche i messaggi di controllo, come quelli che chiudono il collegamento.
+    pub(crate) protects: bool,
+}
+
+/// Sicurezza ricavata da un annuncio.
+pub(crate) fn security(elements: &[u8], has_privacy: bool) -> (Security, Offer) {
+    let none = Offer::default();
     if let Some(rsn) = Elements(elements).find(RSN) {
-        return match agreement(rsn) {
-            Ok(agreement) => (Security::Wpa2, Some(agreement)),
-            Err(reason) => (Security::Unsupported(reason), None),
+        return match offer(rsn) {
+            Ok(offer) => {
+                let extension = Elements(elements).find(RSN_EXTENSION);
+                let is_direct = extension
+                    .is_some_and(|body| body.first().is_some_and(|byte| byte & DIRECT != 0));
+                let security = if offer.has_wpa3 {
+                    Security::Wpa3
+                } else {
+                    Security::Wpa2
+                };
+                (security, Offer { is_direct, ..offer })
+            }
+            Err(reason) => (Security::Unsupported(reason), none),
         };
     }
     let has_old_wpa =
         Elements(elements).any(|(id, body)| id == VENDOR && body.starts_with(&OLD_WPA));
     if has_old_wpa || has_privacy {
-        (Security::Unsupported(Unsupported::Obsolete), None)
+        (Security::Unsupported(Unsupported::Obsolete), none)
     } else {
-        (Security::Open, None)
+        (Security::Open, none)
     }
 }
 
 /// Legge l'elemento RSN. I campi finali possono mancare: valgono allora quelli della norma, cioè
 /// CCMP e accesso aziendale.
-fn agreement(rsn: &[u8]) -> Result<Agreement, Unsupported> {
+fn offer(rsn: &[u8]) -> Result<Offer, Unsupported> {
     let Some(([1, 0], rest)) = rsn.split_first_chunk() else {
         return Err(Unsupported::Unknown);
     };
@@ -152,9 +183,15 @@ fn agreement(rsn: &[u8]) -> Result<Agreement, Unsupported> {
     };
     let (ciphers, rest) = suites(rest).ok_or(Unsupported::Unknown)?;
     let (agreements, rest) = suites(rest).ok_or(Unsupported::Unknown)?;
-    let capabilities = rest
-        .first_chunk()
-        .map_or(0, |bytes| u16::from_le_bytes(*bytes));
+    let (capabilities, rest) = match rest.split_first_chunk() {
+        Some((bytes, rest)) => (u16::from_le_bytes(*bytes), rest),
+        None => (0, rest),
+    };
+    // Prima dei codici c'è un elenco di chiavi già note, che un annuncio lascia vuoto.
+    let codes = rest
+        .split_first_chunk::<2>()
+        .and_then(|(count, rest)| rest.get(usize::from(u16::from_le_bytes(*count)) * 16..));
+    let codes = codes.unwrap_or_default().first_chunk::<4>();
 
     let ccmp = [0x00, 0x0f, 0xac, CCMP];
     let accepts_ccmp = ciphers.is_empty() || ciphers.contains(&ccmp);
@@ -170,20 +207,25 @@ fn agreement(rsn: &[u8]) -> Result<Agreement, Unsupported> {
             [*first, *second, *third] == STANDARD && kinds.contains(kind)
         })
     };
-    if capabilities & PROTECTION_REQUIRED != 0 {
-        // La protezione dei messaggi di controllo arriva con WPA3.
-        return Err(if has(&[2, 6, 8, 24]) {
-            Unsupported::Wpa3
-        } else {
-            Unsupported::Unknown
-        });
+    let protects = capabilities & PROTECTION_CAPABLE != 0
+        && codes.is_none_or(|codes| *codes == [0x00, 0x0f, 0xac, BIP]);
+    if capabilities & PROTECTION_REQUIRED != 0 && !protects {
+        return Err(Unsupported::Unknown);
     }
-    if has(&[Agreement::Sha256 as u8]) {
-        Ok(Agreement::Sha256)
-    } else if has(&[Agreement::Sha1 as u8]) {
-        Ok(Agreement::Sha1)
-    } else if has(&[8, 24]) {
-        Err(Unsupported::Wpa3)
+    let wpa2 = if has(&[Agreement::Sha256 as u8]) {
+        Some(Agreement::Sha256)
+    } else {
+        has(&[Agreement::Sha1 as u8]).then_some(Agreement::Sha1)
+    };
+    // La norma vuole WPA3 sempre con quella protezione.
+    let has_wpa3 = protects && has(&[Agreement::Sae as u8]);
+    if wpa2.is_some() || has_wpa3 {
+        Ok(Offer {
+            wpa2,
+            has_wpa3,
+            is_direct: false,
+            protects,
+        })
     } else if agreements.is_empty() || has(&[1, 3, 5, 11, 12, 13]) {
         Err(Unsupported::Enterprise)
     } else {
@@ -201,35 +243,28 @@ fn suites(bytes: &[u8]) -> Option<(&[[u8; 4]], &[u8])> {
     Some((list.as_chunks().0, rest))
 }
 
-/// L'elemento RSN intero con cui si chiede di entrare: solo CCMP e l'accordo scelto.
-pub(crate) fn request(agreement: Agreement) -> Vec<u8> {
-    let [a, b, c] = STANDARD;
+/// Gli elementi interi con cui si chiede di entrare: solo CCMP e l'accordo scelto.
+pub(crate) fn request(agreement: Agreement, protects: bool, is_direct: bool) -> Vec<u8> {
+    let suite = |kind: u8| {
+        let [a, b, c] = STANDARD;
+        [a, b, c, kind]
+    };
+    let mut body = vec![1, 0];
+    body.extend(suite(CCMP));
+    for kind in [CCMP, agreement as u8] {
+        body.extend([1, 0]);
+        body.extend(suite(kind));
+    }
+    let capabilities = if protects { PROTECTION_CAPABLE } else { 0 };
+    body.extend(capabilities.to_le_bytes());
+    if protects {
+        body.extend([0, 0]);
+        body.extend(suite(BIP));
+    }
     let mut bytes = Vec::new();
-    push(
-        &mut bytes,
-        RSN,
-        &[
-            1,
-            0,
-            a,
-            b,
-            c,
-            CCMP,
-            1,
-            0,
-            a,
-            b,
-            c,
-            CCMP,
-            1,
-            0,
-            a,
-            b,
-            c,
-            agreement as u8,
-            0,
-            0,
-        ],
-    );
+    push(&mut bytes, RSN, &body);
+    if is_direct {
+        push(&mut bytes, RSN_EXTENSION, &[DIRECT]);
+    }
     bytes
 }

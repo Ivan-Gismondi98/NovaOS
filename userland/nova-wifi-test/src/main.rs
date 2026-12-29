@@ -33,12 +33,20 @@ mod program {
     const NAME: &[u8] = b"NOVA prova";
     const OPEN_NAME: &[u8] = b"NOVA aperta";
     const PASSPHRASE: &str = "buongiorno a tutti";
+    /// Le due reti WPA3: con il modo più vecchio di usare la password, e con quello diretto.
+    const WPA3: [(&[u8], Ipv4Addr); 2] = [
+        (b"NOVA tre", Ipv4Addr::new(10, 0, 10, 1)),
+        (b"NOVA diretta", Ipv4Addr::new(10, 0, 11, 1)),
+    ];
+    const WPA3_PASSPHRASE: &str = "buonasera a tutti";
     const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 9, 1);
     const ECHO: u16 = 7;
     /// Porta che spegne il router per qualche secondo.
     const CONTROL: u16 = 11;
     /// Porta che collega il cavo per qualche secondo, e computer che si raggiunge solo da lì.
     const CABLE: u16 = 12;
+    /// Porta che fa arrivare una falsa chiusura del collegamento.
+    const GOODBYE: u16 = 13;
     const WIRED: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 100);
     /// Non deve mai passare in chiaro.
     const TEXT: &[u8] = b"testo che nessuno deve leggere";
@@ -159,12 +167,18 @@ mod program {
         let networks = loop {
             search(&wifi);
             let networks = wifi.networks().unwrap();
-            if networks.len() >= 2 {
+            if networks.len() >= 4 {
                 break networks;
             }
             assert!(start.elapsed() < 2 * TIMEOUT, "{networks:?}");
         };
-        for (name, security) in [(NAME, Security::Wpa2), (OPEN_NAME, Security::Open)] {
+        let expected = [
+            (NAME, Security::Wpa2),
+            (OPEN_NAME, Security::Open),
+            (WPA3[0].0, Security::Wpa3),
+            (WPA3[1].0, Security::Wpa3),
+        ];
+        for (name, security) in expected {
             let count = networks.iter().filter(|it| it.ssid == name).count();
             assert_eq!(count, 1, "{networks:?}");
             let network = networks.iter().find(|it| it.ssid == name).unwrap();
@@ -201,7 +215,7 @@ mod program {
         search(&wifi);
         echo(&mut stream);
         assert!(wifi.state().unwrap().signal.is_some());
-        assert_eq!(wifi.networks().unwrap().len(), 2);
+        assert_eq!(wifi.networks().unwrap().len(), 4);
         measure();
 
         let mut control = reach(ROUTER, CONTROL);
@@ -228,5 +242,26 @@ mod program {
             TcpStream::connect_timeout(&(ROUTER, ECHO).into(), Duration::from_secs(2)).is_err()
         );
         println!("Wi-Fi: rete lasciata");
+
+        for (name, router) in WPA3 {
+            let wrong = failure(&wifi, name, Some(PASSPHRASE));
+            assert_eq!(wrong, Failure::WrongPassphrase);
+            wifi.connect(name, Some(WPA3_PASSPHRASE)).unwrap();
+            phase_of(&wifi, Phase::Connected);
+            let mut stream = reach(router, ECHO);
+            echo(&mut stream);
+            // Chi non ha le chiavi non può chiudere il collegamento.
+            reach(router, GOODBYE).write_all(b"x").unwrap();
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(3) {
+                assert_eq!(wifi.state().unwrap().phase, Phase::Connected);
+                echo(&mut stream);
+                sleep(Duration::from_millis(50));
+            }
+            println!("Wi-Fi: WPA3, falsa chiusura ignorata");
+        }
+        wifi.disconnect().unwrap();
+        phase_of(&wifi, Phase::Idle);
+        println!("Wi-Fi: prove concluse");
     }
 }

@@ -1,4 +1,4 @@
-//! Reti Wi-Fi: ricerca, collegamento e cifratura WPA2. Vedere docs/network/wifi.md.
+//! Reti Wi-Fi: ricerca, collegamento e cifratura WPA2 e WPA3. Vedere docs/network/wifi.md.
 //!
 //! Non usa una scheda: riceve e restituisce messaggi radio, senza la somma di controllo finale, che
 //! spetta al chiamante trasmettere. Tutto ciò che arriva si considera scritto da un estraneo.
@@ -9,6 +9,7 @@ mod frame;
 mod handshake;
 mod key_message;
 mod keys;
+mod sae;
 mod scan;
 mod station;
 mod wireless;

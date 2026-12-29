@@ -82,15 +82,18 @@ const LINKER: &str = "ld-linux-x86-64.so.2";
 const TARGET: &str = "x86_64-unknown-linux-musl";
 
 /// Ciò che non deve mai passare in aria: password e testo di `userland/nova-wifi-test`.
-const SECRETS: [&[u8]; 3] = [
+const SECRETS: [&[u8]; 4] = [
     b"buongiorno a tutti",
     b"buonanotte a tutti",
+    b"buonasera a tutti",
     b"testo che nessuno deve leggere",
 ];
 /// Seconda scheda del computer, con il cavo. Il suo unico indirizzo utile lo offre QEMU.
 pub(crate) const CARD: &str = "scheda-cavo";
 /// Per quanto resta collegato il cavo quando NOVA OS lo chiede.
 const CABLE_TIME: Duration = Duration::from_secs(4);
+/// Canale delle reti del router.
+const CHANNEL: u8 = 6;
 const REPORT: &str = "Radio: ";
 
 /// Macchina virtuale del router, che si ferma quando non serve più.
@@ -116,6 +119,11 @@ struct Air {
     /// Dal router e da NOVA OS.
     counts: [u64; 2],
     encrypted: u64,
+    /// Computer e router dell'ultimo messaggio cifrato per un solo destinatario.
+    link: Option<[[u8; 6]; 2]>,
+    /// False chiusure inviate, e messaggi di controllo cifrati con cui NOVA OS chiede se sono vere.
+    goodbyes: u64,
+    questions: u64,
     leaks: Vec<String>,
 }
 
@@ -123,6 +131,14 @@ impl Air {
     fn note(&mut self, sender: usize, frame: &[u8]) {
         self.counts[sender] += 1;
         self.encrypted += u64::from(is_encrypted(frame));
+        self.questions += u64::from(sender == 1 && frame.starts_with(&[0xd0, 0x40]));
+        if sender == 0
+            && is_encrypted(frame)
+            && let Some(([computer, router], _)) = frame[4..].as_chunks().0.split_first_chunk()
+            && computer[0] & 1 == 0
+        {
+            self.link = Some([*computer, *router]);
+        }
         if let Some(secret) = SECRETS.iter().find(|secret| contains(frame, secret)) {
             let secret = String::from_utf8_lossy(secret);
             self.leaks.push(format!("{REPORT}in chiaro \"{secret}\""));
@@ -213,6 +229,13 @@ impl Router {
         if air.encrypted < 1000 {
             return Err("troppo pochi messaggi cifrati".into());
         }
+        if air.goodbyes == 0 || air.questions < air.goodbyes {
+            let text = format!(
+                "{} false chiusure, {} domande di conferma",
+                air.goodbyes, air.questions
+            );
+            return Err(text.into());
+        }
         Ok(())
     }
 }
@@ -263,13 +286,35 @@ fn receive_from_router(mut radio: UnixStream, control: &Path, air: &Mutex<Air>) 
         let Some((envelope, frame)) = Envelope::decode(message) else {
             continue;
         };
-        if frame.is_empty() {
+        let goodbye;
+        let mut air = lock(air);
+        let (envelope, frame) = if !frame.is_empty() {
+            air.note(0, frame);
+            (envelope, frame)
+        } else if envelope.signal == 0 {
             let control = control.to_path_buf();
             thread::spawn(move || until_end(plug(&control)));
             continue;
-        }
-        let mut air = lock(air);
-        air.note(0, frame);
+        } else {
+            // Come farebbe un estraneo: indirizzi giusti, nessuna chiave.
+            let Some([computer, router]) = air.link else {
+                continue;
+            };
+            air.goodbyes += 1;
+            goodbye = [
+                &[0xc0, 0, 0, 0],
+                &computer[..],
+                &router,
+                &router,
+                &[0, 0, 7, 0],
+            ]
+            .concat();
+            let envelope = Envelope {
+                channel: CHANNEL,
+                signal: -40,
+            };
+            (envelope, &goodbye[..])
+        };
         let Some(computer) = air.computer.as_mut().filter(|_| frame.len() <= MAX_FRAME) else {
             continue;
         };

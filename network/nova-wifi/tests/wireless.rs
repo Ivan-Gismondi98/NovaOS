@@ -19,6 +19,8 @@ struct Point {
     signal: i8,
     name: &'static str,
     is_on: bool,
+    /// Protezione annunciata. Vuota se la rete è aperta.
+    security: &'static [u8],
     joined: u32,
 }
 
@@ -30,6 +32,7 @@ impl Point {
             signal,
             name,
             is_on: true,
+            security: &[],
             joined: 0,
         }
     }
@@ -54,6 +57,7 @@ impl Point {
         body.extend([0, self.name.len() as u8]);
         body.extend(self.name.as_bytes());
         body.extend([3, 1, self.channel]);
+        body.extend(self.security);
         self.management(subtype, to, &body)
     }
 
@@ -221,6 +225,36 @@ fn wrong_choices_end_with_a_reason() {
     assert_eq!(world.computer.problem(), Some(Problem::Security));
     assert_eq!(world.points[0].joined, 0);
     assert_eq!(world.computer.target(), None);
+}
+
+const WPA2: &[u8] = &[
+    48, 20, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 2, 0, 0,
+];
+const WPA3: &[u8] = &[
+    48, 20, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 8, 0xc0, 0,
+];
+
+/// Con WPA2 un estraneo potrebbe poi cercare la password a tentativi.
+#[test]
+fn a_weaker_twin_is_never_joined() {
+    for has_wpa3 in [false, true] {
+        let mut twin = Point::new(NEAR, 1, -30, "Casa");
+        twin.security = WPA2;
+        let mut real = Point::new(FAR, 11, -70, "Casa");
+        real.security = WPA3;
+        real.is_on = has_wpa3;
+        let mut world = World::new(vec![twin, real]);
+        let name = Ssid::new(b"Casa").unwrap();
+        let passphrase = Passphrase::new("buongiorno", &name).unwrap();
+        let credentials = Credentials::Passphrase(passphrase);
+        world.computer.connect(name, credentials, world.now);
+        while world.now < 20 * SECOND {
+            world.step();
+            // Neanche se quella vera smette di farsi sentire.
+            world.points[1].is_on &= world.now < 5 * SECOND;
+        }
+        assert_eq!(world.points[0].joined == 0, has_wpa3);
+    }
 }
 
 #[test]

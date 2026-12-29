@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -27,12 +27,19 @@ const MODULES: [(&str, &CStr); 6] = [
 ];
 /// Nome della porta seriale verso `cargo nova`.
 const PORT: &str = "radio";
-const ADDRESS: &str = "10.0.9.1/24";
+/// Interfacce su cui passano dati, con la rete di ognuna.
+const INTERFACES: [(&str, &str); 3] = [
+    ("wlan0", "10.0.9"),
+    ("wlan0_1", "10.0.10"),
+    ("wlan0_2", "10.0.11"),
+];
 const ECHO: u16 = 7;
 /// Porta che spegne le reti per poco.
 const CONTROL: u16 = 11;
 /// Porta che chiede a `cargo nova` di collegare per poco il cavo di rete del computer.
 const CABLE: u16 = 12;
+/// Porta che chiede a `cargo nova` di inviare al computer una falsa chiusura del collegamento.
+const GOODBYE: u16 = 13;
 const PAUSE: Duration = Duration::from_secs(3);
 /// Forza del router per NOVA OS.
 const STRENGTH: i8 = -45;
@@ -50,16 +57,39 @@ rsn_pairwise=CCMP
 wpa_passphrase=buongiorno a tutti
 bss=wlan0_0
 ssid=NOVA aperta
+bss=wlan0_1
+ssid=NOVA tre
+wpa=2
+wpa_key_mgmt=SAE
+rsn_pairwise=CCMP
+ieee80211w=2
+sae_password=buonasera a tutti
+sae_pwe=0
+bss=wlan0_2
+ssid=NOVA diretta
+wpa=2
+wpa_key_mgmt=SAE
+rsn_pairwise=CCMP
+ieee80211w=2
+sae_password=buonasera a tutti
+sae_pwe=1
 ";
-const ADDRESSES: &str = "interface wlan0
-start 10.0.9.20
-end 10.0.9.30
-lease_file /leases
+
+/// Configurazione del programma che assegna gli indirizzi.
+fn addresses(interface: &str, network: &str) -> String {
+    format!(
+        "interface {interface}
+start {network}.20
+end {network}.30
+lease_file /leases-{interface}
+pidfile /pid-{interface}
 opt subnet 255.255.255.0
-opt router 10.0.9.1
-opt dns 10.0.9.1
+opt router {network}.1
+opt dns {network}.1
 opt lease 600
-";
+"
+    )
+}
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -73,8 +103,11 @@ pub(crate) fn run() -> Result<()> {
         load_module(Path::new(&path), options).map_err(|error| format!("{name}: {error}"))?;
     }
     fs::write("/reti.conf", NETWORKS)?;
-    fs::write("/indirizzi.conf", ADDRESSES)?;
-    fs::write("/leases", "")?;
+    for (interface, network) in INTERFACES {
+        let path = format!("/indirizzi-{interface}.conf");
+        fs::write(path, addresses(interface, network))?;
+        fs::write(format!("/leases-{interface}"), "")?;
+    }
     busybox(&["ip", "link", "set", "lo", "up"])?;
 
     let air = Air::open()?;
@@ -96,16 +129,17 @@ pub(crate) fn run() -> Result<()> {
         let _ = Sender::send(&pause, ());
         Ok(())
     })?;
-    serve(CABLE, move |mut stream| {
-        stream.read_exact(&mut [0])?;
-        // Un messaggio senza contenuto. Breve com'è, non si mescola a quelli della radio.
-        let envelope = Envelope {
-            channel: 0,
-            signal: 0,
-        };
-        let length = (Envelope::LENGTH as u16).to_be_bytes();
-        (&requests).write_all(&[&length[..], &envelope.encode()].concat())
-    })?;
+    let requests = Arc::new(requests);
+    for (port, signal) in [(CABLE, 0), (GOODBYE, 1)] {
+        let requests = requests.clone();
+        serve(port, move |mut stream| {
+            stream.read_exact(&mut [0])?;
+            // Un messaggio senza contenuto. Breve com'è, non si mescola a quelli della radio.
+            let envelope = Envelope { channel: 0, signal };
+            let length = (Envelope::LENGTH as u16).to_be_bytes();
+            (&*requests).write_all(&[&length[..], &envelope.encode()].concat())
+        })?;
+    }
     offer(&paused)
 }
 
@@ -180,23 +214,31 @@ fn serve(
 
 /// Tiene accese le reti, tranne quando qualcuno chiede una pausa.
 fn offer(paused: &Receiver<()>) -> Result<()> {
-    let mut addresses: Option<Child> = None;
     loop {
         let mut networks = Command::new("/bin/hostapd").arg("/reti.conf").spawn()?;
         // Vale solo quando l'interfaccia è accesa.
         thread::sleep(Duration::from_millis(500));
-        // Dopo una pausa c'è già.
-        let _ = busybox(&["ip", "addr", "add", ADDRESS, "dev", "wlan0"]);
-        if addresses.is_none() {
-            let mut command = Command::new("/bin/busybox");
-            command.args(["udhcpd", "-f", "/indirizzi.conf"]);
-            addresses = Some(command.spawn()?);
-            println!("Router: reti accese");
+        for (interface, network) in INTERFACES {
+            // Dopo una pausa la prima interfaccia lo ha ancora.
+            let address = format!("{network}.1/24");
+            let _ = busybox(&["ip", "addr", "add", &address, "dev", interface]);
         }
+        // Le altre interfacce sono nuove a ogni accensione, e così chi vi assegna gli indirizzi.
+        let mut addresses = Vec::new();
+        for (interface, _) in INTERFACES {
+            let path = format!("/indirizzi-{interface}.conf");
+            let mut command = Command::new("/bin/busybox");
+            addresses.push(command.args(["udhcpd", "-f", &path]).spawn()?);
+        }
+        println!("Router: reti accese");
         paused.recv()?;
         println!("Router: pausa");
         terminate(&networks)?;
         networks.wait()?;
+        for mut program in addresses {
+            program.kill()?;
+            program.wait()?;
+        }
         thread::sleep(PAUSE);
     }
 }

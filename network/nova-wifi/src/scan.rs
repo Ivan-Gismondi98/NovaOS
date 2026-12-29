@@ -1,8 +1,8 @@
 //! Ricerca delle reti vicine.
 
 use crate::elements::{
-    Agreement, BASIC_RATES, CHANNEL, EXTENDED_RATES, Elements, HT_OPERATION, MORE_RATES, RATES,
-    RSN, SSID, Security, Ssid, push, security,
+    BASIC_RATES, CHANNEL, EXTENDED_RATES, Elements, HT_OPERATION, MORE_RATES, Offer, RATES, RSN,
+    RSN_EXTENSION, SSID, Security, Ssid, push, security,
 };
 use crate::frame::{Address, Frame, MANAGEMENT, management};
 
@@ -35,8 +35,10 @@ pub struct Network {
     pub channel: u8,
     pub signal: i8,
     pub security: Security,
-    pub(crate) agreement: Option<Agreement>,
+    pub(crate) offer: Offer,
     pub(crate) rsn: Vec<u8>,
+    /// Altre caratteristiche della sicurezza, se annunciate.
+    pub(crate) extension: Option<Vec<u8>>,
 }
 
 impl Network {
@@ -60,15 +62,16 @@ impl Network {
             .and_then(|body| body.first().copied())
             .filter(|channel| *channel != 0)
             .unwrap_or(reception.channel);
-        let (security, agreement) = security(elements, features & HAS_PRIVACY != 0);
+        let (security, offer) = security(elements, features & HAS_PRIVACY != 0);
         Some(Self {
             access_point: frame.transmitter,
             ssid: Elements(elements).find(SSID).and_then(Ssid::announced),
             channel,
             signal: reception.signal,
             security,
-            agreement,
+            offer,
             rsn: Elements(elements).find(RSN).unwrap_or_default().to_vec(),
+            extension: Elements(elements).find(RSN_EXTENSION).map(<[u8]>::to_vec),
         })
     }
 }
