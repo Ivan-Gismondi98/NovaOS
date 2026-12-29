@@ -35,6 +35,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use mozjs::context::JSContext;
+use mozjs::gc::HandleObject;
 use net::nova;
 use nova_engine_protocol::{
     Button, Command, Event, FIRST_TAB, Fault, MAX_HOST, MAX_SITES, MEMORY, Site, Traces, receive,
@@ -219,8 +221,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Le richieste che non sono di una scheda.
     servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
     let scripts = Rc::new(UserContentManager::new(&servo));
+    let _ = script::nova::PREPARE.set(prepare_page);
+    let _ = script::nova::PREPARE_WORKER.set(prepare_worker);
     // Prima degli altri: prende le funzioni preparate da `film.rs`.
-    let _ = script::nova::PREPARE.set(film::define);
     scripts.add_script(Rc::new(UserScript::from(FILM)));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
     scripts.add_script(Rc::new(UserScript::from(MISSING)));
@@ -534,5 +537,18 @@ fn act(command: Command, view: &WebView, page: &Rc<Page>) {
             }
             input::forward(&command, view);
         }
+    }
+}
+
+/// Ciò che si aggiunge a una pagina prima dei suoi programmi.
+fn prepare_page(cx: &mut JSContext, global: HandleObject) {
+    film::define(cx, global);
+    prepare_worker(cx, global);
+}
+
+/// Ciò che si aggiunge anche ai programmi in secondo piano.
+fn prepare_worker(cx: &mut JSContext, global: HandleObject) {
+    if !nova_wasm::define(cx, global, script::nova::is_wasm_allowed) {
+        eprintln!("WebAssembly non disponibile in una pagina");
     }
 }

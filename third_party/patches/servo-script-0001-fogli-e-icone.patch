@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 19:09:14.039540186 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 19:09:14.062300858 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 19:41:53.314682518 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 19:41:53.458191040 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 19:09:14.043482098 +0000
-+++ b/dom/document/document.rs	2026-12-29 19:09:14.066470033 +0000
+--- a/dom/document/document.rs	2026-12-29 19:41:53.341359902 +0000
++++ b/dom/document/document.rs	2026-12-29 19:41:53.463157258 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -47,8 +47,8 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
 diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
---- a/dom/event/mouseevent.rs	2026-12-29 19:09:14.044981455 +0000
-+++ b/dom/event/mouseevent.rs	2026-12-29 19:09:14.067850931 +0000
+--- a/dom/event/mouseevent.rs	2026-12-29 19:41:53.351329868 +0000
++++ b/dom/event/mouseevent.rs	2026-12-29 19:41:53.464338871 +0000
 @@ -586,7 +586,9 @@
              let Some(node) = target.downcast::<Node>() else {
                  return 0;
@@ -72,8 +72,8 @@ diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
  
          // 2. Return the value of the event’s pageY attribute.
 diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
---- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:09:14.047758534 +0000
-+++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:09:14.070471130 +0000
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:41:53.366489965 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 19:41:53.467081679 +0000
 @@ -483,6 +483,11 @@
              .as_ref()
              .is_some_and(|player| !player.lock().unwrap().paused());
@@ -186,9 +186,20 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
  
          // Step 2. If the media element's error attribute is not null and its code is
          // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
+diff -ruN a/dom/serviceworker/serviceworkerglobalscope.rs b/dom/serviceworker/serviceworkerglobalscope.rs
+--- a/dom/serviceworker/serviceworkerglobalscope.rs	2026-12-29 19:41:53.404823820 +0000
++++ b/dom/serviceworker/serviceworkerglobalscope.rs	2026-12-29 19:41:53.474301533 +0000
+@@ -309,6 +309,7 @@
+             &scope.origin(),
+             scope,
+         );
++        crate::nova::prepare_worker(cx, scope.upcast());
+         #[cfg(feature = "devtools")]
+         scope
+             .upcast::<WorkerGlobalScope>()
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 19:09:14.076126638 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 19:41:53.475712153 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -540,8 +551,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 19:09:14.054442855 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 19:09:14.076142544 +0000
+--- a/dom/svg/mod.rs	2026-12-29 19:41:53.411699201 +0000
++++ b/dom/svg/mod.rs	2026-12-29 19:41:53.475731526 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -551,8 +562,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
---- a/dom/svg/svgelement.rs	2026-12-29 19:09:14.054499049 +0000
-+++ b/dom/svg/svgelement.rs	2026-12-29 19:09:14.076080708 +0000
+--- a/dom/svg/svgelement.rs	2026-12-29 19:41:53.412158420 +0000
++++ b/dom/svg/svgelement.rs	2026-12-29 19:41:53.475660562 +0000
 @@ -34,7 +34,7 @@
  use crate::dom::element::{AttributeMutation, Element};
  use crate::dom::node::focus::FocusTrigger;
@@ -603,8 +614,8 @@ diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
          matches!(
              attr.local_name(),
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 19:09:14.054831508 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 19:09:14.076103964 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 19:41:53.413460860 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 19:41:53.475689382 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -739,8 +750,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2026-12-29 19:09:14.055666711 +0000
-+++ b/dom/userscripts.rs	2026-12-29 19:09:14.063072226 +0000
+--- a/dom/userscripts.rs	2026-12-29 19:41:53.418899485 +0000
++++ b/dom/userscripts.rs	2026-12-29 19:41:53.459307644 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -821,8 +832,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-29 19:09:14.058467180 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 19:09:14.079338452 +0000
+--- a/dom/window/windowproxy.rs	2026-12-29 19:41:53.438769983 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 19:41:53.479615248 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -834,9 +845,35 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
              parent_proxy.document_origin_and_internal_ancestor_origin_objects_list()
          } else {
              None
+diff -ruN a/dom/workers/dedicatedworkerglobalscope.rs b/dom/workers/dedicatedworkerglobalscope.rs
+--- a/dom/workers/dedicatedworkerglobalscope.rs	2026-12-29 19:41:53.439984201 +0000
++++ b/dom/workers/dedicatedworkerglobalscope.rs	2026-12-29 19:41:53.479694023 +0000
+@@ -401,6 +401,7 @@
+             &scope.origin(),
+             scope,
+         );
++        crate::nova::prepare_worker(cx, scope.upcast());
+         #[cfg(feature = "devtools")]
+         scope
+             .upcast::<WorkerGlobalScope>()
+diff -ruN a/dom/workers/sharedworkerglobalscope.rs b/dom/workers/sharedworkerglobalscope.rs
+--- a/dom/workers/sharedworkerglobalscope.rs	2026-12-29 19:41:53.440846901 +0000
++++ b/dom/workers/sharedworkerglobalscope.rs	2026-12-29 19:41:53.479779975 +0000
+@@ -352,7 +352,10 @@
+             extended_lifetime,
+             registration_id,
+         ));
+-        SharedWorkerGlobalScopeBinding::Wrap::<crate::DomTypeHolder>(cx, &scope.origin(), scope)
++        let scope =
++            SharedWorkerGlobalScopeBinding::Wrap::<crate::DomTypeHolder>(cx, &scope.origin(), scope);
++        crate::nova::prepare_worker(cx, scope.upcast());
++        scope
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#run-a-worker>
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-29 19:09:14.059528483 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 19:09:14.080408453 +0000
+--- a/event_loop/script_thread.rs	2026-12-29 19:41:53.446473305 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 19:41:53.480909090 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -901,9 +938,41 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          }
          debug!("Done processing messages");
  
+@@ -3527,20 +3556,17 @@
+             font_resolver,
+         );
+ 
+-        let (user_contents, user_stylesheets) = incomplete
+-            .user_content_manager_id
+-            .and_then(|user_content_manager_id| {
+-                self.user_contents_for_manager_id
+-                    .borrow()
+-                    .get(&user_content_manager_id)
+-                    .map(|script_thread_user_contents| {
+-                        (
+-                            script_thread_user_contents.user_scripts.clone(),
+-                            script_thread_user_contents.user_stylesheets.clone(),
+-                        )
+-                    })
+-            })
+-            .unwrap_or_default();
++        // NOVA OS: a page inside another page has no manager of its own in Servo, and would miss what the browser adds
++        // to every page. All the pages of NOVA Browser share one manager.
++        let (user_contents, user_stylesheets) = {
++            let contents = self.user_contents_for_manager_id.borrow();
++            incomplete
++                .user_content_manager_id
++                .and_then(|id| contents.get(&id))
++                .or_else(|| contents.values().next())
++                .map(|found| (found.user_scripts.clone(), found.user_stylesheets.clone()))
++                .unwrap_or_default()
++        };
+ 
+         let mut random_bytes = [0u8; 16];
+         SysRng
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 19:09:14.059930699 +0000
-+++ b/lib.rs	2026-12-29 19:09:14.079974409 +0000
+--- a/lib.rs	2026-12-29 19:41:53.450031805 +0000
++++ b/lib.rs	2026-12-29 19:41:53.480252078 +0000
 @@ -39,6 +39,8 @@
  pub(crate) mod messaging;
  pub(crate) mod mime;
@@ -915,8 +984,8 @@ diff -ruN a/lib.rs b/lib.rs
  mod runtime;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 19:09:14.061973758 +0000
-@@ -0,0 +1,14 @@
++++ b/nova.rs	2026-12-29 19:41:53.480649242 +0000
+@@ -0,0 +1,40 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -927,13 +996,39 @@ diff -ruN a/nova.rs b/nova.rs
 +
 +use js::context::JSContext;
 +use js::gc::HandleObject;
++use js::realm::CurrentRealm;
++
++use crate::dom::bindings::inheritance::Castable;
++use script_bindings::reflector::DomObject;
++use crate::dom::csp::CspReporting;
++use crate::dom::globalscope::GlobalScope;
++use crate::dom::workerglobalscope::WorkerGlobalScope;
++use crate::realms::enter_auto_realm;
 +
 +/// Called with the global object of a page, before the scripts of the browser and of the page. The
 +/// scripts of the browser can take from there the native functions they need.
 +pub static PREPARE: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
++
++/// The same, for the global object of a worker.
++pub static PREPARE_WORKER: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
++
++pub(crate) fn prepare_worker(cx: &mut JSContext, scope: &WorkerGlobalScope) {
++    if let Some(prepare) = PREPARE_WORKER.get() {
++        let mut realm = enter_auto_realm(cx, scope);
++        let cx = &mut realm.current_realm();
++        prepare(cx, scope.reflector().get_jsobject());
++    }
++}
++
++/// Whether the Content Security Policy of the current page or worker allows WebAssembly. When it
++/// does not, the page is told, as for the version of the JavaScript engine.
++pub fn is_wasm_allowed(cx: &mut JSContext) -> bool {
++    let global = GlobalScope::from_current_realm(&mut CurrentRealm::assert(cx));
++    global.call_on_csp_list(|list| list.is_wasm_evaluation_allowed(cx, &global))
++}
 diff -ruN a/resources/media-controls.js b/resources/media-controls.js
---- a/resources/media-controls.js	2026-12-29 19:09:14.060077660 +0000
-+++ b/resources/media-controls.js	2026-12-29 19:09:14.081039500 +0000
+--- a/resources/media-controls.js	2026-12-29 19:41:53.451053710 +0000
++++ b/resources/media-controls.js	2026-12-29 19:41:53.481519886 +0000
 @@ -57,7 +57,6 @@
        </span>
        <button id="mute-button" class="button muteButton"></button>

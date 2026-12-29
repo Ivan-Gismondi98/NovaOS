@@ -1,6 +1,6 @@
 // L'interfaccia JavaScript di WebAssembly (https://webassembly.github.io/spec/js-api/), sopra alle funzioni di `lib.rs`.
 // Tutto ciò che viene dalla pagina si prende subito, prima che la pagina lo possa cambiare.
-(native, isAllowed) => {
+(native) => {
   "use strict";
   const { ArrayBuffer, Array, Error, Map, Number, Object, Promise, Reflect, String, Symbol, TypeError, RangeError, Uint8Array } = globalThis;
   const { apply, get, getOwnPropertyDescriptor } = Reflect;
@@ -17,7 +17,6 @@
   const dataGetters = viewParts.map((name) => getter(globalThis.DataView.prototype, name));
   const kindOf = getter(typed, Symbol.toStringTag);
   const lengthOf = getter(ArrayBuffer.prototype, "byteLength");
-  const { Response } = globalThis;
 
   const failure = (name) => {
     const own = class extends Error {};
@@ -59,7 +58,7 @@
 
   const compile = (value) => {
     const [buffer, start, length] = source(value);
-    if (!isAllowed()) throw new CompileError("bloccato dalle regole di sicurezza della pagina (CSP)");
+    if (!native.isAllowed()) throw new CompileError("bloccato dalle regole di sicurezza della pagina (CSP)");
     return native.compile(buffer, start, length);
   };
 
@@ -83,10 +82,10 @@
       if (!isObject(module) || !(#own in module)) throw new TypeError("serve un WebAssembly.Module");
       return module.#own;
     }
-    static imports(module) { return describe(native.imports(Module.own(module)), true); }
-    static exports(module) { return describe(native.exports(Module.own(module)), false); }
+    static imports(module) { return describe(native.imports(ownModule(module)), true); }
+    static exports(module) { return describe(native.exports(ownModule(module)), false); }
     static customSections(module, name) {
-      const own = Module.own(module);
+      const own = ownModule(module);
       if (name === undefined) throw new TypeError("WebAssembly.Module.customSections: manca il nome");
       return native.sections(own, `${name}`);
     }
@@ -107,12 +106,11 @@
       const wrong = () => { throw new LinkError(`importazione «${space}.${name}»: serve ${kind}`); };
       if (kind === "function") {
         if (typeof value !== "function") wrong();
-      } else if (kind === "global" && (typeof value === "number" || typeof value === "bigint")) {
-        // Un numero vale come una variabile che non cambia: il tipo lo controlla `lib.rs`.
       } else {
+        // Al posto di una variabile può esserci un valore, che non cambia: il tipo lo controlla `lib.rs`.
         const id = idOf(kind, value);
-        if (id === undefined) wrong();
-        value = [id];
+        if (id === undefined && kind !== "global") wrong();
+        value = [id, value];
       }
       defineProperty(values, index, { value, configurable: true, enumerable: true, writable: true });
     }
@@ -204,6 +202,8 @@
     return new Instance(key, undefined, start(ownModule(value), imports));
   };
   const download = async (value) => {
+    // In un programma in secondo piano `Response` arriva dopo di questo.
+    const { Response } = globalThis;
     const response = await value;
     if (Response === undefined || !(response instanceof Response)) throw new TypeError("WebAssembly: serve una risposta");
     const kind = `${response.headers.get("content-type") ?? ""}`.split(";")[0].trim().toLowerCase();

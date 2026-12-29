@@ -220,3 +220,5 @@ Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Se
 Un disegno SVG si ridisegna anche quando cambia qualcosa al suo interno: Servo se ne accorgeva solo se cambiava l'elemento `svg` o un suo figlio diretto. Il pulsante di YouTube restava per questo sempre su ▶.
 
 `nova.rs` permette al motore di aggiungere funzioni proprie alla pagina, prima dei suoi programmi: così i siti possono [consegnare un film a tratti](../docs/decisions/0322-film-a-tratti.md). Per questo il motore si compila solo con la modifica, cioè con `cargo nova engine`.
+
+Lo stesso file aggiunge [WebAssembly](../docs/decisions/0323-webassembly.md) anche ai programmi in secondo piano. In `script_thread.rs` le pagine dentro ad altre pagine ricevono ciò che il browser aggiunge alle altre: Servo le lasciava senza.

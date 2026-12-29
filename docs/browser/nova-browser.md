@@ -266,7 +266,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
 - Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
 - I puntini di un testo che non ci sta (`text-overflow: ellipsis`) compaiono solo nelle scritture da sinistra a destra.
-- Le regole CSS con `@container` e le colonne di testo non valgono. Mancano WebAssembly e la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md).
+- Le regole CSS con `@container` e le colonne di testo non valgono. Manca la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md). WebAssembly c'è, ma con un interprete: i programmi pesanti vanno a rilento. Vedere la [decisione 0323](../decisions/0323-webassembly.md).
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.

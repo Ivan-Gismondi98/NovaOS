@@ -8,8 +8,12 @@ publish = false
 workspace = "../nova-engine"
 
 [dependencies]
-mozjs = "=0.28.0"
+mozjs = { version = "=0.28.0", default-features = false, features = ["intl", "libz-sys"] }
 wasmi = { version = "=2.0.6", default-features = false, features = ["auto-dispatch", "simd", "stable", "std", "validate"] }
+
+[dev-dependencies]
+# Scrive i programmi di prova dal loro testo: nel motore non c'è.
+wat = "1"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
