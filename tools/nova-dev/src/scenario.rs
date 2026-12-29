@@ -493,6 +493,28 @@ const fn arm64(
     }
 }
 
+/// Un'applicazione di ArtCraft di cui si prova solo l'apertura.
+const fn opened_craft(index: usize) -> Scenario {
+    Scenario {
+        name: crafts::CRAFTS[index].name,
+        description: "Un programma ufficiale di ArtCraft per Linux: si apre e si chiude; serve prima `cargo nova craft <nome> --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Craft(index)),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    }
+}
+
 pub(crate) const ALL: &[Scenario] = &[
     DEFAULT,
     Scenario {
@@ -3772,6 +3794,25 @@ pub(crate) const ALL: &[Scenario] = &[
             "Sistema chiuso",
             "Spegnimento del computer",
         ],
+    },
+    opened_craft(4),
+    opened_craft(5),
+    opened_craft(6),
+    opened_craft(7),
+    opened_craft(8),
+    opened_craft(9),
+    opened_craft(10),
+    opened_craft(11),
+    opened_craft(12),
+    opened_craft(13),
+    opened_craft(14),
+    opened_craft(15),
+    opened_craft(16),
+    opened_craft(17),
+    Scenario {
+        name: "notepadrr",
+        description: "NotepadRR, il programma ufficiale per Linux: un testo salvato con la finestra di sistema; serve prima `cargo nova craft notepadrr --test`",
+        ..opened_craft(crafts::NOTEPADRR)
     },
     Scenario {
         name: "claude-code",

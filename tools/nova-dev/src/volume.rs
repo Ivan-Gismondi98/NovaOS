@@ -1327,10 +1327,11 @@ const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
 /// Senza il permesso per gli appunti, perché Ctrl+V deve funzionare lo stesso.
-const CRAFT_CHOICES: [&str; 3] = [
+const CRAFT_CHOICES: [&str; 4] = [
     "documenti consenti",
     "modifica-documenti consenti",
     "appunti nega",
+    "microfono nega",
 ];
 
 const CLAUDE_CODE_SETTINGS: &str = r#"{"hasCompletedOnboarding":true,"theme":"light"}"#;
@@ -2717,14 +2718,20 @@ pub(crate) fn check_craft(directory: &Path, index: usize) -> Result<(), Error> {
         crafts::WORDCRAFT => ("NovaNova.docx", &["text"][..], "NovaNova"),
         crafts::GRIDCRAFT => ("Book1.xlsx", &["cat", "--csv"][..], "2\n3\n5\n"),
         crafts::DECKCRAFT => ("Presentation1.deckcraft", &["info"][..], "\"Nova\""),
+        crafts::NOTEPADRR => ("Untitled 1.txt", &[][..], "Nova"),
         // Il file aperto non cambia.
         _ => return Ok(()),
     };
     let volume = extract(directory)?;
     let document = directory.join(name);
     let content = read_file(&volume, &format!("/utenti/1000/documenti/{name}"))?;
-    fs::write(&document, content)?;
-    let text = crafts::CRAFTS[index].read(arguments, &document)?;
+    // Un testo si legge così com'è.
+    let text = if arguments.is_empty() {
+        String::from_utf8(content)?
+    } else {
+        fs::write(&document, content)?;
+        crafts::CRAFTS[index].read(arguments, &document)?
+    };
     if !text.contains(expected) {
         return Err(format!("contenuto inatteso in {name}: {text:?}").into());
     }

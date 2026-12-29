@@ -331,18 +331,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
-        Devices::Desktop(Script::Craft(crafts::WORDCRAFT)) => {
-            Some(desktop::check_craft::<{ crafts::WORDCRAFT }>)
-        }
-        Devices::Desktop(Script::Craft(crafts::GRIDCRAFT)) => {
-            Some(desktop::check_craft::<{ crafts::GRIDCRAFT }>)
-        }
-        Devices::Desktop(Script::Craft(crafts::DECKCRAFT)) => {
-            Some(desktop::check_craft::<{ crafts::DECKCRAFT }>)
-        }
-        Devices::Desktop(Script::Craft(crafts::PDFCRAFT)) => {
-            Some(desktop::check_craft::<{ crafts::PDFCRAFT }>)
-        }
+        Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
@@ -1572,7 +1561,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repository
             | Devices::Slots(Second::Published)
             | Devices::Desktop(
-                Script::Controls
+                Script::Craft(crafts::SOUNDCRAFT)
+                    | Script::Controls
                     | Script::Network
                     | Script::Vpn
                     | Script::Wifi
