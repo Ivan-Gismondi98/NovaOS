@@ -174,24 +174,25 @@ fn mix(frame: &[f32]) -> Frame {
             0.0
         }
     };
+    // Più canali insieme supererebbero il massimo, e il suono si sentirebbe rovinato.
+    let both = |left: f32, right: f32| [clean(left * HALF), clean(right * HALF)];
     match *frame {
         [one] => [clean(one); 2],
         [left, right] => [clean(left), clean(right)],
-        [left, right, center] => [clean(left + center * HALF), clean(right + center * HALF)],
-        [left, right, back_left, back_right] => [
-            clean(left + back_left * HALF),
-            clean(right + back_right * HALF),
-        ],
-        [left, right, center, back_left, back_right] => [
-            clean(left + center * HALF + back_left * HALF),
-            clean(right + center * HALF + back_right * HALF),
-        ],
+        [left, right, center] => both(left + center * HALF, right + center * HALF),
+        [left, right, back_left, back_right] => {
+            both(left + back_left * HALF, right + back_right * HALF)
+        }
+        [left, right, center, back_left, back_right] => both(
+            left + (center + back_left) * HALF,
+            right + (center + back_right) * HALF,
+        ),
         [left, right, center, _, ref back @ ..] => {
-            let side = |start| back.iter().skip(start).step_by(2).sum::<f32>() * HALF;
-            [
-                clean(left + center * HALF + side(0)),
-                clean(right + center * HALF + side(1)),
-            ]
+            let side = |start| back.iter().skip(start).step_by(2).sum::<f32>();
+            both(
+                left + (center + side(0)) * HALF,
+                right + (center + side(1)) * HALF,
+            )
         }
         [] => [0.0; 2],
     }
@@ -305,7 +306,7 @@ mod tests {
                 let mut frame = vec![0.0; count];
                 frame[channel] = 0.5;
                 let [left, right] = mix(&frame);
-                assert!(left > 0.3 || right > 0.3, "{channel} di {count}");
+                assert!(left > 0.2 || right > 0.2, "{channel} di {count}");
             }
             assert!(mix(&vec![1.0; count]).iter().all(|sample| *sample <= 1.0));
         }

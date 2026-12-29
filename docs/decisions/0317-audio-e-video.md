@@ -14,7 +14,7 @@ Servo affida audio e video a un componente da scegliere. Quello pronto usa GStre
 | Argomento | Scelta | Motivo |
 |---|---|---|
 | Formati | Video VP9; audio Opus, Vorbis, FLAC, MP3 e WAV; file WebM, MP4, Ogg | Si usano senza pagare licenze. H.264 e AAC le richiedono e restano esclusi |
-| Librerie | Symphonia per leggere i file, `rusty_vp9` per le immagini, `ruopus` per Opus | Sono scritte in Rust |
+| Librerie | Symphonia per leggere i file, `rusty_vp9` per le immagini, `ruopus` per Opus | Sono scritte in Rust. `ruopus` va compilato con la funzione `spectrograms`: senza, un minuto di suono a sei canali chiede un minuto e un quarto di calcoli invece di mezzo secondo |
 | Suono con molti canali | Fino a otto, mescolati in due | Così si sente su ogni computer |
 | Dove si decodifica | Nel motore isolato | Un file preparato per fare danni trova un processo senza file, rete e dispositivi |
 | Chi riproduce il suono | Il browser, che riceve campioni già pronti e li dà al servizio audio | Il motore non raggiunge la scheda audio |
