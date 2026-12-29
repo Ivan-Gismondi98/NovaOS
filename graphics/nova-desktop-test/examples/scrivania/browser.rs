@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use std::{env, fs, process};
 
-use nova_browser::{Browser, start_local};
+use nova_browser::{Browser, KEY, Safe, start_local};
 use nova_browser_network::{Local, Reason};
 use nova_net_simulator::sites::{ANCIENT, HOME, NAMES, Sites};
 use nova_net_simulator::tls::{AUTHORITY, REFUSED};
@@ -63,6 +63,7 @@ pub(crate) fn set_obstacle(reason: Option<Reason>) {
 
 /// Le scelte di un utente valgono finché dura la prova.
 pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Services) -> Browser {
+    let file = env::temp_dir().join(format!("nova-browser-{}-{user}", process::id()));
     let mut network = INTERNET.get_or_init(Internet::default).local.clone();
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
@@ -70,7 +71,15 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
     let mut browser = Browser::new(Box::new(move |size, _| {
         start_local(&engine, size, network.clone(), &[AUTHORITY])
     }))
-    .with_choices(env::temp_dir().join(format!("nova-browser-{}-{user}", process::id())))
+    .with_choices(file.clone())
+    .with_cookies(Safe {
+        file: file.with_extension("cookie"),
+        key: [1; KEY].into(),
+        random: Box::new(|data| {
+            data.fill(0);
+            Ok(())
+        }),
+    })
     .with_keeper(Box::new(services));
     // Serve solo a un motore che non risponderà mai.
     browser.set_longest_load(Duration::from_secs(5));

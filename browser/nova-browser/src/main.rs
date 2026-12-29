@@ -1,6 +1,6 @@
 //! NOVA Browser: `/applicazione/programma` del suo pacchetto, avviato dal gestore delle applicazioni.
 //!
-//! Chiede il permesso di usare Internet e, per i siti che lo chiedono all'utente, quello di mostrare notifiche. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
+//! Chiede il permesso di usare Internet e, per i siti che lo chiedono all'utente, quello di mostrare notifiche. I cookie li cifra con una chiave tenuta tra i segreti dell'utente. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
 
 #![forbid(unsafe_code)]
 
@@ -35,9 +35,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("memoria non indicata")?
         .parse()?;
     let start = move |size, largest| start(network.as_ref(), memory, size, largest);
-    let mut browser = Browser::new(Box::new(start))
-        .with_choices("/dati/scelte.txt".into())
-        .with_keeper(Box::new(place::Places::new(Rc::clone(&door))));
+    let mut browser = Browser::new(Box::new(start)).with_choices("/dati/scelte.txt".into());
+    // Senza i segreti dell'utente i cookie non vanno sul disco.
+    if let Some(safe) = service(nova_secrets_client::SERVICE).and_then(place::safe) {
+        browser = browser.with_cookies(safe);
+    }
+    let mut browser = browser.with_keeper(Box::new(place::Places::new(Rc::clone(&door))));
     nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {})?;
     Ok(())
 }

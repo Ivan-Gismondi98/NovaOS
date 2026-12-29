@@ -12,12 +12,12 @@ use std::collections::VecDeque;
 use std::io;
 use std::rc::Rc;
 
-use comune::Window;
+use comune::{Window, safe};
 use nova_browser::{
-    ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FIND,
-    FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE,
-    PLACE, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR,
-    STOP, TAB, TRACE, UNFAVORITE, ZOOM,
+    ADDRESS, ANSWER, ASK_AGAIN, BACK, Browser, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FIND,
+    FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, KEEP_COOKIES, LISTED, MUTE, Motor, NEW_TAB,
+    NOTIFICATIONS, PAGE, PLACE, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS,
+    SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE, UNFAVORITE, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -94,9 +94,13 @@ struct Test {
 impl Test {
     /// Il motore è avviato ma non ancora pronto.
     fn new() -> Self {
+        Self::with(|browser| browser)
+    }
+
+    fn with(prepare: impl FnOnce(Browser) -> Browser) -> Self {
         let fake = Fake::default();
         let other = fake.clone();
-        let window = Window::new(Box::new(move |size, largest| {
+        let browser = Browser::new(Box::new(move |size, largest| {
             let mut world = other.0.borrow_mut();
             if let Some(refusal) = world.refusal.take() {
                 return Err(refusal.into());
@@ -104,6 +108,7 @@ impl Test {
             world.started.push((size, largest));
             Ok(Box::new(other.clone()))
         }));
+        let window = Window::with(prepare(browser));
         Self { fake, window }
     }
 
@@ -1174,6 +1179,7 @@ fn the_traces_of_the_sites_can_be_erased() {
         has_data: false,
     };
     test.tell([Event::Sites(vec![site("uno.it"), site("due.it")])]);
+    test.window.reach(SETTINGS_LIST, FORGET);
     test.window.click(TRACE.item(1));
     test.window.click(FORGET);
     let mut traces = Traces {
@@ -1205,6 +1211,63 @@ fn the_traces_of_the_sites_can_be_erased() {
     test.window.visit("nova:impostazioni");
     test.window.key(W, CONTROL);
     assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+#[test]
+fn cookies_return_after_closing_if_the_user_wants() {
+    let folder = std::env::temp_dir().join(format!("nova-finestra-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("cookie");
+    let open = || {
+        let choices = folder.join("scelte.txt");
+        let mut test =
+            Test::with(|browser| browser.with_choices(choices).with_cookies(safe(&file)));
+        test.tell([Event::Ready]);
+        test
+    };
+    let cookies = |lasting: &str, passing: &str| Event::Cookies {
+        lasting: lasting.into(),
+        passing: passing.into(),
+    };
+    let restored = |test: &mut Test| -> Vec<_> {
+        let commands = test.commands().into_iter();
+        commands
+            .filter(|command| matches!(command, Command::Restore(_)))
+            .collect()
+    };
+    let mut test = open();
+    assert!(test.window.has("Resti nei siti"));
+    assert!(restored(&mut test).is_empty());
+    test.tell([cookies("a", "b")]);
+    // Un altro motore nella stessa finestra li riceve tutti.
+    test.window.click(LISTED.item(1));
+    test.arrive("moduli.html", "Moduli", false);
+    test.fail(Broken::Ended);
+    test.window.click(REOPEN);
+    test.tell([Event::Ready]);
+    let both = ["a", "b"].map(|group| Command::Restore(group.into()));
+    assert_eq!(restored(&mut test), both);
+    // Un'altra finestra solo quelli con una scadenza.
+    let mut test = open();
+    assert_eq!(restored(&mut test), both[..1]);
+
+    test.window.click(SETTINGS);
+    test.window.click(KEEP_COOKIES);
+    assert!(!file.exists());
+    test.tell([cookies("c", "")]);
+    assert!(!file.exists());
+    assert!(restored(&mut open()).is_empty());
+    test.window.click(KEEP_COOKIES);
+    assert!(file.exists());
+    test.window.reach(SETTINGS_LIST, FORGET);
+    test.window.click(FORGET);
+    assert!(!file.exists());
+    std::fs::remove_dir_all(folder).unwrap();
+    // Senza i segreti dell'utente non si promette niente.
+    let mut test = Test::with_page();
+    test.window.click(SETTINGS);
+    assert!(test.window.has("i tuoi segreti"));
+    assert!(test.window.find(KEEP_COOKIES).unwrap().disabled);
 }
 
 #[test]

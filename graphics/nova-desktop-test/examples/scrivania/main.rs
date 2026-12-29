@@ -1390,11 +1390,11 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.look("preferito")?;
     session.close_window()?;
     session.look("chiusa")?;
-    // I dati dei siti sono finiti con la finestra; il permesso e i preferiti no.
+    // L'accesso è finito con la finestra; il cookie che dura, il permesso e i preferiti no: il sito lo riceve di nuovo.
     session.click(Part::Dock, "NOVA Browser")?;
     session.browse("Pronto.")?;
     session.look("riaperto")?;
-    session.click_in(Role::ListItem, "Non sei entrato")?;
+    session.click_in(Role::ListItem, "Ciao anna")?;
     session.browse("Non sei entrato - ")?;
     session.look("dimenticato")?;
     session.click(Part::Bar, session.name)?;
@@ -1469,7 +1469,7 @@ fn mario_file(session: &mut Session) -> Outcome {
     session.look("file-rifiutato")
 }
 
-/// Una notifica, e le impostazioni del browser: la ricerca scelta resta, i dati dei siti no.
+/// Una notifica, e le impostazioni del browser: la ricerca scelta resta, i dati dei siti finché non li elimina.
 fn mario_choices(session: &mut Session) -> Outcome {
     visit(session, "negozio.prova/notifiche")?;
     session.browse("Notifiche - ")?;
@@ -1496,7 +1496,14 @@ fn mario_choices(session: &mut Session) -> Outcome {
         "negozio.prova/conto",
         "Non sei entrato - ",
         "uscito",
-    )
+    )?;
+    // Entra di nuovo: il sito lascia un cookie che dura e uno, quello dell'accesso, che finisce con la finestra.
+    open_site(session, "negozio.prova/entra", "Entra - ", "di-nuovo")?;
+    session.click_page((120, 88))?;
+    session.write("anna")?;
+    session.key(ENTER)?;
+    session.browse("Ciao anna - ")?;
+    session.look("rientrato")
 }
 
 /// Siti che rispondono male, e la rete che manca.

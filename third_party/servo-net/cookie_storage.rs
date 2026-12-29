@@ -168,6 +168,7 @@ impl CookieStorage {
     }
 
     pub fn delete_cookies_for_sites(&mut self, sites: &Vec<String>) {
+        crate::nova::cookies_changed();
         // Note: We assume the number of sites is smaller than the number of
         // entries in the cookies map. If this assumption stops holding in
         // practice, this implementation can be revised to use `retain`
@@ -187,6 +188,7 @@ impl CookieStorage {
     }
 
     pub fn clear_session_cookies(&mut self) {
+        crate::nova::cookies_changed();
         self.cookies_map
             .values_mut()
             .flat_map(|cookies| cookies.iter_mut())
@@ -195,6 +197,7 @@ impl CookieStorage {
     }
 
     pub fn clear_storage(&mut self, url: Option<&ServoUrl>) {
+        crate::nova::cookies_changed();
         if let Some(url) = url {
             let domain = reg_host(url.host_str().unwrap_or(""));
             if let Some(cookies) = self.cookies_map.get_mut(&domain) {
@@ -208,6 +211,7 @@ impl CookieStorage {
     }
 
     pub fn delete_cookie_with_name(&mut self, url: &ServoUrl, name: String) {
+        crate::nova::cookies_changed();
         let domain = reg_host(url.host_str().unwrap_or(""));
         if let Some(cookies) = self.cookies_map.get_mut(&domain) {
             for cookie in cookies.iter_mut() {
@@ -229,6 +233,7 @@ impl CookieStorage {
             // This new cookie is not allowed to overwrite an existing one.
             return;
         };
+        crate::nova::cookies_changed();
 
         // Step 11
         if let Some(old_cookie) = &old_cookie {
@@ -437,6 +442,29 @@ impl CookieStorage {
                 c.touch();
                 c.cookie.clone()
             })
+    }
+
+    /// Aggiunta di NOVA OS: i cookie ancora validi, dal più usato di recente.
+    pub(crate) fn valid(&self) -> impl Iterator<Item = &ServoCookie> {
+        self.cookies_map
+            .values()
+            .flatten()
+            .filter(|cookie| !is_cookie_expired(cookie))
+            .sorted_by_key(|cookie| std::cmp::Reverse(cookie.last_access))
+    }
+
+    /// Aggiunta di NOVA OS: rimette un cookie preso da [`Self::valid`]. Ne vale uno più recente, se c'è già.
+    pub(crate) fn restore(&mut self, cookie: ServoCookie) {
+        let domain = reg_host(cookie.cookie.domain().unwrap_or(""));
+        let cookies = self.cookies_map.entry(domain).or_default();
+        let is_known = cookies.iter().any(|other| {
+            other.cookie.name() == cookie.cookie.name() &&
+                other.cookie.domain() == cookie.cookie.domain() &&
+                other.cookie.path() == cookie.cookie.path()
+        });
+        if !is_known && !is_cookie_expired(&cookie) && cookies.len() < self.max_per_host {
+            cookies.push(cookie);
+        }
     }
 
     pub fn cookie_site_descriptors(&self) -> Vec<SiteDescriptor> {

@@ -138,6 +138,7 @@ impl<M: Motor> Browser<M> {
             | Event::Opened(_)
             | Event::Closed
             | Event::Sites(_)
+            | Event::Cookies { .. }
             | Event::Notify { .. }
             | Event::Download { .. }
             | Event::Piece(..)

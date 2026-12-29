@@ -4,9 +4,9 @@ use std::io::{self, Read, Write};
 
 use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
-    MAX_CHOICES, MAX_CLIPBOARD, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART,
-    MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size,
-    Step, Traces, WINDOW, ZOOMS,
+    MAX_CHOICES, MAX_CLIPBOARD, MAX_COOKIES, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST,
+    MAX_LENGTH, MAX_PART, MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply,
+    Request, SCALES, Site, Size, Step, Traces, WINDOW, ZOOMS,
 };
 
 const HEAD: usize = 5;
@@ -610,6 +610,10 @@ impl Message for Command {
                 }
                 30
             }
+            Self::Restore(cookies) => {
+                writer.bytes(cookies.as_bytes(), MAX_COOKIES)?;
+                34
+            }
             Self::Download(number, is_wanted) => {
                 writer.long(*number);
                 writer.flags(&[*is_wanted]);
@@ -681,6 +685,7 @@ impl Message for Command {
                     _ => return None,
                 },
             ),
+            34 => Self::Restore(reader.text(MAX_COOKIES)?),
             _ => return None,
         })
     }
@@ -821,6 +826,11 @@ impl Message for Event {
                 writer.long(*count);
                 26
             }
+            Self::Cookies { lasting, passing } => {
+                writer.bytes(lasting.as_bytes(), MAX_COOKIES)?;
+                writer.bytes(passing.as_bytes(), MAX_COOKIES)?;
+                27
+            }
         })
     }
 
@@ -892,6 +902,10 @@ impl Message for Event {
                 }
                 Self::Found(place, count)
             }
+            27 => Self::Cookies {
+                lasting: reader.text(MAX_COOKIES)?,
+                passing: reader.text(MAX_COOKIES)?,
+            },
             _ => return None,
         })
     }

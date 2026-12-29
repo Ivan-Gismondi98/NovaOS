@@ -24,12 +24,14 @@ use crate::address::{
     SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse, server, shown,
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
+use crate::cookies::{Cookies, Safe};
 use crate::downloads::{self, Downloads, Keeper, Reception};
 use crate::find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS, Find};
 use crate::keys;
 use crate::pages;
 use crate::settings::{
-    ASK_AGAIN, FORGET, FORGET_SITE, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST, SMALLER, TRACE,
+    ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
+    SMALLER, TRACE,
 };
 use crate::view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, DIALOG, FAVORITE, FORWARD,
@@ -290,6 +292,7 @@ pub struct Browser {
     focus: (u32, WidgetId),
     title: String,
     pub(crate) choices: Choices,
+    pub(crate) cookies: Cookies,
     /// Che cosa elimina il pulsante delle impostazioni.
     pub(crate) traces: Traces,
     /// Siti che hanno salvato qualcosa, l'ultima volta che il motore li ha elencati.
@@ -353,6 +356,7 @@ impl Browser {
             focus: (1, ADDRESS),
             title: crate::TITLE.into(),
             choices: Choices::default(),
+            cookies: Cookies::default(),
             traces: Traces {
                 cookies: true,
                 data: true,
@@ -371,6 +375,13 @@ impl Browser {
     #[must_use]
     pub fn with_choices(mut self, file: PathBuf) -> Self {
         self.choices = Choices::load(file);
+        self
+    }
+
+    /// Conserva i cookie dopo la chiusura, se l'utente non ha scelto altro. Va dopo [`Self::with_choices`].
+    #[must_use]
+    pub fn with_cookies(mut self, safe: Safe) -> Self {
+        self.cookies = Cookies::open(safe, self.choices.keeps_cookies());
         self
     }
 
@@ -797,10 +808,12 @@ impl Browser {
         self.failure = None;
         self.tab = Tab::new(self.tab.number);
         self.sites.clear();
+        let result = self.cookies.clear();
         self.describe();
         self.remark = Some(
             "I cookie e gli altri dati dei siti sono stati cancellati, e ogni pagina è stata chiusa.",
         );
+        self.check_cookies(result);
     }
 
     /// Dopo un'interruzione, con un altro motore se serve.
@@ -846,6 +859,7 @@ impl Browser {
                 | Command::Sites
                 | Command::Forget(..)
                 | Command::Trust(_)
+                | Command::Restore(_)
                 | Command::Download(..)
         );
         if self.motor.is_some() && !is_common && self.target != self.tab.number {
@@ -1045,6 +1059,11 @@ impl Browser {
             }
             Event::Opened(tab) => self.add_tab(tab)?,
             Event::Sites(sites) => self.sites = sites,
+            Event::Cookies { lasting, passing } => {
+                let is_wanted = self.choices.keeps_cookies();
+                let result = self.cookies.update(lasting, passing, is_wanted);
+                self.check_cookies(result);
+            }
             Event::Notify { title, text } => self.notify(&title, &text),
             Event::Download {
                 number,
@@ -1079,6 +1098,9 @@ impl Browser {
                 self.is_ready = true;
                 if let Some(start) = self.started {
                     println!("Motore pronto in {:?}", start.elapsed());
+                }
+                for group in self.cookies.groups().collect::<Vec<_>>() {
+                    self.send(Command::Restore(group));
                 }
                 let trusted = self.choices.trusted();
                 if !trusted.is_empty() {
@@ -1214,6 +1236,7 @@ impl Browser {
             event,
             Event::Ready
                 | Event::Sites(_)
+                | Event::Cookies { .. }
                 | Event::Failed(_)
                 | Event::Withdraw(_)
                 | Event::Cancel(_)
@@ -1329,6 +1352,11 @@ impl Browser {
     }
 
     fn forget(&mut self, site: Option<String>, traces: Traces) {
+        // Quelli di un sito solo li toglie il prossimo elenco del motore.
+        if site.is_none() && traces.cookies {
+            let result = self.cookies.clear();
+            self.check_cookies(result);
+        }
         self.send(Command::Forget(site, traces));
         self.send(Command::Sites);
         self.outcome = "Eliminati. Le pagine aperte ne ricordano ancora una parte: ricaricale.";
@@ -1341,6 +1369,13 @@ impl Browser {
             self.remark = Some(
                 "La scelta vale finché NOVA Browser è aperto: non è stato possibile conservarla.",
             );
+        }
+    }
+
+    fn check_cookies(&mut self, result: io::Result<()>) {
+        if let Err(error) = result {
+            eprintln!("cookie non aggiornati sul disco: {error}");
+            self.remark = Some("Non è stato possibile aggiornare i cookie conservati sul disco.");
         }
     }
 
@@ -1359,6 +1394,16 @@ impl Browser {
             |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
         if id == LARGER || id == SMALLER {
             self.change_common_zoom(id == LARGER);
+        } else if id == KEEP_COOKIES {
+            let is_wanted = !self.choices.keeps_cookies();
+            let result = self.choices.set_keeps_cookies(is_wanted);
+            self.keep(result);
+            let result = if is_wanted {
+                self.cookies.save()
+            } else {
+                self.cookies.erase()
+            };
+            self.check_cookies(result);
         } else if let Some(index) = place(SEARCH, SEARCHES.len()) {
             let result = self.choices.set_search(index);
             self.keep(result);

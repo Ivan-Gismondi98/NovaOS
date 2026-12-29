@@ -245,7 +245,9 @@ fn create_http_states(
         embedder_proxy,
     };
 
-    (Arc::new(http_state), Arc::new(private_http_state))
+    let http_state = Arc::new(http_state);
+    crate::nova::set_state(&http_state);
+    (http_state, Arc::new(private_http_state))
 }
 
 impl ResourceChannelManager {

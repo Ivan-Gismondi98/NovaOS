@@ -9,8 +9,9 @@
 use std::error::Error as _;
 use std::{io, mem};
 use std::pin::Pin;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, Weak};
 use std::task::{Context, Poll};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use futures::Future;
@@ -35,6 +36,8 @@ use tower::Service;
 
 use crate::async_runtime::spawn_task;
 use crate::connector::{BoxedBody, ServoClient};
+use crate::cookie::ServoCookie;
+use crate::http_loader::HttpState;
 
 /// Con chi collegarsi.
 #[derive(Clone, Debug)]
@@ -400,4 +403,103 @@ pub(crate) async fn request(
         debug!("richiesta da ripetere: {error:?}");
     }
     client.request(request).await
+}
+
+pub type CookiesChanged = Box<dyn Fn() + Send + Sync>;
+
+static COOKIES_CHANGED: OnceLock<CookiesChanged> = OnceLock::new();
+
+/// Indica chi vuole sapere che i cookie possono essere cambiati, una volta sola e prima di avviare Servo. Non può
+/// chiamare [`cookies`], che aspetterebbe chi lo ha avvisato.
+pub fn set_cookies_changed(changed: CookiesChanged) -> bool {
+    COOKIES_CHANGED.set(changed).is_ok()
+}
+
+pub(crate) fn cookies_changed() {
+    if let Some(changed) = COOKIES_CHANGED.get() {
+        changed();
+    }
+}
+
+/// Dove Servo tiene i cookie, appena c'è.
+struct Jar {
+    state: Weak<HttpState>,
+    /// Arrivati prima.
+    early: Vec<ServoCookie>,
+}
+
+static JAR: Mutex<Jar> = Mutex::new(Jar {
+    state: Weak::new(),
+    early: Vec::new(),
+});
+
+pub(crate) fn set_state(state: &Arc<HttpState>) {
+    let mut jar = JAR.lock();
+    jar.state = Arc::downgrade(state);
+    let early = mem::take(&mut jar.early);
+    let mut cookies = state.cookie_jar.write();
+    early.into_iter().for_each(|cookie| cookies.restore(cookie));
+}
+
+/// I cookie da rimettere con [`restore_cookies`], uno per riga: quelli con una scadenza e quelli che finiscono con il
+/// browser. Di ciascun gruppo mancano, oltre `most` byte, quelli non usati da più tempo.
+pub fn cookies(most: usize) -> (String, String) {
+    let state = JAR.lock().state.upgrade();
+    let (mut lasting, mut passing) = (String::new(), String::new());
+    if let Some(state) = state {
+        for cookie in state.cookie_jar.read().valid() {
+            let line = write_cookie(cookie);
+            let group = if cookie.persistent { &mut lasting } else { &mut passing };
+            if group.len() + line.len() <= most && !line.trim_end().contains(['\n', '\r']) {
+                group.push_str(&line);
+            }
+        }
+    }
+    (lasting, passing)
+}
+
+/// Ciò che non si capisce si ignora.
+pub fn restore_cookies(text: &str) {
+    let cookies = text.lines().filter_map(read_cookie);
+    let mut jar = JAR.lock();
+    if let Some(state) = jar.state.upgrade() {
+        let mut own = state.cookie_jar.write();
+        cookies.for_each(|cookie| own.restore(cookie));
+    } else {
+        jar.early.extend(cookies);
+    }
+}
+
+/// Se vale solo per il server che lo ha dato, nascita, ultimo uso, scadenza (0 se finisce con il browser) e il cookie
+/// come lo scriverebbe un sito.
+fn write_cookie(cookie: &ServoCookie) -> String {
+    let seconds =
+        |time: SystemTime| time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    format!(
+        "{} {} {} {} {}\n",
+        u8::from(cookie.host_only),
+        seconds(cookie.creation_time),
+        seconds(cookie.last_access),
+        cookie.expiry_time.map_or(0, seconds),
+        cookie.cookie,
+    )
+}
+
+fn read_cookie(line: &str) -> Option<ServoCookie> {
+    let mut parts = line.splitn(5, ' ');
+    let mut number = || parts.next()?.parse::<u64>().ok();
+    let (host_only, creation, access, expiry) = (number()?, number()?, number()?, number()?);
+    let time = |seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds));
+    let cookie = cookie::Cookie::parse(parts.next()?.to_owned()).ok()?;
+    if cookie.domain().is_none_or(str::is_empty) || cookie.path().is_none() {
+        return None;
+    }
+    Some(ServoCookie {
+        cookie,
+        host_only: host_only != 0,
+        persistent: expiry != 0,
+        creation_time: time(creation)?,
+        last_access: time(access)?,
+        expiry_time: if expiry == 0 { None } else { Some(time(expiry)?) },
+    })
 }

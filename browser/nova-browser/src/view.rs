@@ -272,10 +272,11 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
     let pages = pages.map(|(index, (_, name, detail))| {
         Node::list_item(LISTED.item(index as u32), "document", *name, *detail).symbol()
     });
-    let state = if browser.is_ready {
-        "Pronto. Cookie e dati dei siti spariscono quando chiudi la finestra."
-    } else {
-        "Il motore che disegna le pagine si sta preparando."
+    let keeps_cookies = browser.choices.keeps_cookies() && browser.cookies.can_last();
+    let state = match (browser.is_ready, keeps_cookies) {
+        (false, _) => "Il motore che disegna le pagine si sta preparando.",
+        (true, true) => "Pronto. Resti nei siti in cui hai fatto l'accesso, se lo prevedono.",
+        (true, false) => "Pronto. Cookie e dati dei siti spariscono quando chiudi la finestra.",
     };
     let favorites = show_favorites(browser);
     let has_favorites = !favorites.is_empty();

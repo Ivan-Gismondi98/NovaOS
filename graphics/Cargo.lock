@@ -1374,6 +1374,7 @@ dependencies = [
 name = "nova-browser"
 version = "0.0.0"
 dependencies = [
+ "chacha20poly1305",
  "nova-browser-network",
  "nova-display-client",
  "nova-display-protocol",
@@ -1382,7 +1383,9 @@ dependencies = [
  "nova-net-client",
  "nova-net-simulator",
  "nova-rt",
+ "nova-secrets-client",
  "nova-ui",
+ "zeroize",
 ]
 
 [[package]]

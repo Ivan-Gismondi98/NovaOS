@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 06:29:46.287823295 +0000
-+++ b/Cargo.toml	2026-12-29 06:29:46.299069790 +0000
+--- a/Cargo.toml	2026-12-29 09:59:43.672658490 +0000
++++ b/Cargo.toml	2026-12-29 09:59:43.680469066 +0000
 @@ -47,10 +47,6 @@
  test = false
  doctest = false
@@ -68,8 +68,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  manual_string_new = "warn"
  
 diff -ruN a/connector.rs b/connector.rs
---- a/connector.rs	2026-12-29 06:29:46.288054995 +0000
-+++ b/connector.rs	2026-12-29 06:29:46.299778751 +0000
+--- a/connector.rs	2026-12-29 09:59:43.672860466 +0000
++++ b/connector.rs	2026-12-29 09:59:43.680762713 +0000
 @@ -665,16 +665,10 @@
      }
  }
@@ -98,8 +98,8 @@ diff -ruN a/connector.rs b/connector.rs
 +        .build(crate::nova::Connector)
  }
 diff -ruN a/cookie_storage.rs b/cookie_storage.rs
---- a/cookie_storage.rs	2026-12-29 06:29:46.288262797 +0000
-+++ b/cookie_storage.rs	2026-12-29 06:29:46.299911168 +0000
+--- a/cookie_storage.rs	2026-12-29 09:59:43.673131009 +0000
++++ b/cookie_storage.rs	2026-12-29 09:59:43.680899392 +0000
 @@ -11,7 +11,7 @@
  use std::net::IpAddr;
  use std::time::SystemTime;
@@ -117,7 +117,47 @@ diff -ruN a/cookie_storage.rs b/cookie_storage.rs
  
  #[derive(Clone, Debug, Deserialize, Serialize, MallocSizeOf)]
  pub struct CookieStorage {
-@@ -353,7 +354,23 @@
+@@ -167,6 +168,7 @@
+     }
+ 
+     pub fn delete_cookies_for_sites(&mut self, sites: &Vec<String>) {
++        crate::nova::cookies_changed();
+         // Note: We assume the number of sites is smaller than the number of
+         // entries in the cookies map. If this assumption stops holding in
+         // practice, this implementation can be revised to use `retain`
+@@ -186,6 +188,7 @@
+     }
+ 
+     pub fn clear_session_cookies(&mut self) {
++        crate::nova::cookies_changed();
+         self.cookies_map
+             .values_mut()
+             .flat_map(|cookies| cookies.iter_mut())
+@@ -194,6 +197,7 @@
+     }
+ 
+     pub fn clear_storage(&mut self, url: Option<&ServoUrl>) {
++        crate::nova::cookies_changed();
+         if let Some(url) = url {
+             let domain = reg_host(url.host_str().unwrap_or(""));
+             if let Some(cookies) = self.cookies_map.get_mut(&domain) {
+@@ -207,6 +211,7 @@
+     }
+ 
+     pub fn delete_cookie_with_name(&mut self, url: &ServoUrl, name: String) {
++        crate::nova::cookies_changed();
+         let domain = reg_host(url.host_str().unwrap_or(""));
+         if let Some(cookies) = self.cookies_map.get_mut(&domain) {
+             for cookie in cookies.iter_mut() {
+@@ -228,6 +233,7 @@
+             // This new cookie is not allowed to overwrite an existing one.
+             return;
+         };
++        crate::nova::cookies_changed();
+ 
+         // Step 11
+         if let Some(old_cookie) = &old_cookie {
+@@ -353,7 +359,23 @@
      pub fn cookies_for_url(&mut self, url: &ServoUrl, source: CookieSource) -> Option<String> {
          // Let cookie-list be the set of cookies from the cookie store
          let cookie_list = self.cookies_data_for_url(url, source);
@@ -141,9 +181,39 @@ diff -ruN a/cookie_storage.rs b/cookie_storage.rs
          let reducer = |acc: String, cookie: Cookie<'static>| -> String {
              // Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
              // If the cookies' name is not empty, output the cookie's name followed by the %x3D ("=") character.
+@@ -422,6 +444,29 @@
+             })
+     }
+ 
++    /// Aggiunta di NOVA OS: i cookie ancora validi, dal più usato di recente.
++    pub(crate) fn valid(&self) -> impl Iterator<Item = &ServoCookie> {
++        self.cookies_map
++            .values()
++            .flatten()
++            .filter(|cookie| !is_cookie_expired(cookie))
++            .sorted_by_key(|cookie| std::cmp::Reverse(cookie.last_access))
++    }
++
++    /// Aggiunta di NOVA OS: rimette un cookie preso da [`Self::valid`]. Ne vale uno più recente, se c'è già.
++    pub(crate) fn restore(&mut self, cookie: ServoCookie) {
++        let domain = reg_host(cookie.cookie.domain().unwrap_or(""));
++        let cookies = self.cookies_map.entry(domain).or_default();
++        let is_known = cookies.iter().any(|other| {
++            other.cookie.name() == cookie.cookie.name() &&
++                other.cookie.domain() == cookie.cookie.domain() &&
++                other.cookie.path() == cookie.cookie.path()
++        });
++        if !is_known && !is_cookie_expired(&cookie) && cookies.len() < self.max_per_host {
++            cookies.push(cookie);
++        }
++    }
++
+     pub fn cookie_site_descriptors(&self) -> Vec<SiteDescriptor> {
+         self.cookies_map
+             .keys()
 diff -ruN a/fetch/methods.rs b/fetch/methods.rs
---- a/fetch/methods.rs	2026-12-29 06:29:46.289039812 +0000
-+++ b/fetch/methods.rs	2026-12-29 06:29:46.300726000 +0000
+--- a/fetch/methods.rs	2026-12-29 09:59:43.674328378 +0000
++++ b/fetch/methods.rs	2026-12-29 09:59:43.681054335 +0000
 @@ -284,6 +284,7 @@
  
      // Step 17: Run main fetch given fetchParams.
@@ -153,8 +223,8 @@ diff -ruN a/fetch/methods.rs b/fetch/methods.rs
      if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
          request_body_stream_closer.disarm();
 diff -ruN a/http_loader.rs b/http_loader.rs
---- a/http_loader.rs	2026-12-29 06:29:46.290561212 +0000
-+++ b/http_loader.rs	2026-12-29 06:29:46.299351408 +0000
+--- a/http_loader.rs	2026-12-29 09:59:43.675105425 +0000
++++ b/http_loader.rs	2026-12-29 09:59:43.680506393 +0000
 @@ -79,7 +79,7 @@
  
  use crate::async_runtime::spawn_task;
@@ -269,8 +339,8 @@ diff -ruN a/http_loader.rs b/http_loader.rs
      }
      context
 diff -ruN a/image_cache.rs b/image_cache.rs
---- a/image_cache.rs	2026-12-29 06:29:46.290907632 +0000
-+++ b/image_cache.rs	2026-12-29 06:29:46.299513697 +0000
+--- a/image_cache.rs	2026-12-29 09:59:43.675307588 +0000
++++ b/image_cache.rs	2026-12-29 09:59:43.680555784 +0000
 @@ -96,6 +96,38 @@
          .map_err(|_| "Not a valid SVG document")
  }
@@ -481,8 +551,8 @@ diff -ruN a/image_cache.rs b/image_cache.rs
              store.vector_images.remove(&mapped_image_id);
              let images_to_remove = store
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 06:29:46.291085138 +0000
-+++ b/lib.rs	2026-12-29 06:29:46.301279942 +0000
+--- a/lib.rs	2026-12-29 09:59:43.675414494 +0000
++++ b/lib.rs	2026-12-29 09:59:43.681249726 +0000
 @@ -19,6 +19,7 @@
  pub mod http_loader;
  pub mod image_cache;
@@ -493,8 +563,8 @@ diff -ruN a/lib.rs b/lib.rs
  pub mod resource_thread;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 06:29:46.299198690 +0000
-@@ -0,0 +1,403 @@
++++ b/nova.rs	2026-12-29 09:59:43.680485743 +0000
+@@ -0,0 +1,505 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -506,8 +576,9 @@ diff -ruN a/nova.rs b/nova.rs
 +use std::error::Error as _;
 +use std::{io, mem};
 +use std::pin::Pin;
-+use std::sync::OnceLock;
++use std::sync::{Arc, OnceLock, Weak};
 +use std::task::{Context, Poll};
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
 +
 +use bytes::Bytes;
 +use futures::Future;
@@ -532,6 +603,8 @@ diff -ruN a/nova.rs b/nova.rs
 +
 +use crate::async_runtime::spawn_task;
 +use crate::connector::{BoxedBody, ServoClient};
++use crate::cookie::ServoCookie;
++use crate::http_loader::HttpState;
 +
 +/// Con chi collegarsi.
 +#[derive(Clone, Debug)]
@@ -898,9 +971,108 @@ diff -ruN a/nova.rs b/nova.rs
 +    }
 +    client.request(request).await
 +}
++
++pub type CookiesChanged = Box<dyn Fn() + Send + Sync>;
++
++static COOKIES_CHANGED: OnceLock<CookiesChanged> = OnceLock::new();
++
++/// Indica chi vuole sapere che i cookie possono essere cambiati, una volta sola e prima di avviare Servo. Non può
++/// chiamare [`cookies`], che aspetterebbe chi lo ha avvisato.
++pub fn set_cookies_changed(changed: CookiesChanged) -> bool {
++    COOKIES_CHANGED.set(changed).is_ok()
++}
++
++pub(crate) fn cookies_changed() {
++    if let Some(changed) = COOKIES_CHANGED.get() {
++        changed();
++    }
++}
++
++/// Dove Servo tiene i cookie, appena c'è.
++struct Jar {
++    state: Weak<HttpState>,
++    /// Arrivati prima.
++    early: Vec<ServoCookie>,
++}
++
++static JAR: Mutex<Jar> = Mutex::new(Jar {
++    state: Weak::new(),
++    early: Vec::new(),
++});
++
++pub(crate) fn set_state(state: &Arc<HttpState>) {
++    let mut jar = JAR.lock();
++    jar.state = Arc::downgrade(state);
++    let early = mem::take(&mut jar.early);
++    let mut cookies = state.cookie_jar.write();
++    early.into_iter().for_each(|cookie| cookies.restore(cookie));
++}
++
++/// I cookie da rimettere con [`restore_cookies`], uno per riga: quelli con una scadenza e quelli che finiscono con il
++/// browser. Di ciascun gruppo mancano, oltre `most` byte, quelli non usati da più tempo.
++pub fn cookies(most: usize) -> (String, String) {
++    let state = JAR.lock().state.upgrade();
++    let (mut lasting, mut passing) = (String::new(), String::new());
++    if let Some(state) = state {
++        for cookie in state.cookie_jar.read().valid() {
++            let line = write_cookie(cookie);
++            let group = if cookie.persistent { &mut lasting } else { &mut passing };
++            if group.len() + line.len() <= most && !line.trim_end().contains(['\n', '\r']) {
++                group.push_str(&line);
++            }
++        }
++    }
++    (lasting, passing)
++}
++
++/// Ciò che non si capisce si ignora.
++pub fn restore_cookies(text: &str) {
++    let cookies = text.lines().filter_map(read_cookie);
++    let mut jar = JAR.lock();
++    if let Some(state) = jar.state.upgrade() {
++        let mut own = state.cookie_jar.write();
++        cookies.for_each(|cookie| own.restore(cookie));
++    } else {
++        jar.early.extend(cookies);
++    }
++}
++
++/// Se vale solo per il server che lo ha dato, nascita, ultimo uso, scadenza (0 se finisce con il browser) e il cookie
++/// come lo scriverebbe un sito.
++fn write_cookie(cookie: &ServoCookie) -> String {
++    let seconds =
++        |time: SystemTime| time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
++    format!(
++        "{} {} {} {} {}\n",
++        u8::from(cookie.host_only),
++        seconds(cookie.creation_time),
++        seconds(cookie.last_access),
++        cookie.expiry_time.map_or(0, seconds),
++        cookie.cookie,
++    )
++}
++
++fn read_cookie(line: &str) -> Option<ServoCookie> {
++    let mut parts = line.splitn(5, ' ');
++    let mut number = || parts.next()?.parse::<u64>().ok();
++    let (host_only, creation, access, expiry) = (number()?, number()?, number()?, number()?);
++    let time = |seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds));
++    let cookie = cookie::Cookie::parse(parts.next()?.to_owned()).ok()?;
++    if cookie.domain().is_none_or(str::is_empty) || cookie.path().is_none() {
++        return None;
++    }
++    Some(ServoCookie {
++        cookie,
++        host_only: host_only != 0,
++        persistent: expiry != 0,
++        creation_time: time(creation)?,
++        last_access: time(access)?,
++        expiry_time: if expiry == 0 { None } else { Some(time(expiry)?) },
++    })
++}
 diff -ruN a/request_interceptor.rs b/request_interceptor.rs
---- a/request_interceptor.rs	2026-12-29 06:29:46.292057997 +0000
-+++ b/request_interceptor.rs	2026-12-29 06:29:46.301800192 +0000
+--- a/request_interceptor.rs	2026-12-29 09:59:43.675903209 +0000
++++ b/request_interceptor.rs	2026-12-29 09:59:43.681548334 +0000
 @@ -32,7 +32,8 @@
          let is_for_main_frame = matches!(request.destination, Destination::Document);
          let web_resource_request = WebResourceRequest {
@@ -912,8 +1084,8 @@ diff -ruN a/request_interceptor.rs b/request_interceptor.rs
              destination: request.destination,
              referrer_url: request.referrer.to_url().cloned(),
 diff -ruN a/resource_thread.rs b/resource_thread.rs
---- a/resource_thread.rs	2026-12-29 06:29:46.292165030 +0000
-+++ b/resource_thread.rs	2026-12-29 06:29:46.301865059 +0000
+--- a/resource_thread.rs	2026-12-29 09:59:43.676003721 +0000
++++ b/resource_thread.rs	2026-12-29 09:59:43.681561196 +0000
 @@ -67,6 +67,7 @@
  use crate::http_loader::{HttpState, http_redirect_fetch};
  use crate::protocols::ProtocolRegistry;
@@ -922,7 +1094,18 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
  use crate::websocket_loader::create_handshake_request;
  
  /// Load a file with CA certificate and produce a RootCertStore with the results.
-@@ -516,13 +517,15 @@
+@@ -244,7 +245,9 @@
+         embedder_proxy,
+     };
+ 
+-    (Arc::new(http_state), Arc::new(private_http_state))
++    let http_state = Arc::new(http_state);
++    crate::nova::set_state(&http_state);
++    (http_state, Arc::new(private_http_state))
+ }
+ 
+ impl ResourceChannelManager {
+@@ -516,13 +519,15 @@
              CoreResourceMsg::GetCookieStringForUrl(url, consumer, source) => {
                  let mut cookie_jar = http_state.cookie_jar.write();
                  cookie_jar.remove_expired_cookies_for_url(&url);
@@ -939,7 +1122,7 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                      .map(Serde)
                      .collect();
                  consumer.send_or_ignore(cookies);
-@@ -533,6 +536,7 @@
+@@ -533,6 +538,7 @@
                  let cookie = cookie_jar
                      .query_cookies(&url, name)
                      .into_iter()
@@ -947,7 +1130,7 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                      .map(Serde)
                      .next();
                  cookie_jar.send_response(cookie_store_id, CookieData::Get(cookie));
-@@ -543,6 +547,7 @@
+@@ -543,6 +549,7 @@
                  let cookies = cookie_jar
                      .query_cookies(&url, name)
                      .into_iter()
@@ -955,7 +1138,7 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                      .map(Serde)
                      .collect();
                  cookie_jar.send_response(cookie_store_id, CookieData::GetAll(cookies));
-@@ -773,6 +778,10 @@
+@@ -773,6 +780,10 @@
          source: CookieSource,
          http_state: &Arc<HttpState>,
      ) {
@@ -966,7 +1149,7 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
          if let Some(cookie) = ServoCookie::new_wrapped(cookie, request, source) {
              let mut cookie_jar = http_state.cookie_jar.write();
              cookie_jar.push(cookie, request, source)
-@@ -873,6 +882,7 @@
+@@ -873,6 +884,7 @@
                          &context,
                      )
                      .await;
@@ -975,8 +1158,8 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                          &fetch_params.request,
                          &response,
 diff -ruN a/websocket_loader.rs b/websocket_loader.rs
---- a/websocket_loader.rs	2026-12-29 06:29:46.296283341 +0000
-+++ b/websocket_loader.rs	2026-12-29 06:29:46.297713386 +0000
+--- a/websocket_loader.rs	2026-12-29 09:59:43.678897381 +0000
++++ b/websocket_loader.rs	2026-12-29 09:59:43.680437928 +0000
 @@ -15,7 +15,7 @@
  use std::sync::atomic::{AtomicBool, Ordering};
  

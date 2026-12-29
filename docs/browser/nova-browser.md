@@ -30,7 +30,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 - **Un indirizzo** si apre in https. Accanto compare un lucchetto con «Cifrata».
 - **Con `http://`** la pagina si apre in chiaro, e al posto del lucchetto c'è «Non sicura»: chi sta lungo la strada può leggerla e cambiarla.
 - **Altre parole** si cercano con il motore scelto nelle [impostazioni](#impostazioni), che le riceve solo quando premi Invio. All'inizio è DuckDuckGo.
-- **«Cancella i dati dei siti»**, nella pagina iniziale, toglie i cookie e riparte con un motore nuovo. Lo stesso accade chiudendo la finestra. Per scegliere che cosa eliminare, o per quale sito, ci sono le impostazioni.
+- **«Cancella i dati dei siti»**, nella pagina iniziale, toglie i cookie, anche dal disco, e riparte con un motore nuovo. Per scegliere che cosa eliminare, o per quale sito, ci sono le impostazioni.
 - **Se il motore si interrompe** o non risponde, al posto della pagina c'è «Riapri», che ne avvia un altro. Le altre applicazioni non se ne accorgono.
 - **Se la memoria non basta** il browser non si apre e spiega perché: servono 700 MiB liberi per la sessione. Le prove usano un computer con 2 GB. Il motore può arrivare a 2,5 GiB, se il computer ne ha: per i siti più pesanti conviene averne almeno 8 in tutto.
 
@@ -69,6 +69,7 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 *Schermate reali in QEMU, affiancate.*
 
 - **Motore di ricerca:** DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia o Qwant. Vale da subito, e resta per la volta successiva.
+- **Restare nei siti:** i cookie con una scadenza restano dopo la chiusura, cifrati sul disco. Quelli senza finiscono con la finestra: molti siti danno una scadenza all'accesso solo se scegli «Ricordami». Si può spegnere, e allora si eliminano subito dal disco: vedere la [decisione 0309](../decisions/0309-conservare-i-cookie.md).
 - **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
 - **Notifiche:** i siti che hai accettato o rifiutato. Da qui si cambia idea.
 
@@ -91,7 +92,7 @@ Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro
 
 ## Che cosa può fare il programma
 
-Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
+Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche, i preferiti e i cookie. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
 
 - Un sito non legge i dati di un altro, a meno che quello lo permetta.
 - I cookie valgono solo per il sito nella barra dell'indirizzo. Un inserzionista presente su più siti non li riceve e non ne può salvare.
@@ -99,6 +100,7 @@ Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non v
 - Menu, avvisi e domande di una pagina li disegna il browser, che scrive sopra chi li chiede. Dal secondo in poi si possono fermare.
 - La pagina non legge gli appunti: riceve un testo solo quando lo incolli.
 - Cronologia e dati delle pagine restano in memoria e spariscono con la finestra.
+- I cookie sul disco sono cifrati con una chiave che sta tra i [segreti dell'utente](../services/segreti.md). Se i segreti non sono aperti, non si conservano.
 
 Un'applicazione può avviare un motore solo se il suo [manifesto](../apps/pacchetti.md#manifesto) contiene `motore = sì`, e solo quello del proprio pacchetto. Per le altre il programma che lo esegue non esiste. RustyStore e le Impostazioni lo indicano nella riga «Pagine web».
 
