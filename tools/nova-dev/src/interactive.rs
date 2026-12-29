@@ -45,7 +45,7 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
     let names = local_store::prepare(&directory)?;
     if names.is_empty() {
         println!(
-            "RustyStore è vuoto: cargo nova craft wordcraft --test e cargo nova claude-code preparano le applicazioni."
+            "L'archivio di RustyStore è vuoto: cargo nova craft wordcraft --test e cargo nova claude-code preparano le applicazioni."
         );
     } else {
         println!(

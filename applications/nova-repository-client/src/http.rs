@@ -10,6 +10,8 @@ use nova_tls::Client;
 use crate::Error;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Attesa per la connessione: chi la chiede guarda una finestra vuota.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Byte prima del contenuto.
 const MAX_HEADER: usize = 16 << 10;
 /// Indirizzi diversi da provare per lo stesso file.
@@ -74,7 +76,7 @@ impl Server {
         };
         let mut result = Err(io::ErrorKind::NotFound.into());
         for address in target.to_socket_addrs()? {
-            result = TcpStream::connect_timeout(&address, TIMEOUT);
+            result = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT);
             if result.is_ok() {
                 break;
             }

@@ -79,7 +79,7 @@ Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in fil
 
 Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
 
-**YouTube e i siti che inviano il video a pezzi non funzionano ancora.** Scelte e limiti: [decisione 0320](../decisions/0320-audio-e-video.md).
+**YouTube e i siti che inviano il video a pezzi non funzionano ancora.** Scelte e limiti: [decisione 0321](../decisions/0321-audio-e-video.md).
 
 ### Notifiche dei siti
 
