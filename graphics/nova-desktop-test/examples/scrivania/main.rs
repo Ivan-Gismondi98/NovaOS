@@ -2038,6 +2038,64 @@ fn mario_shared_clipboard(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// Due testi copiati dal terminale, e il primo incollato di nuovo dall'elenco.
+fn mario_clipboard_history(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.write("echo primo; echo secondo")?;
+    session.key(ENTER)?;
+    session.look("scritti")?;
+    for (row, columns, name) in [(1, 5, "primo"), (2, 7, "secondo")] {
+        session.select_line_of("RustyTerminal", row, columns)?;
+        session.look(&format!("selezione-{name}"))?;
+        session.control(COPY)?;
+        session.look(&format!("copiato-{name}"))?;
+    }
+    session.write("echo ")?;
+    session.copies()?;
+    session.look("elenco")?;
+    session.key(DOWN)?;
+    session.look("scelto")?;
+    session.key(ENTER)?;
+    session.look("incollato")?;
+    session.key(ENTER)?;
+    session.look("eseguito")?;
+    session.copies()?;
+    session.look("elenco-ancora")?;
+    session.key(ESCAPE)?;
+    session.look("chiuso")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// L'elenco di mario non c'è più.
+fn anna_clipboard_history(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.copies()?;
+    session.look("elenco")?;
+    session.key(ESCAPE)?;
+    session.look("chiuso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const CLIPBOARD_HISTORY: [Turn; 2] = [
+    ("mario", "", mario_clipboard_history, End::LogOut),
+    ("anna", DEEP_BLUE, anna_clipboard_history, End::ShutDown),
+];
+
 /// anna fa solo leggere i documenti: un comando che li cambia è rifiutato.
 fn anna_shell(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -4661,6 +4719,7 @@ fn main() -> Outcome {
             vec![("mario", "", mario_shared_clipboard, End::ShutDown)],
             &[TERMINAL],
         ),
+        Some("cronologia-appunti") => (CLIPBOARD_HISTORY.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),

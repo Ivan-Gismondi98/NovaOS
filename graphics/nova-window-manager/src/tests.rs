@@ -3,6 +3,8 @@
 
 extern crate std;
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -2177,6 +2179,139 @@ fn the_desktop_asks_a_window_to_close() {
     assert_eq!(program.take(&mut manager, 1), [EventKind::CloseRequested]);
 }
 
+/// Numero e inizio dei testi copiati, come li riceve la scrivania.
+fn copies(manager: &mut WindowManager, desktop: &Program) -> Vec<(u32, String)> {
+    desktop.ask(manager, &Request::ListCopies);
+    let all: Vec<News> = news(manager, desktop.client);
+    let copied = all.iter().filter_map(|news| match news {
+        News::Copied(copied) => Some(copied),
+        _ => None,
+    });
+    let copied: Vec<_> = copied.collect();
+    let (end, copied) = copied.split_last().unwrap();
+    assert_eq!(**end, None);
+    let copied = copied.iter().map(|copied| copied.unwrap());
+    copied
+        .map(|copied| (copied.number, copied.preview.as_str().into()))
+        .collect()
+}
+
+#[test]
+fn copied_texts_can_be_pasted_again() {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    program.show_key(&mut manager, 1);
+    assert_eq!(copies(&mut manager, &desktop), []);
+    let client = program.client;
+    let copy = |manager: &mut WindowManager, text: &str, until| {
+        manager.copy(client, until, || text.into()).unwrap();
+    };
+    copy(&mut manager, "primo", None);
+    copy(&mut manager, "  due\n\trighe\n", None);
+    // Una password e un testo vuoto non restano.
+    copy(&mut manager, "segreta", Some(Duration::from_secs(60)));
+    copy(&mut manager, " \n", None);
+    let previews = |all: Vec<(u32, String)>| -> Vec<String> {
+        all.into_iter().map(|(_, preview)| preview).collect()
+    };
+    let all = copies(&mut manager, &desktop);
+    let first = all[1].0;
+    assert_eq!(previews(all), ["due righe", "primo"]);
+    // Dopo la risposta non c'è altro da dire.
+    assert_eq!(news(&mut manager, desktop.client), []);
+
+    // Anche ciò che si incolla da fuori. Un testo già copiato torna in cima.
+    manager.take_outgoing();
+    assert!(manager.copy_from_outside("da fuori".into()));
+    copy(&mut manager, "due", None);
+    copy(&mut manager, "da fuori", None);
+    let expected = ["da fuori", "due", "due righe", "primo"];
+    assert_eq!(previews(copies(&mut manager, &desktop)), expected);
+    manager.take_outgoing();
+
+    // Il testo scelto si incolla nella finestra di prima, anche se il programma non ha il permesso.
+    desktop.ask(&mut manager, &Request::TakeKeyboard(WindowId(DOCK)));
+    program.read(&mut manager);
+    program.received.clear();
+    desktop.ask(&mut manager, &Request::PasteCopy(first));
+    assert_eq!(manager.focused(), Some(program.key(1)));
+    let key = |is_pressed, control, shift| EventKind::Key {
+        code: 0x19,
+        is_pressed,
+        is_repeated: false,
+        modifiers: Modifiers {
+            control,
+            shift,
+            ..Modifiers::default()
+        },
+        time: NOW,
+    };
+    let keys = |program: &mut Program, manager: &mut WindowManager| -> Vec<EventKind> {
+        let events = program.take(manager, 1).into_iter();
+        events
+            .filter(|event| matches!(event, EventKind::Key { .. }))
+            .collect()
+    };
+    let expected = [key(true, true, false), key(false, false, false)];
+    assert_eq!(keys(&mut program, &mut manager), expected);
+    assert_eq!(manager.take_outgoing(), Some(Outgoing::Text(b"primo")));
+    let mut pasted = Vec::new();
+    let read = |text: &[u8]| pasted = text.to_vec();
+    assert_eq!(manager.paste(client, read), Ok(()));
+    assert_eq!(pasted, b"primo");
+    let expected = ["primo", "da fuori", "due", "due righe"];
+    assert_eq!(previews(copies(&mut manager, &desktop)), expected);
+
+    // Un terminale ha un'altra combinazione.
+    let rights = Rights {
+        can_paste: true,
+        is_terminal: true,
+        ..Rights::default()
+    };
+    let access = Access {
+        rights,
+        ..Access::new("Terminale")
+    };
+    let mut terminal = Program {
+        client: manager.connect(access).unwrap(),
+        received: Vec::new(),
+    };
+    terminal.show_key(&mut manager, 1);
+    desktop.ask(&mut manager, &Request::PasteCopy(first));
+    let expected = [key(true, true, true), key(false, false, false)];
+    assert_eq!(keys(&mut terminal, &mut manager), expected);
+
+    // Un testo che non c'è non fa nulla. Chi entra dopo non trova niente.
+    desktop.ask(&mut manager, &Request::PasteCopy(999));
+    assert_eq!(keys(&mut terminal, &mut manager), []);
+    manager.end_session();
+    assert_eq!(copies(&mut manager, &desktop), []);
+}
+
+#[test]
+fn copied_texts_do_not_fill_the_memory() {
+    let mut manager = manager();
+    let desktop = Program::desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    program.show_key(&mut manager, 1);
+    for index in 0..60 {
+        let text = format!("testo {index}");
+        manager
+            .copy(program.client, None, || text.into_bytes())
+            .unwrap();
+    }
+    let all = copies(&mut manager, &desktop);
+    assert_eq!((all.len(), all[49].1.as_str()), (50, "testo 10"));
+    for letter in b'a'..=b'l' {
+        let text = vec![letter; 1 << 20];
+        manager.copy(program.client, None, || text).unwrap();
+    }
+    let all = copies(&mut manager, &desktop);
+    assert_eq!((all.len(), all[0].1.len()), (8, 256));
+}
+
 #[test]
 fn programs_cannot_act_as_the_desktop() {
     for request in [
@@ -2184,6 +2319,8 @@ fn programs_cannot_act_as_the_desktop() {
         Request::Activate(1),
         Request::TakeKeyboard(WindowId(1)),
         Request::ReturnKeyboard,
+        Request::ListCopies,
+        Request::PasteCopy(0),
         Request::AskToClose(1),
     ] {
         let mut manager = manager();

@@ -3778,6 +3778,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "cronologia-appunti",
+        description: "testi copiati dall'accesso, scelti da un elenco e incollati di nuovo; un altro utente non li trova",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::ClipboardHistory),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania di anna",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "terminale",
         description: "bash di Ubuntu in RustyTerminal: colori, copia e incolla, Ctrl+C, chiusura",
         program: Program::Kernel,

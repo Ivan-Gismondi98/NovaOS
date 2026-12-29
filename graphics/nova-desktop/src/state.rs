@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use nova_app_protocol::Volume;
 use nova_display_protocol::{
-    Desktops, Destination, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing,
+    Copied, Desktops, Destination, KeyboardLayout, Margins, News, OpenWindow, Point, Pointing,
     Shortcut as Call,
 };
 use nova_interaction::Operation;
@@ -42,7 +42,7 @@ use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
 use crate::wifi::{self, WifiChange};
 use crate::zoom::Zoom;
-use crate::{Installed, applications, search};
+use crate::{Installed, applications, copies, search};
 
 /// Tasto Esc, nella pagina 7 delle tabelle USB HID.
 const ESCAPE: u16 = 0x29;
@@ -55,6 +55,8 @@ pub enum Menu {
     Launcher,
     /// Ricerca di applicazioni, impostazioni e comandi, sopra a qualsiasi finestra.
     Search,
+    /// Testi copiati, da incollare di nuovo.
+    Copies,
     /// Tutte le applicazioni, dal dock.
     Applications,
     Windows,
@@ -110,6 +112,10 @@ pub(crate) struct Leaving {
 /// Ciò che la scrivania chiede ai servizi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    /// Chiede i testi copiati. Risponde [`State::apply`].
+    ListCopies,
+    /// Incolla uno di quei testi nell'ultima finestra usata, che riprende la tastiera.
+    PasteCopy(u32),
     Launch(String),
     /// Apre le impostazioni su una pagina, o ce le porta se sono già aperte. Risposta come per [`Self::Launch`].
     OpenSettings(Page),
@@ -231,6 +237,8 @@ pub struct State {
     is_menu_called: bool,
     /// Testo cercato nel launcher o nella ricerca.
     pub(crate) search: TextEdit,
+    /// Testi copiati, dal più recente, com'erano aprendo [`Menu::Copies`].
+    pub(crate) copies: Vec<Copied>,
     /// Risultato scelto con le frecce. Assente finché vale il migliore.
     pub(crate) chosen: Option<Found>,
     pub(crate) documents: Documents,
@@ -471,6 +479,7 @@ impl State {
                     .find(|window| self.current == Some(window.number));
                 self.current = current.filter(is_here).map(|window| window.number);
             }
+            News::Copied(copied) => self.copied(copied),
             News::Cargo(cargo) => self.cargo_received(&cargo),
             News::Notified(notification) => self.notified(&notification),
             News::Open(window) => {
@@ -698,6 +707,10 @@ impl State {
                 self.is_menu_called = true;
                 None
             }
+            Call::Copies => {
+                self.toggle_copies();
+                None
+            }
             Call::Settings => {
                 self.open_settings();
                 None
@@ -775,6 +788,11 @@ impl State {
         if self.menu == Some(Menu::Controls) {
             self.show_controls();
         }
+    }
+
+    pub(crate) fn call_menu(&mut self, menu: Menu) {
+        self.open_menu(menu);
+        self.is_menu_called = true;
     }
 
     fn is_menu_called(&self) -> bool {
@@ -913,6 +931,7 @@ impl State {
             || self.answer_about_search(id)
             || self.switch_vpn(id)
             || self.switch_wifi(id)
+            || self.paste_copy(id)
         {
             return;
         }
@@ -1200,6 +1219,9 @@ impl Application for Face<'_> {
             }
             Part::Menu if self.state.menu == Some(Menu::Search) => {
                 Some(find::layer(self.state, theme, Some(height)))
+            }
+            Part::Menu if self.state.menu == Some(Menu::Copies) => {
+                Some(copies::layer(self.state, theme, Some(height)))
             }
             Part::Menu if self.state.menu == Some(Menu::Applications) => {
                 Some(applications::layer(self.state, theme))

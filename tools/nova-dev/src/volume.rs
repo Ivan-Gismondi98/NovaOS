@@ -1432,6 +1432,7 @@ fn prepare_desktop<'a>(
                 | Script::Permissions
                 | Script::Shell
                 | Script::SharedClipboard
+                | Script::ClipboardHistory
         );
         if name == "ricette" {
             // Altrove si avvierebbe solo dopo le domande.
@@ -1597,7 +1598,7 @@ fn prepare_desktop<'a>(
             add_terminal(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = claude-code\n")
         }
-        Script::Shell | Script::SharedClipboard => {
+        Script::Shell | Script::SharedClipboard | Script::ClipboardHistory => {
             install_terminal(&content, programs)?;
             install_documents(&content, &[])?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyterminal\n")

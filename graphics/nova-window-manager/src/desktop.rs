@@ -293,6 +293,9 @@ impl WindowManager {
         if let Some((_, cargo)) = self.accepted.filter(|(desktop, _)| *desktop == client) {
             return Some(News::Cargo(cargo));
         }
+        if let Some(copied) = self.next_copied(client) {
+            return Some(News::Copied(copied));
+        }
         if self.known_desktops != self.desktops {
             return Some(News::Desktops(self.desktops));
         }
@@ -312,6 +315,7 @@ impl WindowManager {
             News::Closed(number) => drop(known.remove(number)),
             News::Desktops(desktops) => self.known_desktops = *desktops,
             News::Cargo(_) => self.accepted = None,
+            News::Copied(copied) => self.copied_sent(copied.is_some()),
             News::Notified(_) => drop(self.notifications.pop_front()),
         }
     }

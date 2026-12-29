@@ -12,6 +12,7 @@ mod cards;
 mod cards_link;
 mod carry;
 mod controls;
+mod copies;
 mod dock;
 mod documents;
 #[cfg(target_os = "nova")]

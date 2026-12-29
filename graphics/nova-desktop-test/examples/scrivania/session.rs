@@ -1207,6 +1207,10 @@ impl Session {
                     }
                 }
                 Command::SwitchKeyboard => self.desk.request(client, &Request::SwitchKeyboard)?,
+                Command::ListCopies => self.desk.request(client, &Request::ListCopies)?,
+                Command::PasteCopy(number) => {
+                    self.desk.request(client, &Request::PasteCopy(number))?;
+                }
                 Command::ReturnKeyboard => self.desk.request(client, &Request::ReturnKeyboard)?,
                 Command::Evaluate(name) => {
                     let evaluation = self.services.evaluate(&name);
@@ -2165,6 +2169,11 @@ impl Session {
         self.settle()
     }
 
+    /// Sistema+V: la cronologia degli appunti.
+    pub(crate) fn copies(&mut self) -> Outcome {
+        self.call(Shortcut::Copies, "v")
+    }
+
     /// Ctrl+Alt+Esc: il profilo Standard, fino alla fine della sessione.
     pub(crate) fn restore_gestures(&mut self) -> Outcome {
         self.line("tasti ctrl alt esc");
@@ -2311,6 +2320,9 @@ impl Session {
             }
             Some(Operation::Search) => {
                 self.desk.windows.call_desktop(Shortcut::Search);
+            }
+            Some(Operation::ClipboardHistory) => {
+                self.desk.windows.call_desktop(Shortcut::Copies);
             }
             Some(operation) => return Err(format!("{operation:?} non è prevista").into()),
             None => {}

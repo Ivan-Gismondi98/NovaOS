@@ -31,7 +31,7 @@ pub(crate) fn is_installed() -> bool {
     let scenario = std::env::args().nth(2);
     matches!(
         scenario.as_deref(),
-        Some("shell-dal-vivo" | "appunti-condivisi")
+        Some("shell-dal-vivo" | "appunti-condivisi" | "cronologia-appunti")
     )
 }
 
@@ -109,6 +109,8 @@ impl Live {
             }
             "echo prova riuscita" => "prova riuscita\n",
             "echo però, da fuori" => "però, da fuori\n",
+            "echo primo; echo secondo" => "primo\nsecondo\n",
+            "echo primo" => "primo\n",
             "echo secondo" => "secondo\n",
             "echo prova > nuovo.txt" if !self.can_change => {
                 "error: failed to redirect to /documenti/nuovo.txt: permission denied (os error 256)\n"

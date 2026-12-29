@@ -21,6 +21,7 @@ mod desktop;
 mod desktops;
 mod full_screen;
 mod geometry;
+mod history;
 mod input;
 mod lock;
 mod manager;

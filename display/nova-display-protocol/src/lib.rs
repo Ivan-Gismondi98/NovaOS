@@ -50,8 +50,8 @@ use core::time::Duration;
 
 pub use cargo::{Cargo, Destination, Load};
 pub use desktop::{
-    Desktops, MAX_PREVIEWS, Margins, News, Notification, OpenWindow, Panel, Place, Previews,
-    Shortcut, Slot,
+    Copied, Desktops, MAX_PREVIEWS, Margins, News, Notification, OpenWindow, Panel, Place,
+    Previews, Shortcut, Slot,
 };
 pub use event::{
     Appearance, Button, Configuration, Denial, Event, EventKind, KeyboardLayout, MAX_EVENTS,

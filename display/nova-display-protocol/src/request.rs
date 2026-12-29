@@ -164,6 +164,12 @@ pub enum Request {
     /// Passa dalla disposizione scelta a una con le lettere latine, e viceversa. Spetta alla scrivania. Non fa nulla se
     /// quella scelta ha già le lettere latine. Effetto: [`crate::EventKind::KeyboardSet`].
     SwitchKeyboard,
+    /// Chiede i testi che l'utente ha copiato, senza le password. Spetta alla scrivania. Risposta:
+    /// [`crate::News::Copied`].
+    ListCopies,
+    /// Rimette negli appunti uno di quei testi e lo incolla nell'ultima finestra usata, che riprende la tastiera, come se
+    /// l'utente premesse Ctrl+V. Spetta alla scrivania. Un testo che non c'è più non si incolla.
+    PasteCopy(u32),
 }
 
 impl Request {
@@ -272,6 +278,11 @@ impl Request {
             Self::Lock => 23,
             Self::NextKeyboard => 25,
             Self::SwitchKeyboard => 26,
+            Self::ListCopies => 30,
+            Self::PasteCopy(number) => {
+                put(&number.to_le_bytes());
+                31
+            }
             Self::Describe(window, text) => {
                 put(&window.0.to_le_bytes());
                 put(text.as_bytes());
@@ -337,6 +348,10 @@ impl Request {
             (23, []) => return Some(Self::Lock),
             (25, []) => return Some(Self::NextKeyboard),
             (26, []) => return Some(Self::SwitchKeyboard),
+            (30, []) => return Some(Self::ListCopies),
+            (31, &[a, b, c, d]) => {
+                return Some(Self::PasteCopy(u32::from_le_bytes([a, b, c, d])));
+            }
             (18, []) => return Some(Self::DescribeScreens),
             (29, [0]) => return Some(Self::TakeCargo(Destination::Dock)),
             (29, [1]) => return Some(Self::TakeCargo(Destination::Trash)),
@@ -458,6 +473,8 @@ mod tests {
             Request::Pong,
             Request::NextKeyboard,
             Request::SwitchKeyboard,
+            Request::ListCopies,
+            Request::PasteCopy(u32::MAX - 6),
             Request::Copy(u32::MAX),
             Request::CopyBriefly(7),
             Request::Paste,
@@ -561,7 +578,7 @@ mod tests {
                     (state >> 16) as u8
                 };
             }
-            let _ = Request::decode(round as u32 % 30, &data[..round % data.len()]);
+            let _ = Request::decode(round as u32 % 32, &data[..round % data.len()]);
         }
     }
 
@@ -572,6 +589,9 @@ mod tests {
             (0, &[0; 4][..]),
             (28, &[0; 5]),
             (28, &[0; 3]),
+            (30, &[0]),
+            (31, &[0; 3]),
+            (31, &[0; 5]),
             (29, &[2]),
             (29, &[]),
             (18, &[0; 4]),

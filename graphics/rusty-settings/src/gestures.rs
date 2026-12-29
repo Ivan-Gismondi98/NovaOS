@@ -42,9 +42,10 @@ const PROFILES: [(Preset, &str, &str); 4] = [
 ];
 
 /// Operazioni che si possono assegnare a un gesto.
-const OPERATIONS: [Operation; 18] = [
+const OPERATIONS: [Operation; 19] = [
     Operation::Nothing,
     Operation::Search,
+    Operation::ClipboardHistory,
     Operation::Launcher,
     Operation::NextWindow,
     Operation::MaximizeWindow,
