@@ -124,7 +124,6 @@ Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabil
 | amazon.it | Si vede bene |
 | ansa.it | Si vede bene, senza il logo |
 | it.wikipedia.org | Aperto in una prova precedente; in questa, ultimo di otto, la connessione è stata rifiutata. Causa da trovare |
-| taleteweb.it | Si vede bene; quattro voci del menu vanno a capo |
 
 ## Misure
 
