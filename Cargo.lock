@@ -1717,6 +1717,7 @@ dependencies = [
  "nova-audio-client",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-file-choice",
  "nova-linux-abi",
  "nova-linux-pulse",
  "nova-linux-signals",

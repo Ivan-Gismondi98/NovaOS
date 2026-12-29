@@ -11,8 +11,15 @@
 | Applicazione | Versione | In NOVA OS |
 |---|---|---|
 | WordCraft, documenti | 0.22.0 | In QEMU si apre, scrive, copia, incolla e salva |
+| GridCraft, fogli di calcolo | 0.20.0 | In QEMU si apre, calcola e salva |
+| DeckCraft, presentazioni | 0.21.0 | In QEMU si apre, crea una presentazione e la salva |
+| PDFCraft, documenti PDF | 0.23.2 | In QEMU si apre e mostra un PDF. Le modifiche non sono state provate |
 
-Le altre diciassette aprono la loro finestra su Linux con lo stesso componente grafico, e non sono ancora state provate in NOVA OS. Nessun pacchetto è pubblicato: ognuno lo prepara sul proprio computer.
+![GridCraft in NOVA OS: la finestra di sistema per scegliere dove salvare il foglio](../design/prototipo/nova-os-gridcraft.jpg)
+
+*Schermata reale in QEMU: la finestra per salvare è quella di NOVA OS.*
+
+Le altre quattordici aprono la loro finestra su Linux con lo stesso componente grafico, e non sono ancora state provate in NOVA OS. Nessun pacchetto è pubblicato: ognuno lo prepara sul proprio computer.
 
 ## Preparare il pacchetto
 
@@ -21,7 +28,9 @@ cargo nova craft wordcraft --test
 cargo nova run --scenario wordcraft
 ```
 
-Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/wordcraft.nova`, circa 480 MB. Servono i pacchetti di Ubuntu `mesa-vulkan-drivers`, `libvulkan1`, `libwayland-client0`, `libwayland-cursor0`, `libxkbcommon0` e `xkb-data`. Al posto di `--test`, `--key <file>` firma con una chiave vera.
+Al posto di `wordcraft` si può scrivere `gridcraft`, `deckcraft` o `pdfcraft`.
+
+Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/wordcraft.nova`, circa 480 MB: ogni pacchetto contiene la propria copia del componente grafico. Servono i pacchetti di Ubuntu `mesa-vulkan-drivers`, `libvulkan1`, `libwayland-client0`, `libwayland-cursor0`, `libxkbcommon0` e `xkb-data`. Al posto di `--test`, `--key <file>` firma con una chiave vera.
 
 | Contenuto | Origine |
 |---|---|
@@ -32,15 +41,17 @@ Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta
 
 ## Uso
 
-- **Installazione.** In NOVA OS aperto con `cargo nova desktop` è in [RustyStore](rustystore.md#applicazioni-preparate-su-questo-computer), se il pacchetto è pronto.
-- **Documenti.** WordCraft chiede di aprire e di salvare i tuoi file: vede solo la cartella Documenti e la propria.
-- **Copia e incolla.** Con Ctrl+C e Ctrl+V. Il pulsante «Incolla» della barra richiede anche il permesso di leggere gli appunti, che WordCraft chiede al primo avvio.
+- **Installazione.** In NOVA OS aperto con `cargo nova desktop` le applicazioni sono in [RustyStore](rustystore.md#applicazioni-preparate-su-questo-computer), se il pacchetto è pronto.
+- **Documenti.** Al primo avvio ogni applicazione chiede di aprire e di salvare i tuoi file: vede solo la cartella Documenti e la propria.
+- **Aprire e salvare.** La finestra è [quella di NOVA OS](../decisions/0321-scegliere-un-file-nei-programmi-linux.md), limitata ai Documenti. «Salva con nome» non sostituisce un file che esiste già.
+- **Copia e incolla.** Con Ctrl+C e Ctrl+V. Il pulsante «Incolla» della barra richiede anche il permesso di leggere gli appunti, che l'applicazione chiede al primo avvio.
 - **Memoria.** Può usarne fino a 1,5 GB; la quantità si legge prima di installare.
 - **Rete.** Non la riceve, quindi non controlla da sola se c'è una versione nuova.
 
 ## Limiti attuali
 
 - Disegna con il processore, senza scheda grafica. La velocità su un computer vero non è ancora stata misurata.
-- La finestra per scegliere un file è quella di WordCraft, non quella di NOVA OS.
+- Dove QEMU imita il processore, nelle prove senza KVM, PDFCraft e DeckCraft possono mostrare sfumature che non ci sono. Succede allo stesso modo su Linux con il processore imitato, e non con uno vero.
+- Se rinunci a scegliere un file, PDFCraft può dire che manca un servizio di Linux: si può ignorare.
 - L'interfaccia è in inglese: la lingua di NOVA OS non arriva ancora ai programmi per Linux.
 - Stampa, dettatura e collaborazione in rete non sono state provate.

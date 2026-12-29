@@ -31,6 +31,8 @@ struct World {
     offered: Option<(String, u64)>,
     /// Nomi dei file salvati.
     saved: Vec<String>,
+    /// Percorsi dalla cartella dei documenti.
+    paths: Vec<String>,
     is_full: bool,
     is_gone: bool,
     disks: Vec<Disk>,
@@ -67,6 +69,11 @@ impl Owner for Shared {
 
     fn saved(&mut self, name: &str) {
         self.0.borrow_mut().saved.push(name.into());
+    }
+
+    fn give_path(&mut self, path: &str) -> Result<(), String> {
+        self.0.borrow_mut().paths.push(path.into());
+        Ok(())
     }
 
     fn is_gone(&self) -> bool {
@@ -514,4 +521,33 @@ fn a_small_window_saves() {
     window.resize(nova_file_chooser::MINIMUM);
     window.click(Role::Button, "Salva");
     assert_eq!(window.saved(), ["onda.wav"]);
+}
+
+#[test]
+fn who_can_use_the_documents_learns_the_path() {
+    let wanted = Wanted::new(&["txt"], 1).unwrap();
+    let mut window = Window::with("percorso", Request::OpenPath(wanted), true);
+    assert!(window.says("«Impostazioni» può già usare i tuoi documenti"));
+    assert!(!window.says(STICK), "il permesso riguarda i documenti");
+    window.click(Role::ListItem, "Suoni");
+    window.click(Role::ListItem, "note.txt");
+    window.click(Role::Button, "Scegli");
+    assert!(window.chooser.is_finished());
+    assert_eq!(window.world.0.borrow().paths, ["Suoni/note.txt"]);
+    assert!(window.received().is_empty());
+}
+
+#[test]
+fn a_path_for_a_new_file_never_replaces_another() {
+    let request = Request::SavePath("lettera.txt".into());
+    let mut window = Window::with("percorso-nuovo", request, true);
+    window.click(Role::Button, "Salva");
+    assert!(window.says("«lettera.txt» esiste già"));
+    assert!(!window.chooser.is_finished());
+    window.click(Role::ListItem, "Suoni");
+    window.click(Role::Button, "Salva");
+    assert!(window.chooser.is_finished());
+    assert_eq!(window.world.0.borrow().paths, ["Suoni/lettera.txt"]);
+    // Il file lo crea l'applicazione.
+    assert!(!fs::exists(window.folder.join("documenti/Suoni/lettera.txt")).unwrap());
 }

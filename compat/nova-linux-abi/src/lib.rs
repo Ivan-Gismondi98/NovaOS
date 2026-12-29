@@ -12,6 +12,7 @@ mod addresses;
 mod alsa;
 mod areas;
 mod calls;
+mod dialogs;
 mod executable;
 mod names;
 mod paths;
@@ -25,6 +26,7 @@ pub use addresses::{IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write
 pub use alsa::{PARAMETERS_LENGTH, SoundPlan, choose_parameters, refine_parameters};
 pub use areas::{Action, Area, Areas, NoSpace};
 pub use calls::{Errno, encode, name, number};
+pub use dialogs::{DIALOGS_PATH, Dialog};
 pub use executable::{Executable, ProgramError, Segment};
 pub use names::{Failure, Question};
 pub use paths::{MAX_PATH, Paths, Place, absolute};

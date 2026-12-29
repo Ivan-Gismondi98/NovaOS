@@ -11,6 +11,7 @@
 extern crate alloc;
 
 mod calls;
+mod dialogs;
 mod files;
 mod load;
 mod local;
@@ -26,6 +27,7 @@ mod threads;
 mod wayland;
 
 use alloc::rc::Rc;
+use alloc::vec::Vec;
 use core::arch::naked_asm;
 
 use nova_rt::heap::Heap;
@@ -77,6 +79,7 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         terminal,
         shared,
         streams,
+        chooser,
     } = environment;
     // Senza un terminale il programma può comunque funzionare.
     let terminal = terminal.and_then(|channel| Terminal::connect(channel).ok());
@@ -103,6 +106,10 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     let mut arguments = arguments.into_iter();
     let translator = arguments.next().unwrap_or_default();
     let path = arguments.next().unwrap_or_default();
+    if let Some(chooser) = chooser {
+        let arguments: Vec<_> = arguments.collect();
+        dialogs::run(chooser, &arguments, &mut files);
+    }
     let (number, parent) = match number {
         0 => (FIRST, processes::OUTSIDE),
         _ => (number, parent),
