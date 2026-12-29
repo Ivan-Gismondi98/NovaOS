@@ -4,7 +4,7 @@ use core::ops::RangeInclusive;
 
 use nova_abi::{Call, CallError, START_VERSION, StartHeader};
 
-pub use nova_abi::{Limits, Outcome, Priority, Usage};
+pub use nova_abi::{Limits, Outcome, Priority, Profile, Usage};
 
 use crate::call;
 use crate::ipc::{Event, Handle, simple};

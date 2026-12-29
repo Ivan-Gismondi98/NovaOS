@@ -29,6 +29,20 @@ Un processo e tutti quelli che avvia possono formare un gruppo, anche dentro un 
 
 I thread del kernel e i componenti di base non appartengono a un gruppo.
 
+## Profili di sistema
+
+Un profilo cambia quanto spazio ha il lavoro in secondo piano, cioè le classi `Background` e `Idle`. Le altre classi non cambiano, e nessuna resta senza tempo. Le scelte e i motivi sono nella [decisione 0285](../decisions/0285-profili-di-sistema.md).
+
+| Profilo | `Background` rispetto a un thread interattivo | `Idle` | Limite per il secondo piano |
+|---|---:|---:|---|
+| `Balanced` | 1/8 | 1/64 | Nessuno |
+| `Performance` | 1/32 | 1/256 | Nessuno |
+| `Efficiency` | 1/8 | 1/64 | 25 ms ogni 100 ms per processore, anche se è libero |
+
+Il limite si conta su tutti i processori insieme. Chi ha atteso per il limite non recupera poi il tempo a danno delle applicazioni. Lo cambia la chiamata [`SetProfile`](processi.md#chiamate-al-kernel).
+
+Quando nessun thread è pronto il processore si ferma con `HLT` fino al prossimo interrupt.
+
 ## Componenti
 
 | Parte | Dove | Compito |
@@ -58,7 +72,18 @@ Controprove: senza interruzione a fine turno o ignorando i risvegli anticipati, 
 
 Scenario `quote`: un gruppo con 4 thread e un quarto di processore ne usa 250 millesimi su due processori quasi liberi; 12 thread di un gruppo e uno solo di un altro ricevono lo stesso tempo.
 
+Scenario `profili`: un programma in secondo piano per processore, da solo e insieme a un'applicazione che non si ferma mai, su due processori. Una misura:
+
+| Profilo | Da solo | Conteso | Applicazioni |
+|---|---:|---:|---:|
+| `Balanced` | 100% | 11% | 89% |
+| `Performance` | 100% | 2% | 98% |
+| `Efficiency` | 25% | 11% | 89% |
+
+Se il computer che ospita QEMU è molto occupato, i suoi ritardi contano come tempo usato: con `Efficiency` la quota contesa può scendere fino al 7%.
+
 ## Limiti attuali
 
+- I profili Gaming, Creative e Development mancano. Il consumo in watt non si può misurare in QEMU.
 - Nessuna eredità della priorità nei mutex.
 - Un errore in un thread del kernel ferma tutto il sistema.

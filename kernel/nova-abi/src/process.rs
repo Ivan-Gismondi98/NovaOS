@@ -45,6 +45,30 @@ impl Priority {
     }
 }
 
+/// Profilo di sistema: quanto spazio ha il lavoro in secondo piano, cioè quello avviato con [`Priority::Background`] o
+/// [`Priority::Idle`]. Non cambia i programmi ordinari né quelli con una scadenza.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u64)]
+pub enum Profile {
+    #[default]
+    Balanced = 0,
+    /// Il secondo piano cede quasi tutto il tempo conteso.
+    Performance = 1,
+    /// Il secondo piano usa al massimo un quarto dei processori, anche se sono liberi.
+    Efficiency = 2,
+}
+
+impl Profile {
+    pub const ALL: [Self; 3] = [Self::Balanced, Self::Performance, Self::Efficiency];
+
+    #[must_use]
+    pub fn from_number(number: u64) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|profile| *profile as u64 == number)
+    }
+}
+
 /// Limiti di un processo e di tutti quelli che avvierà, considerati insieme. Quelli di chi lo avvia
 /// valgono comunque. Con almeno un limite il processo e i suoi discendenti ricevono, tutti insieme, il
 /// tempo di un solo thread di chi lo ha avviato.
@@ -221,6 +245,15 @@ mod tests {
             assert_eq!(Priority::from_number(priority as u32), Some(priority));
         }
         assert_eq!(Priority::from_number(5), None);
+    }
+
+    #[test]
+    fn unknown_profiles_are_refused() {
+        for profile in Profile::ALL {
+            assert_eq!(Profile::from_number(profile as u64), Some(profile));
+        }
+        assert_eq!(Profile::from_number(3), None);
+        assert_eq!(Profile::from_number(u64::MAX), None);
     }
 
     #[test]

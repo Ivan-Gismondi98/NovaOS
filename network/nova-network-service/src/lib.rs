@@ -11,12 +11,14 @@ mod card;
 mod connection;
 mod guard;
 mod messages;
+mod names;
 mod network;
 mod tunnel;
 
 use core::time::Duration;
 
 use network::Client;
+use nova_net_protocol::names::TRANSLATOR;
 use nova_net_protocol::{Access, PROTOCOL, TUNNEL_SERVICE};
 use nova_rt::CallError;
 use nova_rt::ipc::Handle;
@@ -50,6 +52,7 @@ impl Service for Network {
         // Chi è collegato dal gestore ha tutti i permessi: i limiti li decide chi consegna un canale ad altri.
         let mut client = self.add_client(Access::ALL, None);
         client.is_vpn = name == TUNNEL_SERVICE;
+        client.is_translator = name == TRANSLATOR;
         Some(client)
     }
 

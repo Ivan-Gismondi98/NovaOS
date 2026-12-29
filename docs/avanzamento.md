@@ -82,7 +82,8 @@ Peso 2, conclusa.
 - QEMU, `thread-programmi`: più thread nello stesso programma
 - QEMU, `quote`: limiti di memoria, thread e tempo
 - QEMU, `isolamento`: istruzioni AVX nei programmi, con registri separati
-- da fare: profili di sistema, per esempio Efficiency e Gaming
+- QEMU, `profili`: profili di sistema Balanced, Performance ed Efficiency, scelti nelle Impostazioni
+- da fare: profili di sistema Gaming, Creative e Development
 
 ## Fase 6: Comunicazione e servizi isolati
 
@@ -179,7 +180,8 @@ Peso 4, conclusa.
 - QEMU, `impostazioni-vpn`: VPN aggiunta da un file nelle Impostazioni e accesa dai Controlli rapidi
 - QEMU, `permessi`: firewall con regole e reti pubbliche o private
 - QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
-- da fare: nomi DNS cifrati e altre protezioni della riservatezza
+- QEMU, `nomi-cifrati`: nomi DNS cifrati con il server scelto da un amministratore, mai in chiaro
+- da fare: altre protezioni della riservatezza, come l'indirizzo della scheda diverso in ogni rete e il nome del sito nascosto all'inizio delle connessioni
 - da fare: Network Performance Engine
 
 ## Fase 11: Audio

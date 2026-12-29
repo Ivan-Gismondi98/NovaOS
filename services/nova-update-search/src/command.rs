@@ -37,7 +37,8 @@ pub fn start(network: Network, updates: Updates) -> io::Result<(Child, Search)> 
         .env_clear()
         .stdin(Stdio::null())
         .folder(FOLDER, Path::new(DATA), true)
-        .share_memory(MEMORY);
+        .share_memory(MEMORY)
+        .in_background();
     for (name, channel) in [
         (nova_net_client::SERVICE, network.0),
         (nova_update_client::SERVICE, updates.0),

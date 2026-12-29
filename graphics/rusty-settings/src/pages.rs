@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nova_interaction::Operation;
-use nova_preferences::{Appearance, Preferences, Transparency};
+use nova_preferences::{Appearance, Energy, Preferences, Transparency};
 use nova_ui::TransparencyCost;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::{Color, DockPlacement, DockSize, MinuteOfDay, Motion, ResolvedTheme, base};
@@ -41,7 +41,7 @@ pub(crate) fn initial(page: Page) -> &'static str {
         Page::Desktop => {
             "dock = tema\ndimensione-dock = 100%\npulsanti-finestre = sinistra\nblocco-automatico = 10\n"
         }
-        Page::Screens => "ingrandimento = 100%\nspegni-schermo = 15\n",
+        Page::Screens => "ingrandimento = 100%\nspegni-schermo = 15\nenergia = equilibrato\n",
         Page::Time => "fuso-orario = Europe/Rome\n",
         Page::Gestures
         | Page::Keyboard
@@ -193,6 +193,21 @@ pub(crate) const SLEEP: Choice = Choice {
     values: &DELAYS,
     selected: |preferences| delay(preferences.sleep_after),
 };
+pub(crate) const ENERGY: Choice = Choice {
+    id: WidgetId::new("energia"),
+    name: "energia",
+    title: "Profilo di sistema",
+    values: &[
+        ("equilibrato", "Equilibrato"),
+        ("prestazioni", "Prestazioni"),
+        ("efficienza", "Efficienza"),
+    ],
+    selected: |preferences| match preferences.energy {
+        Energy::Balanced => 0,
+        Energy::Performance => 1,
+        Energy::Efficiency => 2,
+    },
+};
 pub(crate) const CHOICES: &[Choice] = &[
     MODE,
     DARK_THEME,
@@ -203,6 +218,7 @@ pub(crate) const CHOICES: &[Choice] = &[
     WINDOW_BUTTONS,
     LOCK,
     SLEEP,
+    ENERGY,
 ];
 
 /// Colori proposti: nome, valore e campione.
@@ -323,7 +339,7 @@ fn transparency(preferences: &Preferences, cost: Option<TransparencyCost>) -> St
         text += &format!(
             " Su questo computer ogni immagine a schermo intero richiede {with} invece di {without}: {more} in più."
         );
-        if preferences.transparency == Transparency::Auto {
+        if preferences.measures_transparency() {
             let choice = if cost.is_affordable() {
                 "la accende perché non supera"
             } else {
@@ -331,6 +347,9 @@ fn transparency(preferences: &Preferences, cost: Option<TransparencyCost>) -> St
             };
             text += &format!(" Auto {choice} {limit}, metà del tempo tra due immagini.");
         }
+    }
+    if preferences.transparency == Transparency::Auto && !preferences.measures_transparency() {
+        text += " Auto la spegne finché il profilo di sistema è Efficienza.";
     }
     if preferences.increased_contrast {
         text += " Con il contrasto aumentato resta sempre spenta.";

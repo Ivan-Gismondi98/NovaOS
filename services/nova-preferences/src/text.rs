@@ -6,7 +6,7 @@ use nova_theme::{
     Color, DockPlacement, DockSize, MinuteOfDay, Motion, TextScale, ThemeError, ThemeId, themes,
 };
 
-use crate::{Appearance, Preferences, TimeZone, Transparency};
+use crate::{Appearance, Energy, Preferences, TimeZone, Transparency};
 
 /// Byte di un testo, al massimo.
 pub const MAX_TEXT: usize = 1000;
@@ -35,6 +35,11 @@ const DOCKS: [(&str, Option<DockPlacement>); 3] = [
     ("tema", None),
     ("basso", Some(DockPlacement::Bottom)),
     ("lato", Some(DockPlacement::Side)),
+];
+const ENERGIES: [(&str, Energy); 3] = [
+    ("equilibrato", Energy::Balanced),
+    ("prestazioni", Energy::Performance),
+    ("efficienza", Energy::Efficiency),
 ];
 const DELAYS: [(&str, Option<u8>); 6] = [
     ("mai", None),
@@ -238,6 +243,10 @@ impl Preferences {
                     self.has_buttons_on_right = find(&BUTTON_SIDES, value)?;
                     17
                 }
+                "energia" => {
+                    self.energy = find(&ENERGIES, value)?;
+                    18
+                }
                 _ if skips_unknown => continue,
                 _ => return Err(Error::Name),
             };
@@ -306,6 +315,7 @@ impl fmt::Display for Preferences {
             "ingrandimento",
             format_args!("{}", name(&ZOOMS, &self.zoom)),
         )?;
-        line("fuso-orario", format_args!("{}", self.time_zone.name()))
+        line("fuso-orario", format_args!("{}", self.time_zone.name()))?;
+        line("energia", format_args!("{}", name(&ENERGIES, &self.energy)))
     }
 }

@@ -140,6 +140,14 @@ pub fn correct_date(machine: &ipc::Handle, seconds: i64) -> Result<(), CallError
     .map(drop)
 }
 
+/// Cambia il profilo di sistema, per tutti i programmi. Serve l'handle dell'intero computer con il diritto
+/// [`Rights::WRITE`].
+pub fn set_profile(machine: &ipc::Handle, profile: process::Profile) -> Result<(), CallError> {
+    let arguments = [machine.raw(), profile as u64, 0];
+    // SAFETY: la chiamata non usa memoria.
+    unsafe { call(Call::SetProfile as u64, arguments) }.map(drop)
+}
+
 /// Riempie `target` con numeri casuali, adatti anche alla sicurezza: quelli del processore o, se non ne offre, quelli
 /// raccolti dal kernel. L'errore è [`CallError::Unavailable`] se nessuno dei due ne ha.
 pub fn random(target: &mut [u8]) -> Result<(), CallError> {

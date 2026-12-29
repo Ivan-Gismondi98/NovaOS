@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use core::time::Duration;
 
-use nova_abi::{Outcome as ProgramOutcome, PROCESS_THREADS};
+use nova_abi::{Outcome as ProgramOutcome, PROCESS_THREADS, Profile};
 use nova_boot_protocol::BootInfo;
 use nova_hal::{Access, Fault, Lock, Outcome, PAGE_SIZE};
 use nova_iommu::Tables;
@@ -98,6 +98,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "condivisa" => check_shared_memory(info),
         "servizi" => check_services(info),
         "quote" => check_quotas(info),
+        "profili" => check_profiles(info),
         "dispositivi" => check_devices(info),
         "chiamate" => check_random_calls(info),
         "driver" => check_drivers(info),
@@ -212,6 +213,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "scorciatoie"
         | "fuso-orario"
         | "ora-di-rete"
+        | "nomi-cifrati"
         | "ingrandimento"
         | "notifiche"
         | "controlli"
@@ -1635,6 +1637,76 @@ fn check_group_shares(file: &[u8]) {
     }
     assert!(idle * 10 < *first, "processo Idle troppo veloce");
     processes.iter().for_each(|process| end(process));
+}
+
+/// Il lavoro in secondo piano di programmi veri, con ogni profilo: conteso con le applicazioni e da solo.
+fn check_profiles(info: &BootInfo<'_>) {
+    let file = module(info, "programma");
+    let processors = nova_hal::online_processors();
+    let start = |class| -> Vec<_> {
+        (0..processors)
+            .map(|_| spin(file, 1, class, UNLIMITED))
+            .collect()
+    };
+    let time = |processes: &[Arc<Process>]| -> u64 {
+        processes
+            .iter()
+            .map(|process| process.processor_time())
+            .sum()
+    };
+    let mut results = Vec::new();
+    // Alla fine si torna al primo: un profilo non deve lasciare tracce.
+    for profile in [
+        Profile::Balanced,
+        Profile::Performance,
+        Profile::Efficiency,
+        Profile::Balanced,
+    ] {
+        let background = start(Class::Background);
+        threads::set_profile(profile);
+        sleep(200);
+        let measure = |processes: &[Arc<Process>]| {
+            let (before, begin) = (time(processes), time::now());
+            sleep(3000);
+            let whole = (time::now() - begin).as_nanos() as u64 * processors as u64;
+            (time(processes) - before) * 1000 / whole
+        };
+        let alone = measure(&background);
+        let foreground = start(Class::Interactive);
+        sleep(200);
+        let before = time(&foreground);
+        let begin = time::now();
+        let contended = measure(&background);
+        let whole = (time::now() - begin).as_nanos() as u64 * processors as u64;
+        let first = (time(&foreground) - before) * 1000 / whole;
+        println!(
+            "{profile:?}: secondo piano {alone} millesimi da solo e {contended} con applicazioni che ne usano {first}"
+        );
+        foreground.iter().for_each(|process| end(process));
+        background.iter().for_each(|process| end(process));
+        results.push([alone, contended, first]);
+    }
+    let [balanced, performance, efficiency, again] = results[..] else {
+        panic!("misure assenti");
+    };
+    for [alone, contended, first] in [balanced, again] {
+        assert!(alone > 900, "processori lasciati liberi");
+        assert!((80..=140).contains(&contended), "quota diversa da un nono");
+        assert!(first > 800, "applicazioni rallentate");
+    }
+    let [alone, contended, first] = performance;
+    assert!(alone > 900, "processori lasciati liberi");
+    assert!(
+        (10..=50).contains(&contended),
+        "quota diversa da un trentatreesimo"
+    );
+    assert!(first > balanced[2], "applicazioni non favorite");
+    let [alone, contended, first] = efficiency;
+    assert!((200..=270).contains(&alone), "limite diverso da un quarto");
+    // Il limite è più alto, ma un ritardo del computer ospite conta come tempo usato: basta che nessuno resti fermo.
+    assert!((40..=140).contains(&contended), "secondo piano fermo");
+    assert!(first > 800, "applicazioni rallentate");
+    println!("Profili provati");
 }
 
 /// Un programma che ne avvia altri senza fine si ferma al proprio limite, e gli altri lavorano.

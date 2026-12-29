@@ -1,0 +1,293 @@
+//! Il servizio: riceve dal servizio di rete il server scelto e le domande, e le affida a un altro thread per rispondere
+//! intanto al gestore.
+
+use std::cell::Cell;
+use std::fs;
+use std::io::{self, ErrorKind, Read, Write};
+use std::mem::ManuallyDrop;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use std::time::Duration;
+
+use nova_net_client::names::{Answer, Order, State, send_answer};
+use nova_net_client::{Addresses, Error as NetworkError, Network, Stream};
+use nova_rt::CallError;
+use nova_rt::ipc::{Channel, Handle};
+use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
+use nova_tls::Client;
+
+use crate::{Connection, Error, Kind, PORT};
+
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
+/// Dopo un'interruzione del servizio di rete.
+const RECONNECT: Duration = Duration::from_secs(2);
+/// Tempo per collegarsi al server e riconoscerlo.
+const OPENING: Duration = Duration::from_secs(8);
+/// Tempo per una risposta.
+const ANSWER: Duration = Duration::from_secs(5);
+const AUTHORITIES: &str = "/autorita";
+
+pub struct Translator {
+    client: Client,
+    /// Il servizio di rete, e chi lavora per lui. Chiudendo il canale delle richieste il thread finisce.
+    link: Option<(Arc<Channel>, Sender<Task>)>,
+}
+
+/// Il server scelto e il nome del suo certificato.
+type Server = (IpAddr, String);
+
+/// Lavoro per l'altro thread.
+enum Task {
+    /// Il server scelto è un altro, o nessuno.
+    Use(Option<Server>),
+    Ask(u16, String),
+}
+
+#[derive(Debug)]
+pub enum Problem {
+    Call(CallError),
+    Authorities(io::Error),
+}
+
+impl From<CallError> for Problem {
+    fn from(error: CallError) -> Self {
+        Self::Call(error)
+    }
+}
+
+/// Autorità riconosciute da tutti, più quelle nella cartella.
+fn client(folder: Option<Handle>) -> io::Result<Client> {
+    let Some(folder) = folder else {
+        return Client::public();
+    };
+    std::os::nova::attach_folder(AUTHORITIES, ManuallyDrop::new(folder).raw())?;
+    let mut others = Vec::new();
+    for entry in fs::read_dir(AUTHORITIES)? {
+        others.push(fs::read(entry?.path())?);
+    }
+    let others: Vec<&[u8]> = others.iter().map(Vec::as_slice).collect();
+    Client::public_and(&others)
+}
+
+impl Service for Translator {
+    /// Nessuno può chiedere nulla a questo servizio: è lui a collegarsi a quello di rete.
+    const PROTOCOL: u32 = 0;
+    const HAS_RESOURCES: bool = true;
+    type Client = ();
+    type Error = Problem;
+
+    fn start(_: &mut Manager, [folder, ..]: Resources) -> Result<Self, Problem> {
+        Ok(Self {
+            client: client(folder).map_err(Problem::Authorities)?,
+            link: None,
+        })
+    }
+
+    fn connect(&mut self, _: &str) -> Option<()> {
+        None
+    }
+
+    fn handle(
+        &mut self,
+        _: &mut Manager,
+        (): &mut (),
+        _: Request,
+        _: &mut [u8; MAX_MESSAGE],
+    ) -> Result<Reply<()>, Problem> {
+        Ok(Reply::new(0))
+    }
+
+    fn events(&self) -> impl Iterator<Item = &Handle> {
+        self.link.iter().map(|(channel, _)| &channel.0)
+    }
+
+    fn timeout(&mut self) -> Option<Duration> {
+        self.link.is_none().then_some(RECONNECT)
+    }
+
+    fn update(&mut self, manager: &mut Manager) -> Result<(), Problem> {
+        if self.link.is_none() {
+            let network = manager.connect(nova_net_client::SERVICE)?.map(Network);
+            self.link = network.and_then(|network| self.join(network));
+        }
+        if let Some((channel, tasks)) = &self.link
+            && forward(channel, tasks).is_err()
+        {
+            self.link = None;
+        }
+        Ok(())
+    }
+}
+
+/// Consegna all'altro thread ciò che è arrivato.
+fn forward(channel: &Channel, tasks: &Sender<Task>) -> Result<(), CallError> {
+    let mut buffer = [0; nova_net_client::MAX_LENGTH];
+    loop {
+        let received = match channel.receive(&mut buffer, Some(Duration::ZERO)) {
+            Ok(received) => received,
+            Err(CallError::TimedOut) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let order = Order::decode(received.kind, &buffer[..received.length]);
+        let task = match order.ok_or(CallError::Argument)? {
+            Order::Use(server) => Task::Use(server.map(|(address, name)| (address, name.into()))),
+            Order::Ask(id, name) => Task::Ask(id, name.into()),
+        };
+        tasks.send(task).map_err(|_| CallError::Closed)?;
+    }
+}
+
+impl Translator {
+    fn join(&self, network: Network) -> Option<(Arc<Channel>, Sender<Task>)> {
+        let channel = Arc::new(network.serve_names().ok()?);
+        let (sender, tasks) = mpsc::channel();
+        let worker = Worker {
+            client: self.client.clone(),
+            network,
+            channel: Arc::clone(&channel),
+            server: None,
+            connection: None,
+            next: 0,
+        };
+        thread::spawn(move || worker.run(&tasks));
+        Some((channel, sender))
+    }
+}
+
+struct Worker {
+    client: Client,
+    network: Network,
+    /// Verso il servizio di rete.
+    channel: Arc<Channel>,
+    server: Option<Server>,
+    connection: Option<Connection<Limited>>,
+    /// Numero della prossima domanda. In una connessione cifrata non serve che sia imprevedibile.
+    next: u16,
+}
+
+impl Worker {
+    fn run(mut self, tasks: &Receiver<Task>) {
+        while let Ok(task) = tasks.recv() {
+            let is_told = match task {
+                Task::Use(server) => {
+                    self.connection = None;
+                    self.server = server;
+                    // Ci si collega subito: chi ha scelto il server vuole sapere se funziona.
+                    self.server.is_none() || {
+                        let result = self.open();
+                        self.tell(&Answer::State(state(result)))
+                    }
+                }
+                Task::Ask(id, name) => {
+                    let result = self.translate(&name);
+                    let addresses = result.iter().flatten().copied();
+                    let is_told = self.tell(&Answer::Addresses(id, Addresses::new(addresses)));
+                    is_told && self.tell(&Answer::State(state(result.map(drop))))
+                }
+            };
+            if !is_told {
+                return;
+            }
+        }
+    }
+
+    fn tell(&self, answer: &Answer) -> bool {
+        send_answer(&self.channel, answer, TIMEOUT).is_ok()
+    }
+
+    fn open(&mut self) -> Result<(), Error> {
+        let (address, name) = self.server.as_ref().ok_or(Error::Network)?;
+        let end = Cell::new(nova_rt::now() + OPENING);
+        let remote = SocketAddr::new(*address, PORT);
+        let stream = self.network.connect(remote, Some(OPENING));
+        let stream = stream.map_err(|_| Error::Network)?;
+        let connection = Connection::open(&self.client, name, Limited { stream, end })?;
+        self.connection = Some(connection);
+        Ok(())
+    }
+
+    /// Un server chiude le connessioni ferme: una vecchia che non funziona si riapre, una volta sola.
+    fn translate(&mut self, name: &str) -> Result<Vec<IpAddr>, Error> {
+        let was_open = self.connection.is_some();
+        match self.ask(name) {
+            Err(Error::Network) if was_open => self.ask(name),
+            result => result,
+        }
+    }
+
+    fn ask(&mut self, name: &str) -> Result<Vec<IpAddr>, Error> {
+        if self.connection.is_none() {
+            self.open()?;
+        }
+        let status = self.network.status().map_err(|_| Error::Network)?;
+        let has_v6 = status.addresses_v6[0].is_some();
+        let has_v4 = status.address.is_some();
+        // Prima IPv4, se la rete lo usa.
+        let kinds = [(Kind::V4, has_v4), (Kind::V6, has_v6)];
+        let mut found = Vec::new();
+        for (kind, _) in kinds.into_iter().filter(|(_, is_used)| *is_used) {
+            self.next = self.next.wrapping_add(1);
+            let connection = self.connection.as_mut().ok_or(Error::Network)?;
+            connection.channel().end.set(nova_rt::now() + ANSWER);
+            match connection.ask(self.next, name, kind) {
+                Ok(addresses) => found.extend(addresses),
+                Err(Error::Name) => return Ok(Vec::new()),
+                Err(error) => {
+                    self.connection = None;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+fn state(result: Result<(), Error>) -> State {
+    match result {
+        Ok(()) | Err(Error::Name) => State::Ready,
+        Err(Error::Network) => State::Unreachable,
+        Err(Error::Certificate) => State::Certificate,
+        Err(Error::Date) => State::Date,
+        Err(Error::Server) => State::Server,
+    }
+}
+
+/// Una connessione che non attende oltre un certo istante.
+struct Limited {
+    stream: Stream,
+    end: Cell<Duration>,
+}
+
+fn failed(error: NetworkError) -> io::Error {
+    match error {
+        NetworkError::TimedOut => ErrorKind::TimedOut,
+        _ => ErrorKind::ConnectionAborted,
+    }
+    .into()
+}
+
+impl Limited {
+    fn left(&self) -> Option<Duration> {
+        Some(self.end.get().saturating_sub(nova_rt::now()))
+    }
+}
+
+impl Read for Limited {
+    fn read(&mut self, target: &mut [u8]) -> io::Result<usize> {
+        let left = self.left();
+        self.stream.receive(target, left).map_err(failed)
+    }
+}
+
+impl Write for Limited {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let left = self.left();
+        self.stream.send(data, left).map_err(failed)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
