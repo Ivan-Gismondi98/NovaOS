@@ -92,7 +92,7 @@ impl<const N: usize> GpuManager<N> {
 
 #[cfg(test)]
 mod tests {
-    use nova_driver_manifest::{FRAMEWORK, Match, architecture};
+    use nova_driver_manifest::{FRAMEWORK, Match, architecture, matches};
 
     use super::*;
 
@@ -116,7 +116,7 @@ mod tests {
             version: [0, 1, 0],
             framework: FRAMEWORK,
             architectures: architecture::CURRENT,
-            devices: [Some(device), None, None, None],
+            devices: matches([device]),
             memory_access: false,
             is_realtime: false,
             pages: 1,

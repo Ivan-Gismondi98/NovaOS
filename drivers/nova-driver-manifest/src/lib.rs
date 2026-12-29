@@ -155,7 +155,23 @@ pub enum Match {
     },
 }
 
-pub const MAX_MATCHES: usize = 4;
+pub const MAX_MATCHES: usize = 12;
+
+/// Elenco per [`Manifest::devices`].
+///
+/// # Panics
+///
+/// Se i dispositivi sono più di [`MAX_MATCHES`].
+#[must_use]
+pub const fn matches<const COUNT: usize>(devices: [Match; COUNT]) -> [Option<Match>; MAX_MATCHES] {
+    let mut list = [None; MAX_MATCHES];
+    let mut index = 0;
+    while index < COUNT {
+        list[index] = Some(devices[index]);
+        index += 1;
+    }
+    list
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Manifest<'a> {
@@ -315,18 +331,16 @@ mod tests {
         version: [1, 20, 300],
         framework: FRAMEWORK,
         architectures: architecture::X86_64 | architecture::AARCH64,
-        devices: [
-            Some(Match::Model {
+        devices: matches([
+            Match::Model {
                 vendor: 0x1af4,
                 device: 0x1042,
-            }),
-            Some(Match::Class {
+            },
+            Match::Class {
                 class: 1,
                 subclass: 8,
-            }),
-            None,
-            None,
-        ],
+            },
+        ]),
         memory_access: true,
         is_realtime: true,
         pages: 70_000,

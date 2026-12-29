@@ -103,7 +103,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "driver" => check_drivers(info),
         "disco" | "disco-nvme" => check_disks(info),
         "disco-sata" => check_sata(info),
-        "rete" | "rete-intel" | "rete-intel-server" => check_network(info),
+        "rete" | "rete-intel" | "rete-intel-server" | "rete-realtek" => check_network(info),
         "audio" | "audio-hda" => check_sound(info),
         "audio-usb" => check_usb_sound(info),
         "schermo-avvio" => check_firmware_screen(info),
@@ -224,7 +224,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "voce-naturale"
         | "voce-riserva"
         | "inattivita"
-        | "portatile" => {
+        | "portatile"
+        | "portatile-bios" => {
             check_sessions(info);
             power::off()
         }
@@ -1857,8 +1858,13 @@ fn check_sata(info: &BootInfo<'_>) {
 }
 
 fn network_card() -> Object {
-    /// VirtIO e le due schede Intel.
-    const CARDS: [(u16, u16); 3] = [(0x1af4, 0x1041), (0x8086, 0x10d3), (0x8086, 0x10c9)];
+    /// VirtIO, due schede Intel e una Realtek.
+    const CARDS: [(u16, u16); 4] = [
+        (0x1af4, 0x1041),
+        (0x8086, 0x10d3),
+        (0x8086, 0x10c9),
+        (0x10ec, 0x8139),
+    ];
     let is_card =
         |device: &Arc<Device>| CARDS.contains(&(device.function.vendor, device.function.device));
     let card = device::all().into_iter().find(is_card);

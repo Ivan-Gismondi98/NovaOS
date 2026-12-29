@@ -6,6 +6,7 @@ mod exceptions;
 mod interrupts;
 mod keyboard;
 mod paging;
+mod pci;
 mod port;
 mod processors;
 mod registers;
@@ -32,6 +33,7 @@ pub use interrupts::{
 };
 pub use keyboard::KeyboardController;
 pub use paging::{AddressSpace, activate_space, enable_protections};
+pub use pci::PciPorts;
 pub(crate) use processors::serve_requests;
 pub use processors::{
     flush_all_processors, is_online, online_processors, processor_index, stop_other_processors,
@@ -86,6 +88,13 @@ pub fn entry_pages() -> impl Iterator<Item = (u64, Access)> {
     iter::once(gates).chain(segments::entry_pages().map(|page| (page, Access::READ_WRITE)))
 }
 
+/// Cicli contati dal processore. Un altro processore può essere un po' indietro.
+#[must_use]
+pub fn cycles() -> u64 {
+    // SAFETY: legge un contatore presente su ogni processore a 64 bit.
+    unsafe { core::arch::x86_64::_rdtsc() }
+}
+
 /// Numero difficile da prevedere, per scegliere gli indirizzi dei programmi.
 ///
 /// Se il processore non ha un generatore proprio il valore dipende solo dall'istante: non è adatto a
@@ -105,8 +114,7 @@ pub fn random_address_bits() -> u64 {
             }
         }
     }
-    // SAFETY: legge un contatore presente su ogni processore a 64 bit.
-    let mut value = unsafe { core::arch::x86_64::_rdtsc() };
+    let mut value = cycles();
     // Distribuisce i bit bassi, i più variabili, su tutto il valore.
     value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);

@@ -73,7 +73,7 @@ La password compare come punti, anche per un lettore dello schermo. La schermata
 - Per un nome inventato valgono gli stessi tempi, le stesse risposte e le stesse attese: così non si scopre quali utenti esistono.
 - La memoria dei messaggi viene azzerata dopo ogni risposta.
 
-I numeri casuali arrivano dal processore. Se non li offre, il servizio rifiuta di creare password e biglietti.
+I numeri casuali arrivano dal processore o, se non li offre, [dal kernel](../kernel/processi.md#numeri-casuali). Se nessuno dei due ne ha, il servizio rifiuta di creare password e biglietti.
 
 ## Cartelle personali
 

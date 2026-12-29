@@ -117,9 +117,9 @@ Non è nel repository: `cargo nova` lo scarica e lo copia nelle immagini. Vedere
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |
 |---|---|---|---|---|---|---|
-| Limine, `BOOTX64.EFI` | 12.11.3 | BSD-2-Clause; include parti 0BSD, BSD-2-Clause, MIT, Apache-2.0, CC0-1.0 | https://github.com/Limine-Bootloader/Limine | Carica il kernel | Nessuna | 26 dicembre 2026 |
+| Limine, `BOOTX64.EFI`, `limine-bios.sys` e `limine-bios-hdd.h` | 12.11.3 | BSD-2-Clause; include parti 0BSD, BSD-2-Clause, MIT, Apache-2.0, CC0-1.0 e, solo per BIOS, CC-BY-3.0 | https://github.com/Limine-Bootloader/Limine | Carica il kernel | Nessuna | 26 dicembre 2026 |
 
-Il file `3RDPARTY.md` del rilascio elenca i componenti di Limine e i loro avvisi. Vi compare anche un decodificatore derivato da codice CC-BY-3.0, ma riguarda la versione per BIOS, che NOVA non usa. Chi distribuisce un'immagine deve includere i file `LICENSE` e `3RDPARTY.md`. Oggi le immagini non vengono distribuite.
+Il file `3RDPARTY.md` del rilascio elenca i componenti di Limine e i loro avvisi. Vi compare anche un decodificatore derivato da codice CC-BY-3.0, che riguarda solo la versione per BIOS, usata dalla [chiavetta](../docs/decisions/0291-chiavetta-per-computer-senza-uefi.md): chiede di citare l'autore. Chi distribuisce un'immagine deve includere i file `LICENSE` e `3RDPARTY.md`. Oggi le immagini non vengono distribuite.
 
 Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del protocollo Limine, pubblicata con licenza 0BSD.
 

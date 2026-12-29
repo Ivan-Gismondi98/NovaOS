@@ -165,6 +165,7 @@ Peso 4, conclusa.
 - QEMU, `permessi`: UDP, IPv6 e nomi DNS
 - QEMU, `permessi`: rete, rete locale e connessioni in ingresso solo con il permesso
 - QEMU, `rete-intel`: driver per le schede Intel 82574L e 82576
+- QEMU, `rete-realtek`: driver per le schede Realtek, provato con la sola 8139C+
 - QEMU, `schede-a-caldo`: schede di rete collegate e tolte senza chiudere le connessioni
 - da fare: schede di rete dei computer attuali, provate su hardware
 - da fare: Wi-Fi con WPA2 e WPA3
@@ -361,6 +362,8 @@ Peso 3, in corso.
 - QEMU, `installazione-voce`: installazione con la sola tastiera e la voce del lettore dello schermo
 - QEMU, `sistema-usb`: sistema avviato da una chiavetta USB, che riprende se viene tolta e ricollegata
 - QEMU, `portatile`: file per una chiavetta con il sistema completo, che conserva utenti e file
+- QEMU, `portatile-bios`: la stessa chiavetta nei computer senza firmware UEFI, con processori senza numeri casuali
+- da fare: installazione sul disco dei computer senza firmware UEFI
 - QEMU, `copie`: copie di sicurezza automatiche su un disco esterno ext4
 - QEMU, `impostazioni-copie`: scelta del disco delle copie e ripristino dei documenti dalle Impostazioni
 - QEMU, `impostazioni-copie`: ripristino di un singolo file dalle copie di sicurezza

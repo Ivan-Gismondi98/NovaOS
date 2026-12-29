@@ -20,7 +20,7 @@ use core::time::Duration;
 
 use nova_block::{PROTOCOL as DISK, removable};
 use nova_driver::{Action, Driver, Error, MAX_CLIENTS, MAX_MESSAGE, Reply, Request};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_input::{Description, PROTOCOL};
 use nova_input_server::Server;
 use nova_rt::device::Control;
@@ -35,15 +35,10 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 1, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Class {
-            class: CLASS,
-            subclass: SUBCLASS,
-        }),
-        None,
-        None,
-        None,
-    ],
+    devices: matches([Match::Class {
+        class: CLASS,
+        subclass: SUBCLASS,
+    }]),
     memory_access: true,
     // Il suono si interrompe se il controller resta senza pacchetti.
     is_realtime: true,

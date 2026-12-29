@@ -8,10 +8,13 @@
 
 mod card;
 mod intel;
+mod realtek;
 mod virtio;
 
+use core::time::Duration;
+
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_ethernet::{
     Address, Broken, DESCRIBE, Description, HEADER, Link, MAX_PACKET, OPEN, PROTOCOL, SLOTS, reply,
 };
@@ -23,27 +26,39 @@ use nova_virtio::{FIRST_DEVICE, VENDOR, kind};
 
 use crate::card::AnyCard;
 
-const fn intel(index: usize) -> Option<Match> {
-    Some(Match::Model {
+const fn intel(index: usize) -> Match {
+    Match::Model {
         vendor: nova_intel_ethernet::VENDOR,
         device: Model::DEVICES[index].0,
-    })
+    }
+}
+
+const fn realtek(index: usize) -> Match {
+    Match::Model {
+        vendor: nova_realtek_ethernet::VENDOR,
+        device: nova_realtek_ethernet::DEVICES[index],
+    }
 }
 
 pub const MANIFEST: Manifest<'_> = Manifest {
     name: "rete",
-    version: [0, 2, 0],
+    version: [0, 3, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Model {
+    devices: matches([
+        Match::Model {
             vendor: VENDOR,
             device: FIRST_DEVICE + kind::NETWORK,
-        }),
+        },
         intel(0),
         intel(1),
-        None,
-    ],
+        realtek(0),
+        realtek(1),
+        realtek(2),
+        realtek(3),
+        realtek(4),
+        realtek(5),
+    ]),
     memory_access: true,
     is_realtime: false,
     pages: 400,
@@ -121,22 +136,25 @@ impl Driver for EthernetDriver {
         self.card.events().into_iter().flatten().chain(port)
     }
 
+    fn deadline(&self) -> Option<Duration> {
+        self.card.deadline()
+    }
+
     fn signaled(&mut self, event: usize) {
         // Quello dopo è della porta.
         if event >= self.card.events().iter().flatten().count() {
             return;
         }
-        let card = self.card.get();
-        if !card.signaled(event) {
-            return;
-        }
-        self.link = self.link.next(card.is_connected());
-        if let Some(client) = &mut self.client {
-            client.port.set_link(self.link);
+        if self.card.get().signaled(event) {
+            self.update_link();
         }
     }
 
     fn update(&mut self) -> Result<(), Error> {
+        // Una scheda che non può avvisare va controllata ogni volta.
+        if self.card.deadline().is_some() && self.card.get().signaled(0) {
+            self.update_link();
+        }
         self.receive()?;
         self.send()?;
         if let Some(client) = &mut self.client {
@@ -147,6 +165,13 @@ impl Driver for EthernetDriver {
 }
 
 impl EthernetDriver {
+    fn update_link(&mut self) {
+        self.link = self.link.next(self.card.get().is_connected());
+        if let Some(client) = &mut self.client {
+            client.port.set_link(self.link);
+        }
+    }
+
     fn open(&mut self, number: usize) -> Reply {
         if let Some(client) = &self.client
             && client.number != number

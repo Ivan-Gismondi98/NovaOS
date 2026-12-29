@@ -69,7 +69,7 @@ In QEMU:
 ## Limiti attuali
 
 - Si proteggono solo i segreti: gli altri file dell'utente non sono cifrati.
-- I numeri casuali arrivano solo dal processore. Se non li offre, il servizio non salva nulla.
+- I numeri casuali arrivano dal processore o [dal kernel](../kernel/processi.md#numeri-casuali). Se nessuno dei due ne ha, il servizio non salva nulla.
 - Chi può scrivere sul disco può rimettere un file precedente, o eliminarlo, senza che il servizio lo riconosca.
 - Chi ha una password debole ha segreti deboli: Argon2id rallenta i tentativi, non li impedisce.
 - Se il servizio si riavvia, la sessione aperta perde i segreti fino al prossimo accesso.

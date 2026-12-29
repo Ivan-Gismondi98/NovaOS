@@ -11,7 +11,7 @@ use nova_ahci::{CLASS, Command, INTERFACE, MAX_TRANSFER, SUBCLASS};
 use nova_block::{Description, PROTOCOL, SECTOR, removable, reply};
 use nova_disk_server::{Data, Direct, Operation, Server, Step};
 use nova_driver::{Action, Driver, Error, Group, MAX_MESSAGE, Reply, Request};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_rt::device::Control;
 
 use crate::host::Host;
@@ -21,15 +21,10 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 1, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Class {
-            class: CLASS,
-            subclass: SUBCLASS,
-        }),
-        None,
-        None,
-        None,
-    ],
+    devices: matches([Match::Class {
+        class: CLASS,
+        subclass: SUBCLASS,
+    }]),
     memory_access: true,
     is_realtime: false,
     pages: 256,

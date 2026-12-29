@@ -604,11 +604,11 @@ impl Accelerator {
         }
     }
 
-    fn machine(self) -> &'static str {
+    fn options(self) -> &'static str {
         match self {
-            Self::Tcg => "q35,accel=tcg",
+            Self::Tcg => "tcg",
             // `split` serve all'IOMMU per controllare gli interrupt.
-            Self::Kvm => "q35,accel=kvm,kernel-irqchip=split",
+            Self::Kvm => "kvm,kernel-irqchip=split",
         }
     }
 
@@ -677,9 +677,12 @@ fn qemu_args(
     log: &Path,
     image: Option<(&Path, &Scenario)>,
 ) -> Result<Vec<OsString>, Error> {
+    let is_old = image.is_some_and(|(_, scenario)| scenario.devices.is_old());
     let mut args: Vec<OsString> = [
         "-machine",
-        accelerator.machine(),
+        if is_old { "pc" } else { "q35" },
+        "-accel",
+        accelerator.options(),
         // Nessun dispositivo implicito: in particolare, nessuna scheda di rete.
         "-nodefaults",
         // Il kernel lo usa per chiudere QEMU con un esito: indirizzo in kernel/nova-hal.
@@ -700,16 +703,19 @@ fn qemu_args(
     }) {
         args.push("-no-reboot".into());
     }
-    args.push("-drive".into());
-    args.push(
-        format!(
-            "if=pflash,format=raw,unit=0,readonly=on,file={}",
-            option_value(code)?
-        )
-        .into(),
-    );
-    args.push("-drive".into());
-    args.push(format!("if=pflash,format=raw,unit=1,file={}", option_value(vars)?).into());
+    // Senza queste parti QEMU usa il proprio firmware, che non è UEFI.
+    if !is_old {
+        args.push("-drive".into());
+        args.push(
+            format!(
+                "if=pflash,format=raw,unit=0,readonly=on,file={}",
+                option_value(code)?
+            )
+            .into(),
+        );
+        args.push("-drive".into());
+        args.push(format!("if=pflash,format=raw,unit=1,file={}", option_value(vars)?).into());
+    }
     args.push("-chardev".into());
     args.push(format!("file,id=serial0,path={}", option_value(log)?).into());
     args.push("-serial".into());
@@ -838,7 +844,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Reserved
             | Devices::Disks(_)
             | Devices::Network
-            | Devices::IntelNetwork(_)
+            | Devices::RealNetwork(_)
             | Devices::Sound
             | Devices::HdaSound
             | Devices::UsbSound
@@ -885,7 +891,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Engine { .. }
             | Devices::Vpn
             | Devices::Installed(_)
-            | Devices::Portable { .. }
+            | Devices::Portable { is_old: false, .. }
             | Devices::Repaired
             | Devices::Blank(_)
             | Devices::Damaged(_)
@@ -913,7 +919,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     match devices {
         Devices::None
         | Devices::Network
-        | Devices::IntelNetwork(_)
+        | Devices::RealNetwork(_)
         | Devices::Sound
         | Devices::HdaSound => {}
         Devices::Nodes => {
@@ -1016,12 +1022,29 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add("-blockdev", format!("{source},file.filename={path}"));
             let inner = "driver=null-co,size=16777216,read-zeroes=on,node-name=interno";
             add("-blockdev", inner.into());
-            add("-device", port(1));
-            add(
-                "-device",
-                format!("virtio-blk-pci,{isolated},bus=port1,drive=interno"),
-            );
-            add_usb(&mut add, port(0), 0, &portable::DEVICES);
+            if devices.is_old() {
+                add(
+                    "-device",
+                    "virtio-blk-pci,disable-legacy=on,drive=interno".into(),
+                );
+                add("-device", usb::old_controller());
+                for device in portable::DEVICES {
+                    // Come dal menu di avvio: da solo questo firmware prova soltanto il primo disco.
+                    let first = if device == usb::SYSTEM {
+                        ",bootindex=1"
+                    } else {
+                        ""
+                    };
+                    add("-device", usb::attached(device) + first);
+                }
+            } else {
+                add("-device", port(1));
+                add(
+                    "-device",
+                    format!("virtio-blk-pci,{isolated},bus=port1,drive=interno"),
+                );
+                add_usb(&mut add, port(0), 0, &portable::DEVICES);
+            }
             let card = screen::CARD;
             add("-device", format!("VGA,id={card}"));
             let path = option_value(&screen::path(directory, 0))?;
@@ -1339,7 +1362,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Network
-            | Devices::IntelNetwork(_)
+            | Devices::RealNetwork(_)
             | Devices::LinuxNetwork
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
@@ -1369,7 +1392,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
         // userland/nova-test-program, `network.rs`. Per i permessi, i programmi per Linux e la pagina
         // della rete risponde invece la rete simulata da questo programma, che offre anche i nomi.
-        let network = if matches!(devices, Devices::Network | Devices::IntelNetwork(_)) {
+        let network = if matches!(devices, Devices::Network | Devices::RealNetwork(_)) {
             network::echo("rete0")
         } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
             // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
@@ -1380,7 +1403,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             format!("user,id=rete0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:{command}")
         } else if matches!(
             devices,
-            Devices::Desktop(Script::Real) | Devices::Portable { is_open: true }
+            Devices::Desktop(Script::Real) | Devices::Portable { is_open: true, .. }
         ) {
             // Chi lo usa deve poter provare la rete.
             "user,id=rete0".into()
@@ -1407,7 +1430,6 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             }
             format!("stream,id=rete0,server=off,addr.type=unix,addr.path={path}")
         };
-        add("-device", port(8));
         add("-netdev", network);
         if devices == Devices::Desktop(Script::Browser) {
             let path = option_value(&volume::network_dump(directory))?;
@@ -1417,13 +1439,21 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             );
         }
         let card = match devices {
-            Devices::IntelNetwork(card) => card.into(),
+            Devices::RealNetwork(card) => card.into(),
+            _ if devices.is_old() => "rtl8139".into(),
             _ => format!("virtio-net-pci,{isolated}"),
+        };
+        // Una scheda PCI non entra in una porta PCI Express.
+        let bus = if card == "rtl8139" {
+            ""
+        } else {
+            add("-device", port(8));
+            "bus=port8,"
         };
         add(
             "-device",
             format!(
-                "{card},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
+                "{card},{bus}netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
                 network::CARD
             ),
         );
@@ -1842,7 +1872,7 @@ mod tests {
         let path = Path::new("x");
         let image = Some((path, &crate::scenario::DEFAULT));
         let args = qemu_args(Accelerator::Kvm, path, path, path, image).unwrap();
-        assert!(args.contains(&"q35,accel=kvm,kernel-irqchip=split".into()));
+        assert!(args.contains(&"kvm,kernel-irqchip=split".into()));
         assert!(args.contains(&"host".into()));
     }
 

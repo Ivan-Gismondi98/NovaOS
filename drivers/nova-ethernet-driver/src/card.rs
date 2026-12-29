@@ -1,11 +1,14 @@
 //! Ciò che una scheda deve saper fare, e scelta di quella giusta.
 
+use core::time::Duration;
+
 use nova_driver::Error;
 use nova_ethernet::MAX_PACKET;
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
 
 use crate::intel::IntelCard;
+use crate::realtek::RealtekCard;
 use crate::virtio::VirtioCard;
 
 /// Pacchetti in ogni coda della scheda, al massimo.
@@ -46,6 +49,7 @@ pub(crate) trait Card {
 pub(crate) enum AnyCard {
     Virtio(VirtioCard),
     Intel(IntelCard),
+    Realtek(RealtekCard),
 }
 
 impl AnyCard {
@@ -59,6 +63,9 @@ impl AnyCard {
             Some(model) if vendor == nova_intel_ethernet::VENDOR => {
                 Self::Intel(IntelCard::start(control, model)?)
             }
+            _ if vendor == nova_realtek_ethernet::VENDOR => {
+                Self::Realtek(RealtekCard::start(control, device)?)
+            }
             _ => Self::Virtio(VirtioCard::start(control)?),
         })
     }
@@ -67,6 +74,7 @@ impl AnyCard {
         match self {
             Self::Virtio(card) => card,
             Self::Intel(card) => card,
+            Self::Realtek(card) => card,
         }
     }
 
@@ -74,6 +82,15 @@ impl AnyCard {
         match self {
             Self::Virtio(card) => card.events(),
             Self::Intel(card) => card.events(),
+            Self::Realtek(card) => card.events(),
+        }
+    }
+
+    /// Quando controllare di nuovo una scheda che non può avvisare.
+    pub(crate) fn deadline(&self) -> Option<Duration> {
+        match self {
+            Self::Virtio(_) | Self::Intel(_) => None,
+            Self::Realtek(card) => card.deadline(),
         }
     }
 }

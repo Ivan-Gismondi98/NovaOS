@@ -48,4 +48,4 @@ Otto script in `terminal/nova-brush/tests/script` provano variabili, calcoli, co
 - `cargo test`, in `terminal/nova-brush`, li confronta su Linux.
 - Lo scenario `shell` li esegue in NOVA OS e li confronta con la `bash` del computer che lo avvia. Prova anche il rifiuto di un programma tra i documenti e `hexyl` avviato dalla shell.
 
-Serve un processore con numeri casuali (`RDRAND`), come per gli altri programmi che li usano.
+Se il processore non ha numeri casuali (`RDRAND`) li fornisce [il kernel](../kernel/processi.md#numeri-casuali).

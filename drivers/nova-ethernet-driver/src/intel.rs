@@ -32,7 +32,10 @@ pub(crate) struct IntelCard {
 }
 
 /// Falso se la condizione non si è avverata in tempo.
-fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> Result<bool, Error> {
+pub(crate) fn wait_until(
+    timeout: Duration,
+    mut condition: impl FnMut() -> bool,
+) -> Result<bool, Error> {
     let end = nova_rt::now() + timeout;
     while !condition() {
         if nova_rt::now() >= end {

@@ -6,7 +6,7 @@ use core::time::Duration;
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, CONNECT, CONNECTED, MAX_MANIFEST, MAX_NAME, Manifest, Match,
-    PROTOCOL, UNAVAILABLE,
+    PROTOCOL, UNAVAILABLE, matches,
 };
 use nova_random_driver::{DATA, GET, MANIFEST, PROTOCOL as RANDOM, REFUSED, RandomDriver};
 use nova_rt::device::{Control, Device};
@@ -305,15 +305,10 @@ fn use_real_driver(resources: &Resources) {
     // Adatto a tutta la classe: quello che indica il modello ha la precedenza.
     let generic = Manifest {
         name: "generico",
-        devices: [
-            Some(Match::Class {
-                class: 0,
-                subclass: 0xff,
-            }),
-            None,
-            None,
-            None,
-        ],
+        devices: matches([Match::Class {
+            class: 0,
+            subclass: 0xff,
+        }]),
         ..MANIFEST
     };
     // Il dispositivo resta senza driver finché non arriva quello giusto.

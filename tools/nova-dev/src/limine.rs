@@ -4,31 +4,60 @@
 //! docs/decisions/0003-limine.md, che spiega come controllare la firma del rilascio.
 
 use std::fs;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use nova_partition::{ALIGNMENT, SECTOR};
 
 use crate::{Error, image};
 
 const VERSION: &str = "12.11.3";
 const ARCHIVE_SHA256: &str = "1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6";
-const PROGRAM_SHA256: &str = "fd626947031dda41f0c2f972c17d0efa8d703a4ca8098dbf10b9af55da564c68";
-const PROGRAM: &str = "BOOTX64.EFI";
+/// Un file del rilascio e la sua impronta.
+type File = (&'static str, &'static str);
+const PROGRAM: File = (
+    "BOOTX64.EFI",
+    "fd626947031dda41f0c2f972c17d0efa8d703a4ca8098dbf10b9af55da564c68",
+);
+/// Programma per i computer senza firmware UEFI.
+const OLD_PROGRAM: File = (
+    "limine-bios.sys",
+    "8a7007618388d8a5330dbc456f880b16942d43f3b6704b3421004476b76bb58f",
+);
+/// Ciò che lo carica: il primo settore del disco e poi il resto. Il rilascio lo contiene come testo, per il linguaggio C.
+const OLD_START: File = (
+    "limine-bios-hdd.h",
+    "bc9d83d53baf9d1021f2107c5b143e4e5d0b151a5db4a821568e501392ba4bea",
+);
 
 /// Percorso del loader per x86-64, scaricato in `target/nova/` solo se manca o è alterato.
 pub(crate) fn program(output_dir: &Path) -> Result<PathBuf, Error> {
+    file(output_dir, PROGRAM)
+}
+
+/// Come [`program`], per i computer senza firmware UEFI.
+pub(crate) fn old_program(output_dir: &Path) -> Result<PathBuf, Error> {
+    file(output_dir, OLD_PROGRAM)
+}
+
+fn file(output_dir: &Path, (name, fingerprint): File) -> Result<PathBuf, Error> {
     let dir = output_dir.join(format!("limine-{VERSION}"));
-    let program = dir.join(PROGRAM);
-    if program.is_file() && sha256(&program)? == PROGRAM_SHA256 {
+    let program = dir.join(name);
+    if program.is_file() && sha256(&program)? == fingerprint {
         return Ok(program);
     }
 
-    eprintln!("Scarico Limine {VERSION}");
     fs::create_dir_all(&dir)?;
     let archive = dir.join("limine-binary.tar.gz");
-    let url = format!(
-        "https://github.com/Limine-Bootloader/Limine/releases/download/v{VERSION}/limine-binary.tar.gz"
-    );
-    download(&url, &archive)?;
+    if !archive.is_file() || sha256(&archive)? != ARCHIVE_SHA256 {
+        eprintln!("Scarico Limine {VERSION}");
+        let url = format!(
+            "https://github.com/Limine-Bootloader/Limine/releases/download/v{VERSION}/limine-binary.tar.gz"
+        );
+        download(&url, &archive)?;
+    }
     // L'archivio si apre solo dopo averne controllato l'impronta.
     verify(&archive, ARCHIVE_SHA256)?;
     image::execute(
@@ -37,10 +66,57 @@ pub(crate) fn program(output_dir: &Path) -> Result<PathBuf, Error> {
             .arg(&archive)
             .arg("--directory")
             .arg(&dir)
-            .arg(format!("limine-binary/{PROGRAM}")),
+            .arg(format!("limine-binary/{name}")),
     )?;
-    verify(&program, PROGRAM_SHA256)?;
+    verify(&program, fingerprint)?;
     Ok(program)
+}
+
+/// Fa partire un disco anche dai computer senza firmware UEFI, che ne eseguono il primo settore. Il resto occupa lo
+/// spazio tra la tabella delle partizioni e la prima di esse.
+pub(crate) fn add_old_start(output_dir: &Path, disk: &Path) -> Result<(), Error> {
+    let text = fs::read_to_string(file(output_dir, OLD_START)?)?;
+    let code = bytes(&text).ok_or("programma di avvio di Limine non riconosciuto")?;
+    let mut disk = fs::File::options().read(true).write(true).open(disk)?;
+    let mut sector = [0; SECTOR];
+    disk.read_exact(&mut sector)?;
+    let (sector, rest) = old_start(&sector, &code).ok_or("programma di avvio troppo grande")?;
+    disk.seek(SeekFrom::Start(OLD_START_POSITION))?;
+    disk.write_all(rest)?;
+    disk.rewind()?;
+    Ok(disk.write_all(&sector)?)
+}
+
+/// Dopo la tabella delle partizioni, che occupa 34 settori.
+const OLD_START_POSITION: u64 = 34 * SECTOR as u64;
+
+/// Nuovo primo settore, con le stesse partizioni, e ciò che segue la tabella.
+fn old_start<'a>(sector: &[u8; SECTOR], code: &'a [u8]) -> Option<([u8; SECTOR], &'a [u8])> {
+    /// Dove il primo settore indica la posizione del resto.
+    const POSITION: usize = 0x1a4;
+    /// Data scritta da alcuni sistemi, identificatore del disco e partizioni.
+    const KEPT: [Range<usize>; 2] = [218..224, 440..510];
+    let (first, rest) = code.split_first_chunk()?;
+    if OLD_START_POSITION + rest.len() as u64 > ALIGNMENT * SECTOR as u64 {
+        return None;
+    }
+    let mut new: [u8; SECTOR] = *first;
+    new[POSITION..][..8].copy_from_slice(&OLD_START_POSITION.to_le_bytes());
+    for part in KEPT {
+        new[part.clone()].copy_from_slice(&sector[part]);
+    }
+    Some((new, rest))
+}
+
+/// Byte di una tabella scritta in linguaggio C, come `{ 0x01, 0x02 }`.
+fn bytes(text: &str) -> Option<Vec<u8>> {
+    let (_, content) = text.split_once('{')?;
+    let (content, _) = content.split_once('}')?;
+    let numbers = content.split(',').map(str::trim);
+    numbers
+        .filter(|number| !number.is_empty())
+        .map(|number| u8::from_str_radix(number.strip_prefix("0x")?, 16).ok())
+        .collect()
 }
 
 /// Secondi in cui si può scegliere una voce del menu.
@@ -145,6 +221,30 @@ mod tests {
         assert_eq!(text.matches("module_string: nome\n").count(), 2);
         assert_eq!(text.matches("cmdline: \n").count(), 1);
         assert_eq!(text.matches("cmdline: messaggi=schermo\n").count(), 1);
+    }
+
+    #[test]
+    fn the_old_start_keeps_the_partitions() {
+        let mut sector = [7; SECTOR];
+        sector[510..].copy_from_slice(&[0x55, 0xaa]);
+        let mut code = vec![1; SECTOR + 100];
+        code[510..512].copy_from_slice(&[0x55, 0xaa]);
+        let (new, rest) = old_start(&sector, &code).unwrap();
+        assert_eq!(new[..218], code[..218]);
+        assert_eq!(new[440..], sector[440..]);
+        assert_eq!(new[0x1a4..0x1ac], (34 * 512_u64).to_le_bytes());
+        assert_eq!(rest, &code[SECTOR..]);
+        // La prima partizione comincia dopo un MiB.
+        assert!(old_start(&sector, &vec![1; 1 << 20]).is_none());
+        assert!(old_start(&sector, &[1; 100]).is_none());
+    }
+
+    #[test]
+    fn tables_in_c_are_read() {
+        let text = "const uint8_t dati[] = {\n    0x00, 0xeb,\n    0x3c,\n};\n";
+        assert_eq!(bytes(text), Some(vec![0, 0xeb, 0x3c]));
+        assert_eq!(bytes("{ 0x100 }"), None);
+        assert_eq!(bytes("0x01"), None);
     }
 
     #[test]
