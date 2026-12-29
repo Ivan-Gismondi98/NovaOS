@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 329 voci, 8 sono complete, 253 funzionano solo in QEMU e 68 sono da fare.
+Su 331 voci, 8 sono complete, 254 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 329 voci, 8 sono complete, 253 funzionano solo in QEMU e 68 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 88 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 35% | 0 | 10 | 4 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 34% | 0 | 11 | 5 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -610,6 +610,12 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 ![WordCraft in NOVA OS, con un documento salvato](docs/design/prototipo/nova-os-wordcraft.jpg)
 
 *Schermata reale in QEMU. Il pacchetto si prepara con un comando e non è ancora pubblicato.*
+
+- [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
+
+![Claude Code in RustyTerminal, con un messaggio e la richiesta di accesso](docs/design/prototipo/nova-os-claude-code.jpg)
+
+*Schermata reale in QEMU. Ognuno scarica il programma da Anthropic: NOVA OS non lo distribuisce.*
 
 ![Un editor di Ubuntu, scritto con GTK, in una finestra di NOVA OS](docs/design/prototipo/nova-os-programma-linux.jpg)
 

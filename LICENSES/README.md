@@ -172,6 +172,7 @@ La macchina usa anche OpenSSL (Apache-2.0) e glibc (LGPL-2.1-or-later) del siste
 | Noto Sans Hebrew, sottoinsieme | 3.001 | OFL-1.1 | https://github.com/notofonts/hebrew | Testo ebraico in ogni programma; [testo della licenza](../graphics/nova-renderer/assets/OFL-hebrew.txt) | [Meno caratteri e larghezza fissata](../graphics/nova-renderer/assets/README.md) | 28 dicembre 2026 |
 | Noto Sans Arabic, sottoinsieme | 2.012 | OFL-1.1 | https://github.com/notofonts/arabic | Testo arabo in ogni programma; [testo della licenza](../graphics/nova-renderer/assets/OFL-arabic.txt) | [Meno caratteri e larghezza fissata](../graphics/nova-renderer/assets/README.md) | 28 dicembre 2026 |
 | Noto Sans Mono, sottoinsieme | 2.015 | OFL-1.1 | https://github.com/notofonts/notofonts.github.io | Testo di RustyTerminal e, convertito in punti, messaggi del kernel sullo schermo; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Meno caratteri](../graphics/rusty-terminal/assets/README.md); per il kernel, [immagini di 191 caratteri](../docs/design/prototipo/README.md#avvio) | 27 dicembre 2026 |
+| Noto Sans Symbols e Symbols 2, circa 1200 simboli | 2.003 e 2.008 | OFL-1.1 | https://github.com/notofonts/symbols | Simboli aggiunti al carattere di RustyTerminal; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Ridotti a una casella](../graphics/rusty-terminal/assets/README.md#simboli-aggiunti) | 29 dicembre 2026 |
 
 ### Suoni di sistema
 

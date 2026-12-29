@@ -115,23 +115,28 @@ impl Craft {
         let Self { name, version, .. } = self;
         let title = format!("{name}-{version}-linux-x86_64");
         let archive = output.join(format!("{title}.tar.gz"));
-        if !archive.is_file() || limine::sha256(&archive)? != self.sha256 {
-            eprintln!("Scarico {title}");
-            let url = format!("{SOURCE}/{name}/releases/download/v{version}/{title}.tar.gz");
-            limine::download(&url, &archive)?;
-            limine::verify(&archive, self.sha256)?;
-        }
         let folder = output.join("originali");
-        fs::create_dir_all(&folder)?;
-        image::execute(
-            Command::new("tar")
-                .args(["--extract", "--no-same-owner", "--file"])
-                .arg(&archive)
-                .arg("--directory")
-                .arg(&folder),
-        )?;
+        let url = format!("{SOURCE}/{name}/releases/download/v{version}/{title}.tar.gz");
+        unpack(&url, &archive, self.sha256, &folder)?;
         Ok(folder.join(title))
     }
+}
+
+/// Scarica un archivio, se manca o non è quello atteso, e lo apre in `folder`.
+pub(crate) fn unpack(url: &str, archive: &Path, sha256: &str, folder: &Path) -> Result<(), Error> {
+    fs::create_dir_all(folder)?;
+    if !archive.is_file() || limine::sha256(archive)? != sha256 {
+        eprintln!("Scarico {url}");
+        limine::download(url, archive)?;
+        limine::verify(archive, sha256)?;
+    }
+    image::execute(
+        Command::new("tar")
+            .args(["--extract", "--no-same-owner", "--file"])
+            .arg(archive)
+            .arg("--directory")
+            .arg(folder),
+    )
 }
 
 /// Senza `path` si usa la chiave di prova.

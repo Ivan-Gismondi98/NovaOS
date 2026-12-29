@@ -29,16 +29,16 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `read`, `readv`, `pread64`, `write`, `writev`, `pwrite64`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 64 file aperti insieme per cartella concessa. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
-| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture |
+| File aperti | `open`, `openat`, `creat`, `close`, `close_range`, `read`, `readv`, `pread64`, `preadv`, `preadv2`, `write`, `writev`, `pwrite64`, `pwritev`, `pwritev2`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 64 file aperti insieme per cartella concessa. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
+| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `epoll_pwait2`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture |
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, senza confini tra i messaggi, e la presa delle [finestre](#finestre) |
-| Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat` | Nessun collegamento, simbolico o no |
+| Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat`, `link`, `linkat`, `symlink`, `symlinkat`, `statfs`, `fstatfs` | I dischi non hanno collegamenti: crearne uno dà `EPERM`. `statfs` non rivela quanto spazio c'è |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
 | Attributi dei file | `listxattr`, `getxattr`, `setxattr`, `removexattr` e le varianti con `l` e `f` | L'elenco è sempre vuoto, il resto dà `EOPNOTSUPP`, come su un disco che non li conosce |
 | Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file si ottiene una copia: le modifiche condivise danno `ENODEV`, tranne che con `memfd_create`, dentro lo stesso processo. Finché il file è aperto, il contenuto conserva i propri indirizzi anche dopo `munmap`. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
 | Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
-| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge |
+| Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge. `clone3` e `pidfd_open` danno `ENOSYS`: le librerie C usano le chiamate precedenti |
 | Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, anche con una modifica, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
 | Segnali | `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `rt_sigtimedwait`, `rt_sigreturn`, `sigaltstack`, `kill`, `tkill`, `tgkill`, `pause`, `alarm`, `getitimer`, `setitimer` | Vedere [Segnali](#segnali) |
 
@@ -90,7 +90,18 @@ Limiti:
 
 ## File
 
-Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, [`/dev/dsp`](#suono), se c'è il servizio audio, `/dev/null`, `/dev/zero`, `/dev/nova/memoria`, se chi avvia il programma gli consegna una memoria condivisa, `/dev/random`, `/dev/urandom` e `/proc/self/exe`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
+Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, [`/dev/dsp`](#suono), se c'è il servizio audio, `/dev/null`, `/dev/zero`, `/dev/nova/memoria`, se chi avvia il programma gli consegna una memoria condivisa, `/dev/random` e `/dev/urandom`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
+
+Di sé stesso, e di nessun altro, un programma trova:
+
+| Percorso | Contenuto |
+|---|---|
+| `/proc/self/exe` | Il programma: si legge, e si può eseguire di nuovo |
+| `/proc/self/fd/N`, `/dev/fd/N`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` | Un file già aperto. Un file di un disco si riapre dal suo percorso, il resto è lo stesso flusso |
+| `/proc/self/stat`, `/proc/self/statm` | Nome, memoria e tempo del processore. Ciò che NOVA OS non misura vale zero |
+| `/proc/version`, `/sys/devices/system/cpu/online` | Le risposte di `uname`, e i processori disponibili |
+
+`/proc/<numero del processo>` equivale a `/proc/self`. L'elenco di `/proc` non c'è: comandi come `ps` non funzionano.
 
 ## Suono
 
@@ -168,6 +179,7 @@ Limiti:
 - `cargo test --package nova-linux-pulse`: riproduzione, ritardi, pausa, fine, posizioni, microfono negato, e duemila connessioni con richieste a caso;
 - `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, trascinamento, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario wordcraft`: il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`;
+- `cargo nova run --scenario claude-code`: il programma ufficiale [Claude Code](../apps/claude-code.md) si apre in RustyTerminal e riceve del testo. Serve prima `cargo nova claude-code`;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
 - `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat`, da `aplay` e con il protocollo di PulseAudio, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;
