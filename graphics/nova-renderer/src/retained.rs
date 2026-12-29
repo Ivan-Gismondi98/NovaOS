@@ -57,6 +57,11 @@ impl Retained {
         }
     }
 
+    /// Libera i pixel. Al prossimo cambiamento si ridisegna tutto, e fino ad allora il fotogramma è vuoto.
+    pub fn release(&mut self) {
+        self.frame = Vec::new();
+    }
+
     /// Pixel del fotogramma: rosso, verde, blu e opacità, premoltiplicati.
     pub fn frame(&self) -> &[u8] {
         &self.frame
@@ -90,6 +95,12 @@ impl Retained {
                 .into_iter()
                 .filter_map(|rect| Area::covering(rect, self.scale, screen))
                 .collect(),
+        };
+        let changed = if self.frame.is_empty() && !changed.is_empty() {
+            self.frame = vec![0; offset(self.width, 0, self.height)];
+            vec![screen]
+        } else {
+            changed
         };
         let mut damage: Vec<Area> = Vec::new();
         for area in changed {

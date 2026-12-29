@@ -123,6 +123,9 @@ pub enum EventKind {
     CargoDropped,
     /// La scrivania lo ha accettato nel Cestino: spetta alla finestra di partenza eliminarlo.
     CargoDiscarded,
+    /// La memoria della sessione sta finendo: il programma libera ciò che può preparare di nuovo, vedere
+    /// [`crate::control::FREE_MEMORY`]. Non riguarda una finestra.
+    MemoryLow,
 }
 
 /// Disposizione della tastiera, uguale per tutte quelle collegate.
@@ -654,6 +657,7 @@ impl EventKind {
             Self::CargoOut(load) => plain(26, load.map_or(0, |load| load as u8)),
             Self::CargoDropped => plain(27, 0),
             Self::CargoDiscarded => plain(28, 0),
+            Self::MemoryLow => plain(29, 0),
         }
     }
 
@@ -743,6 +747,7 @@ impl EventKind {
             26 => Self::CargoOut(Some(Load::decode(record.flag)?)),
             27 => Self::CargoDropped,
             28 => Self::CargoDiscarded,
+            29 => Self::MemoryLow,
             _ => return None,
         };
         // Un campo che questo evento non usa appartiene a una versione diversa.
@@ -785,7 +790,7 @@ mod tests {
         y: i32::MAX,
     };
 
-    fn events() -> [Event; 36] {
+    fn events() -> [Event; 37] {
         let key = |is_pressed, is_repeated| EventKind::Key {
             code: 0x04,
             is_pressed,
@@ -885,6 +890,7 @@ mod tests {
                 utc_quarters: Appearance::FIRST_ZONE,
             }),
             EventKind::Called(Shortcut::Dock),
+            EventKind::MemoryLow,
             EventKind::PointingSet(Pointing {
                 double_click: Duration::from_millis(1500),
                 movement_percent: 300,
@@ -935,7 +941,7 @@ mod tests {
         for (index, event) in events.into_iter().enumerate() {
             encode_events(&[event], &mut data);
             // Nessun evento usa tutti i campi con ogni valore: tipo sconosciuto e indicatore errato.
-            for (offset, value) in [(0, 0), (0, 29), (1, 77)] {
+            for (offset, value) in [(0, 0), (0, 30), (1, 77)] {
                 let mut wrong = data;
                 wrong[offset] = value;
                 let decoded = decode_events(&wrong[..LENGTH]).unwrap().next();

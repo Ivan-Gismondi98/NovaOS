@@ -314,6 +314,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::VaultCopy) => Some(desktop::check_vault_copy),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
+        Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
@@ -811,6 +812,9 @@ fn qemu_args(
         // Chi lo usa tiene aperte più applicazioni di una prova. La voce naturale richiede molta memoria: vedere
         // `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(Script::Real | Script::NaturalVoice | Script::SlowVoice)) => "4096",
+        // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
+        // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
+        Some(Devices::Desktop(Script::FullMemory)) => "918",
         Some(
             Devices::Windows
             | Devices::Interaction

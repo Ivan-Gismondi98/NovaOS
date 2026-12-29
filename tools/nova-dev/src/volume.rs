@@ -1441,7 +1441,7 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
-        Script::Shot => {
+        Script::Shot | Script::FullMemory => {
             install_system(&content, programs, "rustyshot", SHOT)?;
             install_documents(&content, &[])?;
             install_chooser(&content, programs)?;

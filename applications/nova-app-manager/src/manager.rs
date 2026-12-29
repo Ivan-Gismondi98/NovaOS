@@ -32,6 +32,7 @@ use crate::controls;
 use crate::display::{Display, Entrance};
 use crate::file_chooser::{CHOOSER, FileChooser};
 use crate::fonts::Fonts;
+use crate::pressure::Pressure;
 use crate::relay::Relay;
 
 /// Cartella personale dell'utente.
@@ -88,9 +89,9 @@ const SPARE_PART: u64 = 8;
 const MAX_SERVICES: usize = 6;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
 // impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks e di RustyStore. La finestra per
-// scegliere un file ne aggiunge tre.
+// scegliere un file ne aggiunge tre, l'avviso della memoria uno.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 12 + 3 <= nova_rt::MAX_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 12 + 3 + 1 <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -185,6 +186,7 @@ struct Manager {
     last_id: u32,
     /// Servizi che riparano un disco. Ognuno finisce da sé dopo la propria finestra.
     repairs: Vec<Child>,
+    pressure: Pressure,
     /// Da comunicare alla scrivania.
     ended: VecDeque<Ended>,
 }
@@ -218,6 +220,7 @@ pub fn run(
         running: Vec::new(),
         last_id: 0,
         repairs: Vec::new(),
+        pressure: Pressure::new(),
         ended: VecDeque::new(),
     };
     // Un ripristino finito quando le Impostazioni erano già chiuse.
@@ -229,6 +232,7 @@ pub fn run(
         let mut current = manager.start(desktop)?;
         let status = loop {
             manager.wait(Some(&current.child), None)?;
+            manager.pressure.update(manager.display.as_mut());
             manager.collect()?;
             manager.notify();
             if let Some(status) = current.child.try_wait()? {
@@ -341,6 +345,7 @@ impl Manager {
                 return Ok(());
             }
             self.wait(None, Some(rest))?;
+            self.pressure.update(self.display.as_mut());
             self.collect()?;
             self.ended.clear();
             self.answer_applications();
@@ -375,6 +380,7 @@ impl Manager {
             .filter_map(|running| running.requests.as_ref());
         handles.extend(requests.map(|(_, channel)| &channel.0));
         handles.extend(self.relays.iter().flat_map(Relay::handles));
+        handles.extend(self.pressure.handle());
         let timeout = if self.ended.is_empty() { limit } else { RETRY };
         if handles.is_empty() {
             std::thread::sleep(timeout.unwrap_or_default());
@@ -384,6 +390,24 @@ impl Manager {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(io::Error::other(format!("attesa fallita: {error:?}"))),
         }
+    }
+
+    /// Byte liberi per la sessione. Rifiuta un'altra applicazione se sono quasi finiti, anche dopo aver chiesto a quelle
+    /// aperte di liberarne.
+    fn check_memory(&mut self, name: &str, uses_engine: bool) -> Result<u64, Refusal> {
+        let (needed, refusal) = if uses_engine {
+            (ENGINE_MEMORY, Refusal::EngineMemory)
+        } else {
+            (FREE_MEMORY, Refusal::Memory)
+        };
+        let display = self.display.as_mut();
+        let free = self.pressure.make_room(needed / PAGE, display);
+        let free = free.map_err(|_| Refusal::Unavailable)? * PAGE;
+        if free >= needed {
+            return Ok(free);
+        }
+        eprintln!("{name} non avviata: liberi {free} byte, ne servono {needed}");
+        Err(refusal)
     }
 
     /// Toglie le applicazioni finite.
@@ -678,7 +702,7 @@ impl Manager {
         }
         let is_linux = application.manifest.platform == Platform::Linux;
         let uses_engine = application.manifest.uses_engine;
-        let free = check_memory(name, uses_engine)?;
+        let free = self.check_memory(name, uses_engine)?;
         if (is_linux || uses_engine) && !nova_launcher::supports_linux() {
             return Err(Refusal::Compatibility);
         }
@@ -991,23 +1015,6 @@ fn give_requests(command: &mut Command) -> io::Result<Channel> {
     // Ora appartiene al comando.
     command.service(SERVICE, ManuallyDrop::new(far).0.raw());
     Ok(near)
-}
-
-/// Byte liberi per la sessione. Rifiuta un'altra applicazione se sono quasi finiti.
-fn check_memory(name: &str, uses_engine: bool) -> Result<u64, Refusal> {
-    let (needed, refusal) = if uses_engine {
-        (ENGINE_MEMORY, Refusal::EngineMemory)
-    } else {
-        (FREE_MEMORY, Refusal::Memory)
-    };
-    let usage = process::own_usage().map_err(|_| Refusal::Unavailable)?;
-    let free = usage.limit.saturating_sub(usage.pages) * PAGE;
-    if free >= needed {
-        return Ok(free);
-    }
-    let limit = usage.limit * PAGE;
-    eprintln!("{name} non avviata: liberi {free} byte su {limit}, ne servono {needed}");
-    Err(refusal)
 }
 
 fn usage(handle: &Handle) -> Result<Reply, Refusal> {

@@ -165,6 +165,10 @@ pub trait Application {
     /// Livelli da mostrare in una finestra di queste dimensioni, in punti. Il primo la copre tutta.
     fn layers(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer>;
 
+    /// La memoria del computer sta finendo: l'applicazione libera ciò che può preparare di nuovo e che adesso non si vede.
+    /// All'immagine della finestra pensa già [`View`].
+    fn free_memory(&mut self) {}
+
     /// L'utente ha usato un componente.
     fn act(&mut self, action: Action);
 
@@ -603,6 +607,16 @@ impl View {
                 }
             }
             EventKind::PointingSet(pointing) => self.pointing = pointing,
+            EventKind::MemoryLow => {
+                if let Some(picture) = &mut self.picture {
+                    picture.release();
+                }
+                self.icons = IconStore::new(self.theme.theme.folder);
+                self.engine.release();
+                app.free_memory();
+                #[cfg(target_os = "nova")]
+                std::os::nova::release_memory();
+            }
             EventKind::Focused(is_focused) => {
                 if !is_focused {
                     self.cancel_drag(app);

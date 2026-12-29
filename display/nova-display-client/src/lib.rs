@@ -204,6 +204,21 @@ impl Control {
         self.0.send(&mut message, timeout)
     }
 
+    /// Chiede ai programmi di liberare memoria, vedere [`control::FREE_MEMORY`]. Non c'è una risposta da attendere.
+    pub fn free_memory(
+        &self,
+        is_for_all: bool,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        let mut message = Message {
+            protocol: control::PROTOCOL,
+            kind: control::FREE_MEMORY,
+            data: &[u8::from(is_for_all)],
+            ..Message::default()
+        };
+        self.0.send(&mut message, timeout)
+    }
+
     fn request_choices(
         &self,
         kind: u32,

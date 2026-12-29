@@ -43,12 +43,13 @@ diff --git a/std/src/sys/alloc/mod.rs b/std/src/sys/alloc/mod.rs
 index 66a2c3b..c091e82 100644
 --- a/std/src/sys/alloc/mod.rs
 +++ b/std/src/sys/alloc/mod.rs
-@@ -76,6 +76,10 @@ cfg_select! {
+@@ -76,6 +76,11 @@ cfg_select! {
          mod hermit;
          use hermit as imp;
      }
 +    target_os = "nova" => {
 +        mod nova;
++        pub(crate) use nova::release;
 +        use nova as imp;
 +    }
      target_os = "motor" => {

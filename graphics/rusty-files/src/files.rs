@@ -1559,6 +1559,10 @@ impl Application for Files {
         true
     }
 
+    fn free_memory(&mut self) {
+        self.thumbnails.keep(&self.tabs[self.current].items);
+    }
+
     fn pause(&self) -> Option<Duration> {
         let is_searching = self
             .tab()
