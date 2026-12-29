@@ -747,6 +747,26 @@ impl Firmware {
     }
 }
 
+/// Mebibyte della macchina di `cargo nova desktop`: 15 GiB, purché al computer ne restino 8. QEMU li occupa man mano che
+/// servono.
+fn desktop_memory(host: u64) -> u64 {
+    host.saturating_sub(8 << 10).clamp(4 << 10, 15 << 10)
+}
+
+/// Mebibyte del computer, o zero se non si conoscono.
+fn host_memory() -> u64 {
+    fs::read_to_string("/proc/meminfo").map_or(0, |content| total_memory(&content))
+}
+
+fn total_memory(meminfo: &str) -> u64 {
+    let total = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:")?.trim().strip_suffix(" kB"));
+    total
+        .and_then(|total| total.parse::<u64>().ok())
+        .map_or(0, |total| total >> 10)
+}
+
 fn qemu_args(
     accelerator: Accelerator,
     code: &Path,
@@ -806,18 +826,19 @@ fn qemu_args(
     args.push("-serial".into());
     args.push("chardev:serial0".into());
     // Mebibyte. Il servizio grafico ne riserva 218 e la scrivania 128; un'applicazione ne occupa di solito 16.
+    let real_memory = desktop_memory(host_memory()).to_string();
     let memory = match image.map(|(_, scenario)| scenario.devices) {
+        Some(Devices::Desktop(Script::Real)) => real_memory.as_str(),
         // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria. NOVA Browser non si apre se
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(
             Devices::Engine { is_real: true }
             | Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserFaults),
         ) => "2048",
-        // Chi lo usa tiene aperte più applicazioni di una prova. La voce naturale richiede molta memoria: vedere
-        // `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
-        Some(Devices::Desktop(
-            Script::Real | Script::NaturalVoice | Script::SlowVoice | Script::WordCraft,
-        )) => "4096",
+        // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
+        Some(Devices::Desktop(Script::NaturalVoice | Script::SlowVoice | Script::WordCraft)) => {
+            "4096"
+        }
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
         Some(Devices::Desktop(Script::FullMemory)) => "918",
@@ -1987,6 +2008,20 @@ impl Drop for WorkDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_gets_most_of_the_memory() {
+        let host = |mebibytes: u64| {
+            total_memory(&format!(
+                "MemTotal:       {} kB\nMemFree: 1 kB\n",
+                mebibytes << 10
+            ))
+        };
+        assert_eq!(desktop_memory(host(31 << 10)), 15 << 10);
+        assert_eq!(desktop_memory(host(16 << 10)), 8 << 10);
+        assert_eq!(desktop_memory(host(8 << 10)), 4 << 10);
+        assert_eq!(desktop_memory(total_memory("")), 4 << 10);
+    }
 
     #[test]
     fn cursor_movements_are_not_text() {
