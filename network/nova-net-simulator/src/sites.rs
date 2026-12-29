@@ -315,6 +315,15 @@ impl Response {
         self
     }
 
+    /// Accetta solo i fogli di stile annunciati con questa parola.
+    fn strict(mut self, word: &str) -> Self {
+        let _ = write!(
+            self.headers,
+            "Content-Security-Policy: style-src 'nonce-{word}'\r\n"
+        );
+        self
+    }
+
     fn ending(mut self, ending: Ending) -> Self {
         self.ending = ending;
         self
@@ -409,6 +418,10 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/schede") => page("", include_str!("../siti/schede.html")),
         (SHOP, _, "/aperta") => page("Aperta", include_str!("../siti/aperta.html")),
         (SHOP, _, "/furbo") => page("Furbo", include_str!("../siti/furbo.html")),
+        (SHOP, _, "/severo") => {
+            page("Severo", include_str!("../siti/severo.html")).strict("permesso")
+        }
+        (SHOP, _, "/severo.css") => file("text/css", b"p { color: rgb(1, 2, 3); }"),
         (SHOP, _, "/distratto") => page("Distratto", "<p>Alla seconda richiesta risponde.</p>"),
         (SHOP, _, "/muto") => page("", "").ending(Ending::Silent),
         (SHOP, _, "/tagliato") => page("Tagliato", "").ending(Ending::Cut),

@@ -355,17 +355,22 @@ fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
         return Err("mancano i sorgenti di Rust: `rustup component add rust-src`".into());
     }
     copy_folder(&original, source)?;
+    apply(&changes.join("nova.patch"), source, output)?;
+    copy_folder(&changes.join("files"), source)?;
+    fs::write(stamp, expected)?;
+    Ok(())
+}
+
+/// Applica una modifica ai sorgenti in `source`, che sta dentro `folder`.
+pub(crate) fn apply(change: &Path, source: &Path, folder: &Path) -> Result<(), Error> {
     image::execute(
         Command::new("git")
             .current_dir(source)
             // Senza questo limite Git userebbe il repository del progetto e ignorerebbe i file.
-            .env("GIT_CEILING_DIRECTORIES", output)
+            .env("GIT_CEILING_DIRECTORIES", folder)
             .args(["apply", "--whitespace=nowarn"])
-            .arg(changes.join("nova.patch")),
-    )?;
-    copy_folder(&changes.join("files"), source)?;
-    fs::write(stamp, expected)?;
-    Ok(())
+            .arg(change),
+    )
 }
 
 /// Percorsi delle librerie nei messaggi di Cargo, che sono in formato JSON.

@@ -301,6 +301,9 @@ fn check(test: &mut Test, seen: &Seen) {
     test.window.click(RETURN);
     test.rest(20);
 
+    // Un sito che annuncia quali fogli di stile sono suoi.
+    test.open("negozio.prova/severo", "Severo");
+    test.save("severo");
     // Il server se ne va senza rispondere, e il motore ripete la richiesta da solo.
     test.open("negozio.prova/distratto", "Distratto");
     assert_eq!(seen.with("/distratto").len(), 2);

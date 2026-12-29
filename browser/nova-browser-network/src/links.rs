@@ -190,10 +190,8 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             let is_enough =
                 connection.can_multiplex && other.is_multiplexed && other.since > connection.since;
             let (last, was_received) = other.last;
-            let is_free = other.is_open()
-                && was_received
-                && last > connection.since
-                && last.elapsed() > IDLE;
+            let is_free =
+                other.is_open() && was_received && last > connection.since && last.elapsed() > IDLE;
             if is_undecided {
                 return Turn::Wait;
             }

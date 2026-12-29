@@ -14,6 +14,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch), [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch) e [`smoltcp-0009`](patches/smoltcp-0009-reti-in-un-tunnel.patch); tolti esempi, prove separate e misure |
 | `servo-net` | 0.9.0 | [crates.io](https://crates.io/crates/servo-net/0.9.0), MPL-2.0 | [`servo-net-0001`](patches/servo-net-0001-connessioni-e-cookie.patch); tolte le prove, aggiunto il testo della licenza. Serve solo al motore di NOVA Browser |
 | `servo-layout` | 0.9.0 | [crates.io](https://crates.io/crates/servo-layout/0.9.0), MPL-2.0 | [`servo-layout-0001`](patches/servo-layout-0001-icone-e-righe.patch); tolte le prove, aggiunto il testo della licenza. Serve solo al motore di NOVA Browser |
+| `servo-script` | 0.9.0 | [crates.io](https://crates.io/crates/servo-script/0.9.0), MPL-2.0 | [`servo-script-0001`](patches/servo-script-0001-fogli-con-nonce.patch). Pesa 14 MB: nel repository c'è solo la modifica, e `cargo nova engine` la applica a una copia. Serve solo al motore di NOVA Browser |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -183,3 +184,9 @@ I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0280
 - `flexbox/layout.rs` calcola la larghezza minima di una riga che non va a capo come somma di quelle degli elementi, non come la più grande.
 
 I motivi sono nelle decisioni [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md) e [0281](../docs/decisions/0281-resa-dei-siti.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
+
+## `servo-script-0001`: fogli di stile annunciati
+
+Un sito può accettare solo i fogli di stile che annuncia con una parola scelta ogni volta, ripetuta nell'attributo `nonce`. Servo non riportava la parola nella richiesta, e bloccava anche i fogli annunciati: il sito restava senza stile. La modifica la riporta. Un foglio senza la parola giusta resta bloccato.
+
+Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.

@@ -1,4 +1,4 @@
-# 0282 — Più connessioni per i siti, e richieste ripetute
+# 0282 — Più connessioni per i siti, richieste ripetute e fogli di stile annunciati
 
 - **Stato:** Approvata per delega; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
@@ -7,7 +7,7 @@
 
 ## Contesto
 
-Con siti veri, alcune pagine arrivavano senza immagini o senza programmi. ANSA perdeva la foto principale, il Corriere quindici programmi, anche se i server rispondevano. Le cause erano tre.
+Con siti veri, alcune pagine arrivavano senza immagini o senza programmi. ANSA perdeva la foto principale, il Corriere quindici programmi, anche se i server rispondevano. Le cause erano tre. Altri siti, come hex.pm, restavano senza stile.
 
 - Con HTTP/2 un server invita a passare a un'altra connessione dopo un certo numero di richieste. Il browser credeva che la vecchia bastasse ancora: faceva attendere la nuova dieci secondi e poi la rifiutava.
 - Una richiesta arrivata mentre il server chiudeva andava persa. Gli altri browser la ripetono, Servo no.
@@ -22,6 +22,7 @@ Con siti veri, alcune pagine arrivavano senza immagini o senza programmi. ANSA p
 | Pagina fermata dall'utente | Il browser lo dice al motore, che non ripete nulla | «Interrompi» deve interrompere |
 | Connessioni e porte UDP | 32 per programma e 48 in tutto, erano 8 e 16 | Un programma può attenderne al massimo 64 insieme; il servizio ne regge 48 senza superare gli oggetti concessi dal kernel |
 | Nomi cercati insieme | 8 per programma e 16 in tutto, erano 4 e 8. Oltre, il browser attende | Un nome in più non deve diventare un sito irraggiungibile |
+| Fogli di stile annunciati con `nonce` | Una modifica di due righe a `servo-script`, applicata a una copia mentre si prepara il motore | Allentare il controllo toglierebbe una difesa del sito; una copia intera nel repository pesa 14 MB |
 
 ## Conseguenze
 
