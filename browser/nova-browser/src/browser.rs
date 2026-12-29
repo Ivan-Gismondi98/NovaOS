@@ -179,6 +179,8 @@ pub(crate) struct Tab {
     visit: Option<(String, Instant)>,
     /// Pagina di cui è appena arrivato l'indirizzo. Il motore può dire dopo che non è riuscito a caricarla.
     arrived: Option<(String, Instant)>,
+    /// Tempi della pagina in arrivo, solo per le misure: inizio, risposta, prima immagine e immagini.
+    timing: Option<(Instant, Option<Duration>, Option<Duration>, u32)>,
     /// L'utente ha interrotto la pagina in arrivo.
     is_stopped: bool,
     cursor: PageCursor,
@@ -210,6 +212,7 @@ impl Tab {
             opened: None,
             visit: None,
             arrived: None,
+            timing: None,
             is_stopped: false,
             cursor: PageCursor::Arrow,
             questions: VecDeque::new(),
@@ -1027,6 +1030,7 @@ impl Browser {
                 // Il motore ha fatto la sua parte: ora si attende il sito.
                 self.tab.opened = None;
                 self.tab.visit = Some((address.clone(), Instant::now()));
+                self.tab.timing = Some((Instant::now(), None, None, 0));
                 self.stop_again();
                 let unclaimed = self.unclaimed.take();
                 if unclaimed
@@ -1110,6 +1114,10 @@ impl Browser {
                         println!("Prima pagina in {:?}", start.elapsed());
                     }
                     self.tab.is_drawn = true;
+                    if let Some((start, Some(_), first, count)) = &mut self.tab.timing {
+                        first.get_or_insert(start.elapsed());
+                        *count += 1;
+                    }
                     self.tab.page.picture = Bitmap::new(size.width, size.height, pixels);
                 }
             }
@@ -1139,6 +1147,9 @@ impl Browser {
                 }
                 self.tab.waiting = None;
                 self.tab.opened = None;
+                if let Some((start, reply, ..)) = &mut self.tab.timing {
+                    reply.get_or_insert(start.elapsed());
+                }
                 self.hear();
                 // Se arriva un'altra parte della cronologia, la pagina attesa è ancora in arrivo.
                 let arrived = self.tab.visit.take_if(|(visited, _)| *visited == address);

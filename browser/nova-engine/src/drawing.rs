@@ -90,10 +90,13 @@ impl Canvas {
         if self.is_busy.get() || !page.take_change() {
             return None;
         }
+        let begin = std::time::Instant::now();
         view.paint();
+        let painted = begin.elapsed();
         let [width, height] = [self.size.width, self.size.height].map(i32::from);
         let area = Box2D::from_size(Size2D::new(width, height));
         let image = self.context.read_to_image(area.cast_unit())?;
+        let read = begin.elapsed();
         if image.as_raw().len() != self.size.length() {
             return None;
         }
@@ -102,6 +105,32 @@ impl Canvas {
             return None;
         }
         self.is_busy.set(true);
+        measure(painted, read - painted, begin.elapsed() - read, self.size);
         Some(self.size)
     }
+}
+
+/// Solo per le misure: tempi medi e massimi di un disegno, ogni cento immagini.
+fn measure(paint: std::time::Duration, read: std::time::Duration, write: std::time::Duration, size: Size) {
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+    thread_local! {
+        static SUM: RefCell<(u32, [Duration; 3], Duration, Option<Instant>)> = const { RefCell::new((0, [Duration::ZERO; 3], Duration::ZERO, None)) };
+    }
+    SUM.with_borrow_mut(|(count, sums, longest, start)| {
+        let start_time = *start.get_or_insert_with(Instant::now);
+        *count += 1;
+        for (sum, value) in sums.iter_mut().zip([paint, read, write]) {
+            *sum += value;
+        }
+        *longest = (*longest).max(paint + read + write);
+        if *count == 100 {
+            let [paint, read, write] = sums.map(|sum| sum.as_secs_f32() * 10.0);
+            eprintln!(
+                "Misura motore: {}x{}, 100 immagini in {} ms, disegno {paint:.1}, lettura {read:.1}, copia {write:.1}, massimo {} ms",
+                size.width, size.height, start_time.elapsed().as_millis(), longest.as_millis()
+            );
+            (*count, *sums, *longest, *start) = (0, [Duration::ZERO; 3], Duration::ZERO, None);
+        }
+    });
 }
