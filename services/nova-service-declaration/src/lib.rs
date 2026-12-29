@@ -55,6 +55,9 @@ pub enum Device {
     Input,
     /// Scheda grafica, con tutti i suoi schermi.
     Screen,
+    /// Appunti del computer che ospita NOVA OS in una macchina virtuale. Sono una risorsa sola, anche quando non ci sono: il
+    /// servizio funziona comunque.
+    HostText,
     /// Stato delle versioni del sistema, poi partizione di avvio e volume di quella non in esecuzione.
     Versions,
     /// Data del computer, che si può correggere.
@@ -142,6 +145,7 @@ impl<'a> Declaration<'a> {
                             "audio" => Device::Audio,
                             "input" => Device::Input,
                             "schermo" => Device::Screen,
+                            "appunti" => Device::HostText,
                             "versioni" => Device::Versions,
                             "orologio" => Device::Clock,
                             _ => return Err(error),

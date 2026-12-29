@@ -23,6 +23,8 @@ pub const FIRST_DEVICE: u16 = 0x1040;
 pub mod kind {
     pub const NETWORK: u16 = 1;
     pub const BLOCK: u16 = 2;
+    /// Porta seriale.
+    pub const CONSOLE: u16 = 3;
     pub const RANDOM: u16 = 4;
     pub const GRAPHICS: u16 = 16;
     pub const INPUT: u16 = 18;

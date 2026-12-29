@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 332 voci, 8 sono complete, 254 funzionano solo in QEMU e 70 sono da fare.
+Su 335 voci, 8 sono complete, 255 funzionano solo in QEMU e 72 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 332 voci, 8 sono complete, 254 funzionano solo in QEMU e 70 sono da fare.
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 15 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 88 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 89 | 9 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 34% | 0 | 11 | 5 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -484,6 +484,12 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 ![RustyTerminal in NOVA OS con la shell del sistema: a sinistra file copiati, spostati, eliminati ed elencati, e una pausa fermata con Ctrl+C; a destra, in NOVA Deep Blue, le modifiche rifiutate senza il permesso](docs/design/prototipo/nova-os-shell.jpg)
 
 *Schermate reali in QEMU, affiancate: la shell di NOVA OS.*
+
+- Aperto in una finestra di Windows, NOVA OS ha gli appunti [in comune](docs/development/build-e-test.md#copiare-e-incollare-con-windows): un testo copiato o tagliato da una parte si incolla dall'altra. Le password di RustyVault non escono.
+
+![RustyTerminal in NOVA OS, con due comandi incollati da un altro computer e i loro risultati](docs/design/prototipo/nova-os-appunti-condivisi.jpg)
+
+*Schermata reale in QEMU: i due comandi `echo` arrivano dagli appunti di un altro computer, simulato dalla prova.*
 
 - RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. Il nome di un'applicazione installata [la apre](docs/apps/shell.md#applicazioni) come dal dock, con le stesse domande sui permessi. I programmi per Linux da riga di comando, come git e Python, si installano nella propria finestra: dichiarano quanta memoria possono usare, e hanno la rete solo se l'utente la concede. In QEMU otto script danno gli stessi risultati di bash.
 

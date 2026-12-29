@@ -255,6 +255,11 @@ impl Devices {
         matches!(self, Self::Wifi | Self::Desktop(Script::Wifi))
     }
 
+    /// Vero se gli appunti sono in comune con il computer che ospita la macchina.
+    pub(crate) fn has_host_text(self) -> bool {
+        matches!(self, Self::Desktop(Script::SharedClipboard | Script::Real))
+    }
+
     /// Vero se il sistema completo parte dal suo programma iniziale.
     pub(crate) fn has_system(self) -> bool {
         matches!(
@@ -3750,6 +3755,24 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
             "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "appunti-condivisi",
+        description: "copia e incolla tra NOVA OS e il computer che lo ospita, simulato, anche se smette di rispondere",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::SharedClipboard),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Appunti condivisi con il computer che ospita NOVA OS",
+            "Scrivania di mario",
             "Sistema chiuso",
             "Spegnimento del computer",
         ],

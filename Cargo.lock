@@ -1106,6 +1106,7 @@ dependencies = [
  "nova-exfat-image",
  "nova-fat",
  "nova-filesystem",
+ "nova-host-text",
  "nova-install-medium",
  "nova-install-plan",
  "nova-installer",
@@ -1516,6 +1517,21 @@ name = "nova-hid"
 version = "0.0.0"
 dependencies = [
  "nova-input",
+]
+
+[[package]]
+name = "nova-host-text"
+version = "0.0.0"
+
+[[package]]
+name = "nova-host-text-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-host-text",
+ "nova-rt",
+ "nova-virtio",
 ]
 
 [[package]]
@@ -2451,6 +2467,7 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-external-disks",
  "nova-gpu-manager",
+ "nova-host-text-driver",
  "nova-identity-client",
  "nova-identity-protocol",
  "nova-input-driver",

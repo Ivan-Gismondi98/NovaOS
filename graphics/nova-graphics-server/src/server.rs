@@ -16,6 +16,7 @@ use nova_service::{Manager, Resources};
 use nova_theme::{MinuteOfDay, ThemeError};
 use nova_window_manager::{Style, WindowManager};
 
+use crate::host::Host;
 use crate::inputs::Inputs;
 use crate::programs::Programs;
 use crate::reader::Reader;
@@ -107,6 +108,7 @@ struct Server {
     screens: Screens,
     inputs: Inputs,
     reader: Reader,
+    host: Host,
     /// Lettore acceso o spento con la tastiera, finché non cambia la preferenza.
     reader_choice: Option<bool>,
     /// Da segnalare quando l'utente blocca lo schermo. Assente se non può farlo.
@@ -128,7 +130,7 @@ struct Server {
 /// Lavora finché il gestore non chiude il canale.
 pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
     let resources = manager.first_resources()?.ok_or(Problem::Resources)?;
-    let [driver, inputs, wallpapers, _] = resources;
+    let [driver, inputs, host, wallpapers] = resources;
     let preferences = Preferences::default();
     // I programmi che c'erano già conservano il loro aspetto finché non arriva quello dell'utente.
     let (theme, _) = preferences
@@ -146,6 +148,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
         screens: Screens::new(wallpapers.map(Channel), theme)?,
         inputs: Inputs::new()?,
         reader: Reader::default(),
+        host: Host::default(),
         reader_choice: None,
         lock_news: None,
         painter: VelloEngine::new(true),
@@ -158,7 +161,7 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
     };
     // Dopo un'interruzione non si sa se lo schermo era bloccato: lo dice chi avvia il sistema.
     server.windows.lock();
-    server.connect(driver, inputs)?;
+    server.connect(driver, inputs, host)?;
     server.draw()?;
     server.manager.announce()?;
     log!("Servizio grafico pronto");
@@ -168,7 +171,12 @@ pub(crate) fn run(manager: Manager) -> Result<(), Problem> {
 
 impl Server {
     /// Usa i driver appena consegnati, tranne quelli già in uso.
-    fn connect(&mut self, driver: Option<Handle>, inputs: Option<Handle>) -> Result<(), Problem> {
+    fn connect(
+        &mut self,
+        driver: Option<Handle>,
+        inputs: Option<Handle>,
+        host: Option<Handle>,
+    ) -> Result<(), Problem> {
         if let Some(driver) = driver
             && !self.screens.has_driver()
         {
@@ -178,6 +186,7 @@ impl Server {
             self.is_stale = true;
         }
         self.inputs.connect(inputs);
+        self.host.connect(host);
         Ok(())
     }
 
@@ -191,6 +200,7 @@ impl Server {
             .chain(self.programs.handles())
             .chain(self.inputs.gesture_handle())
             .chain(self.reader.handle())
+            .chain(self.host.handle())
             .collect();
         let first_input = 1 + self.screens.handles().count();
         let ready = match wait(&handles, self.timeout()) {
@@ -212,8 +222,8 @@ impl Server {
             }
         }
         if let Some(resources) = self.manager.take_resources() {
-            let [driver, inputs, ..]: Resources = resources;
-            self.connect(driver, inputs)?;
+            let [driver, inputs, host, _]: Resources = resources;
+            self.connect(driver, inputs, host)?;
         }
         self.inputs.connect_gestures(&mut self.manager)?;
         self.reader.connect(&mut self.manager)?;
@@ -244,7 +254,8 @@ impl Server {
         if core::mem::take(&mut self.is_zoom_new) {
             self.refresh()?;
         }
-        self.is_stale |= self.programs.read(&mut self.windows);
+        self.is_stale |= self.programs.read(&mut self.windows, &mut self.host);
+        self.host.update(&mut self.windows);
         if let Some(text) = self.windows.take_description() {
             self.reader.say(text);
         }
@@ -387,6 +398,7 @@ impl Server {
             self.windows.next_edges(),
             self.inputs.next_turn(),
             self.reader.next_attempt(),
+            self.host.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -443,7 +455,7 @@ impl Server {
         let now = nova_rt::now();
         let delay = if !self.screens.has_driver() {
             RETRY
-        } else if self.inputs.is_incomplete() {
+        } else if self.inputs.is_incomplete() || self.host.is_incomplete() {
             self.request_delay
         } else {
             self.next_request = None;

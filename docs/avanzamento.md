@@ -283,6 +283,9 @@ Peso 8, in corso.
 - QEMU, `shell-dal-vivo`: comandi di base per i file da usare nella shell
 - QEMU, `terminale-strumenti`: programmi per Linux da terminale con più memoria e la rete solo se concessa
 - QEMU, `shell-dal-vivo`: applicazioni installate aperte dalla shell scrivendone il nome
+- QEMU, `appunti-condivisi`: testo copiato, tagliato e incollato tra NOVA OS e il computer che lo ospita in una finestra
+- da fare: cronologia degli appunti dall'avvio, con una scorciatoia
+- da fare: annullare con Ctrl+Z nei campi di testo
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera
 - QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file

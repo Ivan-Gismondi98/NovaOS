@@ -1326,6 +1326,8 @@ impl Session {
                         rights: Rights {
                             // Come le scelte che `tools/nova-dev` scrive sul disco.
                             can_notify: [APPLICATIONS[0], BROWSER].contains(&name.as_str()),
+                            // Nel terminale incolla solo l'utente.
+                            can_paste: [TOOLS, TERMINAL, CLAUDE_CODE].contains(&name.as_str()),
                             ..Rights::default()
                         },
                         application: Title::new(&name),
@@ -1691,12 +1693,24 @@ impl Session {
 
     /// Seleziona una riga del terminale in uso, contata da zero, fino alla colonna indicata.
     pub(crate) fn select_line(&mut self, row: i32, columns: i32) -> Outcome {
-        let area = self.bounds_in(Role::Terminal, "Strumenti")?;
+        self.select_line_of("Strumenti", row, columns)
+    }
+
+    pub(crate) fn select_line_of(&mut self, terminal: &str, row: i32, columns: i32) -> Outcome {
+        let area = self.bounds_in(Role::Terminal, terminal)?;
         let (x, y) = (area.x as i32 + 4, area.y as i32 + 18 * row + 9);
         self.point_at(x, y)?;
         self.hold_button(true)?;
         self.point_at(x + 8 * (columns - 1), y)?;
         self.hold_button(false)
+    }
+
+    /// Il computer che ospita NOVA OS copia un testo di una riga.
+    pub(crate) fn copy_outside(&mut self, text: &str) -> Outcome {
+        self.line(&format!("altro-computer copia {text}"));
+        self.desk.windows.take_outgoing();
+        let is_accepted = self.desk.windows.copy_from_outside(text.into());
+        is_accepted.then_some(()).ok_or("testo rifiutato".into())
     }
 
     /// Porta il puntatore su un componente dell'applicazione in uso.

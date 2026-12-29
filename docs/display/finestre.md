@@ -62,6 +62,8 @@ L'immagine è quella dell'intero schermo, senza puntatore. Per almeno 3 secondi 
 
 Il servizio vede Ctrl+V prima del programma: è l'utente a volere che legga gli appunti, e solo quella volta. Le scelte sono nella [decisione 0151](../decisions/0151-selezione-e-appunti-nei-campi.md).
 
+In una finestra di `cargo nova desktop` gli appunti sono [in comune con Windows](../development/build-e-test.md#copiare-e-incollare-con-windows): il servizio li chiede al driver `appunti` solo quando un programma incolla con il permesso o dopo Ctrl+V. Le scelte sono nella [decisione 0317](../decisions/0317-appunti-in-comune-con-il-computer.md).
+
 Gli appunti restano nella memoria del servizio e si perdono alla fine della sessione. Un testo copiato con `CopyBriefly`, come fa [RustyVault](../apps/rustyvault.md) con le password, sparisce dopo un minuto.
 
 ## Composizione

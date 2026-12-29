@@ -13,7 +13,7 @@ use crate::interaction::User;
 use crate::scenario::Interface;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
-use crate::{Error, components, engine, hotplug, linux, network, usb, volume};
+use crate::{Error, components, engine, host_text, hotplug, linux, network, usb, volume};
 
 /// L'ora parte dall'accensione, così la barra è prevedibile.
 pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
@@ -82,6 +82,8 @@ pub(crate) enum Script {
     ClaudeCode,
     /// La shell di NOVA OS in RustyTerminal.
     Shell,
+    /// Come la precedente, con gli appunti in comune con un altro computer simulato.
+    SharedClipboard,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
     /// Come la precedente, con git e Python, più memoria e la rete solo se concessa.
@@ -186,6 +188,7 @@ impl Script {
             Self::WordCraft => "wordcraft",
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
+            Self::SharedClipboard => "appunti-condivisi",
             Self::Terminal => "terminale",
             Self::Tools => "terminale-strumenti",
             Self::Permissions => "primo-avvio",
@@ -455,6 +458,14 @@ fn check_uninterrupted(log: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+pub(crate) fn check_shared_clipboard(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::SharedClipboard, directory, log, end)
+}
+
 pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Idle, directory, log, end)
 }
@@ -565,6 +576,10 @@ fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(
     wait_for(log, first.ok_or("azioni assenti")?, end)?;
     let mut user = User::connect(script.name(), directory, log, end)?;
     let mut clock = None;
+    let mut host = None;
+    if script == Script::SharedClipboard {
+        host = Some(host_text::Simulated::connect(directory)?);
+    }
     let mut messages: Vec<&str> = Vec::new();
     for (number, line) in (1..).zip(actions.lines()) {
         // Dopo un riavvio lo stesso messaggio si attende di nuovo.
@@ -572,6 +587,12 @@ fn check(script: Script, directory: &Path, log: &Path, end: Instant) -> Result<(
             messages.push(message);
             let count = messages.iter().filter(|other| **other == message).count();
             user.wait_count(message, count)?;
+            continue;
+        }
+        let is_for_host = |line: &str| line.starts_with("altro-computer ");
+        if let Some(host) = host.as_ref().filter(|_| is_for_host(line)) {
+            host.act(line, user.next_limit())
+                .map_err(|error| format!("azione {number}, \"{line}\": {error}"))?;
             continue;
         }
         run(&mut user, &expected, line, &mut clock)

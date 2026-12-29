@@ -1308,6 +1308,72 @@ fn only_a_permitted_program_in_use_reads_the_clipboard() {
 }
 
 #[test]
+fn the_clipboard_is_shared_with_the_host() {
+    let mut manager = manager();
+    let mut editor = Program::with(&mut manager, "Editor", false, true);
+    let mut game = Program::with(&mut manager, "Gioco", false, false);
+    for program in [&mut editor, &mut game] {
+        program.show(&mut manager, 1);
+        program.read(&mut manager);
+        program.received.clear();
+    }
+    let read = |manager: &mut WindowManager, client| {
+        let mut found = None;
+        let write = |text: &[u8]| found = Some(text.to_vec());
+        assert_eq!(manager.finish_paste(client, write), Ok(()));
+        found
+    };
+    let copy = |manager: &mut WindowManager, client, text: &str, until| {
+        assert_eq!(manager.copy(client, until, || text.into()), Ok(()));
+    };
+    assert_eq!(manager.take_outgoing(), None);
+    manager.focus(editor.key(1));
+    // Esce una volta sola, e solo l'ultimo testo.
+    copy(&mut manager, editor.client, "uno", None);
+    copy(&mut manager, editor.client, "due", None);
+    assert_eq!(manager.take_outgoing(), Some(Outgoing::Text(b"due")));
+    assert_eq!(manager.take_outgoing(), None);
+    // Una password non esce.
+    let until = Some(Duration::from_secs(60));
+    copy(&mut manager, editor.client, "segreta", until);
+    assert_eq!(manager.take_outgoing(), Some(Outgoing::Private));
+
+    // Un testo di fuori non torna indietro, e non sostituisce una copia più recente.
+    assert!(manager.copy_from_outside("però".into()));
+    assert!(!manager.has_outgoing());
+    assert!(!manager.copy_from_outside([0xff].into()));
+    let source = manager.request_paste(editor.client);
+    assert_eq!(source, Ok(PasteSource::Any));
+    assert_eq!(read(&mut manager, editor.client), Some("però".into()));
+    copy(&mut manager, editor.client, "tre", None);
+    assert!(!manager.copy_from_outside("tardi".into()));
+    assert_eq!(read(&mut manager, editor.client), Some("tre".into()));
+
+    // Senza permesso si legge solo ciò che si è copiato da sé.
+    manager.focus(game.key(1));
+    let source = manager.request_paste(game.client);
+    assert_eq!(source, Ok(PasteSource::Nothing));
+    copy(&mut manager, game.client, "punti", None);
+    let source = manager.request_paste(game.client);
+    assert_eq!(source, Ok(PasteSource::Own));
+    manager.take_outgoing();
+    assert!(manager.copy_from_outside("però".into()));
+    let source = manager.request_paste(game.client);
+    assert_eq!(source, Ok(PasteSource::Nothing));
+
+    // Mentre la risposta arrivava l'utente è passato ad altro, o ha bloccato lo schermo.
+    assert_eq!(read(&mut manager, editor.client), None);
+    manager.focus(editor.key(1));
+    manager.lock();
+    assert_eq!(read(&mut manager, editor.client), None);
+    // Il programma può anche essere finito.
+    manager.disconnect(editor.client);
+    let _ = manager.finish_paste(editor.client, |_| panic!("appunti letti"));
+    manager.end_session();
+    assert!(!manager.has_outgoing());
+}
+
+#[test]
 fn the_user_sees_who_reads_the_screen() {
     let mut manager = manager();
     let mut spy = Program::with(&mut manager, "Gioco", false, true);

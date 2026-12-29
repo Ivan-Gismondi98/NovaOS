@@ -20,6 +20,7 @@ nova-boot-slots = { path = "../../boot/nova-boot-slots" }
 nova-clock-protocol = { path = "../../services/nova-clock-protocol" }
 nova-device-access = { path = "../../services/nova-device-access" }
 nova-diagnostics = { path = "../../services/nova-diagnostics" }
+nova-host-text = { path = "../../drivers/nova-host-text" }
 nova-elf = { path = "../../kernel/nova-elf" }
 nova-fat = { path = "../../storage/nova-fat" }
 nova-vfs = { path = "../../storage/nova-vfs" }

@@ -434,13 +434,19 @@ fn uses_manager(scenario: &Scenario) -> bool {
 }
 
 /// Il driver dei numeri casuali serve solo a una prova. Altrove, dato che i moduli non possono essere di più, lascia il
-/// posto a quello della radio simulata o, sui computer veri, a quello delle schede Wi-Fi.
+/// posto a quello della radio simulata, a quello degli appunti in comune con l'altro computer o, sui computer veri, a
+/// quello delle schede Wi-Fi.
 fn device_programs(scenario: &Scenario) -> [(&'static str, &'static str, &'static str); 14] {
     DEVICE_PROGRAMS.map(|program| match program.0 {
         "nova-random-driver" if scenario.devices.has_radio() => (
             "nova-simulated-radio",
             "::/nova/driver-radio-simulata.elf",
             "driver-radio-simulata",
+        ),
+        "nova-random-driver" if scenario.devices.has_host_text() => (
+            "nova-host-text-driver",
+            "::/nova/driver-appunti.elf",
+            "driver-appunti",
         ),
         "nova-random-driver" if is_real(scenario) => (
             "nova-wireless-driver",

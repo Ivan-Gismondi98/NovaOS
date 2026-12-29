@@ -18,10 +18,30 @@ const PASTE: u16 = 0x19;
 
 #[derive(Debug)]
 struct Clipboard {
-    owner: ClientId,
+    /// Assente se il testo viene dal computer che ospita NOVA OS in una macchina virtuale.
+    owner: Option<ClientId>,
     text: Vec<u8>,
     /// Quando sparisce, se è una password.
     until: Option<Duration>,
+}
+
+/// Ciò che l'utente ha copiato, per il computer che ospita NOVA OS in una macchina virtuale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outgoing<'a> {
+    Text(&'a [u8]),
+    /// Una password, che resta qui.
+    Private,
+}
+
+/// Da dove un programma può incollare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteSource {
+    /// Ha già ricevuto un rifiuto.
+    Nothing,
+    /// Solo da ciò che ha copiato da sé: il resto gli è vietato.
+    Own,
+    /// Da ogni copia, anche del computer che ospita NOVA OS.
+    Any,
 }
 
 /// Programma che ha letto lo schermo da poco. Resta anche se nel frattempo è finito.
@@ -34,6 +54,8 @@ struct Reader {
 #[derive(Debug, Default)]
 pub(crate) struct Sharing {
     clipboard: Option<Clipboard>,
+    /// Copiato dopo l'ultima chiamata a [`WindowManager::take_outgoing`].
+    is_new: bool,
     /// Programma in cui l'utente ha appena premuto Ctrl+V: può leggere gli appunti una volta.
     invited: Option<ClientId>,
     /// Programmi che attendono un'immagine dello schermo, in ordine di arrivo.
@@ -71,11 +93,44 @@ impl WindowManager {
             return Err(Violation);
         }
         self.sharing.clipboard = Some(Clipboard {
-            owner: client,
+            owner: Some(client),
             text,
             until,
         });
+        self.sharing.is_new = true;
         Ok(())
+    }
+
+    /// Vero se [`Self::take_outgoing`] restituirebbe qualcosa.
+    #[must_use]
+    pub fn has_outgoing(&self) -> bool {
+        self.sharing.is_new && self.sharing.clipboard.is_some()
+    }
+
+    /// Ciò che l'utente ha copiato dall'ultima chiamata.
+    pub fn take_outgoing(&mut self) -> Option<Outgoing<'_>> {
+        if !core::mem::take(&mut self.sharing.is_new) {
+            return None;
+        }
+        let clipboard = self.sharing.clipboard.as_ref()?;
+        Some(match clipboard.until {
+            None => Outgoing::Text(&clipboard.text),
+            Some(_) => Outgoing::Private,
+        })
+    }
+
+    /// Mette negli appunti un testo copiato nel computer che ospita NOVA OS. Falso, senza cambiare nulla, se non è UTF-8
+    /// o se intanto l'utente ha copiato altro.
+    pub fn copy_from_outside(&mut self, text: Vec<u8>) -> bool {
+        if self.has_outgoing() || str::from_utf8(&text).is_err() {
+            return false;
+        }
+        self.sharing.clipboard = Some(Clipboard {
+            owner: None,
+            text,
+            until: None,
+        });
+        true
     }
 
     /// Un tasto premuto in un programma. Con Ctrl+V è l'utente a volere che legga gli appunti.
@@ -89,17 +144,42 @@ impl WindowManager {
     /// Consegna gli appunti a `write`, se il programma può leggerli. Senza permesso può leggere ciò che ha copiato da
     /// sé e, una volta, ciò che l'utente gli incolla con Ctrl+V.
     pub fn paste(&mut self, client: ClientId, write: impl FnOnce(&[u8])) -> Result<(), Violation> {
+        match self.request_paste(client)? {
+            PasteSource::Nothing => Ok(()),
+            PasteSource::Own | PasteSource::Any => self.finish_paste(client, write),
+        }
+    }
+
+    /// Prima parte di [`Self::paste`]: decide se il programma può leggere gli appunti. Se può, segue
+    /// [`Self::finish_paste`], anche più tardi.
+    pub fn request_paste(&mut self, client: ClientId) -> Result<PasteSource, Violation> {
         let can_paste = self.program(client).is_some_and(|it| it.rights.can_paste);
         let clipboard = self.sharing.clipboard.as_ref();
-        let is_own = clipboard.is_some_and(|clipboard| clipboard.owner == client);
+        let is_own = clipboard.is_some_and(|clipboard| clipboard.owner == Some(client));
         let is_invited = self.sharing.invited.take() == Some(client);
-        let answer = if !can_paste && !is_own && !is_invited {
-            EventKind::Denied(Operation::Paste, Denial::Permission)
-        } else if self.is_locked() {
+        if can_paste || is_invited {
+            Ok(PasteSource::Any)
+        } else if is_own {
+            Ok(PasteSource::Own)
+        } else {
+            let denied = EventKind::Denied(Operation::Paste, Denial::Permission);
+            self.answer(client, denied)?;
+            Ok(PasteSource::Nothing)
+        }
+    }
+
+    /// Consegna gli appunti a `write`, dopo [`Self::request_paste`], se l'utente sta ancora usando il programma.
+    pub fn finish_paste(
+        &mut self,
+        client: ClientId,
+        write: impl FnOnce(&[u8]),
+    ) -> Result<(), Violation> {
+        let answer = if self.is_locked() {
             EventKind::Denied(Operation::Paste, Denial::Locked)
         } else if !self.is_in_use(client) {
             EventKind::Denied(Operation::Paste, Denial::Focus)
         } else {
+            let clipboard = self.sharing.clipboard.as_ref();
             let text = clipboard.map_or(&[][..], |clipboard| &clipboard.text);
             write(text);
             EventKind::Pasted(text.len() as u32)

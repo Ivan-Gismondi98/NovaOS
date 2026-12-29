@@ -1989,6 +1989,49 @@ fn mario_shell(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Copia e incolla tra NOVA OS e il computer che lo ospita. Vince sempre l'ultimo testo copiato.
+fn mario_shared_clipboard(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.copy_outside("echo però, da fuori")?;
+    session.control_shift(PASTE)?;
+    session.look("incollato")?;
+    session.key(ENTER)?;
+    session.look("eseguito")?;
+    // Dalla riga in cui il comando ha scritto.
+    session.select_line_of("RustyTerminal", 1, 14)?;
+    session.look("selezione")?;
+    session.control_shift(COPY)?;
+    session.line("altro-computer riceve però, da fuori");
+    session.copy_outside("echo secondo")?;
+    session.control_shift(PASTE)?;
+    session.look("incollato-ancora")?;
+    session.key(ENTER)?;
+    session.look("eseguito-ancora")?;
+    session.select_line_of("RustyTerminal", 3, 7)?;
+    session.look("altra-selezione")?;
+    session.control_shift(COPY)?;
+    session.line("altro-computer riceve secondo");
+    // Si incolla lo stesso, dopo una breve attesa.
+    session.line("altro-computer tace");
+    session.control_shift(PASTE)?;
+    session.look("senza-risposta")?;
+    session.control(COPY)?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// anna fa solo leggere i documenti: un comando che li cambia è rifiutato.
 fn anna_shell(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -4608,6 +4651,10 @@ fn main() -> Outcome {
             return shot::check(Path::new(&saved), &expected, arguments.next().as_deref());
         }
         Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
+        Some("appunti-condivisi") => (
+            vec![("mario", "", mario_shared_clipboard, End::ShutDown)],
+            &[TERMINAL],
+        ),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
