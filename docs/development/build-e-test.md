@@ -28,7 +28,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `network/nova-net-stack` e `network/nova-net-simulator`: [protocolli di rete](../network/protocolli.md) e rete simulata per le prove;
 - `network/nova-encrypted-names`: [nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati);
 - `network/nova-net-protocol`, `network/nova-net-client` e `network/nova-network-service`: [servizio di rete](../network/servizio-di-rete.md);
-- `drivers/nova-radio`, `drivers/nova-simulated-radio`, `network/nova-wifi`, `network/nova-wifi-protocol`, `network/nova-wifi-client`, `network/nova-wifi-service` e `network/nova-wifi-router`: [Wi-Fi](../network/wifi.md), con la scheda simulata e il router Linux della prova;
+- `drivers/nova-radio`, `drivers/nova-simulated-radio`, `drivers/nova-realtek-wifi`, `drivers/nova-wireless-driver`, `network/nova-wifi`, `network/nova-wifi-protocol`, `network/nova-wifi-client`, `network/nova-wifi-service` e `network/nova-wifi-router`: [Wi-Fi](../network/wifi.md), con la scheda simulata, il driver Realtek e il router Linux della prova;
 - `storage/nova-external-disks`: [dischi esterni](../storage/dischi-esterni.md) per i programmi;
 - `storage/nova-volume-manager`: trova le partizioni e avvia i servizi dei file;
 - `userland/nova-program`: ciò che un programma riceve da chi lo avvia e accesso ai file;
@@ -245,7 +245,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `installazione-sata` | Lo stesso avvio da un disco SATA |
 | `sistema-usb` | [Avvio da una chiavetta](../boot/avvio-da-chiavetta.md), tolta e ricollegata |
 | `sistema-usb2` | Avvio da una chiavetta con il [controller USB dei computer meno recenti](../drivers/usb.md#computer-meno-recenti) |
-| `portatile` | [Chiavetta](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con il sistema completo: primo utente, scrivania e spegnimento |
+| `portatile` | [Chiavetta](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con il sistema completo: primo utente, scrivania e spegnimento, in un computer con altri 24 dispositivi senza driver |
 | `portatile-bios` | La stessa chiavetta in un computer senza firmware UEFI |
 | `spegnimento` | [Spegnimento](../kernel/alimentazione.md) del computer alla chiusura del sistema |
 | `riparazione` | Avvio da un disco danneggiato e poi [riparato](../boot/riparazione.md) |

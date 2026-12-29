@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::scenario::{self, Devices, Program, Scenario};
-use crate::{Error, arm64, cargo, limine, std_library, volume};
+use crate::{Error, arm64, cargo, firmware, limine, progress, std_library, volume};
 
 const IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 /// Volume di avvio di una versione installata.
@@ -32,6 +32,9 @@ const LIMINE_FILE: &str = "::/EFI/BOOT/limine.conf";
 const OLD_BOOT_FILE: &str = "::/limine-bios.sys";
 const OLD_LIMINE_FILE: &str = "::/limine.conf";
 const KERNEL_FILE: &str = "::/nova/kernel.elf";
+
+/// Licenza del programma delle schede Wi-Fi, contenuto nel loro driver.
+const WIFI_LICENSE_FILE: &str = "::/nova/licenza-realtek.txt";
 
 const MODULE_FILE: &str = "::/nova/prova.txt";
 /// Lo confronta kernel/nova-kernel nella prova `dati`.
@@ -168,12 +171,12 @@ pub(crate) fn create(scenario: &Scenario) -> Result<PathBuf, Error> {
 
 /// Come [`create`], con il caricatore indicato.
 pub(crate) fn create_with(scenario: &Scenario, loader: Loader) -> Result<PathBuf, Error> {
-    Builder::prepare(&[scenario.program], loader)?.create(scenario)
+    Builder::prepare_one(scenario, loader)?.create(scenario)
 }
 
 /// Come [`create`], ma con il kernel sempre nella stessa posizione, dove GDB lo cerca.
 pub(crate) fn create_for_debugger(scenario: &Scenario) -> Result<PathBuf, Error> {
-    let mut builder = Builder::prepare(&[scenario.program], Loader::Limine)?;
+    let mut builder = Builder::prepare_one(scenario, Loader::Limine)?;
     builder.is_for_debugger = true;
     builder.create(scenario)
 }
@@ -187,19 +190,33 @@ pub(crate) struct Builder {
     output_dir: PathBuf,
     is_for_debugger: bool,
     loader: Loader,
+    /// Programma delle schede Wi-Fi, solo per i computer veri.
+    wifi_firmware: Option<PathBuf>,
 }
 
 impl Builder {
-    /// Compila i programmi e, se serve, scarica Limine.
+    /// Compila i programmi per le prove e, se serve, scarica Limine.
     pub(crate) fn prepare(programs: &[Program], loader: Loader) -> Result<Self, Error> {
+        Self::prepare_with(programs, loader, false)
+    }
+
+    /// Come [`Self::prepare`], per una sola immagine, che può essere destinata a un computer vero.
+    fn prepare_one(scenario: &Scenario, loader: Loader) -> Result<Self, Error> {
+        Self::prepare_with(&[scenario.program], loader, is_real(scenario))
+    }
+
+    fn prepare_with(programs: &[Program], loader: Loader, is_real: bool) -> Result<Self, Error> {
         let target_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         let output_dir = target_dir.join("nova");
         fs::create_dir_all(&output_dir)?;
+        let output_dir = output_dir.canonicalize()?;
+        let wifi_firmware = is_real.then(|| firmware::wifi(&output_dir)).transpose()?;
         let builder = Self {
             target_dir: target_dir.canonicalize()?,
-            output_dir: output_dir.canonicalize()?,
+            output_dir,
             is_for_debugger: false,
             loader,
+            wifi_firmware,
         };
         for program in programs {
             match program {
@@ -221,12 +238,16 @@ impl Builder {
     fn build(&self, args: &[&str]) -> Result<(), Error> {
         eprintln!("> cargo {}", args.join(" "));
         // La cartella è esplicita perché CARGO_TARGET_DIR potrebbe spostare il risultato.
-        execute(
-            cargo::build_command()?
-                .args(args)
-                .arg("--target-dir")
-                .arg(&self.target_dir),
-        )
+        let mut command = cargo::build_command()?;
+        command
+            .args(args)
+            .arg("--target-dir")
+            .arg(&self.target_dir)
+            .env_remove(firmware::WIFI_VARIABLE);
+        if let Some(file) = &self.wifi_firmware {
+            command.env(firmware::WIFI_VARIABLE, file);
+        }
+        execute(&mut command)
     }
 
     /// Alcuni scenari provano proprio il caricatore di NOVA OS.
@@ -337,6 +358,10 @@ impl Builder {
                     files.push((old_loader, OLD_BOOT_FILE));
                     files.push((&config, OLD_LIMINE_FILE));
                 }
+                let license = progress::root().join(firmware::WIFI_LICENSE);
+                if self.wifi_firmware.is_some() {
+                    files.push((&license, WIFI_LICENSE_FILE));
+                }
                 if scenario.optional_data {
                     fs::write(&module, MODULE)?;
                     files.push((&module, MODULE_FILE));
@@ -408,12 +433,17 @@ fn uses_manager(scenario: &Scenario) -> bool {
     scenario.programs || scenario.devices.has_system()
 }
 
-/// Dove c'è la radio simulata il suo driver prende il posto di quello dei numeri casuali, che il sistema non usa: i
-/// moduli non possono essere di più.
+/// Il driver dei numeri casuali serve solo a una prova. Altrove, dato che i moduli non possono essere di più, lascia il
+/// posto a quello della radio simulata o, sui computer veri, a quello delle schede Wi-Fi.
 fn device_programs(scenario: &Scenario) -> [(&'static str, &'static str, &'static str); 14] {
     DEVICE_PROGRAMS.map(|program| match program.0 {
         "nova-random-driver" if scenario.devices.has_radio() => (
             "nova-simulated-radio",
+            "::/nova/driver-radio-simulata.elf",
+            "driver-radio-simulata",
+        ),
+        "nova-random-driver" if is_real(scenario) => (
+            "nova-wireless-driver",
             "::/nova/driver-wifi.elf",
             "driver-wifi",
         ),
@@ -452,14 +482,20 @@ fn loader_config(scenario: &Scenario) -> String {
 /// Configurazione fino agli argomenti del kernel, che si possono completare sulla stessa riga.
 fn loader_start(scenario: &str) -> String {
     // Senza una prova il sistema resta a disposizione di chi lo usa.
-    let is_real = [scenario::REAL.name, scenario::PORTABLE.name].contains(&scenario);
-    let test = if is_real {
+    let test = if REAL.contains(&scenario) {
         String::new()
     } else {
         let test = scenario.strip_prefix(arm64::PREFIX).unwrap_or(scenario);
         format!(" prova={test}")
     };
     format!("kernel = /nova/kernel.elf\nparametri ={test}")
+}
+
+/// Immagini del sistema da usare, non da provare.
+const REAL: [&str; 2] = [scenario::REAL.name, scenario::PORTABLE.name];
+
+fn is_real(scenario: &Scenario) -> bool {
+    REAL.contains(&scenario.name)
 }
 
 fn add_modules(config: &mut String, programs: &[(&str, &str, &str)]) {
