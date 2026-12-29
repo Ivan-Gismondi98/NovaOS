@@ -237,7 +237,7 @@ Peso 8, in corso.
 - QEMU, `dock`: dock in tre parti, con l'elenco delle applicazioni, le finestre ridotte a icona in miniatura e il Cestino
 - QEMU, `dock`: applicazioni aggiunte al dock, riordinate e tolte trascinandole, con mouse e dita
 - QEMU, `dock`: cartelle e documenti trascinati da RustyFiles al dock e al Cestino, con mouse e dita
-- QEMU, `schermo-intero`: finestre a schermo intero, con barra e dock che tornano dal bordo
+- QEMU, `schermo-intero`: finestre a schermo intero, con barra e dock che tornano fermandosi sul bordo, e un clic dato di passaggio
 - da fare: sei anteprime grandi del dock fluide in 4K anche mentre una finestra cambia per intero, su un computer fisico
 - QEMU, `anteprime`: chiusura di una finestra dalla sua anteprima nel dock, e anteprime aperte dalla tastiera
 - QEMU, `launcher`: launcher, ricerca, applicazioni preferite, riavvio e spegnimento dalla scrivania

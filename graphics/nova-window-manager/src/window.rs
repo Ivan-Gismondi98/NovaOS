@@ -76,8 +76,9 @@ pub struct Window {
     pub(crate) fill: Fill,
     /// Parte che occupava prima di passare a schermo intero.
     pub(crate) previous: Option<Fill>,
-    /// A schermo intero la barra del titolo si vede solo quando l'utente la richiama.
-    pub(crate) has_title_hidden: bool,
+    /// A schermo intero la barra del titolo si vede solo quando l'utente la richiama, e sta sopra al contenuto: a
+    /// questa distanza dal bordo, sotto alla barra della scrivania.
+    pub(crate) title_drop: Option<i32>,
     /// Ultima configurazione inviata.
     sent: Option<Configuration>,
     /// Il programma deve ancora consegnare la memoria per `sent`.
@@ -128,7 +129,7 @@ impl Window {
             restored: None,
             fill: Fill::Whole,
             previous: None,
-            has_title_hidden: false,
+            title_drop: None,
             sent: None,
             is_waiting: false,
             attached: None,
@@ -174,13 +175,20 @@ impl Window {
         self.fill() == Some(Fill::Screen)
     }
 
-    /// Altezza della barra del titolo, se c'è e si vede.
+    /// Barra del titolo: sopra al contenuto, o davanti ai suoi primi punti se la finestra è a schermo intero. È alta zero
+    /// se non c'è o non si vede.
     #[must_use]
-    pub fn title_height(&self, style: Style) -> i32 {
-        if self.is_panel() || (self.has_title_hidden && self.is_full_screen()) {
-            0
-        } else {
-            style.title_height
+    pub fn title_bounds(&self, style: Style) -> Bounds {
+        let content = self.content_bounds();
+        let (y, height) = match (self.is_panel(), self.is_full_screen(), self.title_drop) {
+            (true, ..) | (_, true, None) => (content.y, 0),
+            (_, true, Some(drop)) => (content.y + drop, style.title_height),
+            (_, false, _) => (content.y - style.title_height, style.title_height),
+        };
+        Bounds {
+            y,
+            height,
+            ..content
         }
     }
 
@@ -238,13 +246,8 @@ impl Window {
     /// Finestra intera, con la barra del titolo.
     pub fn bounds(&self, style: Style) -> Bounds {
         let content = self.content_bounds();
-        let title = self.title_height(style);
-        Bounds::new(
-            content.x,
-            content.y - title,
-            content.width,
-            content.height + title,
-        )
+        let top = self.title_bounds(style).y.min(content.y);
+        Bounds::new(content.x, top, content.width, content.bottom() - top)
     }
 
     /// Configurazione da inviare, se quella attuale non basta più e il programma ha già risposto alla

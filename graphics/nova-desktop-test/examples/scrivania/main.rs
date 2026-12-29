@@ -3518,6 +3518,8 @@ fn mario_full_screen(session: &mut Session) -> Outcome {
     session.look("menu-aperto")?;
     session.key(ESCAPE)?;
     session.look("menu-chiuso")?;
+    // Sfiora il bordo e preme subito un comando lì vicino: la barra non deve mettersi in mezzo.
+    session.pass_by(300, 1)?;
     session.click_at(300, 62)?;
     session.look("campo")?;
     session.write("intero")?;

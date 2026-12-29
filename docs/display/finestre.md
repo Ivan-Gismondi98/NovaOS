@@ -107,7 +107,7 @@ Una finestra può lasciar uscire ciò che si trascina con `Request::Carry`, solo
 
 ## Schermo intero
 
-Il pulsante verde e F11 danno a una finestra tutto lo schermo. Barra, dock e barra del titolo spariscono, e tornano quando il puntatore, un dito o la tastiera li richiama: in alto barra e titolo, con la finestra che si abbassa; sul lato del dock il dock, sopra alla finestra. Lo stesso comando riporta la finestra com'era.
+Il pulsante verde e F11 danno a una finestra tutto lo schermo. Barra, dock e barra del titolo spariscono, e tornano quando il puntatore si ferma mezzo secondo sul bordo, o quando li richiama un dito o la tastiera: in alto barra e titolo, sul lato del dock il dock. Compaiono sopra alla finestra, che non si muove: un clic dato di passaggio arriva sempre dove si è premuto. Lo stesso comando riporta la finestra com'era.
 
 Vale per la finestra davanti a tutte: se ne arriva un'altra, barra e dock tornano. Un'applicazione non può chiederlo da sé. Le scelte sono nella [decisione 0268](../decisions/0268-schermo-intero.md).
 

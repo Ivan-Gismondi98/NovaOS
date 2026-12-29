@@ -299,7 +299,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- A schermo intero barra e dock spariscono. Tornano appena il puntatore tocca il loro bordo, con un tocco o con la tastiera, e si nascondono di nuovo quando ci si allontana.
+- A schermo intero barra e dock spariscono. Tornano quando il puntatore si ferma mezzo secondo sul loro bordo, con un tocco o con la tastiera, e si nascondono di nuovo quando ci si allontana. La finestra non si sposta mai, quindi i clic arrivano sempre dove si preme.
 
 ![Una finestra di NOVA OS a schermo intero: senza barra né dock; con il dock richiamato dal bordo; con barra e pulsanti; e in NOVA Deep Blue con il dock di lato richiamato da un dito](docs/design/prototipo/nova-os-schermo-intero.jpg)
 
