@@ -62,6 +62,16 @@ fn read_wallpaper(theme: &ResolvedTheme) -> Outcome<Wallpaper> {
     Ok(Wallpaper::decode(&data)?)
 }
 
+fn theme(transparency: bool) -> Outcome<ResolvedTheme> {
+    let noon = MinuteOfDay::new(12, 0).ok_or("ora")?;
+    let preferences = Preferences {
+        transparency,
+        ..Preferences::default()
+    };
+    let theme = preferences.resolve(themes::ALL, noon);
+    Ok(theme.map_err(|error| error.to_string())?)
+}
+
 pub(crate) struct Desk {
     pub(crate) windows: WindowManager,
     memories: Memories,
@@ -85,11 +95,20 @@ impl Desk {
         Ok(desk)
     }
 
+    /// Con una sessione aperta: il servizio grafico ha ricevuto le preferenze iniziali, e sceglie da solo la trasparenza.
+    pub(crate) fn in_session() -> Outcome<Self> {
+        let mut desk = Self::new()?;
+        // Lo indica `nova-dev` quando la macchina virtuale usa il processore reale.
+        let transparency = std::env::var_os("NOVA_TRASPARENZA").is_some();
+        desk.theme = theme(transparency)?;
+        desk.wallpaper = Some(read_wallpaper(&desk.theme)?);
+        desk.windows = WindowManager::new(style(&desk.theme), Vec::new());
+        desk.set_screens(&[]);
+        Ok(desk)
+    }
+
     pub(crate) fn without_wallpaper() -> Outcome<Self> {
-        let noon = MinuteOfDay::new(12, 0).ok_or("ora")?;
-        let theme = Preferences::default()
-            .resolve(themes::ALL, noon)
-            .map_err(|error| error.to_string())?;
+        let theme = theme(false)?;
         let mut desk = Self {
             windows: WindowManager::new(style(&theme), Vec::new()),
             memories: Memories(HashMap::new()),
