@@ -1140,7 +1140,7 @@ impl Browser {
                 self.tab.is_stopped &= self.tab.visit.is_some();
                 let current = server(&address).map(|(server, _)| server);
                 self.failures
-                    .retain(|server, _| Some(&*server) == current.as_ref());
+                    .retain(|server, _| Some(server) == current.as_ref());
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
                 self.tab.page.has_forward = has_forward;
