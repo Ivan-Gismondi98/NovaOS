@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod keys;
+pub use keys::usage;
 mod touch;
 
 use nova_input::{Button, Description, EventKind, MAX_FINGERS, MAX_POSITION, NOTCH};

@@ -42,10 +42,17 @@ Sono rifiutati, con un messaggio sulla seriale, i dispositivi che contengono alt
 | `MapDeviceMemory` | Aggiunge memoria contigua condivisa con il dispositivo, contata tra le pagine del processo |
 | `AttachMemory`, `DetachMemory` | Consente e toglie al dispositivo una [memoria condivisa](memoria-condivisa.md) tra programmi |
 | `ConnectInterrupt` | Collega un interrupt del dispositivo a un evento |
+| `ReadPort`, `WritePort` | Legge e scrive un byte del controller PS/2 |
 
 L'handle di un dispositivo ha due diritti: `OPEN` per usarlo e `USE_MEMORY` per fargli raggiungere la memoria. Il secondo serve anche agli interrupt, che sono scritture in memoria.
 
 La **tabella degli interrupt** resta riservata al kernel: chi la modifica può far scrivere il dispositivo ovunque. Le sue pagine mancano tra i registri del programma, che si interrompe se tenta di leggerle. I dispositivi senza tabella (MSI) hanno un solo interrupt, che il kernel imposta nella configurazione PCI.
+
+## Controller PS/2
+
+Il controller di tastiera e mouse dei portatili non è un dispositivo PCI. Il kernel lo cerca all'avvio e, se risponde, lo presenta con un indirizzo che nessun dispositivo può avere, `00:32.0`, e una classe da tastiera. Non ha regioni, interrupt né accesso alla memoria.
+
+`ReadPort` e `WritePort` valgono solo per questo dispositivo, e indicano una delle sue due porte: dati o comandi. Il kernel rifiuta i comandi che non servono a tastiera e mouse, perché lo stesso controller può anche riavviare il computer.
 
 ## Schermo del firmware
 

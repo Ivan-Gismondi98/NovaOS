@@ -1,6 +1,6 @@
 [package]
 name = "nova-input-driver"
-description = "Driver di tastiere, mouse e schermi tattili virtuali VirtIO per NOVA OS"
+description = "Driver di tastiere, mouse e schermi tattili VirtIO e PS/2 per NOVA OS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,6 +23,7 @@ nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-evdev = { path = "../nova-evdev" }
 nova-input = { path = "../nova-input" }
 nova-input-server = { path = "../nova-input-server" }
+nova-ps2 = { path = "../nova-ps2" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-virtio = { path = "../nova-virtio" }
 

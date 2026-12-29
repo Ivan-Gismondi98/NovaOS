@@ -196,7 +196,35 @@ pub enum Call {
     /// Argomenti: handle dell'intero computer, con il diritto [`Rights::WRITE`], e secondi da aggiungere, in complemento
     /// a due.
     CorrectDate = 46,
+    /// Legge un byte da una porta del controller PS/2, un dispositivo che non ha registri in memoria. Argomenti: handle
+    /// dell'uso e [`DevicePort`].
+    ReadPort = 47,
+    /// Scrive un byte in una porta del controller PS/2. L'errore è [`CallError::Rights`] per i comandi con cui il
+    /// controller può riavviare il computer. Argomenti: handle dell'uso, [`DevicePort`] e byte.
+    WritePort = 48,
 }
+
+/// Porte di [`Call::ReadPort`] e [`Call::WritePort`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DevicePort {
+    /// Dati della tastiera e del mouse.
+    Data = 0,
+    /// In lettura lo stato del controller, in scrittura i suoi comandi.
+    Command = 1,
+}
+
+impl DevicePort {
+    #[must_use]
+    pub fn from_number(number: u64) -> Option<Self> {
+        [Self::Data, Self::Command]
+            .into_iter()
+            .find(|port| *port as u64 == number)
+    }
+}
+
+/// Identità, produttore e modello, con cui il kernel presenta il controller PS/2: non è un dispositivo PCI, e nessun
+/// produttore ha il numero zero.
+pub const KEYBOARD_CONTROLLER: [u16; 2] = [0, 0x8042];
 
 /// Numeri letti da [`Call::InterruptProgram`].
 pub const INTERRUPTION: usize = 3;
@@ -346,6 +374,8 @@ impl Call {
             Self::Date,
             Self::GetUsage,
             Self::CorrectDate,
+            Self::ReadPort,
+            Self::WritePort,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -457,10 +487,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..47 {
+        for number in 0..49 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(47), None);
+        assert_eq!(Call::from_number(49), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

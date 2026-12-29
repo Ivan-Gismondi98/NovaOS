@@ -4,6 +4,7 @@ mod context;
 mod defenses;
 mod exceptions;
 mod interrupts;
+mod keyboard;
 mod paging;
 mod port;
 mod processors;
@@ -29,6 +30,7 @@ pub use interrupts::{
     ReferenceCounter, board_seconds, controller_id, device_message, enable_interrupts,
     init_interrupts, interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
 };
+pub use keyboard::KeyboardController;
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub(crate) use processors::serve_requests;
 pub use processors::{
