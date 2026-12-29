@@ -319,6 +319,21 @@ pub(crate) fn check_browser(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// NOVA Browser deve aver conservato i programmi con cui il motore disegna, e cifrati: chiusi, non dicono nulla di sé.
+pub(crate) fn check_engine_programs(directory: &Path) -> Result<(), Error> {
+    /// In byte. Prepararne solo una parte lascerebbe lente le prime pagine.
+    const LEAST: usize = 100_000;
+    let path = "/utenti/1000/applicazioni/standard/nova-browser/programmi";
+    let programs = read_file(&extract(directory)?, path)?;
+    if programs.len() < LEAST {
+        return Err(format!("programmi del motore: {} byte conservati", programs.len()).into());
+    }
+    if programs.windows(4).any(|part| part == b"\x7fELF") {
+        return Err("i programmi del motore non sono cifrati".into());
+    }
+    Ok(())
+}
+
 /// Lo stesso valore è in `vm.rs`.
 const CARD_ADDRESS: [u8; 6] = [0x52, 0x54, 0x00, 0x4e, 0x4f, 0x56];
 
