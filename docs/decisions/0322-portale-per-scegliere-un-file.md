@@ -31,6 +31,8 @@ Il servizio si raggiunge con D-Bus, un sistema di messaggi tra programmi.
 - **Accorgersi di essere già aperto.** All'avvio il programma offre una presa locale agli altri. In NOVA OS può farlo, ma gli altri non la vedono e nessuno si collega: due finestre aperte separatamente non si conoscono.
 - **Non sostituire un file.** Chi salva può chiedere che lo spostamento finale fallisca se il nome esiste già. Il servizio dei file ora offre questa richiesta, `RenameNew`: controlla ed esegue in un solo passo, quindi un file creato nel frattempo da altri non va perso.
 
+- **Sapere il formato.** Con il file scelto il programma riceve anche il gruppo a cui appartiene, come «Documenti di Word»: WordCraft ne ricava il formato in cui salvare. La finestra di NOVA OS non fa scegliere il gruppo, quindi vale il primo a cui il nome corrisponde, altrimenti quello proposto dal programma.
+
 ## Conseguenze
 
 - Chi conosce sia il portale sia `zenity` usa il portale, se può.

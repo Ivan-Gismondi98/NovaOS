@@ -22,17 +22,41 @@ pub struct Endings {
     accepts_all: bool,
 }
 
+/// L'estensione in un modello, in minuscolo. Niente se il modello è di un altro tipo.
+///
+/// `*.[tT][xX][tT]` equivale a `*.txt`: è il modo di accettare anche le maiuscole.
+#[must_use]
+pub fn ending(pattern: &str) -> Option<String> {
+    let mut rest = pattern.strip_prefix("*.")?;
+    let mut ending = String::new();
+    while let Some(letter) = rest.chars().next() {
+        rest = &rest[letter.len_utf8()..];
+        let letter = match letter {
+            '*' | '?' => return None,
+            '[' => {
+                let (letters, others) = rest.split_once(']')?;
+                rest = others;
+                let mut letters = letters.chars();
+                let (one, other) = (letters.next()?, letters.next()?);
+                if letters.next().is_some() || !one.eq_ignore_ascii_case(&other) {
+                    return None;
+                }
+                one
+            }
+            letter => letter,
+        };
+        ending.push(letter.to_ascii_lowercase());
+    }
+    Some(ending)
+}
+
 impl Endings {
     /// Aggiunge un modello, come `*.txt`. Quelli che NOVA OS non sa confrontare accettano ogni file.
     pub fn add(&mut self, pattern: &str) {
-        let ending = pattern
-            .strip_prefix("*.")
-            .filter(|ending| !ending.contains(['*', '?', '[']));
-        let Some(ending) = ending else {
+        let Some(ending) = ending(pattern) else {
             self.accepts_all = true;
             return;
         };
-        let ending = ending.to_ascii_lowercase();
         if !self.list.contains(&ending) {
             self.list.push(ending);
         }
@@ -170,5 +194,15 @@ mod tests {
         assert_eq!(Dialog::parse(&[]), None);
         // Il titolo può sembrare un'opzione.
         assert_eq!(parse(&["--file-selection", "--title", "--save"]), open(&[]));
+    }
+
+    #[test]
+    fn an_ending_ignores_the_case() {
+        assert_eq!(ending("*.TXT").as_deref(), Some("txt"));
+        assert_eq!(ending("*.[tT]X[tT]").as_deref(), Some("txt"));
+        assert_eq!(ending("*.tar.gz").as_deref(), Some("tar.gz"));
+        for other in ["*", "*.*", "*.t?t", "*.[ab]", "*.[a", "*.[aAb]", "nota.txt"] {
+            assert_eq!(ending(other), None, "{other}");
+        }
     }
 }

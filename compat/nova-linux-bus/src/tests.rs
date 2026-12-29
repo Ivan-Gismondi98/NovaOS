@@ -284,3 +284,74 @@ fn hostile_messages_are_harmless() {
     ));
     assert_eq!(read(&server.take_output(usize::MAX))[0].0, 3);
 }
+
+/// Certi programmi ricavano il formato in cui salvare dal gruppo che accompagna la risposta.
+#[test]
+fn the_answer_names_a_filter() {
+    let write = |body: &mut Writer, name: &str, pattern: &str| {
+        body.align(8);
+        body.text(name);
+        body.list(b'(', |body| {
+            body.align(8);
+            body.number(0);
+            body.text(pattern);
+        });
+    };
+    let answer = |current: Option<&str>, path: &str| {
+        let user = User::default();
+        let mut server = enter(&user);
+        server.receive(&ask("SaveFile", |body| {
+            body.align(8);
+            body.text("filters");
+            body.signature("a(sa(us))");
+            body.list(b'(', |body| {
+                for (name, pattern) in [
+                    ("Uno", "*.[dD][oO][cC][xX]"),
+                    ("Due", "*.docx"),
+                    ("Testi", "*.txt"),
+                ] {
+                    write(body, name, pattern);
+                }
+            });
+            if let Some(name) = current {
+                body.align(8);
+                body.text("current_filter");
+                body.signature("(sa(us))");
+                write(body, name, "*.docx");
+            }
+        }));
+        server.take_output(usize::MAX);
+        *user.choice.borrow_mut() = Some(Some(path.into()));
+        assert!(server.update());
+        let messages = read(&server.take_output(usize::MAX));
+        let mut reader = Reader::new(&messages[0].2);
+        let mut found = None;
+        reader.number().unwrap();
+        let result = reader.list(b'{', |reader| {
+            if reader.text()? == "current_filter" {
+                assert_eq!(reader.variant()?, "(sa(us))");
+                reader.align(8)?;
+                found = Some(String::from(reader.text()?));
+                reader.skip(b"a(us)")
+            } else {
+                let kind = reader.variant()?;
+                reader.skip(kind.as_bytes())
+            }
+        });
+        assert!(result.is_some());
+        found
+    };
+    assert_eq!(
+        answer(Some("Due"), "/documenti/a.DOCX").as_deref(),
+        Some("Due")
+    );
+    assert_eq!(answer(None, "/documenti/a.docx").as_deref(), Some("Uno"));
+    assert_eq!(
+        answer(Some("Due"), "/documenti/a.txt").as_deref(),
+        Some("Testi")
+    );
+    assert_eq!(
+        answer(Some("Due"), "/documenti/a.altro").as_deref(),
+        Some("Due")
+    );
+}

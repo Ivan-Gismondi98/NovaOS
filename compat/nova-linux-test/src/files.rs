@@ -220,6 +220,11 @@ fn check_descriptors() -> io::Result<()> {
         assert_eq!(syscall(CONTROL, copy, GET_DESCRIPTOR, 0_i64), -1);
     }
     assert_eq!(space[1], PAGE as u64);
+    // Spazio totale e libero, in pagine.
+    assert!(
+        space[2] > space[3] && space[3] > 0,
+        "spazio del disco: {space:?}"
+    );
 
     // I dischi non hanno collegamenti.
     for result in [

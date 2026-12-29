@@ -16,7 +16,7 @@ use nova_linux_abi::{
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
     self, Access, Bytes, FileError, Folder, Info, Kind, Lock, Options, Position, Refusal, Scope,
-    entries,
+    Space, entries,
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
@@ -547,6 +547,14 @@ impl Files {
             Place::Folder(folder, rest) => Ok((folder, rest)),
             Place::Container => Err(Errno::ReadOnly),
             Place::Nowhere => Err(Errno::NotFound),
+        }
+    }
+
+    /// Spazio del disco che contiene un percorso, se è in una cartella concessa.
+    pub(crate) fn space(&mut self, path: &[u8]) -> Result<Option<Space>, Errno> {
+        match self.place(path) {
+            Ok((folder, _)) => self.folders[folder].space().map(Some).map_err(convert),
+            Err(_) => Ok(None),
         }
     }
 
@@ -1574,6 +1582,11 @@ impl Open {
             _ => None,
         };
         [single, None]
+    }
+
+    /// Vuoto per i file senza nome.
+    pub(crate) fn path(&self) -> &[u8] {
+        &self.path
     }
 
     pub(crate) fn is_socket(&self) -> bool {

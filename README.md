@@ -637,7 +637,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
-- le altre quattordici [applicazioni di ArtCraft](docs/apps/artcraft.md), tra cui PhotoCraft, VectorCraft, FilmCraft e SoundCraft: le versioni ufficiali si aprono. Lavorare a un documento vero è ancora da provare;
+- le altre quattordici [applicazioni di ArtCraft](docs/apps/artcraft.md), tra cui PhotoCraft, VectorCraft, FilmCraft e SoundCraft: le versioni ufficiali si aprono. StencilCraft non si chiude ancora dai suoi pulsanti e lavorare a un documento vero è da provare;
 - [NotepadRR](docs/apps/notepadrr.md), un editor di testi e codice simile a Notepad++: la versione ufficiale si apre, scrive e salva con la finestra di NOVA OS.
 
 ![NotepadRR in NOVA OS, con la finestra di sistema per salvare](docs/design/prototipo/nova-os-notepadrr.jpg)

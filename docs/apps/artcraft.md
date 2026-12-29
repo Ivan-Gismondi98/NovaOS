@@ -26,10 +26,10 @@
 | MaterialCraft, materiali | 0.5.0 | In QEMU si apre |
 | SoundCraft, registrazione e mix | 0.21.0 | In QEMU si apre. Registra solo con il permesso di usare il microfono |
 | CADCraft, disegno tecnico | 0.22.1 | In QEMU si apre |
-| StencilCraft, sagome da taglio | 0.1.1 | In QEMU si apre |
+| StencilCraft, sagome da taglio | 0.1.1 | In QEMU si apre. Non si chiude con il pulsante rosso, con Alt+F4 o con la sua X: la causa non è nota. Il computer si spegne lo stesso |
 | Craft Anything, studio di programmi | 0.7.0 | In QEMU si apre. Le funzioni di intelligenza artificiale richiedono la rete, che non riceve |
 
-Per le ultime quattordici si è provato che si aprono, mostrano la schermata iniziale e si chiudono: lavorare a un documento vero resta da provare.
+Per le ultime quattordici si è provato che si aprono, mostrano la schermata iniziale e si chiudono, tranne StencilCraft: lavorare a un documento vero resta da provare.
 
 ![GridCraft in NOVA OS: la finestra di sistema per scegliere dove salvare il foglio](../design/prototipo/nova-os-gridcraft.jpg)
 

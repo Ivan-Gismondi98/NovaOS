@@ -1729,7 +1729,7 @@ fn mario_deckcraft(session: &mut Session) -> Outcome {
     session.point_at(700, 370)?;
     session.line("premi");
     session.line("rilascia");
-    session.line("riposa 10");
+    session.line("riposa 40");
     for key in ["shift n", "o", "v", "a"] {
         session.line(&format!("tasti {key}"));
         session.line("riposa 4");
@@ -1784,7 +1784,12 @@ fn mario_opens_craft(session: &mut Session) -> Outcome {
     if *title == "StencilCraft" {
         // Finché propone un documento nuovo non si lascia chiudere.
         session.line("tasti esc");
+        session.line("cambia documento 200000");
+        session.line("riposa 20");
+        // La versione 0.1.1 non si chiude né con i pulsanti né con Alt+F4. Il computer si spegne lo stesso.
+        session.click(Part::Bar, session.name)?;
         session.line("riposa 5");
+        return session.click(Part::Menu, "Spegni");
     }
     close_craft(session)
 }

@@ -1189,11 +1189,12 @@ impl Linux {
             number::SYMLINK | number::SYMLINKAT => Err(Errno::Permission),
             number::STATFS => {
                 self.record(HERE, first, 0)?;
-                self.describe_disk(second)
+                let path = self.path(HERE, first)?;
+                self.describe_disk(&path, second)
             }
             number::FSTATFS => {
-                self.files.get(first)?;
-                self.describe_disk(second)
+                let path = self.files.get(first)?.path().to_vec();
+                self.describe_disk(&path, second)
             }
             number::READLINK => self.read_link(HERE, first, second, third),
             number::READLINKAT => self.read_link(first, second, third, fourth),
@@ -2080,14 +2081,20 @@ impl Linux {
         }
     }
 
-    /// Il servizio dei file non dice quanto spazio c'è: come un disco di Linux che non lo dichiara, qui vale zero.
-    fn describe_disk(&mut self, address: u64) -> Result<u64, Errno> {
+    /// Fuori dalle cartelle del programma non c'è un disco: lo spazio vale zero, come su Linux.
+    fn describe_disk(&mut self, path: &[u8], address: u64) -> Result<u64, Errno> {
         const LONGEST_NAME: u64 = 255;
         /// `NOVA`: nessun tipo di Linux ha questo numero.
         const KIND: u64 = 0x4e4f_5641;
         let mut words = [0; 15];
         words[0] = KIND;
         words[1] = PAGE;
+        if let Some(space) = self.files.space(path)? {
+            // Totale, libero e disponibile per il programma, in pagine.
+            words[2] = space.total / PAGE;
+            words[3] = space.free / PAGE;
+            words[4] = words[3];
+        }
         words[8] = LONGEST_NAME;
         words[9] = PAGE;
         self.memory.write_words(address, &words).map(|()| 0)

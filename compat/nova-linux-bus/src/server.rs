@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use nova_linux_abi::Dialog;
 
 use crate::message::{self, Message, Sent};
-use crate::portal::{self, CHOOSER, REQUEST, Wish};
+use crate::portal::{self, CHOOSER, Filters, REQUEST, Wish};
 use crate::wire::{Reader, Writer};
 
 const BUS: &str = "org.freedesktop.DBus";
@@ -56,8 +56,8 @@ pub struct Server<C: Chooser> {
     output: Vec<u8>,
     stage: Stage,
     serial: u32,
-    /// Richieste in attesa dell'utente, con il percorso a cui rispondere.
-    dialogs: Vec<(String, C::Pending)>,
+    /// Richieste in attesa dell'utente, con il percorso a cui rispondere e i gruppi di file proposti.
+    dialogs: Vec<(String, Filters, C::Pending)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -264,18 +264,23 @@ impl<C: Chooser> Server<C> {
                 }
             }
             (PORTAL, REQUEST, "Close") => {
-                self.dialogs.retain(|(path, _)| path != message.path);
+                self.dialogs.retain(|(path, ..)| path != message.path);
                 empty()
             }
             _ => Err(UNKNOWN),
         };
         self.answer(message, owner, answer);
-        let Some(Wish { path, dialog }) = opened else {
+        let Some(Wish {
+            path,
+            dialog,
+            filters,
+        }) = opened
+        else {
             return;
         };
         match dialog.and_then(|dialog| self.chooser.choose(&dialog)) {
-            Some(pending) => self.dialogs.push((path, pending)),
-            None => self.finish(&path, FAILED, None),
+            Some(pending) => self.dialogs.push((path, filters, pending)),
+            None => self.finish(&path, &filters, FAILED, None),
         }
     }
 
@@ -309,7 +314,7 @@ impl<C: Chooser> Server<C> {
     }
 
     /// Dice al programma che cosa ha deciso l'utente.
-    fn finish(&mut self, request: &str, result: u32, path: Option<&str>) {
+    fn finish(&mut self, request: &str, filters: &Filters, result: u32, path: Option<&str>) {
         let mut body = Writer::default();
         body.number(result);
         body.list(b'{', |body| {
@@ -318,6 +323,7 @@ impl<C: Chooser> Server<C> {
                 body.text("uris");
                 body.signature("as");
                 body.list(b's', |body| body.text(&portal::address(path)));
+                filters.write(path, body);
             }
         });
         let signal = Sent::signal(request, REQUEST, "Response");
@@ -327,23 +333,23 @@ impl<C: Chooser> Server<C> {
     /// Consegna le scelte dell'utente. Restituisce `true` se ce ne sono.
     pub fn update(&mut self) -> bool {
         let mut finished = Vec::new();
-        self.dialogs.retain_mut(|(request, pending)| {
+        self.dialogs.retain_mut(|(request, filters, pending)| {
             let Some(path) = pending.path() else {
                 return true;
             };
-            finished.push((core::mem::take(request), path));
+            finished.push((core::mem::take(request), core::mem::take(filters), path));
             false
         });
-        for (request, path) in &finished {
+        for (request, filters, path) in &finished {
             let result = if path.is_some() { CHOSEN } else { CANCELLED };
-            self.finish(request, result, path.as_deref());
+            self.finish(request, filters, result, path.as_deref());
         }
         !finished.is_empty()
     }
 
     /// Le finestre aperte, da attendere.
     pub fn dialogs(&self) -> impl Iterator<Item = &C::Pending> {
-        self.dialogs.iter().map(|(_, pending)| pending)
+        self.dialogs.iter().map(|(.., pending)| pending)
     }
 
     /// Al massimo `limit` byte da inviare al programma.

@@ -369,8 +369,8 @@ Peso 3, conclusa.
 - QEMU, `gridcraft`: GridCraft ufficiale calcola e salva un foglio, dalla finestra di sistema
 - QEMU, `deckcraft`: DeckCraft ufficiale crea e salva una presentazione
 - QEMU, `pdfcraft`: PDFCraft ufficiale apre un PDF dell'utente
-- QEMU, `photocraft`: le altre quattordici applicazioni ufficiali di ArtCraft si aprono e si chiudono, ognuna con lo scenario che ha il suo nome
-- da fare: documenti veri nelle altre quattordici applicazioni di ArtCraft
+- QEMU, `photocraft`: le altre quattordici applicazioni ufficiali di ArtCraft si aprono e, tranne StencilCraft, si chiudono, ognuna con lo scenario che ha il suo nome
+- da fare: documenti veri nelle altre quattordici applicazioni di ArtCraft e chiusura di StencilCraft
 - QEMU, `notepadrr`: NotepadRR ufficiale salva un testo, con il portale di Linux per scegliere un file
 - da fare: RSCode e VSCodium
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
