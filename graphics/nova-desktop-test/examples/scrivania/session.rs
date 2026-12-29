@@ -46,7 +46,7 @@ use crate::linux::{self, Foreign};
 use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::security::Protections;
-use crate::services::Services;
+use crate::services::{Services, TimeSource};
 use crate::shot;
 use crate::store::{self, Shop};
 use crate::terminal::Shell as Tools;
@@ -254,6 +254,7 @@ pub(crate) struct Computer {
     search: Option<Search>,
     /// Minuti dal 1970, regolati da un amministratore o da [`START`].
     now: u64,
+    time_source: TimeSource,
 }
 
 impl Computer {
@@ -269,6 +270,15 @@ impl Computer {
             },
             search: None,
             now: START + correction,
+            time_source: TimeSource::default(),
+        }
+    }
+
+    /// Un computer che segue un server dell'ora che non risponde.
+    pub(crate) fn with_mute_time_server() -> Self {
+        Self {
+            time_source: TimeSource::MUTE,
+            ..Self::new(0)
         }
     }
 
@@ -303,6 +313,7 @@ impl Computer {
 
     /// Dice alle Impostazioni ciò che mostrano anche i Controlli rapidi.
     fn tell(&self, services: &mut Services) {
+        services.set_time_source(self.time_source);
         if let Some(system) = self.controls.system {
             services.set_versions(Versions {
                 active: system.version,
@@ -798,6 +809,7 @@ impl Session {
             let volume = self.services.volume();
             let volume = volume.and_then(|volume| Volume::new(volume.level(), volume.is_muted));
             self.computer.controls.volume = volume;
+            self.computer.time_source = self.services.time_source();
             if let Some(preferences) = self.services.take_change() {
                 self.computer.now = self.services.now();
                 self.state.set_time(self.computer.now);

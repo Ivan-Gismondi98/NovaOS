@@ -17,6 +17,7 @@ nova-password-archive = { path = "../../applications/nova-password-archive" }
 nova-system-sounds = { path = "../../audio/nova-system-sounds" }
 nova-boot-screen = { path = "../../kernel/nova-boot-screen" }
 nova-boot-slots = { path = "../../boot/nova-boot-slots" }
+nova-clock-protocol = { path = "../../services/nova-clock-protocol" }
 nova-device-access = { path = "../../services/nova-device-access" }
 nova-diagnostics = { path = "../../services/nova-diagnostics" }
 nova-elf = { path = "../../kernel/nova-elf" }

@@ -11,6 +11,7 @@ use nova_audio_protocol::Device;
 use nova_backup_control::{
     Backups, CopyId, Error as BackupError, Item, Request as BackupRequest, State as BackupState,
 };
+use nova_clock_client::network::State as NetworkTime;
 use nova_clock_client::{
     Clock, Error as ClockError, Refusal as ClockRefusal, Request as ClockRequest,
 };
@@ -308,6 +309,21 @@ impl System {
             return None;
         };
         self.clock.as_ref()?.administer(ticket.0, TIMEOUT).ok()
+    }
+
+    fn adjust(&mut self, request: &ClockRequest<'_>) -> Result<(), UserRefusal> {
+        if self.adjustment.is_none() {
+            self.adjustment = self.open_adjustment();
+        }
+        let adjustment = self.adjustment.as_ref().ok_or(UserRefusal::Expired)?;
+        let refusal = match adjustment.perform(request, TIMEOUT) {
+            Ok(()) => return Ok(()),
+            Err(ClockError::Refused(ClockRefusal::Request)) => return Err(UserRefusal::Date),
+            Err(ClockError::Refused(ClockRefusal::Denied)) => UserRefusal::Expired,
+            Err(_) => UserRefusal::Unavailable,
+        };
+        self.adjustment = None;
+        Err(refusal)
     }
 
     /// Le applicazioni che il gestore rifiuta, per esempio perché modificate, si tralasciano come nel launcher.
@@ -980,19 +996,20 @@ impl Services for System {
     }
 
     fn set_date(&mut self, date: Option<u64>) -> Result<(), UserRefusal> {
-        if self.adjustment.is_none() {
-            self.adjustment = self.open_adjustment();
+        self.adjust(&date.map_or(ClockRequest::Restore, ClockRequest::SetDate))
+    }
+
+    fn network_time(&mut self) -> Option<NetworkTime> {
+        let state = self.clock.as_ref()?.network(TIMEOUT);
+        if state.is_err() {
+            // Come per `is_date_corrected`.
+            self.clock = None;
         }
-        let adjustment = self.adjustment.as_ref().ok_or(UserRefusal::Expired)?;
-        let request = date.map_or(ClockRequest::Restore, ClockRequest::SetDate);
-        let refusal = match adjustment.perform(&request, TIMEOUT) {
-            Ok(()) => return Ok(()),
-            Err(ClockError::Refused(ClockRefusal::Request)) => return Err(UserRefusal::Date),
-            Err(ClockError::Refused(ClockRefusal::Denied)) => UserRefusal::Expired,
-            Err(_) => UserRefusal::Unavailable,
-        };
-        self.adjustment = None;
-        Err(refusal)
+        state.ok()
+    }
+
+    fn set_time_servers(&mut self, servers: &str) -> Result<(), UserRefusal> {
+        self.adjust(&ClockRequest::SetServers(servers))
     }
 
     fn backups(&mut self) -> Option<BackupState> {

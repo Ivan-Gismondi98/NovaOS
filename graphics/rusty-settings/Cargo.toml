@@ -14,6 +14,7 @@ nova-backup-control = { path = "../../storage/nova-backup-control" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-device-access-protocol = { path = "../../services/nova-device-access-protocol" }
 nova-interaction = { path = "../nova-interaction" }
+nova-clock-protocol = { path = "../../services/nova-clock-protocol" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
 nova-package = { path = "../../applications/nova-package" }
 nova-package-protocol = { path = "../../applications/nova-package-protocol" }

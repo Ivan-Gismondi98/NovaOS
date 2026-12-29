@@ -2,6 +2,8 @@
 //!
 //! Il kernel somma una correzione alla data letta all'avvio. Il servizio la conserva in un file e la applica ogni volta
 //! che parte. L'orologio del computer non cambia: lo può usare anche un altro sistema.
+//!
+//! La rete la usa un altro programma, `ora-di-rete`, che può soltanto proporre: qui si decide se e di quanto cambiare.
 
 #![no_std]
 #![no_main]
@@ -13,6 +15,9 @@ use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
+use nova_clock_protocol::network::{
+    Allowance, FOLLOWER, State, load_servers, read_servers, write_servers,
+};
 use nova_clock_protocol::{
     ADMINISTRATION, MAX_LENGTH, PROTOCOL, Refusal, Reply as Answer, Request as Question,
     correction, read_file, write_file,
@@ -39,8 +44,10 @@ const FILE: &[u8] = b"correzione.txt";
 const NEW_FILE: &[u8] = b"correzione.nuovo";
 /// File alterato, conservato per capire che cosa è successo.
 const DAMAGED_FILE: &[u8] = b"correzione.alterato";
+/// Gli stessi, per i server da cui viene la data.
+const SERVERS: [&[u8]; 3] = [b"rete.txt", b"rete.nuovo", b"rete.alterato"];
 /// Supera la lunghezza di ogni file valido.
-const MAX_FILE: usize = 64;
+const MAX_FILE: usize = 1024;
 const TRANSFER: usize = 4096;
 
 #[global_allocator]
@@ -86,6 +93,8 @@ enum Client {
     Session,
     /// Regola la data.
     Administrator { name: String, until: Duration },
+    /// Chiede l'ora ai server scelti e propone di correggere la data.
+    Follower,
 }
 
 struct ClockService {
@@ -94,6 +103,11 @@ struct ClockService {
     correction: i64,
     /// Segnalato a ogni modifica, per chi avvia il sistema.
     changes: Event,
+    network: State,
+    /// Quanto i server possono ancora spostare la data.
+    allowance: Allowance,
+    /// Segnalato quando cambiano i server.
+    new_servers: Event,
     audit: Audit,
 }
 
@@ -109,15 +123,24 @@ impl Service for ClockService {
         };
         let mut folder = Folder::new(Channel(folder), TRANSFER)?;
         let mut audit = Audit::default();
-        let correction = match load(&mut folder)? {
-            Some(correction) => correction,
-            None => {
-                folder.rename(FILE, DAMAGED_FILE)?;
-                folder.sync()?;
-                audit.record(manager, "orologio-alterato", CLOCK, Outcome::Failure);
-                0
-            }
+        let mut damaged = |folder: &mut Folder, [file, copy]: [&[u8]; 2]| {
+            folder.rename(file, copy)?;
+            folder.sync()?;
+            audit.record(manager, "orologio-alterato", CLOCK, Outcome::Failure);
+            Ok::<_, FilesError>(())
         };
+        let correction = load(&mut folder, FILE, read_file)?;
+        if correction == Some(None) {
+            damaged(&mut folder, [FILE, DAMAGED_FILE])?;
+        }
+        let correction = correction.flatten().unwrap_or(0);
+        let [file, _, copy] = SERVERS;
+        let servers = load(&mut folder, file, load_servers)?;
+        if servers == Some(None) {
+            // Nel dubbio non si contatta nessuno.
+            damaged(&mut folder, [file, copy])?;
+        }
+        let servers = servers.flatten().unwrap_or_default();
         if let Err(error) = nova_rt::correct_date(&machine, correction) {
             // Senza una data da correggere il resto del servizio funziona comunque.
             let _ = nova_rt::log_format(format_args!("Data non corretta: {error:?}"));
@@ -127,12 +150,22 @@ impl Service for ClockService {
             folder,
             correction,
             changes: Event::new()?,
+            network: State {
+                servers,
+                outcome: None,
+            },
+            allowance: Allowance::default(),
+            new_servers: Event::new()?,
             audit,
         })
     }
 
     fn connect(&mut self, name: &str) -> Option<Client> {
-        name.is_empty().then_some(Client::System)
+        match name {
+            "" => Some(Client::System),
+            FOLLOWER => Some(Client::Follower),
+            _ => None,
+        }
     }
 
     fn handle(
@@ -157,6 +190,18 @@ impl Service for ClockService {
             (Client::Session | Client::Administrator { .. }, Some(Question::GetCorrection)) => {
                 Ok((Answer::Correction(self.correction), None))
             }
+            (
+                Client::Session | Client::Administrator { .. } | Client::Follower,
+                Some(Question::GetNetwork),
+            ) => Ok((Answer::Network(self.network.clone()), None)),
+            (Client::Follower, Some(Question::Follow)) => {
+                let rights = Rights::WAIT | Rights::TRANSFER;
+                handles[0] = Some(self.new_servers.0.duplicate(rights)?);
+                Ok((Answer::Watching, None))
+            }
+            (Client::Follower, Some(question)) => self
+                .follow(manager, question)?
+                .map(|()| (Answer::Done, None)),
             (Client::Session, Some(Question::Administer(ticket))) => {
                 let client = self.administer(manager, Ticket(ticket));
                 client.map(|client| (Answer::Shared, Some(client)))
@@ -167,7 +212,11 @@ impl Service for ClockService {
                     Ok(()) => Outcome::Success,
                     Err(_) => Outcome::Failure,
                 };
-                self.audit.record(manager, "data-modificata", name, outcome);
+                let action = match question {
+                    Question::SetServers(_) => "ora-di-rete",
+                    _ => "data-modificata",
+                };
+                self.audit.record(manager, action, name, outcome);
                 result.map(|()| (Answer::Done, None))
             }
             _ => Err(Refusal::Denied),
@@ -207,7 +256,7 @@ impl ClockService {
     }
 
     /// Una nuova correzione vale solo dopo essere stata salvata.
-    fn change(&mut self, question: Question) -> Result<Result<(), Refusal>, Problem> {
+    fn change(&mut self, question: Question<'_>) -> Result<Result<(), Refusal>, Problem> {
         let new = match question {
             Question::SetDate(wanted) => {
                 let Some(date) = nova_rt::date() else {
@@ -219,8 +268,67 @@ impl ClockService {
                 new
             }
             Question::Restore => 0,
+            Question::SetServers(text) => return self.set_servers(text),
             _ => return Ok(Err(Refusal::Denied)),
         };
+        // Un amministratore ha guardato la data: i server possono di nuovo spostarla.
+        self.allowance = Allowance::default();
+        self.correct(new)
+    }
+
+    fn set_servers(&mut self, text: &str) -> Result<Result<(), Refusal>, Problem> {
+        let Some(servers) = read_servers(text) else {
+            return Ok(Err(Refusal::Request));
+        };
+        let [file, new_file, _] = SERVERS;
+        self.folder
+            .replace(file, new_file, write_servers(&servers).as_bytes())?;
+        self.network = State {
+            servers,
+            outcome: None,
+        };
+        self.allowance = Allowance::default();
+        self.new_servers.signal()?;
+        Ok(Ok(()))
+    }
+
+    /// Una proposta di chi usa la rete, o il motivo per cui non ne ha.
+    fn follow(
+        &mut self,
+        manager: &mut Manager,
+        question: Question<'_>,
+    ) -> Result<Result<(), Refusal>, Problem> {
+        // Può averla preparata prima che un amministratore spegnesse tutto.
+        if self.network.servers.is_empty() {
+            return Ok(Err(Refusal::Denied));
+        }
+        let seconds = match question {
+            Question::Propose(offset) => self.allowance.take(offset),
+            Question::Report(failure) => Err(failure),
+            _ => return Ok(Err(Refusal::Denied)),
+        };
+        self.network.outcome = Some(seconds.map(drop));
+        let Ok(seconds @ (..=-1 | 1..)) = seconds else {
+            return Ok(Ok(()));
+        };
+        let Some(date) = nova_rt::date() else {
+            return Ok(Err(Refusal::Unavailable));
+        };
+        let wanted = date.as_secs().saturating_add_signed(seconds);
+        let result = match correction(date.as_secs(), self.correction, wanted) {
+            Some(new) => self.correct(new)?,
+            None => Err(Refusal::Request),
+        };
+        let outcome = match result {
+            Ok(()) => Outcome::Success,
+            Err(_) => Outcome::Failure,
+        };
+        self.audit
+            .record(manager, "data-modificata", FOLLOWER, outcome);
+        Ok(result)
+    }
+
+    fn correct(&mut self, new: i64) -> Result<Result<(), Refusal>, Problem> {
         let content = write_file(new);
         self.folder.replace(FILE, NEW_FILE, content.as_bytes())?;
         self.correction = new;
@@ -235,13 +343,17 @@ impl ClockService {
     }
 }
 
-/// Correzione salvata, o zero se non è mai stata scelta. `None` indica un file alterato.
-fn load(folder: &mut Folder) -> Result<Option<i64>, FilesError> {
+/// Ciò che `read` trova in un file. `None` se il file non esiste ancora, `Some(None)` se è alterato.
+fn load<T>(
+    folder: &mut Folder,
+    file: &[u8],
+    read: impl FnOnce(&str) -> Option<T>,
+) -> Result<Option<Option<T>>, FilesError> {
     let mut content = [0; MAX_FILE];
-    match folder.read_whole(FILE, &mut content) {
-        Ok(Some(length)) => Ok(str::from_utf8(&content[..length]).ok().and_then(read_file)),
-        Ok(None) => Ok(Some(0)),
-        Err(FilesError::Refused(FileRefusal::File(FileError::Damaged))) => Ok(None),
+    match folder.read_whole(file, &mut content) {
+        Ok(Some(length)) => Ok(Some(str::from_utf8(&content[..length]).ok().and_then(read))),
+        Ok(None) => Ok(None),
+        Err(FilesError::Refused(FileRefusal::File(FileError::Damaged))) => Ok(Some(None)),
         Err(error) => Err(error),
     }
 }

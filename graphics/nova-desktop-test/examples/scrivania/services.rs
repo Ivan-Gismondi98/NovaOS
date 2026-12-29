@@ -10,10 +10,12 @@ use std::rc::Rc;
 use nova_app_manifest::{Kind, Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
+use nova_clock_protocol::network::{Failure as TimeFailure, State as NetworkTime};
 use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
 use nova_net_protocol::Status;
+use nova_net_simulator::{time, tls};
 use nova_package::{MAX_HEAD, Package, SecretKey};
 use nova_package_protocol::{Application, Refusal as PackageRefusal};
 use nova_permissions::firewall::{self, Firewall, Place, Router};
@@ -78,6 +80,7 @@ struct World {
     /// Minuti dal 1970, regolati da un amministratore o dall'orologio del computer.
     now: u64,
     first: u64,
+    time_source: TimeSource,
     copies: Copies,
     vpns: Vpns,
     updates: Updates,
@@ -115,6 +118,26 @@ impl World {
         self.applications
             .sort_by(|one, other| one.title.cmp(&other.title));
     }
+}
+
+/// I server dell'ora simulati da `nova-net-simulator`, `time.rs`, e che cosa succede scegliendoli.
+const TIME_SERVERS: [TimeSource; 5] = [
+    TimeSource(time::MUTE, Some(Err(TimeFailure::Network))),
+    TimeSource(tls::REFUSED[2], Some(Err(TimeFailure::Certificate))),
+    TimeSource(time::FORGED, Some(Err(TimeFailure::Forged))),
+    TimeSource(time::ABSURD, Some(Err(TimeFailure::TooFar))),
+    TimeSource(tls::VALID, Some(Ok(()))),
+];
+
+/// I server da cui viene la data, e com'è andata.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TimeSource(&'static str, Option<Result<(), TimeFailure>>);
+
+impl TimeSource {
+    /// Quello scelto prima della prova, che non risponde.
+    pub(crate) const MUTE: Self = TIME_SERVERS[0];
+    /// Minuti di cui è avanti l'ora del server rispetto a quella del computer, come in `tools/nova-dev`, `network.rs`.
+    const AHEAD: u64 = 120;
 }
 
 /// L'applicazione che si sta scegliendo o installando.
@@ -217,6 +240,7 @@ impl Services {
             },
             now,
             first,
+            time_source: TimeSource::default(),
             copies: Copies::default(),
             vpns: Vpns::default(),
             updates: Updates::default(),
@@ -379,6 +403,14 @@ impl Services {
     /// Minuti dal 1970.
     pub(crate) fn now(&self) -> u64 {
         self.0.borrow().now
+    }
+
+    pub(crate) fn time_source(&self) -> TimeSource {
+        self.0.borrow().time_source
+    }
+
+    pub(crate) fn set_time_source(&self, source: TimeSource) {
+        self.0.borrow_mut().time_source = source;
     }
 
     /// Un'applicazione chiede dove salvare un file.
@@ -974,6 +1006,26 @@ impl rusty_settings::Services for Services {
         let mut world = self.0.borrow_mut();
         world.now = date.map_or(world.first, |date| date / 60);
         world.is_changed = true;
+        Ok(())
+    }
+
+    fn network_time(&mut self) -> Option<NetworkTime> {
+        let TimeSource(servers, outcome) = self.0.borrow().time_source;
+        Some(NetworkTime {
+            servers: servers.into(),
+            outcome,
+        })
+    }
+
+    fn set_time_servers(&mut self, servers: &str) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        let mut known = TIME_SERVERS.into_iter();
+        let known = known.find(|TimeSource(name, _)| *name == servers);
+        world.time_source = known.unwrap_or_default();
+        if world.time_source.1 == Some(Ok(())) {
+            world.now = world.first + TimeSource::AHEAD;
+            world.is_changed = true;
+        }
         Ok(())
     }
 

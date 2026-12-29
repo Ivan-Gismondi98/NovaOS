@@ -299,7 +299,7 @@ Peso 8, in corso.
 - QEMU, `gesti`: velocità del puntatore a scelta dell'utente
 - QEMU, `fuso-orario`: fuso orario di ogni utente e ora legale per orologio, aspetto automatico e date
 - QEMU, `fuso-orario`: data e ora del computer regolate da un amministratore
-- da fare: data e ora dalla rete
+- QEMU, `ora-di-rete`: data e ora dalla rete
 - QEMU, `gesti`: clic sul titolo delle finestre a scelta dell'utente
 - QEMU, `gesti`: profili di interazione salvati in un file, da copiare su un altro computer
 - QEMU, `gesti`: operazione e durata della pressione prolungata su dock e barra, a scelta dell'utente

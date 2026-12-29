@@ -1,0 +1,10 @@
+# Chiede l'ora ai server scelti da un amministratore, che all'inizio sono nessuno. Non può cambiare la data: la propone al
+# servizio dell'orologio.
+pagine = 3000
+stack = 64
+thread = 2
+risposta = 15000
+# Un computer può non avere una rete: allora non c'è nessuno a cui chiedere.
+dipendenze = orologio rete?
+# Autorità in più, oltre a quelle riconosciute da tutti, in formato DER. Le mette chi prepara il computer.
+cartella = lettura autorita

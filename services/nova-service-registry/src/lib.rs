@@ -12,8 +12,9 @@ use core::time::Duration;
 
 use nova_supervision::{Activation, Definition, Dependency, Failures, Refusal, Restart};
 
-/// Un'attesa accetta 16 oggetti: uno per servizio e uno per chi ha avviato il gestore.
-pub const MAX_SERVICES: usize = 15;
+/// Il gestore attende un oggetto per servizio e uno per chi lo ha avviato: insieme devono stare in una sola attesa, che ne
+/// accetta 64.
+pub const MAX_SERVICES: usize = 24;
 /// Tempo concesso a chi ha definito un servizio per consegnarne le risorse.
 const RESOURCES_LIMIT: Duration = Duration::from_secs(30);
 
