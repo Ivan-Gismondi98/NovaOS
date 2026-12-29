@@ -1436,7 +1436,12 @@ fn mario_troubles(session: &mut Session) -> Outcome {
     // Solo i fogli di stile che il sito annuncia.
     open_site(session, "negozio.prova/severo", "Severo - ", "severo")?;
     // Il server non risponde alla prima richiesta, e il motore la ripete.
-    open_site(session, "negozio.prova/distratto", "Distratto - ", "distratto")?;
+    open_site(
+        session,
+        "negozio.prova/distratto",
+        "Distratto - ",
+        "distratto",
+    )?;
     open_site(session, "negozio.prova/tagliato", "Tagliato - ", "tagliato")?;
     visit(session, "negozio.prova/infinito")?;
     session.browse("Infinito - ")?;
