@@ -29,6 +29,7 @@ Comandi:
   repository Crea l'indice firmato di una cartella di pacchetti
   release    Prepara i file di una nuova versione del sistema, senza pubblicarli
   engine     Compila il motore di NOVA Browser e ne prepara il pacchetto
+  craft      Prepara il pacchetto di un'applicazione di ArtCraft
   dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
   fingerprints Scrive le impronte dei file del sistema, per confrontarle
   progress   Ricalcola la statistica di avanzamento del README
@@ -43,6 +44,10 @@ Uso di key, package e repository:
 Uso di engine:
   cargo nova engine --key <file>
   cargo nova engine --test
+
+Uso di craft:
+  cargo nova craft <nome> --key <file>
+  cargo nova craft <nome> --test
 
 Uso di release:
   cargo nova release <cartella> --version <1.2.3> --key <file> [--days <validità, predefiniti 90>]
@@ -125,6 +130,8 @@ pub(crate) enum Command {
     Release(ReleaseOptions),
     /// Compila il motore di NOVA Browser e ne prepara il pacchetto, firmato con questa chiave o con quella di prova.
     Engine(Option<PathBuf>),
+    /// Un'applicazione di ArtCraft, e la chiave. Senza, quella di prova.
+    Craft(String, Option<PathBuf>),
     Dependencies,
     Fingerprints,
     /// Ricalcola la statistica del README.
@@ -253,17 +260,11 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         Some("package") => return parse_package(args),
         Some("repository") => return parse_repository(args),
         Some("release") => return parse_release(args),
-        Some("engine") => {
-            let missing = "manca --key o --test";
-            let option = args.next().ok_or(missing)?;
-            match option.to_str() {
-                Some("--key") => {
-                    let key = args.next().ok_or("manca il file della chiave")?;
-                    Command::Engine(Some(key.into()))
-                }
-                Some("--test") => Command::Engine(None),
-                _ => return Err(missing.into()),
-            }
+        Some("engine") => Command::Engine(signer(&mut args)?),
+        Some("craft") => {
+            let name = args.next().ok_or("manca il nome dell'applicazione")?;
+            let name = name.into_string().map_err(|_| "nome non valido")?;
+            Command::Craft(name, signer(&mut args)?)
         }
         Some("dependencies") => Command::Dependencies,
         Some("fingerprints") => Command::Fingerprints,
@@ -287,6 +288,19 @@ enum Kind {
     Debug,
     Scenarios,
     Vm,
+}
+
+/// Con quale chiave si firma un pacchetto: nessuna è quella di prova.
+fn signer(args: &mut impl Iterator<Item = OsString>) -> Result<Option<PathBuf>, String> {
+    let missing = "manca --key o --test";
+    match args.next().ok_or(missing)?.to_str() {
+        Some("--key") => {
+            let key = args.next().ok_or("manca il file della chiave")?;
+            Ok(Some(key.into()))
+        }
+        Some("--test") => Ok(None),
+        _ => Err(missing.into()),
+    }
 }
 
 fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
@@ -629,6 +643,15 @@ mod tests {
         let key = Command::Engine(Some("chiave".into()));
         assert_eq!(parse_text(&["engine", "--key", "chiave"]), Ok(key));
         assert!(parse_text(&["engine", "chiave"]).is_err());
+        let craft = Command::Craft("wordcraft".into(), None);
+        assert_eq!(parse_text(&["craft", "wordcraft", "--test"]), Ok(craft));
+        for wrong in [
+            &["craft"][..],
+            &["craft", "--test"],
+            &["craft", "wordcraft"],
+        ] {
+            assert!(parse_text(wrong).is_err(), "{wrong:?}");
+        }
         assert_eq!(parse_text(&["sdk", "kit"]), Ok(Command::Kit("kit".into())));
         assert_eq!(
             parse_text(&["package", "editor", "--output", "e.nova", "--key", "firma"]),

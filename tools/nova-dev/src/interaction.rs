@@ -23,6 +23,8 @@ use crate::{Error, external, suspension, volume};
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
 /// Tempo concesso a un lavoro che dipende dal disco e dalla velocità del computer.
 const WORK_LIMIT: Duration = Duration::from_secs(60);
+/// Un programma di altri, che in emulazione prepara da sé come disegnare.
+const CHANGE_LIMIT: Duration = Duration::from_secs(180);
 /// Un messaggio può arrivare solo dopo un riavvio.
 const BOOT_LIMIT: Duration = Duration::from_secs(30);
 /// Più dell'attesa prima di ripetere un tasto.
@@ -34,6 +36,9 @@ const USB_PAUSE: Duration = Duration::from_millis(50);
 
 /// Tempo tra due movimenti delle dita, come su uno schermo vero.
 const STEP: Duration = Duration::from_millis(20);
+
+/// Punti di un cursore del testo, al massimo.
+const CARET: usize = 100;
 
 const OVERVIEW: &str = "Operazione non ancora disponibile: Panoramica delle finestre";
 
@@ -65,6 +70,8 @@ pub(crate) struct User<'a> {
     patience: Duration,
     /// Sospensioni del computer finora.
     suspensions: usize,
+    /// L'ultima schermata riconosciuta.
+    last: Option<Screenshot>,
 }
 
 impl<'a> User<'a> {
@@ -86,6 +93,7 @@ impl<'a> User<'a> {
             speed: 100,
             patience: LIMIT,
             suspensions: 0,
+            last: None,
         })
     }
 
@@ -204,6 +212,39 @@ impl<'a> User<'a> {
     /// Il primo schermo com'è ora, senza il puntatore.
     pub(crate) fn photo(&mut self) -> Result<Screenshot, Error> {
         screenshot(&mut self.qmp, self.directory, 0)
+    }
+
+    pub(crate) fn remember(&mut self, photo: Screenshot) {
+        self.last = Some(photo);
+    }
+
+    /// Attende che almeno `points` punti siano diversi dall'ultima schermata riconosciuta e
+    /// che per due secondi non cambi più nulla. Poi la conserva.
+    pub(crate) fn see_change(&mut self, name: &str, points: usize) -> Result<(), Error> {
+        const STILL: Duration = Duration::from_secs(2);
+        let end = self.end.min(Instant::now() + CHANGE_LIMIT);
+        let before = self.last.take().ok_or("nessuna schermata precedente")?;
+        let mut found = self.photo()?;
+        let mut since = Instant::now();
+        loop {
+            let changed = found.changed_points(&before);
+            if changed >= points && since.elapsed() >= STILL {
+                save(&found, &self.output(name))?;
+                self.last = Some(found);
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                save(&found, &self.output("errata"))?;
+                return Err(format!("{changed} punti cambiati, attesi {points}").into());
+            }
+            thread::sleep(POLL_INTERVAL);
+            let photo = self.photo()?;
+            // Il cursore del testo lampeggia.
+            if photo.changed_points(&found) > CARET {
+                since = Instant::now();
+            }
+            found = photo;
+        }
     }
 
     /// Attende che gli schermi siano spenti: QEMU non mostra più l'immagine del sistema.

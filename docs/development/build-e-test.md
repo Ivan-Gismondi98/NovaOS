@@ -111,6 +111,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova usb` | Crea il file di una [chiavetta avviabile](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con NOVA OS |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova engine` | Compila Servo e prepara il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
+| `cargo nova craft` | Prepara il pacchetto di una delle [applicazioni di ArtCraft](../apps/artcraft.md) |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
 | `cargo nova debug` | Avvia uno scenario fermo, in attesa di [GDB](#debug-del-kernel-con-gdb) |
@@ -155,7 +156,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 ### Usare NOVA OS
 
-`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Si chiude con Spegni, dal menu dell'utente. La macchina ha 4 GiB di memoria, che occupa man mano che servono.
+`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Si chiude con Spegni, dal menu dell'utente. La macchina ha 15 GiB di memoria, che occupa man mano che servono. Se il computer, o Ubuntu in WSL, ne ha meno di 23, ne riceve 8 in meno di quelli presenti, e comunque almeno 4.
 
 | Opzione | Effetto |
 |---|---|
@@ -334,6 +335,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |
 | `linux-segnali` | Segnali ricevuti, attesi e inviati tra programmi per Linux e tra i loro thread |
 | `linux-shell` | La shell e alcuni comandi di Ubuntu eseguono uno script |
+| `wordcraft` | Il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`, altrimenti si tralascia |
 | `linux-finestre` | Un programma per Linux con una [finestra propria](../compat/programmi-linux.md#finestre): testo, appunti, trascinamento, puntatore, tocco, menu, dimensioni e chiusura |
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |
 | `linux-thread` | Un programma per Linux con più thread, che usano insieme blocchi, file e altri programmi |

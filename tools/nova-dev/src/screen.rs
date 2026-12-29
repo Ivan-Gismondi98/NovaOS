@@ -160,6 +160,15 @@ impl Screenshot {
         lit * 20 < pixels.len()
     }
 
+    /// Punti diversi da quelli di un'altra schermata delle stesse dimensioni.
+    pub(crate) fn changed_points(&self, other: &Self) -> usize {
+        let points = self.pixels.as_chunks::<3>().0.iter();
+        points
+            .zip(other.pixels.as_chunks::<3>().0)
+            .filter(|(one, other)| one != other)
+            .count()
+    }
+
     /// Vero se c'è una finestra sopra allo sfondo, che è una fotografia: solo una finestra ha tratti di colore uniforme.
     pub(crate) fn has_window(&self) -> bool {
         const RUN: usize = 100;

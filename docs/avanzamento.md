@@ -358,6 +358,8 @@ Peso 3, conclusa.
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
 - QEMU, `linux-finestre`: trascinamento dentro la stessa finestra, con mouse e dito
+- QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, e salva nei documenti
+- da fare: le altre applicazioni di ArtCraft
 - da fare: trascinamento tra i programmi con finestre e le altre applicazioni
 - da fare: accelerazione grafica per i programmi con finestre
 - QEMU, `linux-audio`: suono e microfono, con le interfacce ALSA, OSS e PulseAudio

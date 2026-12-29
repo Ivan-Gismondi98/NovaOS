@@ -36,7 +36,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, BROWSER, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session,
-    TERMINAL, TOOLS, Target, VAULT, WINDOWS,
+    TERMINAL, TOOLS, Target, VAULT, WINDOWS, WORDCRAFT,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -1620,6 +1620,39 @@ fn mario_memory(session: &mut Session) -> Outcome {
     session.click(Part::Dock, "NOVA Browser")?;
     refuse_network(session)?;
     session.look("rifiutata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Il programma vero si guarda solo in QEMU: qui se ne conosce l'effetto sulla scrivania, prima e dopo.
+fn mario_wordcraft(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "WordCraft")?;
+    session.line("cambia aperta 200000");
+    // «Blank document».
+    session.point_at(320, 260)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("cambia vuoto 100000");
+    session.line("tasti shift n");
+    for key in ["o", "v", "a"] {
+        session.line(&format!("tasti {key}"));
+    }
+    session.line("cambia scritto 150");
+    session.line("tasti ctrl s");
+    session.line("cambia salva 2000");
+    // La finestra di WordCraft si allunga dopo aver letto la cartella.
+    session.line("riposa 10");
+    session.line("cambia cartella 0");
+    // «Save».
+    session.point_at(808, 517)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("cambia salvato 20000");
+    session.close_window()?;
+    session.line("con-calma");
+    session.look("chiusa")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -4408,6 +4441,10 @@ fn main() -> Outcome {
         Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
+        Some("wordcraft") => (
+            vec![("mario", "", mario_wordcraft, End::ShutDown)],
+            &[WORDCRAFT],
+        ),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
         Some("disposizione") => (LAYOUTS.to_vec(), &APPLICATIONS),

@@ -138,6 +138,10 @@ Molti altri programmi contengono piccoli componenti MPL-2.0, per esempio `option
 
 Attenzione anche ai nomi su crates.io: `dog` e `zenith` sono progetti diversi da quelli dell'elenco, e `helix-term` è un segnaposto. I pacchetti vanno preparati dalla fonte ufficiale.
 
+## Richieste dal responsabile del progetto
+
+Le diciotto [applicazioni di ArtCraft](artcraft.md), non presenti nell'elenco di partenza, sono state chieste il 29 dicembre 2026. Si distribuiscono come programmi per Linux, nella versione ufficiale. WordCraft funziona in QEMU; le altre sono da provare.
+
 ## Voci non proposte
 
 | Motivo | Voci |
