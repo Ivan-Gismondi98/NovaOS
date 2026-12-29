@@ -675,6 +675,10 @@ impl Desktop<'_> {
             Command::SwitchKeyboard => {
                 self.display.send(&Request::SwitchKeyboard, None)?;
             }
+            Command::ListCopies => self.display.send(&Request::ListCopies, None)?,
+            Command::PasteCopy(number) => {
+                self.display.send(&Request::PasteCopy(number), None)?;
+            }
             Command::ReturnKeyboard => self.display.send(&Request::ReturnKeyboard, None)?,
             // Controllare la firma richiede tempo: la risposta arriva dopo.
             Command::Launch(name) => {

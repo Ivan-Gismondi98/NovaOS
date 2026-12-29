@@ -182,10 +182,12 @@ pub enum Shortcut {
     Screenshot,
     /// Ricerca di applicazioni, impostazioni e comandi.
     Search,
+    /// Testi copiati, da incollare di nuovo.
+    Copies,
 }
 
 impl Shortcut {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Bar,
         Self::Dock,
         Self::Launcher,
@@ -196,6 +198,7 @@ impl Shortcut {
         Self::Overview,
         Self::Screenshot,
         Self::Search,
+        Self::Copies,
     ];
 }
 
@@ -329,6 +332,17 @@ pub struct Notification {
     pub message: Message,
 }
 
+/// Un testo copiato dall'utente, come lo conosce la scrivania. Il testo intero resta nel servizio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Copied {
+    /// Da ripetere in [`crate::Request::PasteCopy`]. Non si ripete.
+    pub number: u32,
+    /// Righe del testo.
+    pub lines: u32,
+    /// Il suo inizio, su una riga sola.
+    pub preview: Title,
+}
+
 /// Novità sulle finestre aperte, e notifiche. Arriva in un messaggio a parte, senza altri eventi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(
@@ -343,6 +357,8 @@ pub enum News {
     Desktops(Desktops),
     /// Ciò che la scrivania ha accettato nel dock, vedere [`crate::Request::TakeCargo`].
     Cargo(Cargo),
+    /// Risposta a [`crate::Request::ListCopies`]: un testo per volta dal più recente, poi `None`.
+    Copied(Option<Copied>),
 }
 
 impl News {
@@ -396,6 +412,14 @@ impl News {
                 });
                 (6, length)
             }
+            Self::Copied(None) => (7, 0),
+            Self::Copied(Some(copied)) => {
+                let preview = copied.preview.as_bytes();
+                data[..4].copy_from_slice(&copied.number.to_le_bytes());
+                data[4..8].copy_from_slice(&copied.lines.to_le_bytes());
+                data[8..8 + preview.len()].copy_from_slice(preview);
+                (7, 8 + preview.len())
+            }
         }
     }
 
@@ -411,6 +435,16 @@ impl News {
         }
         if kind == 6 {
             return Cargo::decode(data).map(Self::Cargo);
+        }
+        if kind == 7 {
+            if data.is_empty() {
+                return Some(Self::Copied(None));
+            }
+            return Some(Self::Copied(Some(Copied {
+                number: word(data, 0)?,
+                lines: word(data, 4)?,
+                preview: Title::decode(data.get(8..)?)?,
+            })));
         }
         if kind == 5 {
             let &[current, count] = data else {
@@ -473,6 +507,16 @@ mod tests {
         assert_eq!(News::decode(kind, &data[..length]), Some(news));
         data[12] = 8;
         assert_eq!(News::decode(2, &data[..14]), None);
+        let copied = Copied {
+            number: 7,
+            lines: u32::MAX,
+            preview: Title::new(longest),
+        };
+        for news in [News::Copied(None), News::Copied(Some(copied))] {
+            let (kind, length) = news.encode(&mut data);
+            assert_eq!(News::decode(kind, &data[..length]), Some(news));
+            assert_eq!(News::decode(kind, &data[..7]), None);
+        }
         for (name, title, text) in [(longest, longest, longest), ("Ricette", "Pronto", "")] {
             let news = News::Notified(Notification {
                 application: 3,

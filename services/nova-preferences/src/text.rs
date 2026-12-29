@@ -8,8 +8,8 @@ use nova_theme::{
 
 use crate::{Appearance, Energy, Preferences, TimeZone, Transparency};
 
-/// Byte di un testo, al massimo.
-pub const MAX_TEXT: usize = 1000;
+/// Byte di un testo, al massimo: quanti ne porta un messaggio.
+pub const MAX_TEXT: usize = 1024;
 /// Prima riga di un file. Un numero diverso indica un formato che questa versione non conosce.
 pub(crate) const VERSION: (&str, &str) = ("versione", "1");
 

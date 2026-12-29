@@ -1,13 +1,16 @@
 //! Appunti e cattura dello schermo: ciò che un programma può sapere degli altri, con il permesso
 //! dell'utente.
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_display_protocol::{
-    Denial, EventKind, Modifiers, Operation, ScreenInfo, Size, Title, TransparencyCost, WindowId,
+    Copied, Denial, EventKind, Modifiers, Operation, ScreenInfo, Size, Title, TransparencyCost,
+    WindowId,
 };
 
+use crate::history::History;
 use crate::{ClientId, Violation, WindowKey, WindowManager};
 
 /// Per quanto si indica chi ha letto lo schermo, dopo l'ultima volta.
@@ -20,7 +23,7 @@ const PASTE: u16 = 0x19;
 struct Clipboard {
     /// Assente se il testo viene dal computer che ospita NOVA OS in una macchina virtuale.
     owner: Option<ClientId>,
-    text: Vec<u8>,
+    text: Arc<[u8]>,
     /// Quando sparisce, se è una password.
     until: Option<Duration>,
 }
@@ -61,11 +64,13 @@ pub(crate) struct Sharing {
     /// Programmi che attendono un'immagine dello schermo, in ordine di arrivo.
     captures: Vec<(ClientId, u32)>,
     readers: Vec<Reader>,
+    pub(crate) history: History,
 }
 
 impl Sharing {
     pub(crate) fn disconnect(&mut self, client: ClientId) {
         self.captures.retain(|(waiting, _)| *waiting != client);
+        self.history.disconnect(client);
     }
 
     /// Chi attende un'immagine non la riceverà. Gli avvisi non servono più: nomi di programmi della sessione.
@@ -91,6 +96,10 @@ impl WindowManager {
         let text = read();
         if str::from_utf8(&text).is_err() {
             return Err(Violation);
+        }
+        let text: Arc<[u8]> = text.into();
+        if until.is_none() {
+            self.sharing.history.remember(&text);
         }
         self.sharing.clipboard = Some(Clipboard {
             owner: Some(client),
@@ -125,12 +134,60 @@ impl WindowManager {
         if self.has_outgoing() || str::from_utf8(&text).is_err() {
             return false;
         }
+        let text: Arc<[u8]> = text.into();
+        self.sharing.history.remember(&text);
         self.sharing.clipboard = Some(Clipboard {
             owner: None,
             text,
             until: None,
         });
         true
+    }
+
+    /// La scrivania vuole mostrare i testi copiati.
+    pub(crate) fn list_copies(&mut self, client: ClientId) {
+        self.sharing.history.list(client);
+    }
+
+    /// Prossima parte della risposta a [`Self::list_copies`].
+    pub(crate) fn next_copied(&self, client: ClientId) -> Option<Option<Copied>> {
+        self.sharing.history.next(client)
+    }
+
+    pub(crate) fn copied_sent(&mut self, has_more: bool) {
+        self.sharing.history.sent(has_more);
+    }
+
+    /// Rimette negli appunti un testo già copiato, e lo incolla nell'ultima finestra usata con i tasti che lei conosce:
+    /// vale per ogni programma, senza dargli altri permessi.
+    pub(crate) fn paste_copy(&mut self, number: u32) {
+        if self.is_locked() {
+            return;
+        }
+        let text = self.sharing.history.take(number);
+        self.return_keyboard();
+        self.follow_full_screens();
+        let Some(text) = text else {
+            return;
+        };
+        self.sharing.clipboard = Some(Clipboard {
+            owner: None,
+            text,
+            until: None,
+        });
+        self.sharing.is_new = true;
+        let Some(window) = self.active() else {
+            return;
+        };
+        let program = self.program(window.client);
+        let modifiers = Modifiers {
+            control: true,
+            shift: program.is_some_and(|program| program.rights.is_terminal),
+            ..Modifiers::default()
+        };
+        let time = self.now;
+        self.key(PASTE, true, false, modifiers, time);
+        self.key(PASTE, false, false, Modifiers::default(), time);
     }
 
     /// Un tasto premuto in un programma. Con Ctrl+V è l'utente a volere che legga gli appunti.
@@ -194,9 +251,10 @@ impl WindowManager {
         clipboard.as_ref()?.until
     }
 
-    /// Svuota gli appunti, per esempio quando finisce la sessione di un utente.
+    /// Svuota gli appunti e dimentica i testi copiati prima, per esempio quando finisce la sessione di un utente.
     pub fn clear_clipboard(&mut self) {
         self.sharing.clipboard = None;
+        self.sharing.history = History::default();
     }
 
     /// Vero se il programma può leggere lo schermo indicato: l'immagine si prepara dopo il prossimo

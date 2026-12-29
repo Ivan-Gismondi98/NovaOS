@@ -335,6 +335,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
         Devices::Desktop(Script::SharedClipboard) => Some(desktop::check_shared_clipboard),
+        Devices::Desktop(Script::ClipboardHistory) => Some(desktop::check_clipboard_history),
         Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),

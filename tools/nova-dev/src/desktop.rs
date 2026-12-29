@@ -84,6 +84,8 @@ pub(crate) enum Script {
     Shell,
     /// Come la precedente, con gli appunti in comune con un altro computer simulato.
     SharedClipboard,
+    /// La shell di NOVA OS, con testi incollati dalla cronologia degli appunti.
+    ClipboardHistory,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
     /// Come la precedente, con git e Python, più memoria e la rete solo se concessa.
@@ -189,6 +191,7 @@ impl Script {
             Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
             Self::SharedClipboard => "appunti-condivisi",
+            Self::ClipboardHistory => "cronologia-appunti",
             Self::Terminal => "terminale",
             Self::Tools => "terminale-strumenti",
             Self::Permissions => "primo-avvio",
@@ -464,6 +467,14 @@ pub(crate) fn check_shared_clipboard(
     end: Instant,
 ) -> Result<(), Error> {
     check(Script::SharedClipboard, directory, log, end)
+}
+
+pub(crate) fn check_clipboard_history(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::ClipboardHistory, directory, log, end)
 }
 
 pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

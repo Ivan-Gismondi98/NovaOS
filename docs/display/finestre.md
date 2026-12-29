@@ -66,6 +66,8 @@ In una finestra di `cargo nova desktop` gli appunti sono [in comune con Windows]
 
 Gli appunti restano nella memoria del servizio e si perdono alla fine della sessione. Un testo copiato con `CopyBriefly`, come fa [RustyVault](../apps/rustyvault.md) con le password, sparisce dopo un minuto.
 
+Il servizio conserva anche i testi precedenti, tranne quelli copiati con `CopyBriefly`, per la [cronologia degli appunti](../apps/scrivania.md#cronologia-degli-appunti). Ne descrive l'inizio solo alla scrivania.
+
 ## Composizione
 
 - A ogni aggiornamento dello schermo si ridisegnano solo le zone cambiate, partendo dalla finestra davanti. Ciò che è coperto non si calcola.

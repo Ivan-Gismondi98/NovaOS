@@ -336,6 +336,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
 | `appunti-condivisi` | [Copia e incolla](#copiare-e-incollare-con-windows) tra RustyTerminal e il computer che ospita NOVA OS, simulato: nei due versi, con l'ultimo testo che vince, e senza risposta |
+| `cronologia-appunti` | [Cronologia degli appunti](../apps/scrivania.md#cronologia-degli-appunti): due testi copiati dal terminale, il primo scelto dall'elenco e incollato; un altro utente trova l'elenco vuoto |
 | `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, applicazioni aperte per nome, file sul disco |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |

@@ -112,8 +112,9 @@ pub const POINTER_SPEEDS: RangeInclusive<u16> = 25..=300;
 const POINTER_SPEED: u16 = 100;
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
-const SHORTCUTS: [Operation; 22] = [
+const SHORTCUTS: [Operation; 23] = [
     Operation::Search,
+    Operation::ClipboardHistory,
     Operation::Launcher,
     Operation::TopBar,
     Operation::Dock,
@@ -566,11 +567,16 @@ impl Gestures {
         Ok(self)
     }
 
-    /// Ricerca e launcher hanno combinazioni che le versioni precedenti lasciavano libere, e che l'utente può aver già
-    /// scelto per altro: resta la sua scelta, e l'operazione ne prende un'altra delle proprie, se è libera.
+    /// Ricerca, launcher e cronologia degli appunti hanno combinazioni che le versioni precedenti lasciavano libere, e
+    /// che l'utente può aver già scelto per altro: resta la sua scelta, e l'operazione ne prende un'altra delle proprie,
+    /// se è libera.
     fn give_way(&mut self) {
         let chosen: Vec<Interaction> = self.shortcuts.iter().filter_map(|(_, own)| *own).collect();
-        for operation in [Operation::Search, Operation::Launcher] {
+        for operation in [
+            Operation::Search,
+            Operation::Launcher,
+            Operation::ClipboardHistory,
+        ] {
             let is_own = self.shortcuts.iter().any(|(own, _)| *own == operation);
             let initial: Vec<Interaction> = initial_shortcuts(self.preset, operation).collect();
             if !is_own && initial.iter().any(|shortcut| chosen.contains(shortcut)) {

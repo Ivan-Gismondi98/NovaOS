@@ -295,6 +295,7 @@ pub fn display_access(application: &Application, allowed: Resources) -> Program 
             is_desktop: false,
             can_notify: allowed.contains(Resource::Notifications),
             is_guard: false,
+            is_terminal: application.manifest.uses_terminal,
         },
         application: Title::new(&application.name),
         ..Program::new(&application.manifest.title)

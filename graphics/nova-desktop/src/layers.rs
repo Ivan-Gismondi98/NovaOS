@@ -15,7 +15,7 @@ use crate::edit::{self, EDIT};
 use crate::notifications::NOTIFICATIONS;
 use crate::overview::OPEN_OVERVIEW;
 use crate::{
-    End, Installed, Menu, State, applications, carry, find, launcher, notifications, peek,
+    End, Installed, Menu, State, applications, carry, copies, find, launcher, notifications, peek,
     permissions, updates, zoom,
 };
 
@@ -156,6 +156,7 @@ impl State {
                 let layer = match self.menu()? {
                     Menu::Launcher => launcher::layer(self, &theme),
                     Menu::Search => find::layer(self, &theme, None),
+                    Menu::Copies => copies::layer(self, &theme, None),
                     Menu::Notifications => notifications::list(self, &theme),
                     Menu::Controls => controls::layer(self, &theme),
                     Menu::Editing => edit::layer(self, &theme)?,
@@ -164,8 +165,8 @@ impl State {
                     _ => menu(self, &theme)?,
                 };
                 let mut size = bar.measure(layer);
-                if self.menu == Some(Menu::Search) {
-                    // Cresce con i risultati, poi scorrono.
+                if matches!(self.menu, Some(Menu::Search | Menu::Copies)) {
+                    // Cresce con ciò che elenca, che poi scorre.
                     size.1 = size.1.min(base::SIZE_LAUNCHER_HEIGHT);
                 }
                 let opener = match self.menu()? {
@@ -178,6 +179,7 @@ impl State {
                     | Menu::Editing
                     | Menu::Overview
                     | Menu::Search
+                    | Menu::Copies
                     | Menu::Confirm(_)
                     | Menu::Leaving
                     | Menu::Permission
@@ -195,10 +197,11 @@ impl State {
                 };
                 let x = x.max(0.0).round() as u16;
                 let y = (bar_height(&theme) + MENU_GAP).round() as u16;
-                // Edit Mode resta in alto: mentre si prova la posizione della barra non deve spostarsi. La ricerca ha un
-                // posto suo, in cui cresce verso il basso.
-                let is_high = matches!(self.menu, Some(Menu::Editing | Menu::Search));
-                let y = if self.menu == Some(Menu::Search) {
+                // Edit Mode resta in alto: mentre si prova la posizione della barra non deve spostarsi. La ricerca e i
+                // testi copiati hanno un posto loro, in cui crescono verso il basso.
+                let is_grown = matches!(self.menu, Some(Menu::Search | Menu::Copies));
+                let is_high = is_grown || self.menu == Some(Menu::Editing);
+                let y = if is_grown {
                     y + base::SPACE_8 as u16
                 } else {
                     y
@@ -535,6 +538,7 @@ pub(crate) fn menu(state: &State, theme: &ResolvedTheme) -> Option<Layer> {
         Menu::Applications
         | Menu::Launcher
         | Menu::Search
+        | Menu::Copies
         | Menu::Notifications
         | Menu::Controls
         | Menu::Updates

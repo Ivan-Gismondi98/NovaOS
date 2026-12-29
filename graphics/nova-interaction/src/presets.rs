@@ -132,6 +132,13 @@ fn clicks_and_keys() -> Vec<Binding> {
         (system, Key::Space, Operation::Search),
         // In una finestra di Windows le due precedenti restano a Windows.
         (control_alt, Key::Character('r'), Operation::Search),
+        (system, Key::Character('v'), Operation::ClipboardHistory),
+        // Come sopra: anche questa resta a Windows.
+        (
+            control_alt,
+            Key::Character('v'),
+            Operation::ClipboardHistory,
+        ),
         (system_shift, Key::Space, Operation::Launcher),
         (system, Key::Character('b'), Operation::TopBar),
         (system, Key::Character('t'), Operation::Dock),

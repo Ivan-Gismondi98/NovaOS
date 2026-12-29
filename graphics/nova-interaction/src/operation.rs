@@ -39,6 +39,8 @@ pub enum Operation {
     /// Passa al dock con la tastiera.
     Dock,
     Search,
+    /// Testi copiati, da incollare di nuovo.
+    ClipboardHistory,
     Settings,
     Notifications,
     QuickControls,
@@ -66,7 +68,7 @@ pub enum Operation {
     DeletePermanently,
 }
 
-const NAMES: [(&str, Operation); 40] = [
+const NAMES: [(&str, Operation); 41] = [
     ("nessuna", Operation::Nothing),
     ("seleziona", Operation::Select),
     ("apri", Operation::Open),
@@ -88,6 +90,7 @@ const NAMES: [(&str, Operation); 40] = [
     ("barra", Operation::TopBar),
     ("dock", Operation::Dock),
     ("cerca", Operation::Search),
+    ("appunti", Operation::ClipboardHistory),
     ("impostazioni", Operation::Settings),
     ("notifiche", Operation::Notifications),
     ("controlli-rapidi", Operation::QuickControls),
@@ -143,6 +146,7 @@ impl Operation {
             Self::TopBar => "Barra",
             Self::Dock => "Dock",
             Self::Search => "Cerca",
+            Self::ClipboardHistory => "Cronologia degli appunti",
             Self::Settings => "Impostazioni",
             Self::Notifications => "Notifiche",
             Self::QuickControls => "Controlli rapidi",

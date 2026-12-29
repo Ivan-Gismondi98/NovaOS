@@ -469,3 +469,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0316](0316-driver-realtek-rtl8821ce.md) | Driver Wi-Fi per la Realtek RTL8821CE | Driver e programma della scheda approvati, dettagli da rivedere |
 | [0317](0317-appunti-in-comune-con-il-computer.md) | Appunti in comune con il computer che ospita NOVA OS | Piano approvato, dettagli da rivedere |
 | [0318](0318-incollare-nei-programmi-linux-e-nel-terminale.md) | Copiare e incollare nei programmi per Linux e nel terminale | Da rivedere |
+| [0319](0319-cronologia-degli-appunti.md) | Cronologia degli appunti | Approvata, dettagli da rivedere |
