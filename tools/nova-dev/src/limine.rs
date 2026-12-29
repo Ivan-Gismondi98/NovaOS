@@ -14,6 +14,7 @@ use nova_partition::{ALIGNMENT, SECTOR};
 use crate::{Error, image};
 
 const VERSION: &str = "12.11.3";
+const ARCHIVE: &str = "limine-binary.tar.gz";
 const ARCHIVE_SHA256: &str = "1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6";
 /// Un file del rilascio e la sua impronta.
 type File = (&'static str, &'static str);
@@ -49,27 +50,56 @@ fn file(output_dir: &Path, (name, fingerprint): File) -> Result<PathBuf, Error> 
         return Ok(program);
     }
 
-    fs::create_dir_all(&dir)?;
-    let archive = dir.join("limine-binary.tar.gz");
+    let archive = dir.join(ARCHIVE);
     if !archive.is_file() || sha256(&archive)? != ARCHIVE_SHA256 {
-        eprintln!("Scarico Limine {VERSION}");
-        let url = format!(
-            "https://github.com/Limine-Bootloader/Limine/releases/download/v{VERSION}/limine-binary.tar.gz"
-        );
-        download(&url, &archive)?;
+        fetch(&dir)?;
     }
+    extract(&dir, name)?;
+    verify(&program, fingerprint)?;
+    Ok(program)
+}
+
+fn fetch(dir: &Path) -> Result<(), Error> {
+    eprintln!("Scarico Limine {VERSION}");
+    fs::create_dir_all(dir)?;
+    let archive = dir.join(ARCHIVE);
+    let url = format!(
+        "https://github.com/Limine-Bootloader/Limine/releases/download/v{VERSION}/{ARCHIVE}"
+    );
+    download(&url, &archive)?;
     // L'archivio si apre solo dopo averne controllato l'impronta.
-    verify(&archive, ARCHIVE_SHA256)?;
+    verify(&archive, ARCHIVE_SHA256)
+}
+
+/// Estrae un file dall'archivio già controllato.
+fn extract(dir: &Path, name: &str) -> Result<(), Error> {
     image::execute(
         Command::new("tar")
             .args(["--extract", "--gzip", "--strip-components=1", "--file"])
-            .arg(&archive)
+            .arg(dir.join(ARCHIVE))
             .arg("--directory")
-            .arg(&dir)
+            .arg(dir)
             .arg(format!("limine-binary/{name}")),
+    )
+}
+
+/// Strumento di Limine che scrive nel caricatore l'impronta della sua configurazione, compilato dallo stesso archivio.
+pub(crate) fn enroller(output_dir: &Path) -> Result<PathBuf, Error> {
+    let dir = output_dir.join(format!("limine-{VERSION}"));
+    let archive = dir.join(ARCHIVE);
+    if !archive.is_file() || sha256(&archive)? != ARCHIVE_SHA256 {
+        fetch(&dir)?;
+    }
+    extract(&dir, "limine.c")?;
+    let tool = dir.join("limine");
+    image::execute(
+        Command::new("cc")
+            // La parte per i computer senza UEFI non serve.
+            .args(["-O1", "-w", "-DLIMINE_NO_BIOS", "-o"])
+            .arg(&tool)
+            .arg(dir.join("limine.c")),
     )?;
-    verify(&program, fingerprint)?;
-    Ok(program)
+    Ok(tool)
 }
 
 /// Fa partire un disco anche dai computer senza firmware UEFI, che ne eseguono il primo settore. Il resto occupa lo

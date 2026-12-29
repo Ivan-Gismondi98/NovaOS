@@ -165,6 +165,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "installazione-nvme"
         | "installazione-sata"
         | "versione-nuova"
+        | "avvio-protetto"
         | "versione-errata"
         | "versione-danneggiata"
         | "versione-fallita"

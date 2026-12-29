@@ -155,7 +155,10 @@ Peso 3, conclusa.
 - QEMU, `identita`: utenti, password e sessioni
 - QEMU, `permessi`: applicazioni isolate, permessi e segreti
 - QEMU, `primo-avvio`: finestra che chiede i permessi all'utente
-- da fare: avvio protetto con Secure Boot
+- QEMU, `avvio-protetto`: con Secure Boot e chiavi di prova partono solo programma di scelta, caricatore, configurazione, kernel e moduli autentici
+- da fare: volume del sistema controllato all'avvio, prima di usare servizi e programmi
+- da fare: Secure Boot nelle versioni pubblicate, nell'installazione e nella chiavetta, con la chiave definitiva
+- da fare: RustySecurity riconosce se Secure Boot è attivo
 
 ## Fase 10: Rete
 

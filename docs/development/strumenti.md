@@ -29,8 +29,11 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `exfatprogs` | controlla nelle prove i volumi exFAT | `1.2.2-1build1` | 1.2.2 | GPL-2.0-or-later |
 | `ntfs-3g` | crea volumi NTFS nelle prove | `1:2022.10.3-1.2ubuntu3.2` | 2022.10.3 | GPL-2.0-or-later |
 | `alsa-utils` | `aplay` e `arecord`, copiati nel disco di prova dallo scenario `linux-audio` | `1.2.9-1ubuntu5` | non rilevata | GPL-2.0-or-later, libreria LGPL-2.1-or-later |
+| `openssl` | chiavi di prova per lo scenario `avvio-protetto` | `3.0.13-0ubuntu3.18` | non rilevata | Apache-2.0 |
+| `sbsigntool` | firma per Secure Boot nello stesso scenario | `0.9.4-3.1ubuntu7` | non rilevata | GPL-3.0-or-later con eccezione per OpenSSL |
+| `python3-virt-firmware` | scrive le chiavi di prova nelle variabili del firmware virtuale | `24.1.1-2` | non rilevata | GPL-2.0 |
 
-`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`. Il 27 dicembre 2026 il responsabile del progetto ha autorizzato `alsa-utils` in Ubuntu sul computer di prova, senza modifiche a Windows, firmware o hardware.
+`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`, senza gli ultimi tre `avvio-protetto`. Il 27 dicembre 2026 il responsabile del progetto ha autorizzato `alsa-utils` in Ubuntu sul computer di prova, senza modifiche a Windows, firmware o hardware.
 
 `attr` serve solo a ricreare il volume NTFS di prova, già presente nel repository.
 
