@@ -426,11 +426,11 @@ pub const RECEIPT: &[u8] = "<title>Pagina</title>\nGrazie. Hai speso 12 €.\n".
 
 /// Ogni secondo cambiano insieme colore e nota: rosso, verde, blu e bianco; 400, 800, 1600 e 3200 oscillazioni al secondo.
 const COLORS: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/colori.webm");
-/// Come [`COLORS`], in 720p e per 64 secondi.
 /// Le stesse immagini da sole, in due misure, e il loro suono: per un sito che consegna il film a tratti.
 const SMALL: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi-piccolo.webm");
 const LARGE: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi-grande.webm");
 const TUNE: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi-suono.webm");
+/// Come [`COLORS`], in 720p e per 64 secondi.
 const FILM: &[u8] = include_bytes!("../siti/minuto.webm");
 
 fn respond(request: &Request) -> Response {
