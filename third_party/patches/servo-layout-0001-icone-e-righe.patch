@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 04:47:53.152242752 +0000
-+++ b/Cargo.toml	2026-12-29 04:47:53.164036246 +0000
+--- a/Cargo.toml	2026-12-29 05:37:09.239734579 +0000
++++ b/Cargo.toml	2026-12-29 05:37:09.270044601 +0000
 @@ -37,18 +37,6 @@
  test = true
  doctest = false
@@ -41,8 +41,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  version = "0.25.0"
  
 diff -ruN a/context.rs b/context.rs
---- a/context.rs	2026-12-29 04:47:53.152945011 +0000
-+++ b/context.rs	2026-12-29 04:47:53.164054257 +0000
+--- a/context.rs	2026-12-29 05:37:09.250998337 +0000
++++ b/context.rs	2026-12-29 05:37:09.270139194 +0000
 @@ -63,6 +63,9 @@
  
      /// The device dimensions on which this layout is running, in device pixels.
@@ -81,7 +81,7 @@ diff -ruN a/context.rs b/context.rs
 +}
 diff -ruN a/counters.rs b/counters.rs
 --- a/counters.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/counters.rs	2026-12-29 04:47:53.164090809 +0000
++++ b/counters.rs	2026-12-29 05:37:09.270260057 +0000
 @@ -0,0 +1,399 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -483,8 +483,8 @@ diff -ruN a/counters.rs b/counters.rs
 +    }
 +}
 diff -ruN a/display_list/background.rs b/display_list/background.rs
---- a/display_list/background.rs	2026-12-29 04:47:53.152989076 +0000
-+++ b/display_list/background.rs	2026-12-29 04:47:53.164703202 +0000
+--- a/display_list/background.rs	2026-12-29 05:37:09.252790462 +0000
++++ b/display_list/background.rs	2026-12-29 05:37:09.272778795 +0000
 @@ -29,6 +29,43 @@
      pub blend_mode: BackgroundBlendMode,
  }
@@ -666,7 +666,7 @@ diff -ruN a/display_list/background.rs b/display_list/background.rs
  
 diff -ruN a/display_list/ellipsis.rs b/display_list/ellipsis.rs
 --- a/display_list/ellipsis.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/display_list/ellipsis.rs	2026-12-29 04:47:53.164639834 +0000
++++ b/display_list/ellipsis.rs	2026-12-29 05:37:09.272272385 +0000
 @@ -0,0 +1,98 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -767,8 +767,8 @@ diff -ruN a/display_list/ellipsis.rs b/display_list/ellipsis.rs
 +    }
 +}
 diff -ruN a/display_list/gradient.rs b/display_list/gradient.rs
---- a/display_list/gradient.rs	2026-12-29 04:47:53.153374233 +0000
-+++ b/display_list/gradient.rs	2026-12-29 04:47:53.164601053 +0000
+--- a/display_list/gradient.rs	2026-12-29 05:37:09.253121607 +0000
++++ b/display_list/gradient.rs	2026-12-29 05:37:09.272122892 +0000
 @@ -26,6 +26,58 @@
      Conic(WebRenderConicGradient),
  }
@@ -878,7 +878,7 @@ diff -ruN a/display_list/gradient.rs b/display_list/gradient.rs
  /// <https://drafts.csswg.org/css-images-3/#radial-gradients>
 diff -ruN a/display_list/mask.rs b/display_list/mask.rs
 --- a/display_list/mask.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/display_list/mask.rs	2026-12-29 04:47:53.164652371 +0000
++++ b/display_list/mask.rs	2026-12-29 05:37:09.272361596 +0000
 @@ -0,0 +1,135 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -1016,8 +1016,8 @@ diff -ruN a/display_list/mask.rs b/display_list/mask.rs
 +    }
 +}
 diff -ruN a/display_list/mod.rs b/display_list/mod.rs
---- a/display_list/mod.rs	2026-12-29 04:47:53.153749626 +0000
-+++ b/display_list/mod.rs	2026-12-29 04:47:53.164720361 +0000
+--- a/display_list/mod.rs	2026-12-29 05:37:09.253681831 +0000
++++ b/display_list/mod.rs	2026-12-29 05:37:09.272935186 +0000
 @@ -3,6 +3,7 @@
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
  
@@ -1155,8 +1155,8 @@ diff -ruN a/display_list/mod.rs b/display_list/mod.rs
                          background::layout_layer(self, painter, builder, state, index, intrinsic);
  
 diff -ruN a/display_list/paint_traversal.rs b/display_list/paint_traversal.rs
---- a/display_list/paint_traversal.rs	2026-12-29 04:47:53.154073123 +0000
-+++ b/display_list/paint_traversal.rs	2026-12-29 04:47:53.164666896 +0000
+--- a/display_list/paint_traversal.rs	2026-12-29 05:37:09.254026434 +0000
++++ b/display_list/paint_traversal.rs	2026-12-29 05:37:09.272527286 +0000
 @@ -9,9 +9,10 @@
  use servo_base::id::ScrollTreeNodeId;
  use style::values::computed::TextDecorationLine;
@@ -1231,7 +1231,7 @@ diff -ruN a/display_list/paint_traversal.rs b/display_list/paint_traversal.rs
  }
 diff -ruN a/display_list/painted_text.rs b/display_list/painted_text.rs
 --- a/display_list/painted_text.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/display_list/painted_text.rs	2026-12-29 04:47:53.164688462 +0000
++++ b/display_list/painted_text.rs	2026-12-29 05:37:09.272654305 +0000
 @@ -0,0 +1,215 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -1449,8 +1449,8 @@ diff -ruN a/display_list/painted_text.rs b/display_list/painted_text.rs
 +    }
 +}
 diff -ruN a/dom_traversal.rs b/dom_traversal.rs
---- a/dom_traversal.rs	2026-12-29 04:47:53.154599624 +0000
-+++ b/dom_traversal.rs	2026-12-29 04:47:53.164240822 +0000
+--- a/dom_traversal.rs	2026-12-29 05:37:09.254551813 +0000
++++ b/dom_traversal.rs	2026-12-29 05:37:09.270857618 +0000
 @@ -418,12 +418,20 @@
                              };
                              maybe_quote.map(PseudoElementContentItem::Text)
@@ -1476,8 +1476,8 @@ diff -ruN a/dom_traversal.rs b/dom_traversal.rs
                      }
                  })
 diff -ruN a/flexbox/layout.rs b/flexbox/layout.rs
---- a/flexbox/layout.rs	2026-12-29 04:47:53.155031669 +0000
-+++ b/flexbox/layout.rs	2026-12-29 04:47:53.165005930 +0000
+--- a/flexbox/layout.rs	2026-12-29 05:37:09.255113373 +0000
++++ b/flexbox/layout.rs	2026-12-29 05:37:09.274253983 +0000
 @@ -407,6 +407,8 @@
      min_flex_factors: DesiredFlexFractionAndGrowOrShrinkFactor,
      max_flex_factors: DesiredFlexFractionAndGrowOrShrinkFactor,
@@ -1543,8 +1543,8 @@ diff -ruN a/flexbox/layout.rs b/flexbox/layout.rs
          }
      }
 diff -ruN a/layout_impl.rs b/layout_impl.rs
---- a/layout_impl.rs	2026-12-29 04:47:53.159468601 +0000
-+++ b/layout_impl.rs	2026-12-29 04:47:53.164111332 +0000
+--- a/layout_impl.rs	2026-12-29 05:37:09.259573717 +0000
++++ b/layout_impl.rs	2026-12-29 05:37:09.270399786 +0000
 @@ -103,6 +103,7 @@
      process_resolved_font_style_query, process_resolved_style_request,
      process_scroll_container_query,
@@ -1591,8 +1591,8 @@ diff -ruN a/layout_impl.rs b/layout_impl.rs
              elements_with_snapshot,
          }
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 04:47:53.159635647 +0000
-+++ b/lib.rs	2026-12-29 04:47:53.164011420 +0000
+--- a/lib.rs	2026-12-29 05:37:09.259849782 +0000
++++ b/lib.rs	2026-12-29 05:37:09.269903483 +0000
 @@ -11,6 +11,7 @@
  mod cell;
  mod containing_block;
@@ -1615,8 +1615,8 @@ diff -ruN a/lib.rs b/lib.rs
  mod traversal;
  
 diff -ruN a/lists.rs b/lists.rs
---- a/lists.rs	2026-12-29 04:47:53.159689085 +0000
-+++ b/lists.rs	2026-12-29 04:47:53.164194977 +0000
+--- a/lists.rs	2026-12-29 05:37:09.259936301 +0000
++++ b/lists.rs	2026-12-29 05:37:09.270540891 +0000
 @@ -9,6 +9,7 @@
  use stylo_atoms::atom;
  
@@ -1753,7 +1753,7 @@ diff -ruN a/lists.rs b/lists.rs
  }
 diff -ruN a/relative_selectors.rs b/relative_selectors.rs
 --- a/relative_selectors.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/relative_selectors.rs	2026-12-29 04:47:53.164208636 +0000
++++ b/relative_selectors.rs	2026-12-29 05:37:09.270648193 +0000
 @@ -0,0 +1,43 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -1799,8 +1799,8 @@ diff -ruN a/relative_selectors.rs b/relative_selectors.rs
 +        element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT)
 +}
 diff -ruN a/replaced.rs b/replaced.rs
---- a/replaced.rs	2026-12-29 04:47:53.160329860 +0000
-+++ b/replaced.rs	2026-12-29 04:47:53.164257799 +0000
+--- a/replaced.rs	2026-12-29 05:37:09.260588162 +0000
++++ b/replaced.rs	2026-12-29 05:37:09.270955745 +0000
 @@ -106,6 +106,18 @@
          }
      }
@@ -1850,8 +1850,8 @@ diff -ruN a/replaced.rs b/replaced.rs
              },
              _ => unreachable!("SVG element can't contain a raster image."),
 diff -ruN a/stylesheets/servo.css b/stylesheets/servo.css
---- a/stylesheets/servo.css	2026-12-29 04:47:53.161163310 +0000
-+++ b/stylesheets/servo.css	2026-12-29 04:47:53.166413077 +0000
+--- a/stylesheets/servo.css	2026-12-29 05:37:09.261814202 +0000
++++ b/stylesheets/servo.css	2026-12-29 05:37:09.280562919 +0000
 @@ -436,15 +436,6 @@
    display: block;
  }
@@ -1870,7 +1870,7 @@ diff -ruN a/stylesheets/servo.css b/stylesheets/servo.css
    direction: inherit;
 diff -ruN a/svg_style.rs b/svg_style.rs
 --- a/svg_style.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/svg_style.rs	2026-12-29 04:47:53.164219529 +0000
++++ b/svg_style.rs	2026-12-29 05:37:09.270771214 +0000
 @@ -0,0 +1,714 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -2587,8 +2587,8 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +    }
 +}
 diff -ruN a/traversal.rs b/traversal.rs
---- a/traversal.rs	2026-12-29 04:47:53.162613971 +0000
-+++ b/traversal.rs	2026-12-29 04:47:53.166799994 +0000
+--- a/traversal.rs	2026-12-29 05:37:09.263791962 +0000
++++ b/traversal.rs	2026-12-29 05:37:09.281819224 +0000
 @@ -192,6 +192,18 @@
          )
      };

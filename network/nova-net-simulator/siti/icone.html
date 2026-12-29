@@ -3,7 +3,11 @@
 <svg><use xlink:href="/disegni.svg#sfumato"/></svg>
 <x-icona></x-icona>
 <svg><use href="https://annunci.prova/disegni.svg#quadrato"/></svg>
+<svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="rgb(200, 0, 200)"/></svg>
+<div><svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="rgb(200, 0, 200)"/></svg></div>
 <script>
+// Il disegno uguale che resta deve vedersi ancora.
+setTimeout(() => document.querySelector("svg[viewBox]").remove(), 300);
 customElements.define("x-icona", class extends HTMLElement {
   constructor() {
     super();

@@ -1103,6 +1103,24 @@ impl ImageCache for ImageCacheImpl {
             return RasterizationResult::InvalidSvgParameters;
         };
 
+        // NOVA OS: equal `<svg>` elements have the same image. Every one is counted, even when the
+        // image is ready, and the image goes away with the last.
+        let old_mapped_image_id = svg_id.and_then(|svg_id| {
+            let mut map = self.svg_id_image_id_map.lock();
+            let old = map.insert(svg_id, image_id)?;
+            (old != image_id && !map.values().any(|id| *id == old)).then_some(old)
+        });
+
+        if let Some(old_mapped_image_id) = old_mapped_image_id {
+            // NOVA OS: the picture itself stays, for an element that takes it again.
+            store
+                .rasterized_vector_images
+                .remove(&(old_mapped_image_id, requested_size));
+            store
+                .svg_rasterization_task_store
+                .remove_all_for_id(old_mapped_image_id);
+        }
+
         // This early return relies on the fact that the result of image rasterization cannot
         // ever be `None`. If that were the case we would need to check whether the entry
         // in the `HashMap` was `Occupied` or not.
@@ -1112,20 +1130,6 @@ impl ImageCache for ImageCacheImpl {
             .or_default();
         if let Some(result) = entry.result.as_ref() {
             return RasterizationResult::Image(result.clone());
-        }
-
-        if let Some(svg_id) = svg_id &&
-            let Some(old_mapped_image_id) =
-                self.svg_id_image_id_map.lock().insert(svg_id, image_id) &&
-            old_mapped_image_id != image_id
-        {
-            store.vector_images.remove(&old_mapped_image_id);
-            store
-                .rasterized_vector_images
-                .remove(&(old_mapped_image_id, requested_size));
-            store
-                .svg_rasterization_task_store
-                .remove_all_for_id(old_mapped_image_id);
         }
 
         let natural_size = vector_image.svg_tree.size().to_int_size();
@@ -1266,12 +1270,30 @@ impl ImageCache for ImageCacheImpl {
         cors_setting: &Option<CorsSettings>,
     ) {
         let mut store = self.store.lock();
+        // NOVA OS: another `<svg>` element may use it.
+        if let Some(ImageResponse::Loaded(Image::Vector(image), _)) = store
+            .completed_loads
+            .get(&(url.clone(), origin.clone(), *cors_setting))
+            .map(|loaded| &loaded.image_response) &&
+            store.vector_images.contains_key(&image.id) &&
+            self.svg_id_image_id_map
+                .lock()
+                .values()
+                .any(|id| *id == image.id)
+        {
+            return;
+        }
         store.remove_loaded_image(url, origin, cors_setting);
     }
 
     fn evict_rasterized_image(&self, svg_id: &Uuid) {
         let mut store = self.store.lock();
-        if let Some(mapped_image_id) = self.svg_id_image_id_map.lock().remove(svg_id) {
+        let mapped_image_id = {
+            let mut map = self.svg_id_image_id_map.lock();
+            map.remove(svg_id)
+                .filter(|removed| !map.values().any(|id| id == removed))
+        };
+        if let Some(mapped_image_id) = mapped_image_id {
             store.pending_loads.remove(&mapped_image_id);
             store.vector_images.remove(&mapped_image_id);
             let images_to_remove = store

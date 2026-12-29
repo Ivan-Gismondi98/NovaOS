@@ -141,7 +141,8 @@ fn look(test: &mut Test, addresses: &[String]) {
     }
 }
 
-/// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito.
+/// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito. Poi uno rimasto
+/// dopo che la pagina ne ha tolto uno uguale.
 fn check_icons(test: &mut Test, seen: &Seen) {
     test.open("negozio.prova/icone", "Icone");
     let top = test.window.find(PAGE).unwrap().bounds.y as usize;
@@ -152,12 +153,15 @@ fn check_icons(test: &mut Test, seen: &Seen) {
     let frame = test.window.view.image().unwrap().frame();
     let pixels = frame.as_chunks::<4>().0;
     let color = |row: usize| pixels[(top + 30 + 60 * row) * width + 30];
-    for (row, dominant) in [0, 1, 2].into_iter().enumerate() {
+    for (row, expected) in [
+        (0, [200, 0, 0]),
+        (1, [0, 200, 0]),
+        (2, [0, 0, 200]),
+        (4, [200, 0, 200]),
+    ] {
         let color = color(row);
-        for channel in 0..3 {
-            let expected = if channel == dominant { 200 } else { 0 };
-            assert!(color[channel].abs_diff(expected) < 3, "{row}: {color:?}");
-        }
+        let is_right = (0..3).all(|channel| color[channel].abs_diff(expected[channel]) < 3);
+        assert!(is_right, "{row}: {color:?}");
     }
     assert!(color(3)[..3].iter().all(|channel| *channel > 200));
     let asked = seen.with("disegni.svg").len();

@@ -9,6 +9,8 @@
 
 Molti siti tengono le icone in un solo file SVG e le richiamano con `<use href="icone.svg#nome">`. La pagina iniziale di ANSA lo fa in 194 punti. Servo capisce solo le icone scritte nella pagina stessa. Non trova nemmeno quelle dentro ai componenti con un albero proprio.
 
+Un terzo difetto faceva sparire le icone già disegnate, per esempio riaprendo ANSA. Servo tiene un solo disegno per tutte le icone uguali, e lo eliminava quando la pagina ne toglieva una.
+
 ## Decisione
 
 | Tema | Scelta | Motivo |
@@ -18,6 +20,7 @@ Molti siti tengono le icone in un solo file SVG e le richiamano con `<use href="
 | Come | Come testo, nel disegno. Nulla del file entra nella pagina | Un file SVG può contenere programmi: qui non si eseguono |
 | Da dove | Solo dallo stesso sito, con le regole di sicurezza che la pagina dichiara | È la regola degli altri browser |
 | Limiti | 32 file per pagina, 4 MB ciascuno, 256 KB per disegno | Una pagina non deve consumare la memoria del motore |
+| Icone uguali | Il disegno resta finché lo usa almeno un elemento | Disegnarle una per una costerebbe tempo e memoria |
 
 ## Limiti
 
