@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 307 voci, 8 sono complete, 230 funzionano solo in QEMU e 69 sono da fare.
+Su 307 voci, 8 sono complete, 231 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 307 voci, 8 sono complete, 230 funzionano solo in QEMU e 69 sono da fare.
 | 10 | Rete | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 81 | 9 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 82 | 8 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -471,6 +471,12 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 - La barra mostra data e ora. Ognuno sceglie il proprio fuso orario tra 46 luoghi: l'orologio, il passaggio tra chiaro e scuro e le date dei file lo seguono subito, e l'ora legale cambia da sola.
 - Un amministratore può regolare data e ora per tutti, senza modificare l'orologio del computer, che resta giusto per un altro sistema installato.
+
+![Pagina Data e ora di NOVA OS, due volte: una risposta cambiata lungo il percorso non viene usata, poi il server scelto dall'amministratore corregge l'ora](docs/design/prototipo/nova-os-ora-di-rete.jpg)
+
+*Schermate reali in QEMU, affiancate, con server simulati.*
+
+- Un amministratore può [far tenere l'ora giusta alla rete](docs/services/orologio.md#ora-dalla-rete). All'inizio è spenta e nessun server viene contattato. Si accettano solo risposte firmate: chi controlla la rete non può cambiare la data, e un salto di oltre un giorno viene rifiutato. Non è ancora provata con un server vero.
 
 ![Finestra «Scegli un file» di NOVA OS sopra le Impostazioni, con un suono scelto dai documenti, e la stessa finestra in NOVA Deep Blue durante una ricerca](docs/design/prototipo/nova-os-scelta-file.jpg)
 

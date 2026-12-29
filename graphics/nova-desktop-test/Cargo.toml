@@ -37,6 +37,7 @@ nova-audit-log = { path = "../../services/nova-audit-log" }
 nova-browser = { path = "../../browser/nova-browser" }
 nova-browser-network = { path = "../../browser/nova-browser-network" }
 nova-backup-control = { path = "../../storage/nova-backup-control" }
+nova-clock-protocol = { path = "../../services/nova-clock-protocol" }
 nova-compositor = { path = "../nova-compositor", features = ["libm"] }
 nova-desktop = { path = "../nova-desktop" }
 nova-engine-client = { path = "../../browser/nova-engine-client" }

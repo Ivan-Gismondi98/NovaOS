@@ -260,7 +260,7 @@ impl Remote for Updates {
 
 impl Remote for Clock {
     const TARGET: Target = Target::Clock;
-    type Request<'a> = ClockRequest;
+    type Request<'a> = ClockRequest<'a>;
     /// Il canale o l'evento richiesto.
     type Reply = Handle;
 
@@ -272,7 +272,7 @@ impl Remote for Clock {
         self.0
     }
 
-    fn send(&self, request: &ClockRequest) -> Result<(), Problem> {
+    fn send(&self, request: &ClockRequest<'_>) -> Result<(), Problem> {
         Ok(Self::send(self, request, NOW)?)
     }
 

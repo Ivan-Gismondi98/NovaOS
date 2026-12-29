@@ -10,6 +10,7 @@ mod bridge;
 mod internet;
 mod names;
 pub mod sites;
+pub mod time;
 pub mod tls;
 pub mod vpn;
 pub mod web;
@@ -34,6 +35,7 @@ use bridge::Bridge;
 pub use internet::Dial;
 use internet::Internet;
 pub use names::{ADDRESSES, ADDRESSES_V6, ALIAS, MANY, MISSING, ONLY_V6, SILENT, SILENT_V6};
+use rustls::server::ServerConnection;
 use vpn::Vpn;
 
 /// Durata di un indirizzo, in secondi.
@@ -65,6 +67,9 @@ const MAX_PACKET: usize = 1514;
 const ECHOES: usize = 8;
 /// Connessioni cifrate contemporanee.
 const SESSIONS: usize = 4;
+
+/// Una porta cifrata, e la connessione in corso.
+type EncryptedSocket = (SocketHandle, Option<tls::Session>);
 
 /// Pacchetti in arrivo al router e in partenza.
 #[derive(Default)]
@@ -126,10 +131,12 @@ pub struct Router {
     echoes: Vec<SocketHandle>,
     bridge: Bridge,
     tls: tls::Server,
-    sessions: Vec<(SocketHandle, Option<tls::Session>)>,
+    sessions: Vec<EncryptedSocket>,
     /// Server della VPN, e le porte per i suoi messaggi e per i comandi.
     vpn: Option<(Vpn, SocketHandle, SocketHandle)>,
     web: Option<web::Server>,
+    /// Server dell'ora, con le connessioni per accordarsi sulle chiavi e la porta per l'ora.
+    time: Option<(time::Server, Vec<EncryptedSocket>, SocketHandle)>,
     /// Server su questo computer, o altrove, con cui si collega chi cerca un sito.
     internet: Option<Internet>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
@@ -205,6 +212,7 @@ impl Router {
             sessions,
             vpn: None,
             web: None,
+            time: None,
             internet: None,
             forced: None,
             forced_router: None,
@@ -234,6 +242,28 @@ impl Router {
         let mut router = Self::new(address);
         router.web = Some(web::Server::new(&mut router.sockets, answer));
         router
+    }
+
+    /// Come [`Self::new`], con il server di [`time`]. `date` è l'ora vera di adesso, dal 1970.
+    #[must_use]
+    pub fn with_time(address: Ipv4Addr, date: Duration) -> Self {
+        let mut router = Self::new(address);
+        let buffer = || tcp::SocketBuffer::new(vec![0; 8192]);
+        let keys = (0..SESSIONS)
+            .map(|_| {
+                let socket = tcp::Socket::new(buffer(), buffer());
+                (router.sockets.add(socket), None)
+            })
+            .collect();
+        let port = router.sockets.add(message_socket(time::PORT, 8192));
+        router.time = Some((time::Server::new(date), keys, port));
+        router
+    }
+
+    /// I nomi con cui si è chiesta l'ora finora, con [`Self::with_time`].
+    #[must_use]
+    pub fn asked_times(&self) -> &[String] {
+        self.time.as_ref().map_or(&[], |(time, ..)| &time.asked)
     }
 
     /// Come [`Self::new`], con un indirizzo pubblico diverso per ogni nome. `dial` si collega davvero con chi risponde a
@@ -290,6 +320,7 @@ impl Router {
         self.answer_names();
         self.echo();
         self.echo_encrypted();
+        self.tell_time(now);
         if let Some(web) = &mut self.web {
             web.poll(&mut self.sockets);
         }
@@ -467,27 +498,22 @@ impl Router {
     }
 
     fn echo_encrypted(&mut self) {
-        for (handle, session) in &mut self.sessions {
-            let socket = self.sockets.get_mut::<tcp::Socket<'_>>(*handle);
-            if !socket.is_open() {
-                *session = None;
-                socket.listen(TLS).unwrap();
-            }
-            // Le risposte sono poco più lunghe di ciò che arriva, tranne la prima, con i certificati.
-            while socket.can_recv() && socket.send_capacity() - socket.send_queue() > 4096 {
-                let data = socket.recv(|data| {
-                    let count = data.len().min(1024);
-                    (count, data[..count].to_vec())
-                });
-                let session = session.get_or_insert_with(|| self.tls.accept());
-                let answer = session.receive(&data.unwrap());
-                assert_eq!(socket.send_slice(&answer), Ok(answer.len()));
-                if session.has_ended() {
-                    socket.close();
-                }
-            }
-            if socket.state() == tcp::State::CloseWait && socket.recv_queue() == 0 {
-                socket.close();
+        let echo = |_: &ServerConnection, text: &[u8]| text.to_vec();
+        serve_encrypted(&mut self.sockets, &self.tls, &mut self.sessions, TLS, echo);
+    }
+
+    fn tell_time(&mut self, now: Instant) {
+        let Some((time, keys, port)) = &mut self.time else {
+            return;
+        };
+        let agree = |connection: &ServerConnection, text: &[u8]| time.agree(connection, text);
+        serve_encrypted(&mut self.sockets, &self.tls, keys, time::KEYS, agree);
+        let socket = self.sockets.get_mut::<udp::Socket<'_>>(*port);
+        while let Ok((data, sender)) = socket.recv() {
+            let data = data.to_vec();
+            let now = Duration::from_micros(now.total_micros().unsigned_abs());
+            if let Some(answer) = time.tell(&data, now) {
+                socket.send_slice(&answer, sender.endpoint).unwrap();
             }
         }
     }
@@ -539,6 +565,40 @@ impl Router {
         let remote = IpEndpoint::new(IpAddress::Ipv4(Ipv4Addr::BROADCAST), 68);
         socket.send_slice(&data, remote).unwrap();
         true
+    }
+}
+
+/// Fa avanzare le connessioni cifrate a una porta. A ogni parte di testo che arriva si risponde con `reply`.
+#[expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
+fn serve_encrypted(
+    sockets: &mut SocketSet<'static>,
+    tls: &tls::Server,
+    sessions: &mut [EncryptedSocket],
+    port: u16,
+    mut reply: impl FnMut(&ServerConnection, &[u8]) -> Vec<u8>,
+) {
+    for (handle, session) in sessions {
+        let socket = sockets.get_mut::<tcp::Socket<'_>>(*handle);
+        if !socket.is_open() {
+            *session = None;
+            socket.listen(port).unwrap();
+        }
+        // Le risposte sono poco più lunghe di ciò che arriva, tranne la prima, con i certificati.
+        while socket.can_recv() && socket.send_capacity() - socket.send_queue() > 4096 {
+            let data = socket.recv(|data| {
+                let count = data.len().min(1024);
+                (count, data[..count].to_vec())
+            });
+            let session = session.get_or_insert_with(|| tls.accept());
+            let answer = session.respond_knowing(&data.unwrap(), &mut reply);
+            assert_eq!(socket.send_slice(&answer), Ok(answer.len()));
+            if session.has_ended() {
+                socket.close();
+            }
+        }
+        if socket.state() == tcp::State::CloseWait && socket.recv_queue() == 0 {
+            socket.close();
+        }
     }
 }
 

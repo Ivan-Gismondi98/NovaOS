@@ -21,7 +21,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | Applicazioni e permessi | Per ogni applicazione installata, la versione, i permessi che chiede, il motivo e un interruttore. Un amministratore [ne installa e ne rimuove](#installare-applicazioni) |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
-| [Data e ora](#data-e-ora) | Fuso orario; per un amministratore, data e ora del computer |
+| [Data e ora](#data-e-ora) | Fuso orario; per un amministratore, data e ora del computer, anche da un server in rete |
 | [Copie di sicurezza](#copie-di-sicurezza) | Disco delle copie, chiave di recupero, copia immediata e documenti da ripristinare |
 | Informazioni | Versione e architettura |
 
@@ -200,6 +200,12 @@ Nello scenario `impostazioni-suoni`, con due schede audio virtuali:
 Ogni utente sceglie un luogo tra 46, cercando la città o il Paese. Data e ora della barra, l'aspetto automatico e le date dei file ne seguono subito l'ora. L'ora legale cambia da sola, secondo le regole contenute nel sistema. All'inizio il luogo è Roma.
 
 Un amministratore, riscrivendo la propria password, può regolare la data del computer, che vale per tutti: scrive l'ora del proprio luogo e, se è sbagliato, anche il giorno. Un pulsante torna all'orologio del computer, che non viene mai modificato. Serve anche quando Windows, sullo stesso computer, vi scrive l'ora locale. Come funziona: [Data e ora del computer](../services/orologio.md).
+
+![Pagina Data e ora delle Impostazioni, due volte: una risposta cambiata lungo il percorso non viene usata, poi il server scelto corregge l'ora](../design/prototipo/nova-os-ora-di-rete.jpg)
+
+*Schermate reali in QEMU, affiancate, con server simulati.*
+
+Con **Data e ora dalla rete** un amministratore sceglie uno, due o tre server che tengono l'ora giusta da soli. All'inizio è spenta. Si accettano solo risposte firmate, e la pagina dice perché un'ora non è stata usata: [come funziona](../services/orologio.md#ora-dalla-rete).
 
 Nello scenario `fuso-orario`, con l'orologio del computer alle 9:30 UTC e una correzione di due ore già salvata:
 

@@ -175,6 +175,9 @@ pub(crate) fn boot(
             if script == Script::BrowserSites {
                 network::start_sites(&work_dir.0)?;
             }
+            if script == Script::NetworkTime {
+                network::start_time(&work_dir.0)?;
+            }
             if script == Script::Vpn {
                 network::start_vpn(&work_dir.0)?;
             }
@@ -311,6 +314,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
         Devices::Desktop(Script::Zone) => Some(desktop::check_zone),
+        Devices::Desktop(Script::NetworkTime) => Some(desktop::check_network_time),
         Devices::Desktop(Script::Zoom) => Some(desktop::check_zoom),
         Devices::Desktop(Script::Previews) => Some(desktop::check_previews),
         Devices::Desktop(Script::FullScreen) => Some(desktop::check_full_screen),
@@ -427,6 +431,10 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Permissions) => volume::check_first_start(&work_dir.0)?,
         Devices::Desktop(Script::Shortcuts) => volume::check_shortcuts(&work_dir.0)?,
         Devices::Desktop(Script::Zone) => volume::check_zone(&work_dir.0)?,
+        Devices::Desktop(Script::NetworkTime) => {
+            network::check_time(&work_dir.0)?;
+            volume::check_network_time(&work_dir.0)?;
+        }
         Devices::Desktop(Script::Zoom) => volume::check_zoom(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
@@ -1404,6 +1412,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 Script::Controls
                     | Script::Network
                     | Script::Vpn
+                    | Script::NetworkTime
                     | Script::Updates
                     | Script::Search
                     | Script::Store
@@ -1443,6 +1452,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                         | Script::Store
                         | Script::Search
                         | Script::Vpn
+                        | Script::NetworkTime
                         | Script::BrowserSites
                 )
             )

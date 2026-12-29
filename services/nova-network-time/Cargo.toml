@@ -1,0 +1,25 @@
+[package]
+name = "nova-network-time"
+description = "Servizio che chiede data e ora ai server scelti da un amministratore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-network-time"
+test = false
+bench = false
+
+# Le usa solo il programma vero: su Linux si provano le attese.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-clock-client = { path = "../nova-clock-client" }
+nova-net-client = { path = "../../network/nova-net-client" }
+nova-nts = { path = "../../network/nova-nts" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-service = { path = "../nova-service" }
+nova-tls = { path = "../../network/nova-tls" }
+
+[lints]
+workspace = true

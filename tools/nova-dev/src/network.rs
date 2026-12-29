@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use nova_net_simulator::Router;
 use nova_net_simulator::sites::Sites;
+use nova_net_simulator::{time, tls};
 
 use crate::Error;
 use crate::qmp::{self, Qmp};
@@ -76,6 +77,29 @@ pub(crate) fn start_sites(directory: &Path) -> io::Result<()> {
     let mut router = Router::with_internet(ROUTER, Arc::new(move |_, port| sites.dial(port)));
     router.has_v6 = false;
     serve_then(directory, router, move |_| Some(seen.all()))
+}
+
+/// Come [`start`], solo con indirizzi IPv4 e con il server dell'ora. L'orologio della macchina virtuale parte due ore
+/// indietro.
+pub(crate) fn start_time(directory: &Path) -> io::Result<()> {
+    /// 26 dicembre 2026, 11:30 UTC: vedere [`crate::desktop::CLOCK`].
+    const DATE: Duration = Duration::from_secs(1_798_243_200 + 11 * 3600 + 30 * 60);
+    let mut router = Router::with_time(ROUTER, DATE);
+    router.has_v6 = false;
+    serve_then(directory, router, |router| {
+        Some(router.asked_times().into())
+    })
+}
+
+/// Il server dell'ora deve aver risposto a ogni nome scelto e a nessun altro. Chi ha un certificato sbagliato non riceve
+/// nemmeno la domanda.
+pub(crate) fn check_time(directory: &Path) -> Result<(), Error> {
+    let report = read_report(directory)?;
+    let seen: BTreeSet<_> = report.lines().collect();
+    if seen == BTreeSet::from([time::MUTE, time::FORGED, time::ABSURD, tls::VALID]) {
+        return Ok(());
+    }
+    Err(format!("domande inattese al server dell'ora: {seen:#?}").into())
 }
 
 /// I siti devono aver ricevuto le visite di `expected`, una per riga, e nessun'altra. Le ripetizioni non contano: dipendono
