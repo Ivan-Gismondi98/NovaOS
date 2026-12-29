@@ -67,6 +67,11 @@ pub trait CommandExt {
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn signals(&mut self, handles: impl IntoIterator<Item = u64>) -> &mut process::Command;
 
+    /// Il programma scrive ciò che produce, errori compresi, nel flusso `handle`, che da ora appartiene al comando. Serve a
+    /// chi offre un terminale. Zero si ignora.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn writes_to(&mut self, handle: u64) -> io::Result<&mut process::Command>;
+
     /// Limita i thread esistenti nello stesso momento nel programma e in tutti quelli che avvierà. I
     /// limiti di questo programma valgono comunque. Quando il processore è conteso ricevono, tutti
     /// insieme, il tempo di un solo thread di questo programma.
@@ -124,6 +129,11 @@ impl CommandExt for process::Command {
     fn signals(&mut self, handles: impl IntoIterator<Item = u64>) -> &mut process::Command {
         self.as_inner_mut().signals(handles);
         self
+    }
+
+    fn writes_to(&mut self, handle: u64) -> io::Result<&mut process::Command> {
+        self.as_inner_mut().writes_to(handle)?;
+        Ok(self)
     }
 
     fn max_threads(&mut self, count: NonZero<u32>) -> &mut process::Command {

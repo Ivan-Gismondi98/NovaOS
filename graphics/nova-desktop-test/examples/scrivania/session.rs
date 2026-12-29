@@ -47,6 +47,7 @@ use crate::login::{Exit, Guard};
 use crate::monitor::{self, Measures};
 use crate::security::Protections;
 use crate::services::{Services, TimeSource};
+use crate::shell::Live;
 use crate::shot;
 use crate::store::{self, Shop};
 use crate::terminal::Shell as Tools;
@@ -93,6 +94,9 @@ const BROWSER_DESCRIPTION: &str = "Pagine web con un motore isolato";
 const CHOOSER: &str = "scelta-file";
 /// Programmi per Linux, con la loro shell.
 pub(crate) const TOOLS: &str = "strumenti";
+/// La shell di NOVA OS.
+pub(crate) const TERMINAL: &str = "rustyterminal";
+const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera";
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
@@ -477,6 +481,7 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         ),
         (SHOT, rusty_shot::TITLE, SHOT_DESCRIPTION, "screenshot"),
         (STORE, rusty_store::TITLE, STORE_DESCRIPTION, "store"),
+        (TERMINAL, "RustyTerminal", TERMINAL_DESCRIPTION, "terminal"),
         (VAULT, rusty_vault::TITLE, VAULT_DESCRIPTION, "vault"),
     ] {
         let mut favorites = state.applications().favorites().iter();
@@ -964,7 +969,7 @@ impl Session {
                 running.app.work();
                 running.picture.view.invalidate();
             }
-            if running.name == TOOLS {
+            if [TOOLS, TERMINAL].contains(&&*running.name) {
                 // Ciò che il programma ha appena scritto.
                 running.app.work();
             }
@@ -1274,6 +1279,10 @@ impl Session {
                             let size = |(width, height)| (width as u32, height as u32);
                             ("Finestre", size(linux::SIZE), size(linux::MINIMUM))
                         }
+                        TERMINAL => {
+                            let minimum = rusty_terminal::MINIMUM;
+                            ("RustyTerminal", rusty_terminal::SIZE, minimum)
+                        }
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
@@ -1375,6 +1384,12 @@ impl Session {
                             Box::new(Safe::new(self.services.clone(), Rc::clone(&self.vault))),
                             vault::random,
                         )),
+                        TERMINAL => {
+                            let allowed = self.services.evaluate(TERMINAL).allowed;
+                            let can_change = allowed.contains(Resource::DocumentChanges);
+                            let shell = Live::new(self.name, can_change);
+                            Box::new(Terminal::new("RustyTerminal", Box::new(shell)))
+                        }
                         TOOLS => Box::new(Terminal::new("Strumenti", Box::new(Tools::default()))),
                         _ => Box::new(Notes::default()),
                     };
@@ -1392,7 +1407,7 @@ impl Session {
                         app,
                         name: name.clone(),
                         title: if [
-                            BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, VAULT,
+                            BROWSER, DISKS, MONITOR, PHOTOS, SECURITY, STORE, SHOT, TERMINAL, VAULT,
                         ]
                         .contains(&&*name)
                         {
@@ -2141,6 +2156,8 @@ impl Session {
                 ':' => self.line("tasti shift dot"),
                 '-' => self.line("tasti slash"),
                 '/' => self.line("tasti shift 7"),
+                ';' => self.line("tasti shift comma"),
+                '>' => self.line("tasti shift less"),
                 _ => self.line(&format!("tasti {letter}")),
             }
             self.desk.windows.text(letter);

@@ -72,6 +72,8 @@ pub(crate) enum Script {
     BrowserMemory,
     /// Un programma per Linux con una finestra propria.
     LinuxWindows,
+    /// La shell di NOVA OS in RustyTerminal.
+    Shell,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
     /// Permessi chiesti al primo avvio di un'applicazione.
@@ -169,6 +171,7 @@ impl Script {
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
+            Self::Shell => "shell-dal-vivo",
             Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
@@ -305,6 +308,10 @@ pub(crate) fn compare_shot(
     let mut arguments = vec!["run", "--", path, "confronta", saved, name];
     arguments.extend(part);
     volume::reference_desktop(&arguments)
+}
+
+pub(crate) fn check_shell(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Shell, directory, log, end)
 }
 
 pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

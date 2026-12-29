@@ -22,11 +22,15 @@ const NETWORK: &str = "rete";
 const MEMORY: u64 = 64 << 20;
 /// Alla chiusura i programmi possono salvare ciò che stavano facendo.
 const GOODBYE: Duration = Duration::from_secs(1);
+/// Percorso che `userland/nova-launcher` dà alla shell di NOVA OS.
+const SHELL: &str = "/applicazione/programma";
 /// Ctrl+C.
 const INTERRUPT: &[u8] = &[3];
 
 struct Hosted {
     host: Host,
+    /// È la shell di NOVA OS.
+    is_native: bool,
     /// Testo incollato che il programma non ha ancora avuto modo di leggere.
     waiting: VecDeque<u8>,
     /// Ultime scritte di un programma finito.
@@ -40,6 +44,8 @@ impl Hosted {
         let mut host = Host::new(size(24, 80, (0, 0))).map_err(failed)?;
         let start = host.prepare().map_err(failed)?;
         let give = |handle: Handle| ManuallyDrop::new(handle).raw();
+        // Il traduttore collega da sé il programma per Linux al terminale; la shell di NOVA OS è un programma ordinario.
+        let is_native = command == SHELL;
         let mut command = Command::new(command);
         command
             .args(arguments)
@@ -49,10 +55,16 @@ impl Hosted {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .can_place()
             .max_memory(MEMORY)
-            .signals(start.signals.map(give))
             .service(nova_terminal_client::SERVICE, give(start.terminal.0));
+        if is_native {
+            command.writes_to(give(start.output.0))?;
+            for (name, handle) in nova_terminal_client::SIGNALS.iter().zip(start.signals) {
+                command.service(name, give(handle));
+            }
+        } else {
+            command.can_place().signals(start.signals.map(give));
+        }
         if let Some(network) = take_service(NETWORK) {
             command.service(NETWORK, network);
         }
@@ -63,6 +75,7 @@ impl Hosted {
         host.started(start.token, Process(process));
         Ok(Self {
             host,
+            is_native,
             waiting: VecDeque::new(),
             last: Vec::new(),
         })
@@ -137,7 +150,8 @@ impl Program for Hosted {
     }
 
     fn is_busy(&self) -> bool {
-        self.host.is_busy()
+        // La shell può eseguire anche senza avviare programmi, per esempio un ciclo.
+        self.host.is_busy() || (self.is_native && self.host.composes_lines())
     }
 
     fn hang_up(&mut self) {

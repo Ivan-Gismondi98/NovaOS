@@ -117,6 +117,12 @@ pub trait ProcessLauncher: Clone + Default + Send + Sync + 'static {
         let _ = request;
         std::io::ErrorKind::Unsupported.into()
     }
+
+    /// Returns whether the user has asked, e.g. with Ctrl+C, to abandon what the shell is
+    /// running. Checked before each pipeline; until this returns `false` again, none starts.
+    fn is_interrupted(&self) -> bool {
+        false
+    }
 }
 
 /// Default process launcher implementation: launches native processes, where

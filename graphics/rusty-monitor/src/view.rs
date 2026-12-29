@@ -27,7 +27,7 @@ const FIXED: f32 = 280.0;
 const SHORTEST_LIST: f32 = 150.0;
 
 /// Icone delle applicazioni del sistema, le sole che ne abbiano una propria.
-const ICONS: [(&str, &str); 10] = [
+const ICONS: [(&str, &str); 11] = [
     ("nova-browser", "browser"),
     ("impostazioni", "settings"),
     ("rustydisks", "disks"),
@@ -37,6 +37,7 @@ const ICONS: [(&str, &str); 10] = [
     ("rustysecurity", "security"),
     ("rustyshot", "screenshot"),
     ("rustystore", "store"),
+    ("rustyterminal", "terminal"),
     ("rustyvault", "vault"),
 ];
 
