@@ -38,6 +38,9 @@ impl Local {
             .arg(&path)
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
             .env("EGL_PLATFORM", "surfaceless")
+            // Quello iniziale di NOVA OS. Come lì, mancano i dati dei fusi orari: il motore usa i propri.
+            .env("TZ", "Europe/Rome")
+            .env("TZDIR", "/dev/null")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;

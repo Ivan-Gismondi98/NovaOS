@@ -69,6 +69,7 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 *Schermate reali in QEMU, affiancate.*
 
 - **Motore di ricerca:** DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia o Qwant. Vale da subito, e resta per la volta successiva.
+- **Ora dei siti:** le pagine usano il fuso orario scelto nelle Impostazioni. Se lo cambi, il browser lo usa dalla prossima apertura.
 - **Restare nei siti:** i cookie con una scadenza restano dopo la chiusura, cifrati sul disco. Quelli senza finiscono con la finestra: molti siti danno una scadenza all'accesso solo se scegli «Ricordami». Si può spegnere, e allora si eliminano subito dal disco: vedere la [decisione 0309](../decisions/0309-conservare-i-cookie.md).
 - **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
 - **Notifiche:** i siti che hai accettato o rifiutato. Da qui si cambia idea.
