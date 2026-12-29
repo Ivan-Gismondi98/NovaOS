@@ -1,6 +1,6 @@
 # Motore di NOVA Browser
 
-Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, con [una modifica](../../third_party/README.md#servo-net-0001-connessioni-e-cookie) alla parte che usa la rete, dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); le schede sono la prossima tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nelle decisioni [0236](../decisions/0236-motore-di-nova-browser.md) e [0238](../decisions/0238-siti-veri.md).
+Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, con due modifiche nostre, [alla parte che usa la rete](../../third_party/README.md#servo-net-0001-connessioni-e-cookie) e [a quella che dispone gli elementi](../../third_party/README.md#servo-layout-0001-icone-colorate-e-righe-strette), dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); le schede sono la prossima tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nelle decisioni [0236](../decisions/0236-motore-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md) e [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md).
 
 ## Parti
 
@@ -69,7 +69,7 @@ cargo run -p nova-engine-test -- <percorso di nova-engine> immagine.rgba
 | Avvio del motore | 10 s | 0,2 s |
 | Prima pagina, a motore pronto | 14 s | 0,7 s |
 | Immagine dopo un clic | 0,6-0,7 s | 0,02 s |
-| Memoria del motore | 436 MiB dopo la prima pagina, 446 dopo il clic. Può usarne fino a 1 GiB, se la sessione ne ha | non misurata |
+| Memoria del motore | 436 MiB dopo la prima pagina, 446 dopo il clic. Può usarne fino a 2,5 GiB, se la sessione ne ha | non misurata |
 
 All'inizio di questa tappa la prima pagina ne richiedeva 117 e il clic 11. Il tempo si perdeva in risvegli di thread che non dovevano fare nulla e nella lettura di tutti i caratteri: vedere la [decisione 0236](../decisions/0236-motore-di-nova-browser.md). Ciò che resta è quasi tutto la preparazione dei programmi con cui Mesa disegna senza scheda video.
 

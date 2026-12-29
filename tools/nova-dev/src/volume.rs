@@ -265,8 +265,9 @@ fn copy_fake_engine(target: &Path) -> Result<(), Error> {
 fn install_browser(
     directory: &Path,
     programs: &[(&str, PathBuf)],
-    is_real: bool,
+    script: Script,
 ) -> Result<(), Error> {
+    let is_real = !matches!(script, Script::BrowserFaults | Script::BrowserMemory);
     let folder = content_path(directory)
         .join("programmi/applicazioni")
         .join(engine::NAME);
@@ -282,11 +283,13 @@ fn install_browser(
     } else {
         copy_fake_engine(&target)?;
     }
-    // Soltanto qui: con questa autorità chiunque potrebbe mettersi al posto di un sito.
-    fs::write(
-        folder.join("autorita-di-prova.der"),
-        nova_net_simulator::tls::AUTHORITY,
-    )?;
+    if script != Script::Real {
+        // Mai nel sistema da usare: con questa autorità chiunque potrebbe mettersi al posto di un sito.
+        fs::write(
+            folder.join("autorita-di-prova.der"),
+            nova_net_simulator::tls::AUTHORITY,
+        )?;
+    }
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, &linux::translator()?)
 }
@@ -1260,10 +1263,20 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
+    let mut browser = 0;
+    if script == Script::Real {
+        if engine::folder().is_ok() {
+            install_browser(directory, programs, script)?;
+            browser = ENGINE;
+        } else {
+            println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
+        }
+    }
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
         Script::Browser | Script::BrowserSites => ENGINE,
-        Script::Real | Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
+        Script::Real => natural_voice::SPACE + browser,
+        Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
         _ => 0,
     };
     create_larger(directory, &programs, extra)
@@ -1408,7 +1421,7 @@ fn prepare_desktop<'a>(
         }
         Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::BrowserMemory => {
             let is_real = matches!(script, Script::Browser | Script::BrowserSites);
-            install_browser(directory, programs, is_real)?;
+            install_browser(directory, programs, script)?;
             if is_real {
                 (&[(1001, LARGER)][..], "preferita = nova-browser\n")
             } else {

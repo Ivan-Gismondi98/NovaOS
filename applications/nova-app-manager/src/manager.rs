@@ -78,8 +78,11 @@ const PAGE: u64 = 4096;
 const FREE_MEMORY: u64 = 32 << 20;
 /// Con il motore delle pagine: quanto basta per aprire un sito. Ne può occupare di più, se c'è.
 const ENGINE_MEMORY: u64 = 700 << 20;
-/// Memoria che il motore lascia alle altre applicazioni: una pagina che ne chiede sempre di più non deve chiuderle.
+/// Memoria che il motore lascia al browser e alle altre applicazioni, almeno: una pagina che ne chiede sempre di più
+/// non deve chiuderli.
 const SPARE_MEMORY: u64 = 60 << 20;
+/// Con più memoria ne lascia una parte su tante: chi ha un computer più grande apre più applicazioni.
+const SPARE_PART: u64 = 8;
 /// Servizi della sessione, al massimo.
 const MAX_SERVICES: usize = 6;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
@@ -709,7 +712,7 @@ impl Manager {
                 self.fonts.give(&mut command);
             }
             if uses_engine {
-                command.arg((free - SPARE_MEMORY).to_string());
+                command.arg((free - SPARE_MEMORY.max(free / SPARE_PART)).to_string());
             }
             if is_settings {
                 command.args(&subject);

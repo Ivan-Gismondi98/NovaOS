@@ -15,8 +15,9 @@ use smoltcp::wire::IpAddress;
 pub type Dial = Arc<dyn Fn(&str, u16) -> io::Result<TcpStream> + Send + Sync>;
 
 const PORTS: [u16; 2] = [80, 443];
-/// Connessioni contemporanee per ogni porta.
-const COUNT: usize = 12;
+/// Connessioni contemporanee per ogni porta, comprese quelle che si stanno chiudendo: una pagina ne può aprire decine di
+/// seguito.
+const COUNT: usize = 64;
 const BUFFER: usize = 64 << 10;
 /// Ogni quanto guardare se i server hanno risposto.
 const PAUSE: Duration = Duration::from_millis(2);

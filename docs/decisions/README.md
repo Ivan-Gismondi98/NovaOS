@@ -413,6 +413,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0236](0236-motore-di-nova-browser.md) | Motore di NOVA Browser in un processo isolato | Approvata; dettagli da rivedere |
 | [0237](0237-finestra-di-nova-browser.md) | Finestra di NOVA Browser | Approvata; dettagli da rivedere |
 | [0238](0238-siti-veri.md) | Siti veri in NOVA Browser | Approvata; dettagli da rivedere |
+| [0239](0239-memoria-e-resa-di-nova-browser.md) | Memoria e resa delle pagine in NOVA Browser | Approvata per delega; dettagli da rivedere |
 | [0253](0253-domanda-e-avviso-sulle-nuove-versioni.md) | Domanda, scelta e avviso sulle nuove versioni | Approvata; dettagli da rivedere |
 | [0254](0254-ingrandimento-del-dock.md) | Le icone del dock crescono al passaggio del puntatore | Approvata; dettagli da rivedere |
 | [0255](0255-anteprime-dal-dock.md) | Anteprime delle finestre dal dock | Approvata la prima tappa; dettagli da rivedere |

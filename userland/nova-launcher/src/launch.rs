@@ -25,8 +25,9 @@ use crate::application::Application;
 const MAX_THREADS: NonZero<u32> = NonZero::new(64).unwrap();
 /// Con il motore delle pagine, che da solo ne ha 96. Il resto è per la finestra.
 const ENGINE_THREADS: NonZero<u32> = NonZero::new(112).unwrap();
-/// Memoria in più per il motore: la sua, e le immagini della pagina che scambia con il browser. È un limite.
-const ENGINE_MEMORY: u64 = (640 + 128) << 20;
+/// Memoria in più per il motore: la sua, `nova_engine_client::MEMORY`, e le immagini della pagina che scambia con il
+/// browser. È un limite. Con meno finirebbe prima quella del browser, che si chiuderebbe insieme al motore.
+const ENGINE_MEMORY: u64 = (2560 + 128) << 20;
 /// Attesa del servizio dei suoni, senza il quale l'applicazione parte comunque.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
