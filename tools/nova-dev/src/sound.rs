@@ -469,7 +469,9 @@ pub(crate) fn check_video(directory: &Path) -> Result<(), Error> {
     const PART: usize = 960;
     let played = read_played(directory)?;
     let notes: Vec<Option<usize>> = played
-        .chunks_exact(PART)
+        .as_chunks::<PART>()
+        .0
+        .iter()
         .map(|part| {
             let ups = part.windows(2);
             let ups = ups.filter(|pair| pair[0][0] < 0 && pair[1][0] >= 0).count();
