@@ -12,13 +12,14 @@
 mod comune;
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use comune::{Window, safe};
 use nova_browser::{
-    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY,
-    RETURN, SAVE, SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
+    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE, PERIOD,
+    Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
@@ -32,6 +33,79 @@ const LIMIT: Duration = Duration::from_secs(20);
 struct Test {
     window: Window,
     folder: PathBuf,
+    tapes: Tapes,
+}
+
+/// Un suono uscito dal browser.
+#[derive(Default)]
+struct Tape {
+    periods: Vec<Period>,
+    /// Periodi già usciti in quest'istante, e da quando esce il successivo.
+    out: usize,
+    since: Option<Instant>,
+}
+
+impl Tape {
+    /// Istanti usciti, compresa la parte del periodo in corso.
+    fn heard(&mut self) -> f64 {
+        const LENGTH: f64 = PERIOD as f64 / 48_000.0;
+        while let Some(since) = self.since
+            && since.elapsed().as_secs_f64() >= LENGTH
+        {
+            self.out += 1;
+            let is_more = self.out < self.periods.len();
+            self.since = is_more.then(|| since + Duration::from_secs_f64(LENGTH));
+        }
+        let part = self
+            .since
+            .map_or(0.0, |since| since.elapsed().as_secs_f64());
+        self.out as f64 * LENGTH + part
+    }
+
+    /// Quante volte in un ventesimo di secondo l'onda risale, da quest'istante: per 400 oscillazioni al secondo sono 20.
+    fn note(&self, time: f64) -> usize {
+        let samples: Vec<i16> = self
+            .periods
+            .iter()
+            .flatten()
+            .map(|frame| frame[0])
+            .collect();
+        let start = (time * 48_000.0) as usize;
+        let part = &samples[start..start + 2400];
+        part.windows(2)
+            .filter(|pair| pair[0] < 0 && pair[1] >= 0)
+            .count()
+    }
+}
+
+type Tapes = Arc<Mutex<Vec<Arc<Mutex<Tape>>>>>;
+
+/// Un altoparlante che fa uscire il suono alla velocità giusta, senza farsi sentire.
+struct Speaker(Arc<Mutex<Tape>>);
+
+impl Horn for Speaker {
+    fn play(&mut self, period: &Period) -> bool {
+        let mut tape = self.0.lock().unwrap();
+        tape.heard();
+        tape.periods.push(*period);
+        tape.since.get_or_insert_with(Instant::now);
+        true
+    }
+
+    fn waiting(&mut self) -> Option<u32> {
+        let mut tape = self.0.lock().unwrap();
+        tape.heard();
+        Some((tape.periods.len() - tape.out) as u32)
+    }
+}
+
+fn speakers(tapes: &Tapes) -> Open {
+    let tapes = Arc::clone(tapes);
+    Arc::new(move || {
+        let tape = Arc::<Mutex<Tape>>::default();
+        tapes.lock().unwrap().push(Arc::clone(&tape));
+        Some(Box::new(Speaker(tape)))
+    })
 }
 
 impl Test {
@@ -112,20 +186,34 @@ fn main() {
     let own = folder.join("dati");
     let _ = fs::remove_dir_all(&own);
     fs::create_dir_all(&own).unwrap();
+    let tapes = Tapes::default();
     let open = || {
+        let speakers = speakers(&tapes);
         let (program, system) = (program.clone(), system.clone());
         let authority = authority.clone();
         let browser = Browser::new(Box::new(move |size, _| {
-            start_local(program.as_ref(), size, system.clone(), &[&authority])
+            let speakers = Arc::clone(&speakers);
+            start_local(
+                program.as_ref(),
+                size,
+                system.clone(),
+                &[&authority],
+                speakers,
+            )
         }));
         Window::with(browser.with_cookies(safe(&own)))
     };
     let window = open();
-    let mut test = Test { window, folder };
+    let mut test = Test {
+        window,
+        folder,
+        tapes: Arc::clone(&tapes),
+    };
     test.wait("motore pronto", |window| window.has("Pronto."));
     // Il motore ha preparato i programmi con cui disegna, prima di vedere un sito.
     test.wait("programmi pronti", |_| own.join("programmi").exists());
     if addresses.is_empty() {
+        check_video(&mut test, &sites.seen);
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);
         println!("Tutto come previsto");
@@ -180,6 +268,88 @@ fn check_icons(test: &mut Test, seen: &Seen) {
     assert!(color(3)[..3].iter().all(|channel| *channel > 200));
     let asked = seen.with("disegni.svg").len();
     assert_eq!(asked, 1, "una volta sola, e solo al proprio sito");
+}
+
+/// Un video con il suo suono: si sente solo dopo un clic, e immagini e note cambiano insieme.
+fn check_video(test: &mut Test, seen: &Seen) {
+    const COLORS: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+    let title = |test: &mut Test, title: &'static str| {
+        test.wait(title, move |window| {
+            window.browser.title() == Some(&format!("{title} - NOVA Browser"))
+        });
+    };
+    let color = |test: &mut Test| {
+        test.window.view.draw(&test.window.browser).unwrap();
+        let top = test.window.find(PAGE).unwrap().bounds.y as usize;
+        let width = test.window.size.0 as usize;
+        let frame = test.window.view.image().unwrap().frame();
+        let pixel = frame.as_chunks::<4>().0[(top + 200) * width + 300];
+        COLORS
+            .iter()
+            .position(|color| (0..3).all(|part| pixel[part].abs_diff(color[part]) < 90))
+    };
+    test.open("negozio.prova/video", "Premi sul video");
+    // Il file lungo non si scarica tutto: dopo il salto riparte da lontano.
+    assert!(seen.with("/lungo.wav").len() >= 2);
+    let sounds = test.tapes.lock().unwrap().len();
+    assert_eq!(sounds, 0, "un video in silenzio non manda nulla");
+    test.save("video-fermo");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(300.0, top + 200.0);
+    title(test, "Suona");
+    let mut before = color(test);
+    let (mut worst, mut changes, mut begin) = (0.0_f64, 0, Instant::now());
+    let tape = Arc::clone(test.tapes.lock().unwrap().last().unwrap());
+    let time = env::var("NOVA_SECONDI").map_or(8, |text| text.parse().unwrap());
+    while begin.elapsed() < Duration::from_secs(time) {
+        test.window.settle();
+        let now = color(test);
+        let heard = tape.lock().unwrap().heard();
+        if now != before {
+            let place = now.expect("un colore del video");
+            assert_eq!(Some((place + 3) % 4), before, "a {heard}");
+            assert_eq!((heard.round() as usize) % 4, place, "a {heard}");
+            worst = worst.max((heard - heard.round()).abs());
+            before = now;
+            changes += 1;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    println!("video: {changes} cambi, al massimo {worst:.3} s tra immagine e suono");
+    assert!(changes >= time as usize - 1);
+    assert!(worst < 0.05);
+    for second in 0..time as usize - 1 {
+        let ups = tape.lock().unwrap().note(second as f64 + 0.5);
+        let expected = 20 << (second % 4);
+        assert!(
+            ups.abs_diff(expected) <= expected / 10 + 1,
+            "{second}: {ups}"
+        );
+    }
+    test.save("video");
+
+    test.window.click_at(300.0, top + 200.0);
+    title(test, "In pausa");
+    test.rest(20);
+    let heard = tape.lock().unwrap().heard();
+    test.rest(20);
+    assert!((tape.lock().unwrap().heard() - heard).abs() < f64::EPSILON);
+    // Avanti fino agli ultimi secondi.
+    test.window.click_at(300.0, top + 200.0);
+    title(test, "Suona");
+    test.window.key(0x4f, Modifiers::default());
+    begin = Instant::now();
+    title(test, "Finito");
+    assert!((3.5..8.0).contains(&begin.elapsed().as_secs_f64()));
+    // Una pagina che se ne va porta via il suo suono.
+    test.window.click_at(300.0, top + 200.0);
+    title(test, "Suona");
+    test.open("negozio.prova", "Negozio");
+    let tape = Arc::clone(test.tapes.lock().unwrap().last().unwrap());
+    test.rest(20);
+    let heard = tape.lock().unwrap().heard();
+    test.rest(30);
+    assert!((tape.lock().unwrap().heard() - heard).abs() < f64::EPSILON);
 }
 
 /// Le funzioni che NOVA aggiunge a Servo o vi accende, e una pagina che si ridisegna mentre lavora. Il titolo cambia

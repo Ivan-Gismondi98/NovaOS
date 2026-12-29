@@ -253,6 +253,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `etagere` | 0.2.15 | MIT OR Apache-2.0 | https://github.com/nical/etagere |
 | `euclid` | 0.22.14 | MIT OR Apache-2.0 | https://github.com/servo/euclid |
 | `exr` | 1.74.3 | BSD-3-Clause | https://github.com/johannesvollmer/exrs |
+| `extended` | 0.1.0 | MIT | https://github.com/depp/extended-rs |
 | `fallible-iterator` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/sfackler/rust-fallible-iterator |
 | `fallible-streaming-iterator` | 0.1.9 | MIT OR Apache-2.0 | https://github.com/sfackler/fallible-streaming-iterator |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/fastrand |
@@ -573,6 +574,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | https://github.com/dtolnay/ref-cast |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| `regex-lite` | 0.1.9 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `resvg` | 0.50.0 | Apache-2.0 OR MIT | https://github.com/linebender/resvg |
 | `rfc6979` | 0.6.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
@@ -584,6 +586,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `rtsan-standalone` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
 | `rtsan-standalone-macros` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
 | `rtsan-standalone-sys` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
+| `ruopus` | 0.2.0 | MIT | https://github.com/jmg049/ruopus |
 | `rusqlite` | 0.38.0 | MIT | https://github.com/rusqlite/rusqlite |
 | `rustc-demangle` | 0.1.28 | MIT OR Apache-2.0 | https://github.com/rust-lang/rustc-demangle |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
@@ -597,6 +600,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `rustls-platform-verifier-android` | 0.2.0 | MIT OR Apache-2.0 | https://github.com/rustls/rustls-platform-verifier |
 | `rustls-webpki` | 0.103.17 | ISC | https://github.com/rustls/webpki |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | https://github.com/dtolnay/rustversion |
+| `rusty_vp9` | 0.4.0 | Apache-2.0 | https://github.com/Remade-With-Rust/remade_ffmpeg_rs |
 | `ryu` | 1.0.23 | Apache-2.0 OR BSL-1.0 | https://github.com/dtolnay/ryu |
 | `same-file` | 1.0.6 | Unlicense OR MIT | https://github.com/BurntSushi/same-file |
 | `schannel` | 0.1.31 | MIT | https://github.com/steffengy/schannel-rs |
@@ -728,6 +732,18 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `svg_fmt` | 0.4.5 | MIT OR Apache-2.0 | https://github.com/nical/rust_debug |
 | `svgtypes` | 0.16.2 | Apache-2.0 OR MIT | https://github.com/linebender/svgtypes |
 | `swapper` | 0.1.0 | MPL-2.0 | https://github.com/asajeffrey/swapper |
+| `symphonia` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-bundle-flac` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-bundle-mp3` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-pcm` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-vorbis` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-common` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-core` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-isomp4` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-mkv` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-ogg` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-riff` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-metadata` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
 | `syn` | 2.0.119 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `syn` | 3.0.12 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `sync_wrapper` | 1.0.3 | Apache-2.0 | https://github.com/Actyx/sync_wrapper |

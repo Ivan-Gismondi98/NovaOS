@@ -460,6 +460,36 @@ impl PartialEq for Near {
     }
 }
 
+/// Oscillazioni al secondo delle note di `colori.webm`, una al secondo. Vedere `browser/nova-media`, `tests/prova.rs`.
+const NOTES: [usize; 4] = [400, 800, 1600, 3200];
+
+/// Il suono di un video deve uscire per intero e senza pause: quattro note di un secondo.
+pub(crate) fn check_video(directory: &Path) -> Result<(), Error> {
+    // Un cinquantesimo di secondo: la nota più bassa vi risale 8 volte.
+    const PART: usize = 960;
+    let played = read_played(directory)?;
+    let notes: Vec<Option<usize>> = played
+        .chunks_exact(PART)
+        .map(|part| {
+            let ups = part.windows(2);
+            let ups = ups.filter(|pair| pair[0][0] < 0 && pair[1][0] >= 0).count();
+            NOTES.iter().position(|note| ups.abs_diff(note / 50) <= 1)
+        })
+        .collect();
+    let count = |note| notes.iter().filter(|other| **other == Some(note)).count();
+    let counts = [0, 1, 2, 3].map(count);
+    let first = notes.iter().position(|note| *note == Some(0));
+    let last = notes.iter().rposition(|note| *note == Some(3));
+    let length = first
+        .zip(last)
+        .map_or(0, |(first, last)| last.saturating_sub(first) + 1);
+    // Nella parte in cui cambia la nota non si riconosce nessuna delle due.
+    if counts.iter().all(|count| (48..=51).contains(count)) && (196..=202).contains(&length) {
+        return Ok(());
+    }
+    Err(format!("suono del video: note di {counts:?} parti su 50, in tutto {length} su 200").into())
+}
+
 /// Dalla scheda audio non deve uscire nulla.
 pub(crate) fn check_silence(directory: &Path) -> Result<(), Error> {
     let played = fs::read(played(directory))?;

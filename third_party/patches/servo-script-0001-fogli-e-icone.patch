@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 03:12:17.413265008 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 13:25:41.792444079 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 13:25:41.889248625 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/document/document.rs	2026-12-29 05:23:14.191111215 +0000
+--- a/dom/document/document.rs	2026-12-29 13:25:41.811391861 +0000
++++ b/dom/document/document.rs	2026-12-29 13:25:41.911193047 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -46,9 +46,84 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              ever_had_favicon_link: Cell::new(false),
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
+diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 13:25:41.831459355 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 13:25:41.944009728 +0000
+@@ -970,7 +970,12 @@
+ 
+     /// <https://html.spec.whatwg.org/multipage/#allowed-to-play>
+     fn is_allowed_to_play(&self) -> bool {
+-        true
++        // NOVA OS: nothing makes a sound before the user clicks or types in the page.
++        let is_silent = self.is_muted() ||
++            self.volume.get() == 0. ||
++            self.ready_state.get() != ReadyState::HaveNothing &&
++                self.audio_tracks_list.get().is_none_or(|tracks| tracks.len() == 0);
++        is_silent || self.owner_window().has_sticky_activation()
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#notify-about-playing>
+@@ -1619,6 +1624,7 @@
+ 
+         // its node document is allowed to use the "autoplay" feature.
+         // TODO: Feature policy: https://html.spec.whatwg.org/iframe-embed-object.html#allowed-to-use
++        && self.is_allowed_to_play()
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#concept-media-load-resource>
+@@ -2472,6 +2478,8 @@
+                     !this.Paused() {
+                     // Step 3.2.1. Set the paused attribute to true.
+                     this.paused.set(true);
++                    // NOVA OS: the player must know too, otherwise the next `play()` pauses it.
++                    this.update_media_state();
+ 
+                     // Step 3.2.2. Fire an event named pause at the media element.
+                     this.upcast::<EventTarget>().fire_event(cx, atom!("pause"));
+@@ -2943,16 +2951,21 @@
+ 
+     fn playback_state_changed(&self, cx: &mut JSContext, state: &PlaybackState) {
+         let mut media_session_playback_state = MediaSessionPlaybackState::None_;
++        // NOVA OS: after the end the state is `HaveCurrentData`, and a seek must lead out of it too.
++        let is_ready = matches!(
++            self.ready_state.get(),
++            ReadyState::HaveMetadata | ReadyState::HaveCurrentData
++        );
+         match *state {
+             PlaybackState::Paused => {
+                 media_session_playback_state = MediaSessionPlaybackState::Paused;
+-                if self.ready_state.get() == ReadyState::HaveMetadata {
++                if is_ready {
+                     self.change_ready_state(cx, ReadyState::HaveEnoughData);
+                 }
+             },
+             PlaybackState::Playing => {
+                 media_session_playback_state = MediaSessionPlaybackState::Playing;
+-                if self.ready_state.get() == ReadyState::HaveMetadata {
++                if is_ready {
+                     self.change_ready_state(cx, ReadyState::HaveEnoughData);
+                 }
+             },
+@@ -3419,8 +3432,15 @@
+     fn Play(&self, cx: &mut CurrentRealm) -> RootedPromise {
+         let promise = Promise::new_in_realm(cx);
+ 
+-        // TODO Step 1. If the media element is not allowed to play, then return a promise rejected
++        // Step 1. If the media element is not allowed to play, then return a promise rejected
+         // with a "NotAllowedError" DOMException.
++        if !self.is_allowed_to_play() {
++            promise.reject_error(
++                cx,
++                Error::NotAllowed(Some("The user has not interacted with the page yet".into())),
++            );
++            return promise;
++        }
+ 
+         // Step 2. If the media element's error attribute is not null and its code is
+         // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 05:27:09.128826794 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 13:25:41.974417399 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -400,8 +475,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 05:22:43.975034525 +0000
+--- a/dom/svg/mod.rs	2026-12-29 13:25:41.855185558 +0000
++++ b/dom/svg/mod.rs	2026-12-29 13:25:41.974475499 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -411,8 +486,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:00:13.570480318 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 13:25:41.856512353 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 13:25:41.974196985 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -547,8 +622,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/userscripts.rs	2026-12-29 12:15:08.586922059 +0000
+--- a/dom/userscripts.rs	2026-12-29 13:25:41.859391645 +0000
++++ b/dom/userscripts.rs	2026-12-29 13:25:41.892418046 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -619,8 +694,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 06:15:29.999609229 +0000
+--- a/dom/window/windowproxy.rs	2026-12-29 13:25:41.873307825 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 13:25:41.987983928 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -633,8 +708,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 06:21:50.436964881 +0000
+--- a/event_loop/script_thread.rs	2026-12-29 13:25:41.878598171 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 13:25:41.998099028 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>

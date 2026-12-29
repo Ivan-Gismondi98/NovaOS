@@ -206,4 +206,6 @@ Quando arrivano molti messaggi insieme, per esempio cento foto dalla copia sul c
 
 Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo solo una classe del motore di JavaScript. Quando il programma del browser aggiunge `document.all`, `userscripts.rs` lo mette dietro a un oggetto di quella classe, prima dei programmi della pagina. Vedere la [decisione 0308](../docs/decisions/0308-funzioni-mancanti.md).
 
+Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Vedere la [decisione 0314](../docs/decisions/0314-audio-e-video.md).
+
 Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.

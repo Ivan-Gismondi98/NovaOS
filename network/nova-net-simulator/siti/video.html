@@ -1,0 +1,52 @@
+<style>
+  body { margin: 0; }
+  video { display: block; }
+</style>
+<video id="film" width="640" height="360"></video>
+<p id="state"></p>
+<script>
+  film.src = location.search ? "/colori.webm" : "/minuto.webm";
+  // Ogni prova riuscita aggiunge la sua lettera. Quando ci sono tutte, il titolo invita a premere sul video.
+  const done = new Set();
+  const right = (letter, is_right) => {
+    if (is_right) done.add(letter);
+    state.textContent = [...done].sort().join("");
+    if (done.size === 6) document.title = "Premi sul video";
+  };
+  const make = (kind, address) => {
+    const element = document.createElement(kind);
+    element.src = address;
+    return element;
+  };
+
+  // I formati che ci sono, e quelli che mancano.
+  const can = (kind) => film.canPlayType(kind);
+  right("a", can('video/webm; codecs="vp9, opus"') === "probably" && can("audio/mpeg") === "maybe"
+    && can('video/mp4; codecs="avc1.42E01E, mp4a.40.2"') === "");
+  // Senza un'azione dell'utente nulla fa rumore.
+  film.play().catch((error) => right("b", error.name === "NotAllowedError" && film.paused));
+  // In silenzio sì, fino alla fine.
+  const silent = make("video", "/colori.webm");
+  silent.muted = true;
+  silent.autoplay = true;
+  silent.playbackRate = 4;
+  silent.onended = () => right("c", Math.abs(silent.duration - 4) < 0.1 && silent.videoWidth === 320);
+  // Un file rovinato e uno che non c'è.
+  const broken = make("video", "/rovinato.webm");
+  broken.onerror = () => right("d", broken.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+  const missing = make("audio", "/manca.webm");
+  missing.onerror = () => right("e", missing.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+  // Un salto lontano in un file lungo, che arriva a pezzi.
+  const long = make("audio", "/lungo.wav");
+  long.onloadedmetadata = () => { long.currentTime = 85; };
+  long.onseeked = () => right("f", Math.abs(long.duration - 90) < 0.1 && long.currentTime === 85);
+
+  film.onclick = () => film.paused ? film.play() : film.pause();
+  film.onplaying = () => { document.title = "Suona"; };
+  film.onpause = () => { if (!film.ended) document.title = "In pausa"; };
+  film.onended = () => { document.title = "Finito"; };
+  // Come i tasti di un lettore.
+  document.onkeydown = (event) => {
+    if (event.key === "ArrowRight") film.currentTime = 60;
+  };
+</script>

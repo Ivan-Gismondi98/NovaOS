@@ -404,6 +404,8 @@ Peso 8, in corso.
 - QEMU, `browser`: testo cercato in una pagina
 - QEMU, `browser`: pagine ingrandite e rimpicciolite
 - QEMU, `browser-siti`: file scaricati dai siti e salvati dove vuole l'utente
+- QEMU, `browser-video`: audio e video nei formati liberi
+- da fare: video inviati a pezzi, come quelli di YouTube
 - da fare: cronologia conservata
 - da fare: Web Shield
 - da fare: siti reali provati

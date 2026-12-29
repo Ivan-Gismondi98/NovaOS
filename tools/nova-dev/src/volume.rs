@@ -1319,7 +1319,7 @@ pub(crate) fn create_desktop(
     }
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
-        Script::Browser | Script::BrowserSites => ENGINE,
+        Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
         Script::WordCraft => crafts::SPACE,
         Script::Tools => TOOLS_SPACE,
         Script::Real => natural_voice::SPACE + browser,
@@ -1483,8 +1483,12 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
-        Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::BrowserMemory => {
-            let is_real = matches!(script, Script::Browser | Script::BrowserSites);
+        Script::Browser
+        | Script::BrowserSites
+        | Script::BrowserVideo
+        | Script::BrowserFaults
+        | Script::BrowserMemory => {
+            let is_real = !matches!(script, Script::BrowserFaults | Script::BrowserMemory);
             install_browser(directory, programs, script)?;
             if script == Script::BrowserSites {
                 install_documents(&content, &[])?;

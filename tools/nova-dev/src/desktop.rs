@@ -70,6 +70,8 @@ pub(crate) enum Script {
     Browser,
     /// NOVA Browser con il motore vero e siti simulati.
     BrowserSites,
+    /// NOVA Browser con un video e il suo suono.
+    BrowserVideo,
     /// NOVA Browser con un motore che si comporta male.
     BrowserFaults,
     /// NOVA Browser su un computer senza memoria per il motore.
@@ -178,6 +180,7 @@ impl Script {
             Self::FullMemory => "memoria-piena",
             Self::Browser => "browser",
             Self::BrowserSites => "browser-siti",
+            Self::BrowserVideo => "browser-video",
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
@@ -236,7 +239,7 @@ pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
     let path = path.to_str().ok_or("percorso temporaneo non valido")?;
     let arguments = ["run", "--", path, script.name()];
     match script {
-        Script::Browser | Script::BrowserSites => {
+        Script::Browser | Script::BrowserSites | Script::BrowserVideo => {
             let (motor, fonts) = engine::reference(&directory.join("caratteri.xml"))?;
             volume::reference_browser(&arguments, &motor, Some(&fonts))
         }
@@ -487,6 +490,10 @@ pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_browser_sites(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::BrowserSites, directory, log, end)
+}
+
+pub(crate) fn check_browser_video(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::BrowserVideo, directory, log, end)
 }
 
 /// Dopo la prova: i siti devono aver visto ciò che hanno visto preparando le immagini attese.

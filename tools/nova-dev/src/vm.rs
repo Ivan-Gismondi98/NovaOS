@@ -181,7 +181,7 @@ pub(crate) fn boot(
             if matches!(script, Script::Store | Script::Search) {
                 network::start_repository(&work_dir.0)?;
             }
-            if script == Script::BrowserSites {
+            if matches!(script, Script::BrowserSites | Script::BrowserVideo) {
                 network::start_sites(&work_dir.0)?;
             }
             if script == Script::NetworkTime {
@@ -328,6 +328,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
+        Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::WordCraft) => Some(desktop::check_wordcraft),
@@ -386,7 +387,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
-        Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
+        Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserVideo) => 240,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
         // Python e git leggono molti file.
@@ -512,6 +513,7 @@ pub(crate) fn boot(
             volume::check_engine_programs(&work_dir.0)?;
         }
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
+        Devices::Desktop(Script::BrowserVideo) => sound::check_video(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
         Devices::Desktop(Script::Voice | Script::SlowVoice) => {
@@ -864,7 +866,11 @@ fn qemu_args(
         Some(
             Devices::Engine { is_real: true }
             | Devices::Desktop(
-                Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::Tools,
+                Script::Browser
+                | Script::BrowserSites
+                | Script::BrowserVideo
+                | Script::BrowserFaults
+                | Script::Tools,
             ),
         ) => "2048",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
@@ -1555,6 +1561,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Suspension(_)
                     | Script::Browser
                     | Script::BrowserSites
+                    | Script::BrowserVideo
             )
             | Devices::Portable { .. }
     ) {
@@ -1589,6 +1596,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                         | Script::NetworkTime
                         | Script::Names
                         | Script::BrowserSites
+                        | Script::BrowserVideo
                 )
             )
         {
@@ -1718,6 +1726,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::NaturalVoice
                     | Script::SlowVoice
                     | Script::Layout
+                    | Script::BrowserVideo
                     | Script::Suspension(_)
                     | Script::Vpn
                     | Script::Wifi

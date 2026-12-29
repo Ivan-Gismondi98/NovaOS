@@ -11,9 +11,10 @@ use nova_browser_network::{Report, Stopper, System, start as start_network};
 use nova_engine_client::Engine;
 #[cfg(target_os = "linux")]
 use nova_engine_client::Local as Engine;
-use nova_engine_client::{Broken, Command, Event, Replies, Request, Size};
+use nova_engine_client::{Broken, Command, Event, Outside, Replies, Request, Size};
 
 use crate::browser::Motor;
+use crate::sound::{Open, Sounds};
 
 /// Un motore, e le connessioni che il browser apre per lui.
 struct Connected {
@@ -22,25 +23,45 @@ struct Connected {
     reports: Receiver<Report>,
 }
 
-type Handler = Box<dyn FnMut(u32, Request) + Send>;
+struct Handler {
+    network: Box<dyn FnMut(u32, Request) + Send>,
+    sounds: Sounds,
+}
+
+impl Outside for Handler {
+    fn link(&mut self, connection: u32, request: Request) {
+        (self.network)(connection, request);
+    }
+
+    fn sound(&mut self, sound: u32, part: Vec<u8>) {
+        self.sounds.add(sound, part);
+    }
+
+    fn hush(&mut self, sound: u32) {
+        self.sounds.remove(sound);
+    }
+}
 
 fn connect<S: System>(
     system: S,
     authorities: &[&[u8]],
+    speakers: Open,
     begin: impl FnOnce(&mut dyn FnMut(Replies) -> io::Result<Handler>) -> io::Result<Engine>,
 ) -> io::Result<Box<dyn Motor>> {
     let (sender, reports) = channel();
-    let mut system = Some((system, sender));
+    let mut system = Some((system, sender, speakers));
     let mut stopper = None;
     let engine = begin(&mut |replies| {
-        let (system, sender) = system.take().ok_or(io::ErrorKind::InvalidInput)?;
+        let (system, sender, speakers) = system.take().ok_or(io::ErrorKind::InvalidInput)?;
         let report = move |report| {
             // La finestra può aver già lasciato questo motore.
             let _ = sender.send(report);
         };
-        let (handler, own) = start_network(system, authorities, replies, report)?;
+        let sounds = Sounds::new(replies.clone(), speakers);
+        let (network, own) = start_network(system, authorities, replies, report)?;
         stopper = Some(own);
-        Ok(Box::new(handler))
+        let network = Box::new(network);
+        Ok(Handler { network, sounds })
     })?;
     Ok(Box::new(Connected {
         engine,
@@ -50,7 +71,7 @@ fn connect<S: System>(
 }
 
 /// Avvia un motore isolato, contenuto nel pacchetto del browser. Vedere [`crate::Start`]. `network` manca se l'utente non
-/// ha dato il permesso. `memory` sono i byte che il motore può usare, al massimo.
+/// ha dato il permesso. I suoni escono da `speakers`. `memory` sono i byte che il motore può usare, al massimo.
 ///
 /// # Errors
 ///
@@ -58,6 +79,7 @@ fn connect<S: System>(
 #[cfg(target_os = "nova")]
 pub fn start(
     network: Option<&nova_net_client::Network>,
+    speakers: Open,
     memory: u64,
     size: Size,
     largest: Size,
@@ -75,7 +97,7 @@ pub fn start(
     };
     let authority = std::fs::read(AUTHORITY).ok();
     let authorities: Vec<&[u8]> = authority.as_deref().into_iter().collect();
-    connect(Internet::new(network)?, &authorities, |connect| {
+    connect(Internet::new(network)?, &authorities, speakers, |connect| {
         Engine::start(&place, size, largest, connect)
     })
 }
@@ -91,8 +113,9 @@ pub fn start_local<S: System>(
     size: Size,
     system: S,
     authorities: &[&[u8]],
+    speakers: Open,
 ) -> io::Result<Box<dyn Motor>> {
-    connect(system, authorities, |connect| {
+    connect(system, authorities, speakers, |connect| {
         Engine::start(program, size, connect)
     })
 }
