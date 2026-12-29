@@ -38,6 +38,7 @@ mod portable;
 mod preferences;
 mod progress;
 mod qmp;
+mod refresh;
 mod release;
 mod repairs;
 mod repository;

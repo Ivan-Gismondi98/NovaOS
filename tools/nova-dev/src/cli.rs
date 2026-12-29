@@ -61,8 +61,9 @@ Uso di fuzz:
   cargo nova fuzz --repeat <file> <bersaglio>
 
 Uso di desktop, con le opzioni di vm tranne --timeout:
-  cargo nova desktop [--new] [--usb] [--display <schermo di QEMU, predefinito gtk>]
-  Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto.
+  cargo nova desktop [--new | --update] [--usb] [--display <schermo di QEMU, predefinito gtk>]
+  Utenti e file restano per la volta successiva. Con --new si ricomincia da un disco vuoto; con --update i programmi
+  del sistema diventano quelli appena compilati, e utenti e file restano.
   Con --usb il sistema parte da una chiavetta simulata, come su un computer comune.
 
 Uso di debug, con le opzioni di vm:
@@ -225,6 +226,8 @@ pub(crate) struct RunOptions {
 pub(crate) struct DesktopOptions {
     /// Elimina il disco della volta precedente.
     pub(crate) is_new: bool,
+    /// Porta nel disco della volta precedente i programmi appena compilati.
+    pub(crate) is_updated: bool,
     /// Il sistema è su una chiavetta.
     pub(crate) is_usb: bool,
     /// Valore dell'opzione `-display` di QEMU.
@@ -311,6 +314,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
     let mut image = None;
     let mut loader = Loader::Limine;
     let mut is_new = false;
+    let mut is_updated = false;
     let mut is_usb = false;
     let mut is_check = false;
     // `sdl` chiude il mouse nella finestra: ingrandendola in WSL2 il puntatore resta nell'area di prima, e i clic
@@ -340,6 +344,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             Some("--ovmf-vars") if starts_vm => vm.ovmf_vars = Some(value()?.into()),
             Some("--check") if kind == Kind::Debug => is_check = true,
             Some("--new") if kind == Kind::Desktop => is_new = true,
+            Some("--update") if kind == Kind::Desktop => is_updated = true,
             Some("--usb") if kind == Kind::Desktop => is_usb = true,
             Some("--display") if kind == Kind::Desktop => {
                 display = value()?
@@ -354,6 +359,9 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
             _ => return Err(format!("opzione sconosciuta: {}", option.display())),
         }
     }
+    if is_updated && (is_new || is_usb) {
+        return Err("--update vale solo da solo: con --new e --usb non serve".into());
+    }
     Ok(match kind {
         Kind::Image => Command::Image(scenario, loader),
         Kind::Run => Command::Run(RunOptions {
@@ -364,6 +372,7 @@ fn parse_options(kind: Kind, mut args: impl Iterator<Item = OsString>) -> Result
         }),
         Kind::Desktop => Command::Desktop(DesktopOptions {
             is_new,
+            is_updated,
             is_usb,
             display,
             vm,
@@ -736,6 +745,8 @@ mod tests {
         assert_eq!(options.display, "vnc=:1");
         assert!(read(&["desktop", "--timeout", "5"]).is_err());
         assert!(read(&["run", "--new"]).is_err());
+        assert!(read(&["desktop", "--update", "--new"]).is_err());
+        assert!(read(&["desktop", "--update"]).is_ok());
     }
 
     #[test]

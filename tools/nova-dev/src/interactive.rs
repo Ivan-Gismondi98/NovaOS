@@ -18,9 +18,13 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
         fs::remove_dir_all(&directory)?;
     }
     if disk::path(&directory, 0).exists() {
-        println!(
-            "Uso il disco della volta precedente, con i suoi programmi. Per aggiornarli e ricominciare: --new"
-        );
+        if options.is_updated {
+            volume::update_desktop(&directory, &std_library::programs()?)?;
+        } else {
+            println!(
+                "Uso il disco della volta precedente, con i suoi programmi. Per aggiornarli: --update. Per ricominciare: --new"
+            );
+        }
     } else {
         // Un disco preparato solo in parte non deve sembrare pronto: si crea accanto e poi prende il suo posto.
         let partial = image.with_extension("parziale");

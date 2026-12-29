@@ -18,13 +18,15 @@ use crate::desktop::Script;
 use crate::std_library;
 use crate::{
     Error, cargo, claude_code, crafts, disk, engine, image, known_cards, linux, local_store,
-    natural_voice, package, repository, sdk,
+    natural_voice, package, refresh, repository, sdk,
 };
 
 const MIB: u64 = 1 << 20;
 const DISK: u64 = 200 * MIB;
 /// Partizione usata dalla prova.
-const VOLUME: std::ops::Range<u64> = MIB..193 * MIB;
+pub(crate) const VOLUME: std::ops::Range<u64> = MIB..193 * MIB;
+/// Byte del disco fuori da [`VOLUME`], qualunque sia la sua dimensione.
+pub(crate) const REST: u64 = DISK - (VOLUME.end - VOLUME.start);
 /// Partizione vicina, che non deve cambiare.
 const NEIGHBOR: std::ops::Range<u64> = 193 * MIB..194 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
@@ -61,6 +63,22 @@ pub(crate) fn create(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(
 
 /// Come [`create`], con un disco più grande di `extra` byte.
 fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> Result<(), Error> {
+    let content = add_programs(directory, programs)?;
+    let volume = volume_path(directory);
+    format(&content, &volume, VOLUME.end - VOLUME.start + extra)?;
+
+    let disk = File::create(disk::path(directory, 0))?;
+    disk.set_len(DISK + extra)?;
+    write_table(&disk, 1, extra)?;
+    let length = VOLUME.end - VOLUME.start + extra;
+    copy_used((&File::open(&volume)?, 0), (&disk, VOLUME.start), length)?;
+    let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
+    disk.write_all_at(&neighbor, NEIGHBOR.start + extra)?;
+    Ok(())
+}
+
+/// Completa il contenuto del volume con le cartelle e i programmi che ci sono sempre.
+fn add_programs(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<PathBuf, Error> {
     let content = content_path(directory);
     for folder in ["documenti", "dati", "programmi"] {
         fs::create_dir_all(content.join(folder))?;
@@ -72,29 +90,24 @@ fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> 
         }
     }
     fs::write(content.join("documenti/linux.txt"), FROM_LINUX)?;
-    let volume = volume_path(directory);
-    format(&content, &volume, VOLUME.end - VOLUME.start + extra)?;
-
-    let disk = File::create(disk::path(directory, 0))?;
-    disk.set_len(DISK + extra)?;
-    write_table(&disk, 1, extra)?;
-    copy_used(&File::open(&volume)?, &disk, VOLUME.start)?;
-    let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
-    disk.write_all_at(&neighbor, NEIGHBOR.start + extra)?;
-    Ok(())
+    Ok(content)
 }
 
-/// Copia un volume in un disco nuovo, senza le parti vuote: possono essere molti gibibyte, che così non occupano spazio.
-fn copy_used(volume: &File, disk: &File, start: u64) -> Result<(), Error> {
+/// Copia `length` byte in un file nuovo, senza le parti vuote: possono essere molti gibibyte, che così non occupano
+/// spazio. Di ogni file si indica la posizione da cui cominciare.
+pub(crate) fn copy_used(
+    (source, first): (&File, u64),
+    (target, start): (&File, u64),
+    length: u64,
+) -> Result<(), Error> {
     let mut part = vec![0; 1 << 20];
-    let length = volume.metadata()?.len();
     let mut position = 0;
     while position < length {
         let count = part.len().min((length - position) as usize);
         let part = &mut part[..count];
-        volume.read_exact_at(part, position)?;
+        source.read_exact_at(part, first + position)?;
         if part.iter().any(|byte| *byte != 0) {
-            disk.write_all_at(part, start + position)?;
+            target.write_all_at(part, start + position)?;
         }
         position += count as u64;
     }
@@ -1311,9 +1324,11 @@ const DOCUMENTS_TIME: Duration = Duration::from_secs(1_797_760_800);
 const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
+/// Senza il permesso per gli appunti, perché Ctrl+V deve funzionare lo stesso.
 const CRAFT_CHOICES: &str = "nova-permessi 1\n\
                              1000 standard wordcraft documenti consenti\n\
-                             1000 standard wordcraft modifica-documenti consenti\n";
+                             1000 standard wordcraft modifica-documenti consenti\n\
+                             1000 standard wordcraft appunti nega\n";
 
 const CLAUDE_CODE_SETTINGS: &str = r#"{"hasCompletedOnboarding":true,"theme":"light"}"#;
 const CLAUDE_CODE_CHOICES: &str = "nova-permessi 1\n\
@@ -1331,19 +1346,10 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
-    // Applicazioni che si preparano a parte, se sono pronte.
-    let mut others = 0;
-    if script == Script::Real {
-        if engine::folder().is_ok() {
-            install_browser(directory, programs, script)?;
-            others += ENGINE;
-        } else {
-            println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
-        }
-        // Anche se ora l'archivio è vuoto: i pacchetti si possono preparare dopo.
-        add_translator(directory, &linux::translator()?)?;
-        others += STORE_SPACE;
-    }
+    let others = match script {
+        Script::Real => add_prepared(directory, programs)?,
+        _ => 0,
+    };
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
         Script::Browser | Script::BrowserSites => ENGINE,
@@ -1355,6 +1361,35 @@ pub(crate) fn create_desktop(
         _ => 0,
     };
     create_larger(directory, &programs, extra)
+}
+
+/// Applicazioni che si preparano a parte, se sono pronte. Restituisce i byte che servono in più.
+fn add_prepared(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<u64, Error> {
+    let mut others = STORE_SPACE;
+    if engine::folder().is_ok() {
+        install_browser(directory, programs, Script::Real)?;
+        others += ENGINE;
+    } else {
+        println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
+    }
+    // Anche se ora l'archivio è vuoto: i pacchetti si possono preparare dopo.
+    add_translator(directory, &linux::translator()?)?;
+    Ok(others)
+}
+
+/// Aggiorna i programmi del disco di [`create_desktop`]. Utenti, file e applicazioni scaricate restano.
+pub(crate) fn update_desktop(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    let new = directory.join("nuovo");
+    if new.exists() {
+        fs::remove_dir_all(&new)?;
+    }
+    fs::create_dir_all(&new)?;
+    add_prepared(&new, programs)?;
+    let programs = prepare_desktop(&new, programs, Script::Real)?;
+    let content = add_programs(&new, &programs)?;
+    refresh::refresh(directory, &content)?;
+    fs::remove_dir_all(new)?;
+    Ok(())
 }
 
 /// Come [`create_desktop`], per un disco con due versioni del sistema.
