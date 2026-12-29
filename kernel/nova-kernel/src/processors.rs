@@ -2,7 +2,7 @@
 
 use alloc::boxed::Box;
 use core::mem;
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
@@ -35,12 +35,16 @@ struct Startup {
     /// Gruppo di processori e memoria vicini a cui appartiene, secondo il firmware.
     node: u32,
     state: AtomicU8,
+    /// Contatore del processore, letto tra due letture del primo.
+    cycles: AtomicU64,
 }
 
 const STARTING: u8 = 0;
 const STARTED: u8 = 1;
 /// Il processore è pronto a eseguire thread.
 const READY: u8 = 2;
+/// Il primo processore ha letto il proprio contatore e aspetta il numero dell'altro.
+const ASKED: u8 = 4;
 /// Tempo scaduto: se il processore parte in ritardo, deve fermarsi.
 const ABANDONED: u8 = 3;
 
@@ -132,6 +136,7 @@ fn start_one(
         tables: Box::into_raw(tables),
         node,
         state: AtomicU8::new(STARTING),
+        cycles: AtomicU64::new(0),
     }));
     // Stack e tabelle non si restituiscono mai: anche un processore in ritardo può usarli.
     mem::forget(stack);
@@ -172,8 +177,14 @@ fn start_one(
         return Err("nessuna risposta");
     }
     // Il codice del kernel è già in esecuzione: da qui un errore produce un panic.
+    let before = nova_hal::ordered_cycles();
+    startup.state.store(ASKED, Ordering::Release);
     while startup.state.load(Ordering::Acquire) != READY {
         core::hint::spin_loop();
+    }
+    let after = nova_hal::ordered_cycles();
+    if !(before..=after).contains(&startup.cycles.load(Ordering::Relaxed)) {
+        time::use_reference("i contatori dei processori non coincidono");
     }
     Ok(())
 }
@@ -228,6 +239,12 @@ extern "C" fn enter(argument: usize) -> ! {
     // SAFETY: prima chiamata su questo processore, che ha tabelle e numero propri. Gli interrupt
     // sono disabilitati dal codice di avvio e il primo processore li ha già configurati.
     unsafe { nova_hal::init_processor(startup.tables, startup.index) };
+    while startup.state.load(Ordering::Acquire) != ASKED {
+        core::hint::spin_loop();
+    }
+    startup
+        .cycles
+        .store(nova_hal::ordered_cycles(), Ordering::Relaxed);
     startup.state.store(READY, Ordering::Release);
     threads::run_processor(place(startup.node))
 }

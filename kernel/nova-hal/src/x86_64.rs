@@ -116,6 +116,22 @@ pub fn cycles() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }
 
+/// Come [`cycles`], dopo aver finito ciò che precede: l'ordine tra le letture è quello del programma.
+#[must_use]
+pub fn ordered_cycles() -> u64 {
+    // SAFETY: attende soltanto le istruzioni precedenti.
+    unsafe { core::arch::x86_64::_mm_lfence() };
+    cycles()
+}
+
+/// Il processore dichiara che [`cycles`] ha una frequenza fissa e non si ferma mai, nemmeno a riposo.
+#[must_use]
+pub fn has_steady_cycles() -> bool {
+    const LEAF: u32 = 0x8000_0007;
+    const STEADY: u32 = 1 << 8;
+    __cpuid(0x8000_0000).eax >= LEAF && __cpuid(LEAF).edx & STEADY != 0
+}
+
 /// Numero difficile da prevedere, per scegliere gli indirizzi dei programmi.
 ///
 /// Se il processore non ha un generatore proprio il valore dipende solo dall'istante: non è adatto a

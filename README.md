@@ -99,6 +99,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.
 - Permette ai programmi le istruzioni AVX e AVX2, che velocizzano video, cifratura e pagine web, solo dove non espongono dati di altri.
 - Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
+- Sui processori che lo permettono, il sistema legge l'ora dal contatore del processore, dopo averlo misurato e continuando a [controllarlo](docs/kernel/interrupt-e-tempo.md#contatore-del-processore): è molto più rapido, e conta per i programmi che disegnano animazioni.
 - Dal menu dell'utente si sospende il computer: resta accesa solo la memoria. Al risveglio lo schermo è bloccato e, dopo la password, le applicazioni sono come prima. Provato solo in QEMU, con dischi, rete, audio e schermo simulati.
 
 ![Il menu dell'utente di NOVA OS con la voce Sospendi e, dopo il risveglio, lo schermo bloccato che chiede la password](docs/design/prototipo/nova-os-sospensione.jpg)

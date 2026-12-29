@@ -31,14 +31,14 @@ pub use arch::{
     board_date, board_pages, board_seconds, controller_id, controller_of, copy_shared, cpu_info,
     cycles, device_message, disable_interrupts, enable_defenses, enable_interrupts,
     enable_protections, entry_pages, exit_emulator, flush_all_processors, forget_predictions,
-    forget_returns, halt, has_separate_tables, has_wide_vectors, init, init_interrupts,
-    init_processor, interrupt_controller, interrupts_enabled, is_online, is_virtual_machine,
-    leave_processor, leave_user, measure_timer, online_processors, power_off, processor_index,
-    protected_entry, provoke, random_address_bits, reset_processor, restart, restore_interrupts,
-    resume_processor, run_user, set_firmware_calls, set_thread_pointer, set_timer,
-    set_user_handlers, set_user_stack, sleep, speculation_control, start_processor,
-    stop_other_processors, switch_context, topology, wait_for_interrupt, wake_processor,
-    write_back, write_startup_page,
+    forget_returns, halt, has_separate_tables, has_steady_cycles, has_wide_vectors, init,
+    init_interrupts, init_processor, interrupt_controller, interrupts_enabled, is_online,
+    is_virtual_machine, leave_processor, leave_user, measure_timer, online_processors,
+    ordered_cycles, power_off, processor_index, protected_entry, provoke, random_address_bits,
+    reset_processor, restart, restore_interrupts, resume_processor, run_user, set_firmware_calls,
+    set_thread_pointer, set_timer, set_user_handlers, set_user_stack, sleep, speculation_control,
+    start_processor, stop_other_processors, switch_context, topology, wait_for_interrupt,
+    wake_processor, write_back, write_startup_page,
 };
 pub use lock::{Guard, Lock};
 
