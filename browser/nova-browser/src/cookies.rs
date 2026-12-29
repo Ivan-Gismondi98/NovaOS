@@ -3,75 +3,11 @@
 //! Sul disco va solo la parte con una scadenza, cifrata con una chiave che sta tra i segreti dell'utente: senza la sua
 //! password non si legge. Senza chiave non si scrive niente.
 
-use std::path::{Path, PathBuf};
-use std::{fs, io, mem};
+use std::{io, mem};
 
-use chacha20poly1305::aead::{Aead, Payload};
-use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
-use nova_engine_client::MAX_COOKIES;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
-pub const KEY: usize = 32;
-const NONCE: usize = 24;
-/// Byte che la cifratura aggiunge in fondo.
-const TAG: usize = 16;
-/// Autenticato con il contenuto: un file di un altro formato non si apre.
-const CONTEXT: &[u8] = b"nova-browser cookie 1";
-
-/// Riempie di byte casuali.
-pub type Random = Box<dyn FnMut(&mut [u8]) -> io::Result<()>>;
-
-/// Dove si conservano.
-pub struct Safe {
-    pub file: PathBuf,
-    pub key: Zeroizing<[u8; KEY]>,
-    pub random: Random,
-}
-
-impl Safe {
-    /// Assente se non c'è, è alterato o ha un'altra chiave.
-    fn read(&self) -> Option<String> {
-        let most = (NONCE + MAX_COOKIES + TAG) as u64;
-        let is_short = fs::metadata(&self.file).is_ok_and(|data| data.len() <= most);
-        let data = is_short.then(|| fs::read(&self.file).ok()).flatten()?;
-        let (nonce, msg) = data.split_first_chunk::<NONCE>()?;
-        let payload = Payload { msg, aad: CONTEXT };
-        let content = self.cipher().decrypt(&XNonce::from(*nonce), payload).ok()?;
-        String::from_utf8(content).ok()
-    }
-
-    /// Un'interruzione lascia i cookie di prima o quelli nuovi, mai metà.
-    fn write(&mut self, content: &str) -> io::Result<()> {
-        if content.is_empty() {
-            return self.remove();
-        }
-        let mut nonce = [0; NONCE];
-        (self.random)(&mut nonce)?;
-        let payload = Payload {
-            msg: content.as_bytes(),
-            aad: CONTEXT,
-        };
-        let encrypted = self.cipher().encrypt(&XNonce::from(nonce), payload);
-        let mut data = nonce.to_vec();
-        data.extend(encrypted.map_err(|_| io::ErrorKind::InvalidInput)?);
-        let new: &Path = &self.file.with_extension("nuovo");
-        fs::write(new, data)?;
-        fs::rename(new, &self.file)
-    }
-
-    fn remove(&self) -> io::Result<()> {
-        // Resta se la scrittura si è interrotta a metà.
-        let _ = fs::remove_file(self.file.with_extension("nuovo"));
-        match fs::remove_file(&self.file) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
-    }
-
-    fn cipher(&self) -> XChaCha20Poly1305 {
-        XChaCha20Poly1305::new((&*self.key).into())
-    }
-}
+use crate::safe::{COOKIES, Safe};
 
 #[derive(Default)]
 pub(crate) struct Cookies {
@@ -85,9 +21,11 @@ impl Cookies {
     /// Quelli dell'ultima volta. Se l'utente non li vuole, si elimina ciò che resta.
     pub(crate) fn open(safe: Safe, is_wanted: bool) -> Self {
         let lasting = if is_wanted {
-            safe.read().unwrap_or_default()
+            safe.read(&COOKIES)
+                .and_then(|data| String::from_utf8(data).ok())
+                .unwrap_or_default()
         } else {
-            if let Err(error) = safe.remove() {
+            if let Err(error) = safe.remove(&COOKIES) {
                 eprintln!("cookie non eliminati: {error}");
             }
             String::new()
@@ -97,6 +35,11 @@ impl Cookies {
             lasting,
             passing: String::new(),
         }
+    }
+
+    /// Per il resto di ciò che si conserva.
+    pub(crate) fn safe(&mut self) -> Option<&mut Safe> {
+        self.safe.as_mut()
     }
 
     pub(crate) fn can_last(&self) -> bool {
@@ -131,12 +74,14 @@ impl Cookies {
         let content = &self.lasting;
         self.safe
             .as_mut()
-            .map_or(Ok(()), |safe| safe.write(content))
+            .map_or(Ok(()), |safe| safe.write(&COOKIES, content.as_bytes()))
     }
 
     /// Dal disco soltanto: la finestra aperta li tiene.
     pub(crate) fn erase(&self) -> io::Result<()> {
-        self.safe.as_ref().map_or(Ok(()), Safe::remove)
+        self.safe
+            .as_ref()
+            .map_or(Ok(()), |safe| safe.remove(&COOKIES))
     }
 
     pub(crate) fn clear(&mut self) -> io::Result<()> {
@@ -152,12 +97,18 @@ impl Cookies {
     reason = "nelle prove un errore deve interrompere"
 )]
 mod tests {
-    use super::*;
+    use std::fs;
+    use std::path::Path;
 
-    fn safe(file: &Path, key: u8) -> Safe {
+    use zeroize::Zeroizing;
+
+    use super::*;
+    use crate::safe::{KEY, PROGRAMS};
+
+    fn safe(folder: &Path, key: u8) -> Safe {
         let mut next = key;
         Safe {
-            file: file.into(),
+            folder: folder.into(),
             key: Zeroizing::new([key; KEY]),
             random: Box::new(move |data| {
                 next = next.wrapping_add(1);
@@ -167,8 +118,8 @@ mod tests {
         }
     }
 
-    fn found(file: &Path, key: u8) -> Vec<String> {
-        Cookies::open(safe(file, key), true).groups().collect()
+    fn found(folder: &Path, key: u8) -> Vec<String> {
+        Cookies::open(safe(folder, key), true).groups().collect()
     }
 
     #[test]
@@ -176,7 +127,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("nova-cookie-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let file = folder.join("cookie");
-        let mut cookies = Cookies::open(safe(&file, 1), true);
+        let mut cookies = Cookies::open(safe(&folder, 1), true);
         cookies
             .update("durevole".into(), "passeggero".into(), true)
             .unwrap();
@@ -188,18 +139,22 @@ mod tests {
                 .windows(4)
                 .any(|part| part == b"dure" || part == b"pass")
         );
-        assert_eq!(found(&file, 1), ["durevole"]);
+        assert_eq!(found(&folder, 1), ["durevole"]);
 
         // Un'altra chiave o un byte alterato: come se non ci fossero.
-        assert!(found(&file, 2).is_empty());
+        assert!(found(&folder, 2).is_empty());
         for index in 0..data.len() {
             let mut altered = data.clone();
             altered[index] ^= 1;
             fs::write(&file, altered).unwrap();
-            assert!(found(&file, 1).is_empty());
+            assert!(found(&folder, 1).is_empty());
         }
-        fs::write(&file, &data[..NONCE - 1]).unwrap();
-        assert!(found(&file, 1).is_empty());
+        fs::write(&file, &data[..23]).unwrap();
+        assert!(found(&folder, 1).is_empty());
+
+        // Un file non vale al posto di un altro.
+        fs::write(folder.join("programmi"), &data).unwrap();
+        assert!(safe(&folder, 1).read(&PROGRAMS).is_none());
 
         cookies.save().unwrap();
         assert_ne!(fs::read(&file).unwrap(), data);
@@ -211,7 +166,7 @@ mod tests {
         assert!(!file.exists());
         cookies.save().unwrap();
         assert!(
-            Cookies::open(safe(&file, 1), false)
+            Cookies::open(safe(&folder, 1), false)
                 .groups()
                 .next()
                 .is_none()

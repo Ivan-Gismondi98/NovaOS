@@ -25,11 +25,13 @@ use crate::address::{
     SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse, server, shown,
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
-use crate::cookies::{Cookies, Safe};
+use crate::cookies::Cookies;
 use crate::downloads::{self, Downloads, Keeper, Reception};
 use crate::find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS, Find};
 use crate::keys;
 use crate::pages;
+use crate::programs::Programs;
+use crate::safe::Safe;
 use crate::settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
     SMALLER, TRACE,
@@ -294,6 +296,7 @@ pub struct Browser {
     title: String,
     pub(crate) choices: Choices,
     pub(crate) cookies: Cookies,
+    programs: Programs,
     /// Che cosa elimina il pulsante delle impostazioni.
     pub(crate) traces: Traces,
     /// Siti che hanno salvato qualcosa, l'ultima volta che il motore li ha elencati.
@@ -358,6 +361,7 @@ impl Browser {
             title: crate::TITLE.into(),
             choices: Choices::default(),
             cookies: Cookies::default(),
+            programs: Programs::default(),
             traces: Traces {
                 cookies: true,
                 data: true,
@@ -379,7 +383,7 @@ impl Browser {
         self
     }
 
-    /// Conserva i cookie dopo la chiusura, se l'utente non ha scelto altro. Va dopo [`Self::with_choices`].
+    /// Conserva i cookie dopo la chiusura, se l'utente non ha scelto altro, e i programmi del motore. Va dopo [`Self::with_choices`].
     #[must_use]
     pub fn with_cookies(mut self, safe: Safe) -> Self {
         self.cookies = Cookies::open(safe, self.choices.keeps_cookies());
@@ -886,12 +890,16 @@ impl Browser {
                 | Command::Forget(..)
                 | Command::Trust(_)
                 | Command::Restore(_)
+                | Command::Programs(_)
                 | Command::Finish
                 | Command::Download(..)
         );
         if self.motor.is_some() && !is_common && self.target != self.tab.number {
             self.target = self.tab.number;
             self.send(Command::Tab(self.target));
+        }
+        if matches!(command, Command::Open(_)) {
+            self.programs.open();
         }
         if let Some(Err(broken)) = self.motor.as_mut().map(|motor| motor.send(command)) {
             self.lose(&broken);
@@ -952,6 +960,9 @@ impl Browser {
                     self.send(Command::Show(self.visible));
                 }
                 self.send(Command::Scale(scale));
+                for command in self.programs.begin(self.cookies.safe()) {
+                    self.send(command);
+                }
             }
             Err(error) => {
                 eprintln!("motore non avviato: {error}");
@@ -1086,6 +1097,7 @@ impl Browser {
             }
             Event::Opened(tab) => self.add_tab(tab)?,
             Event::Sites(sites) => self.sites = sites,
+            Event::Programs(part) => self.programs.receive(&part, self.cookies.safe()),
             Event::Cookies { lasting, passing } => {
                 let is_wanted = self.choices.keeps_cookies();
                 let result = self.cookies.update(lasting, passing, is_wanted);
@@ -1264,6 +1276,7 @@ impl Browser {
             Event::Ready
                 | Event::Sites(_)
                 | Event::Cookies { .. }
+                | Event::Programs(_)
                 | Event::Failed(_)
                 | Event::Withdraw(_)
                 | Event::Cancel(_)

@@ -15,17 +15,19 @@ mod engine;
 mod find;
 mod keys;
 mod pages;
+mod programs;
+mod safe;
 mod settings;
 mod view;
 
 pub use browser::{Browser, Motor, Start};
-pub use cookies::{KEY, Random, Safe};
 pub use downloads::{Keeper, PLACE, SAVE, STOP};
 #[cfg(target_os = "nova")]
 pub use engine::start;
 #[cfg(target_os = "linux")]
 pub use engine::start_local;
 pub use find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS};
+pub use safe::{KEY, Random, Safe};
 pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
     SMALLER, TRACE,

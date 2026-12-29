@@ -16,7 +16,9 @@ mod input;
 mod network;
 mod output;
 mod page;
+mod programs;
 mod questions;
+mod readying;
 mod resources;
 
 use std::collections::BTreeMap;
@@ -29,6 +31,7 @@ use std::process;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use net::nova;
 use nova_engine_protocol::{
@@ -44,6 +47,7 @@ use drawing::Canvas;
 use network::Network;
 use output::Output;
 use page::{Opened, PAUSE, Page, Shared};
+use readying::Readying;
 
 /// Byte dello stack del thread che legge i comandi.
 const STACK: usize = 128 << 10;
@@ -67,6 +71,10 @@ if (self.Notification) {
   });
 }
 "#;
+
+/// Se non ne ha ancora, il browser aspetta i programmi con cui si disegna prima di chiedere una pagina: dopo non potrebbe più
+/// conservarli. Su un computer lento non per sempre.
+const LONGEST_READYING: Duration = Duration::from_secs(10);
 
 /// Che cosa risveglia il thread principale.
 enum Signal {
@@ -114,6 +122,8 @@ fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloa
         match receive(&mut input) {
             // Non passa dal thread principale, che può essere occupato con la pagina.
             Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
+            // Servono prima del primo disegno.
+            Ok(Command::Programs(part)) => programs::receive(&part),
             Ok(Command::Download(number, is_wanted)) => downloads.answer(number, is_wanted),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
@@ -190,6 +200,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Su Linux, per le prove, l'elenco manca.
     let _ = fonts::prepare();
     let canvas = Canvas::new(Path::new(&memory), size)?;
+    if let Err(reason) = programs::connect() {
+        eprintln!("{reason}");
+    }
     let servo = ServoBuilder::default()
         .preferences(preferences())
         .event_loop_waker(Box::new(Waker(sender)))
@@ -197,10 +210,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let shared = Shared::new(output);
     // Le richieste che non sono di una scheda.
     servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
-    shared.send(&Event::Ready);
     let scripts = Rc::new(UserContentManager::new(&servo));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
     scripts.add_script(Rc::new(UserScript::from(MISSING)));
+    let readying = Readying::begin(&servo, &canvas);
     let tabs = Tabs {
         servo,
         canvas,
@@ -212,6 +225,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         is_pressed: false,
         scripts,
         script: None,
+        readying,
+        latest: Some(Instant::now() + LONGEST_READYING),
     };
     tabs.work(&signals);
     Ok(())
@@ -233,19 +248,36 @@ struct Tabs {
     scripts: Rc<UserContentManager>,
     /// Vedere [`Tabs::trust`].
     script: Option<Rc<UserScript>>,
+    /// Finché l'utente non apre una pagina.
+    readying: Option<Readying>,
+    /// Quando dire comunque di essere pronti. Assente dopo averlo detto.
+    latest: Option<Instant>,
 }
 
 impl Tabs {
+    /// Da qui il browser chiede le pagine.
+    fn announce(&mut self) {
+        if self.latest.take().is_some() {
+            self.shared.send(&Event::Ready);
+        }
+    }
+
     fn work(mut self, signals: &Receiver<Signal>) {
         loop {
             let is_waiting = self.open.values().any(|(_, page)| page.is_waiting());
-            let first = if is_waiting {
+            let first = if let Some(latest) = self.latest {
+                signals.recv_timeout(latest.saturating_duration_since(Instant::now()))
+            } else if is_waiting {
                 signals.recv_timeout(PAUSE)
             } else {
                 signals.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             let first = match first {
                 Ok(first) => first,
+                Err(RecvTimeoutError::Timeout) if self.latest.is_some() => {
+                    self.announce();
+                    continue;
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     for (view, page) in self.open.values() {
                         page.insist(view);
@@ -264,6 +296,21 @@ impl Tabs {
             let opened = self.shared.opened.take();
             for Opened { page, request } in opened {
                 self.add(request.builder(self.canvas.context()), page);
+            }
+            if self.readying.is_some() && !self.open.is_empty()
+                || self
+                    .readying
+                    .as_mut()
+                    .is_some_and(|readying| !readying.work())
+            {
+                self.readying = None;
+                if self.open.is_empty() {
+                    programs::hand_over(&self.shared.output);
+                }
+                self.announce();
+            }
+            if self.latest.is_some() && programs::are_known() {
+                self.announce();
             }
             let Some((view, page)) = self.open.get(&self.shown) else {
                 continue;
@@ -447,7 +494,7 @@ impl Tabs {
                 leave(0);
             }
             // Vedere `read_commands`.
-            Command::Link(..) | Command::Download(..) => {}
+            Command::Link(..) | Command::Download(..) | Command::Programs(_) => {}
             _ => {
                 if let Some((view, page)) = self.open.get(&self.target) {
                     act(command, view, page);

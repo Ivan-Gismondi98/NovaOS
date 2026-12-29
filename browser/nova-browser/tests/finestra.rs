@@ -1221,7 +1221,7 @@ fn cookies_return_after_closing_if_the_user_wants() {
     let open = || {
         let choices = folder.join("scelte.txt");
         let mut test =
-            Test::with(|browser| browser.with_choices(choices).with_cookies(safe(&file)));
+            Test::with(|browser| browser.with_choices(choices).with_cookies(safe(&folder)));
         test.tell([Event::Ready]);
         test
     };
@@ -1275,6 +1275,33 @@ fn cookies_return_after_closing_if_the_user_wants() {
     test.window.click(SETTINGS);
     assert!(test.window.has("i tuoi segreti"));
     assert!(test.window.find(KEEP_COOKIES).unwrap().disabled);
+}
+
+#[test]
+fn a_new_engine_receives_what_a_clean_one_prepared() {
+    let folder = std::env::temp_dir().join(format!("nova-programmi-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let open = || {
+        let mut test = Test::with(|browser| browser.with_cookies(safe(&folder)));
+        test.tell([Event::Ready]);
+        test
+    };
+    let received = |test: &mut Test| -> Vec<_> {
+        let commands = test.commands().into_iter();
+        commands
+            .filter(|command| matches!(command, Command::Programs(_)))
+            .collect()
+    };
+    let parts = |text: &str| [Event::Programs(text.into()), Event::Programs(Vec::new())];
+    let mut test = open();
+    assert!(received(&mut test).is_empty());
+    test.tell(parts("primi"));
+    // Dopo una pagina il motore può essere stato ingannato: ciò che dà non si conserva.
+    test.window.click(LISTED.item(1));
+    test.tell(parts("altri"));
+    let first = ["primi", ""].map(|text| Command::Programs(text.into()));
+    assert_eq!(received(&mut open()), first);
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]

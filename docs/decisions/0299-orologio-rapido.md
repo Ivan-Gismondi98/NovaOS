@@ -1,6 +1,6 @@
 # 0299 — Orologio letto dal contatore del processore
 
-- **Stato:** Proposta, si approva con la pull request che la contiene
+- **Stato:** Approvata il 29 dicembre 2026 da Il Señor, dopo la prova su GhismoPC
 - **Data:** 29 dicembre 2026
 - **Approvata da:** Nessuno, in attesa del responsabile del progetto
 - **Riferimenti:** specifica, cap. 5; [interrupt, orologio e timer](0006-interrupt-e-tempo.md), [costo dei cambi di thread](../kernel/thread.md)

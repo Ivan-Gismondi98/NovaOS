@@ -46,6 +46,8 @@ fn commands() -> Vec<Command> {
             },
         ),
         Command::Trust(vec!["a".repeat(MAX_HOST); MAX_SITES]),
+        Command::Programs(vec![1; MAX_PART]),
+        Command::Programs(Vec::new()),
         Command::Restore("è\n".repeat(MAX_COOKIES / 3)),
         Command::Finish,
         Command::Download(7, true),
@@ -171,6 +173,8 @@ fn events() -> Vec<Event> {
         Event::Downloaded(1, true),
         Event::Found(0, 0),
         Event::Found(2, 3),
+        Event::Programs(vec![1; MAX_PART]),
+        Event::Programs(Vec::new()),
         Event::Cookies {
             lasting: "a".repeat(MAX_COOKIES),
             passing: "b".repeat(MAX_COOKIES),

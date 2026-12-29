@@ -449,7 +449,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0296](0296-kernel-su-arm64.md) | Lo stesso kernel su ARM64: avvio, HAL e strumenti | Da rivedere |
 | [0297](0297-memoria-e-processori-su-arm64.md) | Memoria, interrupt e più processori su ARM64 | Da rivedere |
 | [0298](0298-stato-di-secure-boot.md) | Stato di Secure Boot nel sistema in funzione: attivo, spento o sconosciuto | Da rivedere |
-| [0299](0299-orologio-rapido.md) | Orologio letto dal contatore del processore, controllato con quello ACPI | Proposta |
+| [0299](0299-orologio-rapido.md) | Orologio letto dal contatore del processore, controllato con quello ACPI | Approvata |
 | [0300](0300-schede-e-impostazioni-del-browser.md) | Schede, impostazioni e notifiche dei siti in NOVA Browser | Approvata per delega, da rivedere |
 | [0301](0301-resa-dei-siti.md) | Resa dei siti di oggi in NOVA Browser | Approvata per delega, da rivedere |
 | [0302](0302-connessioni-dei-siti.md) | Più connessioni per i siti, richieste ripetute e fogli di stile annunciati | Approvata per delega, da rivedere |
@@ -463,3 +463,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0310](0310-programmi-linux-con-vulkan.md) | Programmi per Linux che disegnano con Vulkan | Piano approvato, dettagli da rivedere |
 | [0311](0311-applicazioni-dalla-shell.md) | Applicazioni aperte dalla shell | Approvata |
 | [0312](0312-reti-wifi-e-password.md) | Reti Wi-Fi nelle Impostazioni e password conservate | Da rivedere |
+| [0313](0313-programmi-per-disegnare.md) | Conservare i programmi con cui il motore disegna | Approvata |

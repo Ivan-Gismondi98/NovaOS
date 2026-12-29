@@ -46,11 +46,11 @@ impl Keeper for Kept {
     }
 }
 
-/// Cookie in questo file, con una chiave qualsiasi.
-pub(crate) fn safe(file: &std::path::Path) -> Safe {
+/// Ciò che si conserva va in questa cartella, con una chiave qualsiasi.
+pub(crate) fn safe(folder: &std::path::Path) -> Safe {
     let mut last = 0_u8;
     Safe {
-        file: file.into(),
+        folder: folder.into(),
         key: [7; KEY].into(),
         random: Box::new(move |data| {
             last = last.wrapping_add(1);
