@@ -2,17 +2,17 @@
 
 use core::arch::asm;
 use core::hint;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::segments::INDEX_SELECTOR;
 use super::{halt, interrupts};
-use crate::{MAX_PROCESSORS, disable_interrupts, restore_interrupts};
+use crate::{ControllerId, MAX_PROCESSORS, disable_interrupts, restore_interrupts};
 
 /// Un bit per ogni processore attivo.
 static ONLINE: AtomicU64 = AtomicU64::new(0);
 const _: () = assert!(MAX_PROCESSORS <= u64::BITS as usize);
 /// Identificativo del controller degli interrupt di ogni processore.
-static CONTROLLERS: [AtomicU8; MAX_PROCESSORS] = [const { AtomicU8::new(0) }; MAX_PROCESSORS];
+static CONTROLLERS: [AtomicU32; MAX_PROCESSORS] = [const { AtomicU32::new(0) }; MAX_PROCESSORS];
 
 /// Numero dell'ultima richiesta di scartare le traduzioni degli indirizzi.
 static REQUESTED: AtomicU64 = AtomicU64::new(0);
@@ -54,7 +54,7 @@ pub fn is_online(index: usize) -> bool {
 /// Dichiara attivo il processore corrente: da qui in poi riceve i messaggi degli altri.
 pub(super) fn set_online() {
     let index = processor_index();
-    CONTROLLERS[index].store(interrupts::controller_id(), Ordering::Relaxed);
+    CONTROLLERS[index].store(interrupts::controller_id().get(), Ordering::Relaxed);
     ONLINE.fetch_or(1 << index, Ordering::SeqCst);
     // Una richiesta precedente può non averlo raggiunto.
     serve_requests();
@@ -68,8 +68,13 @@ pub(super) fn set_offline() {
 
 /// Identificativo con cui riavviare un processore già preparato.
 #[must_use]
-pub fn controller_of(index: usize) -> u8 {
-    CONTROLLERS[index].load(Ordering::Relaxed)
+pub fn controller_of(index: usize) -> ControllerId {
+    ControllerId(CONTROLLERS[index].load(Ordering::Relaxed))
+}
+
+/// Il controller usa identificativi da 8 bit. Il valore 255 indica tutti i processori insieme.
+pub(crate) fn is_controller(id: u32) -> bool {
+    id < 0xff
 }
 
 fn others() -> impl Iterator<Item = usize> {
@@ -81,10 +86,7 @@ fn others() -> impl Iterator<Item = usize> {
 /// destinatario ha gli interrupt disabilitati, lo riceve appena li abilita.
 pub fn wake_processor(index: usize) {
     if is_online(index) {
-        interrupts::send(
-            CONTROLLERS[index].load(Ordering::Relaxed),
-            u32::from(interrupts::WAKE),
-        );
+        interrupts::send(controller_of(index), u32::from(interrupts::WAKE));
     }
 }
 
@@ -98,10 +100,7 @@ pub fn flush_all_processors() {
     flush_local();
     let request = REQUESTED.fetch_add(1, Ordering::SeqCst) + 1;
     for index in others() {
-        interrupts::send(
-            CONTROLLERS[index].load(Ordering::Relaxed),
-            u32::from(interrupts::FLUSH),
-        );
+        interrupts::send(controller_of(index), u32::from(interrupts::FLUSH));
     }
     for index in others() {
         while COMPLETED[index].load(Ordering::Acquire) < request {
@@ -143,7 +142,7 @@ pub fn stop_other_processors() {
         return;
     }
     for index in others() {
-        interrupts::send(CONTROLLERS[index].load(Ordering::Relaxed), NON_MASKABLE);
+        interrupts::send(controller_of(index), NON_MASKABLE);
     }
 }
 

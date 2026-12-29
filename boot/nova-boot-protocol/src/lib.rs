@@ -40,7 +40,11 @@ pub const PAGE_SIZE: u64 = 4096;
 /// Limite degli indirizzi fisici di x86-64 e di ARM64: 52 bit.
 pub const PHYSICAL_LIMIT: u64 = 1 << 52;
 /// Inizio della metà superiore dello spazio virtuale con pagine a quattro livelli.
+#[cfg(not(target_arch = "aarch64"))]
 const HIGHER_HALF: u64 = 0xffff_8000_0000_0000;
+/// Come sopra: su ARM64 ogni metà ha 48 bit invece di 47.
+#[cfg(target_arch = "aarch64")]
+const HIGHER_HALF: u64 = 0xffff_0000_0000_0000;
 
 /// Motivo per cui il kernel non può usare i dati di avvio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

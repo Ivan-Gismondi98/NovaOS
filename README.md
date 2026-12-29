@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 34% fatto, 66% da fare.**
+**Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 315 voci, 8 sono complete, 241 funzionano solo in QEMU e 66 sono da fare.
+Su 317 voci, 8 sono complete, 243 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -55,7 +55,7 @@ Su 315 voci, 8 sono complete, 241 funzionano solo in QEMU e 66 sono da fare.
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 32% | 0 | 11 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
-| 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
+| 18 | ARM64 | `█░░░░░░░░░` 14% | 0 | 2 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -105,9 +105,11 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e thread funzionano. Lì mancano ancora programmi, driver e quindi tutto il resto del sistema.
+
 **Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
 
-**Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
+**Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [ARM64](docs/kernel/arm64.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
 <!-- fine area: kernel -->
 
 <!-- area: driver -->

@@ -334,6 +334,39 @@ impl ResetRegister {
     }
 }
 
+/// Come chiamare il firmware di un computer ARM64 (interfaccia PSCI), descritto dalla tabella FADT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirmwareCalls {
+    /// Vero per l'istruzione `hvc`, falso per `smc`.
+    pub uses_hypervisor: bool,
+}
+
+impl FirmwareCalls {
+    /// Restituisce `None` se la macchina non ha l'interfaccia, come ogni computer x86-64.
+    pub fn parse(table: &Table<'_>) -> Result<Option<Self>, AcpiError> {
+        const FLAGS: usize = 129;
+        const PRESENT: u8 = 1 << 0;
+        const HYPERVISOR: u8 = 1 << 1;
+        if &table.signature() != b"FACP" {
+            return Err(AcpiError::Signature);
+        }
+        // Il campo manca nelle tabelle precedenti alla revisione 5.1.
+        let flags = table.0.get(FLAGS).copied().unwrap_or(0);
+        Ok((flags & PRESENT != 0).then_some(Self {
+            uses_hypervisor: flags & HYPERVISOR != 0,
+        }))
+    }
+}
+
+/// Registri del controller degli interrupt di un computer ARM64, GICv3 o GICv4: indirizzi fisici.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InterruptAreas {
+    /// Parte comune.
+    pub shared: Range<u64>,
+    /// Parti dei singoli processori, una dopo l'altra.
+    pub processors: Range<u64>,
+}
+
 /// Tabella MADT: processori e controller degli interrupt.
 #[derive(Clone, Copy, Debug)]
 pub struct Processors<'a>(&'a [u8]);
@@ -352,23 +385,63 @@ impl<'a> Processors<'a> {
         Ok(all)
     }
 
-    /// Identificativi dei processori attivabili, compreso quello in uso.
-    pub fn iter(&self) -> impl Iterator<Item = u32> + use<'a> {
-        const ENABLED: u32 = 1;
+    fn entries(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
         let mut entries = self.0;
         core::iter::from_fn(move || {
             let (entry, rest) = split_entry(entries)?;
             entries = rest;
             Some(entry)
         })
-        .filter_map(|entry| {
+    }
+
+    /// Identificativi dei processori attivabili, compreso quello in uso. Su ARM64 sono i quattro numeri di `MPIDR_EL1`,
+    /// uno per byte.
+    pub fn iter(&self) -> impl Iterator<Item = u32> + use<'a> {
+        const ENABLED: u32 = 1;
+        self.entries().filter_map(|entry| {
             let (id, flags) = match (entry[0], entry.len()) {
                 (0, 8) => (u32::from(entry[3]), read_u32(entry, 4).ok()?),
                 // Formato per identificativi oltre 254.
                 (9, 16) => (read_u32(entry, 4).ok()?, read_u32(entry, 8).ok()?),
+                // ARM64: il primo dei quattro numeri è separato dagli altri.
+                (11, 76..) => {
+                    let id = read_u64(entry, 68).ok()?;
+                    let id = (id >> 32 & 0xff) << 24 | id & 0xff_ffff;
+                    (u32::try_from(id).ok()?, read_u32(entry, 12).ok()?)
+                }
                 _ => return None,
             };
             (flags & ENABLED != 0).then_some(id)
+        })
+    }
+
+    /// Registri del controller degli interrupt su ARM64. `None` se manca, se è di una versione precedente alla 3 o se i
+    /// registri dei processori sono descritti uno per uno, forma che il kernel non usa ancora.
+    #[must_use]
+    pub fn interrupt_areas(&self) -> Option<InterruptAreas> {
+        const SHARED: u8 = 12;
+        const SHARED_LENGTH: u64 = 64 * 1024;
+        const PROCESSORS: u8 = 14;
+        /// Oltre non c'è alcun computer: ogni processore ne usa al massimo 256 KiB.
+        const MAX_LENGTH: u64 = 256 * 1024 * 1024;
+        let find = |kind| self.entries().find(|entry| entry[0] == kind);
+        let shared = find(SHARED).filter(|entry| matches!(entry.get(20), Some(3 | 4)))?;
+        let processors = find(PROCESSORS)?;
+        let area = |start: u64, length: u64| {
+            let is_valid = start != 0
+                && start.is_multiple_of(SHARED_LENGTH)
+                && length != 0
+                && length.is_multiple_of(SHARED_LENGTH)
+                && length <= MAX_LENGTH;
+            let end = start.checked_add(length)?;
+            is_valid.then_some(start..end)
+        };
+        Some(InterruptAreas {
+            shared: area(read_u64(shared, 8).ok()?, SHARED_LENGTH)?,
+            processors: area(
+                read_u64(processors, 4).ok()?,
+                read_u32(processors, 12).ok()?.into(),
+            )?,
         })
     }
 }
@@ -567,6 +640,84 @@ mod tests {
         let mut bytes = good;
         bytes[40] ^= 1;
         assert_eq!(Table::parse(&bytes).unwrap_err(), AcpiError::Checksum);
+    }
+
+    #[test]
+    fn arm64_processors_and_interrupt_areas_are_read() {
+        let processor = |id: u64, flags: u8| {
+            let mut entry = Vec::from([0; 80]);
+            entry[..2].copy_from_slice(&[11, 80]);
+            entry[12] = flags;
+            entry[68..76].copy_from_slice(&id.to_le_bytes());
+            entry
+        };
+        let shared = |version: u8| {
+            let mut entry = Vec::from([0; 24]);
+            entry[..2].copy_from_slice(&[12, 24]);
+            entry[8..16].copy_from_slice(&0x800_0000_u64.to_le_bytes());
+            entry[20] = version;
+            entry
+        };
+        let processors = |start: u64, length: u32| {
+            let mut entry = Vec::from([14, 16, 0, 0]);
+            entry.extend(start.to_le_bytes());
+            entry.extend(length.to_le_bytes());
+            entry
+        };
+        let parse = |entries: &[Vec<u8>]| {
+            let mut body = Vec::from([0; 8]);
+            body.extend(entries.iter().flatten());
+            let bytes = table(b"APIC", &body);
+            let list = Processors::parse(&Table::parse(&bytes).unwrap()).unwrap();
+            (list.iter().collect::<Vec<_>>(), list.interrupt_areas())
+        };
+
+        let (ids, areas) = parse(&[
+            shared(3),
+            processor(0x8000_0000, 1),
+            processor(0x12_8003_0201, 1),
+            processor(7, 0),
+            processors(0x80a_0000, 0xf6_0000),
+        ]);
+        assert_eq!(ids, [0, 0x1203_0201]);
+        let areas = areas.unwrap();
+        assert_eq!(areas.shared, 0x800_0000..0x801_0000);
+        assert_eq!(areas.processors, 0x80a_0000..0x900_0000);
+
+        // Versione vecchia, parti assenti, indirizzi e lunghezze non validi.
+        let good = processors(0x80a_0000, 0x2_0000);
+        for entries in [
+            &[shared(2), good.clone()][..],
+            &[shared(3)],
+            &[good],
+            &[shared(3), processors(0, 0x2_0000)],
+            &[shared(3), processors(0x80a_0001, 0x2_0000)],
+            &[shared(3), processors(0x80a_0000, 0)],
+            &[shared(3), processors(0x80a_0000, 0xffff_0000)],
+            &[shared(3), processors(u64::MAX - 0xffff, 0x2_0000)],
+        ] {
+            assert_eq!(parse(entries).1, None);
+        }
+    }
+
+    #[test]
+    fn firmware_calls_need_their_flag() {
+        let parse = |flags| {
+            let mut bytes = table(b"FACP", &[0; 244 - HEADER_SIZE]);
+            bytes[129] = flags;
+            fix_sum(&mut bytes);
+            FirmwareCalls::parse(&Table::parse(&bytes).unwrap()).unwrap()
+        };
+        assert_eq!(parse(0), None);
+        assert_eq!(parse(2), None);
+        let calls = |uses_hypervisor| Some(FirmwareCalls { uses_hypervisor });
+        assert_eq!(parse(1), calls(false));
+        assert_eq!(parse(3), calls(true));
+        let short = table(b"FACP", &[0; 116 - HEADER_SIZE]);
+        assert_eq!(
+            FirmwareCalls::parse(&Table::parse(&short).unwrap()),
+            Ok(None)
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Orologio e timer del kernel.
 //!
-//! L'orologio usa il contatore ACPI, a frequenza fissa. Il timer del processore serve solo a
+//! L'orologio usa un contatore a frequenza fissa: quello ACPI su x86-64, quello del processore su ARM64. Il timer del processore serve solo a
 //! ricevere un interrupt alla prossima scadenza: se scatta in anticipo, viene riprogrammato.
 //!
 //! Delle scadenze si occupa il primo processore; ogni altro segue solo la fine del turno del
@@ -11,7 +11,10 @@ use core::time::Duration;
 
 use nova_abi::CallError;
 use nova_acpi::PowerTimer;
-use nova_hal::{Interrupt, Lock, MAX_PROCESSORS, PAGE_SIZE, ReferenceCounter};
+use nova_hal::{
+    ControllerArea, FirmwareClock, Interrupt, Lock, MAX_PROCESSORS, REFERENCE_NAME,
+    ReferenceCounter,
+};
 use nova_scheduler::ThreadId;
 use nova_time::{Clock, Full, TimerId, TimerQueue};
 
@@ -72,21 +75,40 @@ static TIME: Lock<Time> = Lock::new(Time {
 ///
 /// Se la macchina non ha i dispositivi necessari: senza timer il kernel non può proseguire.
 pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
-    let Some(PowerTimer { port, bits }) = tables.power_timer else {
-        panic!("contatore ACPI assente");
-    };
+    let clock = tables
+        .power_timer
+        .map(|PowerTimer { port, bits }| FirmwareClock {
+            port,
+            bits,
+            frequency: PowerTimer::FREQUENCY,
+        });
     // SAFETY: il firmware dichiara che la porta appartiene al contatore, che è in sola lettura.
-    let counter = unsafe { ReferenceCounter::new(port, bits, PowerTimer::FREQUENCY) };
+    let Some(counter) = (unsafe { ReferenceCounter::new(clock) }) else {
+        panic!("{REFERENCE_NAME} assente");
+    };
+    let (bits, frequency) = (counter.bits(), counter.frequency());
 
-    let controller = match nova_hal::interrupt_controller() {
-        Ok(address) => address,
+    let areas = tables.processors.and_then(|list| list.interrupt_areas());
+    let areas = areas.map(|areas| {
+        [areas.shared, areas.processors].map(|area| ControllerArea {
+            start: area.start,
+            length: area.end - area.start,
+        })
+    });
+    let areas = match nova_hal::interrupt_controller(areas) {
+        Ok(areas) => areas,
         Err(error) => panic!("controller degli interrupt: {error:?}"),
     };
-    let controller = match memory::map_device(controller, PAGE_SIZE) {
-        Ok(address) => address,
-        Err(error) => panic!("controller degli interrupt non mappato: {error:?}"),
-    };
-    // SAFETY: la pagina è quella indicata dal processore, appena mappata per sempre e senza cache.
+    let controller = areas.map(|area| {
+        if area.length == 0 {
+            return 0;
+        }
+        match memory::map_device(area.start, area.length) {
+            Ok(address) => address,
+            Err(error) => panic!("controller degli interrupt non mappato: {error:?}"),
+        }
+    });
+    // SAFETY: i registri sono quelli indicati dalla HAL, appena mappati per sempre e senza cache.
     // `kernel_main` chiama questa funzione una sola volta, dopo l'avvio della HAL.
     unsafe { nova_hal::init_interrupts(controller, on_interrupt) };
     let timer_frequency = match nova_hal::measure_timer(&counter) {
@@ -94,7 +116,7 @@ pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
         Err(error) => panic!("timer del processore: {error:?}"),
     };
 
-    let clock = Clock::new(bits, PowerTimer::FREQUENCY, u64::from(counter.read()));
+    let clock = Clock::new(bits, frequency, u64::from(counter.read()));
     TIMER_FREQUENCY.store(timer_frequency, Ordering::Relaxed);
     LONGEST_WAIT.store(clock.period() / 4, Ordering::Relaxed);
     TIME.lock().source = Some(Source { counter, clock });
@@ -107,7 +129,7 @@ pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
     nova_hal::enable_interrupts();
 
     println!(
-        "Interrupt attivi: contatore ACPI a {bits} bit, timer a {} kHz",
+        "Interrupt attivi: {REFERENCE_NAME} a {bits} bit, timer a {} kHz",
         timer_frequency / 1000
     );
 }

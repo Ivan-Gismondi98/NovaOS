@@ -418,8 +418,10 @@ Peso 6, non iniziata.
 
 Peso 4, non iniziata.
 
-- da fare: avvio e HAL
-- da fare: memoria, interrupt e più processori
+- QEMU, `arm64-avvio`: avvio e HAL
+- QEMU, `arm64-processori`: memoria, interrupt e più processori
+- da fare: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
+- da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
 - da fare: driver
 - da fare: sistema completo in emulazione
 - da fare: prove su dispositivi fisici

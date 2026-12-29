@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use core::time::Duration;
 
 use nova_boot_protocol::BootInfo;
-use nova_hal::{Access, MAX_PROCESSORS, ProcessorTables};
+use nova_hal::{Access, ControllerId, MAX_PROCESSORS, ProcessorTables};
 use nova_scheduler::Place;
 
 use crate::acpi::AcpiTables;
@@ -52,7 +52,7 @@ pub(crate) fn start(info: &BootInfo<'_>, tables: &AcpiTables<'_>) -> Place {
         .as_ref()
         .map_or(1, |list| list.iter().count());
     if total > 1 {
-        match memory::low_page(info) {
+        match memory::startup_page(info) {
             Some(page) => {
                 let result = memory::with_startup_page(page, |writable| {
                     start_all(tables, page, writable);
@@ -61,14 +61,16 @@ pub(crate) fn start(info: &BootInfo<'_>, tables: &AcpiTables<'_>) -> Place {
                     println!("Altri processori non avviati: {error:?}");
                 }
             }
-            None => println!("Altri processori non avviati: manca memoria sotto il primo MiB"),
+            None => {
+                println!("Altri processori non avviati: manca una pagina per il codice di avvio")
+            }
         }
     }
     println!(
         "Processori: {total}, in uso {}",
         nova_hal::online_processors()
     );
-    let node = node(tables, u32::from(nova_hal::controller_id()));
+    let node = node(tables, nova_hal::controller_id().get());
     NODES[nova_hal::processor_index()].store(node, Ordering::Relaxed);
     place(node)
 }
@@ -90,7 +92,7 @@ fn place(node: u32) -> Place {
 }
 
 fn start_all(tables: &AcpiTables<'_>, page: u64, writable: *mut u8) {
-    let current = u32::from(nova_hal::controller_id());
+    let current = nova_hal::controller_id().get();
     let others = tables
         .processors
         .iter()
@@ -98,8 +100,7 @@ fn start_all(tables: &AcpiTables<'_>, page: u64, writable: *mut u8) {
         .filter(|id| *id != current);
     let mut index = 1;
     for id in others {
-        // Il valore 255 indica tutti i processori insieme, quindi non è un identificativo.
-        let Some(controller) = u8::try_from(id).ok().filter(|id| *id != u8::MAX) else {
+        let Some(controller) = ControllerId::new(id) else {
             println!("Processore {id} ignorato: identificativo non previsto");
             continue;
         };
@@ -109,13 +110,13 @@ fn start_all(tables: &AcpiTables<'_>, page: u64, writable: *mut u8) {
         }
         match start_one(controller, index, node(tables, id), page, writable) {
             Ok(()) => index += 1,
-            Err(reason) => println!("Processore {controller} non avviato: {reason}"),
+            Err(reason) => println!("Processore {id} non avviato: {reason}"),
         }
     }
 }
 
 fn start_one(
-    controller: u8,
+    controller: ControllerId,
     index: usize,
     node: u32,
     page: u64,
@@ -135,7 +136,7 @@ fn start_one(
     // Stack e tabelle non si restituiscono mai: anche un processore in ritardo può usarli.
     mem::forget(stack);
 
-    // SAFETY: `page` viene da `low_page`, è mappata in esecuzione da `with_startup_page` e
+    // SAFETY: `page` viene da `startup_page`, è mappata in esecuzione da `with_startup_page` e
     // `writable` indica la stessa memoria. Il processore precedente ha già lasciato la pagina o è
     // stato riportato allo stato iniziale. Lo stack è nuovo.
     unsafe {
@@ -182,7 +183,11 @@ fn start_one(
 /// # Safety
 ///
 /// Il processore non deve eseguire codice che serve ancora, e la pagina deve essere pronta.
-pub(crate) unsafe fn restart(controller: u8, page: u64, is_ready: impl Fn() -> bool) -> bool {
+pub(crate) unsafe fn restart(
+    controller: ControllerId,
+    page: u64,
+    is_ready: impl Fn() -> bool,
+) -> bool {
     // SAFETY: garantito da chi chiama.
     unsafe {
         nova_hal::reset_processor(controller);

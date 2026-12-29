@@ -6,16 +6,7 @@
 use core::arch::asm;
 
 use super::{interrupts, port, processors, segments, wait_for_firmware};
-
-/// Registri con cui sospendere il computer, dalle tabelle del firmware: come in [`super::power_off`].
-#[derive(Clone, Copy, Debug)]
-pub struct SleepRegisters {
-    pub ports: [u16; 2],
-    pub kinds: [u8; 2],
-    pub enable: Option<(u16, u8)>,
-    /// Porte degli avvisi, che contengono anche la causa del risveglio. Zero se mancano.
-    pub events: [u16; 2],
-}
+use crate::{BoardDate, PowerRegisters, SleepRegisters};
 
 /// Ferma il processore corrente finché un altro non lo riavvia: da ora nessuno gli invia messaggi.
 ///
@@ -47,7 +38,11 @@ pub unsafe fn sleep(registers: SleepRegisters) {
             }
         }
         write_caches();
-        super::power_off(registers.ports, registers.kinds, registers.enable);
+        super::power_off(Some(PowerRegisters {
+            ports: registers.ports,
+            kinds: registers.kinds,
+            enable: registers.enable,
+        }));
         // Alcuni computer impiegano più tempo a fermarsi.
         for _ in 0..100 {
             wait_for_firmware();
@@ -81,17 +76,6 @@ fn write_caches() {
 pub fn is_virtual_machine() -> bool {
     const HYPERVISOR: u32 = 1 << 31;
     core::arch::x86_64::__cpuid(1).ecx & HYPERVISOR != 0
-}
-
-/// Data e ora secondo l'orologio della scheda madre, vedere [`board_date`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BoardDate {
-    pub year: u16,
-    pub month: u8,
-    pub day: u8,
-    pub hour: u8,
-    pub minute: u8,
-    pub second: u8,
 }
 
 /// Data dell'orologio della scheda madre, che continua a contare durante la sospensione. Il secolo è sempre il

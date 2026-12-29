@@ -83,9 +83,11 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
             panic!("il kernel esegue le pagine utente");
         }
         "tempo" => check_time(),
+        "spegnimento-diretto" => power::off(),
         "sospensione" => suspend::check(info),
         "thread" => check_threads(),
-        "processori" => check_processors(),
+        // La seconda esiste solo su ARM64.
+        "processori" | "virtualizzazione" => check_processors(),
         "topologia" => check_topology(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
