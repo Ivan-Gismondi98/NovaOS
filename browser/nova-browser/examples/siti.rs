@@ -186,7 +186,7 @@ fn check_icons(test: &mut Test, seen: &Seen) {
 /// quando tutto è riuscito.
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
-    test.open("negozio.prova/funzioni", "abcdefghi");
+    test.open("negozio.prova/funzioni", "abcdefghij");
 }
 
 /// Un testo cercato in una pagina.

@@ -719,7 +719,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - le notifiche dei siti, solo di quelli che accetti;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
-- il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano;
+- il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube, ma non ancora i video;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.

@@ -204,4 +204,6 @@ Un sito può anche tenere le icone in un file SVG e richiamarle con `<use>`. Ser
 
 Quando arrivano molti messaggi insieme, per esempio cento foto dalla copia sul computer, Servo ridisegnava la pagina solo dopo l'ultimo. Ora lo fa anche nel mezzo. Un riquadro che nasce mentre la pagina intorno sparisce non ferma più il motore.
 
+Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo solo una classe del motore di JavaScript. Quando il programma del browser aggiunge `document.all`, `userscripts.rs` lo mette dietro a un oggetto di quella classe, prima dei programmi della pagina. Vedere la [decisione 0308](../docs/decisions/0308-funzioni-mancanti.md).
+
 Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.

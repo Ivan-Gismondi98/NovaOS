@@ -209,6 +209,7 @@ Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più ape
 | github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
 | reddit.com | Si vede bene, icone comprese |
 | repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |
+| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. **I video non partono**: il browser non ha ancora audio e video |
 | taleteweb.it | Si vede bene. Una volta su sette non è arrivato un carattere del sito |
 | corriere.it, youtube.com | Come prima |
 
