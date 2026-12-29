@@ -99,8 +99,8 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
 | Dati eliminati per un sito solo, permesso negato o tolto, richiesta senza un clic, 32 schede | `browser/nova-browser`, prove ed esempio `siti` |
-| Nome inesistente; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
-| Limiti delle connessioni, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
+| Nome inesistente; richiesta rimasta senza risposta, ripetuta; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
+| Limiti delle connessioni, una HTTP/2 da sostituire, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
 | Motore interrotto, che risponde a caso, che usa troppa memoria o manda un'immagine troppo grande, due volte ciascuno; motore che non risponde | Scenario `browser-guasti` |
 | Un'altra applicazione non può avviare un motore | Scenario `browser-guasti` |
 | Memoria insufficiente, con un'altra applicazione aperta | Scenario `browser-memoria` |
@@ -188,7 +188,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 
 - **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Vale anche tra una scheda e l'altra. Un motore per ogni sito resta da fare.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
-- Al massimo otto connessioni insieme: le altre attendono.
+- Al massimo 32 connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
 - Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`. Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.

@@ -301,6 +301,9 @@ fn check(test: &mut Test, seen: &Seen) {
     test.window.click(RETURN);
     test.rest(20);
 
+    // Il server se ne va senza rispondere, e il motore ripete la richiesta da solo.
+    test.open("negozio.prova/distratto", "Distratto");
+    assert_eq!(seen.with("/distratto").len(), 2);
     // Ciò che è arrivato resta, come negli altri browser.
     test.open("negozio.prova/tagliato", "Tagliato");
     test.window.visit("negozio.prova/infinito");

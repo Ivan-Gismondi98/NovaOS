@@ -19,8 +19,8 @@ use crate::ipc::ok;
 use crate::serving::{Running, group};
 
 /// Connessioni concesse a ogni client e in tutto.
-const PER_CLIENT: usize = 8;
-const TOTAL: usize = 16;
+const PER_CLIENT: usize = 32;
+const TOTAL: usize = 48;
 
 /// L'errore indica la riga della prova che ha chiamato questa funzione.
 #[track_caller]

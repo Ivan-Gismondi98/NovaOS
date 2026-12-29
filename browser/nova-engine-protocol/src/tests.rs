@@ -59,6 +59,7 @@ fn commands() -> Vec<Command> {
         Command::Link(5, Reply::Sent(WINDOW)),
         Command::Link(5, Reply::Ended),
         Command::Link(5, Reply::Broken),
+        Command::Link(6, Reply::Stopped),
     ];
     for button in [Button::Primary, Button::Secondary, Button::Middle] {
         commands.push(Command::Press(button, POINT));

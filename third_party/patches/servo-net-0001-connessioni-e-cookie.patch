@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 02:43:42.534258591 +0000
-+++ b/Cargo.toml	2026-12-29 02:43:42.536830529 +0000
+--- a/Cargo.toml	2026-12-29 03:10:59.484131181 +0000
++++ b/Cargo.toml	2026-12-29 03:10:59.486490180 +0000
 @@ -47,10 +47,6 @@
  test = false
  doctest = false
@@ -12,7 +12,17 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  [dependencies.async-compression]
  version = "0.4.12"
  features = [
-@@ -371,44 +367,6 @@
+@@ -133,6 +129,9 @@
+ [dependencies.http-body-util]
+ version = "0.1"
+ 
++[dependencies.h2]
++version = "0.4"
++
+ [dependencies.hyper]
+ version = "1.10"
+ features = [
+@@ -371,44 +370,6 @@
  [dependencies.webrender_api]
  version = "0.70"
  
@@ -58,8 +68,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  manual_string_new = "warn"
  
 diff -ruN a/connector.rs b/connector.rs
---- a/connector.rs	2026-12-29 02:43:42.534295452 +0000
-+++ b/connector.rs	2026-12-29 02:43:42.536872351 +0000
+--- a/connector.rs	2026-12-29 03:10:59.484165434 +0000
++++ b/connector.rs	2026-12-29 03:10:59.486552678 +0000
 @@ -665,16 +665,10 @@
      }
  }
@@ -88,8 +98,8 @@ diff -ruN a/connector.rs b/connector.rs
 +        .build(crate::nova::Connector)
  }
 diff -ruN a/cookie_storage.rs b/cookie_storage.rs
---- a/cookie_storage.rs	2026-12-29 02:43:42.534335515 +0000
-+++ b/cookie_storage.rs	2026-12-29 02:43:42.536943977 +0000
+--- a/cookie_storage.rs	2026-12-29 03:10:59.484208353 +0000
++++ b/cookie_storage.rs	2026-12-29 03:10:59.486591597 +0000
 @@ -11,7 +11,7 @@
  use std::net::IpAddr;
  use std::time::SystemTime;
@@ -132,8 +142,8 @@ diff -ruN a/cookie_storage.rs b/cookie_storage.rs
              // Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
              // If the cookies' name is not empty, output the cookie's name followed by the %x3D ("=") character.
 diff -ruN a/fetch/methods.rs b/fetch/methods.rs
---- a/fetch/methods.rs	2026-12-29 02:43:42.534482880 +0000
-+++ b/fetch/methods.rs	2026-12-29 02:43:42.537130721 +0000
+--- a/fetch/methods.rs	2026-12-29 03:10:59.484384052 +0000
++++ b/fetch/methods.rs	2026-12-29 03:10:59.486805282 +0000
 @@ -284,6 +284,7 @@
  
      // Step 17: Run main fetch given fetchParams.
@@ -143,8 +153,8 @@ diff -ruN a/fetch/methods.rs b/fetch/methods.rs
      if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
          request_body_stream_closer.disarm();
 diff -ruN a/http_loader.rs b/http_loader.rs
---- a/http_loader.rs	2026-12-29 02:43:42.534624943 +0000
-+++ b/http_loader.rs	2026-12-29 02:43:42.537318444 +0000
+--- a/http_loader.rs	2026-12-29 03:10:59.484487739 +0000
++++ b/http_loader.rs	2026-12-29 03:10:59.486904960 +0000
 @@ -79,7 +79,7 @@
  
  use crate::async_runtime::spawn_task;
@@ -175,6 +185,24 @@ diff -ruN a/http_loader.rs b/http_loader.rs
          let Ok(cookie_list_header_value) = HeaderValue::from_bytes(cookie_list.as_bytes())
      {
          headers.insert(header::COOKIE, cookie_list_header_value);
+@@ -565,6 +567,7 @@
+     // https://url.spec.whatwg.org/#percent-encoded-bytes
+     let encoded_url = utf8_percent_encode(url.as_str(), FRAGMENT).to_string();
+ 
++    let has_body = body_sender.is_some();
+     let request = if let Some(chunk_requester) = body_sender {
+         let (sink, stream) = if source_is_null {
+             // Step 4.2 of https://fetch.spec.whatwg.org/#concept-http-network-fetch
+@@ -678,8 +681,7 @@
+         .timing_info
+         .set_attribute(ResourceAttribute::RequestStart);
+ 
+-    let client_future = client
+-        .request(request)
++    let client_future = nova::request(client, request, has_body)
+         .and_then(move |res| {
+             // TODO(#21271) response_start: immediately after receiving first byte of response
+             #[cfg(feature = "devtools")]
 @@ -1579,10 +1581,12 @@
          // Substep 1
          // TODO http://mxr.mozilla.org/servo/source/components/net/http_loader.rs#504
@@ -218,8 +246,8 @@ diff -ruN a/http_loader.rs b/http_loader.rs
      }
      context
 diff -ruN a/image_cache.rs b/image_cache.rs
---- a/image_cache.rs	2026-12-29 02:43:42.534671930 +0000
-+++ b/image_cache.rs	2026-12-29 02:43:42.536801937 +0000
+--- a/image_cache.rs	2026-12-29 03:10:59.484561314 +0000
++++ b/image_cache.rs	2026-12-29 03:10:59.486462763 +0000
 @@ -96,6 +96,38 @@
          .map_err(|_| "Not a valid SVG document")
  }
@@ -286,8 +314,8 @@ diff -ruN a/image_cache.rs b/image_cache.rs
                      cors_status: vector_image.cors_status,
                      load_time: pending_load.response_end,
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 02:43:42.534701149 +0000
-+++ b/lib.rs	2026-12-29 02:43:42.537370903 +0000
+--- a/lib.rs	2026-12-29 03:10:59.484590526 +0000
++++ b/lib.rs	2026-12-29 03:10:59.486950812 +0000
 @@ -19,6 +19,7 @@
  pub mod http_loader;
  pub mod image_cache;
@@ -298,8 +326,8 @@ diff -ruN a/lib.rs b/lib.rs
  pub mod resource_thread;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 02:43:42.536751706 +0000
-@@ -0,0 +1,248 @@
++++ b/nova.rs	2026-12-29 03:10:59.486408983 +0000
+@@ -0,0 +1,299 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -308,15 +336,21 @@ diff -ruN a/nova.rs b/nova.rs
 +//!
 +//! Le connessioni le apre chi usa Servo, già cifrate, e i cookie valgono solo per il sito mostrato.
 +
-+use std::io;
++use std::error::Error as _;
++use std::{io, mem};
 +use std::pin::Pin;
 +use std::sync::OnceLock;
 +use std::task::{Context, Poll};
 +
 +use futures::Future;
++use http::Method;
 +use http::uri::Uri;
++use http_body_util::{BodyExt, Empty};
++use hyper::body::Incoming;
++use hyper_util::client::legacy::Error;
 +use hyper_util::client::legacy::connect::{Connected, Connection};
 +use hyper_util::rt::TokioIo;
++use log::debug;
 +use net_traits::NetworkError;
 +use net_traits::pub_domains::is_same_site;
 +use net_traits::request::{Destination, Origin, Request};
@@ -326,6 +360,8 @@ diff -ruN a/nova.rs b/nova.rs
 +use servo_url::{ImmutableOrigin, ServoUrl};
 +use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 +use tower::Service;
++
++use crate::connector::{BoxedBody, ServoClient};
 +
 +/// Con chi collegarsi.
 +#[derive(Clone, Debug)]
@@ -548,9 +584,52 @@ diff -ruN a/nova.rs b/nova.rs
 +pub(crate) fn can_script(document: &ServoUrl) -> bool {
 +    is_shown_site(None, document)
 +}
++
++/// L'utente ha fermato la pagina: chi apre le connessioni lo dice con `ConnectionAborted`.
++fn is_stopped(error: &Error) -> bool {
++    let mut next = error.source();
++    while let Some(error) = next {
++        let multiplexed = error.downcast_ref::<h2::Error>();
++        let inner = multiplexed.map_or_else(|| error.downcast_ref::<io::Error>(), |error| error.get_io());
++        if inner.is_some_and(|error| error.kind() == io::ErrorKind::ConnectionAborted) {
++            return true;
++        }
++        next = error.source();
++    }
++    false
++}
++
++/// Tentativi per una richiesta rimasta senza risposta.
++const ATTEMPTS: usize = 3;
++
++/// Invia una richiesta. Un server può chiudere una connessione mentre gliene arriva una nuova, e con HTTP/2 lo fa
++/// normalmente dopo un certo numero: chi legge soltanto e non ha un contenuto si ripete su un'altra connessione, come
++/// negli altri browser.
++pub(crate) async fn request(
++    client: &ServoClient,
++    mut request: http::Request<BoxedBody>,
++    has_body: bool,
++) -> Result<http::Response<Incoming>, Error> {
++    let can_repeat = !has_body && matches!(*request.method(), Method::GET | Method::HEAD);
++    for _ in 1..ATTEMPTS {
++        if !can_repeat {
++            break;
++        }
++        let mut copy = http::Request::new(Empty::new().map_err(|error| match error {}).boxed());
++        *copy.method_mut() = request.method().clone();
++        *copy.uri_mut() = request.uri().clone();
++        *copy.headers_mut() = request.headers().clone();
++        match client.request(mem::replace(&mut request, copy)).await {
++            // Se la connessione non si è aperta, il motivo è già noto.
++            Err(error) if !error.is_connect() && !is_stopped(&error) => debug!("richiesta da ripetere: {error:?}"),
++            result => return result,
++        }
++    }
++    client.request(request).await
++}
 diff -ruN a/request_interceptor.rs b/request_interceptor.rs
---- a/request_interceptor.rs	2026-12-29 02:43:42.534798935 +0000
-+++ b/request_interceptor.rs	2026-12-29 02:43:42.537458888 +0000
+--- a/request_interceptor.rs	2026-12-29 03:10:59.484714186 +0000
++++ b/request_interceptor.rs	2026-12-29 03:10:59.487038861 +0000
 @@ -32,7 +32,8 @@
          let is_for_main_frame = matches!(request.destination, Destination::Document);
          let web_resource_request = WebResourceRequest {
@@ -562,8 +641,8 @@ diff -ruN a/request_interceptor.rs b/request_interceptor.rs
              destination: request.destination,
              referrer_url: request.referrer.to_url().cloned(),
 diff -ruN a/resource_thread.rs b/resource_thread.rs
---- a/resource_thread.rs	2026-12-29 02:43:42.534810131 +0000
-+++ b/resource_thread.rs	2026-12-29 02:43:42.537471506 +0000
+--- a/resource_thread.rs	2026-12-29 03:10:59.484725655 +0000
++++ b/resource_thread.rs	2026-12-29 03:10:59.487050570 +0000
 @@ -67,6 +67,7 @@
  use crate::http_loader::{HttpState, http_redirect_fetch};
  use crate::protocols::ProtocolRegistry;
@@ -625,8 +704,8 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                          &fetch_params.request,
                          &response,
 diff -ruN a/websocket_loader.rs b/websocket_loader.rs
---- a/websocket_loader.rs	2026-12-29 02:43:42.535374689 +0000
-+++ b/websocket_loader.rs	2026-12-29 02:43:42.536783246 +0000
+--- a/websocket_loader.rs	2026-12-29 03:10:59.485187051 +0000
++++ b/websocket_loader.rs	2026-12-29 03:10:59.486436746 +0000
 @@ -15,7 +15,7 @@
  use std::sync::atomic::{AtomicBool, Ordering};
  

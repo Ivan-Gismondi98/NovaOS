@@ -129,6 +129,9 @@ version = "1.4"
 [dependencies.http-body-util]
 version = "0.1"
 
+[dependencies.h2]
+version = "0.4"
+
 [dependencies.hyper]
 version = "1.10"
 features = [

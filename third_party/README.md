@@ -164,17 +164,18 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 
 - `connector.rs` e `websocket_loader.rs` chiedono ogni connessione a chi usa la libreria, invece di aprirla.
 - `cookie_storage.rs`, `http_loader.rs` e `websocket_loader.rs` accettano e mandano cookie solo per il sito mostrato nella scheda da cui parte la richiesta.
+- `http_loader.rs` ripete su un'altra connessione una richiesta di sola lettura rimasta senza risposta, tranne quando l'utente ha fermato la pagina.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md) e [0280](../docs/decisions/0280-schede-e-impostazioni-del-browser.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0280](../docs/decisions/0280-schede-e-impostazioni-del-browser.md) e [0282](../docs/decisions/0282-connessioni-dei-siti.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 
 `servo-layout` è la parte di Servo che decide dove va ogni elemento di una pagina.
 
-- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano. Toglie anche lo spazio dei nomi scritto due volte, per cui la copia era rifiutata, e aggiunge le misure e gli elementi che `<use xlink:href>` prende dal resto della pagina.
+- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano. Toglie anche gli attributi scritti due volte, per cui la copia era rifiutata, legge i colori presi dalle variabili della pagina e aggiunge le misure e gli elementi che `<use xlink:href>` prende dal resto della pagina.
 - `counters.rs` calcola i contatori del CSS e i numeri degli elenchi, che erano sempre zero. `lists.rs` e `dom_traversal.rs` li scrivono.
 - `display_list/painted_text.rs` disegna il testo sfumato, `display_list/mask.rs` le icone ritagliate da un'immagine e `display_list/ellipsis.rs` i puntini di un testo che non ci sta. Le proprietà CSS che servono si accendono in `layout_impl.rs`.
 - `relative_selectors.rs` ricalcola gli elementi con una regola `:has()` quando cambia ciò che contengono.

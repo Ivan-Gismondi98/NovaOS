@@ -391,6 +391,21 @@ fn a_slow_site_does_not_keep_the_window() {
     assert_eq!(test.started(), 1);
 }
 
+/// Il motore dice da due thread quale pagina chiede e che non è arrivata.
+#[test]
+fn a_failure_can_arrive_before_its_page() {
+    let mut test = Test::with_page();
+    let address = "https://perso.it/";
+    test.tell([Event::Failed(address.into())]);
+    assert!(!test.window.has("La risposta si è interrotta"));
+    test.tell([Event::Visit(address.into())]);
+    assert!(test.window.has("La risposta si è interrotta"));
+    // Vale una volta sola.
+    test.window.click(RETRY);
+    test.tell([Event::Visit(address.into())]);
+    assert!(!test.window.has("La risposta si è interrotta"));
+}
+
 #[test]
 fn a_page_arriving_does_not_mix_with_a_new_address() {
     let mut test = Test::with_page();

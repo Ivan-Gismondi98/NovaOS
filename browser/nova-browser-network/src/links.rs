@@ -12,15 +12,17 @@ use crate::connection::{Connection, End, Stage};
 use crate::{Report, Server, System};
 
 /// Connessioni insieme: il limite del servizio di rete per ogni programma.
-const MAX_OPEN: usize = 8;
+const MAX_OPEN: usize = 32;
+/// Nomi cercati insieme, per lo stesso motivo.
+const MAX_RESOLVING: usize = 8;
 /// Con lo stesso server, come negli altri browser.
 const MAX_SAME: usize = 6;
 /// Connessioni che il motore può avere chiesto. Le altre si rifiutano subito.
-const MAX_ASKED: usize = 256;
+const MAX_ASKED: usize = 1024;
 /// Una connessione su cui la risposta è finita da tanto lascia il posto a chi attende.
 const IDLE: Duration = Duration::from_secs(3);
-/// Una richiesta rimasta indietro mentre una connessione con lo stesso server è libera non serve più: il motore ha usato
-/// quella.
+/// Una richiesta rimasta indietro mentre una connessione più recente con lo stesso server è libera non serve più: il
+/// motore ha usato quella.
 const USELESS: Duration = Duration::from_secs(10);
 /// Ogni quanto rivedere chi attende il proprio turno.
 const REVIEW: Duration = Duration::from_millis(500);
@@ -58,7 +60,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         loop {
             if must_stop.swap(false, Ordering::Acquire) {
                 for number in self.connections.keys().copied().collect::<Vec<_>>() {
-                    self.end(number, End::Broken);
+                    self.end(number, End::Stopped);
                 }
             }
             loop {
@@ -135,12 +137,16 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
         let Some(connection) = self.connections.remove(&number) else {
             return;
         };
-        if let End::Failed(reason) = end {
-            (self.report)(Report::Failed(connection.server, reason));
-        }
-        if !matches!(end, End::Done) {
-            self.replies.send(number, Reply::Broken);
-        }
+        let reply = match end {
+            End::Failed(reason) => {
+                (self.report)(Report::Failed(connection.server, reason));
+                Reply::Broken
+            }
+            End::Broken => Reply::Broken,
+            End::Stopped => Reply::Stopped,
+            End::Done => return,
+        };
+        self.replies.send(number, reply);
     }
 
     /// Avvia chi può cominciare, in ordine di arrivo.
@@ -180,9 +186,14 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             same += 1;
             // Il server può scegliere HTTP/2, e allora questa connessione basta: il motore la usa appena c'è.
             let is_undecided = connection.can_multiplex && other.can_multiplex && !other.is_open();
-            let is_enough = connection.can_multiplex && other.is_multiplexed;
+            // Se invece c'era già, il motore non può più usarla: il server ha chiesto di passare a un'altra.
+            let is_enough =
+                connection.can_multiplex && other.is_multiplexed && other.since > connection.since;
             let (last, was_received) = other.last;
-            let is_free = other.is_open() && was_received && last.elapsed() > IDLE;
+            let is_free = other.is_open()
+                && was_received
+                && last > connection.since
+                && last.elapsed() > IDLE;
             if is_undecided {
                 return Turn::Wait;
             }
@@ -196,6 +207,11 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             }
         }
         if same >= MAX_SAME {
+            return Turn::Wait;
+        }
+        let connections = self.connections.values();
+        let resolving = connections.filter(|other| matches!(other.stage, Stage::Resolving(_)));
+        if resolving.count() >= MAX_RESOLVING {
             return Turn::Wait;
         }
         let connections = self.connections.iter();

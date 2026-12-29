@@ -6,15 +6,21 @@
 //!
 //! Le connessioni le apre chi usa Servo, già cifrate, e i cookie valgono solo per il sito mostrato.
 
-use std::io;
+use std::error::Error as _;
+use std::{io, mem};
 use std::pin::Pin;
 use std::sync::OnceLock;
 use std::task::{Context, Poll};
 
 use futures::Future;
+use http::Method;
 use http::uri::Uri;
+use http_body_util::{BodyExt, Empty};
+use hyper::body::Incoming;
+use hyper_util::client::legacy::Error;
 use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::TokioIo;
+use log::debug;
 use net_traits::NetworkError;
 use net_traits::pub_domains::is_same_site;
 use net_traits::request::{Destination, Origin, Request};
@@ -24,6 +30,8 @@ use servo_base::id::WebViewId;
 use servo_url::{ImmutableOrigin, ServoUrl};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tower::Service;
+
+use crate::connector::{BoxedBody, ServoClient};
 
 /// Con chi collegarsi.
 #[derive(Clone, Debug)]
@@ -245,4 +253,47 @@ pub(crate) fn from_page(view: Option<WebViewId>, origin: &Origin, address: &Serv
 /// Un documento può usare i propri cookie con JavaScript: non se è dentro alla pagina di un altro sito.
 pub(crate) fn can_script(document: &ServoUrl) -> bool {
     is_shown_site(None, document)
+}
+
+/// L'utente ha fermato la pagina: chi apre le connessioni lo dice con `ConnectionAborted`.
+fn is_stopped(error: &Error) -> bool {
+    let mut next = error.source();
+    while let Some(error) = next {
+        let multiplexed = error.downcast_ref::<h2::Error>();
+        let inner = multiplexed.map_or_else(|| error.downcast_ref::<io::Error>(), |error| error.get_io());
+        if inner.is_some_and(|error| error.kind() == io::ErrorKind::ConnectionAborted) {
+            return true;
+        }
+        next = error.source();
+    }
+    false
+}
+
+/// Tentativi per una richiesta rimasta senza risposta.
+const ATTEMPTS: usize = 3;
+
+/// Invia una richiesta. Un server può chiudere una connessione mentre gliene arriva una nuova, e con HTTP/2 lo fa
+/// normalmente dopo un certo numero: chi legge soltanto e non ha un contenuto si ripete su un'altra connessione, come
+/// negli altri browser.
+pub(crate) async fn request(
+    client: &ServoClient,
+    mut request: http::Request<BoxedBody>,
+    has_body: bool,
+) -> Result<http::Response<Incoming>, Error> {
+    let can_repeat = !has_body && matches!(*request.method(), Method::GET | Method::HEAD);
+    for _ in 1..ATTEMPTS {
+        if !can_repeat {
+            break;
+        }
+        let mut copy = http::Request::new(Empty::new().map_err(|error| match error {}).boxed());
+        *copy.method_mut() = request.method().clone();
+        *copy.uri_mut() = request.uri().clone();
+        *copy.headers_mut() = request.headers().clone();
+        match client.request(mem::replace(&mut request, copy)).await {
+            // Se la connessione non si è aperta, il motivo è già noto.
+            Err(error) if !error.is_connect() && !is_stopped(&error) => debug!("richiesta da ripetere: {error:?}"),
+            result => return result,
+        }
+    }
+    client.request(request).await
 }

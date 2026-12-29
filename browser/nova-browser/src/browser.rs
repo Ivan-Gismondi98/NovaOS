@@ -58,6 +58,8 @@ const CHECK: Duration = Duration::from_secs(5);
 const LONGEST_LOAD: Duration = Duration::from_secs(60);
 /// Attesa più lunga di una pagina da un sito. Poi si può riprovare.
 const LONGEST_VISIT: Duration = Duration::from_secs(60);
+/// Tra due notizie del motore sulla stessa pagina, arrivate nell'ordine sbagliato.
+const UNCLAIMED: Duration = Duration::from_secs(2);
 /// Messaggi del motore letti prima di tornare agli eventi della finestra.
 const MAX_EVENTS: usize = 64;
 /// Domande di una pagina prima di offrire di non riceverne altre.
@@ -239,6 +241,9 @@ pub struct Browser {
     /// Server con cui questo motore ha avuto una connessione verificata, e quelli irraggiungibili.
     verified: HashSet<Server>,
     failures: HashMap<Server, Reason>,
+    /// Pagina non arrivata di cui il motore non ha ancora detto quale scheda la attende. Le due notizie vengono da thread
+    /// diversi, e questa può arrivare per prima.
+    unclaimed: Option<(String, Instant)>,
     /// Momenti da scrivere nel registro: l'avvio del motore, finché non mostra una pagina.
     started: Option<Instant>,
     opened_first: Option<Instant>,
@@ -304,6 +309,7 @@ impl Browser {
             longest_visit: LONGEST_VISIT,
             verified: HashSet::new(),
             failures: HashMap::new(),
+            unclaimed: None,
             started: None,
             opened_first: None,
             requests: HashSet::new(),
@@ -795,6 +801,7 @@ impl Browser {
         self.failure = Some(reason);
         self.verified.clear();
         self.failures.clear();
+        self.unclaimed = None;
         self.requests.clear();
         self.held.clear();
         self.everywhere(|browser| {
@@ -864,8 +871,8 @@ impl Browser {
         }
     }
 
-    /// Mostra perché una pagina non è arrivata.
-    fn miss(&mut self, address: String) {
+    /// Mostra perché una pagina non è arrivata. Falso se questa scheda non la attendeva.
+    fn miss(&mut self, address: String) -> bool {
         // Prima ne può essere stata chiesta un'altra.
         if self
             .tab
@@ -873,7 +880,7 @@ impl Browser {
             .take_if(|(visited, _)| *visited == address)
             .is_none()
         {
-            return;
+            return false;
         }
         self.tab.is_loading = false;
         self.tab.waiting = None;
@@ -887,6 +894,7 @@ impl Browser {
         if self.tab.shown == Shown::Page {
             self.show(Shown::Notice(Notice::Lost(address, cause)));
         }
+        true
     }
 
     /// Smette di aspettare un sito che non risponde. Vero se lo ha fatto.
@@ -918,12 +926,22 @@ impl Browser {
                 self.tab.is_loading = !self.tab.is_stopped;
                 // Il motore ha fatto la sua parte: ora si attende il sito.
                 self.tab.opened = None;
-                self.tab.visit = Some((address, Instant::now()));
+                self.tab.visit = Some((address.clone(), Instant::now()));
                 self.stop_again();
+                let unclaimed = self.unclaimed.take();
+                if unclaimed
+                    .is_some_and(|(missed, start)| missed == address && start.elapsed() < UNCLAIMED)
+                {
+                    self.miss(address);
+                }
             }
             Event::Failed(address) => {
                 self.hear();
-                self.everywhere(|browser| browser.miss(address.clone()));
+                let mut is_awaited = false;
+                self.everywhere(|browser| is_awaited |= browser.miss(address.clone()));
+                if !is_awaited {
+                    self.unclaimed = Some((address, Instant::now()));
+                }
             }
             Event::Opened(tab) => self.add_tab(tab)?,
             Event::Sites(sites) => self.sites = sites,

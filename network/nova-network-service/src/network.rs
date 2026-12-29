@@ -25,13 +25,13 @@ use crate::guard::Guard;
 use crate::messages::Messages;
 use crate::tunnel::Tunnel;
 
-/// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 64 oggetti a processo e ciascuna
-/// ne usa tre.
-const MAX_CONNECTIONS: usize = 16;
-const MAX_PER_CLIENT: usize = 8;
+/// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 256 oggetti a processo e ciascuna
+/// ne usa tre. Un client può dover attendere tutte le proprie insieme: al massimo 64 oggetti.
+const MAX_CONNECTIONS: usize = 48;
+const MAX_PER_CLIENT: usize = 32;
 /// Nomi in corso di traduzione, in tutto e per ogni client.
-const MAX_LOOKUPS: usize = 8;
-const MAX_LOOKUPS_PER_CLIENT: usize = 4;
+const MAX_LOOKUPS: usize = 16;
+const MAX_LOOKUPS_PER_CLIENT: usize = 8;
 /// Porte in ascolto, in tutto e per ogni client. Il servizio attende anche sui loro canali.
 const MAX_LISTENERS: usize = 8;
 const MAX_LISTENERS_PER_CLIENT: usize = 4;

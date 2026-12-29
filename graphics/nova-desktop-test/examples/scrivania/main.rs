@@ -1359,6 +1359,8 @@ fn mario_choices(session: &mut Session) -> Outcome {
 
 /// Siti che rispondono male, e la rete che manca.
 fn mario_troubles(session: &mut Session) -> Outcome {
+    // Il server non risponde alla prima richiesta, e il motore la ripete.
+    open_site(session, "negozio.prova/distratto", "Distratto - ", "distratto")?;
     open_site(session, "negozio.prova/tagliato", "Tagliato - ", "tagliato")?;
     visit(session, "negozio.prova/infinito")?;
     session.browse("Infinito - ")?;

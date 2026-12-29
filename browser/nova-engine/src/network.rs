@@ -29,7 +29,8 @@ struct State {
     /// Byte che si possono ancora inviare.
     room: u32,
     has_ended: bool,
-    is_broken: bool,
+    /// Perché si è interrotta.
+    broken: Option<io::ErrorKind>,
     /// Chi attende di aprire o di leggere, e chi di inviare.
     reader: Option<Waker>,
     writer: Option<Waker>,
@@ -45,10 +46,6 @@ struct Links {
 pub(crate) struct Network {
     output: Output,
     links: Arc<Mutex<Links>>,
-}
-
-fn broken() -> io::Error {
-    io::ErrorKind::ConnectionReset.into()
 }
 
 impl Network {
@@ -131,8 +128,12 @@ impl Network {
                 state.has_ended = true;
                 state.reader.take()
             }
-            Reply::Broken => {
-                state.is_broken = true;
+            Reply::Broken | Reply::Stopped => {
+                // Con `ConnectionAborted` le richieste non si ripetono: vedere `third_party/servo-net/nova.rs`.
+                state.broken = Some(match reply {
+                    Reply::Stopped => io::ErrorKind::ConnectionAborted,
+                    _ => io::ErrorKind::ConnectionReset,
+                });
                 if let Some(waker) = state.writer.take() {
                     waker.wake();
                 }
@@ -161,7 +162,7 @@ impl Link {
     ) -> Poll<io::Result<T>> {
         match self.network.links().open.get_mut(&self.number) {
             Some(state) => action(state),
-            None => Poll::Ready(Err(broken())),
+            None => Poll::Ready(Err(io::ErrorKind::ConnectionReset.into())),
         }
     }
 
@@ -171,7 +172,7 @@ impl Link {
 
     fn poll_open(&self, context: &mut Context<'_>) -> Poll<io::Result<bool>> {
         self.with(|state| {
-            if state.is_broken {
+            if state.broken.is_some() {
                 return Poll::Ready(Err(io::ErrorKind::ConnectionRefused.into()));
             }
             if let Some(is_multiplexed) = state.opened {
@@ -192,8 +193,8 @@ impl AsyncRead for Link {
         let read = ready!(self.with(|state| {
             let Some(part) = state.incoming.front() else {
                 // Ciò che è arrivato prima dell'interruzione vale ancora.
-                if state.is_broken {
-                    return Poll::Ready(Err(broken()));
+                if let Some(kind) = state.broken {
+                    return Poll::Ready(Err(kind.into()));
                 }
                 if state.has_ended {
                     return Poll::Ready(Ok(0));
@@ -234,8 +235,8 @@ impl AsyncWrite for Link {
             return Poll::Ready(Ok(0));
         }
         let count = ready!(self.with(|state| {
-            if state.is_broken {
-                return Poll::Ready(Err(broken()));
+            if let Some(kind) = state.broken {
+                return Poll::Ready(Err(kind.into()));
             }
             if state.room == 0 {
                 state.writer = Some(context.waker().clone());
