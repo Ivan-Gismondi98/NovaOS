@@ -20,7 +20,7 @@ use nova_net_protocol::Status;
 use nova_permissions::{Evaluation, Resource, Resources};
 use nova_sound::Direction;
 
-pub use memory::MemoryLevel;
+pub use memory::{MemoryAlert, MemoryLevel};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
 pub const PROTOCOL: u32 = 0x4150_0002;
@@ -98,6 +98,8 @@ pub enum Request<'a> {
     GetMachineUsage,
     /// Come sopra, per l'applicazione avviata con questo numero, o per la scrivania se è [`DESKTOP`].
     GetUsage(u32),
+    /// Chiede quanta memoria resta alla sessione. Risposta: [`Reply::MemoryLevel`].
+    GetMemoryLevel,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +120,7 @@ pub enum Reply {
     Usage(Usage),
     /// Assente se non si sa.
     SecureBoot(Option<bool>),
+    MemoryLevel(MemoryLevel),
     Refused(Refusal),
 }
 
@@ -347,6 +350,7 @@ impl<'a> Request<'a> {
             Self::CanSuspend => (19, Some(0)),
             Self::Suspend => (20, Some(0)),
             Self::GetSecureBoot => (21, Some(0)),
+            Self::GetMemoryLevel => (22, Some(0)),
         };
         Some((kind, length?))
     }
@@ -396,6 +400,7 @@ impl<'a> Request<'a> {
             19 if data.is_empty() => Self::CanSuspend,
             20 if data.is_empty() => Self::Suspend,
             21 if data.is_empty() => Self::GetSecureBoot,
+            22 if data.is_empty() => Self::GetMemoryLevel,
             _ => return None,
         })
     }
@@ -431,6 +436,7 @@ impl Reply {
             Self::Usage(usage) => (107, write(buffer, &usage.encode(), "")),
             Self::SecureBoot(Some(is_active)) => (109, write(buffer, &[u8::from(*is_active)], "")),
             Self::SecureBoot(None) => (109, Some(0)),
+            Self::MemoryLevel(level) => (110, write(buffer, &[*level as u8], "")),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
         Some((kind, length?))
@@ -486,6 +492,12 @@ impl Reply {
                 Self::SecureBoot(Some(flag(*is_active)?))
             }
             107 => Self::Usage(Usage::decode(data.try_into().ok()?)),
+            110 => {
+                let [level] = data else {
+                    return None;
+                };
+                Self::MemoryLevel(*MemoryLevel::ALL.get(usize::from(*level))?)
+            }
             _ => return None,
         })
     }
@@ -609,6 +621,7 @@ mod tests {
             Request::KeepRestored,
             Request::GetNetwork,
             Request::GetMachineUsage,
+            Request::GetMemoryLevel,
             Request::GetUsage(7),
             Request::ShowPicture("Viaggi/Città/foto 1.jpg"),
             Request::OpenSettings("copie"),
@@ -662,6 +675,7 @@ mod tests {
                 name: "editor".into(),
             },
             Reply::Network(None),
+            Reply::MemoryLevel(MemoryLevel::AlmostFull),
             Reply::Usage(Usage {
                 processor: u64::MAX,
                 pages: 1,

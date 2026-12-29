@@ -20,6 +20,8 @@ Con la [0288](0288-avviso-di-memoria-quasi-piena.md) il kernel avvisa quando la 
 | Come arriva | Un evento del servizio grafico, `MemoryLow` | I programmi leggono già quel canale. Quelli che non lo conoscono, come i programmi per Linux, lo tralasciano |
 | Che cosa libera ogni applicazione | `nova-ui` lascia immagine, icone e testi, e li rifà al primo cambiamento. L'applicazione può aggiungere altro con `Application::free_memory` | Vale per tutte senza modificarle. RustyFiles lascia anche le miniature che non si vedono |
 | Blocchi da 1 MiB in su | Hanno pagine proprie, per ogni programma di NOVA OS | Prima un'immagine liberata restava al programma, perché attorno c'era altro ancora in uso: la richiesta non dava nulla |
+| Che cosa sa l'utente | Se dopo tre secondi la memoria è ancora quasi piena, una notifica nomina le due applicazioni più grandi e apre RustyMonitor. Al massimo una ogni dieci minuti | Prima si prova a rimediare senza disturbare. Con Non disturbare arriva solo nell'elenco |
+| RustyMonitor | Una riga dice se la memoria per le applicazioni è normale, scarsa o quasi piena | Il grafico riguarda tutto il computer, che può averne ancora |
 | Programmi in esecuzione | Mai chiusi né sospesi | Scelta del piano: nessuno perde il proprio lavoro |
 
 Le anteprime del servizio grafico restano escluse: esistono solo mentre il loro pannello è aperto.
@@ -34,6 +36,7 @@ Le anteprime del servizio grafico restano escluse: esistono solo mentre il loro 
 - La prima modifica a una finestra che ha liberato l'immagine la ridisegna tutta.
 - Un programma che chiede e libera di continuo blocchi grandi chiama il kernel ogni volta. Il costo in 4K va misurato su un computer fisico.
 - Le due immagini condivise con il servizio grafico restano: servono a mostrare la finestra e la sua anteprima.
+- Con pochissima memoria la notifica può non riuscire ad aprire RustyMonitor, che come ogni applicazione ne chiede 32 MiB liberi.
 - La memoria che un'applicazione non sa di poter liberare resta occupata.
 
 ## Verifica

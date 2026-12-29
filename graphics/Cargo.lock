@@ -2826,6 +2826,7 @@ dependencies = [
  "nova-abi",
  "nova-app-client",
  "nova-app-manifest",
+ "nova-app-protocol",
  "nova-display-client",
  "nova-display-protocol",
  "nova-preferences",

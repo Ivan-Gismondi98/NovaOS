@@ -1721,8 +1721,15 @@ fn mario_full_memory(session: &mut Session) -> Outcome {
     session.look("ridotta")?;
     for count in 1..=MANY_SHOTS {
         session.print()?;
-        session.look(&format!("immagine-{count}"))?;
+        // Con l'ultima arriva l'avviso, e non si sa quale si vede prima.
+        if count < MANY_SHOTS {
+            session.look(&format!("immagine-{count}"))?;
+        }
     }
+    session.fill_memory()?;
+    session.look("avviso")?;
+    session.click(Part::Banner, "Chiudi l'avviso")?;
+    session.look("letto")?;
     session.click(Part::Dock, "Appunti")?;
     // Fermo sul dock ne mostrerebbe l'anteprima.
     session.point_at(100, 300)?;

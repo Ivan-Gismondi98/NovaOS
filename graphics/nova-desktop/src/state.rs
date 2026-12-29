@@ -24,7 +24,7 @@ use crate::dock::{self, ALL, TRASH};
 use crate::documents::{Document, Documents, MAX_DOCUMENTS, folded, matches as has_text};
 use crate::edit::{self, DockLook, EDIT, Editing, Hold, ORDER, Shown};
 use crate::find::{self, Found, QUERY};
-use crate::installed::{FILES, PHOTOS, SETTINGS, SHOT};
+use crate::installed::{FILES, MONITOR, PHOTOS, SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FOLDER, FORCE,
@@ -413,6 +413,29 @@ impl State {
         }
         self.running.retain(|(running, _)| *running != id);
         self.leave_peek();
+    }
+
+    /// La memoria è quasi piena. Le applicazioni sono quelle che ne usano di più, zero se mancano. La notifica apre
+    /// RustyMonitor.
+    pub fn memory_is_low(&mut self, heaviest: [u32; 2]) {
+        let known = |id: &u32| self.running.iter().any(|(running, _)| running == id);
+        let mut names: Vec<_> = heaviest
+            .iter()
+            .filter(|id| known(id))
+            .map(|id| self.owner(*id))
+            .collect();
+        names.dedup();
+        let who = match &names[..] {
+            [] => String::new(),
+            [one] => format!("{one} ne usa di più. "),
+            [one, other, ..] => format!("{one} e {other} ne usano di più. "),
+        };
+        let text = format!("{who}Salva il tuo lavoro e chiudi ciò che non ti serve.");
+        self.warn(
+            "La memoria è quasi piena".into(),
+            &text,
+            Some(MONITOR.into()),
+        );
     }
 
     pub fn apply(&mut self, news: News) {

@@ -16,6 +16,34 @@ pub enum MemoryLevel {
     AlmostFull,
 }
 
+/// Arriva alla scrivania, senza essere richiesto, quando la memoria è quasi piena anche dopo che le applicazioni hanno
+/// liberato ciò che potevano.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoryAlert {
+    /// Numeri delle applicazioni che ne usano di più, dalla prima. Quelli assenti sono zero.
+    pub heaviest: [u32; 2],
+}
+
+impl MemoryAlert {
+    pub const KIND: u32 = 202;
+    pub const LENGTH: usize = 8;
+
+    #[must_use]
+    pub fn encode(self) -> [u8; Self::LENGTH] {
+        let [first, second] = self.heaviest;
+        (u64::from(first) | u64::from(second) << 32).to_le_bytes()
+    }
+
+    #[must_use]
+    pub fn decode(kind: u32, data: &[u8]) -> Option<Self> {
+        let data = data.try_into().ok().filter(|_| kind == Self::KIND)?;
+        let both = u64::from_le_bytes(data);
+        Some(Self {
+            heaviest: [both as u32, (both >> 32) as u32],
+        })
+    }
+}
+
 /// Percentuali libere sotto cui si passa al livello seguente.
 const WORSE: [u64; 2] = [15, 7];
 /// Punti in più che servono per tornare indietro.
@@ -88,6 +116,16 @@ mod tests {
             assert_eq!(level, expected, "{pages}");
             assert!(level.range(1000).contains(&pages), "{pages}");
         }
+    }
+
+    #[test]
+    fn alerts_survive_the_round_trip() {
+        for heaviest in [[0, 0], [7, 0], [u32::MAX, 3]] {
+            let alert = MemoryAlert { heaviest };
+            assert_eq!(MemoryAlert::decode(202, &alert.encode()), Some(alert));
+        }
+        assert_eq!(MemoryAlert::decode(200, &[0; 8]), None);
+        assert_eq!(MemoryAlert::decode(202, &[0; 9]), None);
     }
 
     #[test]
