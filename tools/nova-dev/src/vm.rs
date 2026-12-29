@@ -252,6 +252,7 @@ pub(crate) fn boot(
         Devices::Screens => Some(screen::check),
         Devices::KernelScreen => Some(messages::check),
         Devices::Inputs => Some(input::check),
+        Devices::Ps2 => Some(input::check_ps2),
         Devices::Usb => Some(usb::check),
         Devices::UsbSound => Some(usb::check_sound),
         Devices::UsbDisks => Some(usb::check_disks),
@@ -961,6 +962,10 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 let device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
                 add("-device", device);
             }
+            let control = option_value(&qmp::path(directory))?;
+            add("-qmp", format!("unix:{control},server=on,wait=off"));
+        }
+        Devices::Ps2 => {
             let control = option_value(&qmp::path(directory))?;
             add("-qmp", format!("unix:{control},server=on,wait=off"));
         }

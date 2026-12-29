@@ -9,8 +9,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use nova_abi::{
-    Call, CallError, DEFAULT_STACK_PAGES, FOREVER, INTERRUPTION, MANY_THREADS, MAX_DATA,
-    MAX_HANDLES, MAX_LOG, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION,
+    Call, CallError, DEFAULT_STACK_PAGES, DevicePort, FOREVER, INTERRUPTION, MANY_THREADS,
+    MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT, MESSAGE_VERSION,
     MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Rights, START_VERSION,
     ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
 };
@@ -167,6 +167,16 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             };
             process.write(second, &mode.encode())?;
             Ok(address)
+        }
+        Call::ReadPort => {
+            let port = DevicePort::from_number(second).ok_or(CallError::Argument)?;
+            process.control(first)?.read_port(port).map(u64::from)
+        }
+        Call::WritePort => {
+            let port = DevicePort::from_number(second).ok_or(CallError::Argument)?;
+            let value = u8::try_from(third).map_err(|_| CallError::Argument)?;
+            process.control(first)?.write_port(port, value)?;
+            Ok(0)
         }
         Call::ConnectInterrupt => {
             let control = process.control(first)?;

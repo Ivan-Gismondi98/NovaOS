@@ -1474,6 +1474,7 @@ dependencies = [
  "nova-evdev",
  "nova-input",
  "nova-input-server",
+ "nova-ps2",
  "nova-rt",
  "nova-virtio",
 ]
@@ -1877,6 +1878,14 @@ dependencies = [
  "nova-rt",
  "nova-vfs",
  "rustc-std-workspace-core",
+]
+
+[[package]]
+name = "nova-ps2"
+version = "0.0.0"
+dependencies = [
+ "nova-evdev",
+ "nova-input",
 ]
 
 [[package]]

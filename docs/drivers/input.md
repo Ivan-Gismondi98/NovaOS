@@ -1,6 +1,6 @@
 # Tastiere, mouse e schermi tattili
 
-Un dispositivo di input invia eventi: tasti, pulsanti, movimenti, posizioni, rotellina e dita. Chi li riceve parla sempre lo stesso protocollo, `drivers/nova-input`, qualunque sia il driver. `drivers/nova-input-driver` serve i dispositivi virtuali VirtIO di QEMU, i cui eventi sono tradotti da `drivers/nova-evdev`; `drivers/nova-usb-driver` serve quelli [USB](usb.md). La consegna al client è in comune, in `drivers/nova-input-server`. I programmi usano `drivers/nova-input-client`. Le scelte e i motivi sono nella decisione [0057](../decisions/0057-dispositivi-di-input.md).
+Un dispositivo di input invia eventi: tasti, pulsanti, movimenti, posizioni, rotellina e dita. Chi li riceve parla sempre lo stesso protocollo, `drivers/nova-input`, qualunque sia il driver. `drivers/nova-input-driver` serve i dispositivi virtuali VirtIO di QEMU, i cui eventi sono tradotti da `drivers/nova-evdev`, e tastiera e mouse [PS/2](#tastiera-e-touchpad-ps2), con `drivers/nova-ps2`; `drivers/nova-usb-driver` serve quelli [USB](usb.md). La consegna al client è in comune, in `drivers/nova-input-server`. I programmi usano `drivers/nova-input-client`. Le scelte e i motivi sono nelle decisioni [0057](../decisions/0057-dispositivi-di-input.md) e [0277](../decisions/0277-tastiera-e-touchpad-ps2.md).
 
 Il driver non conosce finestre, disposizione della tastiera né gesti: spettano al servizio grafico, che è l'unico a raggiungerlo: vedere [Finestre](../display/finestre.md#input). Un'applicazione non deve mai ricevere questo canale, perché vedrebbe tutto ciò che l'utente scrive. Nessun dispositivo fisico è stato provato.
 
@@ -22,6 +22,19 @@ Il driver non conosce finestre, disposizione della tastiera né gesti: spettano 
 
 **Un solo destinatario.** Gli altri client ricevono `BUSY`. Chi subentra non viene a sapere nulla di ciò che è accaduto prima, nemmeno il rilascio di un tasto premuto per il precedente.
 
+## Tastiera e touchpad PS/2
+
+Sono quelli interni di quasi tutti i portatili non recenti. Il kernel presenta il loro controller come un [dispositivo](../kernel/dispositivi.md#controller-ps2), che il driver prepara così:
+
+1. ferma tastiera e mouse, e scarta ciò che resta dall'avvio;
+2. spegne gli interrupt del controller, che NOVA OS non usa;
+3. ripristina il mouse e gli chiede se ha rotellina e altri pulsanti;
+4. riattiva la tastiera, poi legge lo stato del controller ogni millisecondo durante l'uso, e ogni 8 quando nessuno scrive da un po'.
+
+Se il mouse manca o non risponde, la tastiera funziona lo stesso. Se un byte va perso, i tasti premuti risultano rilasciati e il driver riprende dal movimento successivo.
+
+Il touchpad si comporta come un mouse: un dito muove il puntatore e i pulsanti funzionano. Gesti con più dita, scorrimento e tocco al posto del clic dipendono da ciò che il touchpad fa da sé.
+
 ## Prove
 
 Su Linux: ogni tasto ha un solo codice, eventi completi e alterati, gruppi, fila piena, dita che si alzano e si riabbassano, posizioni impossibili.
@@ -34,8 +47,12 @@ In QEMU, scenario `input`. Mentre la macchina è accesa, `cargo nova` aziona qua
 - un nuovo client mentre due tasti sono premuti;
 - mouse con cinque pulsanti e rotellina, tavoletta, due dita insieme su uno schermo tattile.
 
+Lo scenario `ps2` aziona allo stesso modo la tastiera e il mouse PS/2 della macchina: ogni tasto, più tasti tenuti premuti, movimenti, pulsanti e rotellina. Controlla anche che il kernel rifiuti i comandi vietati.
+
 ## Limiti attuali
 
+- Un mouse PS/2 collegato a computer acceso non viene riconosciuto.
+- Alcuni touchpad recenti usano un altro collegamento, I2C, che NOVA OS non conosce.
 - Le spie della tastiera, come quella di Bloc Maiusc, non si accendono.
 - Mancano i tasti multimediali che non fanno parte della pagina 7, come quelli di riproduzione.
 - QEMU scarta un gruppo di cambiamenti se il driver non ha lasciato abbastanza posti, e non lo comunica. Il driver lo suppone quando ne restano pochi, e in quel caso segnala una perdita; un solo gruppo con più di 64 cambiamenti sparirebbe senza avviso.

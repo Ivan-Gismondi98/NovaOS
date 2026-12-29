@@ -8,7 +8,8 @@ use core::time::Duration;
 use nova_input::{Button, Description, Event, EventKind, MAX_POSITION, NOTCH, Phase};
 use nova_input_client::{Events, Input, InputError};
 use nova_input_driver::MANIFEST;
-use nova_rt::device::Device;
+use nova_rt::CallError;
+use nova_rt::device::{Device, DevicePort};
 use nova_rt::ipc::{self, wait};
 use nova_rt::process::Program;
 
@@ -133,6 +134,93 @@ pub(crate) fn use_inputs(handle: u64) {
     }
 }
 
+/// Tastiera e mouse sono un solo dispositivo.
+pub(crate) fn use_ps2(handle: u64) {
+    let kernel = channel(handle);
+    let [Some(manager), Some(driver), Some(device), None] =
+        ok(kernel.receive(&mut [], None)).handles
+    else {
+        panic!("programmi assenti");
+    };
+    let (manager, driver) = (Program(manager), Program(driver));
+    let device = Device(device);
+    check_ports(&device);
+    let description = Description {
+        has_keys: true,
+        has_motion: true,
+        has_buttons: true,
+        has_wheel: true,
+        ..Description::default()
+    };
+
+    let session = Session::start(&manager, &device);
+    session.add_driver(&MANIFEST, &driver, [0; 2]);
+    let mut reader = Reader::open(connect(&session, description));
+    let other = connect(&session, description);
+    let _ = nova_rt::log("Tastiera pronta");
+    check_keys(&mut reader);
+    check_times(&mut reader);
+    check_held_keys(reader, other);
+
+    let mut reader = Reader::open(connect(&session, description));
+    let _ = nova_rt::log("Mouse pronto");
+    let mut count = 0;
+    let mut received = || {
+        count += 1;
+        let _ = nova_rt::log_format(format_args!("Azioni ricevute: {count}"));
+    };
+    reader.expect(&[EventKind::Moved { x: 5, y: -7 }, button(Button::Left, true)]);
+    received();
+    // Il dispositivo divide un movimento lungo.
+    let mut rest = -300;
+    while rest != 0 {
+        match reader.next().kind {
+            EventKind::Moved { x: x @ ..0, y: 0 } if x >= rest => rest -= x,
+            other => panic!("evento {other:?} invece del movimento"),
+        }
+    }
+    received();
+    reader.expect(&[button(Button::Left, false)]);
+    received();
+    for other in &Button::ALL[1..] {
+        for is_pressed in [true, false] {
+            reader.expect(&[button(*other, is_pressed)]);
+            received();
+        }
+    }
+    for y in [-NOTCH, NOTCH] {
+        reader.expect(&[EventKind::Scrolled { x: 0, y }]);
+        received();
+    }
+    let _ = nova_rt::log("Mouse provato");
+    session.close(&device);
+    drop(reader);
+
+    // Un altro driver riparte da un controller già usato.
+    let session = Session::start(&manager, &device);
+    session.add_driver(&MANIFEST, &driver, [0; 2]);
+    let mut reader = Reader::open(connect(&session, description));
+    let _ = nova_rt::log("Secondo driver pronto");
+    reader.expect(&[key(A, true)]);
+    reader.expect(&[key(A, false)]);
+    let _ = nova_rt::log("Secondo driver provato");
+    session.close(&device);
+}
+
+/// Il controller non può riavviare il computer né raggiungere la memoria, qualunque cosa chieda il driver.
+fn check_ports(device: &Device) {
+    let control = ok(device.open());
+    for command in [0xfe, 0xf0, 0xd1, 0xd0, 0xc0] {
+        let result = control.write_port(DevicePort::Command, command);
+        assert!(
+            result == Err(CallError::Rights),
+            "comando {command:#x} accettato"
+        );
+    }
+    assert!(control.map_registers(0).is_err() && control.map_memory(4096).is_err());
+    let _ = nova_rt::log("Comandi pericolosi rifiutati");
+}
+
 fn connect(session: &Session, expected: Description) -> Input {
     let input = Input::new(session.connect(MANIFEST.name));
     let found = done(input.describe());
@@ -159,7 +247,11 @@ fn use_keyboard(session: &Session) -> Input {
     check_times(&mut reader);
     check_loss(&mut reader);
 
-    // Un nuovo client non sa nulla dei tasti premuti per il precedente.
+    check_held_keys(reader, other)
+}
+
+/// Un nuovo client non sa nulla dei tasti premuti per il precedente.
+fn check_held_keys(mut reader: Reader, other: Input) -> Input {
     let _ = nova_rt::log("Tasti da tenere premuti");
     reader.expect(&[key(SHIFT, true)]);
     reader.expect(&[key(A, true)]);

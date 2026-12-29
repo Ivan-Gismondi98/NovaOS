@@ -427,3 +427,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0270](0270-pulsanti-delle-finestre.md) | I pulsanti delle finestre sono sfere di vetro, a sinistra o a destra | Approvata; dettagli da rivedere |
 | [0275](0275-voce-naturale.md) | Voce naturale del lettore dello schermo | Voce approvata, dettagli da rivedere |
 | [0276](0276-messaggi-del-kernel-sullo-schermo.md) | Messaggi del kernel sullo schermo | Approvata per delega, da rivedere |
+| [0277](0277-tastiera-e-touchpad-ps2.md) | Tastiera e touchpad PS/2 | Approvata per delega, da rivedere |

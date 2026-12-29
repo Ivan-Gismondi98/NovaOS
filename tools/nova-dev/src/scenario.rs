@@ -67,6 +67,8 @@ pub(crate) enum Devices {
     Screens,
     /// Tastiera, mouse, tavoletta e schermo tattile, usati da questo programma.
     Inputs,
+    /// Tastiera e mouse PS/2 del computer simulato, usati da questo programma.
+    Ps2,
     /// Un controller USB, con tastiera e mouse, usati da questo programma.
     Usb,
     /// Un controller USB con una tastiera e una chiavetta, tolta e poi sostituita da un'altra.
@@ -1278,6 +1280,28 @@ pub(crate) const ALL: &[Scenario] = &[
             "Mouse provato",
             "Tavoletta provata",
             "Schermo tattile provato",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "ps2",
+        description: "tastiera e mouse PS/2, come quelli interni dei portatili",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Ps2,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Controller PS/2 presente",
+            "Comandi pericolosi rifiutati",
+            "Tastiera PS/2 e mouse o touchpad",
+            "Tasti ricevuti: 105",
+            "Istanti provati",
+            "Tastiera provata",
+            "Mouse provato",
+            "Secondo driver provato",
             KERNEL_FINISHED,
         ],
     },
