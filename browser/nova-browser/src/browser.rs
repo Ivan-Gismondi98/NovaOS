@@ -21,17 +21,17 @@ use nova_ui::{
 use crate::address::{
     SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse, server, shown,
 };
-use crate::choices::{Choices, MAX_FAVORITES, SEARCHES};
+use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
 use crate::downloads::{self, Downloads, Keeper, Reception};
 use crate::keys;
 use crate::pages;
 use crate::settings::{
-    ASK_AGAIN, FORGET, FORGET_SITE, NOTIFICATIONS, SEARCH, SETTINGS_LIST, TRACE,
+    ASK_AGAIN, FORGET, FORGET_SITE, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST, SMALLER, TRACE,
 };
 use crate::view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, DIALOG, FAVORITE, FORWARD,
     LISTED, MENU, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR,
-    START_LIST, TAB, UNFAVORITE,
+    START_LIST, TAB, UNFAVORITE, ZOOM,
 };
 
 /// Il motore, dopo l'avvio. Un errore dice che non si può più usare.
@@ -173,6 +173,9 @@ pub(crate) struct Tab {
     /// Domande di questa pagina finora.
     asked: u32,
     is_muted: bool,
+    /// Ingrandimento scelto per questa scheda, e quello che il motore usa. Assente finché il motore non parla della scheda.
+    zoom: Option<u16>,
+    told_zoom: Option<u16>,
     /// Il motore ha una sua pagina, a cui si può tornare.
     is_drawn: bool,
     /// Scheda con la pagina che ha aperto questa.
@@ -197,6 +200,8 @@ impl Tab {
             questions: VecDeque::new(),
             asked: 0,
             is_muted: false,
+            zoom: None,
+            told_zoom: None,
             is_drawn: false,
             opener: None,
         }
@@ -864,6 +869,7 @@ impl Browser {
             tab.questions.clear();
             tab.page.picture = None;
             tab.is_drawn = false;
+            tab.told_zoom = None;
             (tab.page.has_back, tab.page.has_forward) = (false, false);
             tab.cursor = PageCursor::Arrow;
             // La pagina iniziale non ha bisogno del motore.
@@ -1123,6 +1129,8 @@ impl Browser {
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
                 self.tab.page.has_forward = has_forward;
+                self.tab.told_zoom.get_or_insert(100);
+                self.tell_zoom();
                 self.describe();
             }
             Event::Loading => self.tab.is_loading = !self.tab.is_stopped,
@@ -1322,7 +1330,9 @@ impl Browser {
     fn act_settings(&mut self, id: WidgetId) -> bool {
         let place =
             |list: WidgetId, count: usize| (0..count).find(|index| id == list.item(*index as u32));
-        if let Some(index) = place(SEARCH, SEARCHES.len()) {
+        if id == LARGER || id == SMALLER {
+            self.change_common_zoom(id == LARGER);
+        } else if let Some(index) = place(SEARCH, SEARCHES.len()) {
             let result = self.choices.set_search(index);
             self.keep(result);
         } else if let Some(index) = place(TRACE, 3) {
@@ -1407,6 +1417,14 @@ impl Browser {
             keys::RIGHT if is_alt => self.go_forward(),
             keys::T if is_control => self.open_tab(),
             keys::D if is_control => self.switch_favorite(),
+            // Il + può chiedere il tasto delle maiuscole.
+            _ if keys::PLUS.contains(&code) && modifiers.control && !modifiers.alt => {
+                self.set_zoom(Some(next_zoom(self.zoom(), true)));
+            }
+            _ if keys::MINUS.contains(&code) && is_control => {
+                self.set_zoom(Some(next_zoom(self.zoom(), false)));
+            }
+            _ if keys::ZERO.contains(&code) && is_control => self.set_zoom(None),
             keys::W if is_control => self.close_tab(self.visible),
             keys::TAB | keys::PAGE_DOWN if is_control => self.select_beside(1),
             keys::PAGE_UP if is_control => self.select_beside(-1),
@@ -1428,6 +1446,37 @@ impl Browser {
             _ => return false,
         }
         true
+    }
+
+    /// Ingrandimento della pagina che si vede.
+    pub(crate) fn zoom(&self) -> u16 {
+        self.tab.zoom.unwrap_or(self.choices.zoom())
+    }
+
+    fn tell_zoom(&mut self) {
+        let zoom = self.zoom();
+        if self.tab.told_zoom.is_some_and(|told| told != zoom) {
+            self.tab.told_zoom = Some(zoom);
+            self.send(Command::Zoom(zoom));
+        }
+    }
+
+    /// Solo per la scheda che si vede. Senza un valore torna quello di tutte.
+    fn set_zoom(&mut self, zoom: Option<u16>) {
+        self.tab.zoom = zoom.filter(|zoom| *zoom != self.choices.zoom());
+        self.tell_zoom();
+    }
+
+    /// Per tutte le schede, anche le prossime.
+    fn change_common_zoom(&mut self, is_larger: bool) {
+        let result = self
+            .choices
+            .set_zoom(next_zoom(self.choices.zoom(), is_larger));
+        self.keep(result);
+        self.everywhere(|browser| {
+            browser.tab.zoom = None;
+            browser.tell_zoom();
+        });
     }
 
     fn edit_address(&mut self) {
@@ -1641,6 +1690,7 @@ impl Application for Browser {
             }
             Action::Activate(downloads::STOP) => self.stop_download(),
             Action::Activate(downloads::PLACE) => self.downloads.place(),
+            Action::Activate(ZOOM) => self.set_zoom(None),
             Action::Activate(REFUSE) => self.decide_notifications(false),
             Action::Activate(MUTE) => {
                 self.reply(Answer::Dismiss);

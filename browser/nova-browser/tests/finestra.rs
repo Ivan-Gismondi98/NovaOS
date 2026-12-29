@@ -16,8 +16,8 @@ use comune::Window;
 use nova_browser::{
     ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FORGET,
     FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, REFUSE, RELOAD,
-    REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, STAR, STOP, TAB, TRACE,
-    UNFAVORITE,
+    REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE,
+    UNFAVORITE, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -1133,6 +1133,40 @@ fn the_traces_of_the_sites_can_be_erased() {
     test.window.visit("nova:impostazioni");
     test.window.key(W, CONTROL);
     assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+#[test]
+fn pages_grow_and_shrink() {
+    const PLUS: u16 = 0x30;
+    const ZERO: u16 = 0x27;
+    let mut test = Test::with_page();
+    test.window.key(PLUS, CONTROL);
+    test.window.key(PLUS, CONTROL);
+    assert_eq!(test.commands(), [Command::Zoom(110), Command::Zoom(125)]);
+    assert!(test.window.has("125%"));
+    // Resta nella scheda, anche con un'altra pagina.
+    test.arrive("testo.html", "Testo", true);
+    assert!(test.window.has("125%") && test.commands().is_empty());
+    test.window.key(ZERO, CONTROL);
+    assert_eq!(test.commands(), [Command::Zoom(100)]);
+    assert!(test.window.find(ZOOM).is_none());
+
+    // Quello di tutte vale anche per le prossime, quando il motore le ha aperte.
+    test.window.key(PLUS, CONTROL);
+    test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, SMALLER);
+    test.commands();
+    test.window.click(SMALLER);
+    assert_eq!(test.commands(), [Command::Zoom(90)]);
+    test.window.click(NEW_TAB);
+    test.window.visit("esempio.test");
+    let is_zoom = |command: &Command| matches!(command, Command::Zoom(_));
+    assert!(!test.commands().iter().any(is_zoom));
+    test.tell([Event::Tab(FIRST_TAB + 1)]);
+    test.arrive_site("https://esempio.test/", false);
+    let commands = test.commands();
+    assert!(commands.contains(&Command::Zoom(90)), "{commands:?}");
+    assert!(test.window.find(ZOOM).is_none());
 }
 
 /// Il motore nuovo comincia da una scheda che non c'è più.

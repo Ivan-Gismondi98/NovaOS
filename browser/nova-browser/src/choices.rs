@@ -70,6 +70,20 @@ pub(crate) const SEARCHES: [Search; 7] = [
     },
 ];
 
+/// Ingrandimenti a scelta, in percentuale.
+pub(crate) const ZOOMS: [u16; 13] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+const NO_ZOOM: usize = 5;
+
+/// Quello successivo, più grande o più piccolo. Il primo e l'ultimo restano.
+pub(crate) fn next_zoom(zoom: u16, is_larger: bool) -> u16 {
+    let next = if is_larger {
+        ZOOMS.into_iter().find(|other| *other > zoom)
+    } else {
+        ZOOMS.into_iter().rev().find(|other| *other < zoom)
+    };
+    next.unwrap_or(zoom)
+}
+
 /// Una pagina che l'utente vuole ritrovare.
 pub(crate) struct Favorite {
     pub(crate) address: String,
@@ -77,16 +91,29 @@ pub(crate) struct Favorite {
     pub(crate) title: String,
 }
 
-#[derive(Default)]
 pub(crate) struct Choices {
     /// Assente nelle prove, che non conservano niente.
     file: Option<PathBuf>,
     /// Posto in [`SEARCHES`].
     search: usize,
+    /// Di ogni pagina, se la scheda non ne ha uno suo. Uno di [`ZOOMS`].
+    zoom: u16,
     /// Siti che hanno chiesto di mostrare notifiche, e se possono.
     notifications: BTreeMap<String, bool>,
     /// Dal primo aggiunto.
     favorites: Vec<Favorite>,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            file: None,
+            search: 0,
+            zoom: ZOOMS[NO_ZOOM],
+            notifications: BTreeMap::new(),
+            favorites: Vec::new(),
+        }
+    }
 }
 
 impl Choices {
@@ -103,6 +130,10 @@ impl Choices {
                 "ricerca" => {
                     let place = SEARCHES.iter().position(|search| search.key == value);
                     choices.search = place.unwrap_or_default();
+                }
+                "ingrandimento" => {
+                    let zoom = value.parse().ok().filter(|zoom| ZOOMS.contains(zoom));
+                    choices.zoom = zoom.unwrap_or(choices.zoom);
                 }
                 "notifiche" => choices.insert(value, true),
                 "senza-notifiche" => choices.insert(value, false),
@@ -133,6 +164,15 @@ impl Choices {
 
     pub(crate) fn set_search(&mut self, place: usize) -> io::Result<()> {
         self.search = place.min(SEARCHES.len() - 1);
+        self.save()
+    }
+
+    pub(crate) fn zoom(&self) -> u16 {
+        self.zoom
+    }
+
+    pub(crate) fn set_zoom(&mut self, zoom: u16) -> io::Result<()> {
+        self.zoom = zoom;
         self.save()
     }
 
@@ -202,7 +242,11 @@ impl Choices {
         let Some(file) = &self.file else {
             return Ok(());
         };
-        let mut text = format!("ricerca = {}\n", self.search().key);
+        let mut text = format!(
+            "ricerca = {}\ningrandimento = {}\n",
+            self.search().key,
+            self.zoom
+        );
         for (site, can_notify) in &self.notifications {
             let name = if *can_notify {
                 "notifiche"
@@ -268,6 +312,16 @@ mod tests {
     }
 
     #[test]
+    fn a_page_grows_and_shrinks_within_limits() {
+        assert_eq!(next_zoom(100, true), 110);
+        assert_eq!(next_zoom(100, false), 90);
+        assert_eq!(next_zoom(300, true), 300);
+        assert_eq!(next_zoom(50, false), 50);
+        let limits = nova_engine_client::ZOOMS;
+        assert_eq!((ZOOMS[0], ZOOMS[12]), (*limits.start(), *limits.end()));
+    }
+
+    #[test]
     fn choices_return_after_closing() {
         let folder = std::env::temp_dir().join(format!("nova-browser-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
@@ -275,10 +329,12 @@ mod tests {
         let mut choices = Choices::load(file.clone());
         assert_eq!(choices.search().name, "DuckDuckGo");
         choices.set_search(2).unwrap();
+        choices.set_zoom(next_zoom(100, true)).unwrap();
         choices.set_notifications("nova.test", true).unwrap();
         choices.set_notifications("altro.test", false).unwrap();
         let mut choices = Choices::load(file.clone());
         assert_eq!(choices.search().name, "Bing");
+        assert_eq!(choices.zoom(), 110);
         assert_eq!(choices.can_notify("nova.test"), Some(true));
         assert_eq!(choices.trusted(), ["nova.test"]);
         choices.forget("nova.test").unwrap();
@@ -286,13 +342,17 @@ mod tests {
         // Un file rovinato vale per ciò che si legge.
         fs::write(
             &file,
-            "ricerca = altavista\n=\nnotifiche = \nnotifiche = a.b\nx = y",
+            "ricerca = altavista\ningrandimento = 7\n=\nnotifiche = \nnotifiche = a.b\nx = y",
         )
         .unwrap();
         let choices = Choices::load(file.clone());
         assert_eq!(
-            (choices.search().name, choices.trusted().len()),
-            ("DuckDuckGo", 1)
+            (
+                choices.search().name,
+                choices.zoom(),
+                choices.trusted().len()
+            ),
+            ("DuckDuckGo", 100, 1)
         );
         fs::write(&file, [0xff; 9]).unwrap();
         assert!(Choices::load(file).notifications().is_empty());

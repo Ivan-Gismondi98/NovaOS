@@ -50,6 +50,8 @@ pub const FAVORITE: WidgetId = WidgetId::new("browser.preferito");
 pub const UNFAVORITE: WidgetId = WidgetId::new("browser.togli-preferito");
 /// Pagina iniziale, quando contiene anche i preferiti.
 pub const START_LIST: WidgetId = WidgetId::new("browser.inizio");
+/// Toglie l'ingrandimento della scheda.
+pub const ZOOM: WidgetId = WidgetId::new("browser.ingrandimento");
 pub const REFUSE: WidgetId = WidgetId::new("browser.nega");
 pub const NEW_TAB: WidgetId = WidgetId::new("browser.nuova-scheda");
 const STATUS: WidgetId = WidgetId::new("browser.stato");
@@ -219,6 +221,10 @@ fn show_bar(browser: &Browser) -> Node {
         "Scrivi un indirizzo o che cosa cercare",
         &browser.tab.address,
     ));
+    if is_page && browser.zoom() != browser.choices.zoom() {
+        let label = format!("{}%", browser.zoom());
+        nodes.push(Node::button(ZOOM, label, ButtonStyle::Secondary));
+    }
     let star = if browser.is_favorite() {
         Node::icon_button(STAR, "star", "Togli dai preferiti").style(ButtonStyle::Primary)
     } else {

@@ -21,6 +21,12 @@ pub(crate) const PAGE_DOWN: u16 = 0x4e;
 pub(crate) const RIGHT: u16 = 0x4f;
 pub(crate) const LEFT: u16 = 0x50;
 
+/// I tasti di + e − stanno in posti diversi sulle tastiere italiana e statunitense: valgono tutti, con quelli del
+/// tastierino.
+pub(crate) const PLUS: [u16; 3] = [0x30, 0x2e, 0x57];
+pub(crate) const MINUS: [u16; 3] = [0x38, 0x2d, 0x56];
+pub(crate) const ZERO: [u16; 2] = [0x27, 0x62];
+
 /// Tasto che non scrive un carattere.
 pub(crate) fn named(code: u16) -> Option<Key> {
     Some(match code {

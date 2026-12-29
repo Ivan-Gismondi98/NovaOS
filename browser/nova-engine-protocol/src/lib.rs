@@ -38,6 +38,8 @@ pub const MAX_CHOICES: usize = 1024;
 pub const MAX_CHOICE: usize = 128;
 /// Pixel per ogni punto della pagina, in percentuale.
 pub const SCALES: std::ops::RangeInclusive<u16> = 25..=500;
+/// Ingrandimenti di una pagina, in percentuale.
+pub const ZOOMS: std::ops::RangeInclusive<u16> = 50..=300;
 /// Byte del nome di un server.
 pub const MAX_HOST: usize = 255;
 /// Byte di una connessione che possono attendere chi li riceve, in ogni direzione. Chi ne manda di più sbaglia.
@@ -222,6 +224,8 @@ pub enum Command {
     Reload,
     /// Pixel per ogni punto, in percentuale tra [`SCALES`].
     Scale(u16),
+    /// Ingrandisce ciò che la pagina contiene, in percentuale tra [`ZOOMS`]. Vale anche per le prossime della stessa scheda.
+    Zoom(u16),
     /// Dimensione della pagina visibile. Non deve superare quella della memoria condivisa.
     Resize(Size),
     Move(Point),
@@ -283,6 +287,8 @@ pub enum Reply {
     Broken,
     /// L'ha interrotta l'utente: non va chiesta di nuovo.
     Stopped,
+    /// Non si è aperta, perché ce n'è già una più recente che basta.
+    Useless,
 }
 
 /// Ciò che il motore chiede su una connessione. I numeri non si ripetono.

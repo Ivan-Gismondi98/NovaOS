@@ -5,10 +5,13 @@ use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
 use nova_ui::theme::base;
 
 use crate::browser::{Browser, plain};
-use crate::choices::SEARCHES;
+use crate::choices::{SEARCHES, next_zoom};
 
 pub const SETTINGS_LIST: WidgetId = WidgetId::new("browser.impostazioni.elenco");
 pub const SEARCH: WidgetId = WidgetId::new("browser.ricerca");
+/// Grandezza di tutte le pagine.
+pub const SMALLER: WidgetId = WidgetId::new("browser.piu-piccole");
+pub const LARGER: WidgetId = WidgetId::new("browser.piu-grandi");
 /// Che cosa eliminare: cookie, dati e copie.
 pub const TRACE: WidgetId = WidgetId::new("browser.traccia");
 pub const FORGET: WidgetId = WidgetId::new("browser.elimina");
@@ -26,6 +29,7 @@ pub(crate) fn show(browser: &Browser, width: f32, scale: f32) -> Node {
         show_searches(browser),
         show_traces(browser),
         show_notifications(browser),
+        show_zoom(browser),
     ]
     .concat();
     let column = Node::column(nodes)
@@ -61,6 +65,27 @@ fn show_searches(browser: &Browser) -> Vec<Node> {
         ));
     }
     nodes
+}
+
+fn show_zoom(browser: &Browser) -> Vec<Node> {
+    let zoom = browser.choices.zoom();
+    let button = |id, text, is_larger| {
+        Node::button(id, text, ButtonStyle::Secondary).disabled(next_zoom(zoom, is_larger) == zoom)
+    };
+    vec![
+        Node::text("Grandezza delle pagine", TextRole::Heading),
+        Node::paragraph(
+            "Per una scheda sola: Ctrl e +, Ctrl e −. Con Ctrl e 0 torna questa.",
+            TextRole::Caption,
+        ),
+        Node::row([
+            button(SMALLER, "Più piccole", false),
+            Node::text(format!("{zoom}%"), TextRole::Body),
+            button(LARGER, "Più grandi", true),
+        ])
+        .gap(base::SPACE_3)
+        .align(Align::Center),
+    ]
 }
 
 fn show_traces(browser: &Browser) -> Vec<Node> {
