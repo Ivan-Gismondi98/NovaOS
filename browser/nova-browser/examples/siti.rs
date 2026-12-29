@@ -369,9 +369,9 @@ fn check_pieces(test: &mut Test) {
         });
         test.save(&format!("pezzi-{title}"));
     }
-    // Con l'attesa il suono si interrompe, e quello dopo comincia dove il primo è arrivato.
+    // Con l'attesa il suono si interrompe, e quello dopo comincia dove il primo è arrivato. Poi ci sono i salti.
     let tapes = test.tapes.lock().unwrap();
-    let [first, second] = &tapes[before..] else {
+    let [first, second, ..] = &tapes[before..] else {
         panic!("{} suoni", tapes.len() - before)
     };
     let (mut first, mut second) = (first.lock().unwrap(), second.lock().unwrap());

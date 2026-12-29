@@ -511,7 +511,7 @@ impl Stage {
             }
             let news = if has_ended {
                 News::Ended
-            } else if is_waiting && wishes.is_playing {
+            } else if is_waiting {
                 News::Waiting
             } else if wishes.is_playing {
                 News::Playing

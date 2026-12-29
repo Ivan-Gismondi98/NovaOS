@@ -73,6 +73,17 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
   check(Math.abs(video.currentTime - 4) < 0.1 && video.videoWidth === 640, `fine a ${video.currentTime}, ${video.videoWidth}`);
   check(ranges(video.buffered) === "0.0-4.0", ranges(video.buffered));
 
+  // Si salta mentre suona, e si dice di suonare a chi già suona: deve andare avanti lo stesso.
+  for (const [from, isPaused] of [[0.5, false], [2.6, false], [0.8, true]]) {
+    if (isPaused) video.pause();
+    video.currentTime = from;
+    video.play();
+    await once(video, "seeked");
+    video.play();
+    await new Promise((done) => setTimeout(done, 1000));
+    check(!video.paused && video.currentTime > from + 0.3, `dopo il salto a ${from} è a ${video.currentTime}`);
+  }
+  video.pause();
   video.currentTime = 0.5;
   await once(video, "seeked");
   pictures.remove(1, Infinity);
