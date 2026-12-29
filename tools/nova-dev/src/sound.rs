@@ -476,18 +476,30 @@ pub(crate) fn check_video(directory: &Path) -> Result<(), Error> {
             NOTES.iter().position(|note| ups.abs_diff(note / 50) <= 1)
         })
         .collect();
-    let count = |note| notes.iter().filter(|other| **other == Some(note)).count();
-    let counts = [0, 1, 2, 3].map(count);
-    let first = notes.iter().position(|note| *note == Some(0));
+    // Il video è l'ultimo suono: prima c'è quello di avvio, che ha note simili.
     let last = notes.iter().rposition(|note| *note == Some(3));
-    let length = first
-        .zip(last)
-        .map_or(0, |(first, last)| last.saturating_sub(first) + 1);
+    let end = last.map_or(0, |last| last + 1);
+    let notes = &notes[end.saturating_sub(200)..end];
+    let counts =
+        [0, 1, 2, 3].map(|note| notes.iter().filter(|other| **other == Some(note)).count());
     // Nella parte in cui cambia la nota non si riconosce nessuna delle due.
-    if counts.iter().all(|count| (48..=51).contains(count)) && (196..=202).contains(&length) {
+    let is_sorted = notes.iter().flatten().is_sorted();
+    if counts.iter().all(|count| (48..=51).contains(count)) && is_sorted {
         return Ok(());
     }
-    Err(format!("suono del video: note di {counts:?} parti su 50, in tutto {length} su 200").into())
+    // Che cosa si è sentito, e per quante parti: `-` è il silenzio, o un passaggio.
+    let heard: Vec<String> = notes
+        .chunk_by(|a, b| a == b)
+        .map(|run| {
+            let name = run[0].map_or("-".into(), |note| NOTES[note].to_string());
+            format!("{name}:{}", run.len())
+        })
+        .collect();
+    Err(format!(
+        "suono del video: note di {counts:?} parti su 50: {}",
+        heard.join(" ")
+    )
+    .into())
 }
 
 /// Dalla scheda audio non deve uscire nulla.
