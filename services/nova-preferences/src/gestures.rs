@@ -82,9 +82,10 @@ const TITLE_CLICKS: [Interaction; 3] = [
 ];
 
 /// Operazioni di un clic sul titolo. Chiudere non c'è: un clic si fa anche per errore.
-const TITLE_OPERATIONS: [Operation; 5] = [
+const TITLE_OPERATIONS: [Operation; 6] = [
     Operation::Nothing,
     Operation::MaximizeWindow,
+    Operation::FullScreen,
     Operation::MinimizeWindow,
     Operation::TileLeft,
     Operation::TileRight,
@@ -111,7 +112,7 @@ pub const POINTER_SPEEDS: RangeInclusive<u16> = 25..=300;
 const POINTER_SPEED: u16 = 100;
 
 /// Operazioni di cui l'utente può scegliere la scorciatoia: quelle che il servizio grafico e la scrivania eseguono.
-const SHORTCUTS: [Operation; 21] = [
+const SHORTCUTS: [Operation; 22] = [
     Operation::Search,
     Operation::Launcher,
     Operation::TopBar,
@@ -127,6 +128,7 @@ const SHORTCUTS: [Operation; 21] = [
     Operation::PreviousDesktop,
     Operation::NextDesktop,
     Operation::MaximizeWindow,
+    Operation::FullScreen,
     Operation::MinimizeWindow,
     Operation::TileLeft,
     Operation::TileRight,
@@ -709,11 +711,17 @@ impl fmt::Display for Gestures {
         let scroll = switch(self.natural_scroll);
         writeln!(formatter, "{NATURAL_SCROLL} = {scroll}")?;
         writeln!(formatter, "{DOUBLE_CLICK} = {}", self.double_click)?;
-        writeln!(formatter, "{TIME} = {}%", self.assistance.time_percent)?;
-        let movement = self.assistance.movement_percent;
-        writeln!(formatter, "{MOVEMENT} = {movement}%")?;
-        let simple = switch(self.assistance.simple_only);
-        writeln!(formatter, "{SIMPLE} = {simple}")?;
+        // Le scelte iniziali che seguono non si scrivono: con ogni scorciatoia cambiata il testo resta entro il limite.
+        let (own, initial) = (self.assistance, Assistance::default());
+        if own.time_percent != initial.time_percent {
+            writeln!(formatter, "{TIME} = {}%", own.time_percent)?;
+        }
+        if own.movement_percent != initial.movement_percent {
+            writeln!(formatter, "{MOVEMENT} = {}%", own.movement_percent)?;
+        }
+        if own.simple_only != initial.simple_only {
+            writeln!(formatter, "{SIMPLE} = {}", switch(own.simple_only))?;
+        }
         let keyboard = KEYBOARDS.iter().find(|(_, own)| *own == self.keyboard);
         if let Some((name, _)) = keyboard.filter(|_| self.keyboard != KeyboardLayout::default()) {
             writeln!(formatter, "{KEYBOARD} = {name}")?;

@@ -214,6 +214,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "disposizione"
         | "anteprime"
         | "dock"
+        | "schermo-intero"
         | "desktop"
         | "accesso"
         | "lettore"

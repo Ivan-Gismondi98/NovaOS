@@ -619,8 +619,8 @@ fn a_maximized_window_fills_the_screen_and_returns() {
     let mut manager = manager();
     let mut program = Program::new(&mut manager);
     let start = program.show(&mut manager, 1);
-    let button = at(start.x + 80, start.y - 20);
-    click(&mut manager, button);
+    manager.pointer_moved(at(start.x + 80, start.y - 20), NOW);
+    manager.toggle_maximized(program.key(1));
     assert_eq!(program.draw(&mut manager, 1).0.size, size(1920, 1040));
     manager.compose(NOW);
     let window = manager.windows().next().unwrap();
@@ -1005,6 +1005,11 @@ fn random_sessions_keep_the_rules() {
                 }
             }
             10 if random(4) == 0 => manager.focus_next(),
+            10 if random(4) == 0 => {
+                if let Some(focused) = manager.focused() {
+                    manager.toggle_full_screen(focused);
+                }
+            }
             10 if random(20) == 0 => {
                 let area = if random(2) == 0 { LEFT } else { RIGHT };
                 manager.set_screens(vec![Screen {
@@ -2715,15 +2720,16 @@ fn title_buttons_are_named_for_who_needs_it() {
     // Una volta sola, finché resta lì.
     assert_eq!(said(&mut manager, 12), None);
     assert_eq!(said(&mut manager, 50), speech("Riduci a icona, pulsante"));
-    assert_eq!(said(&mut manager, 80), speech("Ingrandisci, pulsante"));
+    assert_eq!(said(&mut manager, 80), speech("Schermo intero, pulsante"));
     assert_eq!(said(&mut manager, 200), None);
-    assert_eq!(said(&mut manager, 80), speech("Ingrandisci, pulsante"));
-    manager.toggle_maximized(key);
+    assert_eq!(said(&mut manager, 80), speech("Schermo intero, pulsante"));
+    manager.toggle_full_screen(key);
     program.draw(&mut manager, 1);
     manager.compose(NOW);
-    manager.pointer_moved(at(300, 20), NOW);
+    manager.pointer_moved(at(300, 0), NOW);
     manager.pointer_moved(at(80, 20), NOW);
-    assert_eq!(manager.take_description(), speech("Ripristina, pulsante"));
+    let leave = speech("Esci da schermo intero, pulsante");
+    assert_eq!(manager.take_description(), leave);
 }
 
 /// Eventi su ciò che si trascina, per la scrivania e per la finestra 1 del programma.
@@ -2881,4 +2887,248 @@ fn the_lock_and_other_programs_stop_what_is_carried() {
         cargo_events(&mut manager, &mut desktop, &mut program),
         (both.clone(), both)
     );
+}
+
+/// Barra, dock e finestra 1, che è a schermo intero.
+fn full_screen() -> (WindowManager, Program, Program, WindowKey, Bounds) {
+    let mut manager = manager();
+    let mut desktop = Program::desktop(&mut manager);
+    desktop.show_desktop(&mut manager);
+    let mut program = Program::new(&mut manager);
+    let start = program.show(&mut manager, 1);
+    // Il terzo pulsante della barra del titolo.
+    click(&mut manager, at(start.x + 80, start.y - 20));
+    assert_eq!(program.draw(&mut manager, 1).0.size, size(1920, 1080));
+    manager.compose(NOW);
+    let key = program.key(1);
+    (manager, desktop, program, key, start)
+}
+
+fn top_of(manager: &WindowManager, key: WindowKey) -> i32 {
+    manager.window(key).unwrap().content_bounds().y
+}
+
+#[test]
+fn a_full_screen_window_hides_bar_and_dock_until_the_pointer_reaches_the_edge() {
+    let (mut manager, desktop, _program, key, start) = full_screen();
+    let (bar, dock) = (desktop.key(BAR), desktop.key(DOCK));
+    let window = manager.window(key).unwrap();
+    assert!(window.is_maximized() && window.is_full_screen());
+    assert_eq!(window.bounds(STYLE), LEFT);
+    assert_eq!(visible(&manager), [key]);
+    // Fino all'ultimo punto riceve tutto la finestra.
+    assert_eq!(manager.hit(at(960, 1040)), Some((key, Part::Content)));
+    manager.pointer_moved(at(960, 1077), NOW);
+    assert_eq!(visible(&manager), [key]);
+
+    // Il dock copre la finestra, che non si muove, e resta finché il puntatore gli sta vicino.
+    manager.pointer_moved(at(960, 1079), NOW);
+    assert_eq!(visible(&manager), [key, dock]);
+    assert_eq!(top_of(&manager, key), 0);
+    assert_eq!(manager.hit(at(960, 1040)), Some((dock, Part::Content)));
+    manager.pointer_moved(at(960, 980), NOW);
+    assert_eq!(visible(&manager), [key, dock]);
+    manager.pointer_moved(at(960, 960), NOW);
+    assert_eq!(visible(&manager), [key]);
+
+    // In alto scendono barra e titolo, e la finestra lascia loro il posto senza cambiare dimensioni.
+    manager.pointer_moved(at(300, 0), NOW);
+    assert_eq!(visible(&manager), [key, bar]);
+    assert_eq!(top_of(&manager, key), 80);
+    assert_eq!(manager.hit(at(300, 60)), Some((key, Part::Title)));
+    manager.pointer_moved(at(300, 90), NOW);
+    assert_eq!(top_of(&manager, key), 80);
+    manager.pointer_moved(at(300, 100), NOW);
+    assert_eq!(top_of(&manager, key), 0);
+    assert_eq!(visible(&manager), [key]);
+
+    // Il pulsante la fa tornare com'era.
+    manager.pointer_moved(at(300, 0), NOW);
+    click(&mut manager, at(80, 60));
+    assert_eq!(manager.window(key).unwrap().normal_bounds(), start);
+    assert!(!manager.window(key).unwrap().is_maximized());
+    assert_eq!(visible(&manager), [key, bar, dock]);
+}
+
+#[test]
+fn the_full_screen_ends_when_another_window_comes_forward() {
+    let (mut manager, desktop, mut program, key, _) = full_screen();
+    let (bar, dock) = (desktop.key(BAR), desktop.key(DOCK));
+    let other = program.show_key(&mut manager, 2);
+    assert_eq!(visible(&manager), [key, other, bar, dock]);
+    assert_eq!(top_of(&manager, key), 0);
+    manager.focus(key);
+    manager.compose(NOW);
+    manager.focus_next();
+    assert_eq!(visible(&manager), [key, other, bar, dock]);
+    // Torna davanti con un clic, e barra e dock si nascondono di nuovo.
+    click(&mut manager, at(20, 300));
+    assert_eq!(visible(&manager), [other, key]);
+    // Ridotta a icona, chiusa o in un altro desktop non nasconde più nulla.
+    manager.minimize(key);
+    assert_eq!(visible(&manager), [other, bar, dock]);
+    desktop.ask(&mut manager, &Request::ShowDesktop(1));
+    assert_eq!(visible(&manager), [bar, dock]);
+    manager
+        .request(program.client, &Request::Close(WindowId(1)))
+        .unwrap();
+    assert_eq!(visible(&manager), [bar, dock]);
+}
+
+#[test]
+fn a_full_screen_window_returns_to_the_part_it_had() {
+    let (mut manager, _desktop, mut program, key, start) = full_screen();
+    manager.toggle_full_screen(key);
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    for fill in [Fill::Whole, Fill::LeftHalf] {
+        manager.toggle_fill(key, fill);
+        program.draw(&mut manager, 1);
+        manager.compose(NOW);
+        let before = manager.window(key).unwrap().content_bounds();
+        manager.toggle_full_screen(key);
+        program.draw(&mut manager, 1);
+        manager.compose(NOW);
+        manager.toggle_full_screen(key);
+        program.draw(&mut manager, 1);
+        manager.compose(NOW);
+        let window = manager.window(key).unwrap();
+        assert_eq!(window.fill(), Some(fill));
+        assert_eq!(window.content_bounds(), before);
+        manager.toggle_fill(key, fill);
+        program.draw(&mut manager, 1);
+        manager.compose(NOW);
+        assert_eq!(manager.window(key).unwrap().content_bounds(), start);
+    }
+    // Trascinando il titolo si stacca.
+    manager.toggle_full_screen(key);
+    program.draw(&mut manager, 1);
+    manager.compose(NOW);
+    manager.pointer_moved(at(960, 0), NOW);
+    drag(&mut manager, (960, 60), (960, 300));
+    let window = manager.window(key).unwrap();
+    assert_eq!((window.fill(), window.target.width), (None, 600));
+}
+
+#[test]
+fn the_keyboard_and_menus_bring_bar_and_dock_back() {
+    let (mut manager, mut desktop, _program, key, _) = full_screen();
+    let (bar, dock) = (desktop.key(BAR), desktop.key(DOCK));
+    desktop.ask(&mut manager, &Request::TakeKeyboard(WindowId(DOCK)));
+    assert_eq!(manager.focused(), Some(dock));
+    assert_eq!(visible(&manager), [key, bar, dock]);
+    // La finestra non si sposta.
+    assert_eq!(top_of(&manager, key), 0);
+    desktop.ask(&mut manager, &Request::ReturnKeyboard);
+    assert_eq!(manager.focused(), Some(key));
+    assert_eq!(visible(&manager), [key]);
+
+    // Un menu tiene barra e dock dove sono, qualunque cosa faccia il puntatore.
+    let menu = Panel {
+        place: Place::Menu { x: 100, y: 40 },
+        border: 10,
+        gap: 0,
+        radius: 0,
+    };
+    desktop.panel(&mut manager, MENU, menu, size(300, 200));
+    let menu = desktop.key(MENU);
+    assert_eq!(visible(&manager), [key, bar, dock, menu]);
+    manager.pointer_moved(at(1500, 500), NOW);
+    assert_eq!(visible(&manager), [key, bar, dock, menu]);
+    desktop.ask(&mut manager, &Request::Close(WindowId(MENU)));
+    assert_eq!(visible(&manager), [key]);
+
+    // Bloccando e sbloccando lo schermo resta tutto com'era.
+    manager.lock();
+    assert_eq!(visible(&manager), []);
+    manager.unlock();
+    assert_eq!(visible(&manager), [key]);
+}
+
+#[test]
+fn a_finger_on_the_edge_brings_bar_and_dock_back() {
+    let (mut manager, desktop, mut program, key, _) = full_screen();
+    let (bar, dock) = (desktop.key(BAR), desktop.key(DOCK));
+    program.read(&mut manager);
+    program.received.clear();
+    let tap = |manager: &mut WindowManager, x, y| {
+        manager.touch(1, Phase::Down, at(x, y));
+        manager.touch_frame(NOW);
+        let during = top_of(manager, key);
+        manager.touch(1, Phase::Up, at(x, y));
+        manager.touch_frame(NOW);
+        during
+    };
+    let touches = |manager: &mut WindowManager, program: &mut Program| {
+        let events = program.take(manager, 1).into_iter();
+        let is_touch = |kind: &EventKind| matches!(kind, EventKind::Touch { .. });
+        events.filter(is_touch).count()
+    };
+    tap(&mut manager, 960, 1070);
+    assert_eq!(visible(&manager), [key, dock]);
+    assert_eq!(touches(&mut manager, &mut program), 0);
+    assert_eq!(tap(&mut manager, 960, 5), 80);
+    assert_eq!(visible(&manager), [key, bar]);
+    assert_eq!(touches(&mut manager, &mut program), 0);
+    // Il primo tocco altrove è per la finestra, che si muove solo quando il dito si alza.
+    assert_eq!(tap(&mut manager, 960, 500), 80);
+    assert_eq!(visible(&manager), [key]);
+    assert_eq!(top_of(&manager, key), 0);
+    assert_eq!(touches(&mut manager, &mut program), 2);
+}
+
+#[test]
+fn bar_and_dock_stay_hidden_while_the_user_presses_in_the_window() {
+    let (mut manager, mut desktop, mut program, key, _) = full_screen();
+    let (bar, dock) = (desktop.key(BAR), desktop.key(DOCK));
+    // Per esempio selezionando un testo fino al bordo.
+    manager.pointer_moved(at(500, 500), NOW);
+    manager.pointer_button(Button::Primary, true, NOW);
+    manager.pointer_moved(at(500, 0), NOW);
+    assert_eq!(visible(&manager), [key]);
+    manager.pointer_moved(at(960, 1079), NOW);
+    assert_eq!(visible(&manager), [key]);
+    // Un file trascinato invece deve poter arrivare al dock.
+    let folder = Cargo::named(Load::Folder, "Viaggi");
+    program.ask(&mut manager, &Request::Carry(WindowId(1), folder));
+    manager.pointer_moved(at(961, 1079), NOW);
+    assert_eq!(visible(&manager), [key, dock]);
+    manager.pointer_moved(at(961, 1040), NOW);
+    let (known, _) = cargo_events(&mut manager, &mut desktop, &mut program);
+    assert_eq!(known, [EventKind::CargoOut(Some(Load::Folder))]);
+    manager.pointer_button(Button::Primary, false, NOW);
+    assert_eq!(visible(&manager), [key, dock]);
+    assert!(!visible(&manager).contains(&bar));
+}
+
+#[test]
+fn a_second_screen_hides_only_its_title() {
+    let (mut manager, desktop, mut program, first, _) = full_screen();
+    let other = program.show_key(&mut manager, 2);
+    let bounds = manager.window(other).unwrap().content_bounds();
+    let title = (bounds.x + 300, bounds.y - 20);
+    drag(&mut manager, title, (2500, 300));
+    program.draw(&mut manager, 2);
+    manager.toggle_full_screen(other);
+    program.draw(&mut manager, 2);
+    manager.compose(NOW);
+    let window = manager.window(other).unwrap();
+    assert_eq!(window.bounds(STYLE), RIGHT);
+    // Sul primo schermo, che ha di nuovo davanti la sua finestra, barra e dock restano nascosti.
+    assert_eq!(visible(&manager), [first, other]);
+    manager.pointer_moved(at(2500, 0), NOW);
+    assert_eq!(top_of(&manager, other), 40);
+    assert_eq!(top_of(&manager, first), 0);
+    manager.pointer_moved(at(2500, 719), NOW);
+    assert_eq!(visible(&manager), [first, other]);
+    // Senza il secondo schermo torna sul primo, e lo occupa tutto.
+    manager.set_screens(vec![Screen {
+        area: LEFT,
+        scale: scale(100),
+    }]);
+    program.draw(&mut manager, 2);
+    manager.compose(NOW);
+    let window = manager.window(other).unwrap();
+    assert_eq!(window.bounds(STYLE), LEFT);
+    assert!(!visible(&manager).contains(&desktop.key(DOCK)));
 }

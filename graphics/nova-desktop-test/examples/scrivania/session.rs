@@ -1915,7 +1915,7 @@ impl Session {
         self.touch_at(x, y)
     }
 
-    fn touch_at(&mut self, x: i32, y: i32) -> Outcome {
+    pub(crate) fn touch_at(&mut self, x: i32, y: i32) -> Outcome {
         self.line(&format!("dito-giu {} {}", self.pixels(x), self.pixels(y)));
         for phase in [Phase::Down, Phase::Up] {
             self.desk.windows.touch(1, phase, point(x, y));
@@ -2167,6 +2167,21 @@ impl Session {
         self.settle()
     }
 
+    /// F11: la finestra in uso occupa tutto lo schermo, o torna com'era.
+    pub(crate) fn full_screen(&mut self) -> Outcome {
+        self.line("tasti f11");
+        let key = self.desk.windows.active().ok_or("nessuna finestra")?;
+        self.desk.windows.toggle_full_screen(key);
+        self.settle()
+    }
+
+    /// Alt+Tab.
+    pub(crate) fn next_window(&mut self) -> Outcome {
+        self.line("tasti alt tab");
+        self.desk.windows.focus_next();
+        self.settle()
+    }
+
     /// Lascia lavorare il motore di NOVA Browser finché la finestra mostra `text`, nel titolo o altrove, e per un altro
     /// po'. In QEMU serve più tempo.
     pub(crate) fn browse(&mut self, text: &str) -> Outcome {
@@ -2295,7 +2310,7 @@ impl Session {
         self.settle()
     }
 
-    /// Punta un pulsante della barra del titolo della finestra in uso: 0 chiude, 1 riduce a icona, 2 ingrandisce.
+    /// Punta un pulsante della barra del titolo della finestra in uso: 0 chiude, 1 riduce a icona, 2 la porta a schermo intero.
     pub(crate) fn point_title_button(&mut self, index: i32) -> Outcome {
         let windows = &self.desk.windows;
         let window = windows.active().and_then(|key| windows.window(key));
@@ -2314,6 +2329,13 @@ impl Session {
     /// Preme il pulsante che riduce a icona, nella barra del titolo della finestra in uso.
     pub(crate) fn minimize_button(&mut self) -> Outcome {
         self.point_title_button(1)?;
+        self.hold_button(true)?;
+        self.hold_button(false)
+    }
+
+    /// Preme il pulsante dello schermo intero.
+    pub(crate) fn full_screen_button(&mut self) -> Outcome {
+        self.point_title_button(2)?;
         self.hold_button(true)?;
         self.hold_button(false)
     }

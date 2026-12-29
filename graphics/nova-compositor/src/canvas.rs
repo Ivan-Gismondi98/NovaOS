@@ -611,24 +611,25 @@ impl Canvas {
     fn leave(&mut self, next: &[Shown], is_locked: bool, output: &dyn Output, damage: &mut Damage) {
         let area = self.area();
         let last = self.departure.take();
-        if let Some(departure) = &last {
-            damage.add(departure.zone, area);
+        for zone in last.iter().flat_map(Departure::zones) {
+            damage.add(zone, area);
         }
         let Some(now) = self.clock.filter(|_| !is_locked && !self.is_stale) else {
             return;
         };
         let is_gone = |old: &&Shown| next.iter().all(|shown| shown.identity() != old.identity());
         let gone = self.shown.iter().filter(is_gone).map(Shown::whole);
-        let Some(zone) = gone.reduce(Zone::union) else {
+        let mut gone = gone.filter_map(|zone| zone.intersection(area)).peekable();
+        if gone.peek().is_none() {
             let motion = self.theme.motion;
             self.departure = last.and_then(|mut last| last.advance(now, motion).then_some(last));
             return;
-        };
+        }
         // Se qualcosa stava già scomparendo si prosegue da come si vede adesso.
-        let zone = last.map_or(zone, |last| last.zone.union(zone));
-        if let Some(zone) = zone.intersection(area) {
+        let zones = last.iter().flat_map(Departure::zones).chain(gone);
+        self.departure = Departure::new(zones, self.width, output, now, self.theme.motion);
+        for zone in self.departure.iter().flat_map(Departure::zones) {
             damage.add(zone, area);
-            self.departure = Departure::new(zone, self.width, output, now, self.theme.motion);
         }
     }
 
@@ -705,11 +706,7 @@ impl Canvas {
         let size = source.layout.size();
         let left = self.pixels(bounds.x - self.screen.area.x);
         let top = self.pixels(bounds.y - self.screen.area.y);
-        let title = if window.is_panel() {
-            0
-        } else {
-            style(&self.theme).title_height
-        };
+        let title = window.title_height(style(&self.theme));
         let is_exact = source.scale == self.screen.scale;
         let (width, height) = if is_exact {
             (size.width().cast_signed(), size.height().cast_signed())
@@ -731,6 +728,7 @@ impl Canvas {
             title_height: content.top - outer.top,
             is_focused: manager.focused() == Some(window.key()),
             is_maximized: window.is_maximized(),
+            is_full_screen: window.is_full_screen(),
             buttons: manager.title_buttons(window.key()),
             has_buttons_on_right: manager.style().has_buttons_on_right,
         };

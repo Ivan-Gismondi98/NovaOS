@@ -5,6 +5,7 @@ use nova_window_manager::{Fill, TitleAction, TitleClicks};
 pub fn title_clicks(operation: impl Fn(Interaction) -> Operation) -> TitleClicks {
     let action = |button, count| match operation(Interaction::click(button, count)) {
         Operation::MaximizeWindow => Some(TitleAction::Fill(Fill::Whole)),
+        Operation::FullScreen => Some(TitleAction::Fill(Fill::Screen)),
         Operation::TileLeft => Some(TitleAction::Fill(Fill::LeftHalf)),
         Operation::TileRight => Some(TitleAction::Fill(Fill::RightHalf)),
         Operation::MinimizeWindow => Some(TitleAction::Minimize),

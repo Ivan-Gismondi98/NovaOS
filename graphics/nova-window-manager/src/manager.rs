@@ -9,6 +9,7 @@ use nova_display_protocol::{
 };
 
 use crate::cargo::Carrying;
+use crate::full_screen::Revealed;
 use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, TitleClicks, Touch};
 use crate::outbox::{MAX_WAITING, Outbox};
@@ -98,6 +99,8 @@ pub struct WindowManager {
     pub(crate) opened: i32,
     /// Spazio riservato alla scrivania, anche mentre riparte.
     pub(crate) margins: Margins,
+    /// Per ogni schermo, se davanti ha una finestra a schermo intero.
+    pub(crate) full_screens: Vec<Option<Revealed>>,
     /// Lo schermo è bloccato, vedere [`Self::lock`].
     pub(crate) is_locked: bool,
     /// L'utente può bloccarlo.
@@ -145,6 +148,7 @@ impl WindowManager {
             now: Duration::ZERO,
             opened: 0,
             margins: Margins::default(),
+            full_screens: Vec::new(),
             is_locked: false,
             can_lock: false,
             lock_delay: None,
@@ -330,8 +334,14 @@ impl WindowManager {
             Request::Lock => drop(self.ask_lock()),
             Request::Reserve(margins) => self.reserve(margins),
             Request::Activate(number) => self.activate(number),
-            Request::TakeKeyboard(window) => self.focus(key(window)),
-            Request::ReturnKeyboard => self.return_keyboard(),
+            Request::TakeKeyboard(window) => {
+                self.focus(key(window));
+                self.follow_full_screens();
+            }
+            Request::ReturnKeyboard => {
+                self.return_keyboard();
+                self.follow_full_screens();
+            }
             Request::AskToClose(number) => self.ask_to_close(number),
             Request::ShowDesktop(index) => self.show_desktop(index),
             Request::MoveToDesktop(number, index) => self.move_to_desktop(number, index),
@@ -670,7 +680,9 @@ impl WindowManager {
     /// Porta una finestra in primo piano e le assegna la tastiera.
     pub fn focus(&mut self, window: WindowKey) {
         let Some(index) = self.windows.iter().position(|other| {
-            other.key == window && other.content().is_some() && self.is_here(other)
+            // Barra e dock nascosti tornano quando li usa la tastiera.
+            let is_edge = other.is_panel() && self.is_veiled(other) && !self.is_locked;
+            other.key == window && other.content().is_some() && (self.is_here(other) || is_edge)
         }) else {
             return;
         };
@@ -726,10 +738,17 @@ impl WindowManager {
     /// Affianca una finestra a un lato dello schermo, o la ingrandisce. Se occupa già quella parte torna com'era.
     pub fn toggle_fill(&mut self, key: WindowKey, fill: Fill) {
         let current = self.window(key).and_then(Window::fill);
-        if current == Some(fill) {
-            self.restore(key);
-            return;
-        }
+        let previous = self.window(key).and_then(|window| window.previous);
+        let fill = match previous {
+            // Da schermo intero torna com'era prima: libera, ingrandita o affiancata.
+            Some(previous) if current == Some(fill) => previous,
+            None if current == Some(fill) => {
+                self.restore(key);
+                self.hover_if_idle();
+                return;
+            }
+            _ => fill,
+        };
         let shown = self.window(key).map(Window::content_bounds);
         let Some(screen) = shown.and_then(|shown| screen_of(&self.screens, shown)) else {
             return;
@@ -740,8 +759,10 @@ impl WindowManager {
 
     /// Fa occupare a una finestra una parte di uno schermo.
     pub(crate) fn fill(&mut self, key: WindowKey, fill: Fill, screen: Screen) {
-        let (area, title) = (self.work_area(screen), self.style.title_height);
+        let (area, title) = self.fill_area(fill, screen);
         if let Some(window) = self.window_mut(key) {
+            window.previous = window.fill().filter(|_| fill == Fill::Screen);
+            window.has_title_hidden = title == 0;
             if window.restored.is_none() {
                 window.restored = Some(window.content_bounds());
             }
@@ -754,6 +775,14 @@ impl WindowManager {
         self.configure(key);
     }
 
+    /// Parte di uno schermo in cui sta la finestra, e quanta ne occupa la barra del titolo.
+    fn fill_area(&self, fill: Fill, screen: Screen) -> (Bounds, i32) {
+        match fill {
+            Fill::Screen => (screen.area, 0),
+            _ => (self.work_area(screen), self.style.title_height),
+        }
+    }
+
     /// Restituisce `false` se la finestra non era ingrandita né affiancata.
     pub(crate) fn restore(&mut self, key: WindowKey) -> bool {
         let Some(window) = self.window_mut(key) else {
@@ -763,6 +792,7 @@ impl WindowManager {
             return false;
         };
         window.target = restored;
+        window.previous = None;
         self.settle(key);
         true
     }
@@ -871,6 +901,7 @@ impl WindowManager {
         for key in self.windows.iter().map(Window::key).collect::<Vec<_>>() {
             self.settle(key);
         }
+        self.follow_full_screens();
     }
 
     /// Dove uno schermo ha un altro ingrandimento, ogni finestra resta circa dov'era sul monitor, e se non ci sta
@@ -945,11 +976,13 @@ impl WindowManager {
                 bounds.y.min(bottom).max(area.y + title),
             )
         };
+        let fill_areas = |fill| self.fill_area(fill, screen);
+        let filled_area = self.window(key).and_then(Window::fill).map(fill_areas);
         if let Some(window) = self.window_mut(key) {
             let settled = Bounds { x, y, ..bounds };
             window.holds_right = false;
             window.holds_bottom = false;
-            if let Some(fill) = window.fill() {
+            if let (Some(fill), Some((area, title))) = (window.fill(), filled_area) {
                 window.restored = Some(settled);
                 window.target = filled(area, fill, window.minimum, title);
             } else {
@@ -1076,6 +1109,7 @@ impl WindowManager {
     }
 
     pub(crate) fn hover_if_idle(&mut self) {
+        self.update_full_screens();
         if !self.is_pointer_grabbed() {
             self.hover();
         }
@@ -1147,7 +1181,7 @@ pub(crate) fn filled(area: Bounds, fill: Fill, minimum: Size, title: i32) -> Bou
     let half = area.width / 2;
     let (least, _) = sides(minimum);
     let width = match fill {
-        Fill::Whole => area.width,
+        Fill::Whole | Fill::Screen => area.width,
         // Un punto dispari va a destra, così le due metà coprono tutto.
         Fill::LeftHalf => half.max(least).min(area.width),
         Fill::RightHalf => (area.width - half).max(least).min(area.width),

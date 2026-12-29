@@ -406,7 +406,8 @@ impl<'a> User<'a> {
         self.click(300, 90)?;
         self.click(300, 90)?;
         self.see("ingrandita")?;
-        self.click(77, 19)?;
+        self.click(300, 19)?;
+        self.click(300, 19)?;
         self.see("ritornata")?;
 
         self.click(200, 159)?;
