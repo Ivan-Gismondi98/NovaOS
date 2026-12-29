@@ -420,6 +420,8 @@ impl Stage {
                 is_waiting = true;
                 is_first = true;
                 has_ended = false;
+                // Un salto alla fine fa finire il film un'altra volta, e va detto anche allora.
+                told = told.filter(|told| *told != News::Ended);
                 if ready.seek.is_some() {
                     let _ = shared.changed.wait_timeout(ready, TICK);
                     continue;

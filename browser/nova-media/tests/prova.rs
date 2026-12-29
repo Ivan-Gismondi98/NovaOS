@@ -332,6 +332,12 @@ fn after_the_end_it_starts_again() {
     test.wait("seconda fine", |news| *news == News::Ended);
     let total = (test.horn.heard() - heard) as f64 / f64::from(RATE);
     assert!((total - 4.0).abs() < 0.06, "{total}");
+    // Un salto alla fine, da finito, la fa dire di nuovo.
+    for _ in 0..5 {
+        test.wall.news.lock().unwrap().clear();
+        test.player.seek(4.0);
+        test.wait("un'altra fine", |news| *news == News::Ended);
+    }
 }
 
 #[test]
