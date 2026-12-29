@@ -839,6 +839,16 @@ impl State {
         }
     }
 
+    /// Come scegliere l'applicazione nel dock, per chi l'ha chiesta altrove. Non cambia una domanda a cui l'utente sta per
+    /// rispondere.
+    pub fn open(&mut self, name: &str) {
+        if self.asking.is_none()
+            && let Some(index) = self.find(name)
+        {
+            self.use_application(index);
+        }
+    }
+
     pub(crate) fn launch(&mut self, name: String) {
         self.starting.push(name.clone());
         self.commands.push(Command::Launch(name));

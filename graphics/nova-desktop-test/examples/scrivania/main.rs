@@ -1913,6 +1913,20 @@ fn mario_shell(session: &mut Session) -> Outcome {
     session.write("date > ora.txt; wc -l ora.txt; mkdir vuota; rmdir vuota; rm ora.txt")?;
     session.key(ENTER)?;
     session.look("data")?;
+    // Un'applicazione si apre come dal dock.
+    session.write("appunti")?;
+    session.key(ENTER)?;
+    session.look("applicazione")?;
+    session.close_window()?;
+    session.look("applicazione-chiusa")?;
+    // Non è installata.
+    session.write("wordcraft")?;
+    session.key(ENTER)?;
+    session.look("applicazione-assente")?;
+    // Uno script potrebbe leggere lo schermo di nascosto.
+    session.write("rustyshot")?;
+    session.key(ENTER)?;
+    session.look("applicazione-rifiutata")?;
     session.write("exit")?;
     session.key(ENTER)?;
     session.look("chiusa")?;
@@ -1962,6 +1976,18 @@ fn anna_shell(session: &mut Session) -> Outcome {
     session.write("/applicazione/programma")?;
     session.key(ENTER)?;
     session.look("programma-rifiutato")?;
+    // Le domande sono quelle del dock: i permessi della shell non passano all'applicazione.
+    session.write("ricette")?;
+    session.key(ENTER)?;
+    session.look("rete")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    session.look("microfono")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    session.look("applicazione")?;
+    session.close_window()?;
+    session.look("applicazione-chiusa")?;
     session.write("exit")?;
     session.key(ENTER)?;
     session.look("chiusa")?;

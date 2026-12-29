@@ -100,6 +100,9 @@ pub enum Request<'a> {
     GetUsage(u32),
     /// Chiede quanta memoria resta alla sessione. Risposta: [`Reply::MemoryLevel`].
     GetMemoryLevel,
+    /// Chiede alla scrivania di aprire un'applicazione come se l'utente l'avesse scelta nel dock. [`Reply::Done`] arriva
+    /// quando lo sa, prima delle domande sui permessi.
+    Open(&'a str),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,6 +354,7 @@ impl<'a> Request<'a> {
             Self::Suspend => (20, Some(0)),
             Self::GetSecureBoot => (21, Some(0)),
             Self::GetMemoryLevel => (22, Some(0)),
+            Self::Open(name) => (23, write(buffer, &[], name)),
         };
         Some((kind, length?))
     }
@@ -401,6 +405,7 @@ impl<'a> Request<'a> {
             20 if data.is_empty() => Self::Suspend,
             21 if data.is_empty() => Self::GetSecureBoot,
             22 if data.is_empty() => Self::GetMemoryLevel,
+            23 => Self::Open(str::from_utf8(data).ok()?),
             _ => return None,
         })
     }
@@ -542,6 +547,9 @@ impl Ended {
 /// dall'utente altrove. Quelle di RustyFiles sono [`FilesPage`]. Chi si apre per mostrarne una la riceve come argomento.
 pub const SHOW_PAGE: u32 = 201;
 
+/// Messaggio che il gestore invia alla scrivania dopo [`Request::Open`]: il nome dell'applicazione da aprire.
+pub const OPEN: u32 = 203;
+
 /// Che cosa deve mostrare RustyFiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilesPage<'a> {
@@ -631,6 +639,7 @@ mod tests {
             Request::CanSuspend,
             Request::Suspend,
             Request::GetSecureBoot,
+            Request::Open("wordcraft"),
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];

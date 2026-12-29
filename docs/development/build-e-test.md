@@ -320,7 +320,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `inattivita` | Lo schermo si blocca dopo un minuto senza usare il computer, e la password mostra di nuovo la finestra. Dura circa 90 secondi |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
-| `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, file sul disco |
+| `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, applicazioni aperte per nome, file sul disco |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |

@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use nova_app_manifest::{Manifest, Platform};
 use nova_app_protocol::{
-    DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, Outcome, PROTOCOL, Refusal, Reply, Request,
-    SERVICE, SHOW_PAGE,
+    DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, OPEN, Outcome, PROTOCOL, Refusal, Reply,
+    Request, SERVICE, SHOW_PAGE,
 };
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_device_access_client::Cards;
@@ -49,6 +49,8 @@ const FILES: &str = "rustyfiles";
 const MONITOR: &str = "rustymonitor";
 /// Il programma con cui l'utente conserva un'immagine dello schermo.
 const SHOT: &str = "rustyshot";
+/// RustyTerminal con la shell del sistema.
+const TERMINAL: &str = "rustyterminal";
 /// Il programma che ripara i dischi esterni.
 const DISKS: &str = "rustydisks";
 /// Il programma che mostra le protezioni del computer e, a un amministratore, il registro delle operazioni.
@@ -126,6 +128,7 @@ enum Asker {
     Monitor,
     Files,
     Security,
+    Terminal,
 }
 
 impl Asker {
@@ -133,6 +136,8 @@ impl Asker {
     /// fermarle, ma non sa altro di loro.
     /// RustyFiles può soltanto aprire RustyDisks e un'immagine, RustySecurity sapere a quale rete si è collegati e
     /// se il firmware impone Secure Boot.
+    /// La shell può chiedere alla scrivania di aprire un'applicazione, ma non RustyShot, che vedrebbe lo schermo senza che
+    /// l'utente l'abbia scelto: uno script potrebbe usarlo di nascosto.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -158,6 +163,7 @@ impl Asker {
                 matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
             }
             Self::Security => matches!(request, Request::GetNetwork | Request::GetSecureBoot),
+            Self::Terminal => matches!(request, Request::Open(name) if *name != SHOT),
         }
     }
 }
@@ -614,6 +620,12 @@ impl Manager {
                 }
                 self.launch(PHOTOS, Some(picture)).map(Reply::Started)
             }
+            Request::Open(name) => {
+                open(name)?;
+                let desktop = self.desktop.as_ref().ok_or(Refusal::Unavailable)?;
+                let sent = send(desktop, OPEN, name.as_bytes());
+                sent.map(|()| Reply::Done).map_err(|_| Refusal::Unavailable)
+            }
             Request::OpenSettings(page) => self.open_page(SETTINGS, page).map(Reply::Started),
             Request::OpenTrash => {
                 let page = FilesPage::Trash.to_string();
@@ -717,6 +729,7 @@ impl Manager {
         let is_store = application.is_system && name == STORE;
         let is_vault = application.is_system && name == VAULT;
         let is_photos = application.is_system && name == PHOTOS;
+        let is_terminal = application.is_system && name == TERMINAL;
         // Una sola alla volta: due mostrerebbero le stesse scelte, o modificherebbero insieme gli stessi file.
         let is_single = is_settings
             || is_files
@@ -815,6 +828,8 @@ impl Manager {
                 command.folder("/immagini", pictures, true);
             } else if is_photos {
                 give_pictures(&mut command, subject.as_deref())?;
+            } else if is_terminal {
+                requests = Some((Asker::Terminal, give_requests(&mut command)?));
             }
             Ok(command)
         });

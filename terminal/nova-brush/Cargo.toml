@@ -22,6 +22,7 @@ nova-line-editor = { path = "../nova-line-editor" }
 tokio = { version = "1", default-features = false, features = ["rt"] }
 
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-client = { path = "../../applications/nova-app-client" }
 nova-getrandom = { path = "../../userland/nova-getrandom" }
 nova-linux-signals = { path = "../../compat/nova-linux-signals" }
 nova-rt = { path = "../../userland/nova-rt" }

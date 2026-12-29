@@ -35,6 +35,7 @@ Se si interrompe, il gestore ne avvia un'altra e le applicazioni restano aperte:
 | Avviare | Numero dell'applicazione avviata, con ciò che risulta concesso in quel momento |
 | Elencare | Applicazioni avviate |
 | Aprire il Cestino | Avvia [RustyFiles](rustyfiles.md) sul Cestino, o glielo indica se è già aperto |
+| Aprire un'applicazione altrove | Solo dalla [shell](shell.md#applicazioni): avvisa la scrivania, che la apre come dal dock |
 | Mostrare un documento | Avvia RustyFiles su una cartella o su un file dei documenti, o glielo indica se è già aperto. Rifiuta ogni altro percorso |
 | Cercare tra i documenti | Come la precedente, con un testo da cercare |
 | Fermare | Interrompe subito l'applicazione, che può perdere ciò che non ha salvato |
@@ -68,6 +69,8 @@ Gli altri file si controllano soltanto durante l'installazione: rileggerli a ogn
 Le applicazioni di NOVA OS stanno in `/programmi/sistema`, nel volume del sistema, che nessun programma può scrivere e che si aggiorna intero. Non hanno quindi una firma propria. Se un pacchetto installato ha lo stesso identificativo si avvia quella del sistema.
 
 Sono isolate come le altre. [RustyFiles](rustyfiles.md) riceve in più i documenti e i dischi esterni. Le sole [Impostazioni](impostazioni.md) ricevono in più l'ingresso alle preferenze, un canale con cui cambiare i suoni di sistema, quello della sessione verso il servizio delle identità e uno con cui valutare e scegliere i permessi, ma non avviare o fermare applicazioni. Entrambe si aprono una sola volta: un altro avvio restituisce lo stesso numero.
+
+RustyTerminal, quando contiene la shell del sistema, riceve un canale con cui chiedere alla scrivania di aprire un'applicazione, tranne RustyShot. Non può avviarla da sé, né sapere quali sono in esecuzione.
 
 [RustyDisks](rustydisks.md) riceve l'elenco dei dischi esterni e il canale di un [servizio di riparazione](../storage/riparazione-dischi.md) avviato soltanto per lei. Può chiederne l'apertura anche RustyFiles.
 

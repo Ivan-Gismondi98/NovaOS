@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "nova")]
+mod applications;
 // Dal vivo funziona solo con il terminale di NOVA OS. Su Linux si provano le parti che non ne hanno bisogno.
 #[cfg(any(target_os = "nova", test))]
 mod completion;

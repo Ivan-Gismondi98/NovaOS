@@ -1065,11 +1065,38 @@ name = "nova-abi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-app-client"
+version = "0.0.0"
+dependencies = [
+ "nova-app-protocol",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-app-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-abi",
+ "nova-audio-protocol",
+ "nova-net-protocol",
+ "nova-permissions",
+ "nova-sound",
+]
+
+[[package]]
+name = "nova-audio-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-sound",
+]
+
+[[package]]
 name = "nova-brush"
 version = "0.0.0"
 dependencies = [
  "brush-builtins",
  "brush-core",
+ "nova-app-client",
  "nova-getrandom",
  "nova-line-editor",
  "nova-linux-signals",
@@ -1078,6 +1105,17 @@ dependencies = [
  "nova-terminal-client",
  "tokio",
 ]
+
+[[package]]
+name = "nova-driver-manifest"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
+name = "nova-ethernet"
+version = "0.0.0"
 
 [[package]]
 name = "nova-getrandom"
@@ -1102,10 +1140,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-net-protocol"
+version = "0.0.0"
+dependencies = [
+ "nova-ethernet",
+]
+
+[[package]]
+name = "nova-permissions"
+version = "0.0.0"
+dependencies = [
+ "nova-supervision",
+]
+
+[[package]]
 name = "nova-rt"
 version = "0.0.0"
 dependencies = [
  "dlmalloc",
+ "nova-abi",
+]
+
+[[package]]
+name = "nova-sound"
+version = "0.0.0"
+dependencies = [
+ "nova-driver-manifest",
+]
+
+[[package]]
+name = "nova-supervision"
+version = "0.0.0"
+dependencies = [
  "nova-abi",
 ]
 

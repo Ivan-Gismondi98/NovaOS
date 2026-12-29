@@ -52,7 +52,26 @@ Non vede i file del sistema, degli altri utenti e delle altre applicazioni, né 
 
 - Raggiunge solo le cartelle che riceve da chi la avvia. Non ha rete né altre risorse.
 - Avvia soltanto i comandi di NOVA OS, cioè i programmi che si trovano direttamente in `/programmi`. Ricevono le cartelle della shell e nessun permesso in più. Un programma tra i documenti viene rifiutato, con il codice 126.
+- Apre un'applicazione installata scrivendone il nome: vedere [sotto](#applicazioni).
 - `/dev/null` è dentro la shell: ciò che si scrive scompare e a leggerlo è vuoto. Gli altri programmi non lo vedono come file.
+
+## Applicazioni
+
+![A sinistra il nome «appunti» apre la finestra; a destra «ricette» fa comparire la domanda sulla rete](../design/prototipo/nova-os-applicazioni-dalla-shell.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Il nome di un'applicazione installata la apre, come sceglierla nel dock: `appunti`, `rustyfiles`, `wordcraft`. È il suo identificativo, tutto minuscolo.
+
+- La shell lo chiede al [gestore](gestore-delle-applicazioni.md), che avvisa la scrivania. È la scrivania ad aprirla: fa le stesse domande sui permessi, e se è già aperta ne porta davanti la finestra.
+- L'applicazione riceve solo i propri permessi, non quelli della shell, e la sua uscita non compare nel terminale.
+- La shell non aspetta che si chiuda. Il codice 0 indica che la scrivania ha ricevuto la richiesta, non che la finestra si è aperta: se manca memoria o si rifiuta una domanda, lo mostra la scrivania.
+- Un nome che non esiste dà il codice 127, come un comando assente. Un comando con lo stesso nome ha la precedenza.
+- Se l'utente sta rispondendo a una domanda sui permessi, la richiesta è ignorata.
+- RustyShot non si apre da qui: vede lo schermo senza chiederlo, perché di solito lo sceglie l'utente, e uno script potrebbe usarlo di nascosto.
+- Vale per ciò che si scrive nella shell o si esegue con `source`. Uno script avviato con `brush` e i programmi per Linux non possono aprire applicazioni.
+
+Non si può ancora indicare un documento, come `wordcraft lettera.docx`: l'applicazione si apre, con un avviso. Tab, `type` e `command -v` non conoscono le applicazioni. La scelta è nella decisione [0311](../decisions/0311-applicazioni-dalla-shell.md).
 
 ## Comandi
 
@@ -111,7 +130,6 @@ Una prova controlla l'elenco di brush: se una versione nuova ne corregge uno, lo
 - Ctrl+C non interrompe `wait`.
 - Un programma avviato non sa di essere in un terminale: non può conoscerne la larghezza né leggere un tasto alla volta.
 - Chiudendo la finestra finiscono anche i comandi avviati con `&`.
-- Le applicazioni non si avviano dalla shell.
 
 ## Prove
 
@@ -120,7 +138,7 @@ Otto script in `terminal/nova-brush/tests/script` provano variabili, calcoli, co
 - `cargo test`, in `terminal/nova-brush`, li confronta su Linux.
 - `cargo test --package nova-commands`: ogni comando in una cartella temporanea, confrontato con quello di GNU dove è uguale.
 - `cargo test --package nova-line-editor`: correzione, cronologia, righe lunghe e caratteri larghi e 200 sequenze di tasti a caso.
-- Lo scenario `shell-dal-vivo` apre RustyTerminal dalla scrivania con due utenti. Controlla ogni immagine dello schermo e, da Linux, i file sul disco: riga corretta, Tab, cronologia anche dopo aver riaperto, un programma che legge la tastiera, Ctrl+C su un programma e su un ciclo, chiusura con conferma. I file creati, copiati, spostati ed eliminati con i comandi si confrontano con quelli attesi. Chi non concede le modifiche non può creare né eliminare file, e un programma fuori da `/programmi` non parte.
+- Lo scenario `shell-dal-vivo` apre RustyTerminal dalla scrivania con due utenti. Controlla ogni immagine dello schermo e, da Linux, i file sul disco: riga corretta, Tab, cronologia anche dopo aver riaperto, un programma che legge la tastiera, Ctrl+C su un programma e su un ciclo, chiusura con conferma, un'applicazione aperta per nome, una assente, RustyShot rifiutata e le domande sui permessi di un'altra. I file creati, copiati, spostati ed eliminati con i comandi si confrontano con quelli attesi. Chi non concede le modifiche non può creare né eliminare file, e un programma fuori da `/programmi` non parte.
 - Lo scenario `shell` li esegue in NOVA OS e li confronta con la `bash` del computer che lo avvia. Prova anche il rifiuto di un programma tra i documenti e `hexyl` avviato dalla shell.
 
 Se il processore non ha numeri casuali (`RDRAND`) li fornisce [il kernel](../kernel/processi.md#numeri-casuali).

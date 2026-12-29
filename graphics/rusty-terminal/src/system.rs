@@ -18,6 +18,9 @@ use crate::terminal::{Ending, MINIMUM, Program, SIZE, Terminal};
 
 /// La rete dell'applicazione, se le è concessa: vedere `userland/nova-launcher`.
 const NETWORK: &str = "rete";
+/// Con cui la shell di NOVA OS chiede di aprire le applicazioni: vedere `applications/nova-app-manager`. I programmi per
+/// Linux non lo ricevono.
+const APPLICATIONS: &str = "applicazioni";
 /// Il resto della memoria ricevuta serve alla finestra.
 const MEMORY: u64 = 64 << 20;
 /// Alla chiusura i programmi possono salvare ciò che stavano facendo.
@@ -61,6 +64,9 @@ impl Hosted {
             command.writes_to(give(start.output.0))?;
             for (name, handle) in nova_terminal_client::SIGNALS.iter().zip(start.signals) {
                 command.service(name, give(handle));
+            }
+            if let Some(applications) = take_service(APPLICATIONS) {
+                command.service(APPLICATIONS, applications);
             }
         } else {
             command.can_place().signals(start.signals.map(give));
