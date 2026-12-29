@@ -42,6 +42,14 @@ pub const SCALES: std::ops::RangeInclusive<u16> = 25..=500;
 pub const MAX_HOST: usize = 255;
 /// Byte di una connessione che possono attendere chi li riceve, in ogni direzione. Chi ne manda di più sbaglia.
 pub const WINDOW: u32 = 256 << 10;
+/// Schede aperte insieme.
+pub const MAX_TABS: usize = 32;
+/// La prima scheda, che c'è sempre finché non la si chiude: chi ne usa una sola non deve indicarla.
+pub const FIRST_TAB: u32 = 1;
+/// Da qui in poi i numeri delle schede li sceglie il motore, per quelle aperte da una pagina.
+pub const OWN_TABS: u32 = 1 << 31;
+/// Siti in un elenco. Il motore tralascia quelli oltre.
+pub const MAX_SITES: usize = 512;
 /// Byte del contenuto di un messaggio.
 pub const MAX_LENGTH: usize = 256 << 10;
 
@@ -150,6 +158,8 @@ pub enum Question {
         is_multiple: bool,
         choices: Vec<Choice>,
     },
+    /// La pagina vuole mostrare notifiche. Sì o no.
+    Notifications,
 }
 
 /// Voce di un menu a scelta.
@@ -173,12 +183,37 @@ pub enum Answer {
     Choices(Vec<u16>),
 }
 
+/// Che cosa eliminare tra ciò che i siti hanno lasciato.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traces {
+    /// Con loro finiscono gli accessi.
+    pub cookies: bool,
+    /// Ciò che le pagine conservano per sé.
+    pub data: bool,
+    /// Pagine e immagini tenute pronte per non scaricarle di nuovo. Riguardano sempre tutti i siti.
+    pub copies: bool,
+}
+
+/// Un sito che ha lasciato qualcosa.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Site {
+    pub name: String,
+    pub has_cookies: bool,
+    pub has_data: bool,
+}
+
 /// Nome e valore.
 pub type Header = (String, Vec<u8>);
 
 /// Dal browser al motore.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    /// I comandi che seguono riguardano questa scheda, che nasce con la prima pagina.
+    Tab(u32),
+    /// Questa scheda è quella che si vede: solo lei manda immagini.
+    Show(u32),
+    /// Chiude questa scheda.
+    Close(u32),
     Open(String),
     /// Torna alla pagina precedente, o va alla successiva.
     Back,
@@ -223,6 +258,12 @@ pub enum Command {
     Refuse(u32),
     /// Una connessione che riguarda la rete, e non la pagina.
     Link(u32, Reply),
+    /// Il motore risponde con [`Event::Sites`].
+    Sites,
+    /// Elimina le tracce del sito con questo nome, o di tutti.
+    Forget(Option<String>, Traces),
+    /// Nomi dei siti che possono mostrare notifiche senza chiederlo di nuovo. Vale solo per le pagine cifrate.
+    Trust(Vec<String>),
 }
 
 /// Ciò che il browser comunica su una connessione chiesta con [`Request::Connect`].
@@ -266,6 +307,13 @@ pub enum Request {
 pub enum Event {
     /// Il motore è pronto per la prima pagina.
     Ready,
+    /// Gli eventi che seguono riguardano questa scheda, tranne [`Event::Alive`], [`Event::Failed`], [`Event::Cancel`],
+    /// [`Event::Withdraw`], [`Event::Sites`] e [`Event::Link`].
+    Tab(u32),
+    /// Una pagina della scheda ne ha aperta un'altra con questo numero, da [`OWN_TABS`] in poi, dopo un'azione dell'utente.
+    Opened(u32),
+    /// La scheda si è chiusa da sé. Il browser risponde con [`Command::Close`].
+    Closed,
     Alive(u32),
     /// La memoria condivisa contiene un'immagine di questa dimensione.
     Image(Size),
@@ -305,6 +353,13 @@ pub enum Event {
     /// La pagina intera a questo indirizzo non è arrivata.
     Failed(String),
     Link(u32, Request),
+    /// I siti che hanno lasciato qualcosa, al massimo [`MAX_SITES`].
+    Sites(Vec<Site>),
+    /// La pagina vuole mostrare una notifica. Chi la riceve controlla se può.
+    Notify {
+        title: String,
+        text: String,
+    },
 }
 
 #[cfg(test)]

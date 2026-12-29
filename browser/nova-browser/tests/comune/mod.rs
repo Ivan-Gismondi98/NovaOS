@@ -1,5 +1,7 @@
 //! Una finestra usata come farebbe una persona, sopra a un motore qualsiasi.
 
+#![allow(dead_code, reason = "ogni prova ne usa una parte")]
+
 use std::time::Duration;
 
 use nova_browser::{Browser, Start};
@@ -40,6 +42,29 @@ impl Window {
         window.browser.screens_changed(&[screen], cost);
         window.send(EventKind::Focused(true));
         window
+    }
+
+    pub(crate) fn keep_choices(&mut self, file: &std::path::Path) {
+        let start: Start = Box::new(|_, _| Err(std::io::ErrorKind::Other.into()));
+        let browser = std::mem::replace(&mut self.browser, Browser::new(start));
+        self.browser = browser.with_choices(file.into());
+        self.view.invalidate();
+    }
+
+    /// Scorre un elenco finché il componente si vede tutto.
+    pub(crate) fn reach(&mut self, list: WidgetId, id: WidgetId) {
+        let area = self.find(list).unwrap().bounds;
+        for step in 0..50 {
+            self.browser
+                .act(nova_ui::core::Action::Scroll(list, step as f32 * 40.0));
+            self.view.invalidate();
+            self.settle();
+            let bounds = self.find(id).map(|node| node.bounds);
+            if bounds.is_some_and(|bounds| bounds.y >= area.y && bounds.bottom() <= area.bottom()) {
+                return;
+            }
+        }
+        panic!("{id:?} non si raggiunge");
     }
 
     /// Dimensioni in punti.

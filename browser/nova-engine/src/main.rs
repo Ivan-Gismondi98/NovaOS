@@ -16,6 +16,7 @@ mod page;
 mod questions;
 mod resources;
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::File;
 use std::io;
@@ -23,20 +24,42 @@ use std::os::fd::FromRawFd;
 use std::path::Path;
 use std::process;
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 
-use nova_engine_protocol::{Button, Command, Event, Fault, MEMORY, receive};
-use servo::{EventLoopWaker, Preferences, Servo, ServoBuilder, WebView, WebViewBuilder};
-use url::Url;
+use net::nova;
+use nova_engine_protocol::{
+    Button, Command, Event, FIRST_TAB, Fault, MAX_HOST, MAX_SITES, MEMORY, Site, Traces, receive,
+};
+use servo::{
+    EventLoopWaker, Preferences, Servo, ServoBuilder, StorageType, UserContentManager, UserScript,
+    WebView, WebViewBuilder,
+};
 
 use drawing::Canvas;
 use network::Network;
 use output::Output;
-use page::{PAUSE, Page};
+use page::{Opened, PAUSE, Page, Shared};
 
 /// Byte dello stack del thread che legge i comandi.
 const STACK: usize = 128 << 10;
+
+/// Ciò che le pagine conservano per sé, oltre ai cookie.
+const DATA: StorageType = StorageType::Local.union(StorageType::Session);
+
+/// Servo 0.9 mostra una notifica solo quando arriva una sua immagine: chi non ne ha ne riceve una vuota, che non si vede.
+const NOTIFICATIONS: &str = r#"
+if (self.Notification) {
+  const empty = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+  self.Notification = new Proxy(self.Notification, {
+    construct(target, [title, options], other) {
+      const given = Object(options);
+      const own = given.icon || given.image || given.badge ? given : { ...given, icon: empty };
+      return Reflect.construct(target, [title, own], other === self.Notification ? target : other);
+    },
+  });
+}
+"#;
 
 /// Che cosa risveglia il thread principale.
 enum Signal {
@@ -110,6 +133,8 @@ fn preferences() -> Preferences {
     preferences.js_disable_jit = true;
     // La lingua dei testi del motore, che i siti ricevono con ogni richiesta.
     preferences.intl_locale_override = "it-IT".into();
+    // Ogni sito deve chiedere il permesso: vedere `Page::request_permission`.
+    preferences.dom_notification_enabled = true;
     preferences
 }
 
@@ -137,137 +162,279 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     // Su Linux, per le prove, l'elenco manca.
     let _ = fonts::prepare();
-    let mut canvas = Canvas::new(Path::new(&memory), size)?;
+    let canvas = Canvas::new(Path::new(&memory), size)?;
     let servo = ServoBuilder::default()
         .preferences(preferences())
         .event_loop_waker(Box::new(Waker(sender)))
         .build();
-    let page = Rc::new(Page::new(output));
-    servo.set_delegate(page.clone());
-    page.send(&Event::Ready);
-    // Senza un indirizzo Servo aprirebbe una pagina vuota, che resterebbe nella cronologia.
-    let address = wait_address(&signals, &servo, &page, &mut canvas)?;
-    let view = WebViewBuilder::new(&servo, canvas.context())
-        .delegate(page.clone())
-        .clipboard_delegate(page.clone())
-        .hidpi_scale_factor(canvas.scale())
-        .url(address)
-        .build();
-    view.show();
-    work(&signals, &servo, &view, &page, canvas);
+    let shared = Shared::new(output);
+    // Le richieste che non sono di una scheda.
+    servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
+    shared.send(&Event::Ready);
+    let scripts = Rc::new(UserContentManager::new(&servo));
+    scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
+    let tabs = Tabs {
+        servo,
+        canvas,
+        shared,
+        open: BTreeMap::new(),
+        target: FIRST_TAB,
+        shown: FIRST_TAB,
+        is_pressed: false,
+        scripts,
+        script: None,
+    };
+    tabs.work(&signals);
     Ok(())
 }
 
-/// Attende la prima pagina da aprire.
-fn wait_address(
-    signals: &Receiver<Signal>,
-    servo: &Servo,
-    page: &Page,
-    canvas: &mut Canvas,
-) -> Result<Url, RecvError> {
-    loop {
-        match signals.recv()? {
-            Signal::Command(Command::Open(address)) => {
-                if let Some(address) = page.parse(&address) {
-                    return Ok(address);
-                }
-            }
-            Signal::Command(Command::Resize(size)) => canvas.resize(None, size),
-            Signal::Command(Command::Scale(percent)) => canvas.rescale(None, percent),
-            Signal::Command(Command::Ping(number)) => page.send(&Event::Alive(number)),
-            // Senza una pagina non c'è altro da fare.
-            Signal::Command(_) => {}
-            Signal::Work => servo.spin_event_loop(),
-        }
-    }
+/// Le schede con una pagina. Le altre le conosce solo il browser.
+struct Tabs {
+    servo: Servo,
+    canvas: Canvas,
+    shared: Rc<Shared>,
+    open: BTreeMap<u32, (WebView, Rc<Page>)>,
+    /// A chi si riferiscono i comandi.
+    target: u32,
+    /// Quella che si vede.
+    shown: u32,
+    /// Il pulsante principale è premuto.
+    is_pressed: bool,
+    scripts: Rc<UserContentManager>,
+    /// Vedere [`Tabs::trust`].
+    script: Option<Rc<UserScript>>,
 }
 
-fn work(
-    signals: &Receiver<Signal>,
-    servo: &Servo,
-    view: &WebView,
-    page: &Page,
-    mut canvas: Canvas,
-) {
-    let wait = || {
-        if page.is_waiting() {
-            signals.recv_timeout(PAUSE)
-        } else {
-            signals.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        }
-    };
-    let mut is_pressed = false;
-    loop {
-        let first = match wait() {
-            Ok(first) => first,
-            Err(RecvTimeoutError::Timeout) => {
-                page.insist(view);
-                continue;
-            }
-            Err(RecvTimeoutError::Disconnected) => return,
-        };
-        // Più risvegli insieme valgono come uno.
-        for signal in std::iter::once(first).chain(signals.try_iter()) {
-            if let Signal::Command(command) = signal {
-                match command {
-                    Command::Press(Button::Primary, point) => {
-                        is_pressed = true;
-                        page.press(point);
+impl Tabs {
+    fn work(mut self, signals: &Receiver<Signal>) {
+        loop {
+            let is_waiting = self.open.values().any(|(_, page)| page.is_waiting());
+            let first = if is_waiting {
+                signals.recv_timeout(PAUSE)
+            } else {
+                signals.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            };
+            let first = match first {
+                Ok(first) => first,
+                Err(RecvTimeoutError::Timeout) => {
+                    for (view, page) in self.open.values() {
+                        page.insist(view);
                     }
-                    Command::Release(Button::Primary, _) => is_pressed = false,
-                    _ => {}
+                    continue;
                 }
-                perform(command, view, page, &mut canvas);
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            // Più risvegli insieme valgono come uno.
+            for signal in std::iter::once(first).chain(signals.try_iter()) {
+                if let Signal::Command(command) = signal {
+                    self.perform(command);
+                }
             }
-        }
-        servo.spin_event_loop();
-        if let Some(point) = page.take_repeat() {
-            input::forward(&Command::Press(Button::Primary, point), view);
-            if !is_pressed {
-                input::forward(&Command::Release(Button::Primary, point), view);
+            self.servo.spin_event_loop();
+            let opened = self.shared.opened.take();
+            for Opened { page, request } in opened {
+                self.add(request.builder(self.canvas.context()), page);
             }
-        }
-        if let Some(size) = canvas.draw(view, page) {
-            page.send(&Event::Image(size));
+            let Some((view, page)) = self.open.get(&self.shown) else {
+                continue;
+            };
+            if let Some(point) = page.take_repeat() {
+                input::forward(&Command::Press(Button::Primary, point), view);
+                if !self.is_pressed {
+                    input::forward(&Command::Release(Button::Primary, point), view);
+                }
+            }
+            if let Some(size) = self.canvas.draw(view, page) {
+                page.send(&Event::Image(size));
+            }
         }
     }
-}
 
-fn perform(command: Command, view: &WebView, page: &Page, canvas: &mut Canvas) {
-    match command {
-        Command::Open(address) => {
-            if let Some(address) = page.parse(&address) {
+    fn add(&mut self, builder: WebViewBuilder, page: Rc<Page>) {
+        let view = builder
+            .delegate(page.clone())
+            .clipboard_delegate(page.clone())
+            .hidpi_scale_factor(self.canvas.scale())
+            .user_content_manager(self.scripts.clone())
+            .build();
+        let tab = page.tab;
+        if tab == self.shown {
+            self.reveal(&view, &page);
+        } else {
+            view.hide();
+        }
+        self.open.insert(tab, (view, page));
+    }
+
+    fn reveal(&self, view: &WebView, page: &Page) {
+        self.canvas.adopt(view);
+        view.show();
+        view.set_focused(true);
+        page.renew();
+    }
+
+    fn show(&mut self, tab: u32) {
+        let old = std::mem::replace(&mut self.shown, tab);
+        if old == tab {
+            return;
+        }
+        if let Some((view, _)) = self.open.get(&old) {
+            view.set_focused(false);
+            view.hide();
+        }
+        if let Some((view, page)) = self.open.get(&tab) {
+            self.reveal(view, page);
+        }
+    }
+
+    fn close(&mut self, tab: u32) {
+        if let Some((view, _)) = self.open.remove(&tab) {
+            nova::forget(view.id());
+            let count = &self.shared.count;
+            count.set(count.get().saturating_sub(1));
+        }
+    }
+
+    fn load(&mut self, address: &str) {
+        let tab = self.target;
+        if let Some((view, page)) = self.open.get(&tab) {
+            if let Some(address) = page.parse(address) {
                 page.open(view, address);
             }
+            return;
         }
+        // Senza un indirizzo Servo aprirebbe una pagina vuota, che resterebbe nella cronologia.
+        let page = Rc::new(Page::new(tab, self.shared.clone()));
+        if let Some(address) = page.parse(address) {
+            self.shared.count.set(self.shared.count.get() + 1);
+            let builder = WebViewBuilder::new(&self.servo, self.canvas.context());
+            self.add(builder.url(address), page);
+        }
+    }
+
+    /// Servo dimentica i permessi a ogni pagina: quelle di questi siti li chiedono di nuovo appena aperte, e li ricevono
+    /// senza domande.
+    fn trust(&mut self, sites: Vec<String>) {
+        if let Some(script) = self.script.take() {
+            self.scripts.remove_script(script);
+        }
+        if !sites.is_empty() {
+            // I nomi vengono dagli indirizzi, ma nessuno deve poter diventare una parte del programma.
+            let is_name = |site: &&String| {
+                let mut letters = site.chars();
+                letters.all(|letter| letter.is_ascii_alphanumeric() || ".-_".contains(letter))
+            };
+            let names: Vec<_> = sites
+                .iter()
+                .filter(is_name)
+                .map(|site| format!("\"{site}\""))
+                .collect();
+            let script = Rc::new(UserScript::from(format!(
+                "if (self === top && location.protocol === \"https:\" && [{}].includes(location.hostname) \
+                 && self.Notification) Notification.requestPermission();",
+                names.join(",")
+            )));
+            self.scripts.add_script(script.clone());
+            self.script = Some(script);
+        }
+        *self.shared.trusted.borrow_mut() = sites.into_iter().collect();
+    }
+
+    fn sites(&self) -> Event {
+        let sites = self.servo.site_data_manager().site_data(StorageType::all());
+        let sites = sites.into_iter().take(MAX_SITES).map(|site| {
+            let kinds = site.storage_types();
+            Site {
+                name: page::shorten(site.name(), MAX_HOST),
+                has_cookies: kinds.contains(StorageType::Cookies),
+                has_data: kinds.intersects(DATA),
+            }
+        });
+        Event::Sites(sites.collect())
+    }
+
+    fn forget(&self, site: Option<&str>, traces: Traces) {
+        let manager = self.servo.site_data_manager();
+        let mut kinds = StorageType::empty();
+        kinds.set(StorageType::Cookies, traces.cookies);
+        kinds.set(DATA, traces.data);
+        if let Some(site) = site {
+            manager.clear_site_data(&[site], kinds);
+        } else {
+            let sites = manager.site_data(kinds);
+            let names: Vec<_> = sites.iter().map(|site| site.name()).collect();
+            let names: Vec<_> = names.iter().map(String::as_str).collect();
+            manager.clear_site_data(&names, kinds);
+            if traces.cookies {
+                manager.clear_cookies(None);
+            }
+        }
+        if traces.copies {
+            self.servo.network_manager().clear_cache();
+        }
+    }
+
+    fn perform(&mut self, command: Command) {
+        match &command {
+            Command::Press(Button::Primary, point) => {
+                self.is_pressed = true;
+                if let Some((_, page)) = self.open.get(&self.target) {
+                    page.press(*point);
+                }
+            }
+            Command::Release(Button::Primary, _) => self.is_pressed = false,
+            _ => {}
+        }
+        // Le dimensioni sono quelle della scheda che si vede.
+        let shown = self.open.get(&self.shown).map(|(view, _)| view);
+        match command {
+            Command::Tab(tab) => self.target = tab,
+            Command::Sites => self.shared.send(&self.sites()),
+            Command::Forget(site, traces) => self.forget(site.as_deref(), traces),
+            Command::Trust(sites) => self.trust(sites),
+            Command::Show(tab) => self.show(tab),
+            Command::Close(tab) => self.close(tab),
+            Command::Open(address) => self.load(&address),
+            Command::Resize(size) => self.canvas.resize(shown, size),
+            Command::Scale(percent) => self.canvas.rescale(shown, percent),
+            Command::Answer(number, answer) => self.shared.answer(number, answer),
+            Command::Taken => self.canvas.release(),
+            Command::Ping(number) => self.shared.send(&Event::Alive(number)),
+            Command::Respond {
+                request,
+                status,
+                headers,
+            } => self.shared.resources().respond(request, status, headers),
+            Command::Part(request, data) => self.shared.resources().part(request, data),
+            Command::Complete(request) => self.shared.resources().complete(request),
+            Command::Refuse(request) => self.shared.resources().refuse(request),
+            // Vedere `read_commands`.
+            Command::Link(..) => {}
+            _ => {
+                if let Some((view, page)) = self.open.get(&self.target) {
+                    act(command, view, page);
+                }
+            }
+        }
+    }
+}
+
+/// Un'azione sulla pagina di una scheda.
+fn act(command: Command, view: &WebView, page: &Page) {
+    match command {
         Command::Back if view.can_go_back() => drop(view.go_back(1)),
         Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
         Command::Back | Command::Forward => {}
         Command::Reload => view.reload(),
-        Command::Resize(size) => canvas.resize(Some(view), size),
-        Command::Scale(percent) => canvas.rescale(Some(view), percent),
         Command::Paste(text) => input::paste(text, view, page),
-        Command::Answer(number, answer) => page.answer(number, answer),
-        Command::Taken => canvas.release(),
-        Command::Ping(number) => page.send(&Event::Alive(number)),
-        Command::Respond {
-            request,
-            status,
-            headers,
-        } => page.resources().respond(request, status, headers),
-        Command::Part(request, data) => page.resources().part(request, data),
-        Command::Complete(request) => page.resources().complete(request),
-        Command::Refuse(request) => page.resources().refuse(request),
-        // Vedere `read_commands`.
-        Command::Link(..) => {}
-        Command::Move(_)
-        | Command::Leave
-        | Command::Copy
-        | Command::Cut
-        | Command::Press(..)
-        | Command::Release(..)
-        | Command::Scroll(..)
-        | Command::KeyDown(..)
-        | Command::KeyUp(..) => input::forward(&command, view),
+        _ => {
+            if matches!(
+                command,
+                Command::Press(..) | Command::Release(..) | Command::KeyDown(..)
+            ) {
+                page.act();
+            }
+            input::forward(&command, view);
+        }
     }
 }

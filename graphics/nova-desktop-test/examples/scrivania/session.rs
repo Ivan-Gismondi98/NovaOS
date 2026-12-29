@@ -1255,12 +1255,16 @@ impl Session {
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
                         _ => ("Appunti", SIZE, SIZE),
                     };
-                    let shown = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+                    let shown = match &*name {
+                        // Il titolo del suo manifesto, quello degli avvisi.
+                        BROWSER => title.into(),
+                        _ => format!("{}{}", name[..1].to_uppercase(), &name[1..]),
+                    };
                     let program = Program {
                         number,
                         rights: Rights {
                             // Come le scelte che `tools/nova-dev` scrive sul disco.
-                            can_notify: name == APPLICATIONS[0],
+                            can_notify: [APPLICATIONS[0], BROWSER].contains(&name.as_str()),
                             ..Rights::default()
                         },
                         application: Title::new(&name),
@@ -1323,7 +1327,7 @@ impl Session {
                             let allowed = self.services.evaluate(BROWSER).allowed;
                             let engine = browser::engine().ok_or("motore")?;
                             let is_allowed = allowed.contains(Resource::Network);
-                            Box::new(browser::open(engine, is_allowed))
+                            Box::new(browser::open(engine, is_allowed, self.name))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),

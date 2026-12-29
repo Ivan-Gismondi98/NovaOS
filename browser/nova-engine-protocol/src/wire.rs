@@ -4,8 +4,9 @@ use std::io::{self, Read, Write};
 
 use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
-    MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART, MAX_TEXT,
-    Modifiers, Point, Question, Reply, Request, SCALES, Size, WINDOW,
+    MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART, MAX_SITES,
+    MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size, Traces,
+    WINDOW,
 };
 
 const HEAD: usize = 5;
@@ -157,6 +158,10 @@ impl Writer {
                 }
                 Some(())
             }
+            Question::Notifications => {
+                self.0.push(4);
+                Some(())
+            }
         }
     }
 
@@ -197,6 +202,11 @@ impl Writer {
             Reply::Ended => self.0.push(3),
             Reply::Broken => self.0.push(4),
         }
+        Some(())
+    }
+
+    fn sites(&mut self, count: usize) -> Option<()> {
+        self.number(u16::try_from(count).ok().filter(|_| count <= MAX_SITES)?);
         Some(())
     }
 
@@ -327,6 +337,10 @@ impl Reader<'_> {
         Some(usize::from(self.number()?)).filter(|count| *count <= MAX_CHOICES)
     }
 
+    fn sites(&mut self) -> Option<usize> {
+        Some(usize::from(self.number()?)).filter(|count| *count <= MAX_SITES)
+    }
+
     fn question(&mut self) -> Option<Question> {
         Some(match self.byte()? {
             0 => Question::Alert(self.text(MAX_TEXT)?),
@@ -353,6 +367,7 @@ impl Reader<'_> {
                     })
                     .collect::<Option<_>>()?,
             },
+            4 => Question::Notifications,
             _ => return None,
         })
     }
@@ -553,6 +568,31 @@ impl Message for Command {
                 writer.reply(reply)?;
                 24
             }
+            Self::Tab(tab) => {
+                writer.long(*tab);
+                25
+            }
+            Self::Show(tab) => {
+                writer.long(*tab);
+                26
+            }
+            Self::Close(tab) => {
+                writer.long(*tab);
+                27
+            }
+            Self::Sites => 28,
+            Self::Forget(site, traces) => {
+                writer.flags(&[site.is_some(), traces.cookies, traces.data, traces.copies]);
+                writer.bytes(site.as_deref().unwrap_or_default().as_bytes(), MAX_HOST)?;
+                29
+            }
+            Self::Trust(sites) => {
+                writer.sites(sites.len())?;
+                for site in sites {
+                    writer.bytes(site.as_bytes(), MAX_HOST)?;
+                }
+                30
+            }
         })
     }
 
@@ -586,6 +626,28 @@ impl Message for Command {
             22 => Self::Paste(reader.text(MAX_CLIPBOARD)?),
             23 => Self::Answer(reader.long()?, reader.answer()?),
             24 => Self::Link(reader.long()?, reader.reply()?),
+            25 => Self::Tab(reader.long()?),
+            26 => Self::Show(reader.long()?),
+            27 => Self::Close(reader.long()?),
+            28 => Self::Sites,
+            29 => {
+                let is_one = reader.flag()?;
+                let traces = Traces {
+                    cookies: reader.flag()?,
+                    data: reader.flag()?,
+                    copies: reader.flag()?,
+                };
+                let site = reader.text(MAX_HOST)?;
+                if site.is_empty() == is_one {
+                    return None;
+                }
+                Self::Forget(is_one.then_some(site), traces)
+            }
+            30 => {
+                let count = reader.sites()?;
+                let sites = (0..count).map(|_| reader.text(MAX_HOST));
+                Self::Trust(sites.collect::<Option<_>>()?)
+            }
             _ => return None,
         })
     }
@@ -672,6 +734,28 @@ impl Message for Event {
                 writer.bytes(address.as_bytes(), MAX_ADDRESS)?;
                 17
             }
+            Self::Tab(tab) => {
+                writer.long(*tab);
+                18
+            }
+            Self::Opened(tab) => {
+                writer.long(*tab);
+                19
+            }
+            Self::Closed => 20,
+            Self::Sites(sites) => {
+                writer.sites(sites.len())?;
+                for site in sites {
+                    writer.bytes(site.name.as_bytes(), MAX_HOST)?;
+                    writer.flags(&[site.has_cookies, site.has_data]);
+                }
+                21
+            }
+            Self::Notify { title, text } => {
+                writer.bytes(title.as_bytes(), MAX_TEXT)?;
+                writer.bytes(text.as_bytes(), MAX_TEXT)?;
+                22
+            }
         })
     }
 
@@ -704,6 +788,24 @@ impl Message for Event {
             15 => Self::Visit(reader.text(MAX_ADDRESS)?),
             16 => Self::Link(reader.long()?, reader.request()?),
             17 => Self::Failed(reader.text(MAX_ADDRESS)?),
+            18 => Self::Tab(reader.long()?),
+            19 => Self::Opened(reader.long().filter(|tab| *tab >= OWN_TABS)?),
+            20 => Self::Closed,
+            21 => {
+                let count = reader.sites()?;
+                let site = |_| {
+                    Some(Site {
+                        name: reader.text(MAX_HOST)?,
+                        has_cookies: reader.flag()?,
+                        has_data: reader.flag()?,
+                    })
+                };
+                Self::Sites((0..count).map(site).collect::<Option<_>>()?)
+            }
+            22 => Self::Notify {
+                title: reader.text(MAX_TEXT)?,
+                text: reader.text(MAX_TEXT)?,
+            },
             _ => return None,
         })
     }

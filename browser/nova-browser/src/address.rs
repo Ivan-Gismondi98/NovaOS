@@ -8,23 +8,27 @@ use crate::pages::SITE;
 const OWN: &str = "nova:prova/";
 /// La pagina iniziale, che non passa dal motore.
 pub(crate) const START: &str = "nova:inizio";
-/// Ricerca, nella versione che non richiede JavaScript.
-const SEARCH: &str = "https://duckduckgo.com/html/?q=";
+/// Le impostazioni, nemmeno.
+pub(crate) const SETTINGS: &str = "nova:impostazioni";
 
 /// Che cosa aprire.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Start,
+    Settings,
     /// Una pagina del browser, un sito o una ricerca, con l'indirizzo per il motore.
     Page(String),
 }
 
 /// Legge ciò che l'utente ha confermato con Invio. Un sito scritto senza `http://` si apre cifrato, e ciò che non è un
-/// indirizzo si cerca.
-pub(crate) fn parse(text: &str) -> Target {
+/// indirizzo si cerca, aggiungendo le parole a `search`.
+pub(crate) fn parse(text: &str, search: &str) -> Target {
     let text = text.trim();
     if text.is_empty() || text == START {
         return Target::Start;
+    }
+    if text == SETTINGS {
+        return Target::Settings;
     }
     if let Some(name) = text.strip_prefix(OWN) {
         return Target::Page(format!("{SITE}{name}"));
@@ -40,7 +44,7 @@ pub(crate) fn parse(text: &str) -> Target {
         Some(site) if !site.is_empty() && !is_word(site) => Target::Page(text.into()),
         // `file:`, `data:` e `javascript:` scritti a mano servono quasi solo a chi vuole ingannare.
         None if !is_word(text) && is_host(text) => Target::Page(format!("https://{text}")),
-        _ => Target::Page(format!("{SEARCH}{}", encode(text))),
+        _ => Target::Page(format!("{search}{}", encode(text))),
     }
 }
 
@@ -135,10 +139,12 @@ pub(crate) fn is_possible(address: &str) -> bool {
 mod tests {
     use super::*;
 
+    const WORDS: &str = "https://cerca.test/?q=";
+
     #[test]
     fn typed_text_becomes_a_place() {
         let site = |address: &str| Target::Page(address.into());
-        let words = |text: &str| Target::Page(format!("{SEARCH}{text}"));
+        let words = |text: &str| Target::Page(format!("{WORDS}{text}"));
         for (text, expected) in [
             ("", Target::Start),
             (" nova:inizio ", Target::Start),
@@ -161,7 +167,7 @@ mod tests {
             ("data:text/html,ciao", words("data%3Atext%2Fhtml%2Cciao")),
             ("è & é", words("%C3%A8+%26+%C3%A9")),
         ] {
-            assert_eq!(parse(text), expected, "{text}");
+            assert_eq!(parse(text, WORDS), expected, "{text}");
         }
     }
 

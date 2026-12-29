@@ -20,6 +20,7 @@ use net_traits::pub_domains::is_same_site;
 use net_traits::request::{Destination, Origin, Request};
 use net_traits::response::Response;
 use parking_lot::Mutex;
+use servo_base::id::WebViewId;
 use servo_url::{ImmutableOrigin, ServoUrl};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tower::Service;
@@ -154,20 +155,46 @@ impl Service<Uri> for Connector {
     }
 }
 
-/// Pagine intere: quella mostrata, e quella che si sta aprendo, le cui risorse partono prima che chi usa Servo lo sappia.
-static SHOWN: Mutex<[Option<ServoUrl>; 2]> = Mutex::new([None, None]);
-
-/// Indica la pagina mostrata.
-pub fn set_shown(address: ServoUrl) {
-    SHOWN.lock()[0] = Some(address);
+/// Pagine intere di una scheda.
+struct Shown {
+    view: WebViewId,
+    /// Quella mostrata, e quella che si sta aprendo, le cui risorse partono prima che chi usa Servo lo sappia.
+    pages: [Option<ServoUrl>; 2],
 }
 
-fn is_shown_site(address: &ServoUrl) -> bool {
+static SHOWN: Mutex<Vec<Shown>> = Mutex::new(Vec::new());
+
+fn set_page(view: WebViewId, place: usize, address: ServoUrl) {
+    let mut shown = SHOWN.lock();
+    let index = shown.iter().position(|shown| shown.view == view);
+    let index = index.unwrap_or_else(|| {
+        shown.push(Shown {
+            view,
+            pages: [None, None],
+        });
+        shown.len() - 1
+    });
+    shown[index].pages[place] = Some(address);
+}
+
+/// Indica la pagina mostrata da una scheda.
+pub fn set_shown(view: WebViewId, address: ServoUrl) {
+    set_page(view, 0, address);
+}
+
+/// La scheda non c'è più.
+pub fn forget(view: WebViewId) {
+    SHOWN.lock().retain(|shown| shown.view != view);
+}
+
+/// Il sito è quello di una scheda: di `view`, se si sa quale.
+fn is_shown_site(view: Option<WebViewId>, address: &ServoUrl) -> bool {
     let origin = address.origin();
     let shown = SHOWN.lock();
     shown
         .iter()
-        .flatten()
+        .filter(|shown| view.is_none_or(|view| view == shown.view))
+        .flat_map(|shown| shown.pages.iter().flatten())
         .any(|shown| is_same_site(&shown.origin(), &origin))
 }
 
@@ -185,7 +212,9 @@ pub enum Allowed {
 pub(crate) fn allowed(request: &Request) -> Allowed {
     let address = request.current_url();
     if request.destination == Destination::Document {
-        SHOWN.lock()[1] = Some(address.clone());
+        if let Some(view) = request.target_webview_id {
+            set_page(view, 1, address.clone());
+        }
         let is_safe = request.method.is_safe();
         return match &request.origin {
             Origin::Origin(origin @ ImmutableOrigin::Tuple(..)) => {
@@ -200,13 +229,13 @@ pub(crate) fn allowed(request: &Request) -> Allowed {
             _ => Allowed::FromElsewhere { is_safe },
         };
     }
-    from_page(&request.origin, &address)
+    from_page(request.target_webview_id, &request.origin, &address)
 }
 
-/// Lo stesso, per una parte di una pagina con questa origine.
-pub(crate) fn from_page(origin: &Origin, address: &ServoUrl) -> Allowed {
+/// Lo stesso, per una parte di una pagina con questa origine. Senza una scheda basta che una qualsiasi mostri quel sito.
+pub(crate) fn from_page(view: Option<WebViewId>, origin: &Origin, address: &ServoUrl) -> Allowed {
     let is_own = matches!(origin, Origin::Origin(origin) if is_same_site(origin, &address.origin()));
-    if is_own && is_shown_site(address) {
+    if is_own && is_shown_site(view, address) {
         Allowed::All
     } else {
         Allowed::Nothing
@@ -215,5 +244,5 @@ pub(crate) fn from_page(origin: &Origin, address: &ServoUrl) -> Allowed {
 
 /// Un documento può usare i propri cookie con JavaScript: non se è dentro alla pagina di un altro sito.
 pub(crate) fn can_script(document: &ServoUrl) -> bool {
-    is_shown_site(document)
+    is_shown_site(None, document)
 }

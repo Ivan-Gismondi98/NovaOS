@@ -380,7 +380,11 @@ Peso 8, in corso.
 - QEMU, `motore-isolato`: guasti del motore, che il programma supera riavviandolo
 - QEMU, `browser`: finestra di NOVA Browser, con pagine proprie, moduli, cronologia, tocco e ingrandimento
 - QEMU, `browser-siti`: siti simulati cifrati, accesso, certificati sbagliati, separazione tra siti, rete di casa e cavo staccato
-- da fare: schede isolate e permessi per sito
+- QEMU, `browser-siti`: più schede nella stessa finestra, anche aperte da una pagina
+- QEMU, `browser-siti`: impostazioni del browser, con motore di ricerca a scelta ed eliminazione di cookie, dati e copie
+- QEMU, `browser-siti`: notifiche dei siti, con un permesso per ciascuno
+- da fare: un motore per ogni sito, e gli altri permessi per sito
+- da fare: preferiti, cronologia conservata e scaricamenti
 - da fare: Web Shield
 - da fare: siti reali provati
 - QEMU, `rustyvault`: RustyVault, con archivio cifrato, password principale, chiave di recupero e blocco automatico

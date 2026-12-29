@@ -29,6 +29,19 @@ fn commands() -> Vec<Command> {
         Command::Reload,
         Command::Scale(150),
         Command::Leave,
+        Command::Tab(u32::MAX),
+        Command::Show(1),
+        Command::Close(2),
+        Command::Sites,
+        Command::Forget(None, Traces::default()),
+        Command::Forget(
+            Some("nova.test".into()),
+            Traces {
+                cookies: true,
+                ..Traces::default()
+            },
+        ),
+        Command::Trust(vec!["a".repeat(MAX_HOST); MAX_SITES]),
         Command::Copy,
         Command::Cut,
         Command::Paste("è\n".repeat(MAX_CLIPBOARD / 3)),
@@ -88,6 +101,9 @@ fn events() -> Vec<Event> {
             has_forward: false,
         },
         Event::Loaded,
+        Event::Tab(1),
+        Event::Opened(1 << 31),
+        Event::Closed,
         Event::Alive(3),
         Event::Request {
             request: u32::MAX,
@@ -126,7 +142,17 @@ fn events() -> Vec<Event> {
                 }],
             },
         ),
+        Event::Ask(5, Question::Notifications),
         Event::Withdraw(4),
+        Event::Notify {
+            title: "Ciao".into(),
+            text: String::new(),
+        },
+        Event::Sites(vec![Site {
+            name: "nova.test".into(),
+            has_cookies: true,
+            has_data: false,
+        }]),
         Event::Visit("https://nova.test/entra".into()),
         Event::Failed("https://nova.test/".into()),
         Event::Link(

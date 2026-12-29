@@ -105,7 +105,7 @@ pub fn create_handshake_request(
 
     let mut cookie_jar = http_state.cookie_jar.write();
     cookie_jar.remove_expired_cookies_for_url(&request.url);
-    let allowed = nova::from_page(&request.origin, &request.url);
+    let allowed = nova::from_page(request.target_webview_id, &request.origin, &request.url);
     if let Some(cookie_list) = cookie_jar.allowed_cookies(&request.url, allowed) {
         headers.insert("Cookie", HeaderValue::from_str(&cookie_list)?);
     }
@@ -385,7 +385,7 @@ pub(crate) async fn start_websocket(
         &response,
         &url,
         protocols,
-        nova::from_page(&client.origin, &url),
+        nova::from_page(client.target_webview_id, &client.origin, &url),
     )?;
 
     if !initiated_close.load(Ordering::SeqCst) {

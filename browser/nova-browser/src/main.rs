@@ -1,6 +1,6 @@
 //! NOVA Browser: `/applicazione/programma` del suo pacchetto, avviato dal gestore delle applicazioni.
 //!
-//! Chiede solo il permesso di usare Internet. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
+//! Chiede il permesso di usare Internet e, per i siti che lo chiedono all'utente, quello di mostrare notifiche. Il motore sta nella stessa cartella, e lo può avviare perché il pacchetto lo dichiara.
 
 #![forbid(unsafe_code)]
 
@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("memoria non indicata")?
         .parse()?;
     let start = move |size, largest| start(network.as_ref(), memory, size, largest);
-    let mut browser = Browser::new(Box::new(start));
+    let mut browser = Browser::new(Box::new(start)).with_choices("/dati/scelte.txt".into());
     nova_ui::run(&mut || door.open(), &options, &mut browser, &mut |_| {})?;
     Ok(())
 }

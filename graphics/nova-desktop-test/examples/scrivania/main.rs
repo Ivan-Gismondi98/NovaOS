@@ -59,6 +59,9 @@ const Z: (u16, &str) = (0x1d, "z");
 const F5: (u16, &str) = (0x3e, "f5");
 const A: (u16, &str) = (0x04, "a");
 const L: (u16, &str) = (0x0f, "l");
+const T: (u16, &str) = (0x17, "t");
+const W: (u16, &str) = (0x1a, "w");
+const ONE: (u16, &str) = (0x1e, "1");
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic";
 /// I pulsanti delle finestre stanno a destra del titolo.
@@ -1314,6 +1317,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.key(ENTER)?;
     session.browse("Ciao anna - ")?;
     session.look("accesso")?;
+    mario_tabs(session)?;
     // Che cosa un sito può fare con un altro.
     for (address, title, name) in [
         ("http://negozio.prova/qui", "Arrivato - ", "senza-cookie"),
@@ -1338,6 +1342,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
         open_site(session, name, "La connessione non è sicura", name)?;
     }
     mario_troubles(session)?;
+    mario_choices(session)?;
     session.close_window()?;
     session.look("chiusa")?;
     // I dati dei siti sono finiti con la finestra, il permesso no.
@@ -1353,6 +1358,77 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Più schede con lo stesso accesso, aperte dall'utente o da un sito, con mouse e tastiera.
+fn mario_tabs(session: &mut Session) -> Outcome {
+    session.click_in(Role::Button, "Nuova scheda")?;
+    session.browse("Scrivi in alto")?;
+    session.look("scheda-nuova")?;
+    open_site(session, "negozio.prova/schede", "Schede - ", "schede")?;
+    session.click_page((100, 30))?;
+    session.browse("Aperta - ")?;
+    session.look("aperta-da-un-sito")?;
+    session.click_page((100, 30))?;
+    session.browse("Schede - ")?;
+    session.look("chiusa-dal-sito")?;
+    session.click_page((100, 90))?;
+    session.browse("Aperta - ")?;
+    session.look("aperta-da-un-collegamento")?;
+    session.control(ONE)?;
+    session.browse("Ciao anna - ")?;
+    session.look("prima-scheda")?;
+    session.control(T)?;
+    session.browse("Scrivi in alto")?;
+    open_site(
+        session,
+        "negozio.prova/conto",
+        "Ciao anna - ",
+        "stesso-accesso",
+    )?;
+    session.control(W)?;
+    session.browse("Aperta - ")?;
+    session.look("scheda-chiusa")?;
+    session.control(TAB)?;
+    session.browse("Ciao anna - ")?;
+    session.click_in(Role::Button, "Chiudi «Aperta»")?;
+    session.browse("Ciao anna - ")?;
+    session.look("altra-chiusa")?;
+    session.click_in(Role::NavigationItem, "Schede")?;
+    session.browse("Schede - ")?;
+    session.control(W)?;
+    session.browse("Ciao anna - ")?;
+    session.look("una-scheda")
+}
+
+/// Una notifica, e le impostazioni del browser: la ricerca scelta resta, i dati dei siti no.
+fn mario_choices(session: &mut Session) -> Outcome {
+    visit(session, "negozio.prova/notifiche")?;
+    session.browse("Notifiche - ")?;
+    session.look("prima-di-avvisare")?;
+    session.click_page((100, 25))?;
+    session.browse("le mostrerà")?;
+    session.look("sito-che-avvisa")?;
+    session.click_in(Role::Button, "Consenti")?;
+    session.browse("Avvisato - ")?;
+    session.look("notifica")?;
+    session.wait_banner()?;
+    session.click_in(Role::Button, "Impostazioni del browser")?;
+    session.browse("Elimina cookie e dati di negozio.prova")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::Radio, "Bing: di Microsoft")?;
+    session.look("altra-ricerca")?;
+    session.wheel(3)?;
+    session.look("dati-dei-siti")?;
+    session.click_in(Role::Button, "Elimina per tutti i siti")?;
+    session.browse("Nessun sito ha salvato")?;
+    session.look("dati-eliminati")?;
+    open_site(
+        session,
+        "negozio.prova/conto",
+        "Non sei entrato - ",
+        "uscito",
+    )
 }
 
 /// Siti che rispondono male, e la rete che manca.

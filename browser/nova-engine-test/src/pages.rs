@@ -111,8 +111,17 @@ impl<M: Motor> Browser<M> {
             Event::Cancel(_) => self.waits = false,
             // Qui il motore non ha una rete.
             Event::Failed(address) => self.missing = Some(address),
-            Event::Ready | Event::Alive(_) | Event::Loading | Event::Visit(_) | Event::Link(..) => {
-            }
+            // Questa prova usa una sola scheda.
+            Event::Tab(_)
+            | Event::Opened(_)
+            | Event::Closed
+            | Event::Sites(_)
+            | Event::Notify { .. }
+            | Event::Ready
+            | Event::Alive(_)
+            | Event::Loading
+            | Event::Visit(_)
+            | Event::Link(..) => {}
         }
         true
     }

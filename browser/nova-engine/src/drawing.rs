@@ -75,6 +75,12 @@ impl Canvas {
         }
     }
 
+    /// Questa scheda sta per essere mostrata: nel frattempo la finestra può essere cambiata.
+    pub(crate) fn adopt(&self, view: &WebView) {
+        view.resize(physical(self.size));
+        view.set_hidpi_scale_factor(self.scale());
+    }
+
     pub(crate) fn release(&self) {
         self.is_busy.set(false);
     }

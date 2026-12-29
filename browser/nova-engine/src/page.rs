@@ -1,17 +1,21 @@
 //! Ciò che la pagina comunica al browser.
 
 use std::cell::{Cell, RefCell, RefMut};
-use std::time::Duration;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+use net::nova;
 use nova_engine_protocol::{
-    Answer, Cursor, Event, MAX_ADDRESS, MAX_CLIPBOARD, MAX_TEXT, Point,
+    Answer, Cursor, Event, FIRST_TAB, MAX_ADDRESS, MAX_CLIPBOARD, MAX_TABS, MAX_TEXT, OWN_TABS,
+    Point, Question,
 };
 use servo::{
-    ClipboardDelegate, Cursor as PageCursor, EmbedderControl, EmbedderControlId, InputEventId,
-    InputEventResult, LoadStatus, NavigationRequest, ServoDelegate, StringRequest, WebResourceLoad,
-    WebView, WebViewDelegate,
+    ClipboardDelegate, CreateNewWebViewRequest, Cursor as PageCursor, EmbedderControl,
+    EmbedderControlId, InputEventId, InputEventResult, LoadStatus, NavigationRequest, Notification,
+    PermissionFeature, PermissionRequest, ServoDelegate, StringRequest, WebResourceLoad, WebView,
+    WebViewDelegate,
 };
-use net::nova;
 use servo_url::ServoUrl;
 use url::Url;
 
@@ -24,17 +28,73 @@ pub(crate) const PAUSE: Duration = Duration::from_millis(100);
 /// Dopo, la pagina si perde: Servo ha un difetto o è occupato da troppo.
 const ATTEMPTS: u32 = 600;
 
+/// Dopo un'azione dell'utente, una pagina può aprire una scheda entro questo tempo. In altri momenti è pubblicità.
+const ACTING: Duration = Duration::from_secs(5);
+
 /// Sito inventato delle pagine contenute nel browser.
 const OWN: &str = "https://prova.nova.invalid/";
 
-pub(crate) struct Page {
+/// Una scheda aperta da una pagina, da mostrare.
+pub(crate) struct Opened {
+    pub(crate) page: Rc<Page>,
+    pub(crate) request: CreateNewWebViewRequest,
+}
+
+/// Ciò che le schede hanno in comune.
+pub(crate) struct Shared {
     output: Output,
+    /// A quale scheda si riferiscono gli ultimi eventi mandati.
+    told: Cell<u32>,
+    resources: RefCell<Resources>,
+    questions: RefCell<Questions>,
+    /// Schede che esistono, comprese quelle ancora da mostrare.
+    pub(crate) count: Cell<usize>,
+    last: Cell<u32>,
+    pub(crate) opened: RefCell<Vec<Opened>>,
+    /// Siti che possono mostrare notifiche.
+    pub(crate) trusted: RefCell<BTreeSet<String>>,
+}
+
+impl Shared {
+    pub(crate) fn new(output: Output) -> Rc<Self> {
+        Rc::new(Self {
+            output,
+            told: Cell::new(FIRST_TAB),
+            resources: RefCell::default(),
+            questions: RefCell::default(),
+            count: Cell::new(0),
+            last: Cell::new(OWN_TABS),
+            opened: RefCell::default(),
+            trusted: RefCell::default(),
+        })
+    }
+
+    /// Manda un evento che non riguarda una scheda.
+    pub(crate) fn send(&self, event: &Event) {
+        self.output.send(event);
+    }
+
+    pub(crate) fn resources(&self) -> RefMut<'_, Resources> {
+        self.resources.borrow_mut()
+    }
+
+    pub(crate) fn answer(&self, number: u32, answer: Answer) {
+        self.questions.borrow_mut().answer(number, answer);
+    }
+}
+
+/// Le pagine di una scheda.
+pub(crate) struct Page {
+    pub(crate) tab: u32,
+    shared: Rc<Shared>,
     /// C'è un'immagine nuova da disegnare.
     has_changed: Cell<bool>,
-    resources: RefCell<Resources>,
+    /// Ultima richiesta di una pagina intera.
+    request: Cell<Option<u32>>,
+    /// Ultima azione dell'utente sulla pagina.
+    acted: Cell<Option<Instant>>,
     /// Pagina chiesta dal browser, finché Servo non la comincia, e quante volte si può ancora chiedere. Vedere [`Page::open`].
     wanted: RefCell<Option<(Url, u32)>>,
-    questions: RefCell<Questions>,
     /// Testo da incollare, finché la pagina non ha gestito l'azione. In altri momenti non lo può leggere.
     pasted: RefCell<Option<(InputEventId, String)>>,
     /// Ultimo punto premuto, finché vale la pena di premerlo ancora. Vedere [`Page::take_repeat`].
@@ -81,13 +141,14 @@ pub(crate) fn shorten(mut text: String, most: usize) -> String {
 }
 
 impl Page {
-    pub(crate) fn new(output: Output) -> Self {
+    pub(crate) fn new(tab: u32, shared: Rc<Shared>) -> Self {
         Self {
-            output,
+            tab,
+            shared,
             has_changed: Cell::new(false),
-            resources: RefCell::default(),
+            request: Cell::new(None),
+            acted: Cell::new(None),
             wanted: RefCell::default(),
-            questions: RefCell::default(),
             pasted: RefCell::default(),
             pressed: Cell::new(None),
             repeat: Cell::new(None),
@@ -107,8 +168,9 @@ impl Page {
     /// precedente. Per questo si chiede di nuovo con [`Page::insist`], finché non comincia.
     pub(crate) fn open(&self, view: &WebView, address: Url) {
         *self.wanted.borrow_mut() = Some((address.clone(), ATTEMPTS));
-        let abandoned = self.resources().abandon_page();
-        if let Some(request) = abandoned {
+        if let Some(request) = self.request.take()
+            && self.shared.resources().abandon(request)
+        {
             self.send(&Event::Cancel(request));
         }
         view.load(address);
@@ -134,16 +196,22 @@ impl Page {
         wanted.as_ref().is_some_and(|(wanted, _)| wanted == address)
     }
 
+    /// Manda un evento di questa scheda.
     pub(crate) fn send(&self, event: &Event) {
-        self.output.send(event);
+        if self.shared.told.replace(self.tab) != self.tab {
+            self.shared.send(&Event::Tab(self.tab));
+        }
+        self.shared.send(event);
     }
 
-    pub(crate) fn resources(&self) -> RefMut<'_, Resources> {
-        self.resources.borrow_mut()
+    /// L'utente ha appena premuto un tasto o un pulsante sulla pagina.
+    pub(crate) fn act(&self) {
+        self.acted.set(Some(Instant::now()));
     }
 
-    pub(crate) fn answer(&self, number: u32, answer: Answer) {
-        self.questions.borrow_mut().answer(number, answer);
+    /// La scheda è tornata visibile: va disegnata anche se non è cambiata.
+    pub(crate) fn renew(&self) {
+        self.has_changed.set(true);
     }
 
     /// La pagina può leggere questo testo finché non ha gestito l'evento.
@@ -180,8 +248,12 @@ impl Page {
             }
             return;
         }
-        let request = self.resources().add(load);
-        if let Some(request) = request {
+        let is_page = load.request.is_for_main_frame;
+        let request = self.shared.resources().add(load);
+        if let Some((number, request)) = request {
+            if is_page {
+                self.request.set(Some(number));
+            }
             self.send(&request);
         }
     }
@@ -219,14 +291,14 @@ impl WebViewDelegate for Page {
     }
 
     fn show_embedder_control(&self, _: WebView, control: EmbedderControl) {
-        let question = self.questions.borrow_mut().add(control);
+        let question = self.shared.questions.borrow_mut().add(control);
         if let Some((number, question)) = question {
             self.send(&Event::Ask(number, question));
         }
     }
 
     fn hide_embedder_control(&self, _: WebView, id: EmbedderControlId) {
-        let number = self.questions.borrow_mut().withdraw(id);
+        let number = self.shared.questions.borrow_mut().withdraw(id);
         if let Some((number, is_choice)) = number {
             self.send(&Event::Withdraw(number));
             if is_choice {
@@ -245,7 +317,7 @@ impl WebViewDelegate for Page {
 
     fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
         if let Some(address) = entries.get(current) {
-            nova::set_shown(ServoUrl::from_url(address.clone()));
+            nova::set_shown(view.id(), ServoUrl::from_url(address.clone()));
             self.send(&Event::Address {
                 address: shorten(address.to_string(), MAX_ADDRESS),
                 has_back: current > 0,
@@ -262,7 +334,11 @@ impl WebViewDelegate for Page {
             self.wanted.take();
         }
         match status {
-            LoadStatus::Started => self.send(&Event::Loading),
+            LoadStatus::Started => {
+                // Le azioni sulla pagina di prima non valgono per questa.
+                self.acted.take();
+                self.send(&Event::Loading);
+            }
             LoadStatus::HeadParsed => {}
             LoadStatus::Complete | LoadStatus::Stopped => self.send(&Event::Loaded),
         }
@@ -270,6 +346,60 @@ impl WebViewDelegate for Page {
 
     fn notify_crashed(&self, _: WebView, reason: String, _: Option<String>) {
         self.send(&Event::Crashed(shorten(reason, MAX_TEXT)));
+    }
+
+    /// Un collegamento o un programma della pagina vuole un'altra scheda.
+    fn request_create_new(&self, _: WebView, request: CreateNewWebViewRequest) {
+        // Una sola per ogni azione dell'utente. Lasciare cadere la richiesta la rifiuta.
+        let acted = self.acted.take();
+        if acted.is_none_or(|acted| acted.elapsed() > ACTING) || self.shared.count.get() >= MAX_TABS
+        {
+            return;
+        }
+        let tab = self.shared.last.get();
+        self.shared.last.set(tab.checked_add(1).unwrap_or(OWN_TABS));
+        self.shared.count.set(self.shared.count.get() + 1);
+        self.send(&Event::Opened(tab));
+        self.shared.opened.borrow_mut().push(Opened {
+            page: Rc::new(Self::new(tab, self.shared.clone())),
+            request,
+        });
+    }
+
+    /// Solo le notifiche, solo per una pagina cifrata, e solo dopo un'azione dell'utente se il sito non le può già mostrare.
+    fn request_permission(&self, view: WebView, request: PermissionRequest) {
+        let site = view.url().filter(|address| address.scheme() == "https");
+        let site = site.and_then(|address| Some(address.host_str()?.to_owned()));
+        let Some(site) =
+            site.filter(|_| matches!(request.feature(), PermissionFeature::Notifications))
+        else {
+            return request.deny();
+        };
+        if self.shared.trusted.borrow().contains(&site) {
+            return request.allow();
+        }
+        if self
+            .acted
+            .take()
+            .is_none_or(|acted| acted.elapsed() > ACTING)
+        {
+            return request.deny();
+        }
+        let number = self.shared.questions.borrow_mut().add_permission(request);
+        if let Some(number) = number {
+            self.send(&Event::Ask(number, Question::Notifications));
+        }
+    }
+
+    fn show_notification(&self, _: WebView, notification: Notification) {
+        self.send(&Event::Notify {
+            title: shorten(notification.title, MAX_TEXT),
+            text: shorten(notification.body, MAX_TEXT),
+        });
+    }
+
+    fn notify_closed(&self, _: WebView) {
+        self.send(&Event::Closed);
     }
 
     fn request_navigation(&self, _: WebView, request: NavigationRequest) {

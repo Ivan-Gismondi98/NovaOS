@@ -8,9 +8,11 @@
 
 mod address;
 mod browser;
+mod choices;
 mod engine;
 mod keys;
 mod pages;
+mod settings;
 mod view;
 
 pub use browser::{Browser, Motor, Start};
@@ -18,9 +20,10 @@ pub use browser::{Browser, Motor, Start};
 pub use engine::start;
 #[cfg(target_os = "linux")]
 pub use engine::start_local;
+pub use settings::{ASK_AGAIN, FORGET, FORGET_SITE, NOTIFICATIONS, SEARCH, SETTINGS_LIST, TRACE};
 pub use view::{
-    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FORWARD, LISTED, MUTE, PAGE, RELOAD,
-    REOPEN, RETRY, RETURN,
+    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, FORWARD, LISTED, MUTE,
+    NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, TAB,
 };
 
 pub const TITLE: &str = "NOVA Browser";

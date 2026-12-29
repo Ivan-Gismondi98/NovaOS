@@ -7,8 +7,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker, ready};
 
-use nova_engine_protocol::{Event, MAX_ADDRESS, MAX_PART, Reply, Request, WINDOW};
 use net::nova::{Stream, Target, set_failed, set_open};
+use nova_engine_protocol::{Event, MAX_ADDRESS, MAX_PART, Reply, Request, WINDOW};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::output::Output;
@@ -62,7 +62,8 @@ impl Network {
         let is_first = set_open(Box::new(move |target| {
             let link = opener.connect(target);
             Box::pin(async move {
-                let is_multiplexed = std::future::poll_fn(|context| link.poll_open(context)).await?;
+                let is_multiplexed =
+                    std::future::poll_fn(|context| link.poll_open(context)).await?;
                 Ok(Stream {
                     channel: Box::new(link),
                     is_multiplexed,
@@ -154,7 +155,10 @@ struct Link {
 
 impl Link {
     /// Esegue `action` sullo stato, che esiste quanto questo valore.
-    fn with<T>(&self, action: impl FnOnce(&mut State) -> Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+    fn with<T>(
+        &self,
+        action: impl FnOnce(&mut State) -> Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
         match self.network.links().open.get_mut(&self.number) {
             Some(state) => action(state),
             None => Poll::Ready(Err(broken())),
