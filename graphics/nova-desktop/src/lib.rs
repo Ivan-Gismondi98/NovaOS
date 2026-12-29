@@ -35,6 +35,9 @@ mod updates_link;
 mod vpn;
 #[cfg(target_os = "nova")]
 mod vpn_link;
+mod wifi;
+#[cfg(target_os = "nova")]
+mod wifi_link;
 mod zoom;
 
 /// Perché un'applicazione con il motore delle pagine non si apre.
@@ -56,3 +59,4 @@ pub use program::{Options, run};
 pub use search::search;
 pub use state::{Command, End, Face, Menu, State};
 pub use vpn::{VpnChange, Vpns};
+pub use wifi::{Wifi, WifiChange};

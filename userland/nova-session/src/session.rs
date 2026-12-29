@@ -107,7 +107,11 @@ fn run_desktop(identity: Channel) -> Result<i32, Box<dyn Error>> {
     };
     let mut services = vec![("identita", identity)];
     services.extend(packages.map(|packages| (nova_package_client::SERVICE, packages.0)));
-    for name in [nova_preferences_client::SERVICE, nova_vpn_client::SERVICE] {
+    for name in [
+        nova_preferences_client::SERVICE,
+        nova_vpn_client::SERVICE,
+        nova_wifi_client::SERVICE,
+    ] {
         services.extend(service(name).map(|channel| (name, channel)));
     }
     // Le applicazioni non ricevono il diritto di riparare un disco, che passa sopra ai suoi file.

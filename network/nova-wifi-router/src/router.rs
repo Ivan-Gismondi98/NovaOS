@@ -73,6 +73,13 @@ rsn_pairwise=CCMP
 ieee80211w=2
 sae_password=buonasera a tutti
 sae_pwe=1
+bss=wlan0_3
+ssid=NOVA nascosta
+ignore_broadcast_ssid=1
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+wpa_passphrase=buonasera a tutti
 ";
 
 /// Configurazione del programma che assegna gli indirizzi.
@@ -216,7 +223,10 @@ fn serve(
 fn offer(paused: &Receiver<()>) -> Result<()> {
     loop {
         let mut networks = Command::new("/bin/hostapd").arg("/reti.conf").spawn()?;
-        // Vale solo quando l'interfaccia è accesa.
+        // L'ultima interfaccia: l'indirizzo si può dare solo quando ci sono tutte, e accese.
+        while !Path::new("/sys/class/net/wlan0_3").exists() {
+            thread::sleep(Duration::from_millis(50));
+        }
         thread::sleep(Duration::from_millis(500));
         for (interface, network) in INTERFACES {
             // Dopo una pausa la prima interfaccia lo ha ancora.

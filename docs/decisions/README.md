@@ -462,4 +462,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0309](0309-conservare-i-cookie.md) | Conservare i cookie dopo la chiusura del browser | Approvata, dettagli da rivedere |
 | [0310](0310-programmi-linux-con-vulkan.md) | Programmi per Linux che disegnano con Vulkan | Piano approvato, dettagli da rivedere |
 | [0311](0311-applicazioni-dalla-shell.md) | Applicazioni aperte dalla shell | Approvata |
+| [0312](0312-reti-wifi-e-password.md) | Reti Wi-Fi nelle Impostazioni e password conservate | Da rivedere |
 | [0313](0313-programmi-per-disegnare.md) | Conservare i programmi con cui il motore disegna | Approvata |

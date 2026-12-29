@@ -28,6 +28,7 @@ nova-ui = { path = "../nova-ui" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }
 nova-update-search-control = { path = "../../services/nova-update-search-control" }
 nova-vpn-protocol = { path = "../../network/nova-vpn-protocol" }
+nova-wifi-protocol = { path = "../../network/nova-wifi-protocol" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-app-client = { path = "../../applications/nova-app-client" }
@@ -43,6 +44,7 @@ nova-system-sounds-client = { path = "../../audio/nova-system-sounds-client" }
 nova-system-image = { path = "../../boot/nova-system-image" }
 nova-update-client = { path = "../../services/nova-update-client" }
 nova-vpn-client = { path = "../../network/nova-vpn-client" }
+nova-wifi-client = { path = "../../network/nova-wifi-client" }
 
 [dev-dependencies]
 nova-display-protocol = { path = "../../display/nova-display-protocol" }

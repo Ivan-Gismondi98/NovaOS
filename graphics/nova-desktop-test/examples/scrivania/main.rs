@@ -2062,6 +2062,42 @@ fn anna_linux(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// git e Python in un'applicazione che dichiara più memoria: la rete c'è solo per chi la concede.
+fn mario_tools(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Strumenti")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    use_tools(session)?;
+    session.click(Part::Menu, "Esci")
+}
+
+fn anna_tools(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "Strumenti")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    use_tools(session)?;
+    session.click(Part::Menu, "Spegni")
+}
+
+fn use_tools(session: &mut Session) -> Outcome {
+    session.look("aperta")?;
+    for tool in ["memoria", "versioni", "rete"] {
+        session.line("con-calma");
+        session.write(tool)?;
+        session.key(ENTER)?;
+        session.look(tool)?;
+    }
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")
+}
+
 /// La finestra si chiude con la shell, ma dopo un errore resta da leggere.
 fn anna_terminal(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2145,6 +2181,62 @@ fn anna_vpn(session: &mut Session) -> Outcome {
     session.look("aspetto")?;
     session.click_in(Role::NavigationItem, "VPN")?;
     session.look("nessuna")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Sceglie una rete Wi-Fi, prima con la password sbagliata, poi la lascia e la ritrova dai Controlli rapidi.
+fn mario_wifi(session: &mut Session) -> Outcome {
+    session.use_radio(None);
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Wi-Fi")?;
+    session.look("reti")?;
+    session.click_beside("NOVA tre", "Collega")?;
+    session.look("scelta")?;
+    session.click_in(Role::TextField, "Password della rete")?;
+    session.write("buonanotte a tutti")?;
+    session.look("password")?;
+    session.key(ENTER)?;
+    session.look("sbagliata")?;
+    session.click_beside("NOVA tre", "Collega")?;
+    session.look("scelta-di-nuovo")?;
+    session.click_in(Role::TextField, "Password della rete")?;
+    session.write(services::WIFI_PASSWORD)?;
+    session.key(ENTER)?;
+    session.look("collegata")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("controlli")?;
+    session.click(Part::Menu, "Wi-Fi NOVA tre")?;
+    session.update_controls()?;
+    // Anche la pagina, dietro, rilegge lo stato.
+    session.refresh()?;
+    session.look("lasciata")?;
+    session.click(Part::Menu, "Wi-Fi NOVA tre")?;
+    session.update_controls()?;
+    session.refresh()?;
+    session.look("ritrovata")?;
+    session.key(ESCAPE)?;
+    session.look("ancora-collegata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Il computer resta collegato, ma la password conservata da un altro utente non si vede.
+fn anna_wifi(session: &mut Session) -> Outcome {
+    session.use_radio(Some("NOVA tre"));
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Wi-Fi")?;
+    session.look("reti")?;
+    session.click_in(Role::Button, "Rete nascosta")?;
+    session.look("nascosta")?;
+    session.click_in(Role::Button, "Annulla")?;
+    session.look("annullata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -3862,6 +3954,11 @@ const VPNS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_vpn, End::ShutDown),
 ];
 
+const WIRELESS: [Turn; 2] = [
+    ("mario", "", mario_wifi, End::LogOut),
+    ("anna", DEEP_BLUE, anna_wifi, End::ShutDown),
+];
+
 const COPIES: [Turn; 2] = [
     ("mario", "", mario_copies, End::LogOut),
     ("anna", DEEP_BLUE, anna_copies, End::ShutDown),
@@ -3892,6 +3989,11 @@ const FULL_MEMORY: [Turn; 1] = [("mario", "", mario_full_memory, End::ShutDown)]
 const TERMINALS: [Turn; 2] = [
     ("mario", "", mario_terminal, End::LogOut),
     ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
+];
+
+const LARGE_TOOLS: [Turn; 2] = [
+    ("mario", "", mario_tools, End::LogOut),
+    ("anna", DEEP_BLUE, anna_tools, End::ShutDown),
 ];
 
 const SHORTCUTS: [Turn; 2] = [
@@ -4436,6 +4538,7 @@ fn main() -> Outcome {
         Some("impostazioni") => (SETTINGS.to_vec(), &[]),
         Some("impostazioni-rete") => (NETWORK.to_vec(), &[]),
         Some("impostazioni-vpn") => (VPNS.to_vec(), &[]),
+        Some("impostazioni-wifi") => (WIRELESS.to_vec(), &[]),
         Some("impostazioni-aggiornamenti") => (UPDATES.to_vec(), &[]),
         Some("impostazioni-ricerca") => (SEARCHES.to_vec(), &[]),
         Some("impostazioni-applicazioni") => (PACKAGES.to_vec(), &[]),
@@ -4475,6 +4578,7 @@ fn main() -> Outcome {
         }
         Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
+        Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
         Some("wordcraft") => (
             vec![("mario", "", mario_wordcraft, End::ShutDown)],

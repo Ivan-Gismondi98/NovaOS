@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 328 voci, 8 sono complete, 251 funzionano solo in QEMU e 69 sono da fare.
+Su 329 voci, 8 sono complete, 253 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,10 +46,10 @@ Su 328 voci, 8 sono complete, 251 funzionano solo in QEMU e 69 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 35% | 0 | 14 | 6 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 37% | 0 | 15 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 87 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 88 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 35% | 0 | 10 | 4 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -179,7 +179,11 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La scheda è simulata: mancano il driver di una scheda vera e la finestra per scegliere la rete.
+**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. La scheda è simulata: manca il driver di una scheda vera.
+
+![Il Wi-Fi in NOVA OS: a sinistra la rete accesa dai Controlli rapidi, a destra la pagina con le reti vicine](docs/design/prototipo/nova-os-wifi.jpg)
+
+*Schermate reali in QEMU, affiancate, con una scheda simulata e un router Linux.*
 
 **Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe riparte da solo, ma le applicazioni già aperte vanno riaperte per usare di nuovo la rete. Mancano multicast e l'interfaccia per le regole del firewall con indirizzi e porte. TLS non è ancora stato provato con siti veri.
 
@@ -474,7 +478,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la shell di NOVA OS.*
 
-- RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. Il nome di un'applicazione installata [la apre](docs/apps/shell.md#applicazioni) come dal dock, con le stesse domande sui permessi. In QEMU otto script danno gli stessi risultati di bash.
+- RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. Il nome di un'applicazione installata [la apre](docs/apps/shell.md#applicazioni) come dal dock, con le stesse domande sui permessi. I programmi per Linux da riga di comando, come git e Python, si installano nella propria finestra: dichiarano quanta memoria possono usare, e hanno la rete solo se l'utente la concede. In QEMU otto script danno gli stessi risultati di bash.
 
 ![Applicazioni aperte dalla shell di NOVA OS: a sinistra il nome «appunti» ne apre la finestra; a destra «ricette» fa comparire la domanda sulla rete](docs/design/prototipo/nova-os-applicazioni-dalla-shell.jpg)
 

@@ -40,6 +40,7 @@ use crate::peek::{self, Icon, Peek};
 use crate::permissions::{self, Asking};
 use crate::updates::{self, Search};
 use crate::vpn::{self, VpnChange};
+use crate::wifi::{self, WifiChange};
 use crate::zoom::Zoom;
 use crate::{Installed, applications, search};
 
@@ -164,6 +165,8 @@ pub enum Command {
     ReadVpns,
     /// Si collega a una VPN o si scollega. Risponde [`State::vpns_read`], dopo [`State::vpn_refused`] se non riesce.
     ChangeVpn(VpnChange),
+    /// Chiede lo stato del Wi-Fi, dopo l'eventuale modifica. Risponde [`State::wifi_read`].
+    Wifi(Option<WifiChange>),
     /// Accende o spegne la ricerca giornaliera delle nuove versioni. Risponde [`State::search_read`], o
     /// [`State::search_refused`] se non riesce.
     SearchDaily(bool),
@@ -206,6 +209,7 @@ pub struct State {
     pub(crate) received: Received,
     pub(crate) quick: Quick,
     pub(crate) vpn: vpn::Quick,
+    pub(crate) wifi: wifi::Quick,
     pub(crate) updates: Search,
     /// Avvisi sulle schede.
     pub(crate) warned: Vec<Warned>,
@@ -904,7 +908,12 @@ impl State {
             }
             _ => return,
         };
-        if self.edit(id) || self.answer(id) || self.answer_about_search(id) || self.switch_vpn(id) {
+        if self.edit(id)
+            || self.answer(id)
+            || self.answer_about_search(id)
+            || self.switch_vpn(id)
+            || self.switch_wifi(id)
+        {
             return;
         }
         if self.menu == Some(Menu::Search)

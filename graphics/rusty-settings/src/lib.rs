@@ -30,6 +30,7 @@ mod unlock;
 mod updates;
 mod users;
 mod vpn;
+mod wifi;
 mod zone;
 
 use std::time::Duration;
@@ -71,6 +72,7 @@ pub use sounds::{EVENTS, Event, Group};
 pub use system::{System, options};
 pub use updates::{InstallError, Installation, UpdateError, UpdateFile, Version};
 pub use vpn::{SavedVpn, VPN_NAME, VpnChange, VpnError, Vpns};
+pub use wifi::{NearNetwork, Wifi, WifiChange};
 pub use zone::{PLACE, zone_id};
 
 pub const TITLE: &str = "Impostazioni";
@@ -130,6 +132,7 @@ pub struct Settings {
     account: Account,
     network: Network,
     vpn: vpn::View,
+    wifi: wifi::View,
     updates: updates::View,
     online: online::View,
     packages: packages::View,
@@ -171,6 +174,7 @@ impl Settings {
             account: Account::new(),
             network: Network::default(),
             vpn: vpn::View::default(),
+            wifi: wifi::View::default(),
             updates: updates::View::default(),
             online: online::View::default(),
             packages: packages::View::default(),
@@ -295,6 +299,7 @@ impl Settings {
             }
             Page::Account => self.open_account(),
             Page::Network => self.open_network(),
+            Page::Wifi => self.open_wifi(),
             Page::Vpn => self.open_vpn(),
             Page::Updates => self.open_updates(),
             Page::Cards => self.open_cards(),
@@ -403,6 +408,7 @@ impl Application for Settings {
             || self.act_on_gestures(&action)
             || self.act_on_unlock(&action)
             || self.act_on_network(&action)
+            || self.act_on_wifi(&action)
             || self.act_on_vpn(&action)
             || self.act_on_updates(&action)
             || self.act_on_search(&action)
@@ -465,6 +471,7 @@ impl Application for Settings {
             self.account_pause(),
             self.network_pause(),
             self.vpn_pause(),
+            self.wifi_pause(),
             self.updates_pause(),
             self.search_pause(),
             self.packages_pause(),
@@ -479,6 +486,7 @@ impl Application for Settings {
         // Vanno eseguite tutte.
         let is_new = self.work_on_network()
             | self.work_on_vpn()
+            | self.work_on_wifi()
             | self.work_on_updates()
             | self.work_on_search()
             | self.work_on_packages()

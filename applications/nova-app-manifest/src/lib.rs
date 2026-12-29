@@ -65,7 +65,7 @@ pub struct Manifest {
     pub opens_windows: bool,
     /// Può avviare il motore delle pagine contenuto nel suo pacchetto, un programma per Linux isolato da tutto il resto.
     pub uses_engine: bool,
-    /// MiB che un'applicazione per Linux con finestre può usare, se quelli di ogni altra non le bastano.
+    /// MiB che un'applicazione per Linux con finestre proprie, o che si usa da un terminale, può usare, se quelli di ogni altra non le bastano.
     pub memory: Option<u32>,
     pub requirements: Vec<Requirement>,
     pub permissions: Vec<Permission>,
@@ -239,8 +239,8 @@ impl Manifest {
             return Err(Error::Conflict("motore"));
         }
         // Le altre hanno già il loro limite, o non sono di una sola applicazione.
-        if memory.is_some() && terminal != Some(false) {
-            return Err(Error::Missing("finestre"));
+        if memory.is_some() && (terminal.is_none() || platform.is_none()) {
+            return Err(Error::Conflict("memoria"));
         }
         // I caratteri non si avviano: ciò che riguarda un programma sarebbe un errore.
         if kind == Some(Kind::Fonts)
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn only_linux_windows_ask_for_memory() {
+    fn only_linux_applications_with_a_window_ask_for_memory() {
         let windows = format!("{BASE}ambiente = linux\nfinestre = sì\n");
         let parse = |line: &str| Manifest::parse(&format!("{windows}{line}\n"));
         assert_eq!(Manifest::parse(&windows).unwrap().memory, None);
@@ -487,6 +487,8 @@ mod tests {
                 Some(value)
             );
         }
+        let terminal = format!("{BASE}ambiente = linux\nterminale = sì\nmemoria = 512\n");
+        assert_eq!(Manifest::parse(&terminal).unwrap().memory, Some(512));
         for value in ["127", "2049", "-1", "1 GiB", ""] {
             assert_eq!(
                 parse(&format!("memoria = {value}")),
@@ -497,13 +499,13 @@ mod tests {
         for other in [
             "",
             "ambiente = linux\n",
-            "ambiente = linux\nterminale = sì\n",
+            "terminale = sì\n",
             "motore = sì\n",
         ] {
             let text = format!("{BASE}{other}memoria = 1024\n");
             assert_eq!(
                 Manifest::parse(&text),
-                Err(Error::Missing("finestre")),
+                Err(Error::Conflict("memoria")),
                 "{other}"
             );
         }

@@ -145,7 +145,7 @@ pub(crate) fn boot(
         Devices::Wifi => {
             volume::create_wifi(&work_dir.0, &std_library::programs()?)?;
             let output = image.parent().ok_or("immagine senza cartella")?;
-            router = Some(wifi::start(&work_dir.0, output, &log)?);
+            router = Some(wifi::start(&work_dir.0, output, &log, true)?);
         }
         Devices::Timing => {
             volume::create_windows(&work_dir.0, &std_library::programs()?, "prova-tempi")?;
@@ -189,6 +189,10 @@ pub(crate) fn boot(
             }
             if script == Script::Names {
                 network::start_names(&work_dir.0)?;
+            }
+            if script == Script::Wifi {
+                let output = image.parent().ok_or("immagine senza cartella")?;
+                router = Some(wifi::start(&work_dir.0, output, &log, false)?);
             }
             if script == Script::Vpn {
                 network::start_vpn(&work_dir.0)?;
@@ -305,6 +309,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Settings) => Some(desktop::check_settings),
         Devices::Desktop(Script::Network) => Some(desktop::check_network),
         Devices::Desktop(Script::Vpn) => Some(desktop::check_vpn),
+        Devices::Desktop(Script::Wifi) => Some(desktop::check_wifi),
         Devices::Desktop(Script::Updates) => Some(desktop::check_updates),
         Devices::Desktop(Script::Search) => Some(desktop::check_search),
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
@@ -328,6 +333,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::WordCraft) => Some(desktop::check_wordcraft),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
+        Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
         Devices::Desktop(Script::Shortcuts) => Some(desktop::check_shortcuts),
@@ -383,6 +389,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
+        // Python e git leggono molti file.
+        Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
         Devices::Desktop(Script::WordCraft) => 1200,
         Devices::Blank(Medium::Voice) => 120,
@@ -435,6 +443,12 @@ pub(crate) fn boot(
             if let Some(router) = &router {
                 router.check()?;
             }
+        }
+        Devices::Desktop(Script::Wifi) => {
+            if let Some(router) = &router {
+                router.check_page()?;
+            }
+            volume::check_wifi_page(&work_dir.0)?;
         }
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
@@ -849,7 +863,9 @@ fn qemu_args(
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(
             Devices::Engine { is_real: true }
-            | Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserFaults),
+            | Devices::Desktop(
+                Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::Tools,
+            ),
         ) => "2048",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(Script::NaturalVoice | Script::SlowVoice | Script::WordCraft)) => {
@@ -1525,11 +1541,13 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                 Script::Controls
                     | Script::Network
                     | Script::Vpn
+                    | Script::Wifi
                     | Script::NetworkTime
                     | Script::Names
                     | Script::Updates
                     | Script::Search
                     | Script::Store
+                    | Script::Tools
                     | Script::Heard
                     | Script::Quiet
                     | Script::Real
@@ -1567,6 +1585,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                         | Script::Store
                         | Script::Search
                         | Script::Vpn
+                        | Script::Wifi
                         | Script::NetworkTime
                         | Script::Names
                         | Script::BrowserSites
@@ -1595,7 +1614,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         let card = match devices {
             Devices::RealNetwork(card) => card.into(),
             // La sceglie `drivers/nova-simulated-radio`.
-            Devices::Wifi => "igb".into(),
+            _ if devices.has_radio() => "igb".into(),
             _ if devices.is_old() => "rtl8139".into(),
             _ => format!("virtio-net-pci,{isolated}"),
         };
@@ -1701,6 +1720,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::Layout
                     | Script::Suspension(_)
                     | Script::Vpn
+                    | Script::Wifi
                     | Script::Updates
                     | Script::Search
                     | Script::FileChoice
