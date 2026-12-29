@@ -1,6 +1,6 @@
 # NOVA Browser
 
-La finestra con cui si guardano i siti. È la terza tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md) e [0238](../decisions/0238-siti-veri.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la terza tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md) e [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md), il programma che disegna le pagine in [Motore](motore.md).
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
@@ -27,7 +27,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 - **Altre parole** si cercano con DuckDuckGo, che le riceve solo quando premi Invio.
 - **«Cancella i dati dei siti»**, nella pagina iniziale, toglie i cookie e riparte con un motore nuovo. Lo stesso accade chiudendo la finestra.
 - **Se il motore si interrompe** o non risponde, al posto della pagina c'è «Riapri», che ne avvia un altro. Le altre applicazioni non se ne accorgono.
-- **Se la memoria non basta** il browser non si apre e spiega perché: servono 700 MiB liberi per la sessione. Le prove usano un computer con 2 GB.
+- **Se la memoria non basta** il browser non si apre e spiega perché: servono 700 MiB liberi per la sessione. Le prove usano un computer con 2 GB. Il motore può arrivare a 2,5 GiB, se il computer ne ha: per i siti più pesanti conviene averne almeno 8 in tutto.
 
 ### Quando un sito non si apre
 
@@ -111,6 +111,21 @@ Provati a mano il 28 dicembre 2026, con i loro certificati originali, in NOVA OS
 - Un canale sempre aperto (WebSocket), senza cifratura, è stato provato su Linux con un programma temporaneo. Con la cifratura no.
 - Lo [studio su Servo](studio-servo.md#siti-veri-su-linux) ne elenca altri, provati prima di questa finestra.
 
+### Su un computer vero
+
+Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabile del progetto, con la sua connessione e uno dopo l'altro. Il motore non si è mai interrotto: prima della decisione [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md) i primi quattro lo chiudevano.
+
+| Sito | Esito |
+|---|---|
+| github.com | **Male:** testata e icone giuste, centro vuoto anche dopo 20 secondi |
+| repubblica.it | Si vede bene; il riquadro sui cookie ha il bordo alto tagliato |
+| reddit.com | **Male:** testi a posto, nessuna immagine |
+| stackoverflow.com | **Non si entra:** resta sulla verifica di sicurezza di Cloudflare |
+| amazon.it | Si vede bene |
+| ansa.it | Si vede bene, senza il logo |
+| it.wikipedia.org | Aperto in una prova precedente; in questa, ultimo di otto, la connessione è stata rifiutata. Causa da trovare |
+| taleteweb.it | Si vede bene; quattro voci del menu vanno a capo |
+
 ## Misure
 
 28 dicembre 2026, finestra da 1000 × 680 punti, quattro processori emulati da QEMU: un computer vero è molto più veloce, ma non è ancora stato provato.
@@ -135,6 +150,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Al massimo otto connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
+- Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`, né le maschere.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
 - Una sola finestra, senza schede, preferiti, cronologia conservata, scaricamenti, stampa, audio e video.

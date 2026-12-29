@@ -13,6 +13,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 | `gotatun-noise` | 0.1.0 | [crates.io](https://crates.io/crates/gotatun-noise/0.1.0), MPL-2.0 | [`gotatun-noise-0001`](patches/gotatun-noise-0001-nova-os.patch), [`gotatun-noise-0002`](patches/gotatun-noise-0002-orologio-indietro.patch); aggiunto il testo della licenza |
 | `smoltcp` | 0.14.0 | [crates.io](https://crates.io/crates/smoltcp/0.14.0), 0BSD | [`smoltcp-0001`](patches/smoltcp-0001-numeri-imprevedibili.patch), [`smoltcp-0002`](patches/smoltcp-0002-messaggi-in-attesa.patch), [`smoltcp-0003`](patches/smoltcp-0003-indirizzi-ipv6.patch), [`smoltcp-0004`](patches/smoltcp-0004-questo-computer.patch), [`smoltcp-0005`](patches/smoltcp-0005-cavo-ricollegato.patch), [`smoltcp-0006`](patches/smoltcp-0006-traduttori-ipv6.patch), [`smoltcp-0007`](patches/smoltcp-0007-finestra-superata.patch), [`smoltcp-0008`](patches/smoltcp-0008-server-dhcp-senza-indirizzo.patch) e [`smoltcp-0009`](patches/smoltcp-0009-reti-in-un-tunnel.patch); tolti esempi, prove separate e misure |
 | `servo-net` | 0.9.0 | [crates.io](https://crates.io/crates/servo-net/0.9.0), MPL-2.0 | [`servo-net-0001`](patches/servo-net-0001-connessioni-e-cookie.patch); tolte le prove, aggiunto il testo della licenza. Serve solo al motore di NOVA Browser |
+| `servo-layout` | 0.9.0 | [crates.io](https://crates.io/crates/servo-layout/0.9.0), MPL-2.0 | [`servo-layout-0001`](patches/servo-layout-0001-icone-e-righe.patch); tolte le prove, aggiunto il testo della licenza. Serve solo al motore di NOVA Browser |
 | Libreria standard di Rust | 1.100.1 | Componente `rust-src` della toolchain, MIT OR Apache-2.0 | [Supporto di NOVA OS](rust-std/README.md); nel repository ci sono solo le modifiche |
 
 ## `rsext4-0001`: conteggio dei blocchi delle cartelle
@@ -167,3 +168,12 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
 I motivi sono nella decisione [0238](../docs/decisions/0238-siti-veri.md).
+
+## `servo-layout-0001`: icone colorate e righe strette
+
+`servo-layout` è la parte di Servo che decide dove va ogni elemento di una pagina.
+
+- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano.
+- `flexbox/layout.rs` calcola la larghezza minima di una riga che non va a capo come somma di quelle degli elementi, non come la più grande.
+
+Il motivo è nella decisione [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
