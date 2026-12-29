@@ -116,6 +116,16 @@ impl Command {
         self.signals.extend(handles.into_iter().filter_map(Handle::from_raw));
     }
 
+    pub fn writes_to(&mut self, handle: u64) -> io::Result<()> {
+        if let Some(handle) = Handle::from_raw(handle) {
+            let writer = Writer(handle);
+            let error = writer.try_clone().map_err(call_error)?;
+            self.stdout = Some(Stdio::Pipe(Pipe::Writer(writer)));
+            self.stderr = Some(Stdio::Pipe(Pipe::Writer(error)));
+        }
+        Ok(())
+    }
+
     pub fn max_threads(&mut self, count: u32) {
         self.limits.threads = count;
         self.many_threads = false;

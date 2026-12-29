@@ -56,6 +56,8 @@ pub(crate) struct External {
     /// Dischi arrivati a computer acceso, non tramite USB: da ognuno si ottiene un canale per il gestore, anche quando
     /// riparte.
     disks: Vec<CardDisk>,
+    /// Dischi che il gestore ha trovato e che sono ancora collegati.
+    connected: u32,
     /// Schede di cui il gestore sta chiudendo i dischi.
     closing: Vec<u32>,
     /// Quando cercare quelli che mancano.
@@ -73,6 +75,7 @@ impl External {
             is_expected,
             sources: 0,
             disks: Vec::new(),
+            connected: 0,
             closing: Vec::new(),
             next_search: Duration::ZERO,
             restart: Some(Duration::ZERO),
@@ -123,13 +126,17 @@ impl External {
             match manager.news(&mut data) {
                 Ok(Some(received)) => match received.kind {
                     DISK_READY => {
+                        self.connected += 1;
                         // Il numero del disco, poi quello delle partizioni.
                         return Ok(Some(Change::Connected {
                             is_readable: data[4..8] != [0; 4],
                             is_new: now.saturating_sub(self.started) > DISCOVERY,
                         }));
                     }
-                    DISK_LOST => return Ok(Some(Change::Removed)),
+                    DISK_LOST => {
+                        self.connected = self.connected.saturating_sub(1);
+                        return Ok(Some(Change::Removed));
+                    }
                     CARD_CLOSED => {
                         let card = data.first_chunk().copied().map(u32::from_le_bytes);
                         let index = self.closing.iter().position(|other| Some(*other) == card);
@@ -150,6 +157,11 @@ impl External {
                 }
             }
         }
+    }
+
+    /// Vero se è collegato un disco che una sospensione interromperebbe come se venisse tolto.
+    pub(crate) fn has_disks(&self) -> bool {
+        self.connected > 0
     }
 
     /// Smette di usare i dischi di una scheda. Alla fine arriva [`Change::Closed`].
@@ -195,7 +207,7 @@ impl External {
             manager.send(SET_PROGRAM, &[0; 16], Some(resources.share("file")?))?;
             Ok(manager)
         });
-        (self.sources, self.started) = (0, nova_rt::now());
+        (self.sources, self.connected, self.started) = (0, 0, nova_rt::now());
         match started {
             Ok(manager) => self.manager = Some(manager),
             Err(error) => self.stop(&error),

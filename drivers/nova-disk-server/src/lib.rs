@@ -5,7 +5,7 @@
 #![no_std]
 
 use nova_block::{Description, Part, Request, Transfer, reply};
-use nova_driver::{Error, MAX_CLIENTS, MAX_MESSAGE, Reply};
+use nova_driver::{Error, MAX_CLIENTS, MAX_MESSAGE, MAX_STATE, Reply, Saved};
 use nova_rt::device::Control;
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CONTIGUOUS_MEMORY, CallError};
@@ -72,6 +72,7 @@ pub enum Step {
 
 /// Memoria di un client, raggiungibile dal driver.
 struct Attached<P> {
+    memory: SharedMemory,
     place: P,
     length: u64,
     /// Il disco la può modificare.
@@ -118,7 +119,7 @@ impl<M: Memory> Server<M> {
                 let [memory, ..] = request.handles;
                 self.detach(client)?;
                 match memory {
-                    Some(memory) => self.attach(client, &SharedMemory(memory))?,
+                    Some(memory) => self.attach(client, SharedMemory(memory))?,
                     None => reply::REFUSED,
                 }
             }
@@ -161,6 +162,55 @@ impl<M: Memory> Server<M> {
         self.detach(client)
     }
 
+    /// Ciò che serve a [`Self::restore`] per ritrovare un client, con la sua memoria e la sua parte del disco. I byte da
+    /// 2 a 7 restano liberi per il driver.
+    pub fn save(&mut self, client: usize) -> Saved {
+        let mut state = [0; MAX_STATE];
+        let part = self.parts[client];
+        state[0] = part.is_some().into();
+        state[1] = self.protected[client].into();
+        if let Some(Part { first, sectors }) = part {
+            state[8..16].copy_from_slice(&first.to_le_bytes());
+            state[16..].copy_from_slice(&sectors.to_le_bytes());
+        }
+        // Il disco viene fermato subito dopo: la memoria non va scollegata.
+        let memory = self.attached[client].take();
+        Saved {
+            state,
+            handle: memory.map(|attached| attached.memory.0),
+        }
+    }
+
+    /// Ritrova un client lasciato da un altro driver dello stesso disco, `disk`. Falso se non è più possibile.
+    pub fn restore(
+        &mut self,
+        client: usize,
+        saved: Saved,
+        disk: Description,
+    ) -> Result<bool, Error> {
+        let (words, _) = saved.state.as_chunks::<8>();
+        let part = Part {
+            first: u64::from_le_bytes(words[1]),
+            sectors: u64::from_le_bytes(words[2]),
+        };
+        if saved.state[0] != 0 {
+            let whole = Part {
+                first: 0,
+                sectors: disk.sectors,
+            };
+            // Il disco può essere stato sostituito con uno più piccolo.
+            let Some(part) = whole.part(part) else {
+                return Ok(false);
+            };
+            self.parts[client] = Some(part);
+        }
+        self.protected[client] = saved.state[1] != 0;
+        match saved.handle {
+            Some(memory) => Ok(self.attach(client, SharedMemory(memory))? == reply::DONE),
+            None => Ok(true),
+        }
+    }
+
     /// Memoria a cui si riferisce un'[`Operation`] di questo client.
     pub fn place(&self, client: usize) -> Option<&M::Place> {
         Some(&self.attached[client].as_ref()?.place)
@@ -192,7 +242,7 @@ impl<M: Memory> Server<M> {
     }
 
     /// Collega la memoria di un client. Restituisce il tipo della risposta.
-    fn attach(&mut self, client: usize, memory: &SharedMemory) -> Result<u32, Error> {
+    fn attach(&mut self, client: usize, memory: SharedMemory) -> Result<u32, Error> {
         // Renderla accessibile ne rivela lunghezza e diritti. Il disco va protetto da richieste oltre la
         // memoria o contrarie ai diritti: può reagire bloccandosi per tutti.
         let (mapping, is_writable) = match memory.map(true) {
@@ -207,10 +257,11 @@ impl<M: Memory> Server<M> {
         if length > CONTIGUOUS_MEMORY {
             return Ok(reply::REFUSED);
         }
-        let Some(place) = self.memory.attach(memory, mapping)? else {
+        let Some(place) = self.memory.attach(&memory, mapping)? else {
             return Ok(reply::REFUSED);
         };
         self.attached[client] = Some(Attached {
+            memory,
             place,
             length,
             is_writable,

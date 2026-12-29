@@ -241,6 +241,18 @@ pub(super) fn entry_pages() -> impl Iterator<Item = u64> {
         .filter(|address| *address != 0)
 }
 
+/// Tabelle con cui è già stato preparato il processore `index`.
+///
+/// # Panics
+///
+/// Se non lo è mai stato.
+pub(super) fn registered(index: usize) -> *mut ProcessorTables {
+    let entry = ENTRY_PAGES[index].load(Ordering::Acquire);
+    assert!(!entry.is_null(), "processore mai preparato");
+    // La pagina di ingresso è il primo campo.
+    entry.cast()
+}
+
 fn current_entry() -> *mut EntryPage {
     let entry = ENTRY_PAGES[super::processor_index()].load(Ordering::Acquire);
     assert!(!entry.is_null(), "processore non ancora preparato");

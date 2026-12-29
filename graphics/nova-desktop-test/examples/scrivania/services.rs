@@ -43,7 +43,8 @@ use crate::browser;
 use crate::cards::{Cards, Model};
 use crate::copies::Copies;
 use crate::files;
-use crate::session::{BROWSER, STORE};
+use crate::session::{BROWSER, STORE, TERMINAL};
+use crate::shell;
 
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
@@ -209,6 +210,19 @@ impl Services {
             entry("appunti", "Appunti", Vec::new()),
             entry("ricette", "Ricette", recipes),
         ];
+        let terminal = vec![
+            permission(
+                Resource::Documents,
+                "Leggere i tuoi documenti con i comandi che scrivi.",
+            ),
+            permission(
+                Resource::DocumentChanges,
+                "Creare, spostare ed eliminare documenti con i comandi che scrivi.",
+            ),
+        ];
+        if shell::is_installed() {
+            applications.push(entry(TERMINAL, "RustyTerminal", terminal));
+        }
         if browser::is_installed() {
             let internet = permission(Resource::Network, "Aprire i siti e cercare.");
             // Le applicazioni ordinarie possono avvisare senza chiederlo.

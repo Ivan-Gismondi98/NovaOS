@@ -15,6 +15,7 @@ mod security;
 mod services;
 mod session;
 mod setup;
+mod shell;
 mod shot;
 mod store;
 mod terminal;
@@ -35,7 +36,7 @@ use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
     APPLICATIONS, BROWSER, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session,
-    TOOLS, Target, VAULT, WINDOWS,
+    TERMINAL, TOOLS, Target, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -143,8 +144,8 @@ fn anna(session: &mut Session) -> Outcome {
     }
     session.key(ENTER)?;
     session.look("utente")?;
-    // Dopo le Impostazioni, la modifica del dock e il blocco dello schermo.
-    for _ in 0..3 {
+    // Dopo le Impostazioni, la modifica del dock, il blocco dello schermo e la sospensione.
+    for _ in 0..4 {
         session.key(TAB)?;
     }
     session.key(ENTER)
@@ -818,6 +819,18 @@ fn mario_security(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Con Secure Boot attivo RustySecurity lo dice.
+fn mario_protected(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustySecurity")?;
+    session.look("protezioni")?;
+    session.wheel(40)?;
+    session.look("in-fondo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Non è un'amministratrice: il registro non si apre. Con la tastiera e il lettore dello schermo.
 fn anna_security(session: &mut Session) -> Outcome {
     session.line("attendi Lettore dello schermo pronto");
@@ -841,6 +854,8 @@ const PROTECTIONS: [Turn; 2] = [
     ("mario", "", mario_security, End::LogOut),
     ("anna", READER, anna_security, End::ShutDown),
 ];
+
+const PROTECTED: [Turn; 1] = [("mario", "", mario_protected, End::ShutDown)];
 
 const REPAIRS: [Turn; 2] = [
     ("mario", "", mario_repairs, End::LogOut),
@@ -1732,6 +1747,147 @@ fn mario_terminal(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// La shell di NOVA OS dal vivo: permessi, correzione, cronologia, tastiera ai programmi avviati, Ctrl+C e chiusura.
+fn mario_shell(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.write("echo prva")?;
+    session.key(LEFT)?;
+    session.key(LEFT)?;
+    session.write("o")?;
+    session.key(END)?;
+    session.write(" riuscita")?;
+    session.key(ENTER)?;
+    session.look("corretta")?;
+    // Ciò che si scrive mentre un comando lavora comparirebbe subito, prima della sua uscita.
+    session.write("echo read > leggi")?;
+    session.key(ENTER)?;
+    session.look("scritto")?;
+    session.write("brush leggi")?;
+    session.key(ENTER)?;
+    session.look("in-attesa")?;
+    session.write("ciao")?;
+    session.key(ENTER)?;
+    session.look("letta")?;
+    session.key(UP)?;
+    session.look("cronologia")?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    session.control(COPY)?;
+    session.look("interrotto")?;
+    session.write("while true; do true; done")?;
+    session.key(ENTER)?;
+    session.look("ciclo")?;
+    session.control(COPY)?;
+    session.look("ciclo-interrotto")?;
+    session.write("echo ciao > nota.txt")?;
+    session.key(ENTER)?;
+    session.look("nota")?;
+    session.write("echo let")?;
+    session.key(TAB)?;
+    session.look("completata")?;
+    // Abbandona la riga.
+    session.control(COPY)?;
+    session.look("abbandonata")?;
+    for (line, screen) in [
+        ("mkdir prove vecchie", "cartelle"),
+        ("cp lettera.txt bozza.txt", "copiato"),
+        ("cp bozza.txt prove", "nella-cartella"),
+        ("mv prove/bozza.txt prove/copia.txt", "spostato"),
+        ("rm bozza.txt", "eliminato"),
+        // Una cartella: `rm` legge la risposta dalla tastiera.
+        ("rm -r vecchie", "conferma"),
+    ] {
+        session.write(line)?;
+        session.key(ENTER)?;
+        session.look(screen)?;
+    }
+    session.write("s")?;
+    session.key(ENTER)?;
+    session.look("cartella-eliminata")?;
+    session.write("ls")?;
+    session.key(ENTER)?;
+    session.look("elenco")?;
+    session.write("cat prove/copia.txt")?;
+    session.key(ENTER)?;
+    session.look("letto")?;
+    session.write("sleep 300")?;
+    session.key(ENTER)?;
+    session.look("pausa")?;
+    session.control(COPY)?;
+    session.look("pausa-interrotta")?;
+    session.write(
+        "head -n 1 lettera.txt; tail -n 1 lettera.txt; sort bilancio.csv; wc -l lettera.txt",
+    )?;
+    session.key(ENTER)?;
+    session.look("righe")?;
+    session.write("date > ora.txt; wc -l ora.txt; mkdir vuota; rmdir vuota; rm ora.txt")?;
+    session.key(ENTER)?;
+    session.look("data")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    // I permessi e la cronologia restano.
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("riaperta")?;
+    session.key(UP)?;
+    session.key(UP)?;
+    session.look("conservata")?;
+    session.control(COPY)?;
+    session.write("while true; do true; done")?;
+    session.key(ENTER)?;
+    session.look("ancora-il-ciclo")?;
+    session.close_window()?;
+    session.look("domanda")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("fermata")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// anna fa solo leggere i documenti: un comando che li cambia è rifiutato.
+fn anna_shell(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.touch(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.touch(Part::Menu, "Consenti fino all'uscita")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.touch(Part::Menu, "Non consentire")?;
+    session.look("aperta")?;
+    session.write("echo prova > nuovo.txt")?;
+    session.key(ENTER)?;
+    session.look("rifiutato")?;
+    session.write("touch vuoto.txt")?;
+    session.key(ENTER)?;
+    session.look("non-creato")?;
+    session.write("rm lettera.txt")?;
+    session.key(ENTER)?;
+    session.look("non-eliminato")?;
+    session.write("cat lettera.txt")?;
+    session.key(ENTER)?;
+    session.look("solo-lettura")?;
+    // Si avviano solo i comandi del sistema.
+    session.write("/applicazione/programma")?;
+    session.key(ENTER)?;
+    session.look("programma-rifiutato")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Un programma per Linux con una finestra propria: testo, puntatore, menu e dimensioni.
 fn mario_linux(session: &mut Session) -> Outcome {
     session.look("vuota")?;
@@ -2214,6 +2370,12 @@ fn mario_files(session: &mut Session) -> Outcome {
     session.look("chiavetta-pronta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
+    // Sospendere equivarrebbe a togliere la chiavetta senza espellerla.
+    session.click(Part::Menu, "Sospendi")?;
+    session.look("sospensione-rifiutata")?;
+    session.click(Part::Menu, "Chiudi")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("di-nuovo-utente")?;
     session.click(Part::Menu, "Esci")
 }
 
@@ -3601,6 +3763,11 @@ const SHOTS: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_shot, End::ShutDown),
 ];
 
+const SHELLS: [Turn; 2] = [
+    ("mario", "", mario_shell, End::LogOut),
+    ("anna", DEEP_BLUE, anna_shell, End::ShutDown),
+];
+
 const TERMINALS: [Turn; 2] = [
     ("mario", "", mario_terminal, End::LogOut),
     ("anna", DEEP_BLUE, anna_terminal, End::ShutDown),
@@ -3821,6 +3988,59 @@ fn inattivita(output: &Path) -> Outcome<String> {
     session.look("sbloccata")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
+    session.click(Part::Menu, "Spegni")?;
+    Ok(mario.end(End::ShutDown)?.0)
+}
+
+/// Il computer si sospende due volte. Al risveglio lo schermo è bloccato, poi tutto è come prima: finestre, tastiera,
+/// mouse, disco e rete.
+fn sospensione(output: &Path) -> Outcome<String> {
+    let mut mario = Session::start_at_login("prima", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.look("nome")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.enter("mario", Some(MARIO), DEEP_BLUE, applications())?;
+    session.look("vuota")?;
+    session.has_stick = false;
+    session.click(Part::Dock, "Appunti")?;
+    session.look("aperta")?;
+    session.click_at(640, 352)?;
+    session.look("campo")?;
+    session.write("prima")?;
+    session.look("scritta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Sospendi")?;
+    // Lo risveglia tools/nova-dev, dopo aver controllato che sia sospeso.
+    session.line("risveglia");
+    session.look("bloccata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("sbloccata")?;
+    session.write(" e dopo")?;
+    session.look("scrive-ancora")?;
+    // Va letta dal disco.
+    session.click(Part::Dock, "Ricette")?;
+    session.look("dal-disco")?;
+    session.click(Part::Bar, "Controlli rapidi")?;
+    session.look("rete")?;
+    session.key(ESCAPE)?;
+    session.click(Part::Bar, session.name)?;
+    session.look("di-nuovo-utente")?;
+    session.click(Part::Menu, "Sospendi")?;
+    session.line("risveglia");
+    session.look("di-nuovo-bloccata")?;
+    session.write(MARIO)?;
+    session.key(ENTER)?;
+    session.look("di-nuovo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("uscita")?;
     session.click(Part::Menu, "Spegni")?;
     Ok(mario.end(End::ShutDown)?.0)
 }
@@ -4080,6 +4300,10 @@ fn main() -> Outcome {
             let actions = voce_naturale(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
         }
+        Some("sospensione-scrivania") => {
+            let actions = sospensione(&output)?;
+            return Ok(fs::write(output.join("azioni.txt"), actions)?);
+        }
         Some("inattivita") => {
             let actions = inattivita(&output)?;
             return Ok(fs::write(output.join("azioni.txt"), actions)?);
@@ -4115,6 +4339,7 @@ fn main() -> Outcome {
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
         Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
+        Some("rustysecurity-protetto") => (PROTECTED.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
         Some("rustyvault") => (VAULTS.to_vec(), &[VAULT]),
         Some("rustyvault-copia") => (VAULT_COPIES.to_vec(), &[VAULT]),
@@ -4126,6 +4351,7 @@ fn main() -> Outcome {
             let expected = output.join(format!("{name}.bgrx"));
             return shot::check(Path::new(&saved), &expected, arguments.next().as_deref());
         }
+        Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
@@ -4150,6 +4376,7 @@ fn main() -> Outcome {
     };
     let mut computer = match scenario.as_deref() {
         Some("impostazioni-aggiornamenti") => session::Computer::with_versions(),
+        Some("rustysecurity-protetto") => session::Computer::with_secure_boot(),
         Some("impostazioni-ricerca") => session::Computer::with_search(),
         Some("ora-di-rete") => session::Computer::with_mute_time_server(),
         _ => session::Computer::new(correction),

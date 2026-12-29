@@ -1,34 +1,56 @@
 //! Accesso all'hardware per il kernel di NOVA OS.
 //!
 //! Qui sta il codice che dipende dal processore; il kernel usa solo i nomi esportati da questo
-//! file, uguali per ogni architettura. Oggi esiste soltanto x86-64.
+//! file, uguali per ogni architettura. x86-64 è completa; ad ARM64 mancano le parti elencate in
+//! `aarch64/missing.rs`.
 
 #![no_std]
 
 use core::fmt;
 
+#[cfg(target_arch = "aarch64")]
+mod aarch64;
+#[cfg(any(target_arch = "aarch64", test))]
+#[path = "aarch64/entries.rs"]
+mod entries;
 mod lock;
-
+mod paging;
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
-pub use lock::{Guard, Lock};
+
+#[cfg(target_arch = "aarch64")]
+use aarch64 as arch;
 #[cfg(target_arch = "x86_64")]
-pub use x86_64::{
-    AddressSpace, Context, Exception, FAST_CALL, KeyboardController, PciPorts, Position,
-    ProcessorTables, Redirection, ReferenceCounter, SerialPort, SystemCall, VectorState,
-    activate_space, board_seconds, controller_id, copy_shared, cpu_info, cycles, device_message,
-    disable_interrupts, enable_defenses, enable_interrupts, enable_protections, entry_pages,
-    exit_emulator, flush_all_processors, forget_predictions, forget_returns, halt,
-    has_separate_tables, has_wide_vectors, init, init_interrupts, init_processor,
-    interrupt_controller, interrupts_enabled, is_online, leave_user, measure_timer,
-    online_processors, power_off, processor_index, provoke, random_address_bits, reset_processor,
-    restart, restore_interrupts, run_user, set_thread_pointer, set_timer, set_user_handlers,
-    set_user_stack, speculation_control, start_processor, stop_other_processors, switch_context,
-    topology, wait_for_interrupt, wake_processor, write_back, write_startup_page,
+use x86_64 as arch;
+
+// Un solo elenco: ogni architettura deve offrire tutto, oppure non compila.
+pub use arch::{
+    AddressSpace, Context, Exception, FAST_CALL, KeyboardController, MISSING, PROTECTION_NAMES,
+    PciPorts, Position, ProcessorTables, REFERENCE_NAME, Redirection, ReferenceCounter,
+    STARTS_IN_LOW_MEMORY, SerialPort, SystemCall, VectorState, WIDE_VECTORS, activate_space,
+    board_date, board_pages, board_seconds, controller_id, controller_of, copy_shared, cpu_info,
+    cycles, device_message, disable_interrupts, enable_defenses, enable_interrupts,
+    enable_protections, entry_pages, exit_emulator, flush_all_processors, forget_predictions,
+    forget_returns, halt, has_separate_tables, has_wide_vectors, init, init_interrupts,
+    init_processor, interrupt_controller, interrupts_enabled, is_online, is_virtual_machine,
+    leave_processor, leave_user, measure_timer, online_processors, power_off, processor_index,
+    protected_entry, provoke, random_address_bits, reset_processor, restart, restore_interrupts,
+    resume_processor, run_user, set_firmware_calls, set_thread_pointer, set_timer,
+    set_user_handlers, set_user_stack, sleep, speculation_control, start_processor,
+    stop_other_processors, switch_context, topology, wait_for_interrupt, wake_processor,
+    write_back, write_startup_page,
+};
+pub use lock::{Guard, Lock};
+
+/// Nome dell'architettura, da mostrare.
+pub const ARCHITECTURE: &str = if cfg!(target_arch = "aarch64") {
+    "ARM64"
+} else {
+    "x86-64"
 };
 
-#[cfg(not(target_arch = "x86_64"))]
-compile_error!("nova-hal supporta solo x86-64");
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("nova-hal supporta solo x86-64 e ARM64");
 
 pub const PAGE_SIZE: u64 = 4096;
 /// Processori che il kernel può usare.
@@ -89,10 +111,84 @@ pub enum MapError {
 /// Protezioni facoltative del processore che sono state attivate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Protections {
-    /// Il kernel non può eseguire pagine utente (SMEP).
+    /// Il kernel non può eseguire pagine utente. I nomi usati dai processori sono in [`PROTECTION_NAMES`].
     pub user_execution: bool,
-    /// Il kernel non può leggere o scrivere per errore pagine utente (SMAP).
+    /// Il kernel non può leggere o scrivere per errore pagine utente.
     pub user_access: bool,
+}
+
+/// Registri con cui sospendere il computer, dalle tabelle del firmware: come in [`power_off`].
+#[derive(Clone, Copy, Debug)]
+pub struct SleepRegisters {
+    pub ports: [u16; 2],
+    pub kinds: [u8; 2],
+    pub enable: Option<(u16, u8)>,
+    /// Porte degli avvisi, che contengono anche la causa del risveglio. Zero se mancano.
+    pub events: [u16; 2],
+}
+
+/// Registri con cui spegnere il computer su x86-64, dalle tabelle del firmware.
+#[derive(Clone, Copy, Debug)]
+pub struct PowerRegisters {
+    /// Registri di controllo dell'alimentazione. Il secondo vale zero se manca.
+    pub ports: [u16; 2],
+    /// Valori che indicano lo spegnimento.
+    pub kinds: [u8; 2],
+    /// Porta, con il valore da scrivervi, che affida quei registri al sistema operativo, se il firmware non l'ha già
+    /// fatto.
+    pub enable: Option<(u16, u8)>,
+}
+
+/// Contatore a frequenza nota descritto dal firmware, su una porta di I/O.
+#[derive(Clone, Copy, Debug)]
+pub struct FirmwareClock {
+    pub port: u16,
+    /// Bit significativi.
+    pub bits: u32,
+    /// In hertz.
+    pub frequency: u64,
+}
+
+/// Istruzione con cui chiamare il firmware di un computer ARM64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirmwareCalls {
+    Hypervisor,
+    SecureMonitor,
+}
+
+/// Registri di un controller degli interrupt: indirizzo fisico e lunghezza, che vale zero se la parte manca.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ControllerArea {
+    pub start: u64,
+    pub length: u64,
+}
+
+/// Identificativo con cui gli altri processori ne raggiungono uno.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControllerId(u32);
+
+impl ControllerId {
+    /// `None` se questa architettura non può usare l'identificativo indicato dal firmware.
+    #[must_use]
+    pub fn new(id: u32) -> Option<Self> {
+        arch::is_controller(id).then_some(Self(id))
+    }
+
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+/// Data e ora secondo l'orologio della scheda madre, vedere [`board_date`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoardDate {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
 }
 
 /// Difese dagli attacchi basati sull'esecuzione speculativa, scelte per un processore. Le descrive
@@ -220,7 +316,7 @@ pub enum InterruptError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartupError {
-    /// La pagina non è allineata o non sta sotto il primo MiB.
+    /// La pagina non è allineata o, su x86-64, non sta sotto il primo MiB.
     Page,
     /// Le tabelle di pagina stanno oltre i primi 4 GiB.
     PageTables,
@@ -277,6 +373,13 @@ impl fmt::Display for CpuInfo {
         formatter.write_str(", ")?;
         write_text(formatter, &self.model)
     }
+}
+
+/// Distribuisce i bit bassi, i più variabili, su tutto il valore.
+fn mix(value: u64) -> u64 {
+    let value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+    value ^ value >> 31
 }
 
 /// Scrive un testo di lunghezza fissa fino al primo zero, senza spazi iniziali e finali. In una

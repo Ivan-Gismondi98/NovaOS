@@ -14,7 +14,7 @@ use core::time::Duration;
 use nova_driver_manifest::{
     ABANDONED, ADD_DEVICE, ADD_DRIVER, ADDED, Addition, CLIENT, CONNECT, CONNECT_FIXED, CONNECTED,
     DEVICE, Identity, MAX_MANIFEST, MAX_NAME, Manifest, PING, PONG, PROTOCOL, READY, RELEASE,
-    REMOVED, UNAVAILABLE,
+    REMOVED, RESUME, SUSPEND, SUSPENDED, UNAVAILABLE,
 };
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
@@ -58,6 +58,7 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
         owner: Channel(channel),
         drivers: [const { None }; MAX_DRIVERS],
         devices: [const { None }; MAX_DEVICES],
+        rest: Rest::Awake,
     };
     manager.run();
     manager.stop();
@@ -94,6 +95,8 @@ struct Managed {
     /// Il suo driver è già stato pronto almeno una volta.
     is_known: bool,
     presence: Presence,
+    /// Client lasciati dal driver prima della sospensione, per quello che lo sostituirà.
+    clients: Option<Channel>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -138,6 +141,17 @@ struct Manager {
     owner: Channel,
     drivers: [Option<Entry>; MAX_DRIVERS],
     devices: [Option<Managed>; MAX_DEVICES],
+    rest: Rest,
+}
+
+/// Sospensione del computer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rest {
+    Awake,
+    /// I driver stanno lasciando i dispositivi: dopo questo istante si fermano a forza.
+    Leaving(Duration),
+    /// Nessun driver è in esecuzione, e non ne parte nessuno.
+    Ready,
 }
 
 impl fmt::Display for Managed {
@@ -175,6 +189,53 @@ impl Manager {
             for index in 0..MAX_DEVICES {
                 self.check(index);
             }
+            self.rest();
+        }
+    }
+
+    /// Chiede a tutti i driver di lasciare il dispositivo, perché il computer sta per sospendersi.
+    fn suspend(&mut self) {
+        if self.rest != Rest::Awake {
+            return;
+        }
+        for managed in self.devices.iter_mut().flatten() {
+            let State::Active(active) = &mut managed.state else {
+                continue;
+            };
+            active.ready = false;
+            // Senza canale si sta già fermando. Chiudendolo, anche un driver che non riceve la richiesta termina.
+            if let (Some(channel), Ok([near, far])) = (active.channel.take(), Channel::pair())
+                && channel
+                    .send(&mut message(SUSPEND, Some(far.0)), NOW)
+                    .is_ok()
+            {
+                managed.clients = Some(near);
+            }
+        }
+        self.rest = Rest::Leaving(nova_rt::now() + LEAVE_TIMEOUT);
+    }
+
+    /// Durante la sospensione avvisa quando non resta nessun driver in esecuzione.
+    fn rest(&mut self) {
+        let Rest::Leaving(limit) = self.rest else {
+            return;
+        };
+        let now = nova_rt::now();
+        let mut is_empty = true;
+        for managed in self.devices.iter_mut().flatten() {
+            if let State::Active(active) = &mut managed.state {
+                is_empty = false;
+                if now >= limit {
+                    log!("Driver fermato: non lascia il dispositivo prima della sospensione");
+                    active.stop();
+                }
+            }
+        }
+        if is_empty {
+            self.rest = Rest::Ready;
+            let _ = self.owner.send(&mut message(SUSPENDED, None), NOW);
+        } else if now >= limit {
+            self.rest = Rest::Leaving(now + STOP_TIMEOUT);
         }
     }
 
@@ -182,7 +243,10 @@ impl Manager {
     fn wait(&self) {
         let mut handles = [&self.owner.0; 1 + 2 * MAX_ACTIVE + MAX_DEVICES];
         let mut count = 1;
-        let mut next = Duration::MAX;
+        let mut next = match self.rest {
+            Rest::Leaving(limit) => limit,
+            Rest::Awake | Rest::Ready => Duration::MAX,
+        };
         for managed in self.devices.iter().flatten() {
             match managed.presence {
                 Presence::Watched => {
@@ -203,8 +267,10 @@ impl Manager {
                         next = next.min(active.answer_by.unwrap_or(active.next_check));
                     }
                 }
-                State::Paused { until, .. } => next = next.min(*until),
-                State::Idle | State::Abandoned => {}
+                State::Paused { until, .. } if self.rest == Rest::Awake => {
+                    next = next.min(*until);
+                }
+                State::Paused { .. } | State::Idle | State::Abandoned => {}
             }
         }
         let timeout = (next != Duration::MAX).then(|| next.saturating_sub(nova_rt::now()));
@@ -252,6 +318,8 @@ impl Manager {
             }
             (PROTOCOL, ADD_DRIVER, Some(program)) => self.add_driver(Program(program), data),
             (PROTOCOL, CONNECT | CONNECT_FIXED, _) => self.connect(data, kind == CONNECT),
+            (PROTOCOL, SUSPEND, None) => self.suspend(),
+            (PROTOCOL, RESUME, None) => self.rest = Rest::Awake,
             _ => {
                 log!("Richiesta non valida, ignorata");
             }
@@ -282,6 +350,7 @@ impl Manager {
             is_late,
             is_known: false,
             presence,
+            clients: None,
             identity: Identity::from_configuration(identifiers, class),
             state: State::Idle,
             failures: Failures::default(),
@@ -410,8 +479,9 @@ impl Manager {
         let name = manifest.name;
         let (outcome, active) = match &mut managed.state {
             State::Idle | State::Abandoned => return,
+            State::Paused { .. } if self.rest != Rest::Awake => return,
             State::Paused { until, .. } if now < *until => return,
-            State::Paused { .. } => match start_driver(entry, driver, &managed.device) {
+            State::Paused { .. } => match start_driver(entry, driver, managed) {
                 Ok(active) => {
                     log!("Driver {name} avviato per {managed}");
                     managed.state = State::Active(active);
@@ -441,6 +511,16 @@ impl Manager {
 
         // Il dispositivo non deve restare raggiungibile da ciò che il driver ha ceduto ad altri.
         let _ = managed.device.0.revoke_derived();
+        if self.rest != Rest::Awake {
+            if outcome != Outcome::Exited(0) {
+                log!("Driver {name} interrotto prima della sospensione: {outcome:?}");
+            }
+            managed.state = State::Paused {
+                driver,
+                until: Duration::ZERO,
+            };
+            return;
+        }
         if let Some(delay) = managed.failures.record(active) {
             log!("Driver {name} interrotto: {outcome:?}, riavvio tra {delay:?}");
             managed.state = State::Paused {
@@ -520,7 +600,7 @@ impl Manager {
     }
 }
 
-fn start_driver(entry: &Entry, driver: usize, device: &Device) -> Result<Active, CallError> {
+fn start_driver(entry: &Entry, driver: usize, managed: &mut Managed) -> Result<Active, CallError> {
     let manifest = entry.manifest();
     // TRANSFER serve a consegnare l'handle: se il driver lo cede, la revoca lo raggiunge.
     let rights = if manifest.memory_access {
@@ -528,10 +608,15 @@ fn start_driver(entry: &Entry, driver: usize, device: &Device) -> Result<Active,
     } else {
         Rights::OPEN
     };
-    let device = device.0.duplicate(rights | Rights::TRANSFER)?;
+    let device = managed.device.0.duplicate(rights | Rights::TRANSFER)?;
     let [near, far] = Channel::pair()?;
     // Il messaggio parte prima del driver: lo troverà nella coda.
-    near.send(&mut message(DEVICE, Some(device)), NOW)?;
+    let clients = managed.clients.take().map(|clients| clients.0);
+    let mut first = Message {
+        handles: [Some(device), clients, None, None],
+        ..message(DEVICE, None)
+    };
+    near.send(&mut first, NOW)?;
     let launch = Launch {
         pages: manifest.pages.into(),
         arguments: entry.arguments,

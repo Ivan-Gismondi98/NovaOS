@@ -85,6 +85,8 @@ impl InputManager {
         self.keyboard.next_repeat()
     }
 
+    /// Ripete il tasto tenuto premuto, se è ora. Prima vanno eseguiti tutti gli eventi già arrivati: dopo un ritardo tra
+    /// questi può esserci il suo rilascio.
     pub fn tick(&mut self, now: Duration, windows: &mut WindowManager) {
         self.keyboard.set_layout(windows.keyboard().into());
         self.keyboard.repeat(windows, now);

@@ -71,7 +71,8 @@ Peso 2, conclusa.
 - QEMU, `spegnimento`: spegnimento del computer
 - QEMU, `topologia`: thread distribuiti secondo core, cache e nodi, con memoria vicina al processore che la usa
 - da fare: core veloci ed efficienti, provati solo con risposte simulate
-- da fare: sospensione e risparmio energetico
+- QEMU, `sospensione-scrivania`: sospensione in memoria e ripresa, con schermo bloccato, disco, rete e tastiera
+- da fare: sospensione con dischi esterni o con lo schermo del firmware, e risparmio dei dispositivi inattivi
 
 ## Fase 5: Thread, processi e scheduler
 
@@ -160,7 +161,7 @@ Peso 3, conclusa.
 - QEMU, `avvio-protetto`: con Secure Boot e chiavi di prova partono solo programma di scelta, caricatore, configurazione, kernel e moduli autentici
 - da fare: volume del sistema controllato all'avvio, prima di usare servizi e programmi
 - da fare: Secure Boot nelle versioni pubblicate, nell'installazione e nella chiavetta, con la chiave definitiva
-- da fare: RustySecurity riconosce se Secure Boot è attivo
+- QEMU, `rustysecurity-protetto`: RustySecurity riconosce se Secure Boot è attivo
 
 ## Fase 10: Rete
 
@@ -274,8 +275,8 @@ Peso 8, in corso.
 - QEMU, `rustyfiles`: RustyFiles, miniature delle fotografie nell'elenco
 - QEMU, `terminale`: RustyTerminal, per le applicazioni per Linux da riga di comando
 - QEMU, `shell`: shell di NOVA OS compatibile con bash, che esegue script
-- da fare: la shell di NOVA OS in RustyTerminal, da usare dal vivo
-- da fare: comandi di base per i file da usare nella shell
+- QEMU, `shell-dal-vivo`: la shell di NOVA OS in RustyTerminal, da usare dal vivo
+- QEMU, `shell-dal-vivo`: comandi di base per i file da usare nella shell
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera
 - QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file
@@ -418,8 +419,10 @@ Peso 6, non iniziata.
 
 Peso 4, non iniziata.
 
-- da fare: avvio e HAL
-- da fare: memoria, interrupt e più processori
+- QEMU, `arm64-avvio`: avvio e HAL
+- QEMU, `arm64-processori`: memoria, interrupt e più processori
+- da fare: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
+- da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
 - da fare: driver
 - da fare: sistema completo in emulazione
 - da fare: prove su dispositivi fisici

@@ -97,6 +97,8 @@ fn open_state(disk: &Disk) -> Result<Option<RemoteDisk>, Problem> {
 pub(crate) struct Disk {
     disk: RemoteDisk,
     table: Box<Table>,
+    /// È collegato a una porta USB.
+    pub(crate) is_usb: bool,
 }
 
 impl Disk {
@@ -122,7 +124,7 @@ impl Disk {
                 };
                 if let Some(disk) = disk {
                     devices.end_search();
-                    return Ok(disk);
+                    return Ok(Self { is_usb, ..disk });
                 }
                 if !devices.search_next(resources, is_usb)? {
                     break;
@@ -183,7 +185,11 @@ impl Disk {
             if let Ok(table) = nova_partition::read(size, read).map(Box::new) {
                 let mut partitions = table.partitions.iter().flatten();
                 if partitions.any(|found| found.id == partition) {
-                    return Some(Self { disk, table });
+                    return Some(Self {
+                        disk,
+                        table,
+                        is_usb: false,
+                    });
                 }
             }
             others.push(disk);

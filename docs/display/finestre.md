@@ -157,7 +157,7 @@ Il puntatore ha una forma scelta dal programma tra quelle di `Cursor`, disegnate
 
 ## Tastiera
 
-La disposizione è italiana, americana, britannica, francese, spagnola o tedesca, [a scelta dell'utente](../design/NOVA_INTERACTION_SETTINGS.md#disposizione-dei-tasti). In quella italiana AltGr scrive `[ ] { } @ # €`, più `` ` `` con `'` e `~` con `ì`. Un tasto tenuto premuto si ripete dopo mezzo secondo. I programmi ricevono i tasti fisici e, a parte, i caratteri.
+La disposizione è italiana, americana, britannica, francese, spagnola o tedesca, [a scelta dell'utente](../design/NOVA_INTERACTION_SETTINGS.md#disposizione-dei-tasti). In quella italiana AltGr scrive `[ ] { } @ # €`, più `` ` `` con `'` e `~` con `ì`. Un tasto tenuto premuto si ripete dopo mezzo secondo; se il servizio grafico è in ritardo legge prima gli eventi arrivati, così un tasto già rilasciato non si ripete. I programmi ricevono i tasti fisici e, a parte, i caratteri.
 
 | Tasti | Effetto |
 |---|---|

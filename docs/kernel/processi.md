@@ -72,6 +72,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 | `Yield`, `Sleep`, `Now`, `Date` | Cede il processore, attende, legge il tempo dall'avvio e la data |
 | `CorrectDate` | Corregge la [data](../services/orologio.md) per tutti i programmi, a chi ha l'handle dell'intero computer con il diritto di scrittura |
 | `SetProfile` | Cambia il [profilo di sistema](thread.md#profili-di-sistema), a chi ha lo stesso diritto |
+| `Suspend` | [Sospende il computer](alimentazione.md#sospensione), o dice se si può, a chi ha lo stesso diritto |
 | `Random` | Fornisce [numeri casuali](#numeri-casuali) dove il processore non ne ha |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
 | `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Senza handle risponde per il programma che chiama. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |

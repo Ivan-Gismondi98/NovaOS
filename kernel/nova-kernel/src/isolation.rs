@@ -285,6 +285,17 @@ pub(crate) fn init(isolation: Option<DeviceIsolation<'_>>, info: &BootInfo<'_>) 
     *UNITS.lock() = Some(units);
 }
 
+/// Riattiva le unità dopo la sospensione del computer, che le spegne. Le tabelle sono rimaste in memoria.
+///
+/// # Panics
+///
+/// Se un'unità non risponde: i dispositivi raggiungerebbero tutta la memoria.
+pub(crate) fn resume() {
+    for unit in UNITS.lock().iter_mut().flat_map(|units| &mut units.list) {
+        assert!(unit.enable().is_ok(), "isolamento non riattivato");
+    }
+}
+
 pub(crate) fn is_active() -> bool {
     UNITS.lock().is_some()
 }

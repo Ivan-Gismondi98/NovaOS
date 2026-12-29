@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::check::{POLL_INTERVAL, wait_for};
 use crate::interaction::User;
+use crate::scenario::Interface;
 use crate::screen::{Place, save};
 use crate::windows::SCREEN;
 use crate::{Error, components, engine, hotplug, linux, network, usb, volume};
@@ -71,6 +72,8 @@ pub(crate) enum Script {
     BrowserMemory,
     /// Un programma per Linux con una finestra propria.
     LinuxWindows,
+    /// La shell di NOVA OS in RustyTerminal.
+    Shell,
     /// Una shell per Linux in RustyTerminal.
     Terminal,
     /// Permessi chiesti al primo avvio di un'applicazione.
@@ -121,10 +124,14 @@ pub(crate) enum Script {
     SlowVoice,
     /// Lo schermo si blocca da solo se nessuno usa il computer.
     Idle,
+    /// Il computer si sospende due volte, e al risveglio funziona tutto. Il sistema è su un disco di questo tipo.
+    Suspension(Interface),
     /// Controllo e riparazione di un disco esterno, anche con il lettore dello schermo.
     Repairs,
     /// Protezioni e registro delle operazioni.
     Security,
+    /// RustySecurity con Secure Boot attivo.
+    Protected,
     /// Immagini in una finestra, aperte da RustyFiles e dal launcher.
     Photos,
     /// Applicazioni e aggiornamenti da un archivio.
@@ -164,6 +171,7 @@ impl Script {
             Self::BrowserFaults => "browser-guasti",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
+            Self::Shell => "shell-dal-vivo",
             Self::Terminal => "terminale",
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
@@ -190,8 +198,10 @@ impl Script {
             Self::NaturalVoice => "voce-naturale",
             Self::SlowVoice => "voce-riserva",
             Self::Idle => "inattivita",
+            Self::Suspension(_) => "sospensione-scrivania",
             Self::Repairs => "rustydisks",
             Self::Security => "rustysecurity",
+            Self::Protected => "rustysecurity-protetto",
             Self::Photos => "rustyphotos",
             Self::Store => "rustystore",
             Self::Vault => "rustyvault",
@@ -298,6 +308,10 @@ pub(crate) fn compare_shot(
     let mut arguments = vec!["run", "--", path, "confronta", saved, name];
     arguments.extend(part);
     volume::reference_desktop(&arguments)
+}
+
+pub(crate) fn check_shell(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Shell, directory, log, end)
 }
 
 pub(crate) fn check_terminal(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -418,12 +432,21 @@ pub(crate) fn check_idle(directory: &Path, log: &Path, end: Instant) -> Result<(
     check(Script::Idle, directory, log, end)
 }
 
+pub(crate) fn check_suspension(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    // Le azioni sono le stesse con ogni disco.
+    check(Script::Suspension(Interface::Virtio), directory, log, end)
+}
+
 pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Photos, directory, log, end)
 }
 
 pub(crate) fn check_security(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Security, directory, log, end)
+}
+
+pub(crate) fn check_protected(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Protected, directory, log, end)
 }
 
 pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -595,6 +618,7 @@ fn run(
             Ok(())
         }
         ["spento"] => user.see_dark(),
+        ["risveglia"] => user.wake(),
         ["puntatore-al-centro"] => {
             user.center_pointer();
             Ok(())
@@ -641,16 +665,7 @@ fn see(
     let end = user.next_limit();
     loop {
         let found = user.photo()?;
-        let mut results = pictures
-            .iter()
-            .map(|pixels| found.compare_part(&whole, 0, pixels));
-        let mut result = results.next().ok_or("nessuna immagine")?;
-        for other in results {
-            if result.is_ok() {
-                break;
-            }
-            result = other;
-        }
+        let result = found.compare_any(&whole, &pictures);
         if result.is_ok() || Instant::now() >= end {
             let label = if result.is_ok() { name } else { "errata" };
             save(&found, &user.output(label))?;

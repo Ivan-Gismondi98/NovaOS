@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 34% fatto, 66% da fare.**
+**Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 315 voci, 8 sono complete, 238 funzionano solo in QEMU e 69 sono da fare.
+Su 318 voci, 8 sono complete, 244 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -40,22 +40,22 @@ Su 315 voci, 8 sono complete, 238 funzionano solo in QEMU e 69 sono da fare.
 | 1 | Primo avvio UEFI in QEMU | `█████░░░░░` 50% | 0 | 2 | 0 | 1 | conclusa |
 | 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
-| 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
+| 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
-| 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
+| 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 12 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 45% | 0 | 82 | 8 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 84 | 6 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 33% | 0 | 12 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
-| 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
+| 18 | ARM64 | `█░░░░░░░░░` 14% | 0 | 2 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -99,10 +99,17 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.
 - Permette ai programmi le istruzioni AVX e AVX2, che velocizzano video, cifratura e pagine web, solo dove non espongono dati di altri.
 - Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
+- Dal menu dell'utente si sospende il computer: resta accesa solo la memoria. Al risveglio lo schermo è bloccato e, dopo la password, le applicazioni sono come prima. Provato solo in QEMU, con dischi, rete, audio e schermo simulati.
 
-**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt. Mancano Secure Boot e sospensione.
+![Il menu dell'utente di NOVA OS con la voce Sospendi e, dopo il risveglio, lo schermo bloccato che chiede la password](docs/design/prototipo/nova-os-sospensione.jpg)
 
-**Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
+*Schermate reali in QEMU, affiancate.*
+
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e thread funzionano. Lì mancano ancora programmi, driver e quindi tutto il resto del sistema.
+
+**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
+
+**Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [ARM64](docs/kernel/arm64.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
 <!-- fine area: kernel -->
 
 <!-- area: driver -->
@@ -454,7 +461,13 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
 
-- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione. La [shell di NOVA OS](docs/apps/shell.md) è brush, compatibile con bash e scritta in Rust: per ora esegue script, e in QEMU otto danno gli stessi risultati di bash. Non è ancora in RustyTerminal.
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione.
+
+![RustyTerminal in NOVA OS con la shell del sistema: a sinistra file copiati, spostati, eliminati ed elencati, e una pausa fermata con Ctrl+C; a destra, in NOVA Deep Blue, le modifiche rifiutate senza il permesso](docs/design/prototipo/nova-os-shell.jpg)
+
+*Schermate reali in QEMU, affiancate: la shell di NOVA OS.*
+
+- RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. In QEMU otto script danno gli stessi risultati di bash.
 
 ![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
 
@@ -627,9 +640,9 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 ![RustySecurity in NOVA OS: le protezioni del computer e il registro delle operazioni, con un accesso non riuscito](docs/design/prototipo/nova-os-sicurezza.jpg)
 
-*Schermate reali in QEMU, affiancate. Le operazioni dei giorni precedenti sono di prova.*
+*Schermate reali in QEMU, affiancate. A sinistra Secure Boot è attivo, con chiavi di prova. Le operazioni dei giorni precedenti sono di prova.*
 
-- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca: oggi il disco non è cifrato e l'avvio non è protetto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
+- RustySecurity mostra che cosa protegge il computer e dice anche che cosa manca: oggi il disco non è cifrato. Dell'avvio chiede al firmware se Secure Boot è attivo, spento o sconosciuto. Un amministratore vi legge il registro e vi cerca un nome o una data, dopo aver riscritto la password, senza poterlo cambiare, e anche la lettura resta registrata.
 
 - Il codice che legge dischi, pacchetti, risposte di rete, dispositivi e testo del terminale si prova con milioni di dati alterati: `cargo nova fuzz`. Ha già trovato e fatto correggere sette errori, tre dei quali permettevano a un altro computer di fermare la rete.
 - Ogni libreria esterna è registrata con la sua licenza, e `cargo nova dependencies` cerca tra tutte quelle con vulnerabilità note: il 27 dicembre 2026 non ce n'erano.

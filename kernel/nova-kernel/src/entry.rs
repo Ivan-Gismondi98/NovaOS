@@ -15,7 +15,7 @@ struct Stack(UnsafeCell<[u8; STACK_SIZE]>);
 // SAFETY: la memoria è usata solo come stack dell'unico processore attivo, mai tramite riferimenti.
 unsafe impl Sync for Stack {}
 
-// x86_64.ld colloca questa sezione dopo una pagina non mappata.
+// Lo script del linker colloca questa sezione dopo una pagina non mappata.
 #[unsafe(link_section = ".kernel_stack")]
 static STACK: Stack = Stack(UnsafeCell::new([0; STACK_SIZE]));
 
@@ -25,8 +25,9 @@ static STACK: Stack = Stack(UnsafeCell::new([0; STACK_SIZE]));
 /// # Safety
 ///
 /// Va chiamata una sola volta, dal loader, con lo stato della macchina definito in
-/// docs/boot/protocollo-di-avvio.md: 64 bit, segmenti del kernel mappati, interrupt disabilitati e in `rdi`
-/// i dati di avvio. Limine vi lascia zero.
+/// docs/boot/protocollo-di-avvio.md: 64 bit, segmenti del kernel mappati, interrupt disabilitati e nel primo
+/// argomento i dati di avvio. Limine vi lascia zero.
+#[cfg(target_arch = "x86_64")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn _start() -> ! {
@@ -42,7 +43,33 @@ unsafe extern "C" fn _start() -> ! {
     )
 }
 
-/// `_start` non modifica `rdi`, che è il primo argomento.
+/// Come sopra, per ARM64.
+///
+/// # Safety
+///
+/// Come sopra.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn _start() -> ! {
+    // Il loader può usare il registro dello stack riservato ai programmi.
+    naked_asm!(
+        "msr spsel, #1",
+        "adrp x9, {stack}",
+        "add x9, x9, :lo12:{stack}",
+        "mov x10, #{size}",
+        "add sp, x9, x10",
+        "mov x29, xzr",
+        "mov x30, xzr",
+        "bl {main}",
+        "udf #0",
+        stack = sym STACK,
+        size = const STACK_SIZE,
+        main = sym main,
+    )
+}
+
+/// `_start` non modifica il registro del primo argomento.
 extern "C" fn main(info: *const RawBootInfo) -> ! {
     crate::kernel_main(info)
 }
@@ -51,7 +78,7 @@ extern "C" fn main(info: *const RawBootInfo) -> ! {
 const LINKED_BASE: u64 = 0xffff_ffff_8000_0000;
 
 unsafe extern "C" {
-    // Simboli definiti in x86_64.ld: conta solo il loro indirizzo.
+    // Simboli definiti nello script del linker: conta solo il loro indirizzo.
     static __kernel_start: u8;
     static __entry_start: u8;
     static __entry_end: u8;

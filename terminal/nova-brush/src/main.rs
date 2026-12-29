@@ -1,23 +1,35 @@
-//! Shell di NOVA OS: brush, compatibile con bash. Per ora esegue script; non si usa ancora dal vivo.
+//! Shell di NOVA OS: brush, compatibile con bash.
 //!
-//! `brush FILE [ARGOMENTI]` esegue uno script, `brush -c COMANDI [NOME [ARGOMENTI]]` i comandi indicati.
+//! `brush` da solo si usa dal vivo, nella finestra di RustyTerminal. `brush FILE [ARGOMENTI]` esegue uno script, `brush -c COMANDI [NOME [ARGOMENTI]]` i comandi indicati.
 
 #![forbid(unsafe_code)]
 
+// Dal vivo funziona solo con il terminale di NOVA OS. Su Linux si provano le parti che non ne hanno bisogno.
+#[cfg(any(target_os = "nova", test))]
+mod completion;
+#[cfg(any(target_os = "nova", test))]
+mod history;
+#[cfg(target_os = "nova")]
+mod interactive;
 mod launcher;
+#[cfg(target_os = "nova")]
+mod terminal;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::ExitCode;
 
 use brush_builtins::{BuiltinSet, ShellBuilderExt};
-use brush_core::Shell;
-use brush_core::extensions::{DefaultErrorFormatter, DefaultTaskSpawner, ShellExtensionsImpl};
+use brush_core::extensions::{DefaultErrorFormatter, ShellExtensionsImpl};
+#[cfg(target_os = "nova")]
+use brush_core::openfiles::OpenFiles;
+use brush_core::{RcLoadBehavior, Shell};
 #[cfg(target_os = "nova")]
 use nova_getrandom as _;
 
-use launcher::Launcher;
+use launcher::{Launcher, Spawner};
 
-type Extensions = ShellExtensionsImpl<DefaultErrorFormatter, Launcher, DefaultTaskSpawner>;
+type Extensions = ShellExtensionsImpl<DefaultErrorFormatter, Launcher, Spawner>;
 
 const NAME: &str = "brush";
 const USAGE: &str = "Uso: brush FILE [ARGOMENTI]\n     brush -c COMANDI [NOME [ARGOMENTI]]";
@@ -29,6 +41,9 @@ const NOT_FOUND: u8 = 127;
 enum Source {
     File(String),
     Commands(String),
+    /// Ciò che scrive l'utente.
+    #[cfg(target_os = "nova")]
+    Terminal(&'static terminal::Session),
 }
 
 struct Request {
@@ -64,7 +79,23 @@ impl Request {
 }
 
 fn main() -> ExitCode {
-    let Some(request) = Request::new(std::env::args().skip(1)) else {
+    let request = Request::new(std::env::args().skip(1));
+    #[cfg(target_os = "nova")]
+    let request = match request {
+        None if std::env::args().len() == 1 => match terminal::connect() {
+            Ok(session) => session.map(|session| Request {
+                source: Source::Terminal(session),
+                name: NAME.into(),
+                arguments: Vec::new(),
+            }),
+            Err(error) => {
+                eprintln!("{NAME}: {error}");
+                return FAILURE.into();
+            }
+        },
+        request => request,
+    };
+    let Some(request) = request else {
         eprintln!("{USAGE}");
         return MISUSE.into();
     };
@@ -95,7 +126,21 @@ fn main() -> ExitCode {
 }
 
 async fn run(request: Request) -> Result<u8, brush_core::Error> {
+    #[cfg(target_os = "nova")]
+    let (is_interactive, files) = match request.source {
+        Source::Terminal(_) => (true, [(OpenFiles::STDIN_FD, terminal::lines())].into()),
+        _ => (false, HashMap::new()),
+    };
+    #[cfg(not(target_os = "nova"))]
+    let (is_interactive, files) = (false, HashMap::new());
+    // Dal vivo comincia dalla cartella dell'utente.
+    let home = std::env::var_os("HOME").filter(|_| is_interactive);
     let mut shell = Shell::builder_with_extensions::<Extensions>()
+        .interactive(is_interactive)
+        .fds(files)
+        .maybe_working_dir(home.map(Into::into))
+        // I file di avvio di bash qui non esistono.
+        .rc(RcLoadBehavior::Skip)
         .default_builtins(BuiltinSet::BashMode)
         .shell_name(request.name)
         .shell_args(request.arguments.clone())
@@ -105,6 +150,8 @@ async fn run(request: Request) -> Result<u8, brush_core::Error> {
     let result = match request.source {
         Source::Commands(commands) => shell.run_dash_c_command(commands).await?,
         Source::File(file) => shell.run_script(file, request.arguments.iter()).await?,
+        #[cfg(target_os = "nova")]
+        Source::Terminal(session) => return interactive::run(&mut shell, session).await,
     };
     Ok(result.exit_code.into())
 }

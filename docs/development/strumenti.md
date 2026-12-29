@@ -20,6 +20,8 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `build-essential` | compilatore C e linker (GCC 13) | `12.10ubuntu1` | GCC 13.3.0, Make 4.3 | GPL-3.0-or-later con eccezione runtime (GCC) |
 | `qemu-system-x86` | macchina virtuale x86-64 | `1:8.2.2+ds-0ubuntu1.20` | 8.2.2 | GPL-2.0 |
 | `ovmf` | firmware UEFI virtuale | `2024.02-2ubuntu0.10` | 2024.02-2ubuntu0.10 | BSD-2-Clause-Patent |
+| `qemu-system-arm` | macchina virtuale ARM64 | `1:8.2.2+ds-0ubuntu1.20` | non rilevata | GPL-2.0 |
+| `qemu-efi-aarch64` | firmware UEFI virtuale per ARM64 (AAVMF) | `2024.02-2ubuntu0.10` | non rilevata | BSD-2-Clause-Patent |
 | `gdb` | debugger | `15.1-1ubuntu1~24.04.1` | 15.1 | GPL-3.0-or-later |
 | `nasm` | assembler | `2.16.01-1build1` | 2.16.01 | BSD-2-Clause |
 | `xorriso` | immagini ISO | `1:1.5.6-1.1ubuntu3` | 1.5.6 | GPL-3.0-or-later |
@@ -33,7 +35,7 @@ Rimozione: `sudo apt-get remove <pacchetto>`.
 | `sbsigntool` | firma per Secure Boot nello stesso scenario | `0.9.4-3.1ubuntu7` | non rilevata | GPL-3.0-or-later con eccezione per OpenSSL |
 | `python3-virt-firmware` | scrive le chiavi di prova nelle variabili del firmware virtuale | `24.1.1-2` | non rilevata | GPL-2.0 |
 
-`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`, senza gli ultimi tre `avvio-protetto`. Il 27 dicembre 2026 il responsabile del progetto ha autorizzato `alsa-utils` in Ubuntu sul computer di prova, senza modifiche a Windows, firmware o hardware.
+`dosfstools` e `ntfs-3g` sono necessari: senza, `cargo nova check` non riesce. Senza `exfatprogs` manca solo un controllo, senza `alsa-utils` lo scenario `linux-audio`, senza gli ultimi tre `avvio-protetto`, senza i due per ARM64 gli scenari `arm64-*`. Il 27 dicembre 2026 il responsabile del progetto ha autorizzato `alsa-utils` in Ubuntu sul computer di prova, senza modifiche a Windows, firmware o hardware.
 
 `attr` serve solo a ricreare il volume NTFS di prova, già presente nel repository.
 
@@ -52,7 +54,7 @@ l'ultimo aggiornamento, e fissarle escluderebbe le correzioni di sicurezza.
 | `cargo-deny`, facoltativo | 0.22.3 | crates.io | `cargo install --locked cargo-deny --version 0.22.3`, nella home | non installato | MIT o Apache-2.0 |
 
 Verifica: `scripts/check-prereqs.sh`. Rimozione: `rustup self uninstall`.
-`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `x86_64-unknown-none` (dalla Fase 2) e `x86_64-unknown-linux-musl` (dalla Fase 14B), scaricati dalla stessa fonte. L'ultimo contiene la libreria C `musl` (licenza MIT): finisce solo nel programma di prova per Linux, non nel sistema.
+`rust-toolchain.toml` include i target `x86_64-unknown-uefi` (dalla Fase 1), `x86_64-unknown-none` (dalla Fase 2), `x86_64-unknown-linux-musl` (dalla Fase 14B) e `aarch64-unknown-none-softfloat` (per la Fase 18), scaricati dalla stessa fonte. Quello `musl` contiene la libreria C `musl` (licenza MIT): finisce solo nel programma di prova per Linux, non nel sistema.
 
 Gli scenari `linux-audio`, `linux-comandi` e `linux-strumenti` copiano nel disco di prova i [programmi di Ubuntu elencati](../compat/programmi-provati.md). `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell` e `linux-thread` copiano dal computer nel disco di prova `glibc` e `libgcc`, la shell `dash` e i comandi `cat`, `tr`, `wc` e `head`, già presenti in Ubuntu 24.04. Restano nella cartella temporanea della prova e non si distribuiscono.
 `rustup` aggiunge la cartella di Cargo al `PATH` nei file di avvio della shell.

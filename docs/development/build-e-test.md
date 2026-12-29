@@ -52,7 +52,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `services/nova-screen-reader`: [lettore dello schermo](../design/componenti.md#lettore-schermo), a cui si dà una voce;
 - `voice/nova-voice`: [voce italiana](../decisions/0172-voce-italiana.md) del lettore, con un workspace proprio e licenza GPL-3.0-or-later;
 - `voice/nova-natural-voice` e `voice/nova-voice-protocol`: [voce naturale](../decisions/0275-voce-naturale.md) e messaggi con cui `nova-voice` la usa. La prima ha un workspace proprio e richiede un processore con AVX2;
-- `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio;
+- `terminal/nova-brush`: [shell](../apps/shell.md), con un workspace proprio. `terminal/nova-line-editor`: la riga che si corregge. `terminal/nova-commands`: i comandi per i file;
 - `services/nova-preferences`, `services/nova-preferences-service` e `services/nova-preferences-client`: [preferenze degli utenti](../services/preferenze.md);
 - `storage/nova-vfs`, `storage/nova-filesystem`, `storage/nova-fat` e `storage/nova-ntfs`: interfaccia dei [filesystem](../storage/filesystem.md), ext4, FAT, exFAT e NTFS;
 - `storage/nova-volume-name`: nome di un volume, letto senza aprirlo;
@@ -87,7 +87,8 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | QEMU | verificato con 8.2.2 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| QEMU per ARM64 e firmware AAVMF | verificati con 8.2.2 e 2024.02 (Ubuntu 24.04) | scenari `arm64-*`, tralasciati con un messaggio se manca QEMU |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
@@ -120,7 +121,7 @@ Prima di aprire una pull request è sufficiente `cargo nova check`. Per corregge
 
 I comandi terminano con codice 0 se tutto è riuscito, 1 se un controllo fallisce e 2 se gli argomenti non sono validi.
 
-I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila solo per `x86_64-unknown-none` e il programma UEFI per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
+I comandi Cargo generici, come `cargo build --workspace`, non funzionano sull'intero workspace: il kernel si compila per `x86_64-unknown-none` e, [in parte](../kernel/arm64.md), per `aarch64-unknown-none-softfloat`, il programma UEFI per `x86_64-unknown-uefi`. `cargo nova` usa per ogni crate il target corretto.
 
 ## Avvio di NOVA OS in QEMU
 
@@ -215,6 +216,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `schermo` | Immagini, zone e puntatore su due [schermi](../drivers/schermi.md) virtuali, riletti punto per punto mentre la macchina è accesa |
 | `input` | [Tastiera, mouse, tavoletta e schermo tattile](../drivers/input.md) virtuali, azionati da `cargo nova` mentre la macchina è accesa |
 | `ps2` | [Tastiera e mouse PS/2](../drivers/input.md#tastiera-e-touchpad-ps2) del computer simulato, azionati da `cargo nova` |
+| `sospensione-ps2` | Come `ps2`, dopo una [sospensione](../kernel/alimentazione.md) |
 | `usb` | [Tastiera, mouse e tavoletta USB](../drivers/usb.md), collegati e tolti mentre la macchina è accesa |
 | `copie` | [Copie di sicurezza automatiche](../storage/copie-di-sicurezza.md#copie-automatiche) su un disco USB, riaperte su Linux |
 | `dischi-esterni` | [File di chiavette](../storage/dischi-esterni.md) preparate da altri sistemi, letti, modificati, preparati da capo e divisi in più volumi |
@@ -287,6 +289,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, il volume di un altro allungato, e uno nuovo creato, eliminato e creato di nuovo |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |
+| `rustysecurity-protetto` | RustySecurity su un disco firmato, con Secure Boot attivo: l'avvio risulta protetto |
 | `rustystore` | [RustyStore](../apps/rustystore.md): archivio aggiunto con indirizzo e chiave, applicazione installata con ciò che le serve, un'altra aggiornata |
 | `rustyvault` | [RustyVault](../apps/rustyvault.md): archivio creato, chiuso e riaperto, una password copiata e incollata, il file aperto anche su Linux |
 | `rustyvault-copia` | [RustyVault](../apps/rustyvault.md): archivio ripreso da una copia tra i documenti, dopo il rifiuto di una alterata e di una password sbagliata, e ritrovato riaprendo il programma |
@@ -314,6 +317,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `inattivita` | Lo schermo si blocca dopo un minuto senza usare il computer, e la password mostra di nuovo la finestra. Dura circa 90 secondi |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
+| `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, file sul disco |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
@@ -334,13 +338,29 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `processori` | Quattro processori usano insieme heap, pagine e dati condivisi |
 | `topologia` | Quattro thread si distribuiscono tra i core di due CPU con otto processori, e ogni processore riceve memoria vicina |
 | `liberata-altro` | Un processore non raggiunge una pagina liberata da un altro |
+| `arm64-avvio`, `arm64-dati` | Su [ARM64](../kernel/arm64.md) il kernel arriva al primo thread, con i dati di avvio convalidati, il modulo, la data e lo schermo |
+| `arm64-interruzione`, `arm64-panic`, `arm64-istruzione`, `arm64-pagina`, `arm64-scrittura`, `arm64-esecuzione`, `arm64-stack` | Come gli scenari senza prefisso |
+| `arm64-memoria`, `arm64-liberata`, `arm64-guardia`, `arm64-mappa-codice`, `arm64-mappa-dati`, `arm64-utente`, `arm64-utente-codice` | Come sopra, per le tabelle di pagina e le protezioni |
+| `arm64-tempo`, `arm64-thread`, `arm64-processori` | Come sopra, con timer, due e quattro processori |
+| `arm64-virtualizzazione` | Come `arm64-processori`, con il kernel al livello di eccezione 2 |
+| `arm64-spegnimento-diretto` | Il kernel ferma gli altri processori e spegne la macchina attraverso il firmware |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
 `cargo nova scenarios` li esegue tutti, senza usare più processori virtuali di quelli reali. Da `panic` a `stack`, da `liberata` a `utente-codice` e in `liberata-altro` il kernel deve segnalare l'errore e chiudere QEMU con esito negativo: è il risultato atteso.
 
 `cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
 
-**Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot, tranne quelle temporanee di `avvio-protetto`, e non vanno copiate su dischi o chiavette.
+**Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot, tranne quelle temporanee di `avvio-protetto` e `rustysecurity-protetto`, e non vanno copiate su dischi o chiavette.
+
+### Scenari ARM64
+
+Gli scenari `arm64-*` avviano lo stesso kernel, compilato per ARM64, sulla macchina `virt` di QEMU con un processore Cortex-A76 emulato. Servono i pacchetti `qemu-system-arm` e `qemu-efi-aarch64`.
+
+```sh
+cargo nova run --scenario arm64-avvio
+```
+
+`NOVA_QEMU_ARM64` indica un altro eseguibile di QEMU; `NOVA_ARM64_FIRMWARE_CODE` e `NOVA_ARM64_FIRMWARE_VARS`, insieme, un altro firmware. L'opzione `--kvm` qui non ha effetto.
 
 ### Con il processore reale
 

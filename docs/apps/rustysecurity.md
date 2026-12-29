@@ -4,7 +4,7 @@ Mostra che cosa protegge il computer, che cosa manca ancora, e il [registro dell
 
 ![RustySecurity in NOVA OS: le protezioni del computer e il registro delle operazioni, con un accesso non riuscito](../design/prototipo/nova-os-sicurezza.jpg)
 
-*Schermate reali in QEMU, affiancate. Le operazioni dei giorni precedenti sono di prova.*
+*Schermate reali in QEMU, affiancate. A sinistra Secure Boot è attivo, con chiavi di prova. Le operazioni dei giorni precedenti sono di prova.*
 
 ## Protezioni
 
@@ -14,9 +14,9 @@ Mostra che cosa protegge il computer, che cosa manca ancora, e il [registro dell
 | Sistema | Dal servizio degli [aggiornamenti](../boot/versioni-del-sistema.md): versione in uso e versione pronta |
 | Applicazioni | Vale sempre: ogni applicazione è separata dalle altre |
 | Disco | Oggi non è cifrato, e la finestra lo dice |
-| Avvio | Secure Boot non è ancora usato, e la finestra lo dice |
+| Avvio | Dallo [stato di Secure Boot](../boot/protocollo-di-avvio.md#stato-di-secure-boot) letto all'accensione: protetto, non protetto o sconosciuto |
 
-Le ultime tre voci descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cambiate insieme a ciò che descrivono. Da qui non si cambia niente: per firewall e permessi ci sono le [Impostazioni](impostazioni.md).
+Applicazioni e Disco descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cambiate insieme a ciò che descrivono. Da qui non si cambia niente: per firewall e permessi ci sono le [Impostazioni](impostazioni.md).
 
 ## Registro
 
@@ -33,17 +33,20 @@ Le ultime tre voci descrivono NOVA OS com'è oggi: non misurano nulla. Vanno cam
 
 ## Permessi
 
-RustySecurity non riceve privilegi. Ha quattro canali: identità, firewall in sola lettura, versioni del sistema in sola lettura, e il gestore delle applicazioni, a cui può chiedere soltanto lo stato della rete.
+RustySecurity non riceve privilegi. Ha quattro canali: identità, firewall in sola lettura, versioni del sistema in sola lettura, e il gestore delle applicazioni, a cui può chiedere soltanto lo stato della rete e di Secure Boot.
 
 Il canale con cui si legge il registro lo consegna il servizio delle identità, dopo la password. Da lì non si può scrivere né eliminare. RustySecurity chiude subito il permesso di gestire gli utenti, che la stessa password darebbe.
 
 ## Prove
 
 - **Su Linux:** password sbagliata e troppi tentativi, filtri, ricerca, righe rovinate, registro che cambia file durante la lettura, servizio che si interrompe, testo al 200%.
-- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra, arriva alla prima operazione e cerca un nome. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata.
+- **In QEMU, scenario `rustysecurity`:** `mario` guarda le protezioni, sbaglia la password, apre il registro, lo filtra, arriva alla prima operazione e cerca un nome. `anna`, che non è un'amministratrice, non può leggerlo: usa la tastiera, il testo grande e il lettore dello schermo. Alla fine Linux controlla che le operazioni passate siano intatte e che la lettura sia registrata. Il disco parte con il solo Limine: l'avvio è «sconosciuto».
+- **In QEMU, scenario `rustysecurity-protetto`:** su un disco firmato con chiavi di prova e con Secure Boot attivo, la finestra dice che l'avvio è protetto.
 
 ## Limiti attuali
 
+- Lo stato dell'avvio è un'informazione, non una prova: con Secure Boot spento, chi sostituisce il programma di avvio può farlo sembrare attivo.
+- Se il computer è partito senza `nova-boot-selector`, lo stato dell'avvio è sconosciuto.
 - Il registro resta aperto finché non si chiude la finestra.
 - Non si può salvare o stampare il registro.
 - Non avvisa da sola: chi vuole sapere deve aprirla.

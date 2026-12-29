@@ -7,14 +7,16 @@
 #![no_std]
 
 mod group;
+mod shelf;
 pub mod virtio;
 
 pub use group::Group;
+pub use shelf::{MAX_STATE, Saved};
 
 use core::iter;
 use core::time::Duration;
 
-use nova_driver_manifest::{CLIENT, DEVICE, PING, PONG, PROTOCOL, READY};
+use nova_driver_manifest::{CLIENT, DEVICE, PING, PONG, PROTOCOL, READY, SUSPEND};
 use nova_rt::device::{Control, Device};
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait};
 use nova_rt::{CallError, MAX_HANDLES, MAX_WAIT};
@@ -136,6 +138,22 @@ pub trait Driver: Sized {
         Ok(())
     }
 
+    /// Il computer sta per sospendersi: ciò che serve per ritrovare questo client al risveglio, quando il dispositivo
+    /// avrà perso ogni impostazione. Con `None` il canale si chiude, e chi lo usa ne chiede un altro.
+    fn save(&mut self, _client: usize) -> Option<Saved> {
+        None
+    }
+
+    /// Prima di [`Self::save`] conclude il lavoro in sospeso.
+    fn suspend(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// Al risveglio ritrova un client conservato con [`Self::save`]. Falso se non è possibile.
+    fn restore(&mut self, _client: usize, _saved: Saved) -> Result<bool, Error> {
+        Ok(false)
+    }
+
     /// Oggetti da attendere, oltre alle richieste: al massimo [`MAX_EVENTS`].
     fn events(&self) -> impl Iterator<Item = &Handle> {
         iter::empty()
@@ -180,15 +198,18 @@ pub fn run<D: Driver>(manager: u64) -> ! {
 /// Lavora finché il gestore non chiude il canale.
 fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
     let received = manager.receive(&mut [], None)?;
-    let (PROTOCOL, DEVICE, [Some(device), ..]) =
+    let (PROTOCOL, DEVICE, [Some(device), shelf, ..]) =
         (received.protocol, received.kind, received.handles)
     else {
         return Err(Error::Protocol);
     };
     let mut driver = D::start(Device(device).open()?)?;
+    let mut clients = [const { None::<Channel> }; MAX_CLIENTS];
+    if let Some(shelf) = shelf {
+        shelf::restore(&mut driver, &mut clients, &Channel(shelf))?;
+    }
     manager.send(&mut message(READY), None)?;
 
-    let mut clients = [const { None::<Channel> }; MAX_CLIENTS];
     // Protocollo della richiesta a cui rispondere più tardi.
     let mut pending = [None::<u32>; MAX_CLIENTS];
     let mut buffer = [0; MAX_MESSAGE];
@@ -241,6 +262,18 @@ fn serve<D: Driver>(manager: &Channel) -> Result<(), Error> {
         }
 
         match manager.receive(&mut buffer, NOW) {
+            Ok(Received {
+                protocol: PROTOCOL,
+                kind: SUSPEND,
+                handles: [shelf, ..],
+                ..
+            }) => {
+                driver.suspend()?;
+                return match shelf {
+                    Some(shelf) => shelf::save(&mut driver, &mut clients, &Channel(shelf)),
+                    None => Ok(()),
+                };
+            }
             Ok(received) => answer_manager(manager, received, &mut clients)?,
             Err(CallError::TimedOut) => {}
             Err(CallError::Closed) => return Ok(()),

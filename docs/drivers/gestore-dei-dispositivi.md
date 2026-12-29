@@ -46,6 +46,12 @@ Se il kernel segnala che un dispositivo va lasciato, il gestore non accetta altr
 
 Il programma iniziale scrive le due operazioni nel [registro](../services/registro-delle-operazioni.md).
 
+## Sospensione del computer
+
+Con `SUSPEND` il programma iniziale chiede di fermare tutti i driver. Il gestore lo inoltra a ognuno, attende al massimo 5 secondi, ferma quelli rimasti e risponde `SUSPENDED`. Fino a `RESUME` non avvia nulla, e queste chiusure non contano come interruzioni. I motivi sono nella [decisione 0286](../decisions/0286-sospensione-in-memoria.md).
+
+`SUSPEND` consegna al driver un canale. Un driver che realizza `save` e `restore` vi mette i propri client, con al massimo un handle e 24 byte ciascuno. Il gestore non li legge: conserva il canale e lo consegna, con `DEVICE`, al driver successivo. Lo fanno i driver dei dischi, così i volumi restano aperti. I client degli altri vedono chiudersi il canale, come dopo un'interruzione.
+
 ## Scrivere un driver
 
 Un driver realizza `Driver` di `drivers/nova-driver`: una funzione prepara il dispositivo, l'altra esegue una richiesta. Una terza, facoltativa, libera ciò che apparteneva a un client uscito. La libreria gestisce controlli, client e chiusura. `drivers/nova-random-driver` è l'esempio completo.
@@ -80,4 +86,5 @@ Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza i controlli
 - Se più dispositivi usano lo stesso driver, un client li distingue solo per ordine.
 - La dichiarazione non è firmata: provenienza, firmware e dipendenze arriveranno con i pacchetti.
 - Un servizio escluso all'avvio perché mancava il suo dispositivo parte solo al riavvio del computer. Riguarda lo schermo: rete, audio, dischi esterni e input ricevono i dispositivi anche in seguito.
-- Mancano sospensione e ripresa e driver nel kernel.
+- Alla sospensione un driver termina sempre: non può conservare lo stato del dispositivo.
+- Mancano driver nel kernel.

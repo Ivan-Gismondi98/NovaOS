@@ -1,10 +1,12 @@
 //! Primo programma di NOVA OS avviato dal firmware: sceglie quale delle due versioni installate avviare.
 //!
 //! Legge lo stato dal disco da cui è partito, conta il tentativo se la versione è in prova e avvia il
-//! loader di quella versione. Le regole sono in `boot/nova-boot-slots`.
+//! loader di quella versione. Lascia al kernel lo stato di Secure Boot, vedere [`secure_boot`]. Le regole sono in `boot/nova-boot-slots`.
 
 #![no_main]
 #![no_std]
+
+mod secure_boot;
 
 use core::mem::MaybeUninit;
 
@@ -28,6 +30,7 @@ const MAX_PATH: usize = 1024;
 
 #[entry]
 fn main() -> Code {
+    secure_boot::report();
     // `cargo nova run` cerca queste righe. Niente lettere accentate: la console può non mostrarle.
     let error = match select() {
         Ok(never) => match never {},

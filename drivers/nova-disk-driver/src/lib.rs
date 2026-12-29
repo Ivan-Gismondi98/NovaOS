@@ -12,7 +12,7 @@ use core::time::Duration;
 
 use nova_block::{Description, PROTOCOL, reply};
 use nova_disk_server::{self as server, Direct, Server, Step};
-use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
+use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Saved};
 use nova_driver_manifest::{FRAMEWORK, Identity, Manifest, Match, architecture, matches};
 use nova_nvme::{CLASS, SUBCLASS};
 use nova_rt::device::Control;
@@ -130,6 +130,20 @@ impl Driver for DiskDriver {
 
     fn disconnect(&mut self, client: usize) -> Result<(), Error> {
         self.server.disconnect(client)
+    }
+
+    /// Ciò che è già scritto deve sopravvivere anche se la batteria si scarica.
+    fn suspend(&mut self) -> Result<(), Error> {
+        // Un disco che segnala un errore lo ripeterà a chi chiede di rendere permanenti i dati.
+        self.execute(Operation::Flush).map(drop)
+    }
+
+    fn save(&mut self, client: usize) -> Option<Saved> {
+        Some(self.server.save(client))
+    }
+
+    fn restore(&mut self, client: usize, saved: Saved) -> Result<bool, Error> {
+        self.server.restore(client, saved, self.description)
     }
 }
 
