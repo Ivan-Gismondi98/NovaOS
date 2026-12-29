@@ -632,8 +632,8 @@ impl Source {
         self.inner.lock().reader = Arc::downgrade(reader);
     }
 
-    /// Che cosa c'è, quando ogni consegna ha avuto il suo inizio.
-    pub(crate) fn tracks(&self) -> Option<(Option<Arc<Track>>, Option<Arc<Track>>)> {
+    /// Le immagini e il suono che ci sono, quando ogni consegna ha avuto il suo inizio.
+    pub(crate) fn tracks(&self) -> Option<[Option<Arc<Track>>; 2]> {
         let state = self.inner.lock();
         if state.buffers.is_empty() || !state.buffers.iter().all(Buffer::is_known) {
             return None;
@@ -645,7 +645,7 @@ impl Source {
                 .filter_map(|buffer| get(buffer).as_ref());
             stores.next().map(|store| store.track.clone())
         };
-        Some((find(|buffer| &buffer.video), find(|buffer| &buffer.sound)))
+        Some([find(|buffer| &buffer.video), find(|buffer| &buffer.sound)])
     }
 
     /// Il prossimo contenuto da decodificare. `now` è dove si è arrivati: se si è in ritardo si riparte dall'immagine chiave dopo.

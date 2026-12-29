@@ -482,7 +482,7 @@ fn read_source(source: &Source, shared: &Shared, tell: &dyn Fn(News)) -> Result<
         }
         let duration = source.duration();
         if known.is_none()
-            && let Some((video, sound)) = source.tracks()
+            && let Some([video, sound]) = source.tracks()
         {
             shared.lock().duration = duration.filter(|time| time.is_finite());
             tell(News::Known(Info {
