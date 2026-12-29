@@ -19,7 +19,7 @@ use core::{mem, slice};
 use nova_abi::{CallError, ColorBits, DevicePort, KEYBOARD_CONTROLLER, ScreenMode};
 use nova_acpi::PciConfiguration;
 use nova_boot_protocol::Framebuffer;
-use nova_hal::{Cache, DEVICE_INTERRUPTS, KeyboardController, Lock, PAGE_SIZE};
+use nova_hal::{Cache, DEVICE_INTERRUPTS, KeyboardController, Lock, PAGE_SIZE, PciPorts};
 use nova_memory::Budget;
 use nova_pci::{
     Address, Configuration, ENTRY_MASKED, ENTRY_SIZE, FirmwareLock, Function, InterruptTable,
@@ -41,7 +41,7 @@ const PROCESSOR_AREA: Range<u64> = 0xfec0_0000..0xff00_0000;
 const DISPLAY_CLASS: u8 = 0x03;
 
 struct Devices {
-    configuration: MappedConfiguration,
+    configuration: DeviceConfiguration,
     list: Vec<Arc<Device>>,
 }
 
@@ -76,6 +76,37 @@ pub(crate) struct Device {
     /// Presente solo per il controller PS/2, che non è un dispositivo PCI: non ha configurazione, registri in memoria,
     /// interrupt né accesso alla RAM.
     ports: Option<KeyboardController>,
+}
+
+/// Come si raggiunge la configurazione dei dispositivi.
+enum DeviceConfiguration {
+    Mapped(MappedConfiguration),
+    /// Nei computer senza PCI Express. Offre solo i primi 256 byte di ogni dispositivo.
+    Ports(PciPorts),
+}
+
+impl Configuration for DeviceConfiguration {
+    fn read(&mut self, address: Address, offset: u16) -> u32 {
+        match self {
+            Self::Mapped(mapped) => mapped.read(address, offset),
+            Self::Ports(ports) => ports.read(address.bus, address.device, address.function, offset),
+        }
+    }
+
+    fn write(&mut self, address: Address, offset: u16, value: u32) {
+        match self {
+            Self::Mapped(mapped) => mapped.write(address, offset, value),
+            Self::Ports(ports) => {
+                let Address {
+                    bus,
+                    device,
+                    function,
+                } = address;
+                // SAFETY: come per la configurazione in memoria, scrive solo questo modulo.
+                unsafe { ports.write(bus, device, function, offset, value) };
+            }
+        }
+    }
 }
 
 /// Configurazione dei dispositivi, accessibile come memoria.
@@ -125,18 +156,28 @@ impl Configuration for MappedConfiguration {
 /// Riconosce i dispositivi e ferma il loro accesso alla memoria, che il firmware può aver lasciato
 /// attivo.
 pub(crate) fn init(area: Option<PciConfiguration>, screen: Option<Framebuffer>) {
-    let Some(area) = area else {
+    // SAFETY: `init` si chiama una volta sola, all'avvio.
+    let ports = || unsafe { PciPorts::detect() };
+    let mut configuration = if let Some(area) = area {
+        DeviceConfiguration::Mapped(MappedConfiguration {
+            area,
+            buses: Vec::new(),
+        })
+    } else if let Some(ports) = ports() {
+        println!("Configurazione PCI attraverso le porte");
+        DeviceConfiguration::Ports(ports)
+    } else {
         println!("Dispositivi PCI: configurazione non accessibile");
         return;
     };
-    let mut configuration = MappedConfiguration {
-        area,
-        buses: Vec::new(),
-    };
     let mut functions = Vec::new();
-    nova_pci::scan(&mut configuration, area.first_bus, |_, function| {
-        functions.push(function);
-    });
+    nova_pci::scan(
+        &mut configuration,
+        area.map_or(0, |area| area.first_bus),
+        |_, function| {
+            functions.push(function);
+        },
+    );
 
     println!("Dispositivi PCI: {}", functions.len());
     let regions: Vec<_> = functions
@@ -251,7 +292,7 @@ pub(crate) fn routes() -> (Vec<Route>, Vec<(nova_acpi::Function, u8)>) {
     (routes.collect(), bridges)
 }
 
-fn with_configuration<T>(operation: impl FnOnce(&mut MappedConfiguration) -> T) -> T {
+fn with_configuration<T>(operation: impl FnOnce(&mut DeviceConfiguration) -> T) -> T {
     match DEVICES.lock().as_mut() {
         Some(devices) => operation(&mut devices.configuration),
         None => panic!("dispositivi non ancora riconosciuti"),
@@ -279,7 +320,7 @@ fn pause(duration: Duration) {
 impl Device {
     /// Dispositivo appena riconosciuto, a cui viene tolto l'accesso alla memoria. `regions` sono le regioni di tutti.
     fn new(
-        configuration: &mut MappedConfiguration,
+        configuration: &mut DeviceConfiguration,
         mut function: Function,
         saved: Option<SavedConfiguration>,
         identifier: u16,
@@ -290,8 +331,12 @@ impl Device {
             "  {} {:04x}:{:04x} classe {:02x}.{:02x}",
             function.address, function.vendor, function.device, function.class, function.subclass
         );
-        let area = configuration.area;
-        let configuration_area = area.base..area.base + ((u64::from(area.last_bus) + 1) << 20);
+        let configuration_area = match configuration {
+            DeviceConfiguration::Mapped(MappedConfiguration { area, .. }) => {
+                area.base..area.base + ((u64::from(area.last_bus) + 1) << 20)
+            }
+            DeviceConfiguration::Ports(_) => 0..0,
+        };
         for slot in &mut function.regions {
             let Some(region) = *slot else {
                 continue;

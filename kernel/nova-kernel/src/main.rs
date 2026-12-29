@@ -18,6 +18,7 @@ mod boot_screen;
 mod channel;
 mod deferred;
 mod device;
+mod entropy;
 mod entry;
 mod heap;
 mod isolation;

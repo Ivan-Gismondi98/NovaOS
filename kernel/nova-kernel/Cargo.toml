@@ -20,6 +20,7 @@ nova-abi = { path = "../nova-abi" }
 nova-acpi = { path = "../nova-acpi" }
 nova-capability = { path = "../nova-capability" }
 nova-elf = { path = "../nova-elf" }
+nova-entropy = { path = "../nova-entropy" }
 nova-hal = { path = "../nova-hal" }
 nova-memory = { path = "../nova-memory" }
 nova-pci = { path = "../nova-pci" }

@@ -8,7 +8,7 @@ La scelta, l'avvio e il riavvio dei driver sono descritti in [Gestore dei dispos
 
 ## Riconoscimento
 
-All'avvio il kernel legge la configurazione PCI Express indicata dal firmware (tabella MCFG), attraversa i collegamenti tra bus e scrive l'elenco sulla seriale. Spegne poi l'accesso alla memoria dei dispositivi, che il firmware può aver lasciato attivo; fanno eccezione le schede grafiche.
+All'avvio il kernel legge la configurazione PCI Express indicata dal firmware (tabella MCFG) o, nei computer che non l'hanno, quella PCI attraverso due porte del processore. Poi attraversa i collegamenti tra bus e scrive l'elenco sulla seriale. Spegne poi l'accesso alla memoria dei dispositivi, che il firmware può aver lasciato attivo; fanno eccezione le schede grafiche.
 
 Una regione di registri resta esclusa se divide una pagina con un altro dispositivo o se copre aree del processore.
 

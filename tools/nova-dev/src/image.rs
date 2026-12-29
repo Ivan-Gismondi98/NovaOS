@@ -26,6 +26,9 @@ const CONFIG_FILE: &str = "::/nova/avvio.conf";
 const SLOT_LIMINE_FILE: &str = "::/nova/limine.conf";
 /// Limine cerca la configurazione prima di tutto accanto a sé.
 const LIMINE_FILE: &str = "::/EFI/BOOT/limine.conf";
+/// Come sopra, per i computer senza firmware UEFI: Limine cerca questi nomi.
+const OLD_BOOT_FILE: &str = "::/limine-bios.sys";
+const OLD_LIMINE_FILE: &str = "::/limine.conf";
 const KERNEL_FILE: &str = "::/nova/kernel.elf";
 
 const MODULE_FILE: &str = "::/nova/prova.txt";
@@ -224,6 +227,8 @@ impl Builder {
     fn loader(&self, scenario: &Scenario) -> Loader {
         if scenario.devices.needs_nova_loader() {
             Loader::Nova
+        } else if scenario.devices.is_old() {
+            Loader::Limine
         } else {
             self.loader
         }
@@ -298,6 +303,14 @@ impl Builder {
                     (config.as_path(), config_file),
                     (kernel.as_path(), KERNEL_FILE),
                 ];
+                let is_portable = matches!(scenario.devices, Devices::Portable { .. });
+                let old_loader = (is_portable && config_file == limine_file)
+                    .then(|| limine::old_program(&self.output_dir))
+                    .transpose()?;
+                if let Some(old_loader) = &old_loader {
+                    files.push((old_loader, OLD_BOOT_FILE));
+                    files.push((&config, OLD_LIMINE_FILE));
+                }
                 if scenario.optional_data {
                     fs::write(&module, MODULE)?;
                     files.push((&module, MODULE_FILE));

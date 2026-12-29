@@ -1,0 +1,11 @@
+[package]
+name = "nova-entropy"
+description = "Numeri casuali per i computer senza un generatore proprio, dalle variazioni di tempo del processore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

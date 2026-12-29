@@ -1,6 +1,6 @@
 # Avvio da una chiavetta
 
-NOVA OS può partire da una chiavetta o da un disco USB esterno, senza installare nulla sul computer. Le scelte e i motivi sono nelle decisioni [0160](../decisions/0160-avvio-da-chiavetta.md) e [0164](../decisions/0164-creazione-della-chiavetta.md).
+NOVA OS può partire da una chiavetta o da un disco USB esterno, senza installare nulla sul computer. Le scelte e i motivi sono nelle decisioni [0160](../decisions/0160-avvio-da-chiavetta.md), [0164](../decisions/0164-creazione-della-chiavetta.md) e [0291](../decisions/0291-chiavetta-per-computer-senza-uefi.md).
 
 **Provato solo in QEMU:** nessuna chiavetta vera è stata ancora usata.
 
@@ -12,7 +12,7 @@ cargo nova usb --output chiavetta.img
 
 Il comando crea un file e non scrive mai su un disco. Con `--size` si sceglie la dimensione in GiB, da 4 in su; quella predefinita, 7, entra in una chiavetta da 8 GB. Il file occupa solo lo spazio delle parti usate, ma la copia lo scrive per intero.
 
-Il file si copia sulla chiavetta con un programma per immagini di dischi. **La copia cancella tutto ciò che la chiavetta contiene**, e il disco sbagliato si perde allo stesso modo. Secure Boot va disattivato, perché il programma di avvio non è ancora firmato.
+Il file si copia sulla chiavetta con un programma per immagini di dischi. **La copia cancella tutto ciò che la chiavetta contiene**, e il disco sbagliato si perde allo stesso modo. Nei computer con UEFI, Secure Boot va disattivato, perché il programma di avvio non è ancora firmato.
 
 Per provare senza una chiavetta, in una finestra di QEMU:
 
@@ -21,6 +21,27 @@ cargo nova desktop --usb
 ```
 
 Al primo avvio si crea l'utente, che resta sulla chiavetta.
+
+## Computer adatti
+
+| Parte | Che cosa serve | Senza |
+|---|---|---|
+| Processore | Intel o AMD a 64 bit | Non parte |
+| Memoria | Almeno 2 GB, meglio 4 | Le applicazioni più grandi non si aprono |
+| Firmware | UEFI con Secure Boot disattivato, oppure BIOS tradizionale | |
+| Porta | USB 2.0 o 3.0 | |
+| Schermo | Qualsiasi scheda grafica: si usa lo schermo preparato dal firmware | |
+| Tastiera e mouse | USB o interni PS/2 | Quelli interni collegati in altro modo (I2C) non funzionano: serve un mouse USB |
+| Rete | Una [scheda riconosciuta](../drivers/schede-di-rete.md#schede-riconosciute). Il Wi-Fi non c'è ancora | Il sistema parte lo stesso |
+
+Prima della prova è utile conoscere marca e modello del computer, processore, memoria, tipo di firmware, scheda grafica e scheda di rete. In Windows li mostra `msinfo32`: la voce «Modalità BIOS» dice «UEFI» oppure «Legacy».
+
+## Provarla senza toccare il computer
+
+1. Collegare la chiavetta a computer spento, in una porta USB del computer e non di un concentratore.
+2. Accendere e aprire il menu di avvio, di solito con F12, F11, F9, F8 o Esc secondo la marca.
+3. Scegliere la chiavetta. Se compare due volte, provare prima la voce «UEFI».
+4. Per tornare al sistema di prima basta spegnere e togliere la chiavetta: il disco interno non viene modificato.
 
 ## Se il computer non parte
 
@@ -46,10 +67,13 @@ Il sistema si interrompe: le applicazioni si chiudono e le modifiche non ancora 
 
 In QEMU, `sistema-usb`: il computer ha un disco interno vuoto e due chiavette, e parte da quella con il sistema. La chiavetta viene tolta durante l'avvio e ricollegata: il sistema riparte e arriva alla fine della sessione. Poi Linux controlla i filesystem.
 
+`portatile-bios` ripete la prova seguente in un computer simulato come quelli del 2008: senza UEFI e senza PCI Express, con un processore Core 2 Duo e porte USB 2.0.
+
 `portatile` crea la chiavetta con lo stesso codice di `cargo nova usb` e la usa in un computer con schermo del firmware, tastiera e tavoletta USB e un disco interno vuoto. La chiavetta è più grande del file, come accade con quelle vere. La prova crea il primo utente, entra nella scrivania, accende il lettore dello schermo e spegne dal menu; poi controlla che tutto sia stato salvato.
 
 ## Limiti attuali
 
+- Nei computer senza UEFI parte sempre la prima versione del sistema: gli aggiornamenti non hanno effetto. L'installazione sul disco richiede UEFI.
 - Lo spazio della chiavetta oltre la dimensione del file non si usa.
 - Il sistema è firmato con una chiave di prova: la chiavetta serve allo sviluppo e non va distribuita.
 - I dati sulla chiavetta non sono cifrati: chi la trova li può leggere.

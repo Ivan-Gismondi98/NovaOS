@@ -157,6 +157,8 @@ pub(crate) enum Devices {
     Portable {
         /// La usa una persona, che deve poter raggiungere la rete.
         is_open: bool,
+        /// Un computer non recente, senza firmware UEFI e con porte USB 2.0.
+        is_old: bool,
     },
     /// Come [`Self::Installed`], ma danneggiato e poi riparato.
     Repaired,
@@ -301,6 +303,11 @@ impl Devices {
         self == Self::Slots(Second::Damaged)
     }
 
+    /// Vero se il computer non ha il firmware UEFI.
+    pub(crate) fn is_old(self) -> bool {
+        matches!(self, Self::Portable { is_old: true, .. })
+    }
+
     /// Vero se il computer parte dal supporto di installazione, quando dal disco non si può.
     pub(crate) fn has_medium(self) -> bool {
         matches!(self, Self::Blank(_) | Self::Damaged(_))
@@ -320,6 +327,8 @@ impl Devices {
 pub(crate) enum Processor {
     /// Quello predefinito di QEMU.
     Basic,
+    /// Un Core 2 Duo: senza generatore di numeri casuali né protezioni recenti.
+    Old,
     /// Con tutte le protezioni che QEMU sa simulare.
     Modern,
     /// Come [`Self::Modern`], ma si dichiara Intel e non garantisce di resistere agli attacchi: il
@@ -332,7 +341,7 @@ pub(crate) enum Processor {
 impl Processor {
     /// Indica se la prova richiede un processore preciso, che quello reale potrebbe non essere.
     pub(crate) fn is_specific(self) -> bool {
-        matches!(self, Self::ExposedIntel | Self::ExposedAmd)
+        matches!(self, Self::Old | Self::ExposedIntel | Self::ExposedAmd)
     }
 
     /// Valore dell'opzione `-cpu` di QEMU in emulazione. L'emulazione non conosce i comandi contro l'esecuzione
@@ -341,6 +350,7 @@ impl Processor {
     pub(crate) fn model(self) -> Option<&'static str> {
         match self {
             Self::Basic => None,
+            Self::Old => Some("core2duo"),
             Self::Modern => Some("max"),
             Self::ExposedIntel => Some(
                 "max,vendor=GenuineIntel,family=6,model=94,x-force-features=on,\
@@ -380,7 +390,10 @@ pub(crate) const REAL: Scenario = Scenario {
 pub(crate) const PORTABLE: Scenario = Scenario {
     name: "portatile-vero",
     description: "il sistema con la sua scrivania su una chiavetta, per usarlo",
-    devices: Devices::Portable { is_open: true },
+    devices: Devices::Portable {
+        is_open: true,
+        is_old: false,
+    },
     ..REAL
 };
 
@@ -1897,9 +1910,34 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Portable { is_open: false },
+        devices: Devices::Portable {
+            is_open: false,
+            is_old: false,
+        },
         processor: Processor::Modern,
         processors: 4,
+        exit_code: 0,
+        messages: &[
+            "Il sistema è su un disco USB",
+            "Versione del sistema: 1.0.0",
+            "Suono sessione.accesso: ",
+            // Lo chiede l'utente dal menu.
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+        ],
+    },
+    Scenario {
+        name: "portatile-bios",
+        description: "la stessa chiavetta in un computer senza firmware UEFI e senza USB 3.0",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Portable {
+            is_open: false,
+            is_old: true,
+        },
+        processor: Processor::Old,
+        processors: 2,
         exit_code: 0,
         messages: &[
             "Il sistema è su un disco USB",
