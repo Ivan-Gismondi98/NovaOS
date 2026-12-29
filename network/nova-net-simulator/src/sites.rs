@@ -324,6 +324,11 @@ impl Response {
         self
     }
 
+    fn header(mut self, line: &str) -> Self {
+        let _ = write!(self.headers, "{line}\r\n");
+        self
+    }
+
     fn ending(mut self, ending: Ending) -> Self {
         self.ending = ending;
         self
@@ -380,6 +385,9 @@ fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result
     Ok(())
 }
 
+/// Contenuto del file da scaricare.
+pub const RECEIPT: &[u8] = "<title>Pagina</title>\nGrazie. Hai speso 12 €.\n".as_bytes();
+
 fn respond(request: &Request) -> Response {
     let path = request.path.split('?').next().unwrap_or_default();
     let method = request.method.as_str();
@@ -422,6 +430,14 @@ fn respond(request: &Request) -> Response {
             page("Severo", include_str!("../siti/severo.html")).strict("permesso")
         }
         (SHOP, _, "/severo.css") => file("text/css", b"p { color: rgb(1, 2, 3); }"),
+        (SHOP, _, "/scarica") => page("Scarica", include_str!("../siti/scarica.html")),
+        // Il nome vero è il secondo, e il contenuto è una pagina che non va mostrata.
+        (SHOP, _, "/ricevuta") => file("text/html", RECEIPT).header(
+            "Content-Disposition: attachment; filename=\"ricevuta.txt\"; filename*=UTF-8''Ricevuta%20perch%C3%A9.txt",
+        ),
+        (SHOP, _, "/archivio%20nuovo.zip") => file("application/zip", b"PK"),
+        (SHOP, _, "/tagliato.zip") => file("application/zip", b"PK").ending(Ending::Cut),
+        (SHOP, _, "/lungo.zip") => file("application/zip", b"PK").ending(Ending::Endless(4096)),
         (SHOP, _, "/distratto") => page("Distratto", "<p>Alla seconda richiesta risponde.</p>"),
         (SHOP, _, "/muto") => page("", "").ending(Ending::Silent),
         (SHOP, _, "/tagliato") => page("Tagliato", "").ending(Ending::Cut),

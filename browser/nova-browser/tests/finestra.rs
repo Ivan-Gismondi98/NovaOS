@@ -15,8 +15,9 @@ use std::rc::Rc;
 use comune::Window;
 use nova_browser::{
     ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FORGET,
-    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, REFUSE, RELOAD,
-    REOPEN, RETRY, RETURN, SEARCH, SETTINGS, SETTINGS_LIST, STAR, TAB, TRACE, UNFAVORITE,
+    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, REFUSE, RELOAD,
+    REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, STAR, STOP, TAB, TRACE,
+    UNFAVORITE,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -367,6 +368,8 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
         assert!(test.window.has("La risposta si è interrotta"));
         test.window.click(RETURN);
         assert_eq!(test.commands(), [Command::Back]);
+        // Quella di Servo per gli errori non si vede.
+        assert!(test.window.has("Apro la pagina…"));
     }
 }
 
@@ -825,7 +828,8 @@ fn a_page_can_open_and_close_a_tab() {
         [
             Command::Tab(OWN_TABS),
             Command::Leave,
-            Command::Show(OWN_TABS + 1),
+            // Si torna alla pagina che l'aveva aperta.
+            Command::Show(FIRST_TAB),
             Command::Close(OWN_TABS)
         ]
     );
@@ -840,8 +844,6 @@ fn a_page_can_open_and_close_a_tab() {
         test.commands(),
         [Command::Answer(7, Answer::Dismiss), Command::Refuse(8)]
     );
-    assert_eq!(test.title(), "NOVA Browser");
-    test.window.click(TAB.item(FIRST_TAB));
     assert_eq!(test.title(), "Moduli - NOVA Browser");
 }
 
@@ -964,6 +966,129 @@ fn a_page_can_be_kept_among_the_favorites() {
     assert!(!test.window.has("Preferiti"));
 }
 
+fn offer(number: u32, tab: u32, length: Option<u64>) -> Event {
+    Event::Download {
+        number,
+        tab,
+        host: "esempio.test".into(),
+        name: "../conto\n.pdf".into(),
+        length,
+    }
+}
+
+#[test]
+fn a_file_is_saved_where_the_user_wants() {
+    let mut test = Test::with_page();
+    let kept = test.window.keep_files();
+    test.arrive_site("https://esempio.test/", false);
+    test.window.visit("esempio.test/conto");
+    test.tell([
+        Event::Visit("https://esempio.test/conto".into()),
+        offer(1, FIRST_TAB, Some(5000)),
+    ]);
+    // La pagina di prima resta, e il file non si legge ancora.
+    assert_eq!(test.window.address(), "https://esempio.test/");
+    assert!(test.window.has("Ricarica"));
+    assert!(test.window.has("esempio.test vuole darti") && test.window.has("conto .pdf, 5,0 kB"));
+    assert!(!test.commands().contains(&Command::Download(1, true)));
+    test.window.click(SAVE);
+    assert!(test.commands().contains(&Command::Download(1, true)));
+    test.tell([Event::Piece(1, vec![1; 2000]), Event::Piece(9, vec![3])]);
+    assert!(test.window.has("2,0 kB di 5,0 kB"));
+    // Uno alla volta.
+    test.tell([offer(2, FIRST_TAB, None)]);
+    assert!(test.commands().contains(&Command::Download(2, false)));
+    test.window.click(CONFIRM);
+    kept.0.borrow_mut().refusal = Some("Rispondi prima a lei.");
+    test.tell([Event::Piece(1, vec![2; 3000]), Event::Downloaded(1, true)]);
+    assert!(test.window.has("Rispondi prima a lei."));
+    test.window.click(PLACE);
+    assert!(test.window.has("Scegli dove salvarlo"));
+    let content = [vec![1; 2000], vec![2; 3000]].concat();
+    let asked = std::mem::take(&mut kept.0.borrow_mut().asked);
+    assert_eq!(asked, vec![("conto .pdf".to_owned(), content); 2]);
+    kept.0.borrow_mut().answer = Some(Some("mio.pdf".into()));
+    test.window.settle();
+    assert!(test.window.has("Salvato come «mio.pdf»"));
+    test.window.click(STOP);
+    assert!(!test.window.has("Salvato"));
+    assert!(
+        test.commands()
+            .iter()
+            .all(|command| *command != Command::Download(1, false))
+    );
+}
+
+/// Il motore può proporre il file mentre parla di un'altra scheda.
+#[test]
+fn a_file_closes_its_tab_whoever_is_speaking() {
+    let mut test = Test::with_page();
+    let _kept = test.window.keep_files();
+    test.arrive_site("https://esempio.test/", false);
+    test.window.click(NEW_TAB);
+    let other = FIRST_TAB + 1;
+    test.window.click(TAB.item(FIRST_TAB));
+    test.tell([
+        Event::Tab(FIRST_TAB),
+        Event::Opened(OWN_TABS),
+        Event::Tab(other),
+        offer(1, OWN_TABS, None),
+    ]);
+    assert!(test.window.find(TAB.item(OWN_TABS)).is_none());
+    assert_eq!(test.window.address(), "https://esempio.test/");
+    assert!(test.window.has("vuole darti"));
+}
+
+#[test]
+fn unwanted_files_go_away() {
+    let mut test = Test::with_page();
+    // Senza chi salva i file, si rifiutano.
+    test.tell([offer(1, FIRST_TAB, None)]);
+    assert!(test.commands().contains(&Command::Download(1, false)));
+    let kept = test.window.keep_files();
+    test.tell([offer(2, FIRST_TAB, Some(65 << 20))]);
+    assert!(test.commands().contains(&Command::Download(2, false)));
+    assert!(test.window.has("supera i 64 MB"));
+    test.window.click(CONFIRM);
+    // Chi rifiuta non riceve subito la stessa domanda.
+    test.tell([offer(3, FIRST_TAB, None)]);
+    test.window.click(CANCEL);
+    assert!(test.commands().contains(&Command::Download(3, false)));
+    test.tell([offer(4, FIRST_TAB, None)]);
+    assert!(test.commands().contains(&Command::Download(4, false)));
+    assert!(!test.window.has("Scaricare il file?"));
+
+    // Una scheda aperta solo per il file si chiude da sola.
+    let kept_again = test.window.keep_files();
+    let other = |number| Event::Download {
+        number,
+        tab: OWN_TABS,
+        host: "altro.test".into(),
+        name: String::new(),
+        length: None,
+    };
+    test.tell([Event::Opened(OWN_TABS), other(5)]);
+    assert!(test.commands().contains(&Command::Close(OWN_TABS)));
+    test.window.click(SAVE);
+    // Il sito può non dire quanto è lungo, e non smettere mai.
+    let piece = vec![0; 64 << 10];
+    for _ in 0..=1024 {
+        test.tell([Event::Piece(5, piece.clone())]);
+    }
+    assert!(test.commands().contains(&Command::Download(5, false)));
+    assert!(test.window.has("supera i 64 MB"));
+    test.window.click(CONFIRM);
+    test.tell([other(6)]);
+    test.window.click(SAVE);
+    test.tell([Event::Downloaded(6, false)]);
+    assert!(test.window.has("si è interrotto"));
+    test.tell([other(7)]);
+    test.window.click(SAVE);
+    test.fail(Broken::Ended);
+    assert!(test.window.has("Lo scaricamento si è interrotto"));
+    assert!(kept.0.borrow().asked.is_empty() && kept_again.0.borrow().asked.is_empty());
+}
+
 #[test]
 fn the_traces_of_the_sites_can_be_erased() {
     let mut test = Test::with_page();
@@ -1008,6 +1133,21 @@ fn the_traces_of_the_sites_can_be_erased() {
     test.window.visit("nova:impostazioni");
     test.window.key(W, CONTROL);
     assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+/// Il motore nuovo comincia da una scheda che non c'è più.
+#[test]
+fn another_engine_works_without_the_first_tab() {
+    let mut test = Test::with_page();
+    test.window.click(NEW_TAB);
+    test.window.click(CLEAR);
+    test.window.click(CONFIRM);
+    assert!(test.window.find(TAB.item(FIRST_TAB)).is_none());
+    test.window.visit("esempio.test");
+    let is_preparing = |window: &mut Window| window.has("Preparo il motore delle pagine…");
+    assert!(is_preparing(&mut test.window));
+    test.tell([Event::Ready]);
+    assert!(!is_preparing(&mut test.window));
 }
 
 #[test]

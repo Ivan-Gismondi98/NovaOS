@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
+**Totale: `███░░░░░░░` 34% fatto, 66% da fare.**
 
-Su 311 voci, 8 sono complete, 234 funzionano solo in QEMU e 69 sono da fare.
+Su 312 voci, 8 sono complete, 235 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 311 voci, 8 sono complete, 234 funzionano solo in QEMU e 69 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 9 | 3 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 31% | 0 | 10 | 6 | 8 | in corso |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 32% | 0 | 11 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -665,6 +665,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;
 - le schede, fino a 32, che si aprono anche da un collegamento;
 - i preferiti, nella pagina iniziale;
+- i file da scaricare: il browser chiede prima, e tu scegli dove salvarli;
 - le impostazioni: motore di ricerca, cookie, dati e copie da eliminare per tutti i siti o per uno solo;
 - le notifiche dei siti, solo di quelli che accetti;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
@@ -674,7 +675,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la riservatezza: usa Internet solo con il tuo permesso, dimentica accessi e cookie quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
-**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Mancano cronologia conservata e scaricamenti. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
+**Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Manca la cronologia conservata, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.
 
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->

@@ -575,6 +575,17 @@ impl Owner for Services {
     }
 }
 
+impl nova_browser::Keeper for Services {
+    fn ask(&mut self, name: &str, content: &[u8]) -> Result<(), &'static str> {
+        self.ask_place(nova_browser::TITLE, name, content);
+        Ok(())
+    }
+
+    fn answer(&mut self) -> Option<Option<String>> {
+        self.0.borrow_mut().saved.take()
+    }
+}
+
 impl Places for Services {
     fn ask(&mut self, name: &str, file: &[u8]) -> Result<(), String> {
         self.ask_place(rusty_shot::TITLE, name, file);

@@ -935,6 +935,7 @@ impl Session {
             let has_answer = match &*running.name {
                 SETTINGS => self.services.has_chosen() || self.services.are_cards_new(),
                 SHOT => self.services.has_saved(),
+                BROWSER => self.services.has_saved(),
                 VAULT => self.services.has_saved() || self.services.has_chosen(),
                 _ => false,
             };
@@ -1327,7 +1328,12 @@ impl Session {
                             let allowed = self.services.evaluate(BROWSER).allowed;
                             let engine = browser::engine().ok_or("motore")?;
                             let is_allowed = allowed.contains(Resource::Network);
-                            Box::new(browser::open(engine, is_allowed, self.name))
+                            Box::new(browser::open(
+                                engine,
+                                is_allowed,
+                                self.name,
+                                self.services.clone(),
+                            ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
                         SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),

@@ -441,3 +441,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0301](0301-resa-dei-siti.md) | Resa dei siti di oggi in NOVA Browser | Approvata per delega, da rivedere |
 | [0302](0302-connessioni-dei-siti.md) | Più connessioni per i siti, richieste ripetute e fogli di stile annunciati | Approvata per delega, da rivedere |
 | [0303](0303-preferiti.md) | Preferiti di NOVA Browser | Approvata per delega, da rivedere |
+| [0304](0304-scaricare-i-file.md) | Scaricare i file dai siti | Approvata per delega, da rivedere |

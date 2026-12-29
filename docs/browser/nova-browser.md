@@ -42,6 +42,14 @@ Le schede sono al massimo 32. Quella in uso è l'unica che si disegna; le altre 
 
 I preferiti sono nella pagina iniziale, che è anche quella di ogni nuova scheda: un clic li apre, il cestino li toglie. Sono al massimo 100 e restano dopo la chiusura, solo per il tuo utente. Dall'indirizzo si toglie l'eventuale nome con la password. Scelte e limiti: [decisione 0303](../decisions/0303-preferiti.md).
 
+### Scaricare un file
+
+![Un sito dà un file, e la finestra di sistema chiede dove salvarlo](../design/prototipo/nova-os-browser-file.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Quando un sito dà un file invece di una pagina, il browser dice quale sito, il nome e la grandezza, e chiede se scaricarlo. Mentre arriva si continua a usare la pagina: il riquadro in basso a destra mostra a che punto è e permette di fermarlo. Alla fine si sceglie dove salvarlo, con la stessa finestra delle altre applicazioni. Un file alla volta, fino a 64 MB. Scelte e limiti: [decisione 0304](../decisions/0304-scaricare-i-file.md).
+
 ### Impostazioni
 
 ![Impostazioni di NOVA Browser, e l'avviso di un sito](../design/prototipo/nova-os-browser-impostazioni.jpg)
@@ -103,6 +111,8 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
+| File dato da un sito: domanda, cartella scelta e contenuto riletto dal disco; un altro rifiutato | Scenario `browser-siti` |
+| File interrotto, fermato, troppo grande o proposto di nuovo dopo un rifiuto; nomi pericolosi | `browser/nova-browser`, prove ed esempio `siti` |
 | Dati eliminati per un sito solo, permesso negato o tolto, richiesta senza un clic, 32 schede | `browser/nova-browser`, prove ed esempio `siti` |
 | Fogli di stile: solo quelli che il sito annuncia. Nome inesistente; richiesta rimasta senza risposta, ripetuta; risposta tagliata, senza fine o che non arriva; cavo staccato e ricollegato | Scenario `browser-siti` |
 | Limiti delle connessioni, una HTTP/2 da sostituire, richieste a caso del motore, indirizzi di casa scritti in molti modi | `browser/nova-browser-network`, prove |
@@ -208,7 +218,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - **Un solo motore per tutti i siti:** se una pagina riuscisse a controllarlo, potrebbe leggere ciò che mostrano le altre aperte nella stessa finestra. Vale anche tra una scheda e l'altra. Un motore per ogni sito resta da fare.
 - **Un certificato revocato non si riconosce.** Vale finché non scade.
 - Al massimo 32 connessioni insieme: le altre attendono.
-- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
+- Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Se una non risponde, premere ancora Indietro la chiede da capo: per superarla si attende l'avviso, oppure si apre un'altra scheda. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
 - Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`. Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
 - Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
@@ -217,7 +227,8 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano cronologia conservata, scaricamenti, stampa, audio e video.
+- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano cronologia conservata, stampa, audio e video.
+- Non si scaricano i file preparati da una pagina con JavaScript, né quelli oltre i 64 MB. Nulla controlla se un file è dannoso.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.
 - Il sito che chiede le notifiche da un riquadro dentro a un'altra pagina usa il permesso di quella pagina.

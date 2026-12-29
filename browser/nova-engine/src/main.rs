@@ -7,6 +7,7 @@
 //!
 //! Servo e le sue librerie C e C++ possono contenere errori: qui dentro non c'è nulla di cui il browser si fidi.
 
+mod downloads;
 mod drawing;
 mod fonts;
 mod input;
@@ -36,6 +37,7 @@ use servo::{
     WebView, WebViewBuilder,
 };
 
+use downloads::Downloads;
 use drawing::Canvas;
 use network::Network;
 use output::Output;
@@ -101,12 +103,13 @@ fn leave(code: i32) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-fn read_commands(sender: &Sender<Signal>, network: &Network) {
+fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloads) {
     let mut input = io::stdin().lock();
     loop {
         match receive(&mut input) {
             // Non passa dal thread principale, che può essere occupato con la pagina.
             Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
+            Ok(Command::Download(number, is_wanted)) => downloads.answer(number, is_wanted),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
             }
@@ -159,11 +162,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let memory = env::args_os().nth(1).unwrap_or_else(|| MEMORY.into());
     let output = Output::new(take_output()?);
     let network = Network::new(output.clone());
+    let downloads = Downloads::new(output.clone());
+    let answers = downloads.clone();
     let (sender, signals) = channel();
     let commands = sender.clone();
     thread::Builder::new()
         .stack_size(STACK)
-        .spawn(move || read_commands(&commands, &network))?;
+        .spawn(move || read_commands(&commands, &network, &answers))?;
     // La prima dimensione arriva prima di tutto il resto.
     let Ok(Signal::Command(Command::Resize(size))) = signals.recv() else {
         return Err("manca la dimensione della pagina".into());
@@ -185,6 +190,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         servo,
         canvas,
         shared,
+        downloads,
         open: BTreeMap::new(),
         target: FIRST_TAB,
         shown: FIRST_TAB,
@@ -201,6 +207,7 @@ struct Tabs {
     servo: Servo,
     canvas: Canvas,
     shared: Rc<Shared>,
+    downloads: Downloads,
     open: BTreeMap<u32, (WebView, Rc<Page>)>,
     /// A chi si riferiscono i comandi.
     target: u32,
@@ -266,6 +273,7 @@ impl Tabs {
             .user_content_manager(self.scripts.clone())
             .build();
         let tab = page.tab;
+        self.downloads.set_tab(view.id(), tab);
         if tab == self.shown {
             self.reveal(&view, &page);
         } else {
@@ -298,6 +306,7 @@ impl Tabs {
     fn close(&mut self, tab: u32) {
         if let Some((view, _)) = self.open.remove(&tab) {
             nova::forget(view.id());
+            self.downloads.forget_tab(view.id());
             let count = &self.shared.count;
             count.set(count.get().saturating_sub(1));
         }
@@ -417,7 +426,7 @@ impl Tabs {
             Command::Complete(request) => self.shared.resources().complete(request),
             Command::Refuse(request) => self.shared.resources().refuse(request),
             // Vedere `read_commands`.
-            Command::Link(..) => {}
+            Command::Link(..) | Command::Download(..) => {}
             _ => {
                 if let Some((view, page)) = self.open.get(&self.target) {
                     act(command, view, page);

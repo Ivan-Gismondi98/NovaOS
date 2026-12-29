@@ -1378,6 +1378,7 @@ dependencies = [
  "nova-display-client",
  "nova-display-protocol",
  "nova-engine-client",
+ "nova-file-choice",
  "nova-net-client",
  "nova-net-simulator",
  "nova-rt",

@@ -1341,6 +1341,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
     for name in REFUSED {
         open_site(session, name, "La connessione non è sicura", name)?;
     }
+    mario_file(session)?;
     mario_troubles(session)?;
     mario_choices(session)?;
     session.click_in(Role::Button, "Aggiungi ai preferiti")?;
@@ -1399,6 +1400,32 @@ fn mario_tabs(session: &mut Session) -> Outcome {
     session.control(W)?;
     session.browse("Ciao anna - ")?;
     session.look("una-scheda")
+}
+
+/// Un file dato da un sito: la pagina resta, e mario sceglie dove salvarlo. Un altro non lo vuole.
+fn mario_file(session: &mut Session) -> Outcome {
+    open_site(session, "negozio.prova/scarica", "Scarica - ", "scarica")?;
+    session.click_page((100, 25))?;
+    session.browse("vuole darti questo file")?;
+    session.look("file-proposto")?;
+    session.click_in(Role::Button, "Scarica")?;
+    session.browse("Scegli dove salvarlo")?;
+    session.look("dove")?;
+    session.click_in(Role::ListItem, "Viaggi")?;
+    session.look("cartella")?;
+    session.click_in(Role::TextField, "Nome del file")?;
+    session.write(" 2")?;
+    session.look("nome-del-file")?;
+    session.click_in(Role::Button, "Salva")?;
+    session.browse("Salvato come")?;
+    session.click_in(Role::Button, "Chiudi")?;
+    session.look("file-salvato")?;
+    session.click_page((100, 145))?;
+    session.browse("lungo.zip")?;
+    session.look("file-lungo")?;
+    session.click_in(Role::Button, "Annulla")?;
+    session.browse("Scarica - ")?;
+    session.look("file-rifiutato")
 }
 
 /// Una notifica, e le impostazioni del browser: la ricerca scelta resta, i dati dei siti no.

@@ -595,6 +595,11 @@ impl Message for Command {
                 }
                 30
             }
+            Self::Download(number, is_wanted) => {
+                writer.long(*number);
+                writer.flags(&[*is_wanted]);
+                31
+            }
         })
     }
 
@@ -650,6 +655,7 @@ impl Message for Command {
                 let sites = (0..count).map(|_| reader.text(MAX_HOST));
                 Self::Trust(sites.collect::<Option<_>>()?)
             }
+            31 => Self::Download(reader.long()?, reader.flag()?),
             _ => return None,
         })
     }
@@ -758,6 +764,33 @@ impl Message for Event {
                 writer.bytes(text.as_bytes(), MAX_TEXT)?;
                 22
             }
+            Self::Download {
+                number,
+                tab,
+                host,
+                name,
+                length,
+            } => {
+                writer.long(*number);
+                writer.long(*tab);
+                writer.bytes(host.as_bytes(), MAX_HOST)?;
+                writer.bytes(name.as_bytes(), MAX_TEXT)?;
+                writer.flags(&[length.is_some()]);
+                let length = length.unwrap_or_default();
+                writer.long((length >> 32) as u32);
+                writer.long(length as u32);
+                23
+            }
+            Self::Piece(number, data) => {
+                writer.long(*number);
+                writer.bytes(data, MAX_PART)?;
+                24
+            }
+            Self::Downloaded(number, is_complete) => {
+                writer.long(*number);
+                writer.flags(&[*is_complete]);
+                25
+            }
         })
     }
 
@@ -808,6 +841,19 @@ impl Message for Event {
                 title: reader.text(MAX_TEXT)?,
                 text: reader.text(MAX_TEXT)?,
             },
+            23 => Self::Download {
+                number: reader.long()?,
+                tab: reader.long()?,
+                host: reader.text(MAX_HOST)?,
+                name: reader.text(MAX_TEXT)?,
+                length: {
+                    let is_known = reader.flag()?;
+                    let length = u64::from(reader.long()?) << 32 | u64::from(reader.long()?);
+                    is_known.then_some(length)
+                },
+            },
+            24 => Self::Piece(reader.long()?, reader.bytes(MAX_PART)?),
+            25 => Self::Downloaded(reader.long()?, reader.flag()?),
             _ => return None,
         })
     }

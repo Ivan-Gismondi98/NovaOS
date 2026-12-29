@@ -262,6 +262,8 @@ pub enum Command {
     Sites,
     /// Elimina le tracce del sito con questo nome, o di tutti.
     Forget(Option<String>, Traces),
+    /// Risposta a [`Event::Download`]: il file si vuole, oppure non serve o non serve più. Dopo un no non ne arriva altro.
+    Download(u32, bool),
     /// Nomi dei siti che possono mostrare notifiche senza chiederlo di nuovo. Vale solo per le pagine cifrate.
     Trust(Vec<String>),
 }
@@ -357,6 +359,23 @@ pub enum Event {
     Link(u32, Request),
     /// I siti che hanno lasciato qualcosa, al massimo [`MAX_SITES`].
     Sites(Vec<Site>),
+    /// Un sito ha risposto con un file da salvare e non con una pagina: quella di prima resta. Il motore non lo legge finché il
+    /// browser non lo vuole. I numeri non si ripetono.
+    Download {
+        number: u32,
+        /// Scheda che lo ha chiesto.
+        tab: u32,
+        /// Server da cui arriva.
+        host: String,
+        /// Proposto dal sito: può contenere qualunque cosa. Vuoto se manca.
+        name: String,
+        /// Byte del file, se il sito lo dice.
+        length: Option<u64>,
+    },
+    /// Parte successiva di un file, al massimo [`MAX_PART`] byte.
+    Piece(u32, Vec<u8>),
+    /// Il file è completo, oppure si è interrotto.
+    Downloaded(u32, bool),
     /// La pagina vuole mostrare una notifica. Chi la riceve controlla se può.
     Notify {
         title: String,

@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 03:10:59.484131181 +0000
-+++ b/Cargo.toml	2026-12-29 03:10:59.486490180 +0000
+--- a/Cargo.toml	2026-12-29 03:40:59.779875448 +0000
++++ b/Cargo.toml	2026-12-29 03:40:59.805080898 +0000
 @@ -47,10 +47,6 @@
  test = false
  doctest = false
@@ -68,8 +68,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  manual_string_new = "warn"
  
 diff -ruN a/connector.rs b/connector.rs
---- a/connector.rs	2026-12-29 03:10:59.484165434 +0000
-+++ b/connector.rs	2026-12-29 03:10:59.486552678 +0000
+--- a/connector.rs	2026-12-29 03:40:59.782471032 +0000
++++ b/connector.rs	2026-12-29 03:40:59.807723311 +0000
 @@ -665,16 +665,10 @@
      }
  }
@@ -98,8 +98,8 @@ diff -ruN a/connector.rs b/connector.rs
 +        .build(crate::nova::Connector)
  }
 diff -ruN a/cookie_storage.rs b/cookie_storage.rs
---- a/cookie_storage.rs	2026-12-29 03:10:59.484208353 +0000
-+++ b/cookie_storage.rs	2026-12-29 03:10:59.486591597 +0000
+--- a/cookie_storage.rs	2026-12-29 03:40:59.783004601 +0000
++++ b/cookie_storage.rs	2026-12-29 03:40:59.808459821 +0000
 @@ -11,7 +11,7 @@
  use std::net::IpAddr;
  use std::time::SystemTime;
@@ -142,8 +142,8 @@ diff -ruN a/cookie_storage.rs b/cookie_storage.rs
              // Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
              // If the cookies' name is not empty, output the cookie's name followed by the %x3D ("=") character.
 diff -ruN a/fetch/methods.rs b/fetch/methods.rs
---- a/fetch/methods.rs	2026-12-29 03:10:59.484384052 +0000
-+++ b/fetch/methods.rs	2026-12-29 03:10:59.486805282 +0000
+--- a/fetch/methods.rs	2026-12-29 03:40:59.785878856 +0000
++++ b/fetch/methods.rs	2026-12-29 03:40:59.810674634 +0000
 @@ -284,6 +284,7 @@
  
      // Step 17: Run main fetch given fetchParams.
@@ -153,8 +153,8 @@ diff -ruN a/fetch/methods.rs b/fetch/methods.rs
      if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
          request_body_stream_closer.disarm();
 diff -ruN a/http_loader.rs b/http_loader.rs
---- a/http_loader.rs	2026-12-29 03:10:59.484487739 +0000
-+++ b/http_loader.rs	2026-12-29 03:10:59.486904960 +0000
+--- a/http_loader.rs	2026-12-29 03:40:59.787390592 +0000
++++ b/http_loader.rs	2026-12-29 03:40:59.806364909 +0000
 @@ -79,7 +79,7 @@
  
  use crate::async_runtime::spawn_task;
@@ -236,7 +236,30 @@ diff -ruN a/http_loader.rs b/http_loader.rs
                  dom_action_receiver,
              )
              .await
-@@ -2506,7 +2502,7 @@
+@@ -2360,6 +2356,22 @@
+ 
+     let response_body = response.body.clone();
+ 
++    // NOVA OS: un file da salvare non è una pagina. Con 204 resta quella di prima.
++    if nova::is_download(request, &response) {
++        let length = response_stream
++            .headers()
++            .get(http::header::CONTENT_LENGTH)
++            .filter(|_| !response_stream.body().is_encoded())
++            .and_then(|length| length.to_str().ok()?.parse().ok());
++        nova::offer(request, &response, length, response_stream.into_body());
++        response.status = HttpStatus::new(StatusCode::NO_CONTENT, Vec::new());
++        response
++            .headers
++            .insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
++        *response_body.lock() = ResponseBody::Done(vec![]);
++        return response;
++    }
++
+     // We're about to spawn a future to be waited on here
+     let (done_sender, done_receiver) = unbounded_channel();
+     *done_chan = Some((done_sender.clone(), done_receiver));
+@@ -2506,7 +2518,7 @@
  
      // TODO this step isn't possible yet
      // Step 15
@@ -246,8 +269,8 @@ diff -ruN a/http_loader.rs b/http_loader.rs
      }
      context
 diff -ruN a/image_cache.rs b/image_cache.rs
---- a/image_cache.rs	2026-12-29 03:10:59.484561314 +0000
-+++ b/image_cache.rs	2026-12-29 03:10:59.486462763 +0000
+--- a/image_cache.rs	2026-12-29 03:40:59.787661935 +0000
++++ b/image_cache.rs	2026-12-29 03:40:59.806763889 +0000
 @@ -96,6 +96,38 @@
          .map_err(|_| "Not a valid SVG document")
  }
@@ -314,8 +337,8 @@ diff -ruN a/image_cache.rs b/image_cache.rs
                      cors_status: vector_image.cors_status,
                      load_time: pending_load.response_end,
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 03:10:59.484590526 +0000
-+++ b/lib.rs	2026-12-29 03:10:59.486950812 +0000
+--- a/lib.rs	2026-12-29 03:40:59.788452333 +0000
++++ b/lib.rs	2026-12-29 03:40:59.812510681 +0000
 @@ -19,6 +19,7 @@
  pub mod http_loader;
  pub mod image_cache;
@@ -326,8 +349,8 @@ diff -ruN a/lib.rs b/lib.rs
  pub mod resource_thread;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 03:10:59.486408983 +0000
-@@ -0,0 +1,299 @@
++++ b/nova.rs	2026-12-29 03:40:59.805938689 +0000
+@@ -0,0 +1,372 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -342,8 +365,10 @@ diff -ruN a/nova.rs b/nova.rs
 +use std::sync::OnceLock;
 +use std::task::{Context, Poll};
 +
++use bytes::Bytes;
 +use futures::Future;
-+use http::Method;
++use http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
++use http::{HeaderValue, Method};
 +use http::uri::Uri;
 +use http_body_util::{BodyExt, Empty};
 +use hyper::body::Incoming;
@@ -361,6 +386,7 @@ diff -ruN a/nova.rs b/nova.rs
 +use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 +use tower::Service;
 +
++use crate::async_runtime::spawn_task;
 +use crate::connector::{BoxedBody, ServoClient};
 +
 +/// Con chi collegarsi.
@@ -420,6 +446,76 @@ diff -ruN a/nova.rs b/nova.rs
 +        let Some(failed) = FAILED.get()
 +    {
 +        failed(&request.current_url());
++    }
++}
++
++/// Un file che un sito dà da salvare.
++pub struct Offer {
++    pub view: Option<WebViewId>,
++    pub address: ServoUrl,
++    /// Intestazione `Content-Disposition`, che può contenere il nome.
++    pub disposition: Option<Vec<u8>>,
++    /// Byte del file, se il sito lo dice.
++    pub length: Option<u64>,
++    /// Il contenuto, che si legge solo quando lo si chiede. Lasciarlo cadere chiude la connessione.
++    pub parts: Pin<Box<dyn futures::Stream<Item = io::Result<Bytes>> + Send>>,
++}
++
++pub type Offered = Box<dyn Fn(Offer) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
++
++static OFFERED: OnceLock<Offered> = OnceLock::new();
++
++/// Indica chi riceve i file da salvare, una volta sola e prima di avviare Servo. Senza, si mostrano come pagine.
++pub fn set_offered(offered: Offered) -> bool {
++    OFFERED.set(offered).is_ok()
++}
++
++/// La risposta a una pagina è un file da salvare: lo dice il sito, o non si saprebbe mostrare.
++pub(crate) fn is_download(request: &Request, response: &Response) -> bool {
++    let is_page = matches!(
++        request.destination,
++        Destination::Document | Destination::Frame | Destination::IFrame
++    );
++    if !is_page || OFFERED.get().is_none() || !response.status.in_range(200..=299) {
++        return false;
++    }
++    let text = |name| {
++        let value = response.headers.get(name).map(|value: &HeaderValue| value.as_bytes());
++        let first = value.and_then(|value| value.split(|byte| *byte == b';').next());
++        first.map(|first| String::from_utf8_lossy(first).trim().to_ascii_lowercase())
++    };
++    if text(CONTENT_DISPOSITION).is_some_and(|kind| !kind.is_empty() && kind != "inline") {
++        return true;
++    }
++    // Senza un tipo, o con uno che non lo è, Servo guarda il contenuto.
++    let Some(kind) = text(CONTENT_TYPE).filter(|kind| kind.contains('/')) else {
++        return false;
++    };
++    let is_shown = ["text/", "image/", "audio/", "video/", "multipart/", "*/", "unknown/"]
++        .iter()
++        .any(|start| kind.starts_with(start)) ||
++        ["xml", "json", "javascript", "ecmascript", "/ogg", "/x-unknown-content-type"]
++            .iter()
++            .any(|end| kind.ends_with(end));
++    !is_shown || kind == "text/calendar" || kind == "text/csv" || kind == "text/vcard"
++}
++
++/// Consegna il file a chi lo salva.
++pub(crate) fn offer(
++    request: &Request,
++    response: &Response,
++    length: Option<u64>,
++    parts: impl futures::Stream<Item = io::Result<Bytes>> + Send + 'static,
++) {
++    if let Some(offered) = OFFERED.get() {
++        let disposition = response.headers.get(CONTENT_DISPOSITION);
++        spawn_task(offered(Offer {
++            view: request.target_webview_id,
++            address: request.current_url(),
++            disposition: disposition.map(|value| value.as_bytes().to_vec()),
++            length,
++            parts: Box::pin(parts),
++        }));
 +    }
 +}
 +
@@ -628,8 +724,8 @@ diff -ruN a/nova.rs b/nova.rs
 +    client.request(request).await
 +}
 diff -ruN a/request_interceptor.rs b/request_interceptor.rs
---- a/request_interceptor.rs	2026-12-29 03:10:59.484714186 +0000
-+++ b/request_interceptor.rs	2026-12-29 03:10:59.487038861 +0000
+--- a/request_interceptor.rs	2026-12-29 03:40:59.790945073 +0000
++++ b/request_interceptor.rs	2026-12-29 03:40:59.815476398 +0000
 @@ -32,7 +32,8 @@
          let is_for_main_frame = matches!(request.destination, Destination::Document);
          let web_resource_request = WebResourceRequest {
@@ -641,8 +737,8 @@ diff -ruN a/request_interceptor.rs b/request_interceptor.rs
              destination: request.destination,
              referrer_url: request.referrer.to_url().cloned(),
 diff -ruN a/resource_thread.rs b/resource_thread.rs
---- a/resource_thread.rs	2026-12-29 03:10:59.484725655 +0000
-+++ b/resource_thread.rs	2026-12-29 03:10:59.487050570 +0000
+--- a/resource_thread.rs	2026-12-29 03:40:59.791480386 +0000
++++ b/resource_thread.rs	2026-12-29 03:40:59.815757824 +0000
 @@ -67,6 +67,7 @@
  use crate::http_loader::{HttpState, http_redirect_fetch};
  use crate::protocols::ProtocolRegistry;
@@ -704,8 +800,8 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                          &fetch_params.request,
                          &response,
 diff -ruN a/websocket_loader.rs b/websocket_loader.rs
---- a/websocket_loader.rs	2026-12-29 03:10:59.485187051 +0000
-+++ b/websocket_loader.rs	2026-12-29 03:10:59.486436746 +0000
+--- a/websocket_loader.rs	2026-12-29 03:40:59.802578477 +0000
++++ b/websocket_loader.rs	2026-12-29 03:40:59.804496063 +0000
 @@ -15,7 +15,7 @@
  use std::sync::atomic::{AtomicBool, Ordering};
  

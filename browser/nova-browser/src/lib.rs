@@ -9,6 +9,7 @@
 mod address;
 mod browser;
 mod choices;
+mod downloads;
 mod engine;
 mod keys;
 mod pages;
@@ -16,6 +17,7 @@ mod settings;
 mod view;
 
 pub use browser::{Browser, Motor, Start};
+pub use downloads::{Keeper, PLACE, SAVE, STOP};
 #[cfg(target_os = "nova")]
 pub use engine::start;
 #[cfg(target_os = "linux")]

@@ -15,6 +15,7 @@ nova-ui = { path = "../../graphics/nova-ui" }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-display-client = { path = "../../display/nova-display-client" }
+nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-rt = { path = "../../userland/nova-rt" }
 

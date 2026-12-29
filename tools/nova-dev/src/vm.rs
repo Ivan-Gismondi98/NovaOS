@@ -454,7 +454,10 @@ pub(crate) fn boot(
         }
         Devices::Desktop(Script::Security) => volume::check_security(&work_dir.0)?,
         Devices::Desktop(Script::Browser) => volume::check_browser(&work_dir.0)?,
-        Devices::Desktop(Script::BrowserSites) => desktop::check_visits(&work_dir.0)?,
+        Devices::Desktop(Script::BrowserSites) => {
+            desktop::check_visits(&work_dir.0)?;
+            volume::check_download(&work_dir.0)?;
+        }
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
