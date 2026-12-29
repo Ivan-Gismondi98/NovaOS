@@ -100,6 +100,7 @@ pub(crate) fn create(
     let [system, data] = match second {
         Second::Chosen => volume::separate_desktop(directory, programs, Script::Updates)?,
         Second::Announced => volume::separate_desktop(directory, programs, Script::Search)?,
+        Second::Unused => volume::separate_desktop(directory, programs, Script::Protected)?,
         _ => volume::separate_contents(directory, programs)?,
     };
     let format = |index: usize, content: &Path| {
@@ -138,7 +139,8 @@ pub(crate) fn create(
         | Second::Damaged
         | Second::Failed
         | Second::Chosen
-        | Second::Announced => {}
+        | Second::Announced
+        | Second::Unused => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
@@ -166,7 +168,7 @@ pub(crate) fn create(
     let systems = SYSTEMS.map(|[boot, volume]| (id(boot), id(volume)));
     let mut state = State::new(systems, FIRST, id(DATA));
     let refused = |_| "stato delle versioni non preparato";
-    if !second.is_installed() {
+    if !second.is_installed() && second != Second::Unused {
         state.begin_update().map_err(refused)?;
         state.finish_update(SECOND).map_err(refused)?;
     }
@@ -288,6 +290,7 @@ pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
         | Second::Announced => (Slot::B, Status::Confirmed),
         Second::Broken | Second::Failed => (Slot::A, Status::Failed),
         Second::Damaged => (Slot::A, Status::Trial(1)),
+        Second::Unused => return Err("questo disco ha una sola versione".into()),
     };
     if matches!(second, Second::Published | Second::Announced)
         && !volume::repository_path(directory)

@@ -53,6 +53,12 @@ impl Channels {
         self.forget_door(answer).unwrap_or_default()
     }
 
+    /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente se non si sa.
+    pub(crate) fn secure_boot(&mut self) -> Option<bool> {
+        let answer = self.door.as_ref().map(Services::secure_boot);
+        self.forget_door(answer).flatten()
+    }
+
     /// Chiede di sospendere il computer.
     pub(crate) fn suspend(&mut self) -> Suspension {
         let answer = self.door.as_ref().map(Services::suspend);

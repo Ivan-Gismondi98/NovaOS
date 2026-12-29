@@ -26,7 +26,8 @@ pub struct RawBootInfo {
     pub region_count: u32,
     pub module_count: u32,
     pub command_line_length: u32,
-    pub reserved: u32,
+    /// Vedere [`secure_boot::number`](crate::secure_boot::number).
+    pub secure_boot: u32,
     pub regions: [RawRegion; MAX_REGIONS],
     pub modules: [RawModule; MAX_MODULES],
     pub command_line: [u8; MAX_COMMAND_LINE],
@@ -99,7 +100,7 @@ impl RawBootInfo {
             region_count: 0,
             module_count: 0,
             command_line_length: 0,
-            reserved: 0,
+            secure_boot: 0,
             regions: [RawRegion::default(); MAX_REGIONS],
             modules: [RawModule::default(); MAX_MODULES],
             command_line: [0; MAX_COMMAND_LINE],

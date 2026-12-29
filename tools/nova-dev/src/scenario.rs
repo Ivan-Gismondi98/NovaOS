@@ -230,6 +230,8 @@ pub(crate) enum Second {
     Published,
     /// Come [`Self::Published`], ma la installa una persona dalle Impostazioni.
     Announced,
+    /// Nessuna: resta in uso la prima, con Secure Boot attivo e la sua scrivania.
+    Unused,
 }
 
 impl Second {
@@ -291,13 +293,21 @@ impl Devices {
         )
     }
 
+    /// Vero se il firmware impone Secure Boot, e il disco è firmato con chiavi di prova.
+    pub(crate) fn has_secure_boot(self) -> bool {
+        matches!(
+            self,
+            Self::Slots(Second::Signed) | Self::Desktop(Script::Protected)
+        )
+    }
+
     /// Vero se il disco contiene due versioni del sistema.
     pub(crate) fn has_slots(self) -> bool {
         self.has_medium()
             || matches!(
                 self,
                 Self::Slots(_)
-                    | Self::Desktop(Script::Updates | Script::Search)
+                    | Self::Desktop(Script::Updates | Script::Search | Script::Protected)
                     | Self::Installed(_)
                     | Self::Portable { .. }
                     | Self::Repaired
@@ -2008,6 +2018,8 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: 0,
         messages: &[
+            // Prima dell'UEFI Secure Boot non esisteva.
+            "Secure Boot: spento",
             "Il sistema è su un disco USB",
             "Versione del sistema: 1.0.0",
             "Suono sessione.accesso: ",
@@ -2194,6 +2206,8 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         exit_code: KERNEL_SUCCESS,
         messages: &[
+            // Lo stesso disco, con un firmware che non impone le firme.
+            "Secure Boot: spento",
             "Versione del sistema: 1.1.0, in prova",
             "Versione confermata",
             "Suono aggiornamenti.completato: Unavailable",
@@ -2213,6 +2227,7 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: KERNEL_SUCCESS,
         messages: &[
             "NOVA OS: avvio della versione 1.1.0, posto B",
+            "Secure Boot: attivo",
             "Versione del sistema: 1.1.0, in prova",
             "Versione confermata",
             "Sistema chiuso",
@@ -3335,9 +3350,31 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
+            // Senza il programma di scelta nessuno legge le variabili del firmware.
+            "Secure Boot: sconosciuto",
             "Scrivania di mario",
             "Scrivania terminata: exit code: 0",
             "Scrivania di anna",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "rustysecurity-protetto",
+        description: "con Secure Boot attivo RustySecurity dice che l'avvio è protetto",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Protected),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Secure Boot: attivo",
+            "Versione del sistema: 1.0.0",
+            "Scrivania di mario",
             "Scrivania terminata: exit code: 11",
             "Sistema chiuso",
             "Spegnimento del computer",

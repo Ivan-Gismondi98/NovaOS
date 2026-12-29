@@ -207,6 +207,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "schermata"
         | "rustydisks"
         | "rustysecurity"
+        | "rustysecurity-protetto"
         | "rustyphotos"
         | "rustystore"
         | "rustyvault"

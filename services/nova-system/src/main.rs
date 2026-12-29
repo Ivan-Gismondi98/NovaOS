@@ -747,6 +747,7 @@ impl System<'_> {
                     None
                 }))
             }
+            Wish::SecureBoot => DoorAnswer::SecureBoot(self.resources.secure_boot),
             Wish::Suspend { is_question } => {
                 let suspension = self.judge_suspension(lock, is_question);
                 // Prima la risposta: chi la attende non deve accorgersi di nulla.

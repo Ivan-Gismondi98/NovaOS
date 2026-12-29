@@ -815,6 +815,18 @@ fn mario_security(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Con Secure Boot attivo RustySecurity lo dice.
+fn mario_protected(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustySecurity")?;
+    session.look("protezioni")?;
+    session.wheel(40)?;
+    session.look("in-fondo")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Non è un'amministratrice: il registro non si apre. Con la tastiera e il lettore dello schermo.
 fn anna_security(session: &mut Session) -> Outcome {
     session.line("attendi Lettore dello schermo pronto");
@@ -838,6 +850,8 @@ const PROTECTIONS: [Turn; 2] = [
     ("mario", "", mario_security, End::LogOut),
     ("anna", READER, anna_security, End::ShutDown),
 ];
+
+const PROTECTED: [Turn; 1] = [("mario", "", mario_protected, End::ShutDown)];
 
 const REPAIRS: [Turn; 2] = [
     ("mario", "", mario_repairs, End::LogOut),
@@ -4168,6 +4182,7 @@ fn main() -> Outcome {
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
         Some("rustydisks") => (REPAIRS.to_vec(), &[FILES, DISKS]),
         Some("rustysecurity") => (PROTECTIONS.to_vec(), &[SECURITY, APPLICATIONS[0]]),
+        Some("rustysecurity-protetto") => (PROTECTED.to_vec(), &[SECURITY, APPLICATIONS[0]]),
         Some("rustyphotos") => (PICTURES.to_vec(), &[FILES, PHOTOS]),
         Some("rustyvault") => (VAULTS.to_vec(), &[VAULT]),
         Some("rustyvault-copia") => (VAULT_COPIES.to_vec(), &[VAULT]),
@@ -4203,6 +4218,7 @@ fn main() -> Outcome {
     };
     let mut computer = match scenario.as_deref() {
         Some("impostazioni-aggiornamenti") => session::Computer::with_versions(),
+        Some("rustysecurity-protetto") => session::Computer::with_secure_boot(),
         Some("impostazioni-ricerca") => session::Computer::with_search(),
         Some("ora-di-rete") => session::Computer::with_mute_time_server(),
         _ => session::Computer::new(correction),

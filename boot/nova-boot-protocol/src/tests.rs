@@ -142,6 +142,15 @@ fn optional_data_can_be_missing() {
 }
 
 #[test]
+fn an_unknown_protection_is_not_reported() {
+    let state = |number| optional(|info| info.secure_boot = number, |info| info.secure_boot());
+    assert_eq!([0, 1, 2].map(state), [None, Some(false), Some(true)]);
+    for number in [3, u32::MAX] {
+        assert_eq!(state(number), None);
+    }
+}
+
+#[test]
 fn implausible_dates_are_ignored() {
     let date = |seconds| optional(|info| info.date = seconds, |info| info.date());
     let now = 1_790_000_000;

@@ -128,6 +128,8 @@ pub(crate) enum Script {
     Repairs,
     /// Protezioni e registro delle operazioni.
     Security,
+    /// RustySecurity con Secure Boot attivo.
+    Protected,
     /// Immagini in una finestra, aperte da RustyFiles e dal launcher.
     Photos,
     /// Applicazioni e aggiornamenti da un archivio.
@@ -196,6 +198,7 @@ impl Script {
             Self::Suspension(_) => "sospensione-scrivania",
             Self::Repairs => "rustydisks",
             Self::Security => "rustysecurity",
+            Self::Protected => "rustysecurity-protetto",
             Self::Photos => "rustyphotos",
             Self::Store => "rustystore",
             Self::Vault => "rustyvault",
@@ -433,6 +436,10 @@ pub(crate) fn check_photos(directory: &Path, log: &Path, end: Instant) -> Result
 
 pub(crate) fn check_security(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Security, directory, log, end)
+}
+
+pub(crate) fn check_protected(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Protected, directory, log, end)
 }
 
 pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

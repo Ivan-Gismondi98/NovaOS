@@ -141,7 +141,7 @@ Alla fine Linux controlla stato, volumi e registro.
 - Uscendo o spegnendo il computer durante uno scaricamento si ricomincia da capo.
 - Mancano la chiave definitiva e la licenza: finora esistono solo versioni di prova.
 - Se si blocca il kernel, o se il programma iniziale rinuncia prima di leggere lo stato, il computer va riavviato a mano.
-- Fuori dalla prova `avvio-protetto` nulla viene controllato all'avvio: chi può scrivere sul disco può sostituire il sistema. Per Secure Boot mancano la chiave definitiva, la firma delle versioni pubblicate e il controllo del volume del sistema.
+- Fuori dalle prove `avvio-protetto` e `rustysecurity-protetto` nulla viene controllato all'avvio: chi può scrivere sul disco può sostituire il sistema. Per Secure Boot mancano la chiave definitiva, la firma delle versioni pubblicate e il controllo del volume del sistema.
 - Gli aggiornamenti non sostituiscono il programma di scelta.
 - Un errore che compare dopo la conferma non fa tornare indietro.
 - Sono previsti solo dischi con settori da 512 byte.
