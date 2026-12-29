@@ -6,7 +6,7 @@ use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, Rights};
 
 pub use nova_file_protocol::{Access, Bytes, Error as Refusal, Lock, Options, Scope, entries};
-pub use nova_vfs::{Error as FileError, Info, Kind, Position};
+pub use nova_vfs::{Error as FileError, Info, Kind, Position, Space};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -201,6 +201,19 @@ impl Folder {
 
     pub fn rename(&mut self, from: &[u8], to: &[u8]) -> Result<(), Error> {
         self.perform(Request::Rename { from, to })
+    }
+
+    /// Come [`Self::rename`], ma se `to` esiste non lo sostituisce: l'errore è [`FileError::Exists`].
+    pub fn rename_new(&mut self, from: &[u8], to: &[u8]) -> Result<(), Error> {
+        self.perform(Request::RenameNew { from, to })
+    }
+
+    /// Spazio del disco che contiene la cartella.
+    pub fn space(&mut self) -> Result<Space, Error> {
+        match self.exchange(Request::Space, None)? {
+            (Reply::Space(space), _) => Ok(space),
+            _ => Err(Error::Reply),
+        }
     }
 
     /// Rende permanenti tutte le modifiche già concluse.

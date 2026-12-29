@@ -15,7 +15,7 @@ const TRANSFER: Transfer = Transfer {
     length: 65536,
 };
 
-const REQUESTS: [Request<'_>; 14] = [
+const REQUESTS: [Request<'_>; 15] = [
     Request::Attach,
     Request::Space,
     Request::Open {
@@ -50,6 +50,10 @@ const REQUESTS: [Request<'_>; 14] = [
     Request::Rename {
         from: &[b'a'; 500],
         to: &[b'b'; 460],
+    },
+    Request::RenameNew {
+        from: b"uno",
+        to: b"due",
     },
     Request::Sync,
     Request::Share {

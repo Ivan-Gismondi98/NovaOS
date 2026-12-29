@@ -13,6 +13,7 @@ use core::time::Duration;
 
 use nova_audio_client as audio;
 use nova_display_client::Display;
+use nova_file_choice::Pending;
 use nova_linux_abi::{Errno, Failure, Question};
 use nova_net_client::{Accepted, Connection, Error, Listener, Lookup, Network, Port, Refusal};
 use nova_rt::CallError;
@@ -83,6 +84,8 @@ pub(crate) enum Waited {
     Lookup(Rc<Lookup>),
     /// Di un dispositivo audio.
     Sound(Arc<audio::News>),
+    /// Il file scelto dall'utente.
+    Choice(Rc<Pending>),
 }
 
 impl Waited {
@@ -93,6 +96,7 @@ impl Waited {
             Self::Listener(listener) => listener.channel(),
             Self::Lookup(lookup) => lookup.channel(),
             Self::Sound(news) => return news.handles().map(Some),
+            Self::Choice(pending) => return [Some(pending.handle()), None],
         };
         [Some(&channel.0), None]
     }

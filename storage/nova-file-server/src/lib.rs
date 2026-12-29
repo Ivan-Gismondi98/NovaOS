@@ -163,6 +163,7 @@ impl<F: FileSystem> Server<F> {
                 | Request::CreateDirectory { .. }
                 | Request::Remove { .. }
                 | Request::Rename { .. }
+                | Request::RenameNew { .. }
                 | Request::Sync
         );
         let result = match request {
@@ -194,7 +195,10 @@ impl<F: FileSystem> Server<F> {
     ) -> Result<Reply, Error> {
         let needs_write = matches!(
             request,
-            Request::CreateDirectory { .. } | Request::Remove { .. } | Request::Rename { .. }
+            Request::CreateDirectory { .. }
+                | Request::Remove { .. }
+                | Request::Rename { .. }
+                | Request::RenameNew { .. }
         );
         if needs_write && !client.access.write {
             return Err(Error::Denied);
@@ -259,9 +263,16 @@ impl<F: FileSystem> Server<F> {
                 let removed = self.files.remove(directory, name)?;
                 self.discard(removed)?;
             }
-            Request::Rename { from, to } => {
+            Request::Rename { from, to } | Request::RenameNew { from, to } => {
                 let from = self.find_parent(client.root, from)?;
                 let to = self.find_parent(client.root, to)?;
+                // Il servizio esegue una richiesta alla volta: nel frattempo non può comparire.
+                if matches!(request, Request::RenameNew { .. }) {
+                    match self.files.find(to.0, to.1) {
+                        Err(FileError::NotFound) => {}
+                        found => return Err(found.err().unwrap_or(FileError::Exists).into()),
+                    }
+                }
                 self.changed = true;
                 let replaced = self.files.rename(from, to)?;
                 self.discard(replaced)?;
