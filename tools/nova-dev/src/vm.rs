@@ -154,6 +154,8 @@ pub(crate) fn boot(
                 installed::create(&work_dir.0, image, &programs, Second::Chosen)?;
             } else if script == Script::Search {
                 installed::create(&work_dir.0, image, &programs, Second::Announced)?;
+            } else if script == Script::Protected {
+                protected = Some(secure_boot::create(options, &work_dir.0, image, &programs)?);
             } else {
                 volume::create_desktop(&work_dir.0, &programs, script)?;
             }
@@ -305,6 +307,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Cards) => Some(desktop::check_cards),
         Devices::Desktop(Script::Repairs) => Some(desktop::check_repairs),
         Devices::Desktop(Script::Security) => Some(desktop::check_security),
+        Devices::Desktop(Script::Protected) => Some(desktop::check_protected),
         Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
         Devices::Desktop(Script::Store) => Some(desktop::check_store),
         Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
@@ -810,7 +813,7 @@ fn qemu_args(
     };
     args.extend(["-m", memory].map(OsString::from));
     if let Some((image, scenario)) = image {
-        if scenario.devices == Devices::Slots(Second::Signed) {
+        if scenario.devices.has_secure_boot() {
             // Solo il firmware può cambiare le proprie variabili, e quindi le chiavi.
             let is_protected = "driver=cfi.pflash01,property=secure,value=on";
             args.extend(["-global", is_protected].map(OsString::from));

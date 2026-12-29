@@ -9,13 +9,15 @@
 //! qui non si segnalano errori: ciò che manca resta a zero e ciò che eccede mantiene il conteggio
 //! originale, così è la validazione a rifiutarlo.
 
+mod firmware;
+
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 
 use crate::entry;
 use nova_boot_protocol::{
-    RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion, RegionKind,
+    RawBootInfo, RawColorMask, RawFramebuffer, RawModule, RawRegion, RegionKind, secure_boot,
 };
 
 const BASE_REVISION: u64 = 6;
@@ -104,6 +106,18 @@ struct Framebuffer {
 
 #[repr(C)]
 struct RootTable {
+    revision: u64,
+    address: *const u8,
+}
+
+#[repr(C)]
+struct FirmwareType {
+    revision: u64,
+    kind: u64,
+}
+
+#[repr(C)]
+struct SystemTable {
     revision: u64,
     address: *const u8,
 }
@@ -205,6 +219,16 @@ static EXECUTABLE_FILE: Request<ExecutableFile> =
 static BOOT_DATE: Request<BootDate> = Request::new([0x5027_46e1_84c0_88aa, 0xfbc5_ec83_e632_7893]);
 
 #[used]
+#[unsafe(link_section = ".limine_requests")]
+static FIRMWARE_TYPE: Request<FirmwareType> =
+    Request::new([0x8c2f_75d9_0bef_28a8, 0x7045_a468_8eac_00c3]);
+
+#[used]
+#[unsafe(link_section = ".limine_requests")]
+static SYSTEM_TABLE: Request<SystemTable> =
+    Request::new([0x5ceb_a516_3eaa_f6d6, 0x0a69_8161_0cf6_5fcc]);
+
+#[used]
 #[unsafe(link_section = ".limine_requests.end")]
 static END_MARKER: [u64; 2] = [0xadc0_e053_1bb1_0d03, 0x9572_709f_3176_4c62];
 
@@ -256,6 +280,14 @@ pub(crate) fn boot_info() -> Result<RawBootInfo, UnsupportedRevision> {
     if let Some(date) = BOOT_DATE.response() {
         info.date = date.seconds;
     }
+    let is_active = match FIRMWARE_TYPE.response() {
+        // Prima dell'UEFI Secure Boot non esisteva.
+        Some(FirmwareType { kind: 0, .. }) => Some(false),
+        _ => SYSTEM_TABLE
+            .response()
+            .and_then(|table| firmware::secure_boot(physical(table.address, &info), &info)),
+    };
+    info.secure_boot = secure_boot::number(is_active);
     if let Some(executable) = EXECUTABLE_FILE.response() {
         // SAFETY: il protocollo garantisce un puntatore valido alla descrizione del file.
         info.boot_partition = unsafe { &*executable.file }.partition_id;

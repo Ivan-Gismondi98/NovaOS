@@ -1400,7 +1400,7 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustyfiles\npreferita = rustydisks\n";
             (&[(1001, READER)][..], favorites)
         }
-        Script::Security => {
+        Script::Security | Script::Protected => {
             install_system(&content, programs, "rustysecurity", SECURITY)?;
             add_reader(&content)?;
             let folder = content.join("registro");

@@ -2,6 +2,7 @@
 //! ultime quelle che il sistema registra durante la prova.
 
 use nova_audit_log::Record;
+use nova_update_protocol::Versions;
 use rusty_security::{Computer, Entry, Facts, Firewall, Refusal, Viewer};
 
 use crate::services::MARIO;
@@ -26,10 +27,12 @@ pub(crate) struct Protections {
     /// Quante restano da leggere.
     left: usize,
     answer: Option<Result<(), Refusal>>,
+    /// Il disco ha due versioni, e il firmware avvia solo ciò che è firmato.
+    is_protected: bool,
 }
 
 impl Protections {
-    pub(crate) fn new(user: &str) -> Self {
+    pub(crate) fn new(user: &str, is_protected: bool) -> Self {
         let mut protections = Self {
             viewer: if user == "mario" {
                 Viewer::Administrator
@@ -39,6 +42,7 @@ impl Protections {
             lines: PAST.lines().map(Into::into).collect(),
             left: 0,
             answer: None,
+            is_protected,
         };
         for (origin, action, subject) in STARTED {
             protections.add(origin, action, subject, "riuscita");
@@ -61,8 +65,14 @@ impl Computer for Protections {
                 rules: 0,
                 is_private: None,
             }),
-            // Il disco della prova non può contenere due versioni.
-            versions: None,
+            // Altrove il disco non contiene due versioni, e Limine parte senza il programma di scelta, che è l'unico a
+            // leggere le variabili del firmware.
+            versions: self.is_protected.then_some(Versions {
+                active: [1, 0, 0],
+                ready: None,
+                failed: None,
+            }),
+            secure_boot: self.is_protected.then_some(true),
         }
     }
 

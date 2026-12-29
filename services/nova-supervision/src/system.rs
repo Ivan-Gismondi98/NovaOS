@@ -20,6 +20,8 @@ pub const START: u32 = 4;
 pub const BOOT_PARTITION: u32 = 5;
 /// Permette di sapere quante risorse del computer sono in uso, con [`nova_abi::Call::GetUsage`]. Handle: il computer.
 pub const MACHINE: u32 = 6;
+/// Il firmware impone Secure Boot, se si sa. Dati: un byte, zero se non lo fa.
+pub const SECURE_BOOT: u32 = 7;
 
 /// Codice con cui il programma iniziale chiede al kernel di riavviare il computer.
 pub const RESTART_CODE: u32 = 2;

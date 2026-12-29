@@ -288,6 +288,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `schermata` | [RustyShot](../apps/rustyshot.md): immagini dello schermo salvate, scartate e rilette dal disco |
 | `rustydisks` | [RustyDisks](../apps/rustydisks.md): un disco USB danneggiato controllato, copiato e riparato da due utenti, il volume di un altro allungato, e uno nuovo creato, eliminato e creato di nuovo |
 | `rustysecurity` | [RustySecurity](../apps/rustysecurity.md): protezioni, e registro delle operazioni aperto con la password e filtrato |
+| `rustysecurity-protetto` | RustySecurity su un disco firmato, con Secure Boot attivo: l'avvio risulta protetto |
 | `rustystore` | [RustyStore](../apps/rustystore.md): archivio aggiunto con indirizzo e chiave, applicazione installata con ciò che le serve, un'altra aggiornata |
 | `rustyvault` | [RustyVault](../apps/rustyvault.md): archivio creato, chiuso e riaperto, una password copiata e incollata, il file aperto anche su Linux |
 | `rustyvault-copia` | [RustyVault](../apps/rustyvault.md): archivio ripreso da una copia tra i documenti, dopo il rifiuto di una alterata e di una password sbagliata, e ritrovato riaprendo il programma |
@@ -341,7 +342,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 
 `cargo nova run --scenario panic` ne esegue uno solo. `cargo nova run --image <file>` avvia un'immagine già pronta e scrive il log accanto a essa, con estensione `.log`.
 
-**Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot, tranne quelle temporanee di `avvio-protetto`, e non vanno copiate su dischi o chiavette.
+**Che cosa dimostrano:** firmware, loader e kernel funzionano insieme in QEMU. Le immagini non hanno partizioni, non sono firmate per Secure Boot, tranne quelle temporanee di `avvio-protetto` e `rustysecurity-protetto`, e non vanno copiate su dischi o chiavette.
 
 ### Con il processore reale
 

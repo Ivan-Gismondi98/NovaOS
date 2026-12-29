@@ -86,6 +86,8 @@ pub enum Request<'a> {
     CanSuspend,
     /// Chiede di bloccare lo schermo e sospendere il computer. [`Reply::Done`] arriva prima che si sospenda.
     Suspend,
+    /// Chiede se il firmware impone Secure Boot. Risposta: [`Reply::SecureBoot`].
+    GetSecureBoot,
     /// Chiede gli indirizzi del computer, per mostrarli. Risposta: [`Reply::Network`].
     GetNetwork,
     /// Chiede le risorse in uso nell'intero computer. Risposta: [`Reply::Usage`].
@@ -110,6 +112,8 @@ pub enum Reply {
     /// Senza se manca la scheda, o se il suo servizio non risponde.
     Network(Option<Status>),
     Usage(Usage),
+    /// Assente se non si sa.
+    SecureBoot(Option<bool>),
     Refused(Refusal),
 }
 
@@ -338,6 +342,7 @@ impl<'a> Request<'a> {
             Self::SearchDocuments(text) => (18, write(buffer, &[], text)),
             Self::CanSuspend => (19, Some(0)),
             Self::Suspend => (20, Some(0)),
+            Self::GetSecureBoot => (21, Some(0)),
         };
         Some((kind, length?))
     }
@@ -386,6 +391,7 @@ impl<'a> Request<'a> {
             18 => Self::SearchDocuments(str::from_utf8(data).ok()?),
             19 if data.is_empty() => Self::CanSuspend,
             20 if data.is_empty() => Self::Suspend,
+            21 if data.is_empty() => Self::GetSecureBoot,
             _ => return None,
         })
     }
@@ -419,6 +425,8 @@ impl Reply {
             }
             Self::SoundDevice(None) => (108, Some(0)),
             Self::Usage(usage) => (107, write(buffer, &usage.encode(), "")),
+            Self::SecureBoot(Some(is_active)) => (109, write(buffer, &[u8::from(*is_active)], "")),
+            Self::SecureBoot(None) => (109, Some(0)),
             Self::Refused(refusal) => (104, write(buffer, &[*refusal as u8], "")),
         };
         Some((kind, length?))
@@ -466,6 +474,13 @@ impl Reply {
             106 => Self::Network(Some(Status::decode(data)?)),
             108 if data.is_empty() => Self::SoundDevice(None),
             108 => Self::SoundDevice(Some(Device::decode(data)?)),
+            109 if data.is_empty() => Self::SecureBoot(None),
+            109 => {
+                let [is_active] = data else {
+                    return None;
+                };
+                Self::SecureBoot(Some(flag(*is_active)?))
+            }
             107 => Self::Usage(Usage::decode(data.try_into().ok()?)),
             _ => return None,
         })
@@ -598,6 +613,7 @@ mod tests {
             Request::SearchDocuments("due parole"),
             Request::CanSuspend,
             Request::Suspend,
+            Request::GetSecureBoot,
         ];
         for request in requests {
             let mut buffer = [0; MAX_LENGTH];
@@ -619,6 +635,7 @@ mod tests {
             (14, b"foto\xff"),
             (16, b"\x00"),
             (20, b"\x00"),
+            (21, b"\x00"),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }

@@ -14,6 +14,7 @@ test = false
 bench = false
 
 [dependencies]
+nova-boot-protocol = { path = "../nova-boot-protocol" }
 nova-boot-slots = { path = "../nova-boot-slots" }
 nova-partition = { path = "../../storage/nova-partition" }
 uefi = { version = "=0.42.0", default-features = false, features = ["panic_handler"] }

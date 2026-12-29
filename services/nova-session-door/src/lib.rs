@@ -2,7 +2,7 @@
 //!
 //! All'inizio la sessione riceve un canale verso ogni servizio. Se un servizio si interrompe il canale si chiude: da qui
 //! la sessione ne chiede un altro al programma iniziale, che decide se può averlo. Da qui passa anche la richiesta di
-//! sospendere il computer.
+//! sospendere il computer, e si sa se il firmware impone Secure Boot.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -20,6 +20,8 @@ const PROTOCOL: u32 = u32::from_le_bytes(*b"SESS");
 const OPEN: u32 = 1;
 /// Dati: zero per sapere soltanto se si può, uno per farlo. Risposta: [`Suspension`], su un byte.
 const SUSPEND: u32 = 2;
+/// Senza dati. Risposta: un byte se si conosce lo stato, altrimenti nulla.
+const SECURE_BOOT: u32 = 3;
 const NOW: Option<Duration> = Some(Duration::ZERO);
 /// Il programma iniziale attende che il servizio riparta, o rinuncia prima.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -52,12 +54,15 @@ pub enum Wish<'a> {
     Open(&'a str),
     /// Vedere [`Door::suspend`] e [`Door::can_suspend`]. Si risponde con [`Answer::Suspension`].
     Suspend { is_question: bool },
+    /// Vedere [`Door::secure_boot`]. Si risponde con [`Answer::SecureBoot`].
+    SecureBoot,
 }
 
 #[derive(Debug)]
 pub enum Answer {
     Service(Option<Channel>),
     Suspension(Suspension),
+    SecureBoot(Option<bool>),
 }
 
 #[derive(Debug)]
@@ -83,6 +88,18 @@ impl Door {
     /// [`Self::open`].
     pub fn suspend(&self) -> Result<Suspension, Lost> {
         self.ask_suspension(1)
+    }
+
+    /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente se non si sa. Vale quanto detto per
+    /// [`Self::open`].
+    pub fn secure_boot(&self) -> Result<Option<bool>, Lost> {
+        let mut answer = [0];
+        let received = self.ask(SECURE_BOOT, &[], &mut answer)?;
+        match &answer[..received.length] {
+            [] => Ok(None),
+            [is_active @ (0 | 1)] => Ok(Some(*is_active == 1)),
+            _ => Err(Lost),
+        }
     }
 
     fn ask_suspension(&self, is_wanted: u8) -> Result<Suspension, Lost> {
@@ -121,19 +138,21 @@ pub fn answer_door(door: &Channel, answer: impl FnOnce(Wish<'_>) -> Answer) -> b
         (OPEN, name) => str::from_utf8(name).ok().map(Wish::Open),
         (SUSPEND, [0]) => Some(Wish::Suspend { is_question: true }),
         (SUSPEND, [1]) => Some(Wish::Suspend { is_question: false }),
+        (SECURE_BOOT, []) => Some(Wish::SecureBoot),
         _ => None,
     };
     let Some(wish) = wish else {
         return false;
     };
-    let (channel, suspension) = match answer(wish) {
+    let (channel, data) = match answer(wish) {
         Answer::Service(channel) => (channel, None),
         Answer::Suspension(suspension) => (None, Some([suspension as u8])),
+        Answer::SecureBoot(is_active) => (None, is_active.map(|is_active| [is_active.into()])),
     };
     let mut message = Message {
         protocol: PROTOCOL,
         kind: received.kind,
-        data: suspension.as_ref().map_or(&[], |data| data),
+        data: data.as_ref().map_or(&[], |data| data),
         handles: [channel.map(|channel| channel.0), None, None, None],
     };
     door.send(&mut message, NOW).is_ok()

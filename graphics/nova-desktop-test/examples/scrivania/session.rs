@@ -255,6 +255,8 @@ pub(crate) struct Computer {
     /// Minuti dal 1970, regolati da un amministratore o da [`START`].
     now: u64,
     time_source: TimeSource,
+    /// Il firmware impone Secure Boot, e la macchina virtuale non può sospendersi.
+    is_protected: bool,
 }
 
 impl Computer {
@@ -271,7 +273,21 @@ impl Computer {
             search: None,
             now: START + correction,
             time_source: TimeSource::default(),
+            is_protected: false,
         }
+    }
+
+    /// Un computer che ha avviato una versione firmata, con Secure Boot attivo.
+    pub(crate) fn with_secure_boot() -> Self {
+        let mut computer = Self {
+            is_protected: true,
+            ..Self::new(0)
+        };
+        computer.controls.system = Some(System {
+            version: [1, 0, 0],
+            ready: None,
+        });
+        computer
     }
 
     /// Un computer che segue un server dell'ora che non risponde.
@@ -569,9 +585,13 @@ impl Session {
             services.add_store();
         }
         let (has_disks, has_pictures) = (is_favorite(DISKS), is_favorite(PHOTOS));
+        let mut state = state(name, applications, &services, computer.now);
+        if computer.is_protected {
+            state.set_can_suspend(false);
+        }
         Self {
             desk,
-            state: state(name, applications, &services, computer.now),
+            state,
             shell: None,
             applications: Vec::new(),
             last_number: 0,
@@ -1337,7 +1357,10 @@ impl Session {
                             ))
                         }
                         MONITOR => Box::new(Monitor::new(Box::new(self.measures.clone()))),
-                        SECURITY => Box::new(Security::new(Box::new(Protections::new(self.name)))),
+                        SECURITY => Box::new(Security::new(Box::new(Protections::new(
+                            self.name,
+                            self.computer.is_protected,
+                        )))),
                         SHOT => {
                             let places = Box::new(self.services.clone());
                             Box::new(shot::open(&mut self.desk, &self.output, self.name, places)?)

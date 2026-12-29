@@ -15,7 +15,7 @@ mod screen;
 use core::arch::x86_64::{__cpuid, _rdrand64_step, _rdtsc};
 use core::fmt;
 
-use nova_boot_protocol::{MAX_MODULE_NAME, RawBootInfo, RawModule};
+use nova_boot_protocol::{MAX_MODULE_NAME, RawBootInfo, RawModule, secure_boot};
 use nova_elf::Program;
 use nova_loader::{Config, Date, LINKED_BASE, Placement};
 use uefi::boot;
@@ -139,6 +139,7 @@ fn start(text: &'static str) -> Result<Never, Failure<'static>> {
     info.command_line = text_field(config.command_line);
     info.command_line_length = config.command_line.len() as u32;
     info.rsdp_physical = acpi_root();
+    info.secure_boot = secure_boot::number(secure_boot());
     info.date = date();
     info.boot_partition = partition().unwrap_or_default();
     info.framebuffer = screen::prepare(config.screen).unwrap_or_default();
@@ -185,6 +186,20 @@ fn acpi_root() -> u64 {
             .find_map(|kind| tables.iter().find(|table| table.guid == kind))
             .map_or(0, |table| table.address.addr() as u64)
     })
+}
+
+/// Ciò che il programma di scelta ha letto nelle variabili del firmware. Assente se non è passato da lì.
+fn secure_boot() -> Option<bool> {
+    let table = system::with_config_table(|tables| {
+        let mut tables = tables.iter();
+        let table = tables.find(|table| table.guid.to_bytes() == secure_boot::TABLE);
+        table.map(|table| table.address.cast::<[u8; secure_boot::LENGTH]>())
+    })?;
+    if table.is_null() {
+        return None;
+    }
+    // SAFETY: con questo identificatore solo `nova-boot-selector` lascia una tabella, lunga `LENGTH` byte e mai liberata.
+    secure_boot::decode(&unsafe { table.read_unaligned() })
 }
 
 /// Secondi dal 1970, zero se l'orologio non risponde.

@@ -994,6 +994,7 @@ dependencies = [
 name = "nova-boot-selector"
 version = "0.0.0"
 dependencies = [
+ "nova-boot-protocol",
  "nova-boot-slots",
  "nova-partition",
  "uefi",

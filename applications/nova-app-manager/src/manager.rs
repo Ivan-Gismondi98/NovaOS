@@ -129,7 +129,8 @@ enum Asker {
 impl Asker {
     /// Le impostazioni cambiano anche volume e scheda audio, ma non avviano né fermano le applicazioni. RustyMonitor può
     /// fermarle, ma non sa altro di loro.
-    /// RustyFiles può soltanto aprire RustyDisks e un'immagine, RustySecurity sapere a quale rete si è collegati.
+    /// RustyFiles può soltanto aprire RustyDisks e un'immagine, RustySecurity sapere a quale rete si è collegati e
+    /// se il firmware impone Secure Boot.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -153,7 +154,7 @@ impl Asker {
             Self::Files => {
                 matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
             }
-            Self::Security => matches!(request, Request::GetNetwork),
+            Self::Security => matches!(request, Request::GetNetwork | Request::GetSecureBoot),
         }
     }
 }
@@ -294,6 +295,11 @@ impl Manager {
         command
             .folder(HOME, HOME, true)
             .folder("/programmi", "/programmi", false);
+        // Con due versioni del sistema sta in un altro volume, e la cartella dei programmi non la comprende.
+        let installed = nova_launcher::INSTALLED;
+        if Path::new(installed).is_dir() {
+            command.folder(installed, installed, false);
+        }
         if channel.is_some() {
             command.max_memory(nova_launcher::DISPLAY_MEMORY);
         }
@@ -608,6 +614,7 @@ impl Manager {
                 let device = controls::sound_device(&self.channels, index);
                 Ok(Reply::SoundDevice(device))
             }
+            Request::GetSecureBoot => Ok(Reply::SecureBoot(self.channels.secure_boot())),
             Request::CanSuspend if self.channels.can_suspend() => Ok(Reply::Done),
             Request::CanSuspend => Err(Refusal::Unavailable),
             Request::Suspend => match self.channels.suspend() {

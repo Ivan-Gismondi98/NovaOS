@@ -1,6 +1,6 @@
 # Protocollo di avvio di NOVA OS
 
-Contratto tra chi carica il kernel e il kernel stesso, versione 3. Il codice è in `boot/nova-boot-protocol`, che fa fede per nomi e valori dei campi.
+Contratto tra chi carica il kernel e il kernel stesso, versione 4. Il codice è in `boot/nova-boot-protocol`, che fa fede per nomi e valori dei campi.
 
 ## Percorso dei dati
 
@@ -47,7 +47,7 @@ Il numero casuale viene dal generatore del processore. Se manca resta solo il co
 
 | Dato | Obbligatorio | Condizioni principali |
 |---|---|---|
-| Intestazione | Sì | Firma `NOVABOOT`, versione 3, dimensione esatta |
+| Intestazione | Sì | Firma `NOVABOOT`, versione 4, dimensione esatta |
 | Mappa della memoria | Sì | Al massimo 256 aree, in ordine di indirizzo, non vuote ed entro 52 bit. RAM libera e memoria del loader sono allineate a 4 KiB e non toccano altre aree. Esiste almeno un'area libera |
 | Mappa diretta | Sì | Scostamento nella metà superiore dello spazio virtuale, allineato a 4 KiB |
 | Posizione del kernel | Sì | Allineata a 4 KiB e contenuta in un'area di tipo "kernel e moduli" |
@@ -56,6 +56,7 @@ Il numero casuale viene dal generatore del processore. Se manca resta solo il co
 | Moduli | No | Al massimo 16, allineati, separati tra loro e dal kernel; nome ASCII fino a 32 byte |
 | Data di avvio | No | Secondi dal 1970, tra il 2025 e il 2500 |
 | Partizione di avvio | No | Identificatore GPT della partizione da cui viene il kernel. Indica [quale versione del sistema](versioni-del-sistema.md) è in esecuzione |
+| Stato di Secure Boot | No | Attivo, spento o sconosciuto. Un valore imprevisto vale sconosciuto |
 | Parametri di avvio | No | Testo ASCII stampabile fino a 256 byte |
 
 Se manca o non è valido un dato obbligatorio, il kernel scrive il motivo sulla seriale e, se può, sullo [schermo](../kernel/hal.md#messaggi-sullo-schermo), poi si ferma. Un dato facoltativo non valido viene ignorato e segnalato.
@@ -65,6 +66,15 @@ Gli indirizzi sono fisici, salvo la base virtuale del kernel. Per leggere la mem
 Le informazioni sul processore non passano dal loader: il kernel le legge dal processore.
 
 Il kernel scrive sulla seriale un riepilogo dei dati ricevuti. Della RSDP controlla anche firma e somme di verifica; le tabelle a cui rimanda sono descritte in [Interrupt e tempo](../kernel/interrupt-e-tempo.md). Sul framebuffer mostra il logo.
+
+## Stato di Secure Boot
+
+Limine non lo comunica. Prima di avviarlo, [`nova-boot-selector`](versioni-del-sistema.md) legge le variabili `SecureBoot` e `SetupMode` del firmware e lascia il risultato in una tabella di configurazione UEFI. Il kernel, o il caricatore di NOVA OS, la cerca tra quelle del firmware senza eseguirne il codice.
+
+- **Attivo** e **spento** sono risposte certe del firmware. Con un BIOS tradizionale è sempre spento.
+- **Sconosciuto**: il computer è partito senza `nova-boot-selector`, come nelle immagini di prova con il solo Limine, oppure le variabili non sono valide.
+
+Il kernel scrive lo stato sulla seriale, e [RustySecurity](../apps/rustysecurity.md) lo mostra. Nessun'altra scelta ne dipende. I motivi sono nella [decisione 0298](../decisions/0298-stato-di-secure-boot.md).
 
 ## Stato della macchina all'ingresso
 
