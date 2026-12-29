@@ -145,7 +145,7 @@ impl<P: Ports> Controller<P> {
 
     /// Riconosce il mouse e ne avvia i movimenti.
     fn start_mouse(&mut self) -> Result<Option<Model>, Failure<P::Error>> {
-        if !self.tell_mouse(device::STOP)? {
+        if !self.stop_mouse()? {
             return Ok(None);
         }
         // Un touchpad può essere rimasto nella modalità scelta dal firmware.
@@ -178,6 +178,23 @@ impl<P: Ports> Controller<P> {
         self.set(device::SET_RATE, 100)?;
         self.set(device::SET_RESOLUTION, 3)?;
         Ok(self.tell_mouse(device::START)?.then_some(model))
+    }
+
+    /// Ferma il mouse. Vero se risponde. Uno già in funzione può avere ancora movimenti da consegnare, che arrivano prima
+    /// della risposta.
+    fn stop_mouse(&mut self) -> Result<bool, Failure<P::Error>> {
+        for _ in 0..2 {
+            self.command(command::TO_MOUSE)?;
+            self.send(device::STOP)?;
+            for _ in 0..MAX_STALE {
+                match self.answer(ANSWER_TIME)? {
+                    Some(ACCEPTED) => return Ok(true),
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+        }
+        Ok(false)
     }
 
     fn set(&mut self, command: u8, value: u8) -> Result<(), Failure<P::Error>> {
