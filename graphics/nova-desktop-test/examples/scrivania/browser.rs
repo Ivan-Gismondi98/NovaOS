@@ -64,6 +64,8 @@ pub(crate) fn set_obstacle(reason: Option<Reason>) {
 /// Le scelte di un utente valgono finché dura la prova.
 pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Services) -> Browser {
     let file = env::temp_dir().join(format!("nova-browser-{}-{user}", process::id()));
+    let own = file.with_extension("dati");
+    fs::create_dir_all(&own).unwrap_or_else(|error| panic!("{error}"));
     let mut network = INTERNET.get_or_init(Internet::default).local.clone();
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
@@ -73,7 +75,7 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
     }))
     .with_choices(file.clone())
     .with_cookies(Safe {
-        file: file.with_extension("cookie"),
+        folder: own,
         key: [1; KEY].into(),
         random: Box::new(|data| {
             data.fill(0);

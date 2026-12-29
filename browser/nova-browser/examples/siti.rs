@@ -109,19 +109,22 @@ fn main() {
             authority = fs::read(path).unwrap();
         }
     }
-    let cookies = folder.join("cookie");
-    let _ = fs::remove_file(&cookies);
+    let own = folder.join("dati");
+    let _ = fs::remove_dir_all(&own);
+    fs::create_dir_all(&own).unwrap();
     let open = || {
         let (program, system) = (program.clone(), system.clone());
         let authority = authority.clone();
         let browser = Browser::new(Box::new(move |size, _| {
             start_local(program.as_ref(), size, system.clone(), &[&authority])
         }));
-        Window::with(browser.with_cookies(safe(&cookies)))
+        Window::with(browser.with_cookies(safe(&own)))
     };
     let window = open();
     let mut test = Test { window, folder };
     test.wait("motore pronto", |window| window.has("Pronto."));
+    // Il motore ha preparato i programmi con cui disegna, prima di vedere un sito.
+    test.wait("programmi pronti", |_| own.join("programmi").exists());
     if addresses.is_empty() {
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);

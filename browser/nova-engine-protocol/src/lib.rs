@@ -56,6 +56,8 @@ pub const OWN_TABS: u32 = 1 << 31;
 pub const MAX_SITES: usize = 512;
 /// Byte dei cookie con una scadenza, e altrettanti degli altri. Il motore tralascia quelli non usati da più tempo.
 pub const MAX_COOKIES: usize = 120 << 10;
+/// Byte dei programmi con cui il motore disegna, tutti insieme.
+pub const MAX_PROGRAMS: usize = 8 << 20;
 /// Byte del contenuto di un messaggio.
 pub const MAX_LENGTH: usize = 256 << 10;
 
@@ -288,6 +290,9 @@ pub enum Command {
     /// Rimette i cookie arrivati con [`Event::Cookies`] da un motore precedente, di un gruppo o dell'altro. Ha senso prima
     /// della prima pagina.
     Restore(String),
+    /// Parte successiva di ciò che è arrivato con [`Event::Programs`] da un motore precedente. L'ultima è vuota. Il motore non
+    /// ne ha bisogno, ma senza li prepara di nuovo.
+    Programs(Vec<u8>),
 }
 
 /// Ciò che il browser comunica su una connessione chiesta con [`Request::Connect`].
@@ -336,7 +341,7 @@ pub enum Event {
     /// Il motore è pronto per la prima pagina.
     Ready,
     /// Gli eventi che seguono riguardano questa scheda, tranne [`Event::Alive`], [`Event::Failed`], [`Event::Cancel`],
-    /// [`Event::Withdraw`], [`Event::Sites`], [`Event::Cookies`] e [`Event::Link`].
+    /// [`Event::Withdraw`], [`Event::Sites`], [`Event::Cookies`], [`Event::Programs`] e [`Event::Link`].
     Tab(u32),
     /// Una pagina della scheda ne ha aperta un'altra con questo numero, da [`OWN_TABS`] in poi, dopo un'azione dell'utente.
     Opened(u32),
@@ -400,6 +405,9 @@ pub enum Event {
     Piece(u32, Vec<u8>),
     /// Esito di [`Command::Find`]: posizione di quello selezionato, da 1, e quanti sono. Entrambi 0 se non ce n'è.
     Found(u32, u32),
+    /// Parte successiva, al massimo [`MAX_PART`] byte, dei programmi con cui il motore disegna, preparati per questo computer.
+    /// L'ultima è vuota. Arrivano prima di ogni pagina, oppure non arrivano.
+    Programs(Vec<u8>),
     /// I cookie dei siti sono cambiati. Il browser non li interpreta: può solo ridarli con [`Command::Restore`].
     Cookies {
         /// Hanno una scadenza, e restano anche dopo la chiusura del browser.

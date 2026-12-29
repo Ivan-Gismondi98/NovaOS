@@ -16,7 +16,9 @@ mod input;
 mod network;
 mod output;
 mod page;
+mod programs;
 mod questions;
+mod readying;
 mod resources;
 
 use std::collections::BTreeMap;
@@ -44,6 +46,7 @@ use drawing::Canvas;
 use network::Network;
 use output::Output;
 use page::{Opened, PAUSE, Page, Shared};
+use readying::Readying;
 
 /// Byte dello stack del thread che legge i comandi.
 const STACK: usize = 128 << 10;
@@ -114,6 +117,8 @@ fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloa
         match receive(&mut input) {
             // Non passa dal thread principale, che può essere occupato con la pagina.
             Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
+            // Servono prima del primo disegno.
+            Ok(Command::Programs(part)) => programs::receive(&part),
             Ok(Command::Download(number, is_wanted)) => downloads.answer(number, is_wanted),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
@@ -190,6 +195,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Su Linux, per le prove, l'elenco manca.
     let _ = fonts::prepare();
     let canvas = Canvas::new(Path::new(&memory), size)?;
+    if let Err(reason) = programs::connect() {
+        eprintln!("{reason}");
+    }
     let servo = ServoBuilder::default()
         .preferences(preferences())
         .event_loop_waker(Box::new(Waker(sender)))
@@ -201,6 +209,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let scripts = Rc::new(UserContentManager::new(&servo));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
     scripts.add_script(Rc::new(UserScript::from(MISSING)));
+    let readying = Readying::begin(&servo, &canvas);
     let tabs = Tabs {
         servo,
         canvas,
@@ -212,6 +221,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         is_pressed: false,
         scripts,
         script: None,
+        readying,
     };
     tabs.work(&signals);
     Ok(())
@@ -233,6 +243,8 @@ struct Tabs {
     scripts: Rc<UserContentManager>,
     /// Vedere [`Tabs::trust`].
     script: Option<Rc<UserScript>>,
+    /// Finché l'utente non apre una pagina.
+    readying: Option<Readying>,
 }
 
 impl Tabs {
@@ -264,6 +276,17 @@ impl Tabs {
             let opened = self.shared.opened.take();
             for Opened { page, request } in opened {
                 self.add(request.builder(self.canvas.context()), page);
+            }
+            if self.readying.is_some() && !self.open.is_empty()
+                || self
+                    .readying
+                    .as_mut()
+                    .is_some_and(|readying| !readying.work())
+            {
+                self.readying = None;
+                if self.open.is_empty() {
+                    programs::hand_over(&self.shared.output);
+                }
             }
             let Some((view, page)) = self.open.get(&self.shown) else {
                 continue;
@@ -442,7 +465,7 @@ impl Tabs {
             Command::Complete(request) => self.shared.resources().complete(request),
             Command::Refuse(request) => self.shared.resources().refuse(request),
             // Vedere `read_commands`.
-            Command::Link(..) | Command::Download(..) => {}
+            Command::Link(..) | Command::Download(..) | Command::Programs(_) => {}
             _ => {
                 if let Some((view, page)) = self.open.get(&self.target) {
                     act(command, view, page);

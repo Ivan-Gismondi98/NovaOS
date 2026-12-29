@@ -101,6 +101,7 @@ Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non v
 - La pagina non legge gli appunti: riceve un testo solo quando lo incolli.
 - Cronologia e dati delle pagine restano in memoria e spariscono con la finestra.
 - I cookie sul disco sono cifrati con una chiave che sta tra i [segreti dell'utente](../services/segreti.md). Se i segreti non sono aperti, non si conservano.
+- Allo stesso modo si conservano i programmi con cui il motore disegna, preparati prima che apra una pagina: vedere la [decisione 0310](../decisions/0310-programmi-per-disegnare.md).
 
 Un'applicazione può avviare un motore solo se il suo [manifesto](../apps/pacchetti.md#manifesto) contiene `motore = sì`, e solo quello del proprio pacchetto. Per le altre il programma che lo esegue non esiste. RustyStore e le Impostazioni lo indicano nella riga «Pagine web».
 

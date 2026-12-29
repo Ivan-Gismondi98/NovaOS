@@ -42,7 +42,7 @@ pub(crate) struct Opened {
 
 /// Ciò che le schede hanno in comune.
 pub(crate) struct Shared {
-    output: Output,
+    pub(crate) output: Output,
     /// A quale scheda si riferiscono gli ultimi eventi mandati.
     told: Cell<u32>,
     resources: RefCell<Resources>,

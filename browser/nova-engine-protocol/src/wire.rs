@@ -614,6 +614,10 @@ impl Message for Command {
                 writer.bytes(cookies.as_bytes(), MAX_COOKIES)?;
                 34
             }
+            Self::Programs(part) => {
+                writer.bytes(part, MAX_PART)?;
+                35
+            }
             Self::Download(number, is_wanted) => {
                 writer.long(*number);
                 writer.flags(&[*is_wanted]);
@@ -686,6 +690,7 @@ impl Message for Command {
                 },
             ),
             34 => Self::Restore(reader.text(MAX_COOKIES)?),
+            35 => Self::Programs(reader.bytes(MAX_PART)?),
             _ => return None,
         })
     }
@@ -831,6 +836,10 @@ impl Message for Event {
                 writer.bytes(passing.as_bytes(), MAX_COOKIES)?;
                 27
             }
+            Self::Programs(part) => {
+                writer.bytes(part, MAX_PART)?;
+                28
+            }
         })
     }
 
@@ -906,6 +915,7 @@ impl Message for Event {
                 lasting: reader.text(MAX_COOKIES)?,
                 passing: reader.text(MAX_COOKIES)?,
             },
+            28 => Self::Programs(reader.bytes(MAX_PART)?),
             _ => return None,
         })
     }

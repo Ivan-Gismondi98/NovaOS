@@ -51,7 +51,7 @@ impl Keeper for Places {
     }
 }
 
-/// Nome della chiave tra i segreti del browser.
+/// Nome della chiave tra i segreti del browser. Cifra i cookie e i programmi del motore.
 const COOKIE_KEY: &str = "cookie";
 const SECRETS_TIMEOUT: Option<Duration> = Some(Duration::from_secs(2));
 
@@ -59,7 +59,7 @@ fn random(data: &mut [u8]) -> io::Result<()> {
     nova_rt::random(data).map_err(|_| io::ErrorKind::Unsupported.into())
 }
 
-/// Dove si conservano i cookie. La prima volta crea la chiave. `None` se i segreti non sono aperti.
+/// Come si conserva ciò che va cifrato. La prima volta crea la chiave. `None` se i segreti non sono aperti.
 pub(crate) fn safe(secrets: Channel) -> Option<Safe> {
     let secrets = Secrets(secrets);
     let mut key = Zeroizing::new([0; KEY]);
@@ -79,7 +79,7 @@ pub(crate) fn safe(secrets: Channel) -> Option<Safe> {
         }
     }
     Some(Safe {
-        file: "/dati/cookie".into(),
+        folder: "/dati".into(),
         key,
         random: Box::new(random),
     })
