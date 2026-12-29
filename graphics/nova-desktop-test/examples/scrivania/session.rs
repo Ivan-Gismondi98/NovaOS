@@ -1716,6 +1716,18 @@ impl Session {
         self.pointer = (x, y);
         self.line(&format!("punta {x} {y}"));
         self.desk.windows.pointer_moved(point(x, y), NOW);
+        // La prossima schermata si guarda dopo: sul bordo il puntatore si è fermato.
+        if let Some(end) = self.desk.windows.next_edges() {
+            self.desk.windows.show_edges(end);
+        }
+        self.settle()
+    }
+
+    /// Il puntatore passa da un punto senza fermarsi.
+    pub(crate) fn pass_by(&mut self, x: i32, y: i32) -> Outcome {
+        self.pointer = (x, y);
+        self.line(&format!("punta {x} {y}"));
+        self.desk.windows.pointer_moved(point(x, y), NOW);
         self.settle()
     }
 
@@ -2413,8 +2425,9 @@ impl Session {
         let windows = &self.desk.windows;
         let window = windows.active().and_then(|key| windows.window(key));
         let window = window.ok_or("nessuna finestra")?;
-        let (bounds, style) = (window.content_bounds(), windows.style());
-        let y = bounds.y - style.title_height / 2;
+        let style = windows.style();
+        let bounds = window.title_bounds(style);
+        let y = bounds.y + bounds.height / 2;
         let start = if style.has_buttons_on_right {
             bounds.right() - style.buttons_width()
         } else {

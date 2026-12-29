@@ -9,7 +9,7 @@ use nova_display_protocol::{
 };
 
 use crate::cargo::Carrying;
-use crate::full_screen::Revealed;
+use crate::full_screen::{Rest, Revealed};
 use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, TitleClicks, Touch};
 use crate::outbox::{MAX_WAITING, Outbox};
@@ -101,6 +101,8 @@ pub struct WindowManager {
     pub(crate) margins: Margins,
     /// Per ogni schermo, se davanti ha una finestra a schermo intero.
     pub(crate) full_screens: Vec<Option<Revealed>>,
+    /// Il puntatore è fermo su un bordo.
+    pub(crate) rest: Option<Rest>,
     /// Lo schermo è bloccato, vedere [`Self::lock`].
     pub(crate) is_locked: bool,
     /// L'utente può bloccarlo.
@@ -149,6 +151,7 @@ impl WindowManager {
             opened: 0,
             margins: Margins::default(),
             full_screens: Vec::new(),
+            rest: None,
             is_locked: false,
             can_lock: false,
             lock_delay: None,
@@ -778,7 +781,7 @@ impl WindowManager {
         let (area, title) = self.fill_area(fill, screen);
         if let Some(window) = self.window_mut(key) {
             window.previous = window.fill().filter(|_| fill == Fill::Screen);
-            window.has_title_hidden = title == 0;
+            window.title_drop = None;
             if window.restored.is_none() {
                 window.restored = Some(window.content_bounds());
             }
