@@ -148,7 +148,7 @@ fn read_message(data: &[u8]) {
         permissions::MAX_LENGTH,
         maybe
     );
-    check!(kind, data, clock::Request, clock::MAX_LENGTH, always);
+    check!(kind, data, clock::Request<'_>, clock::MAX_LENGTH, always);
     check!(kind, data, clock::Reply, clock::MAX_LENGTH, always);
     check!(kind, data, updates::Request, updates::MAX_LENGTH, always);
     check!(kind, data, updates::Reply, ROOM, always);

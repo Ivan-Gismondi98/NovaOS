@@ -81,6 +81,8 @@ pub(crate) enum Script {
     Controls,
     /// Fuso orario scelto da ogni utente.
     Zone,
+    /// Data e ora da un server.
+    NetworkTime,
     /// Tutto più grande, a scelta di ogni utente.
     Zoom,
     Previews,
@@ -164,6 +166,7 @@ impl Script {
             Self::Permissions => "primo-avvio",
             Self::Shortcuts => "scorciatoie",
             Self::Zone => "fuso-orario",
+            Self::NetworkTime => "ora-di-rete",
             Self::Zoom => "ingrandimento",
             Self::Previews => "anteprime",
             Self::FullScreen => "schermo-intero",
@@ -320,6 +323,10 @@ pub(crate) fn check_dock(directory: &Path, log: &Path, end: Instant) -> Result<(
 
 pub(crate) fn check_zone(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Zone, directory, log, end)
+}
+
+pub(crate) fn check_network_time(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::NetworkTime, directory, log, end)
 }
 
 pub(crate) fn check_permissions(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

@@ -93,6 +93,16 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 
 `nova-tls` usa `rustls`, `rustls-webpki`, `webpki-roots` e le librerie di RustCrypto e dalek: l'elenco completo è in [tls.md](tls.md). Lo usano anche `nova-net-simulator` e `nova-fuzz`, solo su Linux.
 
+### Ora dalla rete
+
+`nova-nts` usa `nova-tls` e, per firmare e verificare i messaggi, le tre librerie qui sotto. Verificato il 29 dicembre 2026: nessun avviso di sicurezza noto nell'elenco di RustSec.
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso |
+|---|---|---|---|---|
+| `aes-siv` | 0.8.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs | Collegato |
+| `cmac` | 0.8.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs | Collegato |
+| `dbl` | 0.5.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils | Collegato |
+
 ### VPN
 
 `nova-wireguard` usa `gotatun-noise`, con licenza MPL-2.0, e le librerie di RustCrypto e dalek: l'elenco completo è in [vpn.md](vpn.md).

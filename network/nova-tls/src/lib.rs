@@ -47,7 +47,17 @@ impl Client {
     ///
     /// Non accade con l'elenco e gli algoritmi inclusi.
     pub fn public() -> io::Result<Self> {
-        let roots = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
+        Self::public_and(&[])
+    }
+
+    /// Come [`Self::public`], con in più le autorità di `others`, in formato DER.
+    ///
+    /// # Errors
+    ///
+    /// Un'autorità non è un certificato valido.
+    pub fn public_and(others: &[&[u8]]) -> io::Result<Self> {
+        let mut roots: RootCertStore = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
+        add(&mut roots, others)?;
         Self::with_store(roots, provider(), &[&TLS13])
     }
 
@@ -143,6 +153,18 @@ impl<S: Read + Write> Stream<S> {
             self.0.conn.write_tls(&mut self.0.sock)?;
         }
         self.0.sock.flush()
+    }
+
+    /// Riempie `target` con byte che derivano dalle chiavi della connessione, e che conosce solo il server: RFC 8446,
+    /// cap. 7.5.
+    ///
+    /// # Errors
+    ///
+    /// `target` è troppo lungo.
+    pub fn export(&self, label: &[u8], context: &[u8], target: &mut [u8]) -> io::Result<()> {
+        let connection = &self.0.conn;
+        let exported = connection.export_keying_material(target, label, Some(context));
+        exported.map(drop).map_err(io::Error::other)
     }
 
     /// Il canale sottostante, per esempio per cambiare l'attesa. Non va letto né scritto.

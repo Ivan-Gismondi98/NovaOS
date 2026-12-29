@@ -14,6 +14,7 @@ mod gestures;
 #[cfg(target_os = "nova")]
 mod installation;
 mod network;
+mod network_time;
 mod online;
 mod own_gestures;
 mod packages;
@@ -51,6 +52,7 @@ pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
 use network::Network;
 pub use network::{Connection, FirewallChange};
+pub use network_time::{FOLLOW, LEAVE, SERVERS};
 pub use nova_settings_index::Page;
 pub use online::{SearchChange, SearchError};
 pub use packages::{PackageError, PackageFile};
@@ -133,6 +135,7 @@ pub struct Settings {
     packages: packages::View,
     cards: cards::View,
     clock: clock::Clock,
+    network_time: network_time::View,
     backups: backups::Backups,
 }
 
@@ -173,6 +176,7 @@ impl Settings {
             packages: packages::View::default(),
             cards: cards::View::default(),
             clock: clock::Clock::default(),
+            network_time: network_time::View::default(),
             backups: backups::Backups::default(),
         };
         settings.read_gestures();
@@ -405,6 +409,7 @@ impl Application for Settings {
             || self.act_on_packages(&action)
             || self.act_on_cards(&action)
             || self.act_on_clock(&action)
+            || self.act_on_network_time(&action)
             || self.act_on_backups(&action)
             || self.act_on_account(&action)
             || self.act_on_zone(&action)
@@ -465,6 +470,7 @@ impl Application for Settings {
             self.packages_pause(),
             self.backups_pause(),
             self.volume_pause(),
+            self.network_time_pause(),
         ];
         pauses.into_iter().flatten().min()
     }
@@ -478,6 +484,7 @@ impl Application for Settings {
             | self.work_on_packages()
             | self.work_on_cards()
             | self.work_on_backups()
+            | self.work_on_network_time()
             | self.work_on_computer_audio()
             | self.work_on_replaced_sound();
         let is_new = self.work_on_account() || is_new;

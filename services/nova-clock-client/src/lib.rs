@@ -7,9 +7,9 @@ use core::time::Duration;
 
 use nova_clock_protocol::{MAX_LENGTH, PROTOCOL};
 use nova_rt::CallError;
-use nova_rt::ipc::{Channel, Handle, Message};
+use nova_rt::ipc::{Channel, Event, Handle, Message};
 
-pub use nova_clock_protocol::{ADMINISTRATION, DATES, Refusal, Reply, Request, SERVICE};
+pub use nova_clock_protocol::{ADMINISTRATION, DATES, Refusal, Reply, Request, SERVICE, network};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -39,6 +39,22 @@ impl Clock {
         }
     }
 
+    /// I server da cui viene la data, e com'è andata l'ultima volta.
+    pub fn network(&self, timeout: Option<Duration>) -> Result<network::State, Error> {
+        match self.ask(&Request::GetNetwork, timeout)? {
+            (Reply::Network(state), _) => Ok(state),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Evento segnalato quando cambiano i server. Solo per [`network::FOLLOWER`].
+    pub fn follow(&self, timeout: Option<Duration>) -> Result<Event, Error> {
+        match self.ask(&Request::Follow, timeout)? {
+            (Reply::Watching, Some(handle)) => Ok(Event(handle)),
+            _ => Err(Error::Protocol),
+        }
+    }
+
     /// Un altro canale per la stessa sessione.
     pub fn share(&self, timeout: Option<Duration>) -> Result<Self, Error> {
         self.open(&Request::OpenSession, timeout)
@@ -49,7 +65,7 @@ impl Clock {
         self.open(&Request::Administer(ticket), timeout)
     }
 
-    fn open(&self, request: &Request, timeout: Option<Duration>) -> Result<Self, Error> {
+    fn open(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<Self, Error> {
         match self.ask(request, timeout)? {
             (Reply::Shared, Some(handle)) => Ok(Self(Channel(handle))),
             _ => Err(Error::Protocol),
@@ -57,7 +73,7 @@ impl Clock {
     }
 
     /// Invia una richiesta la cui risposta attesa è [`Reply::Done`].
-    pub fn perform(&self, request: &Request, timeout: Option<Duration>) -> Result<(), Error> {
+    pub fn perform(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<(), Error> {
         match self.ask(request, timeout)? {
             (Reply::Done, _) => Ok(()),
             _ => Err(Error::Protocol),
@@ -66,14 +82,14 @@ impl Clock {
 
     fn ask(
         &self,
-        request: &Request,
+        request: &Request<'_>,
         timeout: Option<Duration>,
     ) -> Result<(Reply, Option<Handle>), Error> {
         self.send(request, timeout)?;
         self.receive(timeout)
     }
 
-    pub fn send(&self, request: &Request, timeout: Option<Duration>) -> Result<(), Error> {
+    pub fn send(&self, request: &Request<'_>, timeout: Option<Duration>) -> Result<(), Error> {
         let mut data = [0; MAX_LENGTH];
         let (kind, length) = request.encode(&mut data);
         let mut message = Message {

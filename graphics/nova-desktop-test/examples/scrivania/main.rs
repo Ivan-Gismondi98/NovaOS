@@ -2510,6 +2510,9 @@ fn mario_zone(session: &mut Session) -> Outcome {
     session.write("16 20")?;
     session.key(ENTER)?;
     session.look("regolata")?;
+    session.point_in(Role::Button, "Regola")?;
+    session.wheel(4)?;
+    session.look("piu-in-basso")?;
     session.click_in(Role::TextField, PLACE)?;
     session.look("campo")?;
     session.write("giappone")?;
@@ -2534,6 +2537,55 @@ fn anna_zone(session: &mut Session) -> Outcome {
     session.look("trovata")?;
     session.touch_in(Role::Radio, "Auckland, Nuova Zelanda")?;
     session.look("auckland")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const TIME_SERVER: &str = "Server, come ora.esempio.it";
+
+/// Sceglie da chi prendere l'ora.
+fn follow(session: &mut Session, server: &str, name: &str) -> Outcome {
+    session.click_in(Role::TextField, TIME_SERVER)?;
+    session.look(&format!("{name}-campo"))?;
+    session.control(A)?;
+    session.write(server)?;
+    session.key(ENTER)?;
+    session.look(name)
+}
+
+/// Il server scelto prima della prova non risponde, e il computer funziona. Altri tre non meritano fiducia, e la data non
+/// cambia. L'ultimo la corregge.
+fn mario_time(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Data e ora")?;
+    session.look("senza-risposta")?;
+    session.click_in(Role::TextField, "La tua password")?;
+    session.look("password")?;
+    session.write(services::MARIO)?;
+    session.key(ENTER)?;
+    session.look("modificabile")?;
+    session.point_in(Role::Button, "Regola")?;
+    session.wheel(4)?;
+    session.look("piu-in-basso")?;
+    follow(session, "altro.prova", "certificato-errato")?;
+    follow(session, "negozio.prova", "risposta-alterata")?;
+    follow(session, "banca.prova", "ora-assurda")?;
+    follow(session, "tls.prova", "ora-giusta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// L'ora è giusta per tutti. Chi non è un amministratore vede da dove viene, e non può cambiarlo.
+fn anna_time(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Data e ora")?;
+    session.look("data-e-ora")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -3359,6 +3411,11 @@ const ZONES: [Turn; 2] = [
     ("anna", "aspetto = automatico\n", anna_zone, End::ShutDown),
 ];
 
+const TIMES: [Turn; 2] = [
+    ("mario", "", mario_time, End::LogOut),
+    ("anna", DEEP_BLUE, anna_time, End::ShutDown),
+];
+
 const ZOOMS: [Turn; 2] = [
     ("mario", "", mario_zoom, End::LogOut),
     ("anna", DEEP_BLUE, anna_zoom, End::ShutDown),
@@ -3841,6 +3898,7 @@ fn main() -> Outcome {
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),
         Some("ingrandimento") => (ZOOMS.to_vec(), &[]),
+        Some("ora-di-rete") => (TIMES.to_vec(), &[]),
         Some("fuso-orario") => (ZONES.to_vec(), &[]),
         Some("primo-avvio") => (PERMISSIONS.to_vec(), &[APPLICATIONS[1]]),
         Some("monitor") => (MEASURES.to_vec(), &[MONITOR, APPLICATIONS[0]]),
@@ -3882,6 +3940,7 @@ fn main() -> Outcome {
     let mut computer = match scenario.as_deref() {
         Some("impostazioni-aggiornamenti") => session::Computer::with_versions(),
         Some("impostazioni-ricerca") => session::Computer::with_search(),
+        Some("ora-di-rete") => session::Computer::with_mute_time_server(),
         _ => session::Computer::new(correction),
     };
     for (name, preferences, script, end) in turns {
