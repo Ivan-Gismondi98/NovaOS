@@ -4,10 +4,11 @@ use core::time::Duration;
 
 use nova_display_protocol::control::Program;
 use nova_display_protocol::{
-    Appearance, Area, Desktops, Event, EventKind, KeyboardLayout, Margins, Notification,
+    Appearance, Area, Cargo, Desktops, Event, EventKind, KeyboardLayout, Margins, Notification,
     OpenWindow, Place, Point, Pointing, Refusal, Request, Size, Speech, Title, WindowId,
 };
 
+use crate::cargo::Carrying;
 use crate::geometry::{screen_near, screen_of, sides};
 use crate::input::{Pointer, TitleClicks, Touch};
 use crate::outbox::{MAX_WAITING, Outbox};
@@ -84,6 +85,10 @@ pub struct WindowManager {
     pub(crate) hand: Point,
     /// Dove dock e barra sanno che si trova ciò che l'utente trascina.
     pub(crate) carried: BTreeMap<WindowKey, Point>,
+    /// Ciò che trascina da una finestra di un'applicazione.
+    pub(crate) cargo: Option<Carrying>,
+    /// Ciò che la scrivania ha accettato e non ha ancora ricevuto.
+    pub(crate) accepted: Option<(ClientId, Cargo)>,
     pub(crate) sharing: Sharing,
     disconnected: Vec<ClientId>,
     /// Ultimo numero assegnato a un programma o a una memoria.
@@ -132,6 +137,8 @@ impl WindowManager {
             touch: Touch::default(),
             hand: Point::default(),
             carried: BTreeMap::new(),
+            cargo: None,
+            accepted: None,
             sharing: Sharing::default(),
             disconnected: Vec::new(),
             last_number: 0,
@@ -215,6 +222,7 @@ impl WindowManager {
         if self.is_desktop(client) {
             // La prossima scrivania non sa nulla.
             self.known_desktops = Desktops::default();
+            self.accepted = None;
         }
         self.clients.remove(&client);
         self.sharing.disconnect(client);
@@ -304,11 +312,14 @@ impl WindowManager {
             | Request::ShowDesktop(_)
             | Request::MoveToDesktop(..)
             | Request::ShowPreviews(..)
+            | Request::TakeCargo(_)
             | Request::Lock
                 if !self.is_desktop(client) =>
             {
                 return Err(Violation);
             }
+            Request::Carry(window, cargo) => self.carry(key(window), cargo),
+            Request::TakeCargo(destination) => self.take_cargo(client, destination),
             Request::NextKeyboard if !self.is_guard(client) => return Err(Violation),
             Request::NextKeyboard => {
                 let had_other = self.other_keyboard().is_some();
@@ -618,6 +629,9 @@ impl WindowManager {
         if has_recovered {
             for key in self.windows_of(client) {
                 self.interrupt_input(key);
+            }
+            if self.is_desktop(client) {
+                self.lose_cargo();
             }
             self.hover_if_idle();
         }

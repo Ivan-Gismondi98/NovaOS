@@ -16,7 +16,7 @@ mod view;
 mod window;
 
 pub use nova_display_protocol::{
-    Button, Cursor, KeyboardLayout, Message, Modifiers, ScreenInfo, TransparencyCost,
+    Button, Cargo, Cursor, KeyboardLayout, Load, Message, Modifiers, ScreenInfo, TransparencyCost,
 };
 pub use nova_icons::IconStore;
 pub use nova_theme as theme;

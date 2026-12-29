@@ -11,7 +11,7 @@ use nova_desktop::{Command, DockLook, End, Finder, Installed, Part, State};
 use nova_desktop_test::{CRASH, Notes, SIZE};
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{
-    Button, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
+    Button, Cargo, Configuration, EventKind, Image, KeyboardLayout, Modifiers, Panel, Phase, Point,
     Request, ScreenInfo, Shortcut, Size, Speech, Title, TransparencyCost, WindowId,
 };
 use nova_file_chooser::Chooser;
@@ -121,6 +121,8 @@ pub(crate) struct Picture {
     last: (Image, Vec<u8>),
     /// Programma per Linux, che disegna da sé.
     foreign: Option<Foreign>,
+    /// Ciò che il servizio sa di poter lasciare uscire.
+    cargo: Option<Cargo>,
 }
 
 impl Picture {
@@ -132,6 +134,7 @@ impl Picture {
             size: None,
             last: (Image::First, Vec::new()),
             foreign: None,
+            cargo: None,
         }
     }
 
@@ -155,6 +158,11 @@ impl Picture {
         if let Some(text) = self.view.take_description(app) {
             let request = Request::Describe(self.window, Speech::new(&text));
             desk.request(client, &request)?;
+        }
+        let cargo = self.view.cargo(app);
+        if cargo != self.cargo {
+            self.cargo = cargo;
+            desk.request(client, &Request::Carry(self.window, cargo))?;
         }
         self.view.draw(app)?;
         let pixels = self.view.image().ok_or("immagine assente")?.frame();
@@ -1006,6 +1014,17 @@ impl Session {
                 self.state.set_layout(layout, other);
                 continue;
             }
+            match event.kind {
+                EventKind::CargoOut(load) => {
+                    self.state.cargo_out(load);
+                    continue;
+                }
+                EventKind::CargoDropped => {
+                    self.state.cargo_dropped();
+                    continue;
+                }
+                _ => {}
+            }
             if let EventKind::Called(shortcut) = event.kind {
                 if let Some(part) = self.state.called(shortcut)
                     && let Some((picture, ..)) = &shell.parts[part as usize]
@@ -1327,7 +1346,11 @@ impl Session {
                 Command::AskToClose(number) => {
                     self.desk.request(client, &Request::AskToClose(number))?;
                 }
-                Command::SaveApplications | Command::SaveNotifications => {}
+                Command::SaveApplications | Command::SaveFolders | Command::SaveNotifications => {}
+                Command::TakeCargo(destination) => {
+                    self.desk
+                        .request(client, &Request::TakeCargo(destination))?;
+                }
                 Command::ShowDock(look) => {
                     shell.preview = look;
                     if let Some(style) = shell.current_style() {
@@ -1747,7 +1770,29 @@ impl Session {
     }
 
     fn lift(&mut self, (part, label): (Part, &str), to: Target<'_>, name: &str) -> Outcome {
-        let (x, y) = self.center(part, label)?;
+        let from = self.center(part, label)?;
+        self.lift_from(from, to, name)
+    }
+
+    /// Trascina un elemento fuori dalla finestra dell'applicazione in uso, e guarda prima di rilasciare.
+    pub(crate) fn carry_out(&mut self, label: &str, to: Target<'_>, name: &str) -> Outcome {
+        let from = self.find_in(Role::ListItem, label)?;
+        self.lift_from(from, to, name)?;
+        self.hold_button(false)
+    }
+
+    /// Lo stesso con un dito, che prima resta fermo.
+    pub(crate) fn carry_out_with_a_finger(
+        &mut self,
+        label: &str,
+        to: Target<'_>,
+        name: &str,
+    ) -> Outcome {
+        let from = self.find_in(Role::ListItem, label)?;
+        self.carry_finger(from, to, name)
+    }
+
+    fn lift_from(&mut self, (x, y): (i32, i32), to: Target<'_>, name: &str) -> Outcome {
         let (to_x, to_y) = self.target(to)?;
         self.point_at(x, y)?;
         self.hold_button(true)?;
@@ -1769,7 +1814,11 @@ impl Session {
         to: Target<'_>,
         name: &str,
     ) -> Outcome {
-        let (x, y) = self.center(part, label)?;
+        let from = self.center(part, label)?;
+        self.carry_finger(from, to, name)
+    }
+
+    fn carry_finger(&mut self, (x, y): (i32, i32), to: Target<'_>, name: &str) -> Outcome {
         let (to_x, to_y) = self.target(to)?;
         let touch = |session: &mut Self, action: &str, phase, (x, y), time| {
             let place = format!("{} {}", session.pixels(x), session.pixels(y));

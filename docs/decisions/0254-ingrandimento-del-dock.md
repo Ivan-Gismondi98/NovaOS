@@ -36,7 +36,9 @@ Misurato su Linux con lo stesso codice, nel contenitore di sviluppo, con uno sch
 | La scrivania disegna le icone cambiate | 0,5 ms | 1,2 ms |
 | Il servizio grafico le porta sullo schermo, vetro compreso | 0,3 ms | 0,5 ms |
 
-A 60 immagini al secondo il limite è 16,7 ms. Non comprende la consegna alla scheda grafica, e **su un computer fisico non è ancora misurato**.
+A 60 immagini al secondo il limite è 16,7 ms. Non comprende la consegna alla scheda grafica, e senza macchina virtuale non è ancora misurato.
+
+Su GhismoPC, il 28 dicembre 2026 in 4K, l'ingrandimento richiede al massimo 4,4 ms per immagine. Il Señor lo ha provato lì, in una macchina virtuale, e lo ha confermato.
 
 ## Alternative
 

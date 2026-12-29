@@ -52,6 +52,18 @@ Un'icona trascinata sul dock dall'elenco, dal launcher o dalle applicazioni aper
 
 *Schermate dello scenario `dock`, ritagliate e affiancate.*
 
+### Trascinare dalle finestre
+
+![In NOVA Pure una cartella trascinata da RustyFiles nel dock, che le fa posto accanto al Cestino; in NOVA Deep Blue una cartella trascinata con un dito sul Cestino, con la scritta «Sposta nel Cestino»](../design/prototipo/nova-os-dock-dalle-finestre.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+- Un'applicazione installata, da [RustyStore](rustystore.md), resta fissata dove la si lascia.
+- Una cartella dei documenti, da [RustyFiles](rustyfiles.md), resta accanto al Cestino: un clic la apre. Se ne tengono al massimo quattro.
+- Qualsiasi elemento di RustyFiles lasciato sul Cestino viene eliminato, e lì si può annullare. Da un disco esterno, che non ha un Cestino, RustyFiles chiede prima conferma.
+
+Una cartella si toglie trascinandola fuori dal dock o con Canc: i documenti restano dove sono. Finché non si lascia l'icona, la scrivania sa solo se è un'applicazione, una cartella o altri documenti, non il nome ([decisione 0267](../decisions/0267-trascinare-dalle-finestre.md)).
+
 ### Anteprime
 
 Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le anteprime delle sue finestre: al massimo sei, anche ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Il pannello resta mentre il puntatore va dall'icona alle anteprime, e si chiude poco dopo che le ha lasciate. Le disegna il servizio grafico, quindi la scrivania non ne conosce il contenuto ([decisione 0255](../decisions/0255-anteprime-dal-dock.md)). Le dita e la tastiera usano la [panoramica](../display/finestre.md#panoramica).
@@ -231,7 +243,7 @@ Lo scenario `ricerca-documenti`:
 Lo scenario `dock`:
 
 - `mario`, NOVA Pure con il mouse: apre un'applicazione dall'elenco, riduce a icona due finestre e le riapre dalle miniature, poi apre il Cestino, ne sposta dentro un documento e vede cambiare l'icona. Trascina un'applicazione dall'elenco al dock, un'altra in un posto diverso, ne riporta fuori una e annulla con Esc;
-- `anna`, NOVA Deep Blue con dock laterale e testo al 150%: fa le stesse cose con le dita e la tastiera. Tiene premuta un'icona dell'elenco e la trascina nel dock, poi ne toglie una.
+- `anna`, NOVA Deep Blue con dock laterale e testo al 150%: fa le stesse cose con le dita e la tastiera. Tiene premuta un'icona dell'elenco e la trascina nel dock, poi ne toglie una. Da RustyFiles trascina una cartella sul Cestino e un'altra nel dock.
 
 Lo scenario `notifiche`:
 
@@ -262,7 +274,7 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Ciò che si preme nell'istante prima che la ricerca compaia va alla finestra in uso.
 - Le applicazioni non hanno categorie, perché i pacchetti non le dichiarano.
 - Il Cestino si svuota solo da [RustyFiles](rustyfiles.md). Se lo cambia un altro programma, la sua icona nel dock si aggiorna entro un minuto.
-- Nel dock si trascinano le applicazioni dagli elenchi, non ancora dalle finestre, per esempio da RustyFiles. Con la tastiera servono la puntina del launcher o [Edit Mode](../design/NOVA_EDIT_MODE.md).
+- Dalle finestre si trascina nel dock solo da RustyFiles e RustyStore. Con la tastiera le applicazioni si aggiungono con la puntina del launcher o [Edit Mode](../design/NOVA_EDIT_MODE.md); una cartella si può aprire e togliere, non aggiungere.
 - Dai Controlli rapidi la rete non si spegne, e il volume torna al massimo a ogni accensione. Luminosità, Bluetooth e batteria non sono ancora disponibili.
 - Una versione nuova pronta per il riavvio è provata solo su Linux.
 - Le notifiche non hanno pulsanti o immagini.
@@ -272,5 +284,6 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Se nel dock manca lo spazio restano fuori prima le finestre ridotte a icona, che si trovano nel menu Finestre, poi le applicazioni chiuse. Il menu mostra dodici finestre.
 - La barra sta in alto o in basso, non di lato.
 - Le anteprime dal dock non si spengono, e da lì una finestra non si può chiudere.
-- L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. La fluidità su un computer fisico non è ancora misurata.
+- L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. In 4K, su GhismoPC, richiede al massimo 4,4 ms per immagine.
+- Con sei anteprime grandi insieme, in 4K, un'immagine richiede di solito 19,5 ms e al massimo 31,2: oltre i 16,7 ms necessari per 60 immagini al secondo ([misure](../decisions/0255-anteprime-dal-dock.md#costo)).
 - Barra e dock stanno sempre sul primo schermo, e sono opachi.

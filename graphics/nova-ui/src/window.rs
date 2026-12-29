@@ -6,7 +6,7 @@ use nova_display_client::{
     Area, Clipboard, Cursor, Display, EVENTS_LENGTH, Error, EventKind, Image, MAX_CLIPBOARD, Panel,
     Place, Size, Window, WindowId,
 };
-use nova_display_protocol::{Operation, Request, Speech};
+use nova_display_protocol::{Cargo, Operation, Request, Speech};
 use nova_renderer::Retained;
 use nova_rt::ipc::{Channel, wait};
 use nova_theme::base;
@@ -62,6 +62,8 @@ pub struct Surface {
     title: Option<String>,
     /// Appunti chiesti al servizio.
     clipboard: Option<Clipboard>,
+    /// Ciò che il servizio sa di poter lasciare uscire.
+    cargo: Option<Cargo>,
 }
 
 impl Surface {
@@ -74,6 +76,7 @@ impl Surface {
             cursor: Cursor::default(),
             title: None,
             clipboard: None,
+            cargo: None,
         }
     }
 
@@ -94,6 +97,7 @@ impl Surface {
     pub fn reopen(&mut self, display: &Display) -> Result<(), Error> {
         self.pending = Pending::default();
         self.clipboard = None;
+        self.cargo = None;
         self.cursor = Cursor::default();
         self.window.reopen(display)
     }
@@ -163,6 +167,11 @@ impl Surface {
         if let Some(text) = self.view.take_description(app) {
             let text = Speech::new(&text);
             display.send(&Request::Describe(self.window.id(), text), None)?;
+        }
+        let cargo = self.view.cargo(app);
+        if cargo != self.cargo {
+            self.cargo = cargo;
+            display.send(&Request::Carry(self.window.id(), cargo), None)?;
         }
         let Some(image) = self.window.drawable() else {
             return Ok(());

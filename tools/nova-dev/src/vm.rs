@@ -397,6 +397,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
         Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
+        Devices::Desktop(Script::Dock) => volume::check_dock(&work_dir.0)?,
         Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
         Devices::Desktop(Script::Vpn) => {
             network::check_vpn(&work_dir.0)?;

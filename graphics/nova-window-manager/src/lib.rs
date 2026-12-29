@@ -16,6 +16,7 @@
 
 extern crate alloc;
 
+mod cargo;
 mod desktop;
 mod desktops;
 mod geometry;

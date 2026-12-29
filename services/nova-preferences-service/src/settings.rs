@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use nova_audit_log::Result as Outcome;
 use nova_permissions::Owner;
 use nova_preferences::protocol::{Refusal, Request};
-use nova_preferences::{Applications, Gestures, Notifications, Preferences};
+use nova_preferences::{Applications, Folders, Gestures, Notifications, Preferences};
 use nova_program::files::{Error as FileError, FileError as Kind, Refusal as FileRefusal};
 use nova_rt::ipc::{Event, Handle};
 use nova_rt::{CallError, Rights};
@@ -79,6 +79,7 @@ pub struct Settings {
     guest_applications: Applications,
     guest_notifications: Notifications,
     guest_gestures: Gestures,
+    guest_folders: Folders,
     changes: Event,
     audit: Audit,
 }
@@ -92,6 +93,7 @@ impl Settings {
             guest_applications: Applications::initial(),
             guest_notifications: Notifications::default(),
             guest_gestures: Gestures::default(),
+            guest_folders: Folders::default(),
             changes: Event::new()?,
             audit: Audit::default(),
         })
@@ -115,6 +117,7 @@ impl Settings {
                     self.guest_applications = Applications::initial();
                     self.guest_notifications = Notifications::default();
                     self.guest_gestures = Gestures::default();
+                    self.guest_folders = Folders::default();
                 }
                 DONE
             }
@@ -167,6 +170,14 @@ impl Settings {
                     Err(_) => Err(Refusal::Invalid),
                 }
             }
+            (Client::Session(owner), Request::ReadFolders) => {
+                let text = self.folders(manager, owner)?.to_string();
+                Ok((Some(text), Attachment::Nothing))
+            }
+            (Client::Session(owner), Request::SaveFolders(text)) => match Folders::parse(text) {
+                Ok(folders) => saved(self.save_folders(owner, folders))?,
+                Err(_) => Err(Refusal::Invalid),
+            },
             (Client::Identity, Request::Delete(user)) => {
                 self.current.take_if(|(current, _)| *current == user);
                 self.files.remove(user)?;
@@ -265,6 +276,26 @@ impl Settings {
             Owner::User(user) => {
                 let text = notifications.to_string();
                 self.files.save(user, Document::Notifications, &text)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn folders(&mut self, manager: &mut Manager, owner: Owner) -> Result<Folders, Problem> {
+        let Owner::User(user) = owner else {
+            return Ok(self.guest_folders.clone());
+        };
+        let parse = |text: &str| Folders::parse(text).ok();
+        let found = self.load(manager, user, Document::Folders, parse)?;
+        Ok(found.unwrap_or_default())
+    }
+
+    fn save_folders(&mut self, owner: Owner, folders: Folders) -> Result<(), Problem> {
+        match owner {
+            Owner::Guest => self.guest_folders = folders,
+            Owner::User(user) => {
+                let text = folders.to_string();
+                self.files.save(user, Document::Folders, &text)?;
             }
         }
         Ok(())

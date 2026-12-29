@@ -13,6 +13,8 @@ Cerca, installa e aggiorna le applicazioni degli [archivi](archivi.md) che l'ute
 3. Con la password di un amministratore si installa insieme a ciò che le serve. Si può annullare.
 4. Se ci sono versioni nuove delle applicazioni installate, **Vedi gli aggiornamenti** le elenca e le installa insieme.
 
+Un'applicazione installata si può trascinare dall'elenco al [dock](scrivania.md#trascinare-dalle-finestre), con il mouse o tenendola ferma un istante con un dito. Quelle non ancora installate non si trascinano.
+
 Ogni applicazione chiede i permessi a chi la usa. Le notifiche e la scheda grafica sono concesse dall'inizio: la finestra lo dice prima, e ognuno può toglierle. Per rimuoverne una si usano le [Impostazioni](impostazioni.md), pagina «Applicazioni e permessi», da cui si installa anche un singolo file.
 
 **Nessun archivio è già presente**: NOVA OS non ne ha ancora uno proprio.
@@ -33,7 +35,7 @@ Di ogni archivio conserva il numero dell'ultimo elenco: il server non può offri
 ## Prove
 
 - **Su Linux:** la finestra con tastiera e mouse e con archivi finti. Campi errati, chiave sbagliata, server spento, disco pieno, password errata, utente non amministratore, applicazione di un altro autore, dipendenza mancante, aggiornamento interrotto a metà, annullamento, testo al 200% nella finestra più piccola.
-- **In QEMU, scenario `rustystore`:** `mario` prova un server con un certificato sconosciuto, che viene rifiutato, aggiunge l'archivio pubblicato da un server di prova, sbaglia la password, installa un'applicazione con ciò che le serve, ne aggiorna un'altra e apre quella nuova. `anna` non vede i suoi archivi. Ogni punto dello schermo si confronta con l'immagine attesa, poi Linux controlla il disco e il registro delle operazioni.
+- **In QEMU, scenario `rustystore`:** `mario` prova un server con un certificato sconosciuto, che viene rifiutato, aggiunge l'archivio pubblicato da un server di prova, sbaglia la password, installa un'applicazione con ciò che le serve, ne aggiorna un'altra, apre quella nuova e la trascina nel dock. `anna` non vede i suoi archivi. Ogni punto dello schermo si confronta con l'immagine attesa, poi Linux controlla il disco e il registro delle operazioni.
 
 ## Limiti attuali
 

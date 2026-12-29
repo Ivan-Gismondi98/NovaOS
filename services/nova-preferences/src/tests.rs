@@ -10,9 +10,9 @@ use nova_theme::{
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
-    Appearance, Applications, Component, Error, Gestures, Group, MAX_FAVORITES, MAX_MUTED,
-    MAX_RECENT, MAX_TEXT, Movable, NOON, Notifications, Order, Preferences, ProfileError, TimeZone,
-    Transparency, appearance,
+    Appearance, Applications, Component, Error, Folders, Gestures, Group, MAX_FAVORITES,
+    MAX_FOLDERS, MAX_MUTED, MAX_RECENT, MAX_TEXT, Movable, NOON, Notifications, Order, Preferences,
+    ProfileError, TimeZone, Transparency, Unplaced, appearance,
 };
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
@@ -798,4 +798,50 @@ fn parts_keep_their_order_within_a_group() {
         Movable::Quiet,
     ];
     assert!(order.of(Group::Controls).eq(controls));
+}
+
+#[test]
+fn folders_of_the_dock_never_leave_the_documents() {
+    let mut folders = Folders::default();
+    for path in ["Viaggi", "Foto/estate", "Ricette"] {
+        folders.place(path, MAX_FOLDERS).unwrap();
+    }
+    assert_eq!(folders.paths(), ["Viaggi", "Foto/estate", "Ricette"]);
+    folders.place("Ricette", 0).unwrap();
+    folders.place("Ricette", 0).unwrap();
+    folders.place("Viaggi", 3).unwrap();
+    assert_eq!(folders.paths(), ["Ricette", "Foto/estate", "Viaggi"]);
+    folders.remove(1);
+    folders.remove(9);
+    assert_eq!(folders.paths(), ["Ricette", "Viaggi"]);
+
+    let too_long = "a".repeat(231);
+    for path in [
+        "", "..", "a/../b", "/etc", "a/", "./a", " a", "a ", "a\nb", &too_long,
+    ] {
+        assert_eq!(folders.place(path, 0), Err(Unplaced::Path), "{path}");
+        let text = alloc::format!("versione = 1\ncartella = {path}\n");
+        assert!(
+            path.trim() != path || Folders::parse(&text).is_err(),
+            "{path}"
+        );
+    }
+    folders = Folders::default();
+    for number in 0..MAX_FOLDERS {
+        let path = alloc::format!("{number}{}", "è".repeat(114));
+        folders.place(&path, MAX_FOLDERS).unwrap();
+    }
+    assert_eq!(folders.place("altra", 0), Err(Unplaced::Full));
+    let text = folders.to_string();
+    assert!(text.len() <= MAX_TEXT);
+    assert_eq!(Folders::parse(&text), Ok(folders));
+    let request = Request::SaveFolders(&text);
+    let mut buffer = [0; MAX_TEXT];
+    let (kind, data) = request.encode(&mut buffer).unwrap();
+    assert_eq!(Request::decode(kind, data), Some(request));
+
+    let parse = |lines: &str| Folders::parse(&alloc::format!("versione = 1\n{lines}"));
+    assert_eq!(parse("domani = si"), Ok(Folders::default()));
+    assert_eq!(parse("cartella = a\ncartella = a"), Err(Error::Line));
+    assert_eq!(Folders::parse("cartella = a"), Err(Error::Version));
 }

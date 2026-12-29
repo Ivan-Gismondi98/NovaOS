@@ -17,7 +17,7 @@ use nova_package_protocol::{Application as Installed, Refusal};
 use nova_preferences::Preferences;
 use nova_repository::{Entry, Index};
 use nova_ui::core::{Role, SemanticNode};
-use nova_ui::{Application as _, View};
+use nova_ui::{Application as _, Cargo, Load, View};
 use rusty_store::{Archive, Failure, Installation, Job, Services, Store};
 
 const ENTER: u16 = 0x28;
@@ -519,4 +519,41 @@ fn an_isolated_engine_is_declared_before_installing() {
     window.press("Pagine");
     window.see("Pagine web");
     window.see("Contiene un motore isolato, senza rete né documenti");
+}
+
+#[test]
+fn only_what_is_installed_leaves_the_window() {
+    let mut window = Window::new(|_| {});
+    let mut dragged = |name: &str| {
+        window.reach(name);
+        let nodes = window.nodes();
+        let mut nodes = nodes.iter().filter(|node| node.role == Role::ListItem);
+        let node = nodes.find(|node| node.name.starts_with(name));
+        let center = node.unwrap().bounds.center();
+        let unit = Point::UNIT as f32;
+        let time = Duration::ZERO;
+        let position = Point {
+            x: (center.x * unit) as i32,
+            y: (center.y * unit) as i32,
+        };
+        window.send(EventKind::PointerMoved { time, position });
+        window.send(EventKind::PointerButton {
+            time,
+            button: Button::Primary,
+            is_pressed: true,
+        });
+        let position = Point { x: 5, y: 5 };
+        window.send(EventKind::PointerMoved { time, position });
+        let cargo = window.view.cargo(&window.store);
+        window.send(EventKind::PointerButton {
+            time,
+            button: Button::Primary,
+            is_pressed: false,
+        });
+        assert_eq!(window.view.cargo(&window.store), None);
+        cargo
+    };
+    assert_eq!(dragged("Editor"), Cargo::named(Load::Application, "editor"));
+    assert_eq!(dragged("Disegno"), None);
+    window.see("Editor");
 }

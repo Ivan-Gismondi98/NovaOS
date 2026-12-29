@@ -256,6 +256,13 @@ impl WindowManager {
         self.pointer.position
     }
 
+    /// Il puntatore o un dito è premuto nel contenuto di questa finestra.
+    pub(crate) fn is_held(&self, window: WindowKey) -> bool {
+        let grab = Some(Grab::Content(window));
+        self.pointer.grab == grab && !self.pointer.pressed.is_empty()
+            || self.touch.grab == grab && !self.touch.fingers.is_empty()
+    }
+
     pub(crate) fn is_pointer_grabbed(&self) -> bool {
         self.pointer.grab.is_some()
     }
@@ -329,6 +336,9 @@ impl WindowManager {
             self.pointer.pressed.retain(|pressed| *pressed != button);
         }
         if let Some(Grab::Content(window)) = self.pointer.grab {
+            if self.pointer.pressed.is_empty() {
+                self.drop_cargo(window);
+            }
             self.send_input(
                 window,
                 EventKind::PointerButton {
@@ -407,6 +417,7 @@ impl WindowManager {
             && let Grab::Content(window) = grab
             && self.pointer.inside == Some(window)
         {
+            self.forget_cargo(window);
             // Annulla i pulsanti premuti.
             self.pointer.inside = None;
             self.send_input(window, EventKind::PointerLeft);
@@ -451,6 +462,13 @@ impl WindowManager {
         }
         match self.touch.grab {
             Some(Grab::Content(window)) => {
+                if self.touch.fingers.is_empty() {
+                    if phase == Phase::Up {
+                        self.drop_cargo(window);
+                    } else {
+                        self.forget_cargo(window);
+                    }
+                }
                 if let Some(position) = self.inside(window, position) {
                     self.send_input(
                         window,
@@ -512,6 +530,7 @@ impl WindowManager {
     pub fn cancel_touch(&mut self, time: Duration) {
         let fingers = self.touch.fingers.clone();
         if let Some(Grab::Content(window)) = self.touch.grab {
+            self.forget_cargo(window);
             for (finger, position) in fingers {
                 if let Some(position) = self.inside(window, position) {
                     self.send_input(
@@ -782,6 +801,7 @@ impl WindowManager {
 
     /// La finestra non esiste più.
     pub(crate) fn forget_input(&mut self, window: WindowKey) {
+        self.forget_cargo(window);
         for grab in [&mut self.pointer.grab, &mut self.touch.grab] {
             if grab.is_some_and(|grab| grab.window() == Some(window)) {
                 *grab = Some(Grab::Nothing);
@@ -794,6 +814,7 @@ impl WindowManager {
 
     /// Dita e pulsanti premuti finora non riguardano ciò che si vede adesso.
     pub(crate) fn forget_presses(&mut self) {
+        self.cancel_cargo();
         self.pointer.title_click = None;
         for grab in [&mut self.pointer.grab, &mut self.touch.grab] {
             if grab.is_some() {
@@ -819,6 +840,7 @@ impl WindowManager {
         if self.touch.grab == Some(Grab::Content(window)) {
             self.cancel_touch(self.now);
         }
+        self.forget_cargo(window);
         if self.pointer.grab == Some(Grab::Content(window)) {
             self.pointer.grab = Some(Grab::Nothing);
         }
