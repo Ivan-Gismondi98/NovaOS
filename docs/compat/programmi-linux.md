@@ -139,11 +139,13 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Tastiera | Il carattere scritto è quello della disposizione scelta dall'utente, le scorciatoie seguono la tastiera americana |
 | Puntatore e tocco | Pulsanti, rotellina e dita. Chi non conosce il tocco riceve i movimenti del puntatore |
 | Appunti | Testi fino a 1 MiB, copiati e incollati con Ctrl+V. «Incolla» da un menu richiede il permesso di leggere gli appunti |
+| Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)) |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 
 Limiti:
 
-- niente X11, OpenGL, Vulkan, trascinamento e blocco del puntatore;
+- niente X11, OpenGL, Vulkan e blocco del puntatore;
+- non si trascina tra finestre diverse, né verso le applicazioni di NOVA OS o da queste;
 - immagini e testi con formattazione si copiano solo dentro lo stesso programma;
 - un menu non può uscire dalla finestra: si sposta o si accorcia;
 - le finestre appartengono al processo che si è collegato, non a quelli che avvia;
@@ -159,9 +161,9 @@ Limiti:
 - `cargo nova run --scenario linux-pacchetti`: la shell e le sue librerie installate come applicazione, con e senza il permesso di usare la rete;
 - `cargo nova run --scenario linux-comandi` e `linux-strumenti`: i [programmi di Ubuntu](programmi-provati.md), avviati da `bash`;
 - `cargo nova run --scenario linux-shell`: la shell `dash` e i comandi `cat`, `tr`, `wc` e `head` di Ubuntu eseguono uno script con cicli, funzioni, flussi, sostituzioni e segnali;
-- `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, e mille connessioni con richieste a caso, che non devono interrompere nulla;
+- `cargo test --package nova-linux-wayland`: finestra, tasti, tocco, appunti, trascinamento, e mille connessioni con richieste a caso, che non devono interrompere nulla;
 - `cargo test --package nova-linux-pulse`: riproduzione, ritardi, pausa, fine, posizioni, microfono negato, e duemila connessioni con richieste a caso;
-- `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
+- `cargo nova run --scenario linux-finestre`: un programma senza librerie grafiche apre una finestra dalla scrivania; testo, appunti, trascinamento, clic, tocco, menu, affiancamento e chiusura, confrontati pixel per pixel con ciò che deve apparire;
 - `cargo nova run --scenario linux-terminale`: `bash`, `less` e `nano` di Ubuntu usati da un [terminale](terminale.md);
 - `cargo nova run --scenario linux-rete`: con entrambe le librerie C e una rete simulata, connessioni e messaggi verso l'esterno, tempi massimi, connessioni rifiutate, nomi, servizi locali con IPv4 e IPv6 usati anche da un altro processo, un solo thread che serve più connessioni con `epoll`, e `select`; senza il canale la rete è negata;
 - `cargo nova run --scenario linux-audio`: suoni in quattro formati, scritti da un programma di prova, da `cat`, da `aplay` e con il protocollo di PulseAudio, confrontati campione per campione con ciò che esce dalla scheda; richieste errate e attese; microfono prima negato, poi registrato da `arecord`. Quello simulato è più veloce di uno vero, quindi la prova ammette che manchino periodi interi;

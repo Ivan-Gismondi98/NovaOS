@@ -13,6 +13,7 @@
 extern crate alloc;
 
 mod clipboard;
+mod drag;
 mod input;
 mod keymap;
 mod objects;
