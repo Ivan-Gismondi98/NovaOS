@@ -1422,6 +1422,7 @@ fn mario_file(session: &mut Session) -> Outcome {
     session.look("file-salvato")?;
     session.click_page((100, 145))?;
     session.browse("lungo.zip")?;
+    session.look("file-lungo")?;
     session.click_in(Role::Button, "Annulla")?;
     session.browse("Scarica - ")?;
     session.look("file-rifiutato")
