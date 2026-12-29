@@ -1,12 +1,16 @@
 //! Pagine che un processo può usare.
 
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::FrameAllocator;
 
 /// Segnala, insieme al numero delle pagine in uso, che il processo è terminato.
 const CLOSED: usize = 1 << (usize::BITS - 1);
+
+/// Vero quando almeno un [`Budget`] è uscito dai limiti di [`Budget::watch`]. Chi conta le pagine può tenere dei
+/// blocchi: qui lascia solo un segno, e chi avvisa il processo lo fa più tardi.
+pub static CROSSED: AtomicBool = AtomicBool::new(false);
 
 /// Limite di pagine di un processo. Le pagine concesse a un altro processo restano sottratte finché
 /// questo non termina; dopo, solo quelle ancora in uso, per esempio da un suo discendente o da chi
@@ -22,6 +26,16 @@ pub struct Budget {
     is_reserved: bool,
     limit: usize,
     used: AtomicUsize,
+    watch: Watch,
+}
+
+/// Pagine in uso oltre le quali avvisare, una volta sola.
+#[derive(Debug)]
+struct Watch {
+    low: AtomicUsize,
+    high: AtomicUsize,
+    is_armed: AtomicBool,
+    is_crossed: AtomicBool,
 }
 
 /// Pagine che chi condivide le proprie tiene per sé, al massimo.
@@ -39,6 +53,12 @@ impl Budget {
             is_reserved,
             limit: limit.min(CLOSED - 1),
             used: AtomicUsize::new(0),
+            watch: Watch {
+                low: AtomicUsize::new(0),
+                high: AtomicUsize::new(usize::MAX),
+                is_armed: AtomicBool::new(false),
+                is_crossed: AtomicBool::new(false),
+            },
         })
     }
 
@@ -72,6 +92,39 @@ impl Budget {
         self.used.load(Ordering::Relaxed) & !CLOSED
     }
 
+    /// Avvisa con [`CROSSED`] e [`Self::take_crossed`] appena le pagine in uso sono meno di `low` o più di `high`: anche
+    /// subito, se lo sono già. Vale una volta sola, e prende il posto della richiesta precedente.
+    pub fn watch(&self, low: usize, high: usize) {
+        let watch = &self.watch;
+        watch.is_armed.store(false, Ordering::SeqCst);
+        watch.is_crossed.store(false, Ordering::SeqCst);
+        watch.low.store(low, Ordering::SeqCst);
+        watch.high.store(high, Ordering::SeqCst);
+        watch.is_armed.store(true, Ordering::SeqCst);
+        // Chi conta le pagine prima le aggiunge e poi guarda se c'è una richiesta: uno dei due se ne accorge.
+        self.check(self.used.load(Ordering::SeqCst));
+    }
+
+    /// Vero, una volta sola, se i limiti di [`Self::watch`] sono stati superati.
+    #[must_use]
+    pub fn take_crossed(&self) -> bool {
+        self.watch.is_crossed.swap(false, Ordering::SeqCst)
+    }
+
+    fn check(&self, used: usize) {
+        let watch = &self.watch;
+        if !watch.is_armed.load(Ordering::SeqCst) {
+            return;
+        }
+        let used = used & !CLOSED;
+        let is_inside =
+            used >= watch.low.load(Ordering::SeqCst) && used <= watch.high.load(Ordering::SeqCst);
+        if !is_inside && watch.is_armed.swap(false, Ordering::SeqCst) {
+            watch.is_crossed.store(true, Ordering::SeqCst);
+            CROSSED.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Conta altre pagine, se il limite lo consente e il processo non è terminato.
     #[must_use]
     pub fn take(&self, pages: usize) -> bool {
@@ -94,13 +147,16 @@ impl Budget {
         {
             return false;
         }
-        let is_taken = self
+        let before = self
             .used
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            .try_update(Ordering::SeqCst, Ordering::Relaxed, |used| {
                 // Se il processo è terminato, `CLOSED` supera qualunque limite.
                 used.checked_add(pages).filter(|used| *used <= limit)
-            })
-            .is_ok();
+            });
+        if let Ok(before) = before {
+            self.check(before + pages);
+        }
+        let is_taken = before.is_ok();
         if let Some(companion) = self.companion()
             && !is_taken
         {
@@ -122,7 +178,8 @@ impl Budget {
     }
 
     pub fn give_back(&self, pages: usize) {
-        let before = self.used.fetch_sub(pages, Ordering::Relaxed);
+        let before = self.used.fetch_sub(pages, Ordering::SeqCst);
+        self.check(before - pages);
         if (before & CLOSED != 0 || !self.is_reserved)
             && let Some(parent) = &self.parent
         {
@@ -244,6 +301,33 @@ mod tests {
         let large = Budget::new(1 << 20);
         let child = large.share(usize::MAX);
         assert!(child.take((1 << 20) - MAX_MARGIN) && !child.take(1));
+    }
+
+    #[test]
+    fn crossing_a_limit_is_told_once() {
+        let parent = Budget::new(100);
+        let child = parent.share(100);
+        parent.watch(0, 50);
+        assert!(child.take(50) && !parent.take_crossed());
+        assert!(child.take(1));
+        assert!(CROSSED.load(Ordering::SeqCst));
+        assert!(parent.take_crossed() && !parent.take_crossed());
+        // Finché non si chiede di nuovo non si sa altro.
+        assert!(child.take(10) && !parent.take_crossed());
+        parent.watch(40, 80);
+        child.give_back(21);
+        assert!(!parent.take_crossed());
+        child.give_back(1);
+        assert!(parent.take_crossed());
+        // I limiti possono essere già superati.
+        parent.watch(0, 38);
+        assert!(parent.take_crossed());
+        // Un tentativo rifiutato non conta.
+        parent.watch(0, 60);
+        assert!(!child.take(80) && !parent.take_crossed());
+        parent.watch(0, usize::MAX);
+        child.give_back(39);
+        assert!(!parent.take_crossed());
     }
 
     #[test]

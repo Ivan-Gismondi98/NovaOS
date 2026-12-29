@@ -13,7 +13,7 @@ mod budget;
 mod frames;
 mod ranges;
 
-pub use budget::Budget;
+pub use budget::{Budget, CROSSED};
 pub use frames::{FrameAllocator, FreeError, bitmap_words};
 pub use ranges::{MAX_FREE_RANGES, RangeAllocator, RangeError};
 
