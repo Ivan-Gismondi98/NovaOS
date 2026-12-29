@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 304 voci, 8 sono complete, 228 funzionano solo in QEMU e 68 sono da fare.
+Su 307 voci, 8 sono complete, 230 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -45,7 +45,7 @@ Su 304 voci, 8 sono complete, 228 funzionano solo in QEMU e 68 sono da fare.
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
-| 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
+| 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 31% | 0 | 5 | 3 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
@@ -53,7 +53,7 @@ Su 304 voci, 8 sono complete, 228 funzionano solo in QEMU e 68 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `████░░░░░░` 40% | 0 | 8 | 2 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `██░░░░░░░░` 26% | 0 | 8 | 7 | 8 | in corso |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 30% | 0 | 9 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
 | 18 | ARM64 | `░░░░░░░░░░` 0% | 0 | 0 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -609,6 +609,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Una risorsa non concessa non è raggiungibile: l'applicazione non riceve alcun mezzo per chiederla.
 - Password e chiavi affidate al sistema sono cifrate e si aprono solo con la password dell'utente.
 - Un registro locale conserva le operazioni importanti per la sicurezza.
+- Con Secure Boot il computer rifiuta un programma di avvio, un kernel o un driver di avvio alterati, e se una versione del sistema ha il caricatore manomesso parte l'altra. Per ora funziona **solo in QEMU con chiavi di prova**: nessun disco che si può creare oggi è firmato.
 
 ![RustySecurity in NOVA OS: le protezioni del computer e il registro delle operazioni, con un accesso non riuscito](docs/design/prototipo/nova-os-sicurezza.jpg)
 
@@ -622,9 +623,9 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** i file dell'utente non sono cifrati.
+**Limiti:** i file dell'utente non sono cifrati. Neanche con Secure Boot si controllano, all'avvio, i servizi e i programmi del volume del sistema.
 
-**Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [RustySecurity](docs/apps/rustysecurity.md) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
+**Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [RustySecurity](docs/apps/rustysecurity.md) · [avvio protetto](docs/boot/versioni-del-sistema.md#avvio-protetto) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->
 
 <!-- area: browser -->
@@ -634,7 +635,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 *Schermate reali in QEMU, affiancate, con password inventate.*
 
-RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva e si riprende da un disco esterno, ed è compreso nelle copie di sicurezza. **È una versione di prova:** la cifratura attende il controllo di un esperto.
+RustyVault conserva le password in un archivio cifrato, che si apre con una password principale o con una chiave di recupero. Si chiude dopo cinque minuti, non ha la rete e toglie dagli appunti una password copiata dopo un minuto. L'archivio cifrato si salva dove vuoi ed è compreso nelle copie di sicurezza. Su un altro computer lo riprendi da una copia, che RustyVault rifiuta se è alterata. **È una versione di prova:** la cifratura attende il controllo di un esperto.
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](docs/design/prototipo/nova-os-browser.jpg)
 

@@ -16,13 +16,13 @@ use crate::scenario::{Devices, Interface, Medium, Scenario, Second};
 use crate::{
     Error, backups, components, desktop, disk, external, hotplug, input, installation, installed,
     interaction, known_cards, linux, messages, network, portable, preferences, qmp, repairs,
-    screen, sdk, sharing, sound, std_library, timing, usb, volume, windows,
+    screen, sdk, secure_boot, sharing, sound, std_library, timing, usb, volume, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
 /// Percorsi del pacchetto `ovmf` di Ubuntu 24.04.
 const UBUNTU_OVMF_CODE: &str = "/usr/share/OVMF/OVMF_CODE_4M.fd";
-const UBUNTU_OVMF_VARS: &str = "/usr/share/OVMF/OVMF_VARS_4M.fd";
+pub(crate) const UBUNTU_OVMF_VARS: &str = "/usr/share/OVMF/OVMF_VARS_4M.fd";
 /// OVMF lo scrive sulla seriale quando passa il controllo alla prima voce di avvio.
 const FIRMWARE_READY: &[u8] = b"BdsDxe: starting";
 /// Dispositivo con cui Linux offre KVM.
@@ -68,6 +68,7 @@ pub(crate) fn boot(
         volume::expect_transparency();
     }
     let work_dir = WorkDir::create()?;
+    let mut protected = None;
     match scenario.devices {
         Devices::Disks(_) | Devices::UsbDisks | Devices::Usb2Disks => disk::create(&work_dir.0)?,
         Devices::ExternalDisks => external::create(&work_dir.0)?,
@@ -197,6 +198,16 @@ pub(crate) fn boot(
         Devices::Repository => {
             volume::create_repository(&work_dir.0, &std_library::programs()?)?;
         }
+        Devices::Slots(Second::Signed) => {
+            let programs = std_library::programs()?;
+            protected = Some(secure_boot::prepare(
+                options,
+                &work_dir.0,
+                image,
+                scenario,
+                &programs,
+            )?);
+        }
         Devices::Slots(second) => {
             let programs = std_library::programs()?;
             installed::create(&work_dir.0, image, &programs, second)?;
@@ -246,6 +257,7 @@ pub(crate) fn boot(
         Devices::Sound | Devices::HdaSound => sound::create(&work_dir.0)?,
         _ => {}
     }
+    let options = protected.as_ref().unwrap_or(options);
     let started = Instant::now();
     let qemu = start(options, &work_dir, &log, Some((image, scenario)))?;
     let check: Option<Function> = match scenario.devices {
@@ -287,6 +299,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Photos) => Some(desktop::check_photos),
         Devices::Desktop(Script::Store) => Some(desktop::check_store),
         Devices::Desktop(Script::Vault) => Some(desktop::check_vault),
+        Devices::Desktop(Script::VaultCopy) => Some(desktop::check_vault_copy),
         Devices::Desktop(Script::Monitor) => Some(desktop::check_monitor),
         Devices::Desktop(Script::Shot) => Some(desktop::check_shot),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
@@ -337,6 +350,8 @@ pub(crate) fn boot(
         // L'emulazione prepara la voce naturale molto più lentamente di un processore vero.
         Devices::Desktop(Script::NaturalVoice) => 1500,
         Devices::Desktop(Script::SlowVoice) => 300,
+        // Ricavare una chiave da una password è lento di proposito, e in emulazione ancora di più.
+        Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
         Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
@@ -401,6 +416,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Search) => installed::check(&work_dir.0, Second::Announced)?,
         Devices::Desktop(Script::Store) => volume::check_store(&work_dir.0)?,
         Devices::Desktop(Script::Vault) => volume::check_vault(&work_dir.0)?,
+        Devices::Desktop(Script::VaultCopy) => volume::check_vault_copy(&work_dir.0)?,
         Devices::Desktop(Script::Dock) => volume::check_dock(&work_dir.0)?,
         Devices::Desktop(Script::Packages) => volume::check_chosen_packages(&work_dir.0)?,
         Devices::Desktop(Script::Vpn) => {
@@ -765,6 +781,12 @@ fn qemu_args(
     };
     args.extend(["-m", memory].map(OsString::from));
     if let Some((image, scenario)) = image {
+        if scenario.devices == Devices::Slots(Second::Signed) {
+            // Solo il firmware può cambiare le proprie variabili, e quindi le chiavi.
+            let is_protected = "driver=cfi.pflash01,property=secure,value=on";
+            args.extend(["-global", is_protected].map(OsString::from));
+            args.extend(["-global", "ICH9-LPC.disable_s3=1"].map(OsString::from));
+        }
         if scenario.optional_data {
             // La scheda grafica esiste, ma nessuna finestra ne mostra il contenuto.
             args.extend(["-device", "VGA"].map(OsString::from));
@@ -1740,6 +1762,79 @@ fn wait_for_shutdown(
     }
 }
 
+/// Avvia la macchina e la ferma appena sulla seriale sono comparsi i messaggi attesi, nell'ordine indicato. Fallisce se
+/// compare quello vietato, anche poco dopo.
+pub(crate) fn expect_messages(
+    options: &VmOptions,
+    directory: &Path,
+    log: &Path,
+    image: (&Path, &Scenario),
+    expected: &[&str],
+    forbidden: &str,
+) -> Result<(), Error> {
+    /// Un avvio che non si è fermato prosegue entro questo tempo.
+    const AFTER: Duration = Duration::from_secs(5);
+    match fs::remove_file(log) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    let mut qemu = start_in(options, directory, log, Some(image), |_, args| args)?;
+    let started = Instant::now();
+    let mut found = None;
+    loop {
+        let exit = qemu.0.try_wait()?;
+        let output = read_log(log)?;
+        let text = plain(&output);
+        if text.contains(forbidden) {
+            return Err(format!("è comparso \"{forbidden}\"{}", log_tail(&output)).into());
+        }
+        let mut rest = Some(text.as_str());
+        for message in expected {
+            rest = rest.and_then(|rest| Some(rest.split_once(message)?.1));
+        }
+        if rest.is_some() {
+            let found = *found.get_or_insert_with(Instant::now);
+            if exit.is_some() || found.elapsed() >= AFTER {
+                return Ok(());
+            }
+        }
+        if let Some(status) = exit {
+            return Err(format!("QEMU è terminato ({status}){}", log_tail(&output)).into());
+        }
+        if found.is_none() && started.elapsed() >= options.timeout {
+            return Err(format!(
+                "messaggi {expected:?} assenti dopo {} secondi{}",
+                options.timeout.as_secs(),
+                log_tail(&output)
+            )
+            .into());
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
+/// Testo della seriale, senza le sequenze con cui il firmware sposta il cursore. Tornando a sinistra si va a capo.
+pub(crate) fn plain(output: &[u8]) -> String {
+    let source = String::from_utf8_lossy(output);
+    let mut parts = source.split("\u{1b}[");
+    let mut text: String = parts.next().unwrap_or_default().into();
+    for part in parts {
+        let end = part.find(|character: char| character.is_ascii_alphabetic());
+        let (command, rest) = part.split_at(end.map_or(part.len(), |end| end + 1));
+        if command.ends_with(";01H") && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(rest);
+    }
+    text.retain(|character| character == '\n' || !character.is_control());
+    text
+}
+
+/// Come [`plain`], da un file.
+pub(crate) fn readable_log(log: &Path) -> Result<String, Error> {
+    Ok(plain(&read_log(log)?))
+}
+
 fn read_log(log: &Path) -> io::Result<Vec<u8>> {
     match fs::read(log) {
         // QEMU crea il file dopo l'avvio.
@@ -1749,11 +1844,7 @@ fn read_log(log: &Path) -> io::Result<Vec<u8>> {
 }
 
 fn log_tail(output: &[u8]) -> String {
-    // Il firmware scrive sequenze che cancellano lo schermo: si tolgono i caratteri di controllo.
-    let text: String = String::from_utf8_lossy(output)
-        .chars()
-        .filter(|character| *character == '\n' || !character.is_control())
-        .collect();
+    let text = plain(output);
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
         return ". La seriale è vuota".into();
@@ -1809,6 +1900,14 @@ impl Drop for WorkDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_movements_are_not_text() {
+        let output =
+            b"\x1b[2J\x1b[01;01H\x1b[=3hSt\x1b[01;02Ha\x1b[01;03Hto\r\n\x1b[02;01H\x1b[02;01Hfine";
+        assert_eq!(plain(output), "\nStato\nfine");
+        assert_eq!(plain(b"testo\x1b[2"), "testo");
+    }
 
     #[test]
     fn runs_started_at_the_same_time_use_different_directories() {

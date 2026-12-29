@@ -38,6 +38,7 @@ mod repository;
 mod scenario;
 mod screen;
 mod sdk;
+mod secure_boot;
 mod sharing;
 mod sound;
 mod std_library;

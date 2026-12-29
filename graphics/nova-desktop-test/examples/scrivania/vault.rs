@@ -1,37 +1,41 @@
 //! Archivio di password per RustyVault, vuoto all'inizio. La chiave di recupero cambia ogni volta, come nella macchina
 //! virtuale: nelle immagini non si confronta.
 
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, Read};
+use std::rc::Rc;
 use std::time::Duration;
 
+use nova_file_choice::Wanted;
+use nova_password_archive::MAX_FILE;
 use nova_ui::core::{Rect, SemanticNode};
 use rusty_vault::{Answer, Services};
 
 use crate::services as desktop;
 
+/// Il file sul disco, che resta quando la finestra si chiude.
+pub(crate) type Stored = Rc<RefCell<Option<Vec<u8>>>>;
+
 pub(crate) struct Safe {
-    file: Option<Vec<u8>>,
+    file: Stored,
     /// La scrivania, che apre la finestra per scegliere dove salvare.
     desktop: desktop::Services,
 }
 
 impl Safe {
-    pub(crate) fn new(desktop: desktop::Services) -> Self {
-        Self {
-            file: None,
-            desktop,
-        }
+    pub(crate) fn new(desktop: desktop::Services, file: Stored) -> Self {
+        Self { file, desktop }
     }
 }
 
 impl Services for Safe {
     fn read(&mut self) -> io::Result<Option<Vec<u8>>> {
-        Ok(self.file.clone())
+        Ok(self.file.borrow().clone())
     }
 
     fn save(&mut self, file: &[u8]) -> io::Result<()> {
-        self.file = Some(file.to_vec());
+        *self.file.borrow_mut() = Some(file.to_vec());
         Ok(())
     }
 
@@ -49,10 +53,17 @@ impl Services for Safe {
     }
 
     fn ask_copy(&mut self) -> Result<(), String> {
-        Err("La prova non usa copie.".into())
+        let length = u32::try_from(MAX_FILE).ok();
+        let wanted = length.and_then(|length| Wanted::new(&["vault"], length));
+        let wanted = wanted.ok_or("richiesta errata")?;
+        self.desktop.ask_file(rusty_vault::TITLE, wanted);
+        Ok(())
     }
 
     fn answer(&mut self) -> Option<Answer> {
+        if let Some(chosen) = self.desktop.take_chosen() {
+            return Some(chosen.map_or(Answer::Cancelled, |file| Answer::Copy(file.content)));
+        }
         let saved = self.desktop.take_saved()?;
         Some(saved.map_or(Answer::Cancelled, Answer::Saved))
     }

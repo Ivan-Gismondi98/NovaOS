@@ -37,6 +37,44 @@ const DATA: usize = 6;
 const FIRST: [u32; 3] = [1, 0, 0];
 const SECOND: [u32; 3] = [1, 1, 0];
 
+/// Partizione che la prova dell'avvio protetto altera, vedere `secure_boot`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// Programma che sceglie la versione.
+    Selector,
+    State,
+    Boot(Slot),
+    Data,
+}
+
+impl Part {
+    fn index(self) -> usize {
+        match self {
+            Self::Selector => SELECTOR,
+            Self::State => STATE,
+            Self::Boot(Slot::A) => SYSTEMS[0][0],
+            Self::Boot(Slot::B) => SYSTEMS[1][0],
+            Self::Data => DATA,
+        }
+    }
+}
+
+pub(crate) fn read_part(directory: &Path, part: Part) -> Result<Vec<u8>, Error> {
+    let range = range(part.index());
+    let mut content = vec![0; (range.end - range.start) as usize];
+    File::open(disk::path(directory, 0))?.read_exact_at(&mut content, range.start)?;
+    Ok(content)
+}
+
+pub(crate) fn write_part(directory: &Path, part: Part, content: &[u8]) -> Result<(), Error> {
+    let range = range(part.index());
+    if content.len() as u64 != range.end - range.start {
+        return Err(format!("contenuto di lunghezza errata per {part:?}").into());
+    }
+    let disk = File::options().write(true).open(disk::path(directory, 0))?;
+    Ok(disk.write_all_at(content, range.start)?)
+}
+
 /// Byte occupati da una partizione.
 fn range(index: usize) -> std::ops::Range<u64> {
     let before: u64 = LAYOUT[..index].iter().map(|(_, size, _)| size).sum();
@@ -95,7 +133,12 @@ pub(crate) fn create(
     }
     format(SYSTEMS[0][1], &system)?;
     match second {
-        Second::Works | Second::Damaged | Second::Failed | Second::Chosen | Second::Announced => {}
+        Second::Works
+        | Second::Signed
+        | Second::Damaged
+        | Second::Failed
+        | Second::Chosen
+        | Second::Announced => {}
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
@@ -238,6 +281,7 @@ fn publish(folder: &Path, image: &[u8]) -> Result<(), Error> {
 pub(crate) fn check(directory: &Path, second: Second) -> Result<(), Error> {
     let (expected, status) = match second {
         Second::Works
+        | Second::Signed
         | Second::Downloaded
         | Second::Chosen
         | Second::Published

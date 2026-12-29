@@ -362,8 +362,13 @@ impl Vault {
                 self.error = Some((field, text::explain(Error::Key).into()));
             }
             Err(error) => {
-                self.is_damaged |= error == Error::Damaged && self.copy.is_none();
-                self.message = Some(text::explain(error).into());
+                let is_damaged = error == Error::Damaged;
+                self.is_damaged |= is_damaged && self.copy.is_none();
+                self.message = Some(if is_damaged && self.copy.is_some() {
+                    text::DAMAGED_COPY.into()
+                } else {
+                    text::explain(error).into()
+                });
             }
         }
     }

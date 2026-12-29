@@ -1,0 +1,404 @@
+//! Avvio protetto con Secure Boot, provato con chiavi create apposta per ogni esecuzione. Decisione 0280.
+//!
+//! Le chiavi private stanno nella cartella temporanea della prova e si eliminano con essa. Nessuna entra nel
+//! repository, in un'immagine o nel firmware di un computer vero.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use nova_boot_slots::Slot;
+
+use crate::cli::VmOptions;
+use crate::installed::{self, Part};
+use crate::scenario::{Scenario, Second};
+use crate::{Error, image, limine, vm};
+
+/// Codice di OVMF che impone Secure Boot, dal pacchetto `ovmf` di Ubuntu 24.04.
+const FIRMWARE: &str = "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd";
+/// Proprietario delle chiavi nelle variabili del firmware: un identificatore qualsiasi.
+const OWNER: &str = "4e4f5641-0000-4000-8000-000000000001";
+/// Chiavi del firmware: quella del computer, quella che può cambiare gli elenchi e quella che firma i programmi.
+const KEYS: [&str; 3] = ["PK", "KEK", "db"];
+/// Firma programmi, ma il firmware non la conosce.
+const STRANGER: &str = "sconosciuta";
+
+/// Il firmware rifiuta un programma. È ciò che OVMF scrive quando la firma non va bene.
+const DENIED: &str = "Access Denied";
+const KERNEL_STARTED: &str = "kernel avviato";
+const SELECTOR_STARTED: &str = "NOVA OS: avvio della versione";
+
+const LOADER_FILE: &str = "::/nova/avvio.efi";
+const SELECTOR_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
+const CONFIG_FILE: &str = "::/nova/limine.conf";
+const KERNEL_FILE: &str = "/nova/kernel.elf";
+const MODULE_FILE: &str = "/nova/sistema.elf";
+
+/// Chiavi della prova e strumenti che le usano.
+struct Signer {
+    directory: PathBuf,
+    enroller: PathBuf,
+}
+
+impl Signer {
+    fn create(directory: &Path, output: &Path) -> Result<Self, Error> {
+        let directory = directory.join("chiavi");
+        fs::create_dir(&directory)?;
+        let signer = Self {
+            enroller: limine::enroller(output)?,
+            directory,
+        };
+        for name in KEYS.into_iter().chain([STRANGER]) {
+            quiet(
+                Command::new("openssl")
+                    .args(["req", "-new", "-x509", "-newkey", "rsa:2048", "-noenc"])
+                    .args(["-sha256", "-days", "2", "-subj"])
+                    .arg(format!("/CN=NOVA OS, chiave di prova {name}/"))
+                    .arg("-keyout")
+                    .arg(signer.key(name))
+                    .arg("-out")
+                    .arg(signer.certificate(name)),
+            )?;
+        }
+        Ok(signer)
+    }
+
+    fn key(&self, name: &str) -> PathBuf {
+        self.directory.join(format!("{name}.key"))
+    }
+
+    fn certificate(&self, name: &str) -> PathBuf {
+        self.directory.join(format!("{name}.crt"))
+    }
+
+    /// Variabili del firmware con le chiavi della prova, e nessun'altra.
+    fn write_variables(&self, template: &Path) -> Result<PathBuf, Error> {
+        let output = self.directory.join("variabili.fd");
+        let mut command = Command::new("virt-fw-vars");
+        command.arg("--input").arg(template);
+        command.arg("--output").arg(&output);
+        for (option, name) in ["--set-pk", "--add-kek", "--add-db"].into_iter().zip(KEYS) {
+            command.args([option, OWNER]).arg(self.certificate(name));
+        }
+        quiet(command.args(["--no-microsoft", "--secure-boot"]))?;
+        Ok(output)
+    }
+
+    /// Firma un programma, e controlla la firma prima di usarlo.
+    fn sign(&self, name: &str, source: &Path, output: &Path) -> Result<(), Error> {
+        quiet(
+            Command::new("sbsign")
+                .arg("--key")
+                .arg(self.key(name))
+                .arg("--cert")
+                .arg(self.certificate(name))
+                .arg("--output")
+                .args([output, source]),
+        )?;
+        quiet(
+            Command::new("sbverify")
+                .arg("--cert")
+                .arg(self.certificate(name))
+                .arg(output),
+        )
+    }
+
+    /// Lega Limine alla configurazione, e la configurazione ai file che nomina. Poi firma Limine.
+    ///
+    /// `change` può togliere qualcosa dalla configurazione prima della firma.
+    fn protect(&self, volume: &Path, change: impl Fn(String) -> String) -> Result<(), Error> {
+        let work = self.directory.join("volume");
+        fs::create_dir_all(&work)?;
+        let config = work.join("limine.conf");
+        read(volume, CONFIG_FILE, &config)?;
+        let text = with_hashes(&fs::read_to_string(&config)?, |path| {
+            let file = work.join("file");
+            read(volume, &format!("::{path}"), &file)?;
+            blake2(&file)
+        })?;
+        fs::write(&config, change(text))?;
+        write(volume, &config, CONFIG_FILE)?;
+
+        let loader = work.join("limine.efi");
+        read(volume, LOADER_FILE, &loader)?;
+        quiet(
+            Command::new(&self.enroller)
+                .arg("enroll-config")
+                .arg(&loader)
+                .arg(blake2(&config)?),
+        )?;
+        let signed = work.join("limine-firmato.efi");
+        self.sign(KEYS[2], &loader, &signed)?;
+        write(volume, &signed, LOADER_FILE)
+    }
+}
+
+/// Aggiunge a ogni file nominato dalla configurazione di Limine la sua impronta.
+fn with_hashes(
+    config: &str,
+    mut hash: impl FnMut(&str) -> Result<String, Error>,
+) -> Result<String, Error> {
+    // I motivi di un rifiuto si leggono sulla seriale.
+    let mut text = String::from("serial: yes\n");
+    for line in config.lines() {
+        text.push_str(line);
+        if let Some((_, path)) = line.split_once("path: boot():") {
+            text.push('#');
+            text.push_str(&hash(path)?);
+        }
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+/// Impronta con cui Limine controlla i file.
+fn blake2(file: &Path) -> Result<String, Error> {
+    // Il file passa dallo standard input, così il nome non compare nel risultato.
+    let output = Command::new("b2sum")
+        .stdin(fs::File::open(file)?)
+        .output()
+        .map_err(|error| format!("impossibile avviare b2sum: {error}"))?;
+    let text = String::from_utf8(output.stdout)?;
+    match text.split_ascii_whitespace().next() {
+        Some(hash) if output.status.success() && hash.len() == 128 => Ok(hash.to_owned()),
+        _ => Err(format!("b2sum non riuscito ({})", output.status).into()),
+    }
+}
+
+/// Esegue uno strumento, e ne mostra i messaggi solo se fallisce.
+fn quiet(command: &mut Command) -> Result<(), Error> {
+    let name = command.get_program().display().to_string();
+    let output = command.output().map_err(|error| {
+        format!(
+            "impossibile avviare {name}: {error}. Per questa prova servono i pacchetti openssl, sbsigntool e \
+             python3-virt-firmware"
+        )
+    })?;
+    if !output.status.success() {
+        let messages = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("{name} non riuscito ({}): {messages}", output.status).into());
+    }
+    Ok(())
+}
+
+fn read(volume: &Path, path: &str, target: &Path) -> Result<(), Error> {
+    let options = [OsStr::new("-n"), OsStr::new("-o"), OsStr::new(path)];
+    image::mtools(
+        "mcopy",
+        volume,
+        options.into_iter().chain([target.as_os_str()]),
+    )
+}
+
+fn write(volume: &Path, source: &Path, path: &str) -> Result<(), Error> {
+    image::mtools(
+        "mcopy",
+        volume,
+        [OsStr::new("-o"), source.as_os_str(), OsStr::new(path)],
+    )
+}
+
+/// Cambia un byte a metà di un file del volume, senza cambiarne la lunghezza.
+fn alter(signer: &Signer, volume: &Path, path: &str) -> Result<(), Error> {
+    let file = signer.directory.join("alterato");
+    read(volume, path, &file)?;
+    let mut content = fs::read(&file)?;
+    let middle = content.len() / 2;
+    *content.get_mut(middle).ok_or("file vuoto")? ^= 1;
+    fs::write(&file, content)?;
+    write(volume, &file, path)
+}
+
+/// Un disco che il computer deve rifiutare, in tutto o in parte.
+struct Refusal {
+    name: &'static str,
+    part: Part,
+    /// Contenuto della partizione.
+    volume: PathBuf,
+    /// Messaggi attesi, in ordine.
+    expected: &'static [&'static str],
+    /// Ciò che non deve partire.
+    forbidden: &'static str,
+}
+
+/// Prepara un disco con le due versioni firmate, prova che le alterazioni si rifiutano e lascia il disco intatto.
+/// Restituisce le opzioni con cui avviarlo.
+pub(crate) fn prepare(
+    options: &VmOptions,
+    directory: &Path,
+    boot_image: &Path,
+    scenario: &Scenario,
+    programs: &[(&str, PathBuf)],
+) -> Result<VmOptions, Error> {
+    let output = boot_image.parent().ok_or("immagine senza cartella")?;
+    let signer = Signer::create(directory, output)?;
+    let template = options.ovmf_vars.clone();
+    let template = template.unwrap_or_else(|| vm::UBUNTU_OVMF_VARS.into());
+    let options = VmOptions {
+        ovmf_code: Some(FIRMWARE.into()),
+        ovmf_vars: Some(signer.write_variables(&template)?),
+        timeout: options.timeout,
+        kvm: options.kvm,
+        debugger: None,
+    };
+
+    let copy = |source: &Path, name: &str| -> Result<PathBuf, Error> {
+        let target = directory.join(name);
+        fs::copy(source, &target)?;
+        Ok(target)
+    };
+    let unsigned = image::selector_path(boot_image);
+    let signed = copy(boot_image, "firmata.img")?;
+    let plain_config = copy(boot_image, "senza-impronta.img")?;
+    signer.protect(&signed, |text| text)?;
+    // Come se chi prepara la versione avesse dimenticato l'impronta del kernel.
+    signer.protect(&plain_config, |text| {
+        let lines = text.lines().map(|line| match line.split_once('#') {
+            Some((path, _)) if path.ends_with(KERNEL_FILE) => path,
+            _ => line,
+        });
+        lines.map(|line| format!("{line}\n")).collect()
+    })?;
+    let program = signer.directory.join("scelta.efi");
+    read(&unsigned, SELECTOR_FILE, &program)?;
+    let with_selector = |key: &str, name: &str| -> Result<PathBuf, Error> {
+        let target = copy(&unsigned, name)?;
+        let output = signer.directory.join("scelta-firmata.efi");
+        signer.sign(key, &program, &output)?;
+        write(&target, &output, SELECTOR_FILE)?;
+        Ok(target)
+    };
+    // Lo stesso nome che avrebbe accanto a `signed`.
+    let selector = with_selector(KEYS[2], "firmata.scelta.img")?;
+    installed::create(directory, &signed, programs, Second::Signed)?;
+
+    let altered = |source: &Path, name: &str, path: &str| -> Result<PathBuf, Error> {
+        let target = copy(source, name)?;
+        alter(&signer, &target, path)?;
+        Ok(target)
+    };
+    let second = Part::Boot(Slot::B);
+    let inside = |path: &str| format!("::{path}");
+    let refusals = [
+        Refusal {
+            name: "programma di scelta senza firma",
+            part: Part::Selector,
+            volume: unsigned.clone(),
+            expected: &[DENIED],
+            forbidden: SELECTOR_STARTED,
+        },
+        Refusal {
+            name: "programma di scelta firmato da altri",
+            part: Part::Selector,
+            volume: with_selector(STRANGER, "estranea.scelta.img")?,
+            expected: &[DENIED],
+            forbidden: SELECTOR_STARTED,
+        },
+        Refusal {
+            name: "programma di scelta alterato",
+            part: Part::Selector,
+            volume: altered(&selector, "alterata.scelta.img", SELECTOR_FILE)?,
+            expected: &[DENIED],
+            forbidden: SELECTOR_STARTED,
+        },
+        // Il programma di scelta passa all'altra versione, la cui firma è buona.
+        Refusal {
+            name: "caricatore alterato",
+            part: second,
+            volume: altered(&signed, "caricatore.img", LOADER_FILE)?,
+            expected: &[
+                "NOVA OS: avvio della versione 1.1.0, posto B",
+                "NOVA OS: avvio non riuscito (ACCESS_DENIED)",
+                "NOVA OS: avvio della versione 1.0.0, posto A",
+                "Versione del sistema: 1.0.0",
+            ],
+            forbidden: "Versione del sistema: 1.1.0",
+        },
+        Refusal {
+            name: "configurazione alterata",
+            part: second,
+            volume: altered(&signed, "configurazione.img", CONFIG_FILE)?,
+            expected: &["CHECKSUM MISMATCH FOR CONFIG FILE"],
+            forbidden: KERNEL_STARTED,
+        },
+        Refusal {
+            name: "kernel alterato",
+            part: second,
+            volume: altered(&signed, "kernel.img", &inside(KERNEL_FILE))?,
+            expected: &["Blake2b hash for URI `boot():/nova/kernel.elf` does not match!"],
+            forbidden: KERNEL_STARTED,
+        },
+        Refusal {
+            name: "modulo alterato",
+            part: second,
+            volume: altered(&signed, "modulo.img", &inside(MODULE_FILE))?,
+            expected: &["Blake2b hash for URI `boot():/nova/sistema.elf` does not match!"],
+            forbidden: KERNEL_STARTED,
+        },
+        // Limine lo rifiuta solo se il firmware dichiara attivo Secure Boot.
+        Refusal {
+            name: "kernel senza impronta",
+            part: second,
+            volume: plain_config,
+            expected: &[
+                "Secure Boot is active and URI `boot():/nova/kernel.elf`",
+                "has no",
+            ],
+            forbidden: KERNEL_STARTED,
+        },
+    ];
+    let before = [
+        (Part::State, installed::read_part(directory, Part::State)?),
+        (Part::Data, installed::read_part(directory, Part::Data)?),
+    ];
+    let mut report = String::new();
+    for refusal in &refusals {
+        let content = installed::read_part(directory, refusal.part)?;
+        installed::write_part(directory, refusal.part, &fs::read(&refusal.volume)?)?;
+        let log = boot_image.with_extension("rifiuto.log");
+        vm::expect_messages(
+            &options,
+            directory,
+            &log,
+            (boot_image, scenario),
+            refusal.expected,
+            refusal.forbidden,
+        )
+        .map_err(|error| format!("{}: {error}", refusal.name))?;
+        report += &format!("== {}\n{}\n", refusal.name, vm::readable_log(&log)?);
+        fs::remove_file(&log)?;
+        installed::write_part(directory, refusal.part, &content)?;
+        // Ogni avvio conta un tentativo, e quello che riesce scrive nel registro.
+        for (part, content) in &before {
+            installed::write_part(directory, *part, content)?;
+        }
+        eprintln!("Rifiutato: {}", refusal.name);
+    }
+    fs::write(boot_image.with_extension("rifiuti.txt"), report)?;
+    Ok(options)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_file_has_a_hash() {
+        let config = limine::config(
+            "kernel = /k.elf\nparametri = prova=a\nmodulo = uno /a.elf\nmodulo = due /b.elf\n",
+            false,
+        );
+        let text = with_hashes(&config, |path| Ok(format!("<{path}>"))).unwrap();
+        for line in [
+            "path: boot():/k.elf#</k.elf>",
+            "module_path: boot():/a.elf#</a.elf>",
+            "module_path: boot():/b.elf#</b.elf>",
+            "cmdline: prova=a",
+        ] {
+            assert!(text.lines().any(|other| other == line), "{line}");
+        }
+        assert_eq!(text.matches('#').count(), 3);
+        assert!(with_hashes(&config, |_| Err("manca".into())).is_err());
+    }
+}
