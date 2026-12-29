@@ -145,6 +145,36 @@ fn send(view: &mut View, app: &mut Browser, events: &[EventKind]) -> Vec<PageEve
 }
 
 #[test]
+fn a_window_without_its_picture_looks_the_same_when_it_changes() {
+    let (mut view, mut app) = (View::new(true).unwrap(), Browser::default());
+    let configuration = Configuration {
+        number: 1,
+        size: Size::new(400, 300).unwrap(),
+        scale: Scale::new(100).unwrap(),
+    };
+    view.handle(&mut app, EventKind::Configured(configuration));
+    view.draw(&app).unwrap();
+    let pixels = |view: &View| view.image().unwrap().frame().to_vec();
+    let first = pixels(&view);
+    view.handle(&mut app, EventKind::MemoryLow);
+    // Finché non cambia nulla non serve ridisegnare.
+    assert_eq!(view.draw(&app).unwrap(), []);
+    assert_eq!(pixels(&view), []);
+    let position = Place {
+        x: 30 * Place::UNIT,
+        y: 20 * Place::UNIT,
+    };
+    let time = Duration::ZERO;
+    view.handle(&mut app, EventKind::PointerMoved { position, time });
+    let areas = view.draw(&app).unwrap();
+    assert_eq!(areas.len(), 1);
+    assert_eq!((areas[0].width, areas[0].height), (400, 300));
+    view.handle(&mut app, EventKind::PointerLeft);
+    view.draw(&app).unwrap();
+    assert!(pixels(&view) == first, "immagine diversa");
+}
+
+#[test]
 fn the_picture_is_shown_pixel_by_pixel() {
     for percent in [100, 125, 150, 200] {
         let mut app = Browser::default();

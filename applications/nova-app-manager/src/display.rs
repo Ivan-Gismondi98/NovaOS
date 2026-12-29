@@ -3,7 +3,10 @@
 //! Chi chiede un canale ne riceve uno nuovo con i diritti stabiliti all'avvio, anche dopo che il servizio si
 //! è interrotto.
 
+use std::time::Duration;
+
 use nova_display_client::{Access, Control, Door, Error, Program, Wish, answer_door};
+use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 
 /// Ingresso consegnato a un programma, visto da qui.
@@ -25,6 +28,15 @@ impl Display {
             door,
             control: None,
         }
+    }
+
+    /// Chiede ai programmi con finestre di liberare memoria. Senza un servizio non ce ne sono.
+    pub(crate) fn free_memory(&mut self, is_for_all: bool) {
+        self.control.take_if(|control| {
+            let result = control.free_memory(is_for_all, Some(Duration::ZERO));
+            // Se è occupato la richiesta va persa: chi avvia un'applicazione controlla comunque la memoria.
+            result.is_err_and(|error| error != CallError::TimedOut)
+        });
     }
 
     fn open(&mut self, program: Program) -> Result<Channel, Error> {

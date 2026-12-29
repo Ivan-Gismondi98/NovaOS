@@ -37,6 +37,12 @@ pub fn detach_folder(path: impl AsRef<Path>) -> io::Result<()> {
     crate::sys::fs::detach(path.as_ref())
 }
 
+/// Restituisce al sistema la memoria libera che il programma tiene per usarla di nuovo.
+#[stable(feature = "nova_services", since = "1.100.0")]
+pub fn release_memory() {
+    crate::sys::alloc::release();
+}
+
 /// Aggiunte a [`process::Command`].
 #[stable(feature = "nova_services", since = "1.100.0")]
 pub trait CommandExt {

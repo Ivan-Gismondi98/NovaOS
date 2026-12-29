@@ -392,6 +392,11 @@ impl Desktop<'_> {
                     self.pass(part, kind)?;
                 }
             }
+            EventKind::MemoryLow => {
+                for part in Part::ALL {
+                    self.pass(part, event.kind)?;
+                }
+            }
             EventKind::CargoOut(load) => self.state.cargo_out(load),
             EventKind::CargoDropped => self.state.cargo_dropped(),
             EventKind::KeyboardSet { layout, other } => self.state.set_layout(layout, other),

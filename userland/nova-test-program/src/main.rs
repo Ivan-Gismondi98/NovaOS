@@ -44,7 +44,7 @@ use nova_rt::{Call, CallError, MAX_LOG};
 
 /// Richiesto da alcune librerie. Finché nessuno lo usa non occupa memoria.
 #[global_allocator]
-static HEAP: nova_rt::heap::Heap = nova_rt::heap::Heap::new();
+pub(crate) static HEAP: nova_rt::heap::Heap = nova_rt::heap::Heap::new();
 
 const PAGE: usize = 4096;
 /// Il kernel non ha fermato un'operazione vietata.

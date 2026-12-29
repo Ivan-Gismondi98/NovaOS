@@ -4,6 +4,11 @@ use crate::alloc::{GlobalAlloc, Layout};
 
 static HEAP: Heap = Heap::new();
 
+/// Vedere [`crate::os::nova::release_memory`].
+pub fn release() {
+    HEAP.release();
+}
+
 #[inline]
 pub unsafe fn alloc(layout: Layout) -> *mut u8 {
     // SAFETY: garantito da chi chiama, qui e nelle funzioni che seguono.

@@ -170,6 +170,13 @@ impl VelloEngine {
         }
     }
 
+    /// Libera ciò che accelera il disegno: testi già disposti, lettere già disegnate, superficie di lavoro.
+    pub fn release(&mut self) {
+        self.text.get_mut().cache.clear();
+        self.context = RenderContext::new_with(1, 1, self.settings);
+        self.resources = Resources::new();
+    }
+
     /// Carattere a larghezza fissa delle griglie. Senza si usa quello dell'interfaccia.
     pub fn set_grid_font(&mut self, font: &'static [u8]) {
         let state = self.text.get_mut();

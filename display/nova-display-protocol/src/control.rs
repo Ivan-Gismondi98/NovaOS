@@ -41,6 +41,10 @@ pub const GESTURES: u32 = 6;
 pub const OPEN: u32 = 7;
 /// Richiesta al servizio, solo da chi avvia il sistema, senza dati: blocca lo schermo. Risponde come [`OPEN`].
 pub const LOCK: u32 = 8;
+/// Richiesta al servizio: la memoria della sessione sta finendo, i programmi liberino ciò che possono preparare di nuovo.
+/// I dati sono un byte: 0 solo per chi non ha una finestra in vista, 1 per tutti. Non c'è una
+/// risposta.
+pub const FREE_MEMORY: u32 = 11;
 /// Byte di [`STYLE`] e [`GESTURES`], al massimo.
 pub const MAX_STYLE: usize = 1000;
 
@@ -309,6 +313,7 @@ mod tests {
             (STYLE, &[]),
             (OPEN, &[]),
             (LOCK, &[]),
+            (FREE_MEMORY, &[1]),
         ] {
             assert_eq!(Access::decode(kind, data), None, "{kind} {data:?}");
         }

@@ -316,7 +316,10 @@ Peso 8, in corso.
 - QEMU, `disposizione`: Edit Mode per l'ordine delle parti di barra, launcher e Controlli rapidi
 - QEMU, `disposizione`: Edit Mode per la posizione della barra
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
-- da fare: NOVA Adaptive Performance Engine e gestione progressiva della memoria
+- QEMU, `memoria-piena`: applicazioni che liberano memoria quando sta finendo, prima quelle nascoste
+- da fare: notifica della memoria quasi piena e stato in RustyMonitor
+- da fare: sospensione delle applicazioni inattive, compressione della memoria
+- da fare: NOVA Adaptive Performance Engine
 
 ## Fase 14: Pacchetti, applicazioni e aggiornamenti
 
