@@ -36,6 +36,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `rete` | Pacchetti ricevuti, con connessioni aperte |
 | `certificati`, `firme` | Certificati e firme di chi si presenta con TLS |
 | `vpn-configurazione`, `vpn-messaggi`, `vpn-pacchetti` | File di configurazione di una VPN, messaggi di chi si finge il server, pacchetti che arrivano dalla VPN mentre nessuno deve uscirne |
+| `wifi-reti`, `wifi-collegamento` | Messaggi radio, durante la ricerca delle reti e mentre ci si collega |
 | `hid`, `usb`, `disco-e-schermo` | Descrizioni e risposte di dispositivi USB, dischi e schermi |
 | `acpi`, `pci` | Tabelle del firmware e registri delle schede |
 | `manifesto`, `pacchetto`, `indice` | Applicazioni e archivi |
