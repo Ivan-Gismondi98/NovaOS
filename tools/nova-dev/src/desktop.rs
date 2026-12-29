@@ -506,13 +506,39 @@ pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) ->
     check(Script::LinuxWindows, directory, log, end)
 }
 
-pub(crate) fn check_craft<const INDEX: usize>(
+fn check_craft<const INDEX: usize>(
     directory: &Path,
     log: &Path,
     end: Instant,
 ) -> Result<(), Error> {
     check(Script::Craft(INDEX), directory, log, end)
 }
+
+/// Controlla ciò che una macchina virtuale mostra, vedere [`check`].
+type Check = fn(&Path, &Path, Instant) -> Result<(), Error>;
+
+/// Una funzione per ogni applicazione in [`crafts::CRAFTS`].
+pub(crate) const CHECKS_OF_CRAFTS: [Check; crafts::CRAFTS.len()] = [
+    check_craft::<0>,
+    check_craft::<1>,
+    check_craft::<2>,
+    check_craft::<3>,
+    check_craft::<4>,
+    check_craft::<5>,
+    check_craft::<6>,
+    check_craft::<7>,
+    check_craft::<8>,
+    check_craft::<9>,
+    check_craft::<10>,
+    check_craft::<11>,
+    check_craft::<12>,
+    check_craft::<13>,
+    check_craft::<14>,
+    check_craft::<15>,
+    check_craft::<16>,
+    check_craft::<17>,
+    check_craft::<18>,
+];
 
 pub(crate) fn check_claude_code(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::ClaudeCode, directory, log, end)

@@ -19,6 +19,7 @@ nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-linux-abi = { path = "../nova-linux-abi" }
 nova-linux-signals = { path = "../nova-linux-signals" }
+nova-linux-bus = { path = "../nova-linux-bus" }
 nova-linux-pulse = { path = "../nova-linux-pulse" }
 nova-linux-wayland = { path = "../nova-linux-wayland" }
 nova-net-client = { path = "../../network/nova-net-client" }

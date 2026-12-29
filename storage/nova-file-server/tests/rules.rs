@@ -421,6 +421,15 @@ fn removed_files_live_until_the_last_use() {
     // Lo stesso vale per i file sostituiti da uno spostamento.
     let replaced = other.open(Options::READ, "file");
     owner.open(CREATE, "secondo");
+    let [from, to] = ["secondo", "file"].map(str::as_bytes);
+    let refused = owner.ask(Request::RenameNew { from, to });
+    assert_eq!(refused, file_error(FileError::Exists));
+    let unused = b"terzo";
+    owner.succeed(Request::RenameNew { from, to: unused });
+    owner.succeed(Request::RenameNew {
+        from: unused,
+        to: from,
+    });
     owner.succeed(rename("secondo", "file"));
     assert_eq!(other.read(replaced), b"nuovo");
     other.leave();

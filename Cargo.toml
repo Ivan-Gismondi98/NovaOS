@@ -121,6 +121,7 @@ members = [
     "browser/nova-engine-protocol",
     "browser/nova-engine-test",
     "compat/nova-linux-abi",
+    "compat/nova-linux-bus",
     "compat/nova-linux-pulse",
     "compat/nova-linux-runtime",
     "compat/nova-linux-signals",

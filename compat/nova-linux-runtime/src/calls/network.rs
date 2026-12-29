@@ -10,7 +10,7 @@ use core::time::Duration;
 use nova_linux_abi::{Errno, IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write_address};
 
 use super::signals::PIPE;
-use super::{Linux, MAX_PARTS};
+use super::{HERE, Linux, MAX_PARTS};
 use crate::files::{Files, INPUT, OUTPUT, Open, Source, flags};
 use crate::local::Local;
 use crate::sockets::Socket;
@@ -136,8 +136,9 @@ impl Linux {
     pub(super) fn connect(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
         /// Al posto di un indirizzo annulla il collegamento.
         const NONE: u16 = 0;
-        if let Source::Local(local) = &self.files.get(file)?.source {
-            return self.connect_local(local, address, length);
+        let open = self.files.get(file)?;
+        if let Source::Local(_) = &open.source {
+            return self.connect_local(&open, address, length);
         }
         let family = address_family(self.memory.read(address, length.min(2))?);
         let remote = match family {
@@ -155,13 +156,8 @@ impl Linux {
         }
     }
 
-    /// Esistono solo le prese di finestre e suono.
-    fn connect_local(
-        &self,
-        local: &OnceCell<Local>,
-        address: u64,
-        length: u64,
-    ) -> Result<u64, Errno> {
+    /// Nome di una presa locale. Vuoto se non è un percorso.
+    fn local_name(&self, address: u64, length: u64) -> Result<Vec<u8>, Errno> {
         /// `sockaddr_un`.
         const LONGEST: u64 = 110;
         let data = self.memory.read(address, length.min(LONGEST))?;
@@ -169,12 +165,55 @@ impl Linux {
         if u64::from(u16::from_le_bytes(*family)) != LOCAL {
             return Err(Errno::NoFamily);
         }
-        let path = path.split(|byte| *byte == 0).next().unwrap_or_default();
+        let path = path.split(|byte| *byte == 0).next();
+        Ok(path.unwrap_or_default().to_vec())
+    }
+
+    /// Esistono solo le prese di finestre, suono e portale. A quelle dei programmi non risponde nessuno.
+    fn connect_local(&mut self, open: &Open, address: u64, length: u64) -> Result<u64, Errno> {
+        let Source::Local(local) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        let path = self.local_name(address, length)?;
         if local.get().is_some() {
             return Err(Errno::AlreadyConnected);
         }
-        let new = Local::open(path, self.files.services())?;
+        let new = match Local::open(&path, &self.files) {
+            Err(Errno::NotFound) if !path.is_empty() => {
+                let path = self.files.resolve(HERE, &path)?;
+                let file = self.files.open(path, flags::READ_ONLY)?;
+                self.files.close(file)?;
+                return Err(Errno::Refused);
+            }
+            new => new?,
+        };
         local.get_or_init(|| new);
+        Ok(0)
+    }
+
+    /// Un programma può offrire una presa agli altri, di solito per accorgersi di essere già aperto. In NOVA OS gli altri
+    /// non la vedono, quindi resta in attesa. Il suo file esiste, perché può volerne cambiare i permessi.
+    fn bind_local(&mut self, open: &Open, address: u64, length: u64) -> Result<u64, Errno> {
+        let Source::Local(local) = &open.source else {
+            return Err(Errno::NotSocket);
+        };
+        let path = self.local_name(address, length)?;
+        if local.get().is_some() {
+            return Err(Errno::Invalid);
+        }
+        if !path.is_empty() {
+            let path = self.files.resolve(HERE, &path)?;
+            let options = flags::WRITE_ONLY | flags::CREATE | flags::NEW;
+            let file = self
+                .files
+                .open(path, options)
+                .map_err(|error| match error {
+                    Errno::Exists => Errno::AddressInUse,
+                    error => error,
+                })?;
+            self.files.close(file)?;
+        }
+        local.get_or_init(|| Local::Offered);
         Ok(0)
     }
 
@@ -315,6 +354,10 @@ impl Linux {
     }
 
     pub(super) fn bind(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
+        if let Source::Local(_) = &open.source {
+            return self.bind_local(&open, address, length);
+        }
         let local = self.address(address, length)?;
         self.files
             .with_socket(file, 0, |socket, network, _| socket.bind(network, local))
@@ -322,6 +365,12 @@ impl Linux {
     }
 
     pub(super) fn listen_on(&mut self, file: u64) -> Result<u64, Errno> {
+        if let Source::Local(local) = &self.files.get(file)?.source {
+            return match local.get() {
+                Some(Local::Offered) => Ok(0),
+                _ => Err(Errno::Invalid),
+            };
+        }
         self.files
             .with_socket(file, 0, |socket, network, _| socket.listen(network))
             .map(|()| 0)
@@ -335,6 +384,13 @@ impl Linux {
         options: u64,
     ) -> Result<u64, Errno> {
         let open = self.files.get(file)?;
+        if let Source::Local(local) = &open.source {
+            return match local.get() {
+                Some(Local::Offered) if open.waits() => self.pause_for(file, INPUT, None),
+                Some(Local::Offered) => Err(Errno::TryAgain),
+                _ => Err(Errno::Invalid),
+            };
+        }
         let (new, remote) = match self.files.accept(file, options) {
             Err(Errno::TryAgain) if open.waits() => {
                 return self.pause_for(file, INPUT, open.timeout(false));
@@ -702,7 +758,11 @@ impl Linux {
                 if socket.is_ipv6 { IPV6 } else { IPV4 }.into(),
                 socket.is_listening(),
             ),
-            Source::Pair(..) | Source::Local(_) => (STREAM, LOCAL, false),
+            Source::Pair(..) => (STREAM, LOCAL, false),
+            Source::Local(local) => {
+                let listens = matches!(local.get(), Some(Local::Offered));
+                (STREAM, LOCAL, listens)
+            }
             _ => return Err(Errno::NotSocket),
         };
         let value = match (level, name) {

@@ -3,7 +3,7 @@
 - **Stato:** Approvata; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
 - **Approvata da:** Il Señor, il 29 dicembre 2026: «Sì, con un interprete in Rust»
-- **Riferimenti:** specifica, cap. 22; decisioni [0308](0308-funzioni-mancanti.md) e [0322](0322-film-a-tratti.md)
+- **Riferimenti:** specifica, cap. 22; decisioni [0308](0308-funzioni-mancanti.md) e [0325](0325-film-a-tratti.md)
 
 ## Contesto
 
@@ -21,7 +21,7 @@ Alcuni siti fanno parte del lavoro con programmi WebAssembly, tra cui i controll
 | Regole della pagina (CSP) | Si rispettano: una pagina che non vuole WebAssembly non lo avvia | È ciò che si aspettano i siti |
 | Limiti | 512 MB di memoria e 4 milioni di voci di tabelle per pagina, 50.000 chiamate una dentro l'altra | Oltre, il programma riceve l'errore previsto e la pagina continua |
 
-Le pagine dentro ad altre pagine (iframe) non ricevevano nulla di ciò che il browser aggiunge a Servo, quindi né WebAssembly né le funzioni delle decisioni 0308 e 0322. Ora sì.
+Le pagine dentro ad altre pagine (iframe) non ricevevano nulla di ciò che il browser aggiunge a Servo, quindi né WebAssembly né le funzioni delle decisioni 0308 e 0325. Ora sì.
 
 ## Limiti
 

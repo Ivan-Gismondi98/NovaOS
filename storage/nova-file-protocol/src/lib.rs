@@ -199,6 +199,9 @@ pub enum Request<'a> {
     Remove { kind: Kind, path: &'a [u8] },
     /// Risposta: [`Reply::Done`].
     Rename { from: &'a [u8], to: &'a [u8] },
+    /// Come [`Self::Rename`], ma non sostituisce nulla: se `to` esiste l'errore è [`FileError::Exists`]. Risposta:
+    /// [`Reply::Done`].
+    RenameNew { from: &'a [u8], to: &'a [u8] },
     /// Rende permanenti tutte le modifiche già concluse. Risposta: [`Reply::Done`].
     Sync,
     /// Chiede un canale limitato a una cartella interna. Risposta: [`Reply::Shared`].
@@ -329,12 +332,16 @@ impl<'a> Request<'a> {
                 kind: reader.kind()?,
                 path: reader.path()?,
             },
-            12 => {
+            12 | 16 => {
                 let (from, to) = (reader.path()?, reader.path()?);
                 if from.len() + to.len() > MAX_PATH {
                     return None;
                 }
-                Self::Rename { from, to }
+                if kind == 12 {
+                    Self::Rename { from, to }
+                } else {
+                    Self::RenameNew { from, to }
+                }
             }
             13 => Self::Sync,
             14 => Self::Share {
@@ -427,13 +434,17 @@ impl<'a> Request<'a> {
                 writer.path(path)?;
                 11
             }
-            Self::Rename { from, to } => {
+            Self::Rename { from, to } | Self::RenameNew { from, to } => {
                 if from.len() + to.len() > MAX_PATH {
                     return None;
                 }
                 writer.path(from)?;
                 writer.path(to)?;
-                12
+                if matches!(self, Self::Rename { .. }) {
+                    12
+                } else {
+                    16
+                }
             }
             Self::Sync => 13,
             Self::Share { access, path } => {

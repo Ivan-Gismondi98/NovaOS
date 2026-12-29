@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 341 voci, 8 sono complete, 262 funzionano solo in QEMU e 71 sono da fare.
+Su 344 voci, 8 sono complete, 264 funzionano solo in QEMU e 72 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 341 voci, 8 sono complete, 262 funzionano solo in QEMU e 71 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 91 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 36% | 0 | 14 | 5 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 36% | 0 | 16 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 35% | 0 | 15 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -637,6 +637,13 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
+- le altre quattordici [applicazioni di ArtCraft](docs/apps/artcraft.md), tra cui PhotoCraft, VectorCraft, FilmCraft e SoundCraft: le versioni ufficiali si aprono. StencilCraft non si chiude ancora dai suoi pulsanti e lavorare a un documento vero è da provare;
+- [NotepadRR](docs/apps/notepadrr.md), un editor di testi e codice simile a Notepad++: la versione ufficiale si apre, scrive e salva con la finestra di NOVA OS.
+
+![NotepadRR in NOVA OS, con la finestra di sistema per salvare](docs/design/prototipo/nova-os-notepadrr.jpg)
+
+*Schermata reale in QEMU.*
+
 - [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
 
 ![Claude Code in RustyTerminal, con un messaggio e la richiesta di accesso](docs/design/prototipo/nova-os-claude-code.jpg)
@@ -746,7 +753,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
 - il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube, ma non ancora i video;
-- audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0322-film-a-tratti.md), come fa YouTube;
+- audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube;
 - i programmi [WebAssembly](docs/decisions/0323-webassembly.md) delle pagine, con un interprete in Rust che non genera codice: più lento degli altri browser, ma senza indebolire il motore;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;

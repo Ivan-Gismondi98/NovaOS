@@ -35,8 +35,8 @@ use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
-    APPLICATIONS, BROWSER, CLAUDE_CODE, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT,
-    STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS,
+    APPLICATIONS, BROWSER, CLAUDE_CODE, CRAFTS, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY,
+    SHOT, STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -1756,7 +1756,7 @@ fn mario_deckcraft(session: &mut Session) -> Outcome {
     session.point_at(700, 370)?;
     session.line("premi");
     session.line("rilascia");
-    session.line("riposa 10");
+    session.line("riposa 40");
     for key in ["shift n", "o", "v", "a"] {
         session.line(&format!("tasti {key}"));
         session.line("riposa 4");
@@ -1792,6 +1792,50 @@ fn choose_in_craft(session: &mut Session, name: &str, points: u32) -> Outcome {
     session.line("rilascia");
     session.line("riposa 10");
     Ok(())
+}
+
+/// Un'applicazione di ArtCraft di cui si prova solo l'apertura: l'unica nel dock.
+fn mario_opens_craft(session: &mut Session) -> Outcome {
+    let scenario = std::env::args().nth(2).ok_or("scenario")?;
+    let craft = CRAFTS.iter().find(|craft| craft.0 == scenario);
+    let (_, title) = craft.ok_or("applicazione sconosciuta")?;
+    session.look("vuota")?;
+    session.click(Part::Dock, title)?;
+    session.line("cambia aperta 200000");
+    if *title == "LightCraft" {
+        // La prima immagine è nera: prima di riempirla prepara le fotografie di esempio.
+        session.line("cambia piena 200000");
+    }
+    session.line("riposa 10");
+    session.line("cambia ferma 0");
+    if *title == "StencilCraft" {
+        // Finché propone un documento nuovo non si lascia chiudere.
+        session.line("tasti esc");
+        session.line("cambia documento 200000");
+        session.line("riposa 20");
+        // La versione 0.1.1 non si chiude né con i pulsanti né con Alt+F4. Il computer si spegne lo stesso.
+        session.click(Part::Bar, session.name)?;
+        session.line("riposa 5");
+        return session.click(Part::Menu, "Spegni");
+    }
+    close_craft(session)
+}
+
+fn mario_notepadrr(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NotepadRR")?;
+    session.line("cambia aperta 200000");
+    session.line("riposa 10");
+    session.line("cambia ferma 0");
+    for key in ["shift n", "o", "v", "a"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+    session.line("cambia scritto 100");
+    session.line("tasti ctrl s");
+    choose_in_craft(session, "salva", 100_000)?;
+    session.line("cambia salvato 0");
+    close_craft(session)
 }
 
 fn close_craft(session: &mut Session) -> Outcome {
@@ -4845,6 +4889,14 @@ fn main() -> Outcome {
         Some("pdfcraft") => (
             vec![("mario", "", mario_pdfcraft, End::ShutDown)],
             &["pdfcraft"],
+        ),
+        Some("notepadrr") => (
+            vec![("mario", "", mario_notepadrr, End::ShutDown)],
+            &["notepadrr"],
+        ),
+        Some(name) if let Some(craft) = CRAFTS[4..].iter().find(|craft| craft.0 == name) => (
+            vec![("mario", "", mario_opens_craft, End::ShutDown)],
+            std::slice::from_ref(&craft.0),
         ),
         Some("controlli") => (CONTROLS.to_vec(), &APPLICATIONS),
         Some("desktop") => (VIRTUAL_DESKTOPS.to_vec(), &APPLICATIONS),
