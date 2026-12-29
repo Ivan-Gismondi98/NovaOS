@@ -15,12 +15,13 @@ use base64::engine::general_purpose::STANDARD;
 use layout_api::{LayoutElement, LayoutNode};
 use script::layout_dom::{ServoLayoutElement, ServoLayoutNode};
 use servo_url::ServoUrl;
+use style::Atom;
 use style::color::AbsoluteColor;
 use style::properties::ComputedValues;
 use style::values::computed::{Color, SVGPaint};
 use style::values::generics::svg::SVGPaintKind;
 use style_traits::ToCss;
-use web_atoms::{LocalName, ns};
+use web_atoms::{LocalName, Namespace, ns};
 
 const PREFIX: &str = "data:image/svg+xml;base64,";
 
@@ -122,11 +123,7 @@ pub(crate) fn styled_source(node: ServoLayoutNode<'_>, source: ServoUrl) -> Serv
     let mut names = Vec::new();
     find_uses(node, &mut names);
     // Without these changes the copy that already exists is right.
-    let has_names = ["xmlns", "xlink"].iter().any(|name| {
-        element
-            .attribute_as_str(&ns!(xmlns), &LocalName::from(*name))
-            .is_some()
-    });
+    let has_names = has_repeated_names(node, element);
     if !comes_from_page && size.is_none() && names.is_empty() && !has_names {
         return source;
     }
@@ -264,18 +261,60 @@ fn escape(value: &str) -> String {
     escaped
 }
 
-/// Writes the default namespace only once. An element of the page with `xmlns` has it twice in
-/// the copy, which is then refused.
+/// Keeps one attribute for each name. The copy loses the prefixes: `xmlns` is there twice, and
+/// `href` too when an element also has the old `xlink:href`. Such a copy would be refused.
 fn remove_repeated_names(xml: &str) -> Option<String> {
-    const NAMES: &str = " xmlns=\"http://www.w3.org/2000/svg\"";
-    let end = tag_end(xml)?;
-    let (tag, rest) = xml.split_at(end);
-    let first = tag.find(NAMES)? + NAMES.len();
-    let (start, others) = tag.split_at(first);
-    let others = others
-        .replace(NAMES, "")
-        .replace(" xlink=\"", " xmlns:xlink=\"");
-    Some(format!("{start}{others}{rest}"))
+    let mut result = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(start) = rest.find('<') {
+        let (text, tag) = rest.split_at(start);
+        result.push_str(text);
+        let is_comment = tag.starts_with("<!--");
+        let end = match is_comment {
+            true => tag.find("-->")? + 3,
+            false => tag_end(tag)?,
+        };
+        let (tag, after) = tag.split_at(end);
+        rest = after;
+        let mut names: Vec<&str> = Vec::new();
+        let mut left = tag;
+        while !is_comment
+            && let Some(start) = left.find(' ')
+            && let Some(length) = left[start..].find("=\"")
+        {
+            let value = start + length + 2;
+            let end = value + left[value..].find('"')? + 1;
+            let name = &left[start + 1..start + length];
+            result.push_str(&left[..start]);
+            if !names.contains(&name) {
+                names.push(name);
+                let prefix = if name == "xlink" { " xmlns:" } else { " " };
+                result.push_str(prefix);
+                result.push_str(&left[start + 1..end]);
+            }
+            left = &left[end..];
+        }
+        result.push_str(left);
+    }
+    result.push_str(rest);
+    Some(result)
+}
+
+/// Some element of the copy has an attribute twice, see [`remove_repeated_names`].
+fn has_repeated_names(node: ServoLayoutNode<'_>, element: ServoLayoutElement<'_>) -> bool {
+    let has = |space: Namespace, name| {
+        element
+            .attribute_as_str(&space, &LocalName::from(name))
+            .is_some()
+    };
+    has(ns!(xmlns), "xmlns")
+        || has(ns!(xmlns), "xlink")
+        || has(ns!(), "href") && has(ns!(xlink), "href")
+        || node.dom_children().any(|child| {
+            child
+                .as_element()
+                .is_some_and(|element| has_repeated_names(child, element))
+        })
 }
 
 /// Adds the size to the root element, and the elements used by it.
@@ -324,6 +363,16 @@ fn collect(
         values = inherited(style, parent);
         for ((name, value), parent) in INHERITED.iter().zip(&values).zip(parent) {
             let attribute = attribute(name);
+            // Servo does not read variables in attributes. A rule of the page wins over them.
+            let variable = attribute.and_then(|text| resolve_variable(style, text));
+            if value == parent
+                && let Some(variable) = variable
+            {
+                // Descendants find it in the copy.
+                let _ = write!(declarations, ";{name}:{variable}");
+                *comes_from_page = true;
+                continue;
+            }
             if value == parent && attribute.is_none() {
                 continue;
             }
@@ -332,7 +381,13 @@ fn collect(
         }
         if **element.local_name() == *"stop" {
             let svg = style.get_svg();
-            let color = color(&svg.stop_color, &style.get_inherited_text().color);
+            let mut color = color(&svg.stop_color, &style.get_inherited_text().color);
+            if color == "#000000"
+                && let Some(variable) =
+                    attribute("stop-color").and_then(|text| resolve_variable(style, text))
+            {
+                color = variable;
+            }
             // The attributes are not part of the style: they win over the initial values.
             if color != "#000000" {
                 let _ = write!(declarations, ";stop-color:{color}");
@@ -378,13 +433,43 @@ fn differs(attribute: &str, value: &str) -> bool {
         return attribute != value;
     }
     let Some(digits) = attribute.strip_prefix('#') else {
-        return false;
+        return attribute.starts_with("var(");
     };
     let long = match digits.len() {
         3 => digits.chars().flat_map(|digit| [digit, digit]).collect(),
         _ => digits.to_string(),
     };
     long.len() == 6 && !value[1..].eq_ignore_ascii_case(&long)
+}
+
+/// The value of an attribute like `var(--name, other)`.
+fn resolve_variable(style: &ComputedValues, text: &str) -> Option<String> {
+    let mut text = text.trim();
+    while let Some(inner) = text
+        .strip_prefix("var(")
+        .and_then(|inner| inner.strip_suffix(')'))
+    {
+        let (name, other) = match inner.split_once(',') {
+            Some((name, other)) => (name, Some(other)),
+            None => (inner, None),
+        };
+        let name = Atom::from(name.trim().strip_prefix("--")?);
+        if let Some(value) = style.custom_properties().get_for_cssom(&name) {
+            return simple_value(value.to_variable_value().css_text());
+        }
+        text = other?.trim();
+        if !text.starts_with("var(") {
+            return simple_value(text);
+        }
+    }
+    None
+}
+
+/// A color or a number, which cannot end the attribute or the declaration where it is written.
+fn simple_value(text: &str) -> Option<String> {
+    let text = text.trim();
+    let is_simple = |letter: char| letter.is_ascii_alphanumeric() || "#(),.%/ -".contains(letter);
+    (!text.is_empty() && text.len() <= 100 && text.chars().all(is_simple)).then(|| text.into())
 }
 
 fn inherited(style: &ComputedValues, parent: &[String; 12]) -> [String; 12] {
@@ -552,6 +637,17 @@ mod tests {
     }
 
     #[test]
+    fn only_simple_values_come_from_variables() {
+        assert_eq!(
+            simple_value(" rgb(1 2 3 / 50%) ").unwrap(),
+            "rgb(1 2 3 / 50%)"
+        );
+        for text in ["", "red;fill:blue", "\"", "a&b", "<"] {
+            assert_eq!(simple_value(text), None);
+        }
+    }
+
+    #[test]
     fn repeated_names_are_removed() {
         let names = "xmlns=\"http://www.w3.org/2000/svg\"";
         let xml =
@@ -559,6 +655,12 @@ mod tests {
         assert_eq!(
             remove_repeated_names(&xml).unwrap(),
             format!("<svg {names} xmlns:xlink=\"y\" role=\"img\"><path {names}></path></svg>")
+        );
+        let old =
+            "<svg><!-- a=\"b c=\" --><use x=\"1 x=\" href=\"#a\" href=\"#a\"></use> a b</svg>";
+        assert_eq!(
+            remove_repeated_names(old).unwrap(),
+            "<svg><!-- a=\"b c=\" --><use x=\"1 x=\" href=\"#a\"></use> a b</svg>"
         );
         let once = format!("<svg {names}></svg>");
         assert_eq!(remove_repeated_names(&once).unwrap(), once);
