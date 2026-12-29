@@ -2017,6 +2017,26 @@ fn previews_beside_the_dock_leave_windows_and_keyboard_alone() {
         assert_eq!(manager.previews(desktop.key(panel.0)).count(), count);
     }
 
+    // Aperta dalla tastiera, la riceve appena si vede.
+    desktop.ask(&mut manager, &Request::Close(key.window));
+    let panel = Panel {
+        place: Place::PreviewsAbove { x: 960, y: 90 },
+        border: 0,
+        gap: 0,
+        radius: 0,
+    };
+    let opened = Request::OpenPanel {
+        window: WindowId(10),
+        panel,
+        size: size(204, 104),
+    };
+    desktop.ask(&mut manager, &opened);
+    desktop.ask(&mut manager, &Request::TakeKeyboard(WindowId(10)));
+    assert_ne!(manager.focused(), Some(desktop.key(10)));
+    desktop.draw(&mut manager, 10);
+    manager.compose(NOW);
+    assert_eq!(manager.focused(), Some(desktop.key(10)));
+
     // Un programma qualsiasi non può aprire una superficie così.
     let request = Request::OpenPanel {
         window: WindowId(9),

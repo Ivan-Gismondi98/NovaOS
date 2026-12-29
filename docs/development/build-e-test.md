@@ -296,7 +296,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `controlli` | [Controlli rapidi](../apps/scrivania.md#controlli-rapidi) con una scheda di rete e una audio: cavo scollegato, volume, Non disturbare |
 | `gesti` | [Gesti scelti da ogni utente](../design/NOVA_INTERACTION_SETTINGS.md), provati con uno schermo tattile virtuale e riportati al profilo Standard da tastiera |
 | `disposizione` | [Edit Mode](../design/NOVA_EDIT_MODE.md): dock spostato, ridimensionato e riordinato con mouse, tocco e tastiera; parti nascoste di barra e launcher |
-| `anteprime` | [Anteprime delle finestre](../decisions/0255-anteprime-dal-dock.md) accanto al dock in basso e a sinistra, con una finestra ridotta a icona e una in un altro desktop |
+| `anteprime` | [Anteprime delle finestre](../decisions/0255-anteprime-dal-dock.md) accanto al dock in basso e a sinistra, con una finestra ridotta a icona e una in un altro desktop, chiuse da lì o scelte con la tastiera |
 | `dock` | [Dock in tre parti](../decisions/0265-dock-in-tre-parti.md), in basso e a sinistra: elenco delle applicazioni, finestre ridotte a icona, Cestino e [applicazioni trascinate](../decisions/0266-applicazioni-trascinate-nel-dock.md), cartelle e documenti [trascinati da RustyFiles](../decisions/0267-trascinare-dalle-finestre.md) |
 | `schermo-intero` | Una finestra [a schermo intero](../decisions/0268-schermo-intero.md): barra e dock spariscono e tornano dal bordo, con mouse, dita e tastiera |
 | `desktop` | [Desktop virtuali](../display/finestre.md#desktop-virtuali) aperti, chiusi e raggiunti con mouse e tastiera, con finestre spostate dall'uno all'altro, [panoramica](../display/finestre.md#panoramica) e [finestre affiancate](../display/finestre.md#finestre-affiancate) |

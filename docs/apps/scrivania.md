@@ -70,7 +70,9 @@ Una cartella si toglie trascinandola fuori dal dock o con Canc: i documenti rest
 
 ### Anteprime
 
-Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le anteprime delle sue finestre: al massimo sei, anche ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta. Il pannello resta mentre il puntatore va dall'icona alle anteprime, e si chiude poco dopo che le ha lasciate. Le disegna il servizio grafico, quindi la scrivania non ne conosce il contenuto ([decisione 0255](../decisions/0255-anteprime-dal-dock.md)). Le dita e la tastiera usano la [panoramica](../display/finestre.md#panoramica).
+Dopo mezzo secondo su un'applicazione aperta, al posto del nome compaiono le anteprime delle sue finestre: al massimo sei, anche ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta, il pulsante sotto a ognuna la chiude. Se dopo due secondi è ancora aperta, per esempio perché chiede se salvare, viene portata davanti. Il pannello resta mentre il puntatore va dall'icona alle anteprime, e si chiude poco dopo che le ha lasciate. Le disegna il servizio grafico, quindi la scrivania non ne conosce il contenuto ([decisione 0255](../decisions/0255-anteprime-dal-dock.md)).
+
+Con la tastiera, dal dock, la freccia verso l'alto apre le anteprime dell'icona scelta; con il dock a sinistra è quella verso destra. Frecce e Tab scelgono, Invio conferma, Esc torna al dock ([decisione 0269](../decisions/0269-anteprime-chiuse-e-dalla-tastiera.md)). Le dita usano la [panoramica](../display/finestre.md#panoramica).
 
 ![Le anteprime sopra a un dock in basso e accanto a un dock a sinistra](../design/prototipo/nova-os-anteprime.jpg)
 
@@ -206,7 +208,7 @@ Il gestore delle applicazioni concede un diritto, `is_desktop`, al solo programm
 | `Reserve` | Spazio che le finestre ingrandite lasciano libero, al massimo un quarto di ogni lato |
 | `Activate` | Porta davanti una finestra |
 | `AskToClose` | Chiede a una finestra di chiudersi, come il suo pulsante |
-| `TakeKeyboard`, `ReturnKeyboard` | Prende la tastiera per una propria superficie, e la rende |
+| `TakeKeyboard`, `ReturnKeyboard` | Prende la tastiera per una propria superficie, appena si vede, e la rende |
 
 Riceve inoltre titolo, applicazione e uso di ogni finestra, mai il contenuto. Un'applicazione che chiede una superficie fissa riceve un rifiuto; se tenta le altre richieste viene scollegata.
 
@@ -292,7 +294,7 @@ Il tocco è provato con uno schermo tattile virtuale: su uno fisico restano da v
 - Con poco spazio, per esempio con il testo grande su uno schermo piccolo, la barra mostra l'ora senza la data.
 - Se nel dock manca lo spazio restano fuori prima le finestre ridotte a icona, che si trovano nel menu Finestre, poi le applicazioni chiuse. Il menu mostra dodici finestre.
 - La barra sta in alto o in basso, non di lato.
-- Le anteprime dal dock non si spengono, e da lì una finestra non si può chiudere.
+- Le anteprime dal dock non si spengono.
 - Il dock si nasconde solo a schermo intero.
 - L'ingrandimento delle icone del dock non si regola a parte: lo spegne solo chi riduce le animazioni. In 4K, su GhismoPC, richiede al massimo 4,4 ms per immagine.
 - Con sei anteprime grandi insieme, in 4K, su GhismoPC un'immagine richiedeva di solito 19,5 ms, oltre i 16,7 necessari per 60 immagini al secondo. Ora nel contenitore di sviluppo il tempo è meno della metà, ma su quel computer la misura è da ripetere ([misure](../decisions/0255-anteprime-dal-dock.md#anteprime-conservate)).

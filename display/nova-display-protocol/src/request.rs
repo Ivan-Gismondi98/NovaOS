@@ -132,7 +132,7 @@ pub enum Request {
     Reserve(Margins),
     /// Porta davanti la finestra con questo numero, vedere [`crate::OpenWindow`].
     Activate(u64),
-    /// Assegna la tastiera a una superficie della scrivania.
+    /// Assegna la tastiera a una superficie della scrivania, appena si vede.
     TakeKeyboard(WindowId),
     /// Restituisce la tastiera all'ultima finestra usata.
     ReturnKeyboard,

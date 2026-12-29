@@ -257,6 +257,11 @@ pub trait Application {
         None
     }
 
+    /// Un tasto, prima che lo usi il componente che ha il focus. Vero se l'applicazione lo tiene per sé.
+    fn key(&mut self, _focused: WidgetId, _key: Key) -> bool {
+        false
+    }
+
     /// Dopo quanto tempo senza eventi chiamare [`Self::work`]. Zero se c'è un lavoro in corso: tra un passo e l'altro la
     /// finestra continua a rispondere.
     fn pause(&self) -> Option<Duration> {
@@ -677,7 +682,8 @@ impl View {
                 ..
             } => match input::key(code, modifiers) {
                 // Un tasto che ai componenti non serve può essere una scorciatoia, come Canc in un elenco.
-                Some(key) if self.choose(app, key) || self.key(app, key) => {}
+                Some(key)
+                    if self.choose(app, key) || self.offer(app, key) || self.key(app, key) => {}
                 _ => {
                     if app.shortcut(Shortcut { code, modifiers }) {
                         self.frame = None;
@@ -718,6 +724,16 @@ impl View {
             self.act(app, action);
         }
         true
+    }
+
+    /// Vero se il tasto è servito all'applicazione, e non al componente che ha il focus.
+    fn offer(&mut self, app: &mut dyn Application, key: Key) -> bool {
+        let focus = self.interaction.focus();
+        let is_taken = focus.is_some_and(|focus| app.key(focus, key));
+        if is_taken {
+            self.frame = None;
+        }
+        is_taken
     }
 
     /// Falso se il tasto non ha avuto effetto.

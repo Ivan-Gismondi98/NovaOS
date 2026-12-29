@@ -2897,6 +2897,24 @@ fn mario_previews(session: &mut Session) -> Outcome {
     session.click(Part::Dock, "Appunti")?;
     session.line("riposa 1");
     session.look("dopo-il-clic")?;
+    // Una finestra si chiude dalla sua anteprima.
+    session.rest_on("Ricette")?;
+    session.look("da-chiudere")?;
+    session.click(Part::Peek, "Chiudi Appunti")?;
+    session.look("chiusa-dal-pannello")?;
+    // Con la tastiera, dal dock.
+    session.call(Shortcut::Dock, "t")?;
+    session.look("dock")?;
+    session.key(UP)?;
+    session.look("dalla-tastiera")?;
+    session.key(TAB)?;
+    session.look("sul-pulsante")?;
+    session.key(ESCAPE)?;
+    session.look("di-nuovo-nel-dock")?;
+    session.key(UP)?;
+    session.look("ancora-dalla-tastiera")?;
+    session.key(ENTER)?;
+    session.look("scelta-dalla-tastiera")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
@@ -2915,6 +2933,17 @@ fn anna_previews(session: &mut Session) -> Outcome {
     session.look("altro-desktop")?;
     session.click(Part::Peek, "Appunti")?;
     session.look("ritrovata")?;
+    session.point_at(640, 300)?;
+    session.call(Shortcut::Dock, "t")?;
+    session.look("dock")?;
+    session.key(UP)?;
+    session.look("dock-appunti")?;
+    session.key(RIGHT)?;
+    session.look("dalla-tastiera")?;
+    session.key(TAB)?;
+    session.look("sul-pulsante")?;
+    session.key(ENTER)?;
+    session.look("chiusa-dalla-tastiera")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")

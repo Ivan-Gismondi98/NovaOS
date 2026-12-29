@@ -2448,6 +2448,134 @@ fn the_keyboard_alone_does_not_open_previews() {
     assert_eq!(previewed(&mut desk), None);
 }
 
+const RIGHT: u16 = 0x4f;
+const TAB: u16 = 0x2b;
+const ESCAPE: u16 = 0x29;
+
+/// La tastiera arriva a una parte.
+fn focus(desk: &mut Desk, part: Part, view: &mut View) {
+    view.handle(&mut desk.state.face(part), EventKind::Focused(true));
+    if desk.state.focused(part, true) {
+        view.show_focus(&mut desk.state.face(part));
+    }
+    desk.state.observe(part, view);
+}
+
+/// La tastiera nel dock sull'icona dell'agenda.
+fn focus_on_agenda(desk: &mut Desk, dock: &mut View, next: u16) {
+    focus(desk, Part::Dock, dock);
+    send(desk, dock, key(next));
+}
+
+#[test]
+fn an_arrow_from_the_dock_brings_the_keyboard_to_the_previews() {
+    for (preferences, next, toward) in [("dock = basso", RIGHT, UP), ("dock = lato", 0x51, RIGHT)] {
+        let (mut desk, mut dock) = peeking_desk(preferences);
+        // Sull'elenco delle applicazioni non succede nulla.
+        focus(&mut desk, Part::Dock, &mut dock);
+        send(&mut desk, &mut dock, key(toward));
+        assert_eq!(previewed(&mut desk), None);
+        send(&mut desk, &mut dock, key(next));
+        send(&mut desk, &mut dock, key(toward));
+        assert_eq!(previewed(&mut desk), Some(vec![10, 11]), "{preferences}");
+        assert!(!desk.state.takes_keyboard(Part::Dock));
+        assert!(desk.state.takes_keyboard(Part::Peek));
+        assert!(!desk.state.takes_keyboard(Part::Peek));
+        let mut view = desk.view(Part::Peek);
+        assert!(!desk.state.focused(Part::Dock, false));
+        focus(&mut desk, Part::Peek, &mut view);
+        // Resta aperto anche senza mouse, ed Esc torna al dock.
+        desk.state.set_now(millis(9000));
+        assert!(previewed(&mut desk).is_some());
+        view.handle(&mut desk.state.face(Part::Peek), key(ESCAPE));
+        assert_eq!(previewed(&mut desk), None);
+        let commands = desk.state.take_commands();
+        assert_eq!(commands, [Command::TakeKeyboard(Part::Dock)]);
+
+        focus(&mut desk, Part::Dock, &mut dock);
+        send(&mut desk, &mut dock, key(toward));
+        let mut view = desk.view(Part::Peek);
+        focus(&mut desk, Part::Peek, &mut view);
+        view.handle(&mut desk.state.face(Part::Peek), key(RIGHT));
+        view.handle(&mut desk.state.face(Part::Peek), key(ENTER));
+        assert_eq!(desk.state.take_commands(), [Command::Activate(11)]);
+        assert_eq!(previewed(&mut desk), None);
+    }
+}
+
+#[test]
+fn the_window_in_use_stays_marked_from_the_keyboard() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    desk.state.apply(open(10, 1, "Finestra 10", true));
+    // La finestra lascia la tastiera prima che il dock la riceva.
+    assert_eq!(desk.state.called(Shortcut::Dock), Some(Part::Dock));
+    desk.state.apply(open(10, 1, "Finestra 10", false));
+    focus_on_agenda(&mut desk, &mut dock, RIGHT);
+    send(&mut desk, &mut dock, key(UP));
+    let mut view = desk.view(Part::Peek);
+    let nodes = view.semantics(&desk.state.face(Part::Peek));
+    let marked = nodes.iter().filter(|node| node.selected == Some(true));
+    assert_eq!(
+        marked.map(|node| &*node.name).collect::<Vec<_>>(),
+        ["Finestra 10"]
+    );
+}
+
+#[test]
+fn a_press_elsewhere_closes_previews_opened_by_the_keyboard() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    focus_on_agenda(&mut desk, &mut dock, RIGHT);
+    send(&mut desk, &mut dock, key(UP));
+    let mut view = desk.view(Part::Peek);
+    focus(&mut desk, Part::Peek, &mut view);
+    desk.state.focused(Part::Peek, false);
+    assert_eq!(previewed(&mut desk), None);
+    assert_eq!(desk.state.take_commands(), []);
+}
+
+#[test]
+fn a_window_closes_from_its_preview() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    move_to_icon(&mut desk, &mut dock, 1.0);
+    desk.state.set_now(millis(500));
+    let mut view = desk.view(Part::Peek);
+    let commands = desk.click(Part::Peek, Some(&mut view), "Chiudi Finestra 10");
+    assert_eq!(commands, [Command::AskToClose(10)]);
+    desk.state.apply(News::Closed(10));
+    // Il pannello resta per le altre, e non si attende più nulla.
+    assert_eq!(previewed(&mut desk), Some(vec![11]));
+    assert_eq!(desk.state.next_change(), None);
+
+    // Questa non si chiude: forse chiede se salvare, quindi si mostra.
+    let mut view = desk.view(Part::Peek);
+    desk.click(Part::Peek, Some(&mut view), "Chiudi Finestra 11");
+    assert_eq!(desk.state.next_change(), Some(millis(2500)));
+    desk.state.set_now(millis(2499));
+    assert_eq!(desk.state.take_commands(), []);
+    desk.state.set_now(millis(2500));
+    assert_eq!(desk.state.take_commands(), [Command::Activate(11)]);
+    assert_eq!(previewed(&mut desk), None);
+}
+
+#[test]
+fn closing_the_last_window_from_the_keyboard_returns_to_the_dock() {
+    let (mut desk, mut dock) = peeking_desk("dock = basso");
+    focus_on_agenda(&mut desk, &mut dock, RIGHT);
+    send(&mut desk, &mut dock, key(RIGHT));
+    send(&mut desk, &mut dock, key(UP));
+    assert_eq!(previewed(&mut desk), Some(vec![20]));
+    let mut view = desk.view(Part::Peek);
+    focus(&mut desk, Part::Peek, &mut view);
+    view.handle(&mut desk.state.face(Part::Peek), key(TAB));
+    view.handle(&mut desk.state.face(Part::Peek), key(ENTER));
+    assert_eq!(desk.state.take_commands(), [Command::AskToClose(20)]);
+    desk.state.apply(News::Closed(20));
+    desk.state.set_now(millis(100));
+    assert_eq!(previewed(&mut desk), None);
+    let commands = desk.state.take_commands();
+    assert_eq!(commands, [Command::TakeKeyboard(Part::Dock)]);
+}
+
 #[test]
 fn previews_follow_the_windows_of_the_application() {
     let (mut desk, mut dock) = peeking_desk("dock = basso");
