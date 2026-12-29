@@ -40,7 +40,8 @@ impl Running {
     ) -> Self {
         let [owner, far] = ok(Channel::pair());
         let launch = Launch {
-            pages: 1500,
+            // Quante ne ha il servizio di rete, che tra quelli provati qui ne usa di più.
+            pages: 3600,
             limits: Limits {
                 priority,
                 ..Limits::NONE
