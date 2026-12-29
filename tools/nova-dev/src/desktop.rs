@@ -78,6 +78,8 @@ pub(crate) enum Script {
     LinuxWindows,
     /// WordCraft, un programma vero per Linux che disegna con Vulkan.
     WordCraft,
+    /// Claude Code, nella versione ufficiale: la prima schermata, senza rete.
+    ClaudeCode,
     /// La shell di NOVA OS in RustyTerminal.
     Shell,
     /// Una shell per Linux in RustyTerminal.
@@ -182,6 +184,7 @@ impl Script {
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
             Self::WordCraft => "wordcraft",
+            Self::ClaudeCode => "claude-code",
             Self::Shell => "shell-dal-vivo",
             Self::Terminal => "terminale",
             Self::Tools => "terminale-strumenti",
@@ -479,6 +482,10 @@ pub(crate) fn check_linux_windows(directory: &Path, log: &Path, end: Instant) ->
 
 pub(crate) fn check_wordcraft(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::WordCraft, directory, log, end)
+}
+
+pub(crate) fn check_claude_code(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::ClaudeCode, directory, log, end)
 }
 
 pub(crate) fn check_browser(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

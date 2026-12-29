@@ -18,6 +18,7 @@ mod paths;
 mod records;
 mod sound;
 mod stack;
+mod system;
 mod wake;
 
 pub use addresses::{IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write_address};
@@ -30,6 +31,7 @@ pub use paths::{MAX_PATH, Paths, Place, absolute};
 pub use records::{FileKind, FileRecord, push_entry};
 pub use sound::{Frame, Samples, SoundFormat, SoundReader, SoundWriter};
 pub use stack::{Auxiliary, Start, TooLong};
+pub use system::{ProcessRecord, descriptor, own_path, system_file};
 pub use wake::WakeRule;
 
 /// Byte di una pagina.

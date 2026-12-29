@@ -6,6 +6,7 @@ mod arm64;
 mod backups;
 mod cargo;
 mod check;
+mod claude_code;
 mod cli;
 mod components;
 mod crafts;
@@ -97,6 +98,7 @@ fn main() -> ExitCode {
         Command::Repository(options) => repository::create(&options),
         Command::Release(options) => release::create(&options),
         Command::Craft(name, key) => crafts::create(&name, key.as_deref()),
+        Command::ClaudeCode => claude_code::create(),
         Command::Engine(key) => engine::create(key.as_deref()),
         Command::Dependencies => dependencies::check(),
         Command::Fingerprints => fingerprints::print(),

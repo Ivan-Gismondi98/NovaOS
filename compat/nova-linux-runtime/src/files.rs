@@ -1,5 +1,6 @@
 //! File aperti: quelli delle cartelle concesse, i flussi e i pochi dispositivi che i programmi si aspettano.
 
+use alloc::format;
 use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -10,7 +11,7 @@ use core::time::Duration;
 use nova_audio_client::{self as audio, Audio};
 use nova_display_client::Door;
 use nova_linux_abi::{
-    Errno, FileKind, FileRecord, PAGE, Paths, Place, SHARED_PATH, absolute, push_entry,
+    Errno, FileKind, FileRecord, PAGE, Paths, Place, SHARED_PATH, absolute, descriptor, push_entry,
 };
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
@@ -220,6 +221,11 @@ fn create_and_read(client: &mut Folder, path: &[u8], is_new: bool) -> Result<(u3
     client.open(Options::READ, path).map_err(convert)
 }
 
+/// Posizione di un descrittore. Linux ne usa solo 32 bit, e certi programmi lasciano altro nel resto del registro.
+fn index(file: u64) -> usize {
+    file as u32 as usize
+}
+
 fn convert_kind(kind: Kind) -> FileKind {
     match kind {
         Kind::Directory => FileKind::Directory,
@@ -299,9 +305,7 @@ impl Files {
     }
 
     fn slot(&self, file: u64) -> Result<&Descriptor, Errno> {
-        let slot = usize::try_from(file)
-            .ok()
-            .and_then(|file| self.table.get(file));
+        let slot = self.table.get(index(file));
         slot.and_then(Option::as_ref).ok_or(Errno::BadFile)
     }
 
@@ -372,10 +376,24 @@ impl Files {
     pub(crate) fn close(&mut self, file: u64) -> Result<(), Errno> {
         self.slot(file)?;
         // `slot` ha controllato il numero.
-        if let Some(slot) = self.table[file as usize].take() {
+        if let Some(slot) = self.table[index(file)].take() {
             self.release(slot.open);
         }
         Ok(())
+    }
+
+    /// Chiude i descrittori da `first` a `last`, o li fa chiudere quando il programma ne esegue un altro.
+    pub(crate) fn close_range(&mut self, first: u64, last: u64, on_exec: bool) {
+        let end = self.table.len().min(index(last).saturating_add(1));
+        for index in index(first).min(end)..end {
+            if on_exec {
+                if let Some(slot) = &mut self.table[index] {
+                    slot.closes_on_exec = true;
+                }
+            } else if let Some(slot) = self.table[index].take() {
+                self.release(slot.open);
+            }
+        }
     }
 
     /// Blocca o libera una parte di un file. Con `only_asks` dice solo se riuscirebbe.
@@ -434,11 +452,12 @@ impl Files {
         closes: bool,
     ) -> Result<u64, Errno> {
         let open = self.get(file)?;
-        let index = usize::try_from(target)
-            .ok()
-            .filter(|index| *index < MAX_FILES);
-        self.put(index.ok_or(Errno::BadFile)?, open, closes);
-        Ok(target)
+        let index = index(target);
+        if index >= MAX_FILES {
+            return Err(Errno::BadFile);
+        }
+        self.put(index, open, closes);
+        Ok(index as u64)
     }
 
     pub(crate) fn closes_on_exec(&self, file: u64) -> Result<bool, Errno> {
@@ -447,7 +466,7 @@ impl Files {
 
     pub(crate) fn set_closes_on_exec(&mut self, file: u64, value: bool) -> Result<(), Errno> {
         self.slot(file)?;
-        if let Some(slot) = &mut self.table[file as usize] {
+        if let Some(slot) = &mut self.table[index(file)] {
             slot.closes_on_exec = value;
         }
         Ok(())
@@ -517,18 +536,26 @@ impl Files {
         }
     }
 
-    /// `path` dev'essere assoluto. `/proc/self/exe` diventa il programma.
-    fn follow(&self, path: Vec<u8>) -> Vec<u8> {
+    /// Segue i soli collegamenti che esistono qui: `/proc/self/exe` diventa il programma, `/proc/self/fd/N` il file
+    /// aperto, se ha un nome. `path` dev'essere assoluto.
+    pub(crate) fn follow(&self, path: Vec<u8>) -> Vec<u8> {
         if path == EXECUTABLE {
-            self.program.clone()
-        } else {
-            path
+            return self.program.clone();
+        }
+        match descriptor(&path).and_then(|file| self.get(file).ok()) {
+            Some(open) if !open.path.is_empty() => open.path.clone(),
+            _ => path,
         }
     }
 
     pub(crate) fn open(&mut self, path: Vec<u8>, options: u64) -> Result<u64, Errno> {
         let path = self.follow(path);
         let has = |flag| options & flag != 0;
+        if let Some(file) = descriptor(&path) {
+            // Un flusso non ha un nome con cui riaprirlo.
+            let open = self.get(file).map_err(|_| Errno::NotFound)?;
+            return self.insert(open, has(flags::CLOSE_ON_EXEC), 0);
+        }
         let access = options & flags::ACCESS;
         let writes = access == flags::WRITE_ONLY || access == flags::READ_WRITE;
         let directory = || Source::Directory {
@@ -610,10 +637,17 @@ impl Files {
         path: Vec<u8>,
         follows: bool,
     ) -> Result<FileRecord, Errno> {
-        if path == EXECUTABLE && !follows {
+        let file = descriptor(&path);
+        if let Some(file) = file {
+            self.get(file).map_err(|_| Errno::NotFound)?;
+        }
+        if !follows && (path == EXECUTABLE || file.is_some()) {
             return Ok(record(FileKind::Link, 0, 1, 0, 0));
         }
         let path = self.follow(path);
+        if let Some(file) = descriptor(&path) {
+            return self.describe(file);
+        }
         let is_device = device(&path).is_some()
             || path == TERMINAL && self.terminal.is_some()
             || path == SHARED_PATH.as_bytes() && self.services.shared.is_some()
@@ -1241,10 +1275,19 @@ impl Files {
         }
     }
 
-    /// Destinazione di un collegamento. L'unico è quello del programma.
+    /// Destinazione di un collegamento, tra quelli di [`Self::follow`].
     pub(crate) fn read_link(&mut self, path: Vec<u8>) -> Result<Vec<u8>, Errno> {
         if path == EXECUTABLE {
             return Ok(self.program.clone());
+        }
+        if let Some(file) = descriptor(&path) {
+            let open = self.get(file).map_err(|_| Errno::NotFound)?;
+            return Ok(match open.source {
+                Source::Terminal(_) => TERMINAL.to_vec(),
+                // Come su Linux, un nome che non si può aprire.
+                _ if open.path.is_empty() => format!("anon_inode:[{file}]").into_bytes(),
+                _ => open.path.clone(),
+            });
         }
         self.describe_path(path, true)?;
         Err(Errno::Invalid)
@@ -1524,7 +1567,13 @@ impl Open {
     }
 }
 
-fn record(kind: FileKind, device: u32, node: u64, length: u64, modified: u64) -> FileRecord {
+pub(crate) fn record(
+    kind: FileKind,
+    device: u32,
+    node: u64,
+    length: u64,
+    modified: u64,
+) -> FileRecord {
     FileRecord {
         kind,
         device,

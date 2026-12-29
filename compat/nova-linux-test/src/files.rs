@@ -4,9 +4,10 @@
 use std::ffi::{CStr, c_long};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::Path;
+use std::process::{self, Command};
 use std::{env, io, ptr};
 
 use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code, syscall};
@@ -72,6 +73,7 @@ pub(crate) fn check() -> io::Result<()> {
 
     check_errors();
     check_attributes();
+    check_descriptors()?;
     map_files()?;
 
     // Più file di quanti il servizio ne tenga aperti insieme: l'errore è quello di Linux.
@@ -113,6 +115,94 @@ fn names(folder: &str) -> io::Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+/// Ciò che un programma sa di sé e dei propri file aperti.
+fn check_descriptors() -> io::Result<()> {
+    const STATFS: c_long = 137;
+    const PREADV2: c_long = 327;
+    const PWRITEV2: c_long = 328;
+    const CLOSE_RANGE: c_long = 436;
+    const CONTROL: c_long = 72;
+    const GET_DESCRIPTOR: c_long = 1;
+    const CURRENT: c_long = -1;
+
+    let path = Path::new("/dati/lavoro/uno.txt");
+    let file = OpenOptions::new().read(true).write(true).open(path)?;
+    let number = c_long::from(file.as_raw_fd());
+    let link = format!("/proc/self/fd/{number}");
+    assert_eq!(fs::read_link(&link)?, path);
+    assert!(fs::symlink_metadata(&link)?.is_symlink());
+    assert_eq!(fs::read(&link)?, b"UNO E");
+    let link = format!("/proc/{}/fd/{number}", process::id());
+    assert_eq!(fs::read(link)?, b"UNO E");
+    let missing = fs::read_link("/proc/self/fd/900").unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    // Un flusso non ha un nome, ma si apre dallo stesso posto.
+    let (mut reader, writer) = io::pipe()?;
+    let link = format!("/dev/fd/{}", writer.as_raw_fd());
+    let mut other = OpenOptions::new().write(true).open(link)?;
+    other.write_all(b"ciao")?;
+    drop((writer, other));
+    let mut text = String::new();
+    reader.read_to_string(&mut text)?;
+    assert_eq!(text, "ciao");
+
+    let mut text = [0_u8; 3];
+    let list = [text.as_mut_ptr().expose_provenance(), text.len()];
+    let list = list.as_ptr();
+    // SAFETY: l'elenco indica `text`, con la sua lunghezza.
+    unsafe {
+        assert_eq!(
+            syscall(PREADV2, number, list, 1_i64, 2_i64, 0_i64, 0_i64),
+            3
+        );
+        for expected in [3, 2, 0] {
+            let count = syscall(PREADV2, number, list, 1_i64, CURRENT, 0_i64, 0_i64);
+            assert_eq!(count, expected);
+        }
+        assert_eq!(
+            syscall(PWRITEV2, number, list, 1_i64, 0_i64, 0_i64, 0_i64),
+            3
+        );
+    }
+    // Le ultime due letture hanno dato « E», e la terza lettera è rimasta.
+    assert_eq!(fs::read(path)?, b" EO E");
+    file.write_all_at(b"UNO E", 0)?;
+
+    // Linux guarda solo 32 bit di un descrittore.
+    let wide = number | 0x7fff_0000_0000_0000;
+    let copy = c_long::from(file.try_clone()?.into_raw_fd());
+    let mut space = [0_u64; 15];
+    // SAFETY: la seconda chiamata scrive in `space`, e la terza chiude solo una copia.
+    unsafe {
+        assert!(syscall(CONTROL, wide, GET_DESCRIPTOR, 0_i64) >= 0);
+        assert_eq!(syscall(STATFS, c"/dati".as_ptr(), space.as_mut_ptr()), 0);
+        assert_eq!(syscall(CLOSE_RANGE, copy, copy, 0_i64), 0);
+        assert_eq!(syscall(CONTROL, copy, GET_DESCRIPTOR, 0_i64), -1);
+    }
+    assert_eq!(space[1], PAGE as u64);
+
+    // I dischi non hanno collegamenti.
+    for result in [
+        fs::hard_link(path, "lavoro/altro"),
+        std::os::unix::fs::symlink(path, "lavoro/altro"),
+    ] {
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    }
+
+    let pages = fs::read_to_string("/proc/self/statm")?;
+    let pages: Vec<u64> = pages
+        .split_whitespace()
+        .map(|word| word.parse().unwrap())
+        .collect();
+    assert!(pages.len() == 7 && pages[0] >= pages[1] && pages[1] > 0);
+    let status = fs::read_to_string("/proc/self/stat")?;
+    assert!(status.starts_with(&format!("{} (", process::id())));
+    assert!(fs::write("/proc/self/statm", "0").is_err());
+    let program = Command::new("/proc/self/exe").arg("codice").status()?;
+    assert_eq!(program.code(), Some(7));
+    Ok(())
 }
 
 fn check_errors() {
