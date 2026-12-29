@@ -151,7 +151,7 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 
 ### Usare NOVA OS
 
-`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Si chiude con Spegni, dal menu dell'utente. La macchina ha 4 GiB di memoria, che occupa man mano che servono.
+`cargo nova desktop` avvia il sistema vero, senza prove: schermata di accesso, scrivania, RustyFiles e RustySettings. Al primo avvio si crea il proprio utente. Se il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser è pronto quando si crea il disco, c'è anche il browser, senza l'autorità di prova: apre solo i siti con un certificato vero. Si chiude con Spegni, dal menu dell'utente. La macchina ha 4 GiB di memoria, che occupa man mano che servono.
 
 | Opzione | Effetto |
 |---|---|
