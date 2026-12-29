@@ -410,6 +410,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `khronos_api` | 3.1.0 | Apache-2.0 | https://github.com/brendanzab/gl-rs/ |
 | `kurbo` | 0.13.2 | Apache-2.0 OR MIT | https://github.com/linebender/kurbo |
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
+| `leb128fmt` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/bluk/leb128fmt |
 | `lebe` | 0.5.3 | BSD-3-Clause | https://github.com/johannesvollmer/lebe |
 | `libc` | 0.2.192 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | `libfuzzer-sys` | 0.4.13 | (MIT OR Apache-2.0) AND NCSA | https://github.com/rust-fuzz/libfuzzer |
@@ -715,6 +716,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `socket2` | 0.6.7 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | `spectrograms` | 2.3.0 | MIT | https://github.com/jmg049/Spectrograms |
 | `speexdsp-resampler` | 0.1.0 | BSD-3-Clause | https://github.com/rust-av/speexdsp-rs |
+| `spin` | 0.9.9 | MIT | https://github.com/mvdnes/spin-rs.git |
 | `spki` | 0.8.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `sqlite-wasm-rs` | 0.5.5 | MIT | https://github.com/Spxg/sqlite-wasm-rs |
@@ -723,6 +725,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `strck` | 1.0.0 | MIT | https://github.com/QnnOkabayashi/strck |
 | `strength_reduce` | 0.2.4 | MIT OR Apache-2.0 | http://github.com/ejmahler/strength_reduce |
 | `strict-num` | 0.1.1 | MIT | https://github.com/RazrFalcon/strict-num |
+| `string-interner` | 0.19.0 | MIT OR Apache-2.0 | https://github.com/robbepop/string-interner |
 | `string_cache` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/servo/string-cache |
 | `string_cache_codegen` | 0.11.2 | MIT OR Apache-2.0 | https://github.com/servo/string-cache |
 | `strsim` | 0.11.1 | MIT | https://github.com/rapidfuzz/strsim-rs |
@@ -815,6 +818,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `unicode-script` | 0.5.9 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-script |
 | `unicode-segmentation` | 1.14.0 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | `unicode-vo` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/unicode-vo |
+| `unicode-width` | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | `unicode_categories` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/swgillespie/unicode-categories |
 | `universal-hash` | 0.6.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `untrusted` | 0.9.0 | ISC | https://github.com/briansmith/untrusted |
@@ -841,6 +845,15 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `wasm-bindgen-macro` | 0.2.131 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro |
 | `wasm-bindgen-macro-support` | 0.2.131 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support |
 | `wasm-bindgen-shared` | 0.2.131 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared |
+| `wasm-encoder` | 0.264.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder |
+| `wasmi` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmi_collections` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmi_core` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmi_ir` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmparser` | 0.228.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser |
+| `wasmparser` | 0.264.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser |
+| `wast` | 264.0.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wast |
+| `wat` | 1.264.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wat |
 | `wayland-sys` | 0.31.11 | MIT | https://github.com/smithay/wayland-rs |
 | `web-sys` | 0.3.108 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys |
 | `web_atoms` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
