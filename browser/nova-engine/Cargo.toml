@@ -1,5 +1,5 @@
 [workspace]
-members = ["../nova-media"]
+members = ["../nova-media", "../nova-wasm"]
 
 [package]
 name = "nova-engine"
