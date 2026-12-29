@@ -14,7 +14,8 @@ use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_app_protocol::{
-    DESKTOP, Ended, FONTS, FilesPage, Outcome, Refusal, Reply, Request, SERVICE, Volume,
+    DESKTOP, Ended, FONTS, FilesPage, MemoryAlert, MemoryLevel, Outcome, Refusal, Reply, Request,
+    SERVICE, Volume,
 };
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -40,6 +41,8 @@ pub enum Incoming {
     /// Alla richiesta più vecchia ancora senza risposta.
     Reply(Reply),
     Ended(Ended),
+    /// Solo alla scrivania.
+    MemoryAlert(MemoryAlert),
     /// Solo alle impostazioni e a RustyFiles: la pagina che l'utente vuole vedere.
     Page(String),
 }
@@ -52,6 +55,7 @@ pub struct Applications {
     ended: VecDeque<Ended>,
     /// Conta solo l'ultima.
     page: Option<String>,
+    alert: Option<MemoryAlert>,
 }
 
 impl Applications {
@@ -61,6 +65,7 @@ impl Applications {
             channel,
             ended: VecDeque::new(),
             page: None,
+            alert: None,
         }
     }
 
@@ -126,6 +131,7 @@ impl Applications {
             match self.receive(timeout)? {
                 Incoming::Ended(ended) => self.ended.push_back(ended),
                 Incoming::Page(page) => self.page = Some(page),
+                Incoming::MemoryAlert(alert) => self.alert = Some(alert),
                 Incoming::Reply(Reply::Refused(refusal)) => return Err(Error::Refused(refusal)),
                 Incoming::Reply(reply) => return Ok(reply),
             }
@@ -151,6 +157,9 @@ impl Applications {
     pub fn incoming(&mut self) -> Result<Option<Incoming>, Error> {
         if let Some(ended) = self.ended.pop_front() {
             return Ok(Some(Incoming::Ended(ended)));
+        }
+        if let Some(alert) = self.alert.take() {
+            return Ok(Some(Incoming::MemoryAlert(alert)));
         }
         match self.receive(NOW) {
             Ok(incoming) => Ok(Some(incoming)),
@@ -195,6 +204,9 @@ impl Applications {
         let data = &data[..received.length];
         if let Some(ended) = Ended::decode(received.kind, data) {
             return Ok(Incoming::Ended(ended));
+        }
+        if let Some(alert) = MemoryAlert::decode(received.kind, data) {
+            return Ok(Incoming::MemoryAlert(alert));
         }
         if received.kind == SHOW_PAGE {
             let page = str::from_utf8(data).map_err(|_| Error::Protocol)?;

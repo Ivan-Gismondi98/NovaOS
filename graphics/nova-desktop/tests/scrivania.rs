@@ -1174,6 +1174,29 @@ fn only_the_system_speaks_for_the_system() {
     assert_eq!(commands, [Command::Launch("agenda".into())]);
 }
 
+#[test]
+fn a_full_memory_is_told_with_the_programs_that_use_most() {
+    let mut desk = Desk::new("", &["Appunti", "Agenda"]);
+    desk.state.started(3, "agenda");
+    desk.state.started(4, "agenda");
+    desk.state.started(5, "appunti");
+    let end = "Salva il tuo lavoro e chiudi ciò che non ti serve.";
+    for (heaviest, who) in [
+        ([5, 3], "Appunti e Agenda ne usano di più. "),
+        // Avviata due volte, si nomina una volta sola.
+        ([3, 4], "Agenda ne usa di più. "),
+        // Intanto è finita.
+        ([9, 5], "Appunti ne usa di più. "),
+        ([0, 0], ""),
+    ] {
+        desk.state.memory_is_low(heaviest);
+        let banner = desk.state.banner().unwrap();
+        assert_eq!(banner.title, "La memoria è quasi piena");
+        assert_eq!(banner.text, format!("{who}{end}"));
+        assert_eq!(banner.application.as_deref(), Some("rustymonitor"));
+    }
+}
+
 fn button(button: Button, is_pressed: bool) -> EventKind {
     EventKind::PointerButton {
         time: Duration::ZERO,

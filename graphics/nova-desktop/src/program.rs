@@ -464,6 +464,7 @@ impl Desktop<'_> {
                     }
                     self.state.ended(ended.id, is_interrupted);
                 }
+                Answer::MemoryAlert(alert) => self.state.memory_is_low(alert.heaviest),
                 // Va solo alle impostazioni.
                 Answer::Page(_) => {}
                 Answer::Reply(reply) => match (self.asked.pop_front(), reply) {

@@ -13,6 +13,7 @@ mod view;
 
 pub use monitor::{MINIMUM, Monitor, SIZE, TITLE};
 pub use nova_abi::Usage;
+pub use nova_app_protocol::MemoryLevel;
 pub use reading::{Computer, Program, Reading};
 #[cfg(target_os = "nova")]
 pub use system::{System, options};

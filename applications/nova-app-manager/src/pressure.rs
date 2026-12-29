@@ -11,11 +11,19 @@ use crate::display::Display;
 /// Attesa per la memoria che i programmi liberano. Chi non risponde non deve fermare gli altri.
 const PATIENCE: Duration = Duration::from_millis(300);
 
+/// Tempo concesso ai programmi per liberare memoria, prima di dire all'utente che è quasi piena.
+const DELAY: Duration = Duration::from_secs(3);
+/// Tra un avviso all'utente e il seguente, almeno.
+const PERIOD: Duration = Duration::from_secs(600);
+
 /// Livello della memoria, con l'avviso del kernel per il prossimo cambiamento.
 pub(crate) struct Pressure {
     /// Assente se il kernel non può avvisare: resta il controllo a ogni avvio.
     changed: Option<Event>,
     level: MemoryLevel,
+    /// Quando avvisare l'utente, se la memoria resta quasi piena.
+    alert: Option<Instant>,
+    last_alert: Option<Instant>,
 }
 
 impl Pressure {
@@ -23,7 +31,29 @@ impl Pressure {
         Self {
             changed: Event::new().ok(),
             level: MemoryLevel::default(),
+            alert: None,
+            last_alert: None,
         }
+    }
+
+    pub(crate) fn level(&self) -> MemoryLevel {
+        self.level
+    }
+
+    /// Attesa prima di [`Self::take_alert`].
+    pub(crate) fn alert_delay(&self) -> Option<Duration> {
+        let end = self.alert?;
+        Some(end.saturating_duration_since(Instant::now()))
+    }
+
+    /// Vero, una volta sola, quando l'utente deve sapere che la memoria è quasi piena.
+    pub(crate) fn take_alert(&mut self) -> bool {
+        let now = Instant::now();
+        let is_due = self.alert.take_if(|end| *end <= now).is_some();
+        if is_due {
+            self.last_alert = Some(now);
+        }
+        is_due
     }
 
     /// Da attendere insieme al resto: poi serve [`Self::update`].
@@ -88,6 +118,13 @@ impl Pressure {
             && let Some(display) = display
         {
             display.free_memory(self.level == MemoryLevel::AlmostFull);
+        }
+        if self.level != MemoryLevel::AlmostFull {
+            self.alert = None;
+        } else if self.level != before
+            && self.last_alert.is_none_or(|last| last.elapsed() >= PERIOD)
+        {
+            self.alert = Some(Instant::now() + DELAY);
         }
         // Se intanto è già cambiata l'avviso arriva subito.
         if let Some(event) = &self.changed

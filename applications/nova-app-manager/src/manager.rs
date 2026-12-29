@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use nova_app_manifest::Platform;
 use nova_app_protocol::{
-    DESKTOP, Ended, FilesPage, MAX_LENGTH, Outcome, PROTOCOL, Refusal, Reply, Request, SERVICE,
-    SHOW_PAGE,
+    DESKTOP, Ended, FilesPage, MAX_LENGTH, MemoryAlert, Outcome, PROTOCOL, Refusal, Reply, Request,
+    SERVICE, SHOW_PAGE,
 };
 use nova_backup_control::{PARTIAL, RESTORED, free_name};
 use nova_device_access_client::Cards;
@@ -150,6 +150,7 @@ impl Asker {
                 Request::GetRunning(_)
                     | Request::GetUsage(_)
                     | Request::GetMachineUsage
+                    | Request::GetMemoryLevel
                     | Request::Stop(_)
             ),
             Self::Files => {
@@ -381,6 +382,10 @@ impl Manager {
         handles.extend(requests.map(|(_, channel)| &channel.0));
         handles.extend(self.relays.iter().flat_map(Relay::handles));
         handles.extend(self.pressure.handle());
+        let limit = [limit, self.pressure.alert_delay()]
+            .into_iter()
+            .flatten()
+            .min();
         let timeout = if self.ended.is_empty() { limit } else { RETRY };
         if handles.is_empty() {
             std::thread::sleep(timeout.unwrap_or_default());
@@ -448,9 +453,32 @@ impl Manager {
                 Err(_) => self.desktop = None,
             }
         }
+        if self.pressure.take_alert()
+            && let Some(desktop) = &self.desktop
+        {
+            let alert = MemoryAlert {
+                heaviest: self.heaviest(),
+            };
+            // Se non legge i messaggi non mostrerebbe nemmeno l'avviso.
+            let _ = send(desktop, MemoryAlert::KIND, &alert.encode());
+        }
         if self.desktop.is_none() {
             self.ended.clear();
         }
+    }
+
+    /// Le applicazioni che usano più memoria.
+    fn heaviest(&self) -> [u32; 2] {
+        let mut all: Vec<_> = self
+            .running
+            .iter()
+            .filter_map(|running| {
+                let usage = process::usage(&*handle(&running.child).ok()?).ok()?;
+                Some((usage.pages, running.id))
+            })
+            .collect();
+        all.sort_unstable_by(|one, other| other.cmp(one));
+        [0, 1].map(|index| all.get(index).map_or(0, |(_, id)| *id))
     }
 
     /// Apre il servizio grafico ai programmi che lo chiedono, e alle applicazioni la finestra per scegliere un file o dove salvarlo.
@@ -620,6 +648,7 @@ impl Manager {
                 let machine = self.channels.machine.as_ref();
                 usage(machine.ok_or(Refusal::Unavailable)?)
             }
+            Request::GetMemoryLevel => Ok(Reply::MemoryLevel(self.pressure.level())),
             Request::GetUsage(DESKTOP) => {
                 usage(self.desktop_usage.as_ref().ok_or(Refusal::NotFound)?)
             }

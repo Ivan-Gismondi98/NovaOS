@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use nova_abi::Usage;
+use nova_app_protocol::MemoryLevel;
 
 /// Byte di una pagina.
 const PAGE: u64 = 4096;
@@ -22,6 +23,8 @@ pub struct Reading {
     pub time: Duration,
     pub machine: Option<Usage>,
     pub desktop: Option<Usage>,
+    /// Memoria che resta alle applicazioni.
+    pub level: Option<MemoryLevel>,
     pub programs: Vec<Program>,
 }
 
@@ -63,6 +66,7 @@ pub(crate) struct Summary {
     pub(crate) processor: Option<f32>,
     /// Byte in uso e in tutto. Assenti se il sistema non li comunica.
     pub(crate) memory: Option<(u64, u64)>,
+    pub(crate) level: Option<MemoryLevel>,
     pub(crate) rows: Vec<Row>,
 }
 
@@ -116,6 +120,7 @@ impl Summary {
             processors,
             processor: None,
             memory: None,
+            level: now.level,
             rows: Vec::new(),
         };
         if let Some(machine) = now.machine {
@@ -158,6 +163,7 @@ mod tests {
             time: Duration::from_secs(seconds),
             machine: Some(machine),
             desktop: None,
+            level: None,
             programs: programs
                 .iter()
                 .map(|(id, usage)| Program {

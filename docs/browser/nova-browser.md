@@ -195,13 +195,13 @@ Provati di nuovo il 29 dicembre 2026 sullo stesso computer, con lo stesso motore
 
 Da questa prova vengono le correzioni della decisione [0302](../decisions/0302-connessioni-dei-siti.md) e quelle sugli attributi doppi delle icone, che su questi siti restano da provare.
 
-### Con le decisioni 0302-0307
+### Con le decisioni 0302-0308
 
 Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più aperture.
 
 | Sito | Esito |
 |---|---|
-| ansa.it | Le foto arrivano quasi sempre. Compaiono logo, menu, utente e stelline, ma **dalla seconda apertura le icone possono sparire**: lo provoca un programma pubblicitario del sito |
+| ansa.it | Si vede bene, foto e loghi compresi, in dieci aperture su dieci. **Tre icone piccole**, prese da un file, dalla terza apertura possono comparire diversi secondi dopo il resto |
 | github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
 | reddit.com | Si vede bene, icone comprese |
 | repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |

@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use nova_app_protocol::MemoryLevel;
 use nova_ui::core::{Align, ButtonStyle, Layer, Length, Node, Rect, Surface, TextRole, WidgetId};
 use nova_ui::size;
 use nova_ui::theme::{ResolvedTheme, base};
@@ -22,7 +23,7 @@ pub(crate) const CANCEL: WidgetId = WidgetId::new("annulla");
 /// Altezza di un grafico, in punti.
 const CHART: f32 = 48.0;
 /// Ciò che sta sopra e sotto all'elenco, con il testo al 100%.
-const FIXED: f32 = 280.0;
+const FIXED: f32 = 316.0;
 /// Elenco più basso che valga la pena di far scorrere da solo.
 const SHORTEST_LIST: f32 = 150.0;
 
@@ -63,7 +64,11 @@ fn percent(share: Option<f32>) -> String {
 impl Monitor {
     pub(crate) fn show(&self, theme: &ResolvedTheme, width: f32, height: f32) -> Vec<Layer> {
         let inside = width - 2.0 * base::SPACE_4;
-        let above = [self.show_charts(theme, inside), self.show_order()];
+        let above = [
+            self.show_charts(theme, inside),
+            self.show_level(),
+            self.show_order(),
+        ];
         let below = self.show_state();
         let is_short = height - FIXED * theme.text_scale.factor() < SHORTEST_LIST;
         let root = if is_short {
@@ -117,6 +122,21 @@ impl Monitor {
         ])
         .gap(base::SPACE_3)
         .width(Length::Fill)
+    }
+
+    /// Il grafico riguarda tutto il computer: qui conta ciò che resta alle applicazioni.
+    fn show_level(&self) -> Node {
+        let text = match self.summary.level {
+            None => "Memoria per le applicazioni: il sistema non risponde.",
+            Some(MemoryLevel::Normal) => "Memoria per le applicazioni: normale.",
+            Some(MemoryLevel::Scarce) => {
+                "Memoria per le applicazioni: scarsa. Quelle nascoste liberano ciò che possono."
+            }
+            Some(MemoryLevel::AlmostFull) => {
+                "Memoria per le applicazioni: quasi piena. Salva e chiudi ciò che non ti serve."
+            }
+        };
+        Node::paragraph(text, TextRole::Body).width(Length::Fill)
     }
 
     fn show_order(&self) -> Node {

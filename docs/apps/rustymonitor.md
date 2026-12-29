@@ -12,6 +12,7 @@ Mostra quanto lavorano il computer e ogni applicazione aperta, e permette di fer
 |---|---|
 | Processore | Quanto lavorano tutti i processori insieme, negli ultimi due minuti |
 | Memoria | Quanta è in uso, negli ultimi due minuti e rispetto a quella disponibile per i programmi |
+| Memoria per le applicazioni | Normale, scarsa o quasi piena: quanto resta alla sessione, non a tutto il computer |
 | Elenco | Ogni applicazione aperta, poi «Scrivania» e «Sistema», in ordine di nome, processore o memoria |
 | Ferma… | Chiude subito l'applicazione scelta, dopo una conferma |
 
@@ -27,9 +28,15 @@ Mostra quanto lavorano il computer e ogni applicazione aperta, e permette di fer
 - La scrivania, il sistema e RustyMonitor stesso non si possono fermare da qui.
 - Chi ha fermato un'applicazione non riceve l'avviso che si è interrotta.
 
+## Memoria quasi piena
+
+- **Scarsa** (meno del 15% libero): le applicazioni nascoste liberano ciò che possono preparare di nuovo.
+- **Quasi piena** (meno del 7%): lo fanno tutte. Se dopo tre secondi non basta arriva una notifica, che nomina le due applicazioni più grandi e apre RustyMonitor. Non si ripete prima di dieci minuti.
+- Nessuna applicazione viene chiusa: decide l'utente. I motivi sono nella [decisione 0289](../decisions/0289-applicazioni-che-liberano-memoria.md).
+
 ## Permessi
 
-RustyMonitor non riceve privilegi. I numeri arrivano dal gestore delle applicazioni, che gli concede tre sole richieste: elenco, uso e arresto delle applicazioni **della sessione in corso**. Non vede i programmi di altri utenti, non conosce i singoli servizi e non può leggere la memoria di nessuno.
+RustyMonitor non riceve privilegi. I numeri arrivano dal gestore delle applicazioni, che gli concede quattro sole richieste: elenco, uso, memoria rimasta e arresto delle applicazioni **della sessione in corso**. Non vede i programmi di altri utenti, non conosce i singoli servizi e non può leggere la memoria di nessuno.
 
 Per mostrare i nomi legge le cartelle dei programmi, senza poterle modificare: sono le stesse che vede la scrivania.
 
@@ -37,6 +44,7 @@ Per mostrare i nomi legge le cartelle dei programmi, senza poterle modificare: s
 
 - **Su Linux:** somme e percentuali, ordine, applicazioni che finiscono durante la domanda, testo al 200%.
 - **In QEMU, scenario `monitor`:** due utenti aprono RustyMonitor, uno con il mouse e uno con il tocco. Il primo ferma un'applicazione e la vede sparire. I numeri non si confrontano, perché cambiano a ogni avvio.
+- **In QEMU, scenario `memoria-piena`:** finestre aperte finché arriva la notifica.
 - **In QEMU, scenario `servizi`:** il kernel comunica tempo e memoria di un programma solo a chi possiede il suo handle. Il tempo cresce mentre lavora, e la memoria cresce e torna indietro con quella che chiede.
 
 ## Limiti attuali
