@@ -11,13 +11,14 @@ use nova_window_manager::{
     Bounds, Changed, Content, MemoryId, Screen, Window, WindowKey, WindowManager,
 };
 
-use crate::blend::{PIXEL, make_opaque, mask, swap_red_and_blue, under};
+use crate::blend::{PIXEL, fade, make_opaque, mask, swap_red_and_blue, under};
 use crate::departure::Departure;
 use crate::entrance::Entrance;
 use crate::frame::{Frame, Look, Metrics, style};
 use crate::glass::{Glass, Shape};
 use crate::notice::Notice;
 use crate::spans::{Span, Spans};
+use crate::thumbnail::{Origin, Thumbnail};
 use crate::{CURSOR_SIDE, CursorImage, Damage, Wallpaper, Zone};
 
 const _: () = assert!(PIXEL == PIXEL_LENGTH);
@@ -68,10 +69,14 @@ struct Preview {
     samples: i32,
 }
 
+/// Una finestra, e la superficie che ne contiene l'anteprima.
+type Identity = (WindowKey, Option<WindowKey>);
+
 /// Parti di [`Canvas`] che servono a disegnare la riga `y` delle superfici, a partire dalla colonna `start`.
 struct Row<'a> {
     contents: &'a dyn Contents,
     frames: &'a BTreeMap<WindowKey, Frame>,
+    thumbnails: &'a mut BTreeMap<Identity, Thumbnail>,
     glass: Option<&'a Glass>,
     theme: &'a ResolvedTheme,
     line: &'a mut [u8],
@@ -168,6 +173,7 @@ pub struct Canvas {
     /// Dalla più lontana alla più vicina.
     shown: Vec<Shown>,
     frames: BTreeMap<WindowKey, Frame>,
+    thumbnails: BTreeMap<Identity, Thumbnail>,
     /// Puntatore richiesto e zona che occupa.
     cursor: Option<(CursorImage, Zone)>,
     /// Avviso richiesto.
@@ -177,7 +183,7 @@ pub struct Canvas {
     /// Ora dell'immagine. Senza, ogni cosa compare subito.
     clock: Option<Duration>,
     /// Superfici che stanno comparendo, e da quando.
-    entrances: Vec<((WindowKey, Option<WindowKey>), Duration)>,
+    entrances: Vec<(Identity, Duration)>,
     /// Ciò che si è chiuso e sta scomparendo.
     departure: Option<Departure>,
     /// Zone in cui puntatore, avviso o posto sono cambiati dall'ultima immagine.
@@ -214,6 +220,7 @@ impl Canvas {
             background,
             shown: Vec::new(),
             frames: BTreeMap::new(),
+            thumbnails: BTreeMap::new(),
             cursor: None,
             notice: None,
             landing: None,
@@ -568,7 +575,43 @@ impl Canvas {
         self.frames
             .retain(|key, _| next.iter().any(|shown| shown.key == *key));
         self.shown = next;
+        self.follow_previews(changed);
         Ok(())
+    }
+
+    /// Tiene i pixel delle anteprime che si vedono ancora, tranne dove le finestre sono cambiate.
+    fn follow_previews(&mut self, changed: &[Changed]) {
+        let mut previous = core::mem::take(&mut self.thumbnails);
+        if self.is_stale {
+            previous.clear();
+        }
+        let mut used = 0;
+        for shown in &self.shown {
+            let Some(preview) = &shown.preview else {
+                continue;
+            };
+            let origin = Origin {
+                source: shown.source,
+                width: shown.content.width(),
+                height: shown.content.height(),
+                samples: preview.samples,
+            };
+            let kept = previous.remove(&shown.identity());
+            let kept = kept.and_then(|mut kept| kept.follow(origin).then_some(kept));
+            let thumbnail = if let Some(mut kept) = kept {
+                let changed = changed.iter().filter(|changed| changed.window == shown.key);
+                for part in changed.flat_map(|changed| &changed.areas) {
+                    kept.forget(shown.on_screen(*part).moved(0, -shown.content.top));
+                }
+                kept
+            } else if let Some(new) = Thumbnail::new(origin, used) {
+                new
+            } else {
+                continue;
+            };
+            used += thumbnail.length();
+            self.thumbnails.insert(shown.identity(), thumbnail);
+        }
     }
 
     /// Fa comparire gradualmente le superfici che nell'ultima immagine non c'erano.
@@ -768,6 +811,7 @@ impl Canvas {
         let Self {
             shown,
             frames,
+            thumbnails,
             spans,
             row,
             line,
@@ -829,6 +873,7 @@ impl Canvas {
         let mut lines = Row {
             contents,
             frames,
+            thumbnails,
             glass: glass.as_ref(),
             theme,
             line,
@@ -841,7 +886,7 @@ impl Canvas {
                 return;
             }
             let Some(Entrance { opacity, shift }) = window.entrance else {
-                lines.draw(window, y, spans, row);
+                lines.draw(window, y, 255, spans, row);
                 continue;
             };
             let zone = window.whole();
@@ -849,7 +894,16 @@ impl Canvas {
             if !(zone.top..zone.bottom).contains(&y) || y < shift || left >= right {
                 continue;
             }
-            // Da sola in una riga a parte, che poi si unisce tutta con la stessa opacità.
+            if opacity == 0 {
+                // Non si vede ancora: intanto si calcola l'anteprima, così la prossima immagine costa meno.
+                lines.prepare(window, y - shift);
+                continue;
+            }
+            if window.panel.is_some() || window.preview.is_some() {
+                lines.draw(window, y - shift, opacity, spans, row);
+                continue;
+            }
+            // Una finestra ha più parti: da sola in una riga a parte, che poi si unisce tutta con la stessa opacità.
             layer.resize(row.len(), 0);
             layer_spans.reset(left, right);
             let whole = Span {
@@ -858,8 +912,8 @@ impl Canvas {
                 is_empty: true,
             };
             layer[bytes(whole)].fill(0);
-            lines.draw(window, y - shift, layer_spans, layer);
-            mask(&mut layer[bytes(whole)], core::iter::repeat(opacity));
+            lines.draw(window, y - shift, 255, layer_spans, layer);
+            fade(&mut layer[bytes(whole)], opacity);
             spans.cover(left, right, false, |span| {
                 under(&mut row[bytes(span)], &layer[bytes(span)]);
             });
@@ -878,11 +932,27 @@ impl Canvas {
 }
 
 impl Row<'_> {
-    /// Disegna la riga `y` di una superficie in `row`, dove `spans` non è ancora completo.
-    fn draw(&mut self, window: &Shown, y: i32, spans: &mut Spans, row: &mut [u8]) {
+    /// Calcola la riga `y` di un'anteprima senza disegnarla.
+    fn prepare(&mut self, window: &Shown, y: i32) {
+        let Zone { top, bottom, .. } = window.content;
+        if let Some(Preview { samples, .. }) = window.preview
+            && let Some(thumbnail) = self.thumbnails.get_mut(&window.identity())
+            && (top..bottom).contains(&y)
+        {
+            let (contents, wide, sums) = (self.contents, &mut *self.wide, &mut *self.sums);
+            thumbnail.row(y - top, |row| {
+                window.read_small(contents, (0, y - top), samples, row, wide, sums);
+            });
+        }
+    }
+
+    /// Disegna la riga `y` di una superficie in `row`, dove `spans` non è ancora completo. `opacity` vale per
+    /// superfici della scrivania e anteprime.
+    fn draw(&mut self, window: &Shown, y: i32, opacity: u8, spans: &mut Spans, row: &mut [u8]) {
         let Self {
             contents,
             frames,
+            thumbnails,
             glass,
             theme,
             line,
@@ -904,6 +974,7 @@ impl Row<'_> {
                 if let Some(glass) = glass {
                     glass.fill_shape(source, y, span.start, shape);
                 }
+                fade(source, opacity);
                 under(&mut row[bytes(span)], source);
             });
             return;
@@ -923,7 +994,14 @@ impl Row<'_> {
             spans.cover(left, window.content.right, false, |span| {
                 let source = &mut line[..(span.end - span.start) as usize * PIXEL];
                 let start = span.start - left;
-                window.read_small(contents, (start, y - top), *samples, source, wide, sums);
+                if let Some(thumbnail) = thumbnails.get_mut(&window.identity()) {
+                    let row = thumbnail.row(y - top, |row| {
+                        window.read_small(contents, (0, y - top), *samples, row, wide, sums);
+                    });
+                    source.copy_from_slice(&row[start as usize * PIXEL..][..source.len()]);
+                } else {
+                    window.read_small(contents, (start, y - top), *samples, source, wide, sums);
+                }
                 make_opaque(source, [r, g, b]);
                 // Lontano dagli angoli la riga è intera.
                 if (y - shape.zone.top).min(shape.zone.bottom - 1 - y) < shape.radius {
@@ -935,6 +1013,7 @@ impl Row<'_> {
                         (span.start..span.end).map(|x| 255 - hole.coverage(x, y)),
                     );
                 }
+                fade(source, opacity);
                 under(&mut row[bytes(span)], source);
             });
             return;
@@ -1032,7 +1111,7 @@ impl Shown {
     }
 
     /// Distingue una finestra dalle sue anteprime: la stessa può stare insieme nel dock e nella panoramica.
-    fn identity(&self) -> (WindowKey, Option<WindowKey>) {
+    fn identity(&self) -> Identity {
         (self.key, self.preview.map(|preview| preview.panel))
     }
 

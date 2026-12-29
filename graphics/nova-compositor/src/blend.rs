@@ -55,6 +55,16 @@ pub(crate) fn mask(row: &mut [u8], coverage: impl Iterator<Item = u8>) {
     }
 }
 
+/// Riduce l'opacità di tutta la riga nello stesso modo.
+pub(crate) fn fade(row: &mut [u8], opacity: u8) {
+    if opacity == 255 {
+        return;
+    }
+    for value in row {
+        *value = scaled(*value, opacity);
+    }
+}
+
 /// Porta ogni pixel verso `other`, secondo `opacity`. Due pixel uguali restano uguali.
 pub(crate) fn mix(row: &mut [u8], other: &[u8], opacity: u8) {
     let (more, less) = (u16::from(opacity), u16::from(255 - opacity));
