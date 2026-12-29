@@ -828,6 +828,7 @@ impl View {
         if self.interaction.focus() != Some(id) || !can_write {
             return;
         }
+        self.act(app, Action::Edit(id, EditCommand::Pasting(true)));
         for character in text.trim_end_matches(['\r', '\n']).chars().take(MAX_PASTED) {
             // Il campo ha una riga sola.
             let character = if character.is_whitespace() {
@@ -837,6 +838,7 @@ impl View {
             };
             self.act(app, Action::Edit(id, EditCommand::Insert(character)));
         }
+        self.act(app, Action::Edit(id, EditCommand::Pasting(false)));
         self.focus = self.interaction.focus();
     }
 

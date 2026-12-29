@@ -1,4 +1,5 @@
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::text::is_rtl;
@@ -33,18 +34,67 @@ pub enum EditCommand {
     /// La parola in questa posizione.
     SelectWord(usize),
     SelectAll,
+    /// Annulla l'ultima modifica.
+    Undo,
+    /// Ripete l'ultima modifica annullata.
+    Redo,
+    /// Vero prima di un testo incollato e falso dopo: i suoi caratteri si annullano insieme.
+    Pasting(bool),
+}
+
+/// Modifiche che si possono annullare in un campo.
+const MAX_UNDO: usize = 100;
+
+/// Testo sostituito in un punto.
+#[derive(Clone)]
+struct Change {
+    start: usize,
+    removed: String,
+    inserted: String,
+}
+
+/// A quale modifica precedente si può unire la prossima.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Joining {
+    #[default]
+    None,
+    Typing,
+    Erasing,
+    PasteStart,
+    Pasting,
+}
+
+/// Modifiche fatte e annullate, dalla più vecchia.
+#[derive(Clone, Default)]
+struct History {
+    done: Vec<Change>,
+    undone: Vec<Change>,
+    joining: Joining,
 }
 
 /// Contenuto di un campo di testo a riga singola. Il cursore è un indice di byte che cade
 /// sempre sul confine di un carattere.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct TextEdit {
     text: String,
     caret: usize,
     /// Altro estremo della selezione. Senza selezione coincide con il cursore.
     anchor: usize,
     is_secret: bool,
+    /// Sempre vuota in un campo segreto: conserverebbe ciò che si è cancellato.
+    history: History,
 }
+
+/// Due campi sono uguali se contengono e mostrano lo stesso, comunque ci si sia arrivati.
+impl PartialEq for TextEdit {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+            && (self.caret, self.anchor, self.is_secret)
+                == (other.caret, other.anchor, other.is_secret)
+    }
+}
+
+impl Eq for TextEdit {}
 
 /// Disegnato al posto di ogni carattere di un campo segreto.
 const HIDDEN: char = '•';
@@ -69,6 +119,16 @@ impl TextEdit {
             caret,
             anchor: caret,
             is_secret: false,
+            history: History::default(),
+        }
+    }
+
+    /// Ciò che serve a disegnarlo.
+    pub(crate) fn without_history(&self) -> Self {
+        Self {
+            text: self.text.clone(),
+            history: History::default(),
+            ..*self
         }
     }
 
@@ -172,13 +232,20 @@ impl TextEdit {
 
     pub fn apply(&mut self, command: EditCommand) {
         let selection = self.selection();
+        if !matches!(
+            command,
+            EditCommand::Insert(_) | EditCommand::Backspace | EditCommand::Delete
+        ) {
+            self.history.joining = if command == EditCommand::Pasting(true) {
+                Joining::PasteStart
+            } else {
+                Joining::None
+            };
+        }
         match command {
             EditCommand::Insert(character) if character.is_control() => {}
             EditCommand::Insert(character) => {
-                let start = selection.start;
-                self.text.replace_range(selection, "");
-                self.text.insert(start, character);
-                self.place(start + character.len_utf8());
+                self.write(selection, character);
             }
             EditCommand::Backspace | EditCommand::Delete => {
                 let range = if !selection.is_empty() {
@@ -188,10 +255,21 @@ impl TextEdit {
                 } else {
                     self.caret..self.logical(Motion::Right)
                 };
-                let start = range.start;
-                self.text.replace_range(range, "");
-                self.place(start);
+                self.erase(range);
             }
+            EditCommand::Undo => {
+                if let Some(change) = self.history.done.pop() {
+                    self.exchange(change.start, &change.inserted, &change.removed);
+                    self.history.undone.push(change);
+                }
+            }
+            EditCommand::Redo => {
+                if let Some(change) = self.history.undone.pop() {
+                    self.exchange(change.start, &change.removed, &change.inserted);
+                    self.history.done.push(change);
+                }
+            }
+            EditCommand::Pasting(_) => {}
             // Con una selezione le frecce portano al suo estremo.
             EditCommand::Move(motion @ (Motion::Left | Motion::Right)) if !selection.is_empty() => {
                 let is_start = (motion == Motion::Left) != self.is_rtl();
@@ -214,6 +292,77 @@ impl TextEdit {
                 self.caret = self.text.len();
             }
         }
+    }
+
+    fn write(&mut self, selection: Range<usize>, character: char) {
+        let start = selection.start;
+        let removed: String = self.text.drain(selection).collect();
+        self.text.insert(start, character);
+        self.place(start + character.len_utf8());
+
+        let joining = self.history.joining;
+        self.history.joining = match joining {
+            Joining::PasteStart | Joining::Pasting => Joining::Pasting,
+            _ => Joining::Typing,
+        };
+        let previous = self.history.done.last_mut().filter(|change| {
+            // Ciò che si scrive si annulla una parola alla volta.
+            let is_same_word =
+                character.is_whitespace() || !change.inserted.ends_with(char::is_whitespace);
+            removed.is_empty()
+                && (joining == Joining::Pasting || joining == Joining::Typing && is_same_word)
+        });
+        match previous {
+            Some(change) => change.inserted.push(character),
+            None => self.remember(Change {
+                start,
+                removed,
+                inserted: character.into(),
+            }),
+        }
+    }
+
+    fn erase(&mut self, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        let start = range.start;
+        let end = range.end;
+        let removed: String = self.text.drain(range).collect();
+        self.place(start);
+
+        let is_joined = self.history.joining == Joining::Erasing;
+        self.history.joining = Joining::Erasing;
+        match self.history.done.last_mut().filter(|_| is_joined) {
+            // Con Canc si prosegue dopo, con Backspace prima.
+            Some(change) if start == change.start => change.removed.push_str(&removed),
+            Some(change) if end == change.start => {
+                change.removed.insert_str(0, &removed);
+                change.start = start;
+            }
+            _ => self.remember(Change {
+                start,
+                removed,
+                inserted: String::new(),
+            }),
+        }
+    }
+
+    fn remember(&mut self, change: Change) {
+        if self.is_secret {
+            return;
+        }
+        self.history.undone.clear();
+        if self.history.done.len() == MAX_UNDO {
+            self.history.done.remove(0);
+        }
+        self.history.done.push(change);
+    }
+
+    /// Mette un testo al posto di un altro, con il cursore alla fine.
+    fn exchange(&mut self, start: usize, old: &str, new: &str) {
+        self.text.replace_range(start..start + old.len(), new);
+        self.place(start + new.len());
     }
 
     /// Cursore senza selezione.

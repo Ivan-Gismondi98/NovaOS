@@ -545,7 +545,7 @@ impl Node {
             Kind::Field {
                 label: label.into(),
                 placeholder: placeholder.into(),
-                edit: edit.clone(),
+                edit: edit.without_history(),
                 icon: None,
                 error: None,
                 hint: None,

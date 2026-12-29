@@ -24,6 +24,8 @@ const A: u16 = 0x04;
 const C: u16 = 0x06;
 const V: u16 = 0x19;
 const X: u16 = 0x1b;
+const Y: u16 = 0x1c;
+const Z: u16 = 0x1d;
 
 /// Operazione sugli appunti chiesta con la tastiera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +68,13 @@ pub(crate) fn key(code: u16, modifiers: Modifiers) -> Option<Key> {
         _ if modifiers.control && !modifiers.shift && code == A => {
             return Some(Key::Edit(EditCommand::SelectAll));
         }
-        _ if modifiers.control => return None,
+        _ if modifiers.control => {
+            return match (code, modifiers.shift) {
+                (Z, false) => Some(Key::Edit(EditCommand::Undo)),
+                (Z, true) | (Y, false) => Some(Key::Edit(EditCommand::Redo)),
+                _ => None,
+            };
+        }
         _ => {}
     }
     Some(match code {

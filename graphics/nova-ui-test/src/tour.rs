@@ -60,6 +60,12 @@ pub fn mouse(script: &mut Script, next_theme: u32) -> Outcome {
 pub fn keyboard(script: &mut Script, next_theme: u32) -> Outcome {
     script.focus_on(NAME, false)?;
     script.write("Kiwi")?;
+    // Ctrl+Z annulla solo ciò che si è scritto dopo aver spostato il cursore, Ctrl+Y lo rimette.
+    script.press(Press::Home)?;
+    script.write("x")?;
+    for letter in ['z', 'y', 'z'] {
+        script.press(Press::Control(letter))?;
+    }
     script.press(Press::Enter)?;
     script.focus_on(CONTRAST, true)?;
     script.press(Press::Enter)?;

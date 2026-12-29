@@ -914,6 +914,92 @@ fn a_selection_is_replaced_by_what_is_written() {
 }
 
 #[test]
+fn changes_to_a_field_are_undone_and_repeated() {
+    fn write(edit: &mut TextEdit, text: &str) {
+        text.chars()
+            .for_each(|character| edit.apply(EditCommand::Insert(character)));
+    }
+    let mut edit = TextEdit::with_text("tre");
+    let expect = |edit: &mut TextEdit, command, text: &str, before: &str| {
+        edit.apply(command);
+        assert_eq!((edit.text(), edit.before_caret()), (text, before));
+    };
+    // Una parola alla volta.
+    write(&mut edit, " città belle");
+    expect(&mut edit, EditCommand::Undo, "tre città ", "tre città ");
+    expect(&mut edit, EditCommand::Undo, "tre ", "tre ");
+    expect(&mut edit, EditCommand::Undo, "tre", "tre");
+    expect(&mut edit, EditCommand::Undo, "tre", "tre");
+    expect(&mut edit, EditCommand::Redo, "tre ", "tre ");
+    expect(&mut edit, EditCommand::Redo, "tre città ", "tre città ");
+    expect(
+        &mut edit,
+        EditCommand::Redo,
+        "tre città belle",
+        "tre città belle",
+    );
+    expect(
+        &mut edit,
+        EditCommand::Redo,
+        "tre città belle",
+        "tre città belle",
+    );
+
+    // I caratteri eliminati di seguito tornano insieme, nei due versi.
+    edit.apply(EditCommand::Move(Motion::To(6)));
+    edit.apply(EditCommand::Backspace);
+    edit.apply(EditCommand::Backspace);
+    edit.apply(EditCommand::Delete);
+    assert_eq!(edit.text(), "tre tà belle");
+    expect(&mut edit, EditCommand::Undo, "tre città belle", "tre cit");
+
+    // Un testo incollato al posto di una selezione è una sola modifica, e poi non si ripete ciò che era annullato.
+    edit.apply(EditCommand::SelectWord(5));
+    edit.apply(EditCommand::Pasting(true));
+    write(&mut edit, "case molto");
+    edit.apply(EditCommand::Pasting(false));
+    write(&mut edit, "!");
+    expect(
+        &mut edit,
+        EditCommand::Redo,
+        "tre case molto! belle",
+        "tre case molto!",
+    );
+    expect(
+        &mut edit,
+        EditCommand::Undo,
+        "tre case molto belle",
+        "tre case molto",
+    );
+    expect(&mut edit, EditCommand::Undo, "tre città belle", "tre città");
+
+    // Spostare il cursore separa le modifiche.
+    edit.apply(EditCommand::Move(Motion::Start));
+    write(&mut edit, "a");
+    edit.apply(EditCommand::Move(Motion::End));
+    write(&mut edit, "b");
+    expect(
+        &mut edit,
+        EditCommand::Undo,
+        "atre città belle",
+        "atre città belle",
+    );
+    for _ in 0..300 {
+        edit.apply(EditCommand::Move(Motion::End));
+        write(&mut edit, "c");
+    }
+    (0..300).for_each(|_| edit.apply(EditCommand::Undo));
+    assert_eq!(edit.text().len(), "atre città belle".len() + 200);
+
+    // Una password non lascia tracce.
+    let mut secret = TextEdit::secret();
+    write(&mut secret, "segreta");
+    secret.apply(EditCommand::Backspace);
+    secret.apply(EditCommand::Undo);
+    assert_eq!(secret.text(), "segret");
+}
+
+#[test]
 fn every_line_of_a_question_is_said() {
     let line = |text: &str| Node::paragraph(text, TextRole::Body);
     let question = Node::column([
