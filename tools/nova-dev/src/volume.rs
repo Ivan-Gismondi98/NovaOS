@@ -948,6 +948,11 @@ fn add_services(directory: &Path) -> Result<(), Error> {
             std_library::graphics_server(),
         ),
         ("vpn", "network/nova-vpn-service", std_library::vpn()),
+        (
+            nova_clock_protocol::network::FOLLOWER,
+            "services/nova-network-time",
+            std_library::network_time(),
+        ),
     ] {
         let service = content.join("servizi").join(name);
         fs::create_dir_all(&service)?;
@@ -965,6 +970,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
         "diagnostica",
         "preferenze-suoni",
         "schede",
+        "autorita",
     ] {
         fs::create_dir_all(content.join(folder))?;
     }
@@ -1369,7 +1375,9 @@ fn prepare_desktop<'a>(
             (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], favorites)
         }
         Script::Settings => (&[(1001, GLASS)][..], ""),
-        Script::Network | Script::Shortcuts | Script::Zoom => (&[(1001, DEEP_BLUE)][..], ""),
+        Script::Network | Script::NetworkTime | Script::Shortcuts | Script::Zoom => {
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
         Script::Files => {
             install_files(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustyfiles\n")
@@ -1533,6 +1541,15 @@ fn prepare_desktop<'a>(
         let folder = content.join("orologio");
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("correzione.txt"), DATE_CORRECTION)?;
+    }
+    if script == Script::NetworkTime {
+        let folder = content.join("orologio");
+        fs::create_dir_all(&folder)?;
+        // Scelto prima della prova: non risponde.
+        fs::write(folder.join("rete.txt"), "server = annunci.prova\n")?;
+        let folder = content.join("autorita");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;
     }
     if !matches!(
         script,
@@ -2102,6 +2119,29 @@ pub(crate) fn check_zone(directory: &Path) -> Result<(), Error> {
     let changes = read_operations(&volume)?;
     let expected = "orologio data-modificata mario riuscita";
     if changes.iter().filter(|change| *change == expected).count() != 2 {
+        return Err(format!("modifiche della data inattese: {changes:#?}").into());
+    }
+    Ok(())
+}
+
+/// La data è stata corretta una volta sola, da un server, e quello scelto per ultimo resta.
+pub(crate) fn check_network_time(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    expect_file(&volume, "/orologio/rete.txt", b"server = tls.prova\n")?;
+    let text = String::from_utf8(read_file(&volume, "/orologio/correzione.txt")?)?;
+    let seconds = text
+        .trim()
+        .strip_prefix("secondi = ")
+        .map(str::parse::<i64>);
+    // Il server parte qualche istante prima della macchina virtuale.
+    if !matches!(seconds, Some(Ok(seconds)) if (seconds - 7200).abs() <= 5) {
+        return Err(format!("correzione della data inattesa: {text}").into());
+    }
+    let mut changes = read_operations(&volume)?;
+    changes.retain(|change| change.starts_with("orologio "));
+    let mut expected = vec!["orologio ora-di-rete mario riuscita"; 4];
+    expected.push("orologio data-modificata ora-di-rete riuscita");
+    if changes != expected {
         return Err(format!("modifiche della data inattese: {changes:#?}").into());
     }
     Ok(())

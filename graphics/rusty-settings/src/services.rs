@@ -2,6 +2,7 @@
 
 use nova_audio_protocol::Device;
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
+use nova_clock_protocol::network::State as NetworkTime;
 use nova_file_choice::{Chosen, Wanted};
 use nova_package_protocol::Application;
 use nova_permissions::Resource;
@@ -195,6 +196,13 @@ pub trait Services {
     /// Regola la data, in secondi dal 1970, o torna a quella dell'orologio del computer. Serve una risposta positiva a
     /// [`Question::Administer`].
     fn set_date(&mut self, date: Option<u64>) -> Result<(), Refusal>;
+
+    /// I server da cui viene la data, e com'è andata l'ultima volta. Assente se il servizio dell'orologio non risponde.
+    fn network_time(&mut self) -> Option<NetworkTime>;
+
+    /// Sceglie i server, scritti come `nova_clock_protocol::network::read_servers`, o nessuno. Serve una risposta positiva a
+    /// [`Question::Administer`].
+    fn set_time_servers(&mut self, servers: &str) -> Result<(), Refusal>;
 
     /// A che punto sono le copie di sicurezza. Assente se il loro servizio non risponde.
     fn backups(&mut self) -> Option<BackupState>;

@@ -14,7 +14,7 @@ stream.write_all(b"...")?;
 - **Un certificato non valido non si può accettare.** L'errore è `InvalidData`, e nessun dato del programma è partito.
 - Leggere restituisce zero solo se il server ha detto di aver finito. Se la connessione si interrompe prima, l'errore è `UnexpectedEof`: qualcuno potrebbe averla tagliata.
 - Ogni connessione usa chiavi nuove. Non si riprendono connessioni precedenti, perché il server riconoscerebbe chi torna.
-- Serve l'ora esatta: con un orologio molto sbagliato ogni certificato risulta scaduto o non ancora valido.
+- Serve l'ora esatta: con un orologio molto sbagliato ogni certificato risulta scaduto o non ancora valido. Può tenerla giusta un [server in rete](../services/orologio.md#ora-dalla-rete).
 
 | Passaggio | Algoritmi accettati |
 |---|---|

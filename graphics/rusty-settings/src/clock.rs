@@ -55,6 +55,7 @@ impl Settings {
             is_corrected: self.services.is_date_corrected(),
             ..Clock::default()
         };
+        self.open_network_time();
         // Serve a sapere se è un amministratore, e toglie le password scritte altrove.
         self.open_account();
     }
@@ -70,7 +71,7 @@ impl Settings {
             ])];
         };
         let source = if is_corrected {
-            "Regolata da un amministratore"
+            "Regolata"
         } else {
             "Quella dell'orologio del computer"
         };
@@ -82,11 +83,12 @@ impl Settings {
                  leggerlo com'è.",
             ),
         ])];
+        let scale = theme.text_scale.factor();
         if let Some(unlock) = self.show_unlock(theme, "regolare data e ora") {
             nodes.push(unlock);
+            nodes.extend(self.show_network_time(false, scale));
             return nodes;
         }
-        let scale = theme.text_scale.factor();
         let error = |id| self.account.error(id);
         let mut form = vec![
             field(
@@ -117,6 +119,7 @@ impl Settings {
             )
         });
         nodes.push(group(form));
+        nodes.extend(self.show_network_time(true, scale));
         nodes
     }
 
@@ -190,7 +193,15 @@ impl Settings {
             Err(_) => self.problem = Some("La data non è cambiata. Riprova.".into()),
         }
         // Lo stato vero è quello del servizio.
-        self.clock.is_corrected = self.services.is_date_corrected();
+        self.read_correction();
+    }
+
+    /// Vero se è cambiato chi decide la data.
+    pub(crate) fn read_correction(&mut self) -> bool {
+        let is_corrected = self.services.is_date_corrected();
+        let is_new = is_corrected != self.clock.is_corrected;
+        self.clock.is_corrected = is_corrected;
+        is_new
     }
 }
 

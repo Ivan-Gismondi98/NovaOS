@@ -17,6 +17,7 @@ use nova_backup_control::{
     Activity, Content, CopyId, Disk, Failure, Item, ItemKind, Outcome as BackupOutcome,
     Request as BackupRequest, Saved, State,
 };
+use nova_clock_protocol::network::{Failure as TimeFailure, State as NetworkTime};
 use nova_device_access_protocol::{
     Card, Failure as CardFailure, Function, Known, MAX_FUNCTIONS, State as CardState,
 };
@@ -125,6 +126,7 @@ struct World {
     date: u64,
     /// Assente se il servizio dell'orologio non risponde.
     correction: Option<i64>,
+    network_time: Option<NetworkTime>,
     /// Perché il firewall e l'orologio rifiutano le modifiche.
     refusal: Option<Refusal>,
     /// Assente se il servizio delle copie non risponde.
@@ -601,6 +603,22 @@ impl Services for Fake {
         let new = date.map_or(0, |date| date.cast_signed() - first);
         world.correction = Some(new);
         world.date = (first + new).cast_unsigned();
+        Ok(())
+    }
+
+    fn network_time(&mut self) -> Option<NetworkTime> {
+        self.0.borrow().network_time.clone()
+    }
+
+    fn set_time_servers(&mut self, servers: &str) -> Result<(), Refusal> {
+        let mut world = self.0.borrow_mut();
+        if let Some(refusal) = world.refusal {
+            return Err(refusal);
+        }
+        world.network_time = Some(NetworkTime {
+            servers: servers.into(),
+            outcome: None,
+        });
         Ok(())
     }
 
@@ -2817,6 +2835,7 @@ fn clock(role: rusty_settings::Role) -> Window {
         }),
         date: DATE,
         correction: Some(0),
+        network_time: Some(NetworkTime::default()),
         ..World::default()
     });
     window.click(Role::NavigationItem, "Data e ora");
@@ -2828,6 +2847,7 @@ fn fill(window: &mut Window, label: &str, text: &str) {
     window.write(text);
 }
 
+const SERVERS: &str = "Server, come ora.esempio.it";
 const DAY: &str = "Giorno, come 28/12/2026";
 const TIME: &str = "Ora, come 14:05";
 
@@ -2853,7 +2873,7 @@ fn an_administrator_sets_the_date_of_the_computer() {
     fill(&mut window, TIME, "11:45");
     window.enter();
     assert_eq!(date(&window), DATE + 75 * 60);
-    assert!(window.has("Regolata da un amministratore"));
+    assert!(window.has("Regolata"));
     assert!(window.has("Data e ora sono regolate."));
     fill(&mut window, DAY, "30/2/2027");
     fill(&mut window, TIME, "0:05");
@@ -2904,6 +2924,61 @@ fn others_only_choose_their_time_zone() {
     window.click(Role::NavigationItem, "Data e ora");
     assert!(window.has("Il servizio dell'orologio non risponde."));
     assert!(window.has("Fuso orario"));
+}
+
+#[test]
+fn the_time_comes_from_the_network_only_if_an_administrator_wants_it() {
+    let servers = |window: &Window| {
+        let world = window.world.borrow();
+        world.network_time.as_ref().unwrap().servers.clone()
+    };
+    let mut window = clock(rusty_settings::Role::Administrator);
+    assert!(window.has("Spenta: nessun server viene contattato"));
+    assert!(!window.has("Accendi"));
+    assert_eq!(window.settings.pause(), None);
+    unlock(&mut window, Ok(()));
+    for wrong in ["", "locale", "10.0.2.2", "a.it b.it c.it d.it"] {
+        fill(&mut window, SERVERS, wrong);
+        window.click(Role::Button, "Accendi");
+        let field = window.node(Role::TextField, SERVERS);
+        assert!(field.description.unwrap().contains("nome completo"));
+        assert_eq!(servers(&window), "");
+        for _ in wrong.chars() {
+            window.press(0x2a);
+        }
+    }
+    fill(&mut window, SERVERS, "Ora.Prova, altra.prova");
+    window.enter();
+    assert_eq!(servers(&window), "ora.prova altra.prova");
+    assert!(window.has("ora.prova, altra.prova"));
+    assert!(window.has("Sto chiedendo l'ora."));
+    for (outcome, text) in [
+        (Err(TimeFailure::Network), "Il server non risponde"),
+        (Err(TimeFailure::Certificate), "non dimostra di essere"),
+        (Err(TimeFailure::Date), "Regolala a mano"),
+        (Err(TimeFailure::Forged), "Qualcuno ha cambiato la risposta"),
+        (Err(TimeFailure::Server), "Il server non conosce l'ora"),
+        (Err(TimeFailure::Disagreement), "non dicono la stessa ora"),
+        (Err(TimeFailure::TooFar), "lontana più di un giorno"),
+        (Ok(()), "La data in uso è quella del server."),
+    ] {
+        if let Some(state) = &mut window.world.borrow_mut().network_time {
+            state.outcome = Some(outcome);
+        }
+        std::thread::sleep(window.settings.pause().unwrap());
+        assert!(window.settings.work());
+        window.view.invalidate();
+        assert!(window.has(text), "{text}");
+    }
+    // Dopo cinque minuti serve di nuovo la password.
+    window.world.borrow_mut().refusal = Some(Refusal::Expired);
+    window.click(Role::Button, "Spegni");
+    assert_eq!(servers(&window), "ora.prova altra.prova");
+    window.world.borrow_mut().refusal = None;
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Spegni");
+    assert_eq!(servers(&window), "");
+    assert!(window.has("Spenta: nessun server viene contattato"));
 }
 
 /// Pagina delle copie con questi dischi e queste copie.

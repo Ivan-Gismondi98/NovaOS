@@ -65,7 +65,7 @@ impl Server {
             .unwrap()
             .with_no_client_auth()
             .with_cert_resolver(Arc::new(Certificates));
-        config.alpn_protocols = vec![PROTOCOL.into()];
+        config.alpn_protocols = vec![PROTOCOL.into(), crate::time::PROTOCOL.into()];
         Self(Arc::new(config))
     }
 
@@ -92,7 +92,16 @@ impl Session {
     }
 
     /// Come [`Self::receive`], ma a ogni parte di testo risponde con `reply` invece di rimandarla indietro.
-    pub fn respond(&mut self, mut data: &[u8], mut reply: impl FnMut(&[u8]) -> Vec<u8>) -> Vec<u8> {
+    pub fn respond(&mut self, data: &[u8], mut reply: impl FnMut(&[u8]) -> Vec<u8>) -> Vec<u8> {
+        self.respond_knowing(data, |_, text| reply(text))
+    }
+
+    /// Come [`Self::respond`], con ciò che si sa della connessione.
+    pub fn respond_knowing(
+        &mut self,
+        mut data: &[u8],
+        mut reply: impl FnMut(&ServerConnection, &[u8]) -> Vec<u8>,
+    ) -> Vec<u8> {
         let mut answer = Vec::new();
         while !data.is_empty() && !self.has_ended {
             self.connection.read_tls(&mut data).unwrap();
@@ -108,7 +117,7 @@ impl Session {
                 }
             };
             if !text.is_empty() {
-                let reply = reply(&text);
+                let reply = reply(&self.connection, &text);
                 self.connection.writer().write_all(&reply).unwrap();
             }
             let name = self.connection.server_name().map(str::to_owned);
