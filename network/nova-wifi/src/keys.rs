@@ -11,23 +11,40 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::elements::{Agreement, Ssid};
 use crate::frame::Address;
+use crate::sae::Secret;
 
-/// Password di una rete, già unita al nome: senza il nome non si può usare per un'altra rete.
+/// Password di una rete, unita al suo nome.
 #[derive(Clone)]
-pub struct Passphrase(Zeroizing<[u8; 32]>);
+pub struct Passphrase {
+    /// Per WPA2.
+    pub(crate) master: Zeroizing<[u8; 32]>,
+    /// Per WPA3. Manca con la chiave in cifre esadecimali, che WPA3 non prevede.
+    pub(crate) password: Option<Password>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Password {
+    pub(crate) text: Zeroizing<Vec<u8>>,
+    pub(crate) secret: Secret,
+}
 
 impl Passphrase {
     /// Da 8 a 63 caratteri ASCII visibili, oppure la chiave intera in 64 cifre esadecimali.
     /// `None` se non è valida.
     ///
-    /// Il calcolo è lento di proposito, circa un decimo di secondo: conviene conservare il risultato.
+    /// Il calcolo è lento di proposito, circa un decimo di secondo.
     #[must_use]
     pub fn new(text: &str, network: &Ssid) -> Option<Self> {
         let text = text.as_bytes();
         let mut key = Zeroizing::new([0; 32]);
+        let mut password = None;
         match text.len() {
             8..=63 if text.iter().all(|byte| (b' '..=b'~').contains(byte)) => {
                 pbkdf2::pbkdf2::<Hmac<Sha1>>(text, network.as_bytes(), 4096, &mut *key).ok()?;
+                password = Some(Password {
+                    text: Zeroizing::new(text.to_vec()),
+                    secret: Secret::new(network, text),
+                });
             }
             64 => {
                 for (byte, digits) in key.iter_mut().zip(text.as_chunks::<2>().0) {
@@ -36,19 +53,10 @@ impl Passphrase {
             }
             _ => return None,
         }
-        Some(Self(key))
-    }
-
-    /// Da conservare solo cifrata: vale quanto la password, ma per una sola rete.
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
-    /// Da `as_bytes`.
-    #[must_use]
-    pub fn from_bytes(bytes: &[u8; 32]) -> Self {
-        Self(Zeroizing::new(*bytes))
+        Some(Self {
+            master: key,
+            password,
+        })
     }
 }
 
@@ -83,7 +91,7 @@ pub(crate) struct SessionKeys {
 impl SessionKeys {
     pub(crate) fn derive(
         agreement: Agreement,
-        passphrase: &Passphrase,
+        master: &[u8; 32],
         addresses: [Address; 2],
         nonces: [&[u8; 32]; 2],
     ) -> Self {
@@ -98,8 +106,10 @@ impl SessionKeys {
         let mut output = Zeroizing::new([0; 48]);
         let label = b"Pairwise key expansion";
         match agreement {
-            Agreement::Sha1 => expand_sha1(&*passphrase.0, label, &context, &mut *output),
-            Agreement::Sha256 => expand_sha256(&*passphrase.0, label, &context, &mut *output),
+            Agreement::Sha1 => expand_sha1(master, label, &context, &mut *output),
+            Agreement::Sha256 | Agreement::Sae => {
+                expand_sha256(master, label, &context, &mut *output);
+            }
         }
         let part = |at: usize| {
             let mut key = Zeroizing::new([0; 16]);
@@ -122,13 +132,18 @@ impl SessionKeys {
                 short.copy_from_slice(&code[..16]);
                 short
             }
-            Agreement::Sha256 => {
+            Agreement::Sha256 | Agreement::Sae => {
                 let mut code = <Cmac<Aes128> as KeyInit>::new((&*self.confirmation).into());
                 code.update(message);
                 code.finalize().into_bytes().into()
             }
         }
     }
+}
+
+/// HMAC-SHA256 di `parts` in fila.
+pub(crate) fn sign_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    hmac::<Hmac<Sha256>>(key, parts).into()
 }
 
 /// Codice di `parts` in fila. Una chiave di qualsiasi lunghezza è ammessa.

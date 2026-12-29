@@ -1,6 +1,6 @@
 [package]
 name = "nova-wifi"
-description = "Reti Wi-Fi: ricerca, collegamento e cifratura WPA2"
+description = "Reti Wi-Fi: ricerca, collegamento e cifratura WPA2 e WPA3"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,7 @@ aes-kw = { version = "0.3.1", default-features = false, features = ["zeroize"] }
 ccm = { version = "0.6.1", default-features = false }
 cmac = { version = "0.8.0", default-features = false, features = ["zeroize"] }
 hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
+p256 = { version = "0.14.0", default-features = false, features = ["hash2curve"] }
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 sha1 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
 sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }

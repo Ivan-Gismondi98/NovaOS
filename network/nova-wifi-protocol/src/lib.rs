@@ -205,7 +205,7 @@ byte_enum! {
         Obsolete = 2,
         /// Chiede un nome utente, come nelle aziende: non ancora ammessa.
         Enterprise = 3,
-        /// Solo WPA3: non ancora ammessa.
+        /// Più robusta di WPA2: la password non si può indovinare a tentativi da ciò che passa in aria.
         Wpa3 = 4,
         Unknown = 5,
     }
