@@ -465,6 +465,11 @@ impl Desktop<'_> {
                     self.state.ended(ended.id, is_interrupted);
                 }
                 Answer::MemoryAlert(alert) => self.state.memory_is_low(alert.heaviest),
+                Answer::Open(name) => {
+                    // Può essere stata appena installata.
+                    self.refresh();
+                    self.state.open(&name);
+                }
                 // Va solo alle impostazioni.
                 Answer::Page(_) => {}
                 Answer::Reply(reply) => match (self.asked.pop_front(), reply) {

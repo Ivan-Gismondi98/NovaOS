@@ -459,3 +459,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0307](0307-icone-da-altri-file.md) | Icone prese da un file o da un componente della pagina | Approvata per delega, da rivedere |
 | [0308](0308-funzioni-mancanti.md) | Funzioni che i siti si aspettano e Servo non ha | Approvata per delega, da rivedere |
 | [0310](0310-programmi-linux-con-vulkan.md) | Programmi per Linux che disegnano con Vulkan | Piano approvato, dettagli da rivedere |
+| [0311](0311-applicazioni-dalla-shell.md) | Applicazioni aperte dalla shell | Approvata |

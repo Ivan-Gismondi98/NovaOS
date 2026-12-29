@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use nova_line_editor::{Editor, Event};
 use rusty_terminal::{Ending, Program};
@@ -21,6 +22,9 @@ thread_local! {
     /// Cronologia di ogni utente, che resta anche dopo aver chiuso la finestra.
     static HISTORY: RefCell<BTreeMap<String, Vec<String>>> = RefCell::default();
 }
+
+/// Applicazioni che la shell chiede alla scrivania di aprire.
+pub(crate) type Wanted = Rc<RefCell<Vec<String>>>;
 
 /// Solo il suo scenario la prova.
 pub(crate) fn is_installed() -> bool {
@@ -45,10 +49,11 @@ pub(crate) struct Live {
     has_started: bool,
     running: Option<Running>,
     ending: Option<Ending>,
+    wanted: Wanted,
 }
 
 impl Live {
-    pub(crate) fn new(user: &str, can_change: bool) -> Self {
+    pub(crate) fn new(user: &str, can_change: bool, wanted: Wanted) -> Self {
         let history = HISTORY.with_borrow(|all| all.get(user).cloned().unwrap_or_default());
         Self {
             editor: Editor::new(COLUMNS, history),
@@ -58,6 +63,7 @@ impl Live {
             has_started: false,
             running: None,
             ending: None,
+            wanted,
         }
     }
 
@@ -72,6 +78,14 @@ impl Live {
             HISTORY.with_borrow_mut(|all| all.insert(self.user.clone(), history));
         }
         let output = match line {
+            "appunti" | "ricette" => {
+                self.wanted.borrow_mut().push(line.into());
+                ""
+            }
+            "rustyshot" => {
+                "error: failed to execute command 'rustyshot': si apre solo dalla scrivania\n"
+            }
+            "wordcraft" => "error: command not found: wordcraft\n",
             "exit" => {
                 self.ending = Some(Ending::Exited(0));
                 return;

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 327 voci, 8 sono complete, 250 funzionano solo in QEMU e 69 sono da fare.
+Su 328 voci, 8 sono complete, 251 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 327 voci, 8 sono complete, 250 funzionano solo in QEMU e 69 sono da fare.
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 14 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 86 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 87 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 35% | 0 | 10 | 4 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -473,7 +473,11 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la shell di NOVA OS.*
 
-- RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. In QEMU otto script danno gli stessi risultati di bash.
+- RustyTerminal si apre anche da solo, con la [shell di NOVA OS](docs/apps/shell.md): brush, compatibile con bash e scritta in Rust. La riga si corregge in ogni punto, la cronologia resta dopo aver chiuso, Tab completa i nomi e Ctrl+C ferma programmi e cicli. Vede i documenti solo se l'utente lo concede, e per modificarli serve un secondo permesso. Non riceve la rete. Quattordici [comandi](docs/apps/shell.md#comandi), scritti per NOVA OS, elencano, copiano, spostano ed eliminano i file: un file copiato ha il suo nome solo quando è completo. Il nome di un'applicazione installata [la apre](docs/apps/shell.md#applicazioni) come dal dock, con le stesse domande sui permessi. In QEMU otto script danno gli stessi risultati di bash.
+
+![Applicazioni aperte dalla shell di NOVA OS: a sinistra il nome «appunti» ne apre la finestra; a destra «ricette» fa comparire la domanda sulla rete](docs/design/prototipo/nova-os-applicazioni-dalla-shell.jpg)
+
+*Schermate reali in QEMU, affiancate. Le applicazioni sono di prova.*
 
 ![NOVA OS chiede i permessi prima di avviare un'applicazione: la rete in NOVA Pure, il microfono in NOVA Deep Blue con testo ingrandito](docs/design/prototipo/nova-os-permessi.jpg)
 

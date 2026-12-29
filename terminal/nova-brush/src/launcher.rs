@@ -1,7 +1,7 @@
 //! Avvio dei comandi con la sola libreria standard: su NOVA OS non ci sono numeri di file da trasmettere.
 
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 #[cfg(target_os = "nova")]
 use std::sync::Arc;
@@ -14,10 +14,14 @@ use brush_core::processes::{ChildProcess, LaunchRequest};
 use brush_core::tasks::TaskHandle;
 
 #[cfg(target_os = "nova")]
+use crate::applications::open as open_application;
+#[cfg(target_os = "nova")]
 use crate::terminal::{self, Connected, Keyboard, Session};
 
 /// I comandi di NOVA OS. Un programma copiato tra i documenti non si avvia.
 const COMMANDS: &str = "/programmi";
+/// Percorso di fantasia che distingue un'applicazione da un comando: la shell non ne vede i file.
+const APPLICATIONS: &str = "/applicazioni";
 /// Codice di un comando interrotto dal sistema, come in bash quando riceve SIGKILL.
 const INTERRUPTED: u8 = 128 + 9;
 /// Come in bash dopo Ctrl+C.
@@ -66,6 +70,17 @@ impl TaskSpawner for Spawner {
 
 impl ProcessLauncher for Launcher {
     fn spawn(&self, request: LaunchRequest) -> io::Result<ChildProcess> {
+        if let Some(name) = application(&request.program) {
+            open_application(name)?;
+            if !request.args.is_empty() {
+                eprintln!(
+                    "{name}: aperta, ma dalla shell non si può ancora indicarle che cosa mostrare"
+                );
+            }
+            return Ok(ChildProcess::from_future(async {
+                Ok(ExecutionResult::new(0))
+            }));
+        }
         let running = Running::start(request)?;
         let end = tokio::task::spawn_blocking(move || running.wait());
         Ok(ChildProcess::from_future(async move {
@@ -80,6 +95,12 @@ impl ProcessLauncher for Launcher {
             Ok(code) => std::process::exit(code.into()),
             Err(error) => error,
         }
+    }
+
+    /// Un nome che non è un comando può essere quello di un'applicazione. Se non lo è, lo dirà il gestore.
+    fn find(&self, name: &str) -> Option<PathBuf> {
+        let is_name = cfg!(target_os = "nova") && !name.is_empty() && !name.contains('/');
+        is_name.then(|| Path::new(APPLICATIONS).join(name))
     }
 
     #[cfg(target_os = "nova")]
@@ -227,6 +248,17 @@ impl Keys {
     }
 }
 
+/// Nome dell'applicazione da aprire, se non è un comando.
+fn application(program: &Path) -> Option<&str> {
+    let is_one = program.parent() == Some(Path::new(APPLICATIONS));
+    program.file_name().filter(|_| is_one)?.to_str()
+}
+
+#[cfg(not(target_os = "nova"))]
+fn open_application(_name: &str) -> io::Result<()> {
+    Err(io::ErrorKind::NotFound.into())
+}
+
 fn is_command(program: &Path) -> bool {
     program.parent() == Some(Path::new(COMMANDS))
 }
@@ -261,6 +293,20 @@ fn copy(mut from: impl Read, mut to: impl Write) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_names_can_be_applications() {
+        let name = |path| application(Path::new(path));
+        assert_eq!(name("/applicazioni/wordcraft"), Some("wordcraft"));
+        for path in [
+            "/programmi/ls",
+            "/applicazioni",
+            "/applicazioni/a/b",
+            "wordcraft",
+        ] {
+            assert_eq!(name(path), None, "{path}");
+        }
+    }
 
     #[test]
     fn only_system_commands_are_started() {

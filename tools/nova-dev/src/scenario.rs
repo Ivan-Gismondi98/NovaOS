@@ -3687,7 +3687,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "shell-dal-vivo",
-        description: "shell di NOVA OS in RustyTerminal: correzione, cronologia, tastiera ai programmi, Ctrl+C, permessi",
+        description: "shell di NOVA OS in RustyTerminal: correzione, cronologia, tastiera ai programmi, Ctrl+C, permessi, applicazioni",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
