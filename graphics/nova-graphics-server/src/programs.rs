@@ -14,8 +14,9 @@ use nova_display_protocol::{
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
 use nova_rt::memory::{Mapping, SharedMemory};
-use nova_window_manager::{ClientId, MemoryId, WindowManager};
+use nova_window_manager::{ClientId, MemoryId, PasteSource, WindowManager};
 
+use crate::host::Host;
 use crate::screens::Screens;
 
 /// Messaggi letti di seguito da un programma, prima di passare agli altri.
@@ -52,7 +53,7 @@ struct Program {
 
 /// Motivo per cui un programma viene scollegato.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reason {
+pub(crate) enum Reason {
     Finished,
     /// Ha inviato una richiesta che non rispetta il protocollo.
     Wrong,
@@ -94,14 +95,14 @@ impl Programs {
     }
 
     /// Esegue le richieste arrivate. Restituisce falso se nulla può essere cambiato.
-    pub(crate) fn read(&mut self, windows: &mut WindowManager) -> bool {
+    pub(crate) fn read(&mut self, windows: &mut WindowManager, host: &mut Host) -> bool {
         let mut has_news = false;
         let Self {
             programs, memories, ..
         } = self;
         programs.retain_mut(|program| {
             for _ in 0..BATCH {
-                match program.read(windows, memories) {
+                match program.read(windows, memories, host) {
                     Ok(true) => has_news = true,
                     Ok(false) => break,
                     Err(reason) => {
@@ -204,6 +205,22 @@ impl Programs {
     }
 }
 
+/// Consegna gli appunti a un programma che può leggerli.
+pub(crate) fn deliver(
+    windows: &mut WindowManager,
+    client: ClientId,
+    memory: &Mapping,
+) -> Result<(), Reason> {
+    let write = |text: &[u8]| {
+        if text.len() <= memory.length() {
+            memory.write(0, text);
+        }
+    };
+    windows
+        .finish_paste(client, write)
+        .map_err(|_| Reason::Wrong)
+}
+
 impl Program {
     /// Comunica alla scrivania le finestre cambiate. Falso se non legge: si riprova più tardi, e conta solo lo
     /// stato di allora.
@@ -231,6 +248,7 @@ impl Program {
         &mut self,
         windows: &mut WindowManager,
         memories: &mut Memories,
+        host: &mut Host,
     ) -> Result<bool, Reason> {
         let mut data = [0; MAX_MESSAGE];
         let received = match self.channel.receive(&mut data, NOW) {
@@ -280,14 +298,16 @@ impl Program {
             }
             (Request::Paste, Some(memory)) => {
                 let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;
-                let write = |text: &[u8]| {
-                    if text.len() <= memory.length() {
-                        memory.write(0, text);
+                let source = windows.request_paste(self.client);
+                match source.map_err(|_| Reason::Wrong)? {
+                    PasteSource::Nothing => {}
+                    PasteSource::Own => deliver(windows, self.client, &memory)?,
+                    PasteSource::Any => {
+                        if let Err(memory) = host.ask(windows, self.client, memory) {
+                            deliver(windows, self.client, &memory)?;
+                        }
                     }
-                };
-                windows
-                    .paste(self.client, write)
-                    .map_err(|_| Reason::Wrong)?;
+                }
             }
             (Request::Capture(screen), Some(memory)) => {
                 let memory = SharedMemory(memory).map(true).map_err(|_| Reason::Wrong)?;

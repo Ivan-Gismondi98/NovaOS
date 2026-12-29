@@ -162,6 +162,8 @@ pub struct Rights {
     /// È la schermata di accesso: l'unica a vedersi e a ricevere input finché lo schermo è bloccato. Può concederlo
     /// solo chi avvia il sistema.
     pub is_guard: bool,
+    /// Le sue finestre sono terminali: lì Ctrl+V va al programma che ci gira dentro, e si incolla con Ctrl+Maiusc+V.
+    pub is_terminal: bool,
 }
 
 impl Rights {
@@ -171,15 +173,17 @@ impl Rights {
             | u8::from(self.is_desktop) << 2
             | u8::from(self.can_notify) << 3
             | u8::from(self.is_guard) << 4
+            | u8::from(self.is_terminal) << 5
     }
 
     fn decode(flags: u8) -> Option<Self> {
-        (flags < 32).then_some(Self {
+        (flags < 64).then_some(Self {
             can_capture: flags & 1 != 0,
             can_paste: flags & 2 != 0,
             is_desktop: flags & 4 != 0,
             can_notify: flags & 8 != 0,
             is_guard: flags & 16 != 0,
+            is_terminal: flags & 32 != 0,
         })
     }
 }
@@ -277,7 +281,7 @@ mod tests {
     fn only_exact_requests_are_accepted() {
         let longest = str::from_utf8(&[b'z'; Title::MAX_LENGTH]).unwrap();
         for name in ["", "Editor di testo", longest] {
-            for flags in 0_u8..32 {
+            for flags in 0_u8..64 {
                 let access = Access::Windows(Program {
                     name: Title::new(name),
                     rights: Rights {
@@ -286,6 +290,7 @@ mod tests {
                         is_desktop: flags & 4 != 0,
                         can_notify: flags & 8 != 0,
                         is_guard: flags & 16 != 0,
+                        is_terminal: flags & 32 != 0,
                     },
                     number: u32::MAX - 1,
                     application: Title::new(&longest[..flags.into()]),
@@ -300,7 +305,7 @@ mod tests {
         assert_eq!(length, 0);
         // Diritti sconosciuti o assenti, nome ingannevole, dati di troppo.
         for (kind, data) in [
-            (1, &[32, 0, 0, 0, 0, 0][..]),
+            (1, &[64, 0, 0, 0, 0, 0][..]),
             (1, &[0; 5]),
             (1, &[0, 0, 0, 0, 0, 2, b'a']),
             (1, "\0\0\0\0\0\0a\u{202e}b".as_bytes()),

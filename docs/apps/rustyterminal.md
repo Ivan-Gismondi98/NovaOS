@@ -26,13 +26,13 @@ Senza `ambiente = linux`, `terminale = sì` vale solo per la shell del sistema: 
 
 | Azione | Come |
 |---|---|
-| Copiare | Selezionare con il puntatore, anche partendo dal margine, poi Ctrl+Maiusc+C |
-| Incollare | Ctrl+Maiusc+V, oppure Maiusc+Ins |
+| Copiare | Selezionare con il puntatore, anche partendo dal margine, poi Ctrl+C oppure Ctrl+Maiusc+C |
+| Incollare | Ctrl+V, Ctrl+Maiusc+V oppure Maiusc+Ins |
 | Copiare e incollare con il puntatore | Tasto destro: copia ciò che è selezionato, altrimenti incolla |
 | Selezionare una parola o una riga | Due o tre clic |
 | Selezionare in un programma che usa il puntatore | Tenere premuto Maiusc |
 | Rivedere ciò che è uscito dallo schermo | Rotella, dito, Maiusc+Pag su e Pag giù, Maiusc+Inizio e Fine |
-| Interrompere un programma | Ctrl+C |
+| Interrompere un programma | Ctrl+C, senza nulla di selezionato |
 
 - Si conservano 5000 righe.
 - Una riga andata a capo per mancanza di spazio si copia intera.
@@ -51,6 +51,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 - **In QEMU, scenario `terminale`:** due utenti usano `bash` di Ubuntu, uno con mouse e tastiera e uno con il tocco.
 - **In QEMU, scenario `terminale-strumenti`:** `git` e Python di Ubuntu in un'applicazione che dichiara 512 MiB. Python ne scrive 300, git salva una nota. La rete funziona per chi la concede, ed è negata a chi rifiuta.
 - **In QEMU, scenario `claude-code`:** il programma ufficiale [Claude Code](claude-code.md), con i suoi colori e i suoi simboli.
+- **In QEMU, scenario `appunti-condivisi`:** testo copiato e incollato tra il terminale e il [computer che ospita NOVA OS](../development/build-e-test.md#copiare-e-incollare-con-windows).
 - **In QEMU, scenario `shell-dal-vivo`:** la [shell di NOVA OS](shell.md#prove).
 
 ## Limiti attuali

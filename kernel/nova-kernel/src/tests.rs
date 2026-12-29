@@ -218,6 +218,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "rustyvault"
         | "rustyvault-copia"
         | "shell-dal-vivo"
+        | "appunti-condivisi"
+        | "cronologia-appunti"
         | "terminale"
         | "browser"
         | "browser-siti"
@@ -2161,7 +2163,7 @@ fn check_external_disks(info: &BootInfo<'_>) {
     send(&near, 0, &[], [storage, volumes]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 36 * PROCESS_PAGES,
+        pages: 40 * PROCESS_PAGES,
         is_supervisor: true,
         ..Setup::new(module(info, "programma"), Behavior::UseExternalDisks, 0)
     }

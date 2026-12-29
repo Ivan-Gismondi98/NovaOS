@@ -1678,6 +1678,7 @@ dependencies = [
  "nova-compositor",
  "nova-display-protocol",
  "nova-gestures",
+ "nova-host-text",
  "nova-input-client",
  "nova-input-manager",
  "nova-interaction",
@@ -1692,6 +1693,10 @@ dependencies = [
  "nova-time-zone",
  "nova-window-manager",
 ]
+
+[[package]]
+name = "nova-host-text"
+version = "0.0.0"
 
 [[package]]
 name = "nova-icons"

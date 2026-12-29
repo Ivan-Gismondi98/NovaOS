@@ -476,6 +476,70 @@ impl<F> Server<F> {
                 0 | 3 | 4 => Ok(()),
                 _ => Err(unknown(id)),
             },
+            Object::ControlManager => match code {
+                0 => {
+                    let source = Object::ControlSource(Copied::default());
+                    self.create(arguments.number()?, version, source)
+                }
+                1 => {
+                    let new = arguments.number()?;
+                    self.create(new, version, Object::ControlDevice)?;
+                    self.offer_to_control(new, version);
+                    Ok(())
+                }
+                2 => {
+                    self.remove(id);
+                    Ok(())
+                }
+                _ => Err(unknown(id)),
+            },
+            Object::ControlSource(_) => match code {
+                0 => {
+                    let format = arguments.text()?;
+                    if let Some((_, Object::ControlSource(copied))) = self.objects.get_mut(&id) {
+                        copied.add(format);
+                    }
+                    Ok(())
+                }
+                1 => {
+                    self.remove(id);
+                    Ok(())
+                }
+                _ => Err(unknown(id)),
+            },
+            Object::ControlDevice => match code {
+                0 => {
+                    let source = arguments.number()?;
+                    self.select_from_control(source);
+                    Ok(())
+                }
+                1 => {
+                    self.remove(id);
+                    Ok(())
+                }
+                2 => {
+                    // Il testo selezionato non si offre agli altri programmi.
+                    let source = arguments.number()?;
+                    self.finish_copy(source);
+                    Ok(())
+                }
+                _ => Err(unknown(id)),
+            },
+            Object::ControlOffer => match code {
+                0 => {
+                    let format = arguments.text()?;
+                    let file = self.file()?;
+                    if is_text(format) {
+                        self.pastes.push_back(file);
+                    }
+                    Ok(())
+                }
+                1 => {
+                    self.objects.remove(&id);
+                    Ok(())
+                }
+                _ => Err(unknown(id)),
+            },
             Object::DragOffer(_) => match code {
                 0 => {
                     let _serial = arguments.number()?;

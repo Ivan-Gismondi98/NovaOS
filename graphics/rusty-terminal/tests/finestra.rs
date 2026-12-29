@@ -306,6 +306,25 @@ fn the_right_button_copies_the_selection_or_pastes() {
 }
 
 #[test]
+fn the_usual_keys_copy_the_selection_and_paste() {
+    let mut window = Window::new();
+    window.show("prima riga");
+    window.drag((0, 6), (0, 9));
+    window.press(LETTER_C, CONTROL);
+    let copied = ClipboardRequest::Copy("riga".into());
+    assert_eq!(window.view.take_clipboard_request(), Some(copied));
+    assert_eq!(window.typed(), "");
+    // La seconda volta interrompe il programma.
+    window.press(LETTER_C, CONTROL);
+    assert_eq!(window.view.take_clipboard_request(), None);
+    assert_eq!(window.typed(), "\x03");
+    window.press(0x19, CONTROL);
+    let request = window.view.take_clipboard_request();
+    assert_eq!(request, Some(ClipboardRequest::Paste));
+    assert_eq!(window.typed(), "");
+}
+
+#[test]
 fn a_selection_can_start_from_the_margin() {
     let mut window = Window::new();
     window.show("prima riga");

@@ -180,6 +180,18 @@ Al primo accesso la scrivania chiede se cercare le [nuove versioni](impostazioni
 
 Prima di uscire, riavviare o spegnere, la scrivania chiede a ogni finestra di chiudersi, così un'applicazione può proporre di salvare. Se dopo cinque secondi qualcuna è ancora aperta, l'utente vede quali e sceglie se annullare o continuare comunque.
 
+## Cronologia degli appunti
+
+![Cronologia degli appunti in NOVA OS: due testi copiati dal terminale, da scegliere con le frecce o con un clic](../design/prototipo/nova-os-cronologia-appunti.jpg)
+
+*Schermata reale in QEMU.*
+
+Sistema+V, oppure Ctrl+Alt+V, elenca i testi copiati o tagliati dopo l'accesso, dal più recente. Con un clic, o con le frecce e Invio, il testo scelto si incolla nella finestra in uso.
+
+- Contiene al massimo 50 testi. Le password copiate da [RustyVault](rustyvault.md) non compaiono.
+- Resta solo in memoria: si svuota quando si esce o si spegne, e un altro utente non la vede.
+- Le applicazioni non la possono leggere. Le scelte sono nella [decisione 0319](../decisions/0319-cronologia-degli-appunti.md).
+
 ## Tastiera
 
 Queste sono le scorciatoie iniziali: ognuno può [cambiarle](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie).
@@ -193,6 +205,7 @@ Queste sono le scorciatoie iniziali: ognuno può [cambiarle](../design/NOVA_INTE
 | Sistema+I | Apre le Impostazioni |
 | Sistema+N | Apre le notifiche |
 | Sistema+A | Apre i Controlli rapidi |
+| Sistema+V, Ctrl+Alt+V | Apre la [cronologia degli appunti](#cronologia-degli-appunti). In una finestra di Windows funziona la seconda |
 | Ctrl+Sistema+Spazio | Passa dalle lettere greche o cirilliche a quelle latine, e viceversa |
 | Tab, frecce | Cambia elemento |
 | Invio, Spazio | Usa l'elemento |

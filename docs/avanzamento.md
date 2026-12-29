@@ -135,6 +135,7 @@ Peso 4, conclusa.
 Peso 3, conclusa.
 
 - QEMU, `file`: filesystem ext4 e servizio dei file con permessi
+- da fare: applicazioni che si ricollegano ai file quando il servizio riparte
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
@@ -176,7 +177,8 @@ Peso 4, conclusa.
 - da fare: schede di rete dei computer attuali, provate su hardware
 - QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
 - QEMU, `wifi`: Wi-Fi con WPA3, con una scheda simulata e un router Linux
-- da fare: driver per una scheda Wi-Fi vera
+- da fare: driver per la scheda Wi-Fi Realtek RTL8821CE, scritto e provato solo su Linux con una scheda simulata
+- da fare: velocità Wi-Fi oltre 54 Mbit/s
 - QEMU, `impostazioni-wifi`: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
@@ -282,6 +284,9 @@ Peso 8, in corso.
 - QEMU, `shell-dal-vivo`: comandi di base per i file da usare nella shell
 - QEMU, `terminale-strumenti`: programmi per Linux da terminale con più memoria e la rete solo se concessa
 - QEMU, `shell-dal-vivo`: applicazioni installate aperte dalla shell scrivendone il nome
+- QEMU, `appunti-condivisi`: testo copiato, tagliato e incollato tra NOVA OS e il computer che lo ospita in una finestra
+- QEMU, `cronologia-appunti`: cronologia degli appunti dall'accesso, con una scorciatoia
+- da fare: annullare con Ctrl+Z nei campi di testo
 - QEMU, `schermata`: RustyShot, immagini dello schermo salvate in PNG
 - QEMU, `schermata`: RustyShot, una parte dello schermo scelta con il mouse e con la tastiera
 - QEMU, `schermata`: finestra di sistema per scegliere dove salvare un file
@@ -360,7 +365,7 @@ Peso 3, conclusa.
 - QEMU, `linux-terminale`: shell ed editor da un terminale
 - QEMU, `linux-finestre`: programmi con finestre, con il protocollo Wayland
 - QEMU, `linux-finestre`: trascinamento dentro la stessa finestra, con mouse e dito
-- QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, e salva nei documenti
+- QEMU, `wordcraft`: WordCraft ufficiale, che disegna con Vulkan eseguito dal processore, copia, incolla e salva nei documenti
 - da fare: le altre applicazioni di ArtCraft
 - QEMU, `claude-code`: Claude Code ufficiale in RustyTerminal, fino alla richiesta di accesso
 - da fare: Claude Code con un account vero, che risponde e modifica un file

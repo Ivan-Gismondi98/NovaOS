@@ -1701,6 +1701,12 @@ fn mario_wordcraft(session: &mut Session) -> Outcome {
         session.line(&format!("tasti {key}"));
     }
     session.line("cambia scritto 150");
+    // Copia ciò che ha scritto e lo incolla di seguito.
+    for keys in ["ctrl a", "ctrl c", "end", "ctrl v"] {
+        session.line(&format!("tasti {keys}"));
+        session.line("riposa 4");
+    }
+    session.line("cambia incollato 150");
     session.line("tasti ctrl s");
     session.line("cambia salva 2000");
     // La finestra di WordCraft si allunga dopo aver letto la cartella.
@@ -2009,6 +2015,107 @@ fn mario_shell(session: &mut Session) -> Outcome {
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
 }
+
+/// Copia e incolla tra NOVA OS e il computer che lo ospita. Vince sempre l'ultimo testo copiato.
+fn mario_shared_clipboard(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.copy_outside("echo però, da fuori")?;
+    session.control_shift(PASTE)?;
+    session.look("incollato")?;
+    session.key(ENTER)?;
+    session.look("eseguito")?;
+    // Dalla riga in cui il comando ha scritto.
+    session.select_line_of("RustyTerminal", 1, 14)?;
+    session.look("selezione")?;
+    session.control_shift(COPY)?;
+    session.line("altro-computer riceve però, da fuori");
+    session.copy_outside("echo secondo")?;
+    session.control_shift(PASTE)?;
+    session.look("incollato-ancora")?;
+    session.key(ENTER)?;
+    session.look("eseguito-ancora")?;
+    session.select_line_of("RustyTerminal", 3, 7)?;
+    session.look("altra-selezione")?;
+    session.control_shift(COPY)?;
+    session.line("altro-computer riceve secondo");
+    // Si incolla lo stesso, dopo una breve attesa.
+    session.line("altro-computer tace");
+    session.control_shift(PASTE)?;
+    session.look("senza-risposta")?;
+    session.control(COPY)?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Due testi copiati dal terminale, e il primo incollato di nuovo dall'elenco.
+fn mario_clipboard_history(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RustyTerminal")?;
+    session.look("documenti")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("modifiche")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.look("aperta")?;
+    session.write("echo primo; echo secondo")?;
+    session.key(ENTER)?;
+    session.look("scritti")?;
+    for (row, columns, name) in [(1, 5, "primo"), (2, 7, "secondo")] {
+        session.select_line_of("RustyTerminal", row, columns)?;
+        session.look(&format!("selezione-{name}"))?;
+        session.control(COPY)?;
+        session.look(&format!("copiato-{name}"))?;
+    }
+    session.write("echo ")?;
+    session.copies()?;
+    session.look("elenco")?;
+    session.key(DOWN)?;
+    session.look("scelto")?;
+    session.key(ENTER)?;
+    session.look("incollato")?;
+    session.key(ENTER)?;
+    session.look("eseguito")?;
+    session.copies()?;
+    session.look("elenco-ancora")?;
+    session.key(ESCAPE)?;
+    session.look("chiuso")?;
+    session.write("exit")?;
+    session.key(ENTER)?;
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// L'elenco di mario non c'è più.
+fn anna_clipboard_history(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.copies()?;
+    session.look("elenco")?;
+    session.key(ESCAPE)?;
+    session.look("chiuso")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+const CLIPBOARD_HISTORY: [Turn; 2] = [
+    ("mario", "", mario_clipboard_history, End::LogOut),
+    ("anna", DEEP_BLUE, anna_clipboard_history, End::ShutDown),
+];
 
 /// anna fa solo leggere i documenti: un comando che li cambia è rifiutato.
 fn anna_shell(session: &mut Session) -> Outcome {
@@ -4633,6 +4740,11 @@ fn main() -> Outcome {
             return shot::check(Path::new(&saved), &expected, arguments.next().as_deref());
         }
         Some("shell-dal-vivo") => (SHELLS.to_vec(), &[TERMINAL]),
+        Some("appunti-condivisi") => (
+            vec![("mario", "", mario_shared_clipboard, End::ShutDown)],
+            &[TERMINAL],
+        ),
+        Some("cronologia-appunti") => (CLIPBOARD_HISTORY.to_vec(), &[TERMINAL]),
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),

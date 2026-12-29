@@ -315,6 +315,8 @@ impl WindowManager {
             | Request::TakeKeyboard(_)
             | Request::ReturnKeyboard
             | Request::SwitchKeyboard
+            | Request::ListCopies
+            | Request::PasteCopy(_)
             | Request::AskToClose(_)
             | Request::ShowDesktop(_)
             | Request::MoveToDesktop(..)
@@ -334,6 +336,8 @@ impl WindowManager {
                 self.tell_keyboard(had_other);
             }
             Request::SwitchKeyboard => drop(self.switch_keyboard()),
+            Request::ListCopies => self.list_copies(client),
+            Request::PasteCopy(number) => self.paste_copy(number),
             Request::Lock => drop(self.ask_lock()),
             Request::Reserve(margins) => self.reserve(margins),
             Request::Activate(number) => self.activate(number),

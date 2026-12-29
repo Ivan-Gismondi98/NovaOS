@@ -14,9 +14,9 @@ use nova_desktop::{
 };
 use nova_device_access_protocol::{Card, Function, MAX_FUNCTIONS, State as CardState};
 use nova_display_protocol::{
-    Button, Cargo, Configuration, Desktops, Destination, EventKind, KeyboardLayout, Load, Message,
-    Modifiers, News, Notification, OpenWindow, Phase, Place, Point, Pointing, Scale, Shortcut,
-    Size, Title,
+    Button, Cargo, Configuration, Copied, Desktops, Destination, EventKind, KeyboardLayout, Load,
+    Message, Modifiers, News, Notification, OpenWindow, Phase, Place, Point, Pointing, Scale,
+    Shortcut, Size, Title,
 };
 use nova_interaction::Operation;
 use nova_permissions::{Evaluation, Resource};
@@ -1015,6 +1015,45 @@ fn quick_controls_show_only_what_is_known() {
     desk.state.called(Shortcut::Controls);
     assert_eq!(desk.state.menu(), None);
     assert_eq!(desk.state.next_change(), None);
+}
+
+#[test]
+fn a_copied_text_is_chosen_with_the_keyboard_or_the_pointer() {
+    let mut desk = Desk::new("", &[]);
+    let copied = |number, lines, preview: &str| Copied {
+        number,
+        lines,
+        preview: Title::new(preview),
+    };
+    // Il pannello si apre quando l'elenco è completo.
+    let open = |desk: &mut Desk, copies: &[Copied]| {
+        desk.state.called(Shortcut::Copies);
+        assert_eq!(desk.state.take_commands(), [Command::ListCopies]);
+        for copied in copies {
+            desk.state.apply(News::Copied(Some(*copied)));
+        }
+        assert_eq!(desk.state.menu(), None);
+        desk.state.apply(News::Copied(None));
+        assert_eq!(desk.state.menu(), Some(&Menu::Copies));
+        desk.view(Part::Menu)
+    };
+    let mut menu = open(&mut desk, &[]);
+    assert_eq!(names(&mut desk, &mut menu, Role::ListItem), [""; 0]);
+    desk.state.called(Shortcut::Copies);
+    assert_eq!(desk.state.menu(), None);
+    assert_eq!(desk.state.take_commands(), [Command::ReturnKeyboard]);
+
+    let copies = [copied(7, 1, "ultimo"), copied(3, 4, "primo")];
+    let mut menu = open(&mut desk, &copies);
+    let found = names(&mut desk, &mut menu, Role::ListItem);
+    assert_eq!(found, ["ultimo", "primo"]);
+    menu.handle(&mut desk.state.face(Part::Menu), key(ENTER));
+    assert_eq!(desk.state.take_commands(), [Command::PasteCopy(7)]);
+    assert_eq!(desk.state.menu(), None);
+
+    let mut menu = open(&mut desk, &copies);
+    let commands = desk.click(Part::Menu, Some(&mut menu), "primo");
+    assert_eq!(commands, [Command::PasteCopy(3)]);
 }
 
 #[test]

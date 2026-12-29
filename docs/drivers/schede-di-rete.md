@@ -2,6 +2,8 @@
 
 Una scheda di rete invia e riceve pacchetti Ethernet. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-ethernet`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-ethernet-driver`, con una parte per ogni [famiglia di schede](#schede-riconosciute). I programmi usano `drivers/nova-ethernet-port`. Le scelte e i motivi sono nelle decisioni [0033](../decisions/0033-schede-di-rete.md), [0181](../decisions/0181-schede-di-rete-intel.md) e [0290](../decisions/0290-schede-di-rete-realtek.md).
 
+Le schede Wi-Fi hanno un protocollo e un driver a parte: vedere [Wi-Fi](../network/wifi.md#scheda-realtek).
+
 Indirizzi IP, connessioni e nomi non spettano al driver, ma al [servizio di rete](../network/servizio-di-rete.md).
 
 ## Schede riconosciute

@@ -1,0 +1,28 @@
+[package]
+name = "nova-host-text-driver"
+description = "Driver degli appunti condivisi con il computer che ospita la macchina virtuale"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "nova-host-text-driver"
+test = false
+bench = false
+
+[dependencies]
+nova-driver = { path = "../nova-driver" }
+nova-driver-manifest = { path = "../nova-driver-manifest" }
+nova-host-text = { path = "../nova-host-text" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-virtio = { path = "../nova-virtio" }
+
+[lints]
+workspace = true

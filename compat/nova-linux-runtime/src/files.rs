@@ -33,6 +33,7 @@ use crate::sound::Sound;
 use crate::sound::pcm::{Device, Pcm};
 use crate::startup::Inherited;
 use crate::threads::{Event, Pause};
+use crate::wayland::Windowed;
 
 /// Memoria per i contenuti dei file, per ogni cartella concessa.
 const TRANSFER: usize = 256 * 1024;
@@ -147,6 +148,8 @@ pub(crate) struct Services {
     pub(crate) audio: Option<Rc<Audio>>,
     /// Per aprire finestre.
     pub(crate) display: Option<Door>,
+    /// La connessione con le finestre del programma.
+    pub(crate) windowed: Windowed,
     pub(crate) shared: Option<Rc<Mapping>>,
 }
 

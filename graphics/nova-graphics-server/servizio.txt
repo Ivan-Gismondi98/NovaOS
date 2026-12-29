@@ -8,5 +8,6 @@ risposta = 30000
 # Senza il riconoscimento dei gesti, clic, tasti e tocchi funzionano lo stesso.
 # Senza il lettore dello schermo si usa tutto come prima.
 dipendenze = gesti? lettore?
-dispositivo = schermo input
+# Gli appunti del computer che ospita una macchina virtuale: altrove non ci sono.
+dispositivo = schermo input appunti
 cartella = lettura sfondi

@@ -254,6 +254,50 @@ fn the_system_draws_the_frame() {
     }
 }
 
+/// Chi copia e incolla da una connessione senza finestre.
+#[test]
+fn text_moves_without_a_window() {
+    const FIRST: u32 = 202;
+    const SECOND: u32 = 203;
+    let mut client = Client::new();
+    client.send(1, 1, &[REGISTRY]);
+    let globals = client.take(REGISTRY);
+    client.bind(&globals, &text("wl_seat"), 2, SEAT);
+    let manager = text("ext_data_control_manager_v1");
+    client.bind(&globals, &manager, 1, CLIPBOARD);
+    client.send(CLIPBOARD, 1, &[DEVICE, SEAT]);
+    assert_eq!(client.take(DEVICE), [(0, vec![OFFER]), (1, vec![OFFER])]);
+    client.send_with_file(OFFER, 0, &text("text/plain;charset=utf-8"));
+    assert_eq!(client.server.take_paste(), Some(()));
+    client.send(OFFER, 1, &[]);
+
+    client.send(CLIPBOARD, 0, &[FIRST]);
+    client.send(FIRST, 0, &text("text/plain"));
+    client.send(DEVICE, 0, &[FIRST]);
+    let copy = Action::Copy {
+        source: FIRST,
+        is_secret: false,
+    };
+    assert_eq!(client.actions, [copy]);
+    client.server.collect(FIRST, ());
+    client.collect();
+    assert_eq!(client.take(FIRST), [(0, text("text/plain"))]);
+    // Ritirato il testo, la sorgente non serve più.
+    client.server.finish_copy(FIRST);
+    client.collect();
+    assert_eq!(client.take(FIRST), [(1, vec![])]);
+    client.send(FIRST, 1, &[]);
+
+    // Un'immagine non si copia, e il programma non deve attendere.
+    client.actions.clear();
+    client.send(CLIPBOARD, 0, &[SECOND]);
+    client.send(SECOND, 0, &text("image/png"));
+    client.send(DEVICE, 0, &[SECOND]);
+    assert!(client.actions.is_empty());
+    assert_eq!(client.take(SECOND), [(1, vec![])]);
+    assert!(!client.server.is_broken());
+}
+
 #[test]
 fn text_moves_through_the_clipboard() {
     const FIRST: u32 = 202;

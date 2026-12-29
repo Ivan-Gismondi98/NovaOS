@@ -1106,6 +1106,7 @@ dependencies = [
  "nova-exfat-image",
  "nova-fat",
  "nova-filesystem",
+ "nova-host-text",
  "nova-install-medium",
  "nova-install-plan",
  "nova-installer",
@@ -1516,6 +1517,21 @@ name = "nova-hid"
 version = "0.0.0"
 dependencies = [
  "nova-input",
+]
+
+[[package]]
+name = "nova-host-text"
+version = "0.0.0"
+
+[[package]]
+name = "nova-host-text-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-host-text",
+ "nova-rt",
+ "nova-virtio",
 ]
 
 [[package]]
@@ -2047,6 +2063,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-realtek-wifi"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+]
+
+[[package]]
 name = "nova-recovery"
 version = "0.0.0"
 dependencies = [
@@ -2444,6 +2467,7 @@ dependencies = [
  "nova-ethernet-driver",
  "nova-external-disks",
  "nova-gpu-manager",
+ "nova-host-text-driver",
  "nova-identity-client",
  "nova-identity-protocol",
  "nova-input-driver",
@@ -2470,6 +2494,7 @@ dependencies = [
  "nova-volumes",
  "nova-vpn-client",
  "nova-wifi-client",
+ "nova-wireless-driver",
 ]
 
 [[package]]
@@ -2909,6 +2934,20 @@ dependencies = [
  "mock_instant",
  "nova-getrandom",
  "zeroize",
+]
+
+[[package]]
+name = "nova-wireless-driver"
+version = "0.0.0"
+dependencies = [
+ "nova-driver",
+ "nova-driver-manifest",
+ "nova-ethernet",
+ "nova-ethernet-port",
+ "nova-radio",
+ "nova-realtek-wifi",
+ "nova-registers",
+ "nova-rt",
 ]
 
 [[package]]

@@ -150,7 +150,7 @@ Un'applicazione con `finestre = sì` nel [manifesto](../apps/pacchetti.md) apre 
 | Cornice | Quella di NOVA OS, con i suoi pulsanti. Le superfici interne e i menu si disegnano dentro la finestra |
 | Tastiera | Il carattere scritto è quello della disposizione scelta dall'utente, le scorciatoie seguono la tastiera americana |
 | Puntatore e tocco | Pulsanti, rotellina e dita. Chi non conosce il tocco riceve i movimenti del puntatore |
-| Appunti | Testi fino a 1 MiB, copiati e incollati con Ctrl+V. «Incolla» da un menu richiede il permesso di leggere gli appunti |
+| Appunti | Testi fino a 1 MiB, copiati e incollati con Ctrl+V. «Incolla» da un menu richiede il permesso di leggere gli appunti. Lo stesso vale per chi usa `ext_data_control_v1` ([decisione 0318](../decisions/0318-incollare-nei-programmi-linux-e-nel-terminale.md)) |
 | Trascinamento | Dentro la stessa finestra, con il mouse o con il dito. Provati testo e schede di GTK 3. Esc annulla, Ctrl copia e Maiusc sposta ([decisione 0281](../decisions/0281-trascinamento-nei-programmi-linux.md)) |
 | Ingrandimento | Il programma sa di quanto ingrandire. Se consegna un'immagine più piccola, si allarga |
 

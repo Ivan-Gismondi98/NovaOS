@@ -48,8 +48,10 @@ use external::{Client, Source};
 static HEAP: Heap = Heap::new();
 
 const NOW: Option<Duration> = Some(Duration::ZERO);
-/// Pagine di ogni servizio e del suo stack.
-const PAGES: u64 = 1500;
+/// Pagine di ogni servizio, comprese quelle del suo stack. Le cache del filesystem ne occupano circa 500 e il programma
+/// circa 400; le altre servono per i momenti in cui ne chiede di più. Se non bastano il servizio si ferma, e con lui ciò
+/// che lo usa.
+const PAGES: u64 = 3000;
 const STACK_PAGES: u32 = 128;
 /// Tempo concesso a ogni servizio per rendere permanenti le modifiche quando il gestore si chiude.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);

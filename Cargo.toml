@@ -52,6 +52,8 @@ members = [
     "drivers/nova-gpu-manager",
     "drivers/nova-hda",
     "drivers/nova-hid",
+    "drivers/nova-host-text",
+    "drivers/nova-host-text-driver",
     "drivers/nova-input",
     "drivers/nova-input-client",
     "drivers/nova-input-driver",
@@ -62,6 +64,7 @@ members = [
     "drivers/nova-radio",
     "drivers/nova-random-driver",
     "drivers/nova-realtek-ethernet",
+    "drivers/nova-realtek-wifi",
     "drivers/nova-registers",
     "drivers/nova-sata-driver",
     "drivers/nova-screen",
@@ -92,6 +95,7 @@ members = [
     "kernel/nova-speculation",
     "kernel/nova-time",
     "drivers/nova-simulated-radio",
+    "drivers/nova-wireless-driver",
     "kernel/nova-iommu",
     "network/nova-net-client",
     "network/nova-net-protocol",
@@ -349,10 +353,20 @@ opt-level = "s"
 [profile.dev.package.nova-linux-runtime]
 opt-level = "s"
 
+# Copia ogni immagine delle finestre dei programmi per Linux.
+[profile.dev.package.nova-linux-wayland]
+opt-level = 3
+
 [profile.dev.package.nova-test-program]
 opt-level = "s"
 
 [profile.dev.package.nova-hda]
+opt-level = "s"
+
+[profile.dev.package.nova-host-text]
+opt-level = "s"
+
+[profile.dev.package.nova-host-text-driver]
 opt-level = "s"
 
 [profile.dev.package.nova-sound-driver]

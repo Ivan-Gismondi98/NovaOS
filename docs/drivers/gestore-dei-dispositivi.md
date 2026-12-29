@@ -78,11 +78,13 @@ In QEMU, scenario `driver`:
 - driver che non partono, non rispondono o usano memoria non dichiarata vengono abbandonati;
 - dopo ogni chiusura il dispositivo è di nuovo libero e, alla fine, nessuna pagina manca.
 
+Nello scenario `portatile` ci sono altri 24 dispositivi senza driver, come in un computer vero: rete, USB e dischi partono lo stesso.
+
 Riesce anche con il kernel ottimizzato e con 1 e 8 processori. Senza i controlli periodici, o concedendo sempre l'accesso alla memoria, la prova fallisce.
 
 ## Limiti attuali
 
-- Al massimo 7 driver attivi per gestore.
+- Al massimo 64 dispositivi, 12 driver diversi e 16 attivi insieme.
 - Se più dispositivi usano lo stesso driver, un client li distingue solo per ordine.
 - La dichiarazione non è firmata: provenienza, firmware e dipendenze arriveranno con i pacchetti.
 - Un servizio escluso all'avvio perché mancava il suo dispositivo parte solo al riavvio del computer. Riguarda lo schermo: rete, audio, dischi esterni e input ricevono i dispositivi anche in seguito.

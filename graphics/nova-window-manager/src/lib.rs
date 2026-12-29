@@ -21,6 +21,7 @@ mod desktop;
 mod desktops;
 mod full_screen;
 mod geometry;
+mod history;
 mod input;
 mod lock;
 mod manager;
@@ -35,7 +36,7 @@ pub use geometry::{Bounds, Screen, Style};
 pub use input::{Edges, Part, TitleAction, TitleButtons, TitleClicks};
 pub use manager::{Changed, MAX_CLIENTS, MAX_WINDOWS, Violation, WindowManager};
 pub use outbox::MAX_WAITING;
-pub use sharing::NOTICE_TIME;
+pub use sharing::{NOTICE_TIME, Outgoing, PasteSource};
 pub use window::{Content, Fill, Window};
 
 use nova_display_protocol::WindowId;
