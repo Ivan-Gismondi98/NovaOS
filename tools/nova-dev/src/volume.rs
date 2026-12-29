@@ -17,8 +17,8 @@ use nova_sdk::project::copy_folder;
 use crate::desktop::Script;
 use crate::std_library;
 use crate::{
-    Error, cargo, claude_code, crafts, disk, engine, image, known_cards, linux, natural_voice,
-    package, repository, sdk,
+    Error, cargo, claude_code, crafts, disk, engine, image, known_cards, linux, local_store,
+    natural_voice, package, repository, sdk,
 };
 
 const MIB: u64 = 1 << 20;
@@ -78,9 +78,26 @@ fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> 
     let disk = File::create(disk::path(directory, 0))?;
     disk.set_len(DISK + extra)?;
     write_table(&disk, 1, extra)?;
-    disk.write_all_at(&fs::read(&volume)?, VOLUME.start)?;
+    copy_used(&File::open(&volume)?, &disk, VOLUME.start)?;
     let neighbor = vec![PATTERN; (NEIGHBOR.end - NEIGHBOR.start) as usize];
     disk.write_all_at(&neighbor, NEIGHBOR.start + extra)?;
+    Ok(())
+}
+
+/// Copia un volume in un disco nuovo, senza le parti vuote: possono essere molti gibibyte, che così non occupano spazio.
+fn copy_used(volume: &File, disk: &File, start: u64) -> Result<(), Error> {
+    let mut part = vec![0; 1 << 20];
+    let length = volume.metadata()?.len();
+    let mut position = 0;
+    while position < length {
+        let count = part.len().min((length - position) as usize);
+        let part = &mut part[..count];
+        volume.read_exact_at(part, position)?;
+        if part.iter().any(|byte| *byte != 0) {
+            disk.write_all_at(part, start + position)?;
+        }
+        position += count as u64;
+    }
     Ok(())
 }
 
@@ -1314,14 +1331,18 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
-    let mut browser = 0;
+    // Applicazioni che si preparano a parte, se sono pronte.
+    let mut others = 0;
     if script == Script::Real {
         if engine::folder().is_ok() {
             install_browser(directory, programs, script)?;
-            browser = ENGINE;
+            others += ENGINE;
         } else {
             println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
         }
+        // Anche se ora l'archivio è vuoto: i pacchetti si possono preparare dopo.
+        add_translator(directory, &linux::translator()?)?;
+        others += STORE_SPACE;
     }
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
@@ -1329,7 +1350,7 @@ pub(crate) fn create_desktop(
         Script::WordCraft => crafts::SPACE,
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
-        Script::Real => natural_voice::SPACE + browser,
+        Script::Real => natural_voice::SPACE + others,
         Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
         _ => 0,
     };
@@ -1781,6 +1802,16 @@ fn prepare_real<'a>(
     for (name, manifest) in applications {
         install_system(&content, programs, name, manifest)?;
     }
+    let store = content.join("programmi/sistema/rustystore");
+    fs::write(
+        store.join(nova_app_manifest::FILE),
+        format!("{STORE}{}", local_store::PERMISSION),
+    )?;
+    // Il primo utente trova l'archivio già aggiunto.
+    let home = content.join("utenti/1000/applicazioni/standard/rustystore");
+    fs::create_dir_all(&home)?;
+    fs::write(home.join("archivi.txt"), local_store::settings())?;
+    add_terminal(&content, programs)?;
     install_terminal(&content, programs)?;
     add_services(directory)?;
     add_voice(&content)?;
@@ -1815,6 +1846,8 @@ fn install_system(
     Ok(())
 }
 
+/// Byte in più nel disco per le applicazioni da scaricare. Il file ne occupa solo quando si usano.
+const STORE_SPACE: u64 = 8 << 30;
 /// Byte in più nel disco per git, Python e le loro librerie.
 const TOOLS_SPACE: u64 = 128 << 20;
 /// Comandi della shell.

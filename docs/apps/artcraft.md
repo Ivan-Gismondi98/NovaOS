@@ -32,6 +32,7 @@ Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta
 
 ## Uso
 
+- **Installazione.** In NOVA OS aperto con `cargo nova desktop` è in [RustyStore](rustystore.md#applicazioni-preparate-su-questo-computer), se il pacchetto è pronto.
 - **Documenti.** WordCraft chiede di aprire e di salvare i tuoi file: vede solo la cartella Documenti e la propria.
 - **Memoria.** Può usarne fino a 1,5 GB; la quantità si legge prima di installare.
 - **Rete.** Non la riceve, quindi non controlla da sola se c'è una versione nuova.

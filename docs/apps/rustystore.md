@@ -17,7 +17,17 @@ Un'applicazione installata si può trascinare dall'elenco al [dock](scrivania.md
 
 Ogni applicazione chiede i permessi a chi la usa. Le notifiche e la scheda grafica sono concesse dall'inizio: la finestra lo dice prima, e ognuno può toglierle. Per rimuoverne una si usano le [Impostazioni](impostazioni.md), pagina «Applicazioni e permessi», da cui si installa anche un singolo file.
 
-**Nessun archivio è già presente**: NOVA OS non ne ha ancora uno proprio.
+**Nessun archivio è già presente**: NOVA OS non ne ha ancora uno proprio. Fa eccezione il sistema aperto con `cargo nova desktop`, vedere sotto.
+
+## Applicazioni preparate su questo computer
+
+`cargo nova desktop` offre in RustyStore i pacchetti già preparati con `cargo nova craft` e `cargo nova claude-code`. L'archivio si chiama «Questo computer», si aggiorna a ogni apertura e lo vede solo quella macchina virtuale: niente passa dalla rete. Il primo utente lo trova già aggiunto. I motivi sono nella [decisione 0315](../decisions/0315-archivio-di-questo-computer.md).
+
+![RustyStore in NOVA OS: WordCraft e Claude Code nell'archivio di questo computer, e la pagina di Claude Code prima di installarlo](../design/prototipo/nova-os-archivio-locale.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+RustyStore qui chiede un permesso in più, «Raggiungere i dispositivi vicini», perché l'archivio risponde a un indirizzo della rete locale simulata da QEMU.
 
 ## Che cosa può fare il programma
 
@@ -43,6 +53,6 @@ Di ogni archivio conserva il numero dell'ultimo elenco: il server non può offri
 - Gli aggiornamenti si cercano solo quando la finestra è aperta, e nulla avvisa se ce ne sono.
 - Non ci sono immagini, categorie o valutazioni: gli elenchi non le contengono.
 - Al massimo otto archivi per utente.
-- Un archivio nella rete locale non si può usare: servirebbe un altro permesso, che non viene chiesto.
+- Un archivio nella rete locale non si può usare: servirebbe un altro permesso, che si chiede solo con `cargo nova desktop`.
 - Un pacchetto interrotto ricomincia da capo. Quelli già installati restano.
 - Provato solo con un server di prova dentro QEMU, mai con uno in rete.

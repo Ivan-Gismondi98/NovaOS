@@ -122,6 +122,15 @@ impl Craft {
     }
 }
 
+/// I pacchetti che [`create`] ha preparato.
+pub(crate) fn packages() -> impl Iterator<Item = PathBuf> {
+    CRAFTS.iter().filter_map(|craft| {
+        craft.folder().ok()?;
+        let path = output().join(format!("{}.nova", craft.name));
+        path.is_file().then_some(path)
+    })
+}
+
 /// Scarica un archivio, se manca o non è quello atteso, e lo apre in `folder`.
 pub(crate) fn unpack(url: &str, archive: &Path, sha256: &str, folder: &Path) -> Result<(), Error> {
     fs::create_dir_all(folder)?;

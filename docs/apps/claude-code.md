@@ -28,7 +28,9 @@ Il programma ha una licenza di Anthropic, con [queste condizioni](https://code.c
 
 ## Uso
 
-- Si apre dal dock, oppure dalla [shell](shell.md#applicazioni) scrivendo `claude-code`.
+- In NOVA OS aperto con `cargo nova desktop` si installa da [RustyStore](rustystore.md#applicazioni-preparate-su-questo-computer), se il pacchetto è pronto.
+- Si apre dalle Applicazioni, oppure dalla [shell](shell.md#applicazioni) scrivendo `claude-code`.
+- Per l'accesso si scrive `/login`. Il link si seleziona e si copia con il tasto destro, si apre in NOVA Browser, e il codice si incolla allo stesso modo. Gli appunti di NOVA OS e del computer che lo ospita sono separati.
 - Chiede tre permessi: rete, lettura dei documenti e loro modifica. Senza la rete non risponde.
 - Parte nel suo modo automatico: decide da sé quali operazioni sono sicure. Maiusc+Tab passa a quello che chiede conferma.
 - Lavora nella cartella Documenti. Non vede altri file, a parte i propri.
