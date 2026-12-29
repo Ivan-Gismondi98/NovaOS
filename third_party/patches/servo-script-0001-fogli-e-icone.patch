@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 20:52:21.799822084 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 20:52:21.861298304 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 22:23:44.971912694 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 22:23:45.109241995 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 20:52:21.806341206 +0000
-+++ b/dom/document/document.rs	2026-12-29 20:52:21.861909545 +0000
+--- a/dom/document/document.rs	2026-12-29 22:23:44.988294301 +0000
++++ b/dom/document/document.rs	2026-12-29 22:23:45.134276030 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -38,7 +38,18 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
      pub(crate) fn fetch_blocking<Listener: FetchResponseListener>(
          &self,
          load: LoadType,
-@@ -4518,6 +4527,7 @@
+@@ -3248,6 +3257,10 @@
+     }
+ 
+     pub(crate) fn set_navigation_start(&self, navigation_start: CrossProcessInstant) {
++        // NOVA OS: `performance.timing.navigationStart` was always zero.
++        self.navigation_timing
++            .navigation_start
++            .set(Some(navigation_start));
+         self.interactive_time
+             .borrow_mut()
+             .set_navigation_start(navigation_start);
+@@ -4518,6 +4531,7 @@
              active_sandboxing_flag_set: Cell::new(creation_sandboxing_flag_set),
              creation_sandboxing_flag_set: Cell::new(creation_sandboxing_flag_set),
              favicon: RefCell::new(None),
@@ -47,8 +58,8 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
 diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
---- a/dom/event/mouseevent.rs	2026-12-29 20:52:21.808762889 +0000
-+++ b/dom/event/mouseevent.rs	2026-12-29 20:52:21.862506613 +0000
+--- a/dom/event/mouseevent.rs	2026-12-29 22:23:44.994646124 +0000
++++ b/dom/event/mouseevent.rs	2026-12-29 22:23:45.110347381 +0000
 @@ -586,7 +586,9 @@
              let Some(node) = target.downcast::<Node>() else {
                  return 0;
@@ -72,8 +83,8 @@ diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
  
          // 2. Return the value of the event’s pageY attribute.
 diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
---- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 20:52:21.814026404 +0000
-+++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 20:52:21.881345480 +0000
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 22:23:45.006271939 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-29 22:23:45.110674685 +0000
 @@ -483,6 +483,10 @@
              .as_ref()
              .is_some_and(|player| !player.lock().unwrap().paused());
@@ -185,9 +196,228 @@ diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_co
  
          // Step 2. If the media element's error attribute is not null and its code is
          // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
+diff -ruN a/dom/performance/performance.rs b/dom/performance/performance.rs
+--- a/dom/performance/performance.rs	2026-12-29 22:23:45.026732342 +0000
++++ b/dom/performance/performance.rs	2026-12-29 22:23:45.111012650 +0000
+@@ -624,7 +624,7 @@
+ 
+     /// <https://www.w3.org/TR/hr-time-2/#dom-performance-timeorigin>
+     fn TimeOrigin(&self) -> DOMHighResTimeStamp {
+-        (self.time_origin - CrossProcessInstant::epoch()).to_dom_high_res_time_stamp()
++        Finite::wrap(self.timing.since_1970(self.time_origin))
+     }
+ 
+     /// <https://www.w3.org/TR/performance-timeline-2/#dom-performance-getentries>
+diff -ruN a/dom/performance/performancetiming.rs b/dom/performance/performancetiming.rs
+--- a/dom/performance/performancetiming.rs	2026-12-29 22:23:45.027998247 +0000
++++ b/dom/performance/performancetiming.rs	2026-12-29 22:23:45.134994259 +0000
+@@ -4,6 +4,7 @@
+ 
+ use std::cell::Cell;
+ use std::rc::Rc;
++use std::time::{SystemTime, UNIX_EPOCH};
+ 
+ use dom_struct::dom_struct;
+ use js::context::JSContext;
+@@ -22,6 +23,9 @@
+ #[dom_struct]
+ pub(crate) struct PerformanceTiming {
+     reflector_: Reflector,
++    /// NOVA OS: milliseconds between January 1, 1970 and the zero of the monotonic clock, as measured when the page
++    /// began. Servo gave to pages the time since the computer was switched on.
++    clock: f64,
+     /// <https://www.w3.org/TR/navigation-timing/#dom-performancetiming-redirectstart>
+     redirect_start: Cell<u64>,
+     /// <https://www.w3.org/TR/navigation-timing/#dom-performancetiming-redirectend>
+@@ -50,6 +54,10 @@
+     pub(crate) fn new_inherited() -> PerformanceTiming {
+         PerformanceTiming {
+             reflector_: Reflector::new(),
++            clock: SystemTime::now()
++                .duration_since(UNIX_EPOCH)
++                .map_or(0.0, |time| time.as_secs_f64() * 1000.0) -
++                Self::since_zero(CrossProcessInstant::now()),
+             redirect_start: Default::default(),
+             redirect_end: Default::default(),
+             fetch_start: Default::default(),
+@@ -68,12 +76,29 @@
+         reflect_dom_object(cx, Box::new(PerformanceTiming::new_inherited()), global)
+     }
+ 
+-    fn instant_to_millis(instant: Option<CrossProcessInstant>) -> u64 {
++    fn since_zero(instant: CrossProcessInstant) -> f64 {
++        (instant - CrossProcessInstant::epoch()).as_seconds_f64() * 1000.0
++    }
++
++    /// Milliseconds since January 1, 1970.
++    pub(crate) fn since_1970(&self, instant: CrossProcessInstant) -> f64 {
++        self.clock + Self::since_zero(instant)
++    }
++
++    fn instant_to_millis(&self, instant: Option<CrossProcessInstant>) -> u64 {
+         // From <https://www.w3.org/TR/navigation-timing/#terminology>:
+         // Throughout this work, time is measured in milliseconds since midnight of January 1, 1970 (UTC).
+-        let instant = instant.unwrap_or(CrossProcessInstant::epoch());
+-        let epoch = CrossProcessInstant::epoch();
+-        (instant - epoch).whole_milliseconds() as u64
++        // What has not happened yet is zero.
++        instant.map_or(0, |instant| self.since_1970(instant) as u64)
++    }
++
++    /// NOVA OS: Servo does not record these moments. A page that finds zero there computes a wait of fifty years: it gets
++    /// the nearest moment that is known.
++    fn known_or(&self, moment: &Cell<u64>, near: u64) -> u64 {
++        match moment.get() {
++            0 => near,
++            moment => moment,
++        }
+     }
+ 
+     fn navigation_timing(&self) -> Option<Rc<NavigationTiming>> {
+@@ -86,7 +111,7 @@
+ impl PerformanceTimingMethods<crate::DomTypeHolder> for PerformanceTiming {
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-navigationstart>
+     fn NavigationStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.navigation_start.get()),
+         )
+@@ -94,7 +119,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-unloadeventstart
+     fn UnloadEventStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.unload_event_start.get()),
+         )
+@@ -102,7 +127,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-unloadeventend>
+     fn UnloadEventEnd(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.unload_event_end.get()),
+         )
+@@ -120,27 +145,27 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-fetchstart>
+     fn FetchStart(&self) -> u64 {
+-        self.fetch_start.get()
++        self.known_or(&self.fetch_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupstart>
+     fn DomainLookupStart(&self) -> u64 {
+-        self.domain_lookup_start.get()
++        self.known_or(&self.domain_lookup_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupend>
+     fn DomainLookupEnd(&self) -> u64 {
+-        self.domain_lookup_end.get()
++        self.known_or(&self.domain_lookup_end, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-connectstart>
+     fn ConnectStart(&self) -> u64 {
+-        self.connect_start.get()
++        self.known_or(&self.connect_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-connectend>
+     fn ConnectEnd(&self) -> u64 {
+-        self.connect_end.get()
++        self.known_or(&self.connect_end, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing#dom-performancetiming-secureconnectionstart>
+@@ -150,22 +175,22 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-requeststart>
+     fn RequestStart(&self) -> u64 {
+-        self.request_start.get()
++        self.known_or(&self.request_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-responsestart>
+     fn ResponseStart(&self) -> u64 {
+-        self.response_start.get()
++        self.known_or(&self.response_start, self.DomLoading())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-responseend>
+     fn ResponseEnd(&self) -> u64 {
+-        self.response_end.get()
++        self.known_or(&self.response_end, self.DomLoading())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domloading>
+     fn DomLoading(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_loading.get()),
+         )
+@@ -173,7 +198,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-dominteractive>
+     fn DomInteractive(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_interactive.get()),
+         )
+@@ -181,7 +206,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domcontentloadedeventstart>
+     fn DomContentLoadedEventStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_content_loaded_event_start.get()),
+         )
+@@ -189,7 +214,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domcontentloadedeventend>
+     fn DomContentLoadedEventEnd(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_content_loaded_event_end.get()),
+         )
+@@ -197,7 +222,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domcomplete>
+     fn DomComplete(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_complete.get()),
+         )
+@@ -205,7 +230,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-loadeventstart>
+     fn LoadEventStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.load_event_start.get()),
+         )
+@@ -213,7 +238,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-loadeventend>
+     fn LoadEventEnd(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.load_event_end.get()),
+         )
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 20:52:21.863333030 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 22:23:45.111262698 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -539,8 +769,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 20:52:21.824762651 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 20:52:21.863592362 +0000
+--- a/dom/svg/mod.rs	2026-12-29 22:23:45.041419218 +0000
++++ b/dom/svg/mod.rs	2026-12-29 22:23:45.111315700 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -550,8 +780,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
---- a/dom/svg/svgelement.rs	2026-12-29 20:52:21.824930109 +0000
-+++ b/dom/svg/svgelement.rs	2026-12-29 20:52:21.863751429 +0000
+--- a/dom/svg/svgelement.rs	2026-12-29 22:23:45.041738407 +0000
++++ b/dom/svg/svgelement.rs	2026-12-29 22:23:45.111388592 +0000
 @@ -34,7 +34,7 @@
  use crate::dom::element::{AttributeMutation, Element};
  use crate::dom::node::focus::FocusTrigger;
@@ -602,8 +832,8 @@ diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
          matches!(
              attr.local_name(),
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 20:52:21.825234614 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 20:52:21.863920042 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 22:23:45.043481256 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 22:23:45.111472019 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -738,8 +968,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2026-12-29 20:52:21.826164773 +0000
-+++ b/dom/userscripts.rs	2026-12-29 20:52:21.864078369 +0000
+--- a/dom/userscripts.rs	2026-12-29 22:23:45.048626742 +0000
++++ b/dom/userscripts.rs	2026-12-29 22:23:45.111614557 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -820,8 +1050,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2026-12-29 20:52:21.830183343 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 20:52:21.864229681 +0000
+--- a/dom/window/windowproxy.rs	2026-12-29 22:23:45.066971290 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 22:23:45.111728367 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -834,8 +1064,8 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
          } else {
              None
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2026-12-29 20:52:21.831791026 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 20:52:21.864642392 +0000
+--- a/event_loop/script_thread.rs	2026-12-29 22:23:45.075811285 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 22:23:45.112052591 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -901,8 +1131,8 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          debug!("Done processing messages");
  
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 20:52:21.832446121 +0000
-+++ b/lib.rs	2026-12-29 20:52:21.865019206 +0000
+--- a/lib.rs	2026-12-29 22:23:45.079467240 +0000
++++ b/lib.rs	2026-12-29 22:23:45.112350630 +0000
 @@ -39,6 +39,8 @@
  pub(crate) mod messaging;
  pub(crate) mod mime;
@@ -914,7 +1144,7 @@ diff -ruN a/lib.rs b/lib.rs
  mod runtime;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 20:52:21.865063920 +0000
++++ b/nova.rs	2026-12-29 22:23:45.112389905 +0000
 @@ -0,0 +1,14 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -931,8 +1161,8 @@ diff -ruN a/nova.rs b/nova.rs
 +/// scripts of the browser can take from there the native functions they need.
 +pub static PREPARE: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
 diff -ruN a/resources/media-controls.js b/resources/media-controls.js
---- a/resources/media-controls.js	2026-12-29 20:52:21.832631319 +0000
-+++ b/resources/media-controls.js	2026-12-29 20:52:21.865159941 +0000
+--- a/resources/media-controls.js	2026-12-29 22:23:45.080462441 +0000
++++ b/resources/media-controls.js	2026-12-29 22:23:45.112444317 +0000
 @@ -57,7 +57,6 @@
        </span>
        <button id="mute-button" class="button muteButton"></button>
