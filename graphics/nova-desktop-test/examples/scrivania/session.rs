@@ -2782,6 +2782,14 @@ impl Session {
         self.settle()
     }
 
+    /// La memoria è quasi piena, soprattutto per le ultime applicazioni aperte.
+    pub(crate) fn fill_memory(&mut self) -> Outcome {
+        let mut last = self.applications.iter().rev().map(|running| running.number);
+        let heaviest = [last.next(), last.next()].map(Option::unwrap_or_default);
+        self.state.memory_is_low(heaviest);
+        self.settle()
+    }
+
     /// Le applicazioni hanno avuto abbastanza tempo per chiudersi.
     pub(crate) fn wait_applications(&mut self) -> Outcome {
         self.state.waited();

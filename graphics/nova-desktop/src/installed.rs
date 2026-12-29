@@ -12,6 +12,8 @@ pub(crate) const SETTINGS: &str = "impostazioni";
 pub(crate) const FILES: &str = "rustyfiles";
 /// La ricerca vi apre le immagini.
 pub(crate) const PHOTOS: &str = "rustyphotos";
+/// Mostra quanta memoria usa ogni applicazione.
+pub(crate) const MONITOR: &str = "rustymonitor";
 /// Immagini dello schermo: si apre con un tasto.
 pub(crate) const SHOT: &str = "rustyshot";
 
@@ -36,7 +38,7 @@ const ICONS: [(&str, &str); 10] = [
     (SETTINGS, "settings"),
     ("rustydisks", "disks"),
     (FILES, "files"),
-    ("rustymonitor", "system-monitor"),
+    (MONITOR, "system-monitor"),
     (PHOTOS, "photos"),
     ("rustysecurity", "security"),
     (SHOT, "screenshot"),

@@ -12,7 +12,7 @@ use std::time::Duration;
 use nova_display_protocol::{Button, Configuration, EventKind, Modifiers, Point, Scale, Size};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, View};
-use rusty_monitor::{Computer, Monitor, Program, Reading, Usage};
+use rusty_monitor::{Computer, MemoryLevel, Monitor, Program, Reading, Usage};
 
 const ENTER: u16 = 0x28;
 
@@ -72,6 +72,7 @@ impl Window {
             time: Duration::from_secs(1),
             machine: Some(usage(1000, 100_000)),
             desktop: Some(usage(100, 2000)),
+            level: Some(MemoryLevel::Normal),
             programs: vec![
                 program(1, "ricette", "Ricette", usage(10, 1000)),
                 program(2, "rustymonitor", "RustyMonitor", usage(20, 3000)),
@@ -226,6 +227,25 @@ fn only_another_application_can_be_stopped() {
     assert!(window.has_text("«Ricette» è stata fermata."));
     assert_eq!(window.rows().len(), 3);
     assert!(!can_stop(&mut window));
+}
+
+#[test]
+fn the_memory_left_to_applications_is_told_in_words() {
+    let mut window = Window::new();
+    assert!(window.has_text("Memoria per le applicazioni: normale."));
+    for (level, text) in [
+        (
+            MemoryLevel::Scarce,
+            "scarsa. Quelle nascoste liberano ciò che possono.",
+        ),
+        (
+            MemoryLevel::AlmostFull,
+            "quasi piena. Salva e chiudi ciò che non ti serve.",
+        ),
+    ] {
+        window.after(|reading| reading.level = Some(level));
+        assert!(window.has_text(&format!("Memoria per le applicazioni: {text}")));
+    }
 }
 
 #[test]

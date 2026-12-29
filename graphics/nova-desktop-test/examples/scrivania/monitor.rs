@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nova_ui::core::{Rect, Role, SemanticNode};
-use rusty_monitor::{Computer, Program, Reading, Usage};
+use rusty_monitor::{Computer, MemoryLevel, Program, Reading, Usage};
 
 /// Pagine da 4 KiB di quasi mille MB: il testo più largo.
 const PAGES: u64 = 240_000;
@@ -54,6 +54,7 @@ impl Computer for Measures {
             time: world.time,
             machine: Some(usage),
             desktop: Some(usage),
+            level: Some(MemoryLevel::Normal),
             programs: programs.collect(),
         }
     }

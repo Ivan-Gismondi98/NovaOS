@@ -317,7 +317,7 @@ Peso 8, in corso.
 - QEMU, `disposizione`: Edit Mode per la posizione della barra
 - da fare: verifica dell'accessibilità con chi usa davvero un lettore dello schermo
 - QEMU, `memoria-piena`: applicazioni che liberano memoria quando sta finendo, prima quelle nascoste
-- da fare: notifica della memoria quasi piena e stato in RustyMonitor
+- QEMU, `memoria-piena`: notifica della memoria quasi piena, con le applicazioni che ne usano di più
 - da fare: sospensione delle applicazioni inattive, compressione della memoria
 - da fare: NOVA Adaptive Performance Engine
 

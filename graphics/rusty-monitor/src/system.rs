@@ -91,6 +91,10 @@ impl Computer for System {
             time: self.start.elapsed(),
             machine: self.usage(&Request::GetMachineUsage),
             desktop: self.usage(&Request::GetUsage(DESKTOP)),
+            level: match self.ask(&Request::GetMemoryLevel) {
+                Ok(Reply::MemoryLevel(level)) => Some(level),
+                _ => None,
+            },
             programs: Vec::new(),
         };
         for index in 0.. {
