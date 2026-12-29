@@ -470,16 +470,29 @@ fn read(address: u64) {
 }
 
 fn check_time() {
+    check_order();
+    check_board_clock();
+    if nova_hal::has_steady_cycles() {
+        // La misura dura un secondo. Intanto l'orologio deve cambiare contatore senza salti.
+        let end = time::now() + Duration::from_secs(5);
+        while !time::uses_processor_counter() {
+            check_order();
+            assert!(time::now() < end, "contatore del processore non usato");
+        }
+        check_order();
+        check_board_clock();
+    }
+    check_timers();
+    check_disabled_interrupts();
+}
+
+fn check_order() {
     let mut last = time::now();
     for _ in 0..10_000 {
         let now = time::now();
         assert!(now >= last, "l'orologio è tornato indietro");
         last = now;
     }
-
-    check_board_clock();
-    check_timers();
-    check_disabled_interrupts();
 }
 
 /// Confronta l'orologio con quello della scheda madre, che ha una base dei tempi diversa.
