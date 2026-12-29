@@ -168,6 +168,11 @@ fn check_icons(test: &mut Test, seen: &Seen) {
     assert_eq!(asked, 1, "una volta sola, e solo al proprio sito");
 }
 
+/// Le funzioni che NOVA aggiunge a Servo o vi accende. La pagina cambia titolo quando funzionano tutte.
+fn check_functions(test: &mut Test) {
+    test.open("negozio.prova/funzioni", "abcdefghi");
+}
+
 /// Un testo cercato in una pagina.
 fn check_find(test: &mut Test) {
     const CONTROL: Modifiers = Modifiers {
@@ -391,6 +396,7 @@ fn check(test: &mut Test, seen: &Seen) {
     let paid = seen.with("banca.prova/paga");
     assert_eq!(paid, ["POST https://banca.prova/paga [largo=si] somma=100"]);
     check_icons(test, seen);
+    check_functions(test);
     check_find(test);
     test.open("negozio.prova/annunci", "Annunci mostrati");
     let ads = seen.with(ADS);
