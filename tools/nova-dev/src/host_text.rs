@@ -35,6 +35,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     try {
         if ($line.StartsWith('copia ')) {
             $text = $utf8.GetString([Convert]::FromBase64String($line.Substring(6)))
+            $seen = $user::GetClipboardSequenceNumber()
             $board::SetDataObject($text, $true, 10, 50)
             $seen = $user::GetClipboardSequenceNumber()
         } elseif ($line -eq 'visto') {
@@ -56,6 +57,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [Console]::Out.WriteLine($answer)
 }
 "#;
+
+/// Risposta a un comando non riuscito.
+const FAILED: &str = "errore";
 
 /// Gli appunti di un computer.
 pub(crate) trait Clipboard {
@@ -245,9 +249,12 @@ impl Drop for Windows {
 
 impl Clipboard for Windows {
     fn copy(&mut self, text: &str) -> Result<(), Error> {
-        // Un altro programma può tenere occupati gli appunti a lungo: il testo resta quello di prima.
         let text = text.replace('\n', "\r\n");
-        self.ask(&format!("copia {}", encode(text.as_bytes())))?;
+        let answer = self.ask(&format!("copia {}", encode(text.as_bytes())))?;
+        // Un altro programma può tenere occupati gli appunti a lungo: il testo resta quello di prima.
+        if answer == FAILED {
+            eprintln!("Windows non ha accettato il testo copiato in NOVA OS: copialo di nuovo.");
+        }
         Ok(())
     }
 
@@ -258,6 +265,9 @@ impl Clipboard for Windows {
 
     fn new_text(&mut self) -> Result<Option<String>, Error> {
         let answer = self.ask("chiedi")?;
+        if answer == FAILED {
+            eprintln!("Windows non ha consegnato i suoi appunti a NOVA OS: incolla di nuovo.");
+        }
         let Some(text) = answer.strip_prefix("testo ") else {
             return Ok(None);
         };
@@ -463,7 +473,7 @@ mod tests {
         let started = Instant::now();
         let mut windows = Windows::start().unwrap();
         // Ci può essere di tutto, anche un'immagine.
-        windows.new_text().unwrap();
+        assert_ne!(windows.ask("chiedi").unwrap(), FAILED);
         println!("pronto dopo {:?}", started.elapsed());
         let started = Instant::now();
         assert_eq!(windows.new_text().unwrap(), None);
