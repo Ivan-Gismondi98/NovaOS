@@ -17,6 +17,7 @@ use nova_rt::ipc::{Channel, wait};
 use nova_sata_driver::MANIFEST as SATA;
 use nova_screen_driver::MANIFEST as SCREEN;
 use nova_service_declaration::Device as Kind;
+use nova_simulated_radio::MANIFEST as WIFI;
 use nova_sound::removable as removable_sound;
 use nova_sound_driver::MANIFEST as AUDIO;
 use nova_startup::{
@@ -60,6 +61,9 @@ pub(crate) struct Added {
     pub(crate) is_new: bool,
 }
 
+/// Driver delle schede Wi-Fi. Per ora esiste solo quello della radio simulata, presente nelle sole prove.
+const WIFI_PROGRAM: &str = "driver-wifi";
+
 /// Un disco, con la scheda che lo contiene: zero se non si può togliere.
 pub(crate) struct CardDisk {
     pub(crate) card: u32,
@@ -71,6 +75,9 @@ pub(crate) struct Devices {
     /// Ci sono una scheda di rete e una scheda audio con un driver.
     has_network: bool,
     has_audio: bool,
+    has_wifi: bool,
+    /// C'è il driver delle schede Wi-Fi.
+    knows_wifi: bool,
     /// Se ne possono collegare altri a computer acceso.
     can_grow: bool,
     /// Dischi presenti all'avvio, tra cui quello del sistema.
@@ -121,6 +128,8 @@ impl Devices {
             searched: None,
             has_network: false,
             has_audio: false,
+            has_wifi: false,
+            knows_wifi: resources.program(WIFI_PROGRAM).is_ok(),
             inputs: Default::default(),
             screens: RefCell::new(GpuManager::new(SCREENS)),
             known: Vec::new(),
@@ -336,9 +345,12 @@ impl Devices {
 
     /// Conta un dispositivo tra quelli del tipo che i driver sanno usare.
     fn register(&mut self, identity: Identity, is_late: bool) {
+        let is_wifi = self.knows_wifi && WIFI.suitability(identity).is_some();
         let drivers = [DISK, SATA, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
-        let driver = drivers
-            .iter()
+        let driver = is_wifi
+            .then_some(&WIFI)
+            .into_iter()
+            .chain(&drivers)
             .find(|driver| driver.suitability(identity).is_some());
         self.report.push(nova_diagnostics::Device {
             vendor: identity.vendor,
@@ -351,7 +363,8 @@ impl Devices {
         // Il sistema non può essere su un disco collegato dopo: chi lo cerca non deve nemmeno attenderlo.
         self.disks += u8::from(!is_late && DISK.suitability(identity).is_some());
         self.disk_controllers += u8::from(!is_late && has_controller);
-        self.has_network |= NETWORK.suitability(identity).is_some();
+        self.has_wifi |= is_wifi;
+        self.has_network |= !is_wifi && NETWORK.suitability(identity).is_some();
         self.has_audio |= AUDIO.suitability(identity).is_some();
         for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
             if driver.suitability(identity).is_some() {
@@ -378,6 +391,10 @@ impl Devices {
         let mut needed: Vec<(&'static str, &Manifest<'static>)> = Vec::new();
         if self.has_controllers {
             needed.push(("driver-sata", &SATA));
+        }
+        // A parità di dispositivo vale il primo driver aggiunto.
+        if self.has_wifi {
+            needed.push((WIFI_PROGRAM, &WIFI));
         }
         if self.has_network {
             needed.push(("driver-rete", &NETWORK));
@@ -464,7 +481,8 @@ impl Devices {
     pub(crate) fn has(&self, kind: Kind) -> bool {
         match kind {
             // Una scheda si può collegare in seguito.
-            Kind::Network => self.has_network || self.can_grow,
+            Kind::Network => self.has_network || self.has_wifi || self.can_grow,
+            Kind::Wifi => self.has_wifi,
             // Una scheda, o cuffie e casse USB, si possono collegare in seguito.
             Kind::Audio => self.has_audio || self.usb_controllers() > 0 || self.can_grow,
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
@@ -484,7 +502,10 @@ impl Devices {
     ) -> Result<Vec<Channel>, Problem> {
         let mut channels = Vec::new();
         let (driver, count) = match kind {
-            Kind::Network => return Ok([self.network(can_wait)?].into()),
+            Kind::Network => {
+                return Ok([self.card(&NETWORK, self.has_network, can_wait)?].into());
+            }
+            Kind::Wifi => return Ok([self.card(&WIFI, self.has_wifi, can_wait)?].into()),
             // Il primo posto è dei driver USB.
             Kind::Audio => {
                 channels.push(self.sound_sources()?);
@@ -516,6 +537,7 @@ impl Devices {
     pub(crate) fn kinds(name: &str) -> &'static [Kind] {
         match name {
             name if name == NETWORK.name => &[Kind::Network],
+            name if name == WIFI.name => &[Kind::Wifi],
             name if name == AUDIO.name => &[Kind::Audio],
             name if name == INPUT.name => &[Kind::Input],
             // Consegna anche le schede audio. I dischi li cerca il loro gestore.
@@ -670,16 +692,21 @@ impl Devices {
         Ok(group(count, channels)?)
     }
 
-    /// Canale con il driver della scheda di rete, se è pronto. Il servizio di rete ne usa una sola.
-    fn network(&self, can_wait: bool) -> Result<Channel, Problem> {
-        let timeout = if can_wait && self.has_network {
+    /// Canale con il driver di una scheda di rete o Wi-Fi, se è pronto. Il suo servizio ne usa una sola.
+    fn card(
+        &self,
+        driver: &Manifest<'_>,
+        exists: bool,
+        can_wait: bool,
+    ) -> Result<Channel, Problem> {
+        let timeout = if can_wait && exists {
             SERVICE_TIMEOUT
         } else {
             Duration::ZERO
         };
-        let driver = self.connect(&NETWORK, 0, timeout)?;
+        let driver = self.connect(driver, 0, timeout)?;
         let channels = driver.map(|driver| driver.0).into_iter().collect();
-        Ok(group(self.has_network.into(), channels)?)
+        Ok(group(exists.into(), channels)?)
     }
 
     /// Canale con i driver USB pronti che possono consegnare schede audio, tranne quelli che il servizio audio ha già.

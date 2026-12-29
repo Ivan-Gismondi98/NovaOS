@@ -348,6 +348,16 @@ pub(crate) fn create_vpn(directory: &Path, programs: &[(&str, PathBuf)]) -> Resu
     )
 }
 
+/// Come [`create`], con il programma che prova il Wi-Fi: un ospite non riceve il servizio, quindi crea un utente.
+pub(crate) fn create_wifi(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+    add_services(directory)?;
+    let test = find(programs, "prova-wifi")?;
+    create(
+        directory,
+        &["accesso", "sessione"].map(|name| (name, test.clone())),
+    )
+}
+
 /// Come [`create`], con un programma che apre finestre al posto della sessione.
 pub(crate) fn create_windows(
     directory: &Path,
@@ -948,6 +958,7 @@ fn add_services(directory: &Path) -> Result<(), Error> {
             std_library::graphics_server(),
         ),
         ("vpn", "network/nova-vpn-service", std_library::vpn()),
+        ("wifi", "network/nova-wifi-service", std_library::wifi()),
         (
             nova_clock_protocol::network::FOLLOWER,
             "services/nova-network-time",

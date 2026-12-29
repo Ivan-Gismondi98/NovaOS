@@ -48,6 +48,7 @@ mod timing;
 mod usb;
 mod vm;
 mod volume;
+mod wifi;
 mod windows;
 
 use std::process::ExitCode;

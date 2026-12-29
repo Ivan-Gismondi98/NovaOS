@@ -34,6 +34,7 @@ nova-sdk = { path = "../nova-sdk" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-image = { path = "../../boot/nova-system-image" }
 nova-net-protocol = { path = "../../network/nova-net-protocol" }
+nova-radio = { path = "../../drivers/nova-radio" }
 nova-net-simulator = { path = "../../network/nova-net-simulator" }
 nova-package = { path = "../../applications/nova-package" }
 nova-repository = { path = "../../applications/nova-repository" }

@@ -134,6 +134,18 @@ impl Station {
         self.link.as_ref().map(|link| link.channel)
     }
 
+    /// Punto di accesso in uso.
+    #[must_use]
+    pub fn access_point(&self) -> Option<Address> {
+        self.link.as_ref().map(|link| link.access_point)
+    }
+
+    /// Vero se si può preparare un altro pacchetto.
+    #[must_use]
+    pub fn has_room(&self) -> bool {
+        self.waiting.len() < MAX_WAITING
+    }
+
     /// Inizia un collegamento e chiude quello in corso. `random` sono 32 byte casuali, mai usati
     /// prima: con numeri prevedibili la cifratura non protegge.
     pub fn connect(
@@ -253,7 +265,7 @@ impl Station {
         if self.state != State::Connected {
             return Err(Refused::NotConnected);
         }
-        if self.waiting.len() >= MAX_WAITING {
+        if !self.has_room() {
             return Err(Refused::Full);
         }
         let parsed = packet

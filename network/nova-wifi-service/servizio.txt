@@ -1,0 +1,8 @@
+# Unico programma che usa la scheda Wi-Fi e conosce la password della rete. Non vede i file, le finestre o ciò che i
+# programmi si scambiano: al servizio di rete offre una scheda come le altre.
+pagine = 3000
+stack = 64
+thread = 1
+risposta = 8000
+dispositivo = wifi
+dipendenze = registro

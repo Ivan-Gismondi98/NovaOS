@@ -22,7 +22,7 @@ const CONNECTED: u16 = 1;
 /// Interrupt per le modifiche ai registri, dopo quelli delle due code.
 const CHANGES: u16 = 2;
 
-pub(crate) struct VirtioCard {
+pub struct VirtioCard {
     incoming: Buffers,
     outgoing: Buffers,
     registers: Registers,

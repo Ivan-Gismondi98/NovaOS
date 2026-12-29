@@ -144,6 +144,19 @@ Il file `3RDPARTY.md` del rilascio elenca i componenti di Limine e i loro avvisi
 
 Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del protocollo Limine, pubblicata con licenza 0BSD.
 
+### Router per la prova del Wi-Fi
+
+Non è nel repository né in NOVA OS: per lo scenario `wifi` `cargo nova` scarica i pacchetti di Ubuntu 24.04 da `archive.ubuntu.com`, ne controlla l'impronta e li avvia in un'altra macchina virtuale. Vedere la [decisione 0294](../docs/decisions/0294-servizio-wifi.md).
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Verificato il |
+|---|---|---|---|---|---|
+| Linux, con i moduli per il Wi-Fi | 6.8.0-31.31 | GPL-2.0-only | https://kernel.org | Sistema del router | 29 dicembre 2026 |
+| `hostapd` | 2.10-21build4 | BSD-3-Clause | https://w1.fi/hostapd/ | Reti Wi-Fi | 29 dicembre 2026 |
+| BusyBox | 1.36.1-6ubuntu3 | GPL-2.0-only | https://busybox.net | Indirizzi | 29 dicembre 2026 |
+| `libnl` | 3.7.0-0.3build1 | LGPL-2.1-only | https://github.com/thom311/libnl | Richiesta da `hostapd` | 29 dicembre 2026 |
+
+La macchina usa anche OpenSSL (Apache-2.0) e glibc (LGPL-2.1-or-later) del sistema su cui gira la prova. Il suo programma iniziale, `network/nova-wifi-router`, è del progetto. Nessuna immagine del router viene distribuita.
+
 ### Grafica
 
 `nova-theme`, `nova-ui-core`, `nova-window-manager` e `nova-wallpaper` non usano librerie esterne. Il servizio grafico usa `vello_cpu`, `parley`, `zune-jpeg` e, per il [fuso orario](../docs/decisions/0158-fuso-orario.md), `jiff` con il database IANA, che è di pubblico dominio; RustyFiles usa `png` e `zune-jpeg`; il prototipo ne usa anche altre. L'elenco completo, con le dipendenze transitive, è in [prototipo-grafico.md](prototipo-grafico.md) e indica quali fanno parte del servizio. Chi distribuisce NOVA OS deve includere i loro avvisi di licenza. Tutte ammettono una licenza permissiva; dove è offerta anche la GPL si sceglie Apache-2.0.

@@ -16,7 +16,10 @@ const LINK: usize = 4 * COUNTER_STEP;
 /// Byte della memoria di una porta.
 pub const PORT_LENGTH: usize = COUNTERS + 2 * SLOTS as usize * SLOT;
 
-const _: () = assert!(CONTENT + MAX_PACKET <= SLOT && SLOTS.is_power_of_two());
+/// Il contenuto più lungo di un posto. Le schede con il cavo si fermano a [`MAX_PACKET`]; le radio hanno messaggi più lunghi.
+pub const MAX_CONTENT: usize = SLOT - CONTENT;
+
+const _: () = assert!(MAX_PACKET <= MAX_CONTENT && SLOTS.is_power_of_two());
 
 /// Memoria condivisa, che l'altra parte può modificare in ogni momento.
 pub trait Memory {
@@ -121,10 +124,10 @@ impl Producer {
     ///
     /// # Panics
     ///
-    /// Se la lunghezza del pacchetto non è tra [`HEADER`] e [`MAX_PACKET`].
+    /// Se la lunghezza del pacchetto non è tra [`HEADER`] e [`MAX_CONTENT`].
     pub fn push(&mut self, memory: &impl Memory, packet: &[u8]) -> Result<bool, Broken> {
         assert!(
-            (HEADER..=MAX_PACKET).contains(&packet.len()),
+            (HEADER..=MAX_CONTENT).contains(&packet.len()),
             "lunghezza del pacchetto non valida"
         );
         if !self.has_room(memory)? {
@@ -153,11 +156,12 @@ impl Consumer {
         Self { ring, consumed: 0 }
     }
 
-    /// Copia il prossimo pacchetto e ne restituisce la lunghezza, o `None` se non ce ne sono.
-    pub fn pop(
+    /// Copia il prossimo pacchetto e ne restituisce la lunghezza, o `None` se non ce ne sono. Uno che non entra in
+    /// `target` è un errore dell'altra parte.
+    pub fn pop<const LENGTH: usize>(
         &mut self,
         memory: &impl Memory,
-        target: &mut [u8; MAX_PACKET],
+        target: &mut [u8; LENGTH],
     ) -> Result<Option<usize>, Broken> {
         let waiting = memory
             .load(self.ring.produced())
@@ -173,7 +177,7 @@ impl Consumer {
         memory.read(slot, &mut length);
         let length = usize::try_from(u64::from_le_bytes(length))
             .ok()
-            .filter(|length| (HEADER..=MAX_PACKET).contains(length))
+            .filter(|length| (HEADER..=LENGTH.min(MAX_CONTENT)).contains(length))
             .ok_or(Broken)?;
         memory.read(slot + CONTENT, &mut target[..length]);
         self.consumed = self.consumed.wrapping_add(1);

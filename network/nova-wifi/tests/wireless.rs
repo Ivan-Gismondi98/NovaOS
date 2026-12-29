@@ -1,0 +1,258 @@
+//! Ricerca e ritorno automatico alla rete, con punti di accesso senza cifratura: quella è provata in `router.rs`.
+#![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
+
+use std::time::Duration;
+
+use nova_wifi::{
+    Address, Credentials, Failure, Passphrase, Phase, Problem, Reception, Ssid, Wireless,
+};
+
+const OWN: Address = Address([0x02, 0, 0, 0, 0, 0x01]);
+const NEAR: u8 = 0xaa;
+const FAR: u8 = 0xbb;
+const STEP: Duration = Duration::from_millis(10);
+
+/// Punto di accesso su un canale, che risponde solo a chi vi si trova.
+struct Point {
+    number: u8,
+    channel: u8,
+    signal: i8,
+    name: &'static str,
+    is_on: bool,
+    joined: u32,
+}
+
+impl Point {
+    fn new(number: u8, channel: u8, signal: i8, name: &'static str) -> Self {
+        Self {
+            number,
+            channel,
+            signal,
+            name,
+            is_on: true,
+            joined: 0,
+        }
+    }
+
+    fn address(&self) -> Address {
+        Address([2, 0, 0, 0, 0, self.number])
+    }
+
+    fn management(&self, subtype: u8, to: Address, body: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![subtype << 4, 0, 0, 0];
+        for address in [to, self.address(), self.address()] {
+            bytes.extend(address.0);
+        }
+        bytes.extend([0; 2]);
+        bytes.extend(body);
+        bytes
+    }
+
+    fn announcement(&self, subtype: u8, to: Address) -> Vec<u8> {
+        let mut body = vec![0; 8];
+        body.extend([100, 0, 1, 0]);
+        body.extend([0, self.name.len() as u8]);
+        body.extend(self.name.as_bytes());
+        body.extend([3, 1, self.channel]);
+        self.management(subtype, to, &body)
+    }
+
+    fn answer(&mut self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let is_for_us = bytes[4..10] == self.address().0;
+        match bytes[0] >> 4 {
+            4 => Some(self.announcement(5, OWN)),
+            11 if is_for_us => Some(self.management(11, OWN, &[0, 0, 2, 0, 0, 0])),
+            0 if is_for_us && bytes[0] == 0 => {
+                self.joined += 1;
+                Some(self.management(1, OWN, &[1, 0, 0, 0, 1, 0]))
+            }
+            _ => None,
+        }
+    }
+}
+
+struct World {
+    now: Duration,
+    points: Vec<Point>,
+    computer: Wireless,
+    packets: Vec<Vec<u8>>,
+}
+
+impl World {
+    fn new(points: Vec<Point>) -> Self {
+        Self {
+            now: Duration::ZERO,
+            points,
+            computer: Wireless::new(OWN, &[1, 6, 11]).unwrap(),
+            packets: Vec::new(),
+        }
+    }
+
+    fn step(&mut self) {
+        let before = self.now.as_millis() / 100;
+        self.now += STEP;
+        self.computer.tick(self.now, || Some([7; 32]));
+        let mut arrived = Vec::new();
+        while let Some(bytes) = self.computer.transmit() {
+            let channel = self.computer.channel();
+            for point in &mut self.points {
+                if point.is_on && point.channel == channel {
+                    arrived.extend(point.answer(&bytes).map(|answer| (answer, point.signal)));
+                }
+            }
+        }
+        let channel = self.computer.channel();
+        if self.now.as_millis() / 100 != before {
+            for point in &self.points {
+                if point.is_on && point.channel == channel {
+                    let bytes = point.announcement(8, Address([0xff; 6]));
+                    arrived.push((bytes, point.signal));
+                }
+            }
+        }
+        for (bytes, signal) in arrived {
+            let reception = Reception { channel, signal };
+            let packet = self.computer.receive(&bytes, reception, self.now);
+            self.packets.extend(packet);
+        }
+    }
+
+    /// Fa passare il tempo finché la condizione è vera.
+    #[track_caller]
+    fn wait(&mut self, limit: Duration, condition: impl Fn(&Wireless) -> bool) {
+        let end = self.now + limit;
+        while !condition(&self.computer) {
+            assert!(
+                self.now < end,
+                "{:?} {:?}",
+                self.computer.phase(),
+                self.computer.problem()
+            );
+            self.step();
+        }
+    }
+
+    fn connect(&mut self, name: &str) {
+        let name = Ssid::new(name.as_bytes()).unwrap();
+        self.computer.connect(name, Credentials::None, self.now);
+    }
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+#[test]
+fn every_channel_is_searched() {
+    let mut world = World::new(vec![
+        Point::new(FAR, 1, -70, "Casa"),
+        Point::new(NEAR, 11, -40, "Bar"),
+    ]);
+    assert_eq!(world.computer.next(world.now), None);
+    world.computer.search(world.now);
+    world.wait(SECOND, |computer| computer.searches() == (1, false));
+    let names: Vec<_> = world
+        .computer
+        .networks()
+        .iter()
+        .map(|network| network.ssid.as_ref().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["Bar", "Casa"]);
+    assert_eq!(world.computer.phase(), Phase::Idle);
+    assert_eq!(world.computer.next(world.now), None);
+}
+
+#[test]
+fn the_nearest_point_is_chosen_and_kept_while_searching() {
+    let mut world = World::new(vec![
+        Point::new(FAR, 1, -70, "Casa"),
+        Point::new(NEAR, 6, -40, "Casa"),
+    ]);
+    world.connect("Casa");
+    world.wait(SECOND, |computer| computer.phase() == Phase::Connected);
+    assert_eq!(world.points[1].joined, 1);
+    assert_eq!(world.computer.channel(), 6);
+    // La ricerca torna sul canale della rete tra una visita e l'altra.
+    world.computer.search(world.now);
+    let mut away = 0;
+    while world.computer.searches().1 {
+        world.step();
+        away += u32::from(world.computer.channel() != 6);
+        assert_eq!(world.computer.phase(), Phase::Connected);
+    }
+    assert!((5..=15).contains(&away), "{away}");
+    assert_eq!(world.computer.channel(), 6);
+    assert_eq!(world.computer.networks().len(), 2);
+    assert_eq!([0, 1].map(|index| world.points[index].joined), [0, 1]);
+}
+
+#[test]
+fn a_lost_network_is_found_again() {
+    let mut world = World::new(vec![Point::new(NEAR, 6, -40, "Casa")]);
+    world.connect("Casa");
+    world.wait(SECOND, |computer| computer.phase() == Phase::Connected);
+    world.points[0].is_on = false;
+    world.wait(11 * SECOND, |computer| computer.phase() == Phase::Waiting);
+    let expected = Some(Problem::Link(Failure::Silence));
+    assert_eq!(world.computer.problem(), expected);
+    world.wait(5 * SECOND, |computer| {
+        computer.problem() == Some(Problem::NotFound)
+    });
+    // Nel frattempo ha cambiato canale.
+    world.points[0].channel = 11;
+    world.points[0].is_on = true;
+    world.wait(31 * SECOND, |computer| computer.phase() == Phase::Connected);
+    assert_eq!(world.computer.problem(), None);
+    assert_eq!(world.computer.channel(), 11);
+}
+
+#[test]
+fn wrong_choices_end_with_a_reason() {
+    let mut world = World::new(vec![Point::new(NEAR, 6, -40, "Casa")]);
+    world.connect("Altra");
+    assert_eq!(world.computer.phase(), Phase::Searching);
+    world.wait(SECOND, |computer| computer.phase() == Phase::Idle);
+    assert_eq!(world.computer.problem(), Some(Problem::NotFound));
+    // Una rete aperta non riceve chi si aspetta quella protetta.
+    let name = Ssid::new(b"Casa").unwrap();
+    let passphrase = Passphrase::new("buongiorno", &name).unwrap();
+    let credentials = Credentials::Passphrase(passphrase);
+    world.computer.connect(name, credentials, world.now);
+    assert_eq!(world.computer.problem(), None);
+    world.wait(SECOND, |computer| computer.phase() == Phase::Idle);
+    assert_eq!(world.computer.problem(), Some(Problem::Security));
+    assert_eq!(world.points[0].joined, 0);
+    assert_eq!(world.computer.target(), None);
+}
+
+#[test]
+fn disconnecting_forgets_the_network() {
+    let mut world = World::new(vec![Point::new(NEAR, 6, -40, "Casa")]);
+    world.connect("Casa");
+    world.wait(SECOND, |computer| computer.phase() == Phase::Connected);
+    let packet = [&[0xff; 6][..], &OWN.0, &[8, 0], b"dati"].concat();
+    world.computer.send(&packet).unwrap();
+    world.computer.disconnect();
+    for _ in 0..1000 {
+        world.step();
+        assert_eq!(world.computer.phase(), Phase::Idle);
+    }
+    assert!(world.computer.send(&packet).is_err());
+    assert_eq!(world.points[0].joined, 1);
+}
+
+#[test]
+fn a_restarted_radio_returns_to_the_network() {
+    let mut world = World::new(vec![Point::new(NEAR, 6, -40, "Casa")]);
+    world.connect("Casa");
+    world.wait(SECOND, |computer| computer.phase() == Phase::Connected);
+    assert_eq!(world.computer.signal(), Some(-40));
+    world.computer.restart(world.now);
+    assert_eq!(world.computer.phase(), Phase::Waiting);
+    assert_eq!(world.computer.signal(), None);
+    world.wait(SECOND, |computer| computer.phase() == Phase::Connected);
+    assert_eq!(world.points[0].joined, 2);
+}
+
+#[test]
+fn a_radio_without_channels_is_refused() {
+    assert!(Wireless::new(OWN, &[]).is_none());
+}

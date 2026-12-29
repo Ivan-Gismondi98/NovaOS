@@ -109,7 +109,11 @@ impl<'a> User<'a> {
 
     /// Collega o scollega il cavo della scheda di rete.
     pub(crate) fn set_cable(&mut self, is_connected: bool) -> Result<(), Error> {
-        Ok(network::set_cable(&mut self.qmp, is_connected)?)
+        Ok(network::set_cable(
+            &mut self.qmp,
+            network::CARD,
+            is_connected,
+        )?)
     }
 
     /// File in cui conservare una schermata.
