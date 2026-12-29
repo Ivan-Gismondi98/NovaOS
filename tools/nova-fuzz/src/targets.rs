@@ -9,6 +9,7 @@ mod messages;
 mod network;
 mod terminals;
 mod vpn;
+mod wifi;
 
 /// Bersaglio delle prove.
 pub(crate) struct Target {
@@ -31,6 +32,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Target> {
         messages::TARGETS,
         terminals::TARGETS,
         vpn::TARGETS,
+        wifi::TARGETS,
     ]
     .into_iter()
     .flatten()
