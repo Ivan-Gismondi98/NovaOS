@@ -38,10 +38,19 @@ impl Running {
         program: &Program,
         priority: Priority,
     ) -> Self {
+        Self::start_with(resources, program, priority, 1500)
+    }
+
+    /// Come [`Self::start`], con un'altra quantità di memoria.
+    pub(crate) fn start_with<const N: usize>(
+        resources: [Option<Channel>; N],
+        program: &Program,
+        priority: Priority,
+        pages: u64,
+    ) -> Self {
         let [owner, far] = ok(Channel::pair());
         let launch = Launch {
-            // Quante ne ha il servizio di rete, che tra quelli provati qui ne usa di più.
-            pages: 3600,
+            pages,
             limits: Limits {
                 priority,
                 ..Limits::NONE
