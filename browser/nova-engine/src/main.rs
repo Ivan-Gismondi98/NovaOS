@@ -7,6 +7,7 @@
 //!
 //! Servo e le sue librerie C e C++ possono contenere errori: qui dentro non c'è nulla di cui il browser si fidi.
 
+mod cookies;
 mod downloads;
 mod drawing;
 mod find;
@@ -185,6 +186,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let Ok(Signal::Command(Command::Resize(size))) = signals.recv() else {
         return Err("manca la dimensione della pagina".into());
     };
+    cookies::watch(output.clone())?;
     // Su Linux, per le prove, l'elenco manca.
     let _ = fonts::prepare();
     let canvas = Canvas::new(Path::new(&memory), size)?;
@@ -422,6 +424,7 @@ impl Tabs {
             Command::Sites => self.shared.send(&self.sites()),
             Command::Forget(site, traces) => self.forget(site.as_deref(), traces),
             Command::Trust(sites) => self.trust(sites),
+            Command::Restore(cookies) => nova::restore_cookies(&cookies),
             Command::Show(tab) => self.show(tab),
             Command::Close(tab) => self.close(tab),
             Command::Open(address) => self.load(&address),
@@ -438,6 +441,11 @@ impl Tabs {
             Command::Part(request, data) => self.shared.resources().part(request, data),
             Command::Complete(request) => self.shared.resources().complete(request),
             Command::Refuse(request) => self.shared.resources().refuse(request),
+            // Dopo i comandi già arrivati, che possono aver rimesso dei cookie.
+            Command::Finish => {
+                cookies::tell_last(&self.shared.output);
+                leave(0);
+            }
             // Vedere `read_commands`.
             Command::Link(..) | Command::Download(..) => {}
             _ => {

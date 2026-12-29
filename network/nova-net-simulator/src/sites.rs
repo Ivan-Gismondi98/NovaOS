@@ -412,7 +412,7 @@ fn respond(request: &Request) -> Response {
             let name = field(&request.body, "nome");
             go("303 See Other", "/conto")
                 .cookie(&format!("utente={name}; Path=/; Secure; HttpOnly"))
-                .cookie("visto=si; Path=/")
+                .cookie("visto=si; Path=/; Max-Age=86400")
         }
         (SHOP, _, "/entra") => page("Entra", include_str!("../siti/entra.html")),
         (SHOP | BANK, _, "/conto") => match field(&request.cookie, "utente") {

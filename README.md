@@ -714,7 +714,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
 - il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
-- la riservatezza: usa Internet solo con il tuo permesso, dimentica accessi e cookie quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
+- la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
 
 **Limiti:** non fa parte del sistema: è [in un pacchetto a parte](docs/decisions/0229-servo-in-nova-os.md) di circa 390 MB, non ancora distribuito. Richiede 700 MiB di memoria libera, altrimenti non si apre e lo spiega. Alcuni siti si vedono male. Un certificato revocato non si riconosce, e un solo motore serve tutti i siti. Manca la cronologia conservata, e si scaricano file fino a 64 MB, uno alla volta. Il lettore dello schermo non legge ancora le pagine. Le password di altri programmi non si importano.

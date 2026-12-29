@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_browser::{Browser, Keeper, Start};
+use nova_browser::{Browser, KEY, Keeper, Safe, Start};
 use nova_display_protocol::{
     Button, Configuration, EventKind, Modifiers, Point, Scale, ScreenInfo, Size, TransparencyCost,
 };
@@ -46,10 +46,28 @@ impl Keeper for Kept {
     }
 }
 
+/// Cookie in questo file, con una chiave qualsiasi.
+pub(crate) fn safe(file: &std::path::Path) -> Safe {
+    let mut last = 0_u8;
+    Safe {
+        file: file.into(),
+        key: [7; KEY].into(),
+        random: Box::new(move |data| {
+            last = last.wrapping_add(1);
+            data.fill(last);
+            Ok(())
+        }),
+    }
+}
+
 impl Window {
     pub(crate) fn new(start: Start) -> Self {
+        Self::with(Browser::new(start))
+    }
+
+    pub(crate) fn with(browser: Browser) -> Self {
         let mut window = Self {
-            browser: Browser::new(start),
+            browser,
             view: View::new(true).unwrap(),
             size: (0, 0),
         };

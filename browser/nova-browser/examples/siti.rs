@@ -15,10 +15,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-use comune::Window;
+use comune::{Window, safe};
 use nova_browser::{
-    CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE,
-    SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
+    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY,
+    RETURN, SAVE, SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
@@ -109,13 +109,23 @@ fn main() {
             authority = fs::read(path).unwrap();
         }
     }
-    let window = Window::new(Box::new(move |size, _| {
-        start_local(program.as_ref(), size, system.clone(), &[&authority])
-    }));
+    let cookies = folder.join("cookie");
+    let _ = fs::remove_file(&cookies);
+    let open = || {
+        let (program, system) = (program.clone(), system.clone());
+        let authority = authority.clone();
+        let browser = Browser::new(Box::new(move |size, _| {
+            start_local(program.as_ref(), size, system.clone(), &[&authority])
+        }));
+        Window::with(browser.with_cookies(safe(&cookies)))
+    };
+    let window = open();
     let mut test = Test { window, folder };
     test.wait("motore pronto", |window| window.has("Pronto."));
     if addresses.is_empty() {
         check(&mut test, &sites.seen);
+        check_cookies(&mut test, &sites.seen, open);
+        println!("Tutto come previsto");
     } else {
         look(&mut test, &addresses);
     }
@@ -255,6 +265,7 @@ fn check_settings(test: &mut Test) {
     assert!(test.window.has("dati di negozio.prova"));
     test.open("banca.prova/conto", "Non sei entrato");
     test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, FORGET);
     test.window.click(FORGET);
     test.wait("eliminati tutti", |window| {
         window.has("Nessun sito ha salvato")
@@ -472,5 +483,25 @@ fn check(test: &mut Test, seen: &Seen) {
     assert!(
         !sites::NAMES.contains(&HOME) && !seen.with(BANK).is_empty() && !seen.with(OLD).is_empty()
     );
-    println!("Tutto come previsto");
+}
+
+/// Un accesso finisce con la finestra, se il sito non gli ha dato una scadenza. Un motore che si interrompe non toglie nulla.
+fn check_cookies(test: &mut Test, seen: &Seen, open: impl Fn() -> Window) {
+    test.open("negozio.prova/conto", "Non sei entrato");
+    test.open("negozio.prova/entra", "Entra");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(120.0, top + 88.0);
+    test.rest(10);
+    test.window.write("Anna");
+    test.window.key(0x28, Modifiers::default());
+    test.wait("accesso di nuovo", |window| {
+        window.browser.title() == Some("Ciao Anna - NOVA Browser")
+    });
+    // Più dell'attesa del motore.
+    test.rest(100);
+    test.window = open();
+    test.wait("un'altra finestra", |window| window.has("Pronto."));
+    test.open("negozio.prova/conto", "Non sei entrato");
+    let asked = seen.with("GET https://negozio.prova/conto");
+    assert!(asked.last().unwrap().ends_with(" [visto=si]"), "{asked:?}");
 }

@@ -46,6 +46,8 @@ fn commands() -> Vec<Command> {
             },
         ),
         Command::Trust(vec!["a".repeat(MAX_HOST); MAX_SITES]),
+        Command::Restore("è\n".repeat(MAX_COOKIES / 3)),
+        Command::Finish,
         Command::Download(7, true),
         Command::Copy,
         Command::Cut,
@@ -169,6 +171,10 @@ fn events() -> Vec<Event> {
         Event::Downloaded(1, true),
         Event::Found(0, 0),
         Event::Found(2, 3),
+        Event::Cookies {
+            lasting: "a".repeat(MAX_COOKIES),
+            passing: "b".repeat(MAX_COOKIES),
+        },
         Event::Notify {
             title: "Ciao".into(),
             text: String::new(),

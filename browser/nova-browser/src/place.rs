@@ -1,11 +1,16 @@
-//! La finestra di sistema con cui l'utente sceglie dove salvare un file. Il browser non vede le cartelle.
+//! Ciò che il browser chiede al sistema: la finestra con cui l'utente sceglie dove salvare un file, perché le cartelle non le
+//! vede, e la chiave dei cookie.
 
+use std::io;
 use std::rc::Rc;
+use std::time::Duration;
 
-use nova_browser::Keeper;
+use nova_browser::{KEY, Keeper, Safe};
 use nova_display_client::{Door, Error};
 use nova_file_choice::Pending;
-use nova_rt::ipc::Handle;
+use nova_rt::ipc::{Channel, Handle};
+use nova_secrets_client::{Error as SecretError, Refusal, Request, Secrets};
+use zeroize::Zeroizing;
 
 const NO_WINDOW: &str = "La finestra per scegliere dove salvarlo non si è aperta. Riprova.";
 
@@ -44,4 +49,38 @@ impl Keeper for Places {
     fn handle(&self) -> Option<&Handle> {
         self.pending.as_ref().map(Pending::handle)
     }
+}
+
+/// Nome della chiave tra i segreti del browser.
+const COOKIE_KEY: &str = "cookie";
+const SECRETS_TIMEOUT: Option<Duration> = Some(Duration::from_secs(2));
+
+fn random(data: &mut [u8]) -> io::Result<()> {
+    nova_rt::random(data).map_err(|_| io::ErrorKind::Unsupported.into())
+}
+
+/// Dove si conservano i cookie. La prima volta crea la chiave. `None` se i segreti non sono aperti.
+pub(crate) fn safe(secrets: Channel) -> Option<Safe> {
+    let secrets = Secrets(secrets);
+    let mut key = Zeroizing::new([0; KEY]);
+    match secrets.get(COOKIE_KEY, SECRETS_TIMEOUT) {
+        Ok(value) if value.len() == KEY => key.copy_from_slice(&value),
+        Ok(_) | Err(SecretError::Refused(Refusal::NotFound)) => {
+            random(&mut *key).ok()?;
+            let request = Request::Put {
+                name: COOKIE_KEY,
+                value: &*key,
+            };
+            secrets.perform(&request, SECRETS_TIMEOUT).ok()?;
+        }
+        Err(error) => {
+            println!("Cookie non conservati: {error:?}");
+            return None;
+        }
+    }
+    Some(Safe {
+        file: "/dati/cookie".into(),
+        key,
+        random: Box::new(random),
+    })
 }

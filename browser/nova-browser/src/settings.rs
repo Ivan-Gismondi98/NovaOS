@@ -12,6 +12,8 @@ pub const SEARCH: WidgetId = WidgetId::new("browser.ricerca");
 /// Grandezza di tutte le pagine.
 pub const SMALLER: WidgetId = WidgetId::new("browser.piu-piccole");
 pub const LARGER: WidgetId = WidgetId::new("browser.piu-grandi");
+/// I cookie restano dopo la chiusura.
+pub const KEEP_COOKIES: WidgetId = WidgetId::new("browser.conserva-cookie");
 /// Che cosa eliminare: cookie, dati e copie.
 pub const TRACE: WidgetId = WidgetId::new("browser.traccia");
 pub const FORGET: WidgetId = WidgetId::new("browser.elimina");
@@ -93,9 +95,20 @@ fn show_traces(browser: &Browser) -> Vec<Node> {
     let mut nodes = vec![
         Node::text("Dati dei siti", TextRole::Heading),
         Node::paragraph(
-            "Spariscono sempre quando chiudi la finestra. Qui puoi eliminarli prima, senza chiudere le schede.",
+            if browser.cookies.can_last() {
+                "Sul disco vanno solo i cookie con una scadenza, cifrati. Il resto sparisce quando chiudi la finestra. Qui puoi eliminarli prima, senza chiudere le schede."
+            } else {
+                "Spariscono quando chiudi la finestra: per conservare i cookie servono i tuoi segreti, che ora non sono aperti. Qui puoi eliminarli prima, senza chiudere le schede."
+            },
             TextRole::Caption,
         ),
+        Node::switch(
+            KEEP_COOKIES,
+            "Resta nei siti in cui hai fatto l'accesso, anche dopo la chiusura",
+            browser.choices.keeps_cookies() && browser.cookies.can_last(),
+        )
+        .disabled(!browser.cookies.can_last()),
+        Node::text("Che cosa eliminare", TextRole::Label),
         Node::switch(
             TRACE.item(0),
             "Cookie: esci dai siti in cui hai fatto l'accesso",
