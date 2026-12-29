@@ -1045,9 +1045,8 @@ impl Browser {
             } => {
                 self.leave_visit(tab);
                 match self.downloads.receive(number, &host, &name, length) {
-                    Reception::Asked => {
-                        self.focus = (self.focus.0.wrapping_add(1), downloads::SAVE)
-                    }
+                    // Invio può essere già in arrivo, da chi scriveva altrove: non deve accettare.
+                    Reception::Asked => self.focus = (self.focus.0.wrapping_add(1), CANCEL),
                     Reception::Ignored => self.send(Command::Download(number, false)),
                     Reception::Refused(reason) => {
                         self.remark = Some(reason);
@@ -1246,7 +1245,8 @@ impl Browser {
                 .secure_site()
                 .map(|site| self.choices.can_notify(&site));
             match known {
-                Some(None) => {}
+                // Come per i file: Invio non deve dare un permesso per caso.
+                Some(None) => self.focus(REFUSE),
                 Some(Some(true)) => return self.send(Command::Answer(number, Answer::Confirm)),
                 _ => return self.send(Command::Answer(number, Answer::Dismiss)),
             }

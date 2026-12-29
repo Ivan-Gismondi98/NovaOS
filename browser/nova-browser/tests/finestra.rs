@@ -15,8 +15,8 @@ use std::rc::Rc;
 use comune::Window;
 use nova_browser::{
     ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FORGET,
-    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, REFUSE, RELOAD,
-    REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE,
+    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, RELOAD, REOPEN,
+    RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE,
     UNFAVORITE, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
@@ -997,6 +997,16 @@ fn offer(number: u32, tab: u32, length: Option<u64>) -> Event {
 }
 
 #[test]
+fn enter_does_not_accept_a_file_that_appears_while_typing() {
+    let mut test = Test::with_page();
+    test.window.keep_files();
+    test.arrive_site("https://esempio.test/", false);
+    test.tell([offer(1, FIRST_TAB, None)]);
+    test.window.key(0x28, PLAIN);
+    assert!(test.commands().contains(&Command::Download(1, false)));
+}
+
+#[test]
 fn a_file_is_saved_where_the_user_wants() {
     let mut test = Test::with_page();
     let kept = test.window.keep_files();
@@ -1010,7 +1020,6 @@ fn a_file_is_saved_where_the_user_wants() {
     assert_eq!(test.window.address(), "https://esempio.test/");
     assert!(test.window.has("Ricarica"));
     assert!(test.window.has("esempio.test vuole darti") && test.window.has("conto .pdf, 5,0 kB"));
-    assert!(!test.commands().contains(&Command::Download(1, true)));
     test.window.click(SAVE);
     assert!(test.commands().contains(&Command::Download(1, true)));
     test.tell([Event::Piece(1, vec![1; 2000]), Event::Piece(9, vec![3])]);
@@ -1237,8 +1246,9 @@ fn only_allowed_sites_can_notify() {
     // Un altro sito, a cui l'utente dice di no una volta per tutte, e uno che chiunque può imitare.
     test.window.visit("altro.it");
     test.arrive_site("https://altro.it/", false);
+    // Invio, di chi stava scrivendo, non dà un permesso.
     test.tell([ask(3)]);
-    test.window.click(REFUSE);
+    test.window.key(0x28, PLAIN);
     test.commands();
     test.tell([ask(4), notify()]);
     assert_eq!(test.commands(), [Command::Answer(4, Answer::Dismiss)]);

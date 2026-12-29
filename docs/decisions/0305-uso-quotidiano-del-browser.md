@@ -11,6 +11,8 @@ La terza prova con siti veri ha mostrato due difetti. ANSA perdeva ancora alcune
 
 Le foto si perdevano per due motivi, riprodotti con un server che invita a cambiare connessione ogni 30 richieste. Una richiesta poteva incontrare più server in chiusura di seguito, e dopo tre tentativi si arrendeva. Le connessioni chieste e non più utili si aprivano lo stesso, una dopo l'altra: 221 per 120 immagini.
 
+Nelle prove in QEMU una domanda è comparsa mentre si scriveva un indirizzo, e Invio ha accettato un file.
+
 ## Decisione
 
 | Tema | Scelta | Motivo |
@@ -18,6 +20,7 @@ Le foto si perdevano per due motivi, riprodotti con un server che invita a cambi
 | Ingrandimento | Dal 50% al 300%, per la scheda, con Ctrl e +, −, 0. Il valore compare nella barra e lì si annulla | Sono i tasti degli altri browser |
 | Ingrandimento di tutte le pagine | Nelle impostazioni, e si conserva | Chi vede poco non deve ripeterlo ogni volta |
 | Ricordare l'ingrandimento di ogni sito | No | Nel file delle scelte resterebbe l'elenco dei siti visitati |
+| Domanda che compare mentre si scrive | Il primo pulsante scelto è quello che rifiuta | Invio, già in arrivo, accettava un file o un permesso |
 | Indirizzo lungo | Si vede l'inizio | Il nome del sito dice a chi si sta scrivendo |
 | Il server dice di mandare la richiesta altrove, o non l'ha accettata | Si ripete, fino a 40 volte in tutto | Lo dice il server: non l'ha elaborata |
 | Richiesta forse arrivata, senza risposta | Resta il limite di due ripetizioni | Vedere la decisione 0302 |
