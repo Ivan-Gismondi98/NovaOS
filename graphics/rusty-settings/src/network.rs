@@ -337,7 +337,7 @@ impl Settings {
             Action::Submit(NAMES) | Action::Activate(ENCRYPT) => {
                 let text = self.network.names.text().trim().to_lowercase();
                 if let Some(server) = NameServer::parse(&text) {
-                    self.network.names = TextEdit::with_text(&server.to_string());
+                    self.network.names = TextEdit::with_text(server.to_string());
                     self.account.edited();
                     self.change_firewall(&FirewallChange::SetNames(Some(server)));
                 } else {
