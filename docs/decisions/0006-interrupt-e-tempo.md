@@ -25,7 +25,7 @@ La descrizione è in [Interrupt e tempo](../kernel/interrupt-e-tempo.md).
 
 ## Alternative
 
-- **Contatore del processore (TSC) come orologio:** molto più rapido, ma affidabile solo se il processore lo dichiara costante. QEMU senza KVM non lo dichiara, quindi oggi non si potrebbe provare. Si può aggiungere senza cambiare il resto.
+- **Contatore del processore (TSC) come orologio:** molto più rapido, ma affidabile solo se il processore lo dichiara costante. QEMU senza KVM non lo dichiara, quindi oggi non si potrebbe provare. Si può aggiungere senza cambiare il resto: lo fa la [decisione 0299](0299-orologio-rapido.md).
 - **HPET:** più preciso, ma spesso disattivato sui computer recenti.
 - **Modalità x2APIC:** necessaria oltre 255 processori. La versione di QEMU in uso la offre solo con KVM, quindi non è provata: se il firmware l'ha già attivata, il kernel si ferma con un messaggio.
 - **Interrupt periodico:** più semplice, ma risveglia il processore anche senza motivo.

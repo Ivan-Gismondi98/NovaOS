@@ -101,6 +101,18 @@ pub fn cycles() -> u64 {
     read_register!("cntvct_el0")
 }
 
+/// Come [`cycles`].
+#[must_use]
+pub fn ordered_cycles() -> u64 {
+    cycles()
+}
+
+/// Su ARM64 [`ReferenceCounter`] è già il contatore del processore: non ne serve un altro.
+#[must_use]
+pub fn has_steady_cycles() -> bool {
+    false
+}
+
 /// Numero difficile da prevedere, per scegliere gli indirizzi dei programmi.
 ///
 /// Se il processore non ha un generatore proprio il valore dipende solo dall'istante: non è adatto a

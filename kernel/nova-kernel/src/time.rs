@@ -1,12 +1,14 @@
 //! Orologio e timer del kernel.
 //!
-//! L'orologio usa un contatore a frequenza fissa: quello ACPI su x86-64, quello del processore su ARM64. Il timer del processore serve solo a
-//! ricevere un interrupt alla prossima scadenza: se scatta in anticipo, viene riprogrammato.
+//! L'orologio usa un contatore a frequenza fissa: quello ACPI su x86-64, quello del processore su ARM64. Leggere il primo è
+//! lento, e molto di più in una macchina virtuale: se il processore ne ha uno costante, dopo averlo misurato per un secondo si
+//! passa a quello, che si legge senza blocchi. Il primo processore continua a confrontarlo con quello ACPI. Il timer del
+//! processore serve solo a ricevere un interrupt alla prossima scadenza: se scatta in anticipo, viene riprogrammato.
 //!
 //! Delle scadenze si occupa il primo processore; ogni altro segue solo la fine del turno del
 //! proprio thread.
 
-use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicI64, AtomicU64, Ordering, fence};
 use core::time::Duration;
 
 use nova_abi::CallError;
@@ -16,7 +18,7 @@ use nova_hal::{
     ReferenceCounter,
 };
 use nova_scheduler::ThreadId;
-use nova_time::{Clock, Full, TimerId, TimerQueue};
+use nova_time::{Clock, Follower, Full, Instant, NANOS_PER_SECOND, Pace, TimerId, TimerQueue};
 
 use crate::acpi::AcpiTables;
 use crate::deferred::{self, Work};
@@ -37,7 +39,34 @@ struct Time {
 struct Source {
     counter: ReferenceCounter,
     clock: Clock,
+    steady: Steady,
+    /// Quante volte il contatore del processore non ha tenuto il passo.
+    failures: u8,
 }
+
+/// Uso del contatore del processore.
+enum Steady {
+    /// Manca, non è affidabile o non lo è più.
+    Unused,
+    /// Si misura da questo istante, se c'è.
+    Measuring(Option<Instant>),
+    /// È l'orologio.
+    Used(Follower),
+}
+
+/// Copia di [`Steady::Used`] da leggere senza blocco. La versione cambia prima e dopo i valori; è zero se non si usa.
+static VERSION: AtomicU64 = AtomicU64::new(0);
+static START_NANOS: AtomicU64 = AtomicU64::new(0);
+static START_CYCLES: AtomicU64 = AtomicU64::new(0);
+static RATE: AtomicU64 = AtomicU64::new(0);
+/// L'ora più avanti che un processore abbia letto: nessuno ne riceve una precedente.
+static LATEST: AtomicU64 = AtomicU64::new(0);
+/// Tra un confronto con il contatore di riferimento e il successivo, e durata della misura.
+const CHECK: u64 = NANOS_PER_SECOND;
+/// Dopo questi confronti sbagliati si rinuncia. Uno può dipendere da una macchina virtuale rimasta ferma.
+const MAX_FAILURES: u8 = 3;
+/// Dopo questo tempo senza differenze, quelle precedenti non contano più.
+const RELIABLE: u64 = 60 * NANOS_PER_SECOND;
 
 /// Che cosa fare alla scadenza.
 #[derive(Clone, Copy)]
@@ -118,8 +147,22 @@ pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
 
     let clock = Clock::new(bits, frequency, u64::from(counter.read()));
     TIMER_FREQUENCY.store(timer_frequency, Ordering::Relaxed);
-    LONGEST_WAIT.store(clock.period() / 4, Ordering::Relaxed);
-    TIME.lock().source = Some(Source { counter, clock });
+    let longest = if nova_hal::has_steady_cycles() {
+        CHECK.min(clock.period() / 4)
+    } else {
+        clock.period() / 4
+    };
+    LONGEST_WAIT.store(longest, Ordering::Relaxed);
+    TIME.lock().source = Some(Source {
+        counter,
+        clock,
+        steady: if nova_hal::has_steady_cycles() {
+            Steady::Measuring(None)
+        } else {
+            Steady::Unused
+        },
+        failures: 0,
+    });
     if let Some(date) = date {
         // Tra la lettura del loader e questo punto passa meno della precisione, che è di un secondo.
         let start = u64::try_from(date.as_nanos()).unwrap_or(0);
@@ -175,6 +218,8 @@ pub(crate) fn forget_timer(processor: usize) {
 /// data sì. Va chiamata dal primo processore con gli interrupt disabilitati.
 pub(crate) fn resume(before: Option<u64>) {
     if let Some(source) = &mut TIME.lock().source {
+        // Il firmware può aver azzerato il contatore del processore, anche solo su alcuni.
+        source.stop_steady(false);
         source.clock.resume(u64::from(source.counter.read()));
     }
     let asleep = before
@@ -191,10 +236,169 @@ pub(crate) fn resume(before: Option<u64>) {
     println!("Sospensione durata {asleep} secondi");
 }
 
+impl Source {
+    fn now(&mut self) -> u64 {
+        let nanos = match &self.steady {
+            Steady::Used(follower) => follower.pace().nanos(nova_hal::ordered_cycles()),
+            _ => self.clock.update(u64::from(self.counter.read())),
+        };
+        never_back(nanos)
+    }
+
+    /// Legge entrambi i contatori. `None` se tra le letture è passato troppo tempo, per esempio perché la macchina virtuale
+    /// si è fermata: il momento esatto non si sa.
+    fn instant(&mut self) -> Option<Instant> {
+        /// Cicli: su ogni processore almeno 5 microsecondi e meno di 500.
+        const LONGEST: u64 = 100_000;
+        (0..5).find_map(|_| {
+            let before = nova_hal::ordered_cycles();
+            let nanos = self.clock.update(u64::from(self.counter.read()));
+            let after = nova_hal::ordered_cycles();
+            let elapsed = after.checked_sub(before)?;
+            (elapsed <= LONGEST).then_some(Instant {
+                nanos,
+                cycles: before + elapsed / 2,
+            })
+        })
+    }
+
+    /// Fa avanzare misura e confronti. Va chiamata dal primo processore, più spesso di quanto il contatore di riferimento
+    /// ricominci.
+    fn check_steady(&mut self) {
+        // Il secondo valore è lo stesso istante secondo l'orologio in uso, che può scostarsi da quello di riferimento.
+        let last = match &self.steady {
+            Steady::Unused => return,
+            Steady::Measuring(first) => first.map(|first| (first, first.nanos)),
+            Steady::Used(follower) => {
+                let last = follower.last();
+                Some((last, follower.pace().nanos(last.cycles)))
+            }
+        };
+        let now = self.now();
+        if last.is_some_and(|(_, nanos)| now.saturating_sub(nanos) < CHECK) {
+            return;
+        }
+        let Some(instant) = self.instant() else {
+            return;
+        };
+        let Some((last, _)) = last else {
+            self.steady = Steady::Measuring(Some(instant));
+            return;
+        };
+        match &mut self.steady {
+            Steady::Used(follower) => {
+                let before = *follower.pace();
+                if follower.check(instant) {
+                    if follower.age() > RELIABLE {
+                        self.failures = 0;
+                    }
+                    if *follower.pace() != before {
+                        publish(Some(follower.pace()));
+                    }
+                    return;
+                }
+                self.failures += 1;
+                self.stop_steady(self.failures < MAX_FAILURES);
+                report(
+                    |_| {
+                        println!(
+                            "Orologio: il contatore del processore non ha tenuto il passo, si usa quello ACPI"
+                        );
+                    },
+                    0,
+                );
+            }
+            _ => match Follower::new(last, instant) {
+                Some(mut follower) => {
+                    follower.advance_to(LATEST.load(Ordering::Relaxed));
+                    let pace = *follower.pace();
+                    publish(Some(&pace));
+                    self.steady = Steady::Used(follower);
+                    report(
+                        |mega| println!("Orologio: contatore del processore a {mega} MHz"),
+                        usize::try_from(pace.frequency() / 1_000_000).unwrap_or(0),
+                    );
+                }
+                None => self.steady = Steady::Unused,
+            },
+        }
+    }
+
+    /// Torna al contatore di riferimento.
+    fn stop_steady(&mut self, can_retry: bool) {
+        publish(None);
+        // Il tempo passato dall'ultimo confronto è già contato.
+        self.clock.update(u64::from(self.counter.read()));
+        self.clock.set(LATEST.load(Ordering::Relaxed));
+        self.steady = if can_retry {
+            Steady::Measuring(None)
+        } else {
+            Steady::Unused
+        };
+    }
+}
+
+/// Scrive un messaggio appena possibile. Se la coda è piena si perde, senza conseguenze.
+fn report(run: fn(usize), argument: usize) {
+    let _ = deferred::push(Work { run, argument });
+}
+
+/// Va chiamata con il blocco dell'orologio: chi scrive è uno solo.
+fn publish(pace: Option<&Pace>) {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    VERSION.store(0, Ordering::Relaxed);
+    fence(Ordering::Release);
+    if let Some(pace) = pace {
+        START_NANOS.store(pace.start.nanos, Ordering::Relaxed);
+        START_CYCLES.store(pace.start.cycles, Ordering::Relaxed);
+        RATE.store(pace.rate, Ordering::Relaxed);
+        VERSION.store(COUNT.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Release);
+    }
+}
+
+pub(crate) fn uses_processor_counter() -> bool {
+    VERSION.load(Ordering::Relaxed) != 0
+}
+
+/// L'ora senza blocco, se il contatore del processore è l'orologio.
+fn steady_nanos() -> Option<u64> {
+    let version = VERSION.load(Ordering::Acquire);
+    if version == 0 {
+        return None;
+    }
+    let pace = Pace {
+        start: Instant {
+            nanos: START_NANOS.load(Ordering::Relaxed),
+            cycles: START_CYCLES.load(Ordering::Relaxed),
+        },
+        rate: RATE.load(Ordering::Relaxed),
+    };
+    let nanos = pace.nanos(nova_hal::ordered_cycles());
+    fence(Ordering::Acquire);
+    (VERSION.load(Ordering::Relaxed) == version).then(|| never_back(nanos))
+}
+
+/// I contatori di due processori possono differire di poco.
+fn never_back(nanos: u64) -> u64 {
+    LATEST.fetch_max(nanos, Ordering::Relaxed).max(nanos)
+}
+
+/// Rinuncia al contatore del processore.
+pub(crate) fn use_reference(reason: &str) {
+    let mut time = TIME.lock();
+    if let Some(source) = &mut time.source
+        && !matches!(source.steady, Steady::Unused)
+    {
+        source.stop_steady(false);
+        drop(time);
+        println!("Orologio: {reason}, si usa quello ACPI");
+    }
+}
+
 impl Time {
     fn now(&mut self) -> u64 {
         match &mut self.source {
-            Some(source) => source.clock.update(u64::from(source.counter.read())),
+            Some(source) => source.now(),
             None => panic!("orologio non ancora avviato"),
         }
     }
@@ -213,6 +417,9 @@ impl Time {
 
     /// Esegue le azioni scadute.
     fn expire(&mut self) {
+        if let Some(source) = &mut self.source {
+            source.check_steady();
+        }
         let now = self.now();
         let next = loop {
             if !deferred::has_room() {
@@ -299,7 +506,7 @@ fn on_interrupt(interrupt: Interrupt) {
 }
 
 pub(crate) fn now_nanos() -> u64 {
-    TIME.lock().now()
+    steady_nanos().unwrap_or_else(|| TIME.lock().now())
 }
 
 /// Tempo trascorso dall'avvio dell'orologio. Non torna mai indietro.
