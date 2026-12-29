@@ -11,6 +11,7 @@ use nova_disk_driver::MANIFEST as DISK;
 use nova_driver_manifest::{Identity, Manifest};
 use nova_ethernet_driver::MANIFEST as NETWORK;
 use nova_gpu_manager::{Driver, GpuManager, Support};
+use nova_host_text_driver::MANIFEST as HOST_TEXT;
 use nova_input_driver::MANIFEST as INPUT;
 use nova_rt::MAX_HANDLES;
 use nova_rt::ipc::{Channel, wait};
@@ -63,6 +64,8 @@ pub(crate) struct Added {
 
 /// Driver delle schede Wi-Fi. Per ora esiste solo quello della radio simulata, presente nelle sole prove.
 const WIFI_PROGRAM: &str = "driver-wifi";
+/// Presente solo dove il computer che ospita la macchina condivide gli appunti.
+const HOST_TEXT_PROGRAM: &str = "driver-appunti";
 
 /// Un disco, con la scheda che lo contiene: zero se non si può togliere.
 pub(crate) struct CardDisk {
@@ -76,8 +79,11 @@ pub(crate) struct Devices {
     has_network: bool,
     has_audio: bool,
     has_wifi: bool,
+    has_host_text: Cell<bool>,
     /// C'è il driver delle schede Wi-Fi.
     knows_wifi: bool,
+    /// C'è il driver degli appunti in comune con un altro computer.
+    knows_host_text: bool,
     /// Se ne possono collegare altri a computer acceso.
     can_grow: bool,
     /// Dischi presenti all'avvio, tra cui quello del sistema.
@@ -129,7 +135,9 @@ impl Devices {
             has_network: false,
             has_audio: false,
             has_wifi: false,
+            has_host_text: Cell::new(false),
             knows_wifi: resources.program(WIFI_PROGRAM).is_ok(),
+            knows_host_text: resources.program(HOST_TEXT_PROGRAM).is_ok(),
             inputs: Default::default(),
             screens: RefCell::new(GpuManager::new(SCREENS)),
             known: Vec::new(),
@@ -347,9 +355,11 @@ impl Devices {
     fn register(&mut self, identity: Identity, is_late: bool) {
         let is_wifi = self.knows_wifi && WIFI.suitability(identity).is_some();
         let drivers = [DISK, SATA, NETWORK, AUDIO, INPUT, USB, SCREEN, BOOT_SCREEN];
+        let is_host_text = self.knows_host_text && HOST_TEXT.suitability(identity).is_some();
         let driver = is_wifi
             .then_some(&WIFI)
             .into_iter()
+            .chain(is_host_text.then_some(&HOST_TEXT))
             .chain(&drivers)
             .find(|driver| driver.suitability(identity).is_some());
         self.report.push(nova_diagnostics::Device {
@@ -366,6 +376,9 @@ impl Devices {
         self.has_wifi |= is_wifi;
         self.has_network |= !is_wifi && NETWORK.suitability(identity).is_some();
         self.has_audio |= AUDIO.suitability(identity).is_some();
+        if is_host_text {
+            self.has_host_text.set(true);
+        }
         for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
             if driver.suitability(identity).is_some() {
                 count.update(|count| count.saturating_add(1));
@@ -401,6 +414,9 @@ impl Devices {
         }
         if self.has_audio {
             needed.push(("driver-audio", &AUDIO));
+        }
+        if self.has_host_text.get() {
+            needed.push((HOST_TEXT_PROGRAM, &HOST_TEXT));
         }
         for ((driver, program), count) in INPUTS.iter().zip(&self.inputs) {
             if count.get() > 0 {
@@ -486,7 +502,7 @@ impl Devices {
             // Una scheda, o cuffie e casse USB, si possono collegare in seguito.
             Kind::Audio => self.has_audio || self.usb_controllers() > 0 || self.can_grow,
             // Se ne può collegare uno in seguito, e ciò che si vede sullo schermo serve comunque.
-            Kind::Input => true,
+            Kind::Input | Kind::HostText => true,
             Kind::Screen => self.screens.borrow().current().is_some(),
             // Non sono driver: li consegna `Base`.
             Kind::Versions | Kind::Clock => false,
@@ -506,6 +522,10 @@ impl Devices {
                 return Ok([self.card(&NETWORK, self.has_network, can_wait)?].into());
             }
             Kind::Wifi => return Ok([self.card(&WIFI, self.has_wifi, can_wait)?].into()),
+            // Senza, lo schermo deve comparire subito lo stesso.
+            Kind::HostText => {
+                return Ok([self.card(&HOST_TEXT, self.has_host_text.get(), false)?].into());
+            }
             // Il primo posto è dei driver USB.
             Kind::Audio => {
                 channels.push(self.sound_sources()?);
@@ -539,6 +559,7 @@ impl Devices {
             name if name == NETWORK.name => &[Kind::Network],
             name if name == WIFI.name => &[Kind::Wifi],
             name if name == AUDIO.name => &[Kind::Audio],
+            name if name == HOST_TEXT.name => &[Kind::HostText],
             name if name == INPUT.name => &[Kind::Input],
             // Consegna anche le schede audio. I dischi li cerca il loro gestore.
             name if name == USB.name => &[Kind::Input, Kind::Audio],
@@ -663,6 +684,9 @@ impl Devices {
 
     /// Un dispositivo di input non risponderà più: chi li usa non deve attenderlo.
     fn forget(&self, name: &[u8]) {
+        if HOST_TEXT.name.as_bytes() == name {
+            self.has_host_text.set(false);
+        }
         for ((driver, _), count) in INPUTS.iter().zip(&self.inputs) {
             if driver.name.as_bytes() == name {
                 count.update(|count| count.saturating_sub(1));

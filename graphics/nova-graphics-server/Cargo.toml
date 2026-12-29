@@ -17,6 +17,7 @@ bench = false
 nova-compositor = { path = "../nova-compositor", default-features = false, features = ["libm"] }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-gestures = { path = "../nova-gestures" }
+nova-host-text = { path = "../../drivers/nova-host-text" }
 nova-input-client = { path = "../../drivers/nova-input-client" }
 nova-input-manager = { path = "../nova-input-manager" }
 nova-interaction = { path = "../nova-interaction" }

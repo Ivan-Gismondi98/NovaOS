@@ -408,14 +408,19 @@ fn uses_manager(scenario: &Scenario) -> bool {
     scenario.programs || scenario.devices.has_system()
 }
 
-/// Dove c'è la radio simulata il suo driver prende il posto di quello dei numeri casuali, che il sistema non usa: i
-/// moduli non possono essere di più.
+/// Dove c'è la radio simulata, o gli appunti sono in comune con l'altro computer, il driver che serve prende il posto di
+/// quello dei numeri casuali, che il sistema non usa: i moduli non possono essere di più.
 fn device_programs(scenario: &Scenario) -> [(&'static str, &'static str, &'static str); 14] {
     DEVICE_PROGRAMS.map(|program| match program.0 {
         "nova-random-driver" if scenario.devices.has_radio() => (
             "nova-simulated-radio",
             "::/nova/driver-wifi.elf",
             "driver-wifi",
+        ),
+        "nova-random-driver" if scenario.devices.has_host_text() => (
+            "nova-host-text-driver",
+            "::/nova/driver-appunti.elf",
+            "driver-appunti",
         ),
         _ => program,
     })

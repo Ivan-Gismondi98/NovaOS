@@ -14,10 +14,10 @@ use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Program, Scenario, Second};
 use crate::{
-    Error, arm64, backups, components, desktop, disk, external, hotplug, input, installation,
-    installed, interaction, known_cards, linux, local_store, messages, network, portable,
-    preferences, qmp, repairs, screen, sdk, secure_boot, sharing, sound, std_library, suspension,
-    timing, usb, volume, wifi, windows,
+    Error, arm64, backups, components, desktop, disk, external, host_text, hotplug, input,
+    installation, installed, interaction, known_cards, linux, local_store, messages, network,
+    portable, preferences, qmp, repairs, screen, sdk, secure_boot, sharing, sound, std_library,
+    suspension, timing, usb, volume, wifi, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -334,6 +334,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
+        Devices::Desktop(Script::SharedClipboard) => Some(desktop::check_shared_clipboard),
         Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
         Devices::Desktop(Script::Terminal) => Some(desktop::check_terminal),
         Devices::Desktop(Script::Permissions) => Some(desktop::check_permissions),
@@ -1507,6 +1508,11 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             add_external_disks(&mut add, directory, disks.len() as u32)?;
             add_usb(&mut add, port(13), 13, disks);
         }
+        if devices == Devices::Desktop(Script::SharedClipboard) {
+            for (option, value) in host_text::devices(&host_text::path(directory))? {
+                add(option, value);
+            }
+        }
         for (index, kind) in (10..).zip(kinds) {
             add("-device", port(index));
             let mut device = format!("virtio-{kind}-pci,{isolated},bus=port{index}");
@@ -1780,12 +1786,27 @@ pub(crate) fn open(
     let window = is_gtk(&options.display)
         .then(|| window_settings(directory, env::var_os("XDG_DATA_DIRS")))
         .transpose()?;
+    // Una presa non può stare nelle cartelle di Windows, e il suo percorso dev'essere corto.
+    let sockets = WorkDir::create()?;
+    let clipboard = host_text::path(&sockets.0);
+    let windows = host_text::Windows::start();
+    if windows.is_none() {
+        println!("NOVA OS e questo computer hanno appunti separati: si condividono solo in WSL.");
+    }
+    let text = windows.as_ref().map(|_| host_text::devices(&clipboard));
+    let text = text.transpose()?;
     let changes = |command: &mut Command, args: Vec<OsString>| {
         command.envs(window.into_iter().flatten());
-        for_a_person(args, &options.display, sound.as_deref())
+        let mut args = for_a_person(args, &options.display, sound.as_deref());
+        let text = text.into_iter().flatten();
+        args.extend(text.flat_map(|(option, value)| [option.into(), value.into()]));
+        args
     };
     let image = Some((image, scenario));
     let mut qemu = start_in(&options.vm, directory, &log, image, changes)?;
+    if let Some(windows) = windows {
+        host_text::share(&clipboard, windows)?;
+    }
     let status = qemu.0.wait()?;
     if status.success() {
         return Ok(());

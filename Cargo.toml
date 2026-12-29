@@ -52,6 +52,8 @@ members = [
     "drivers/nova-gpu-manager",
     "drivers/nova-hda",
     "drivers/nova-hid",
+    "drivers/nova-host-text",
+    "drivers/nova-host-text-driver",
     "drivers/nova-input",
     "drivers/nova-input-client",
     "drivers/nova-input-driver",
@@ -353,6 +355,12 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.dev.package.nova-hda]
+opt-level = "s"
+
+[profile.dev.package.nova-host-text]
+opt-level = "s"
+
+[profile.dev.package.nova-host-text-driver]
 opt-level = "s"
 
 [profile.dev.package.nova-sound-driver]

@@ -18,6 +18,7 @@ mod engine;
 mod external;
 mod fingerprints;
 mod fuzz;
+mod host_text;
 mod hotplug;
 mod image;
 mod input;
