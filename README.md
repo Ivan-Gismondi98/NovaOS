@@ -457,7 +457,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 *Schermate reali in QEMU, affiancate.*
 
 - RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ogni installazione chiede la password di un amministratore. La connessione può essere cifrata, e ciò che arriva è sempre firmato. Un archivio di NOVA OS non c'è ancora.
-- Con `cargo nova desktop`, RustyStore offre WordCraft e Claude Code [preparati sul proprio computer](docs/apps/rustystore.md#applicazioni-preparate-su-questo-computer), senza passare dalla rete.
+- Con `cargo nova desktop`, RustyStore offre WordCraft e Claude Code [preparati sul proprio computer](docs/apps/rustystore.md#applicazioni-preparate-su-questo-computer), senza passare dalla rete. Restano disponibili anche se il sistema si apre da un'altra copia del repository, e un archivio vuoto o che non risponde lo dice.
 
 ![RustyStore in NOVA OS: WordCraft e Claude Code nell'archivio di questo computer, e la pagina di Claude Code prima di installarlo](docs/design/prototipo/nova-os-archivio-locale.jpg)
 

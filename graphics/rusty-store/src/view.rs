@@ -155,6 +155,9 @@ impl Store {
                         ButtonStyle::Secondary,
                     )]));
                 }
+                Contents::Ready(index) if index.entries.is_empty() => {
+                    nodes.push(body(format!("«{name}» non ha ancora applicazioni.")));
+                }
                 Contents::Ready(_) => {}
             }
         }
