@@ -1,6 +1,6 @@
 # Wi-Fi
 
-**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. Mancano le finestre per scegliere la rete e il driver di una scheda vera. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md) e [0279](../decisions/0279-wifi-wpa3.md).
+**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). Manca il driver di una scheda vera. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md) e [0312](../decisions/0312-reti-wifi-e-password.md).
 
 ## Reti ammesse
 
@@ -33,12 +33,19 @@ La sessione di un utente riceve un canale verso il servizio; un ospite no, e nem
 |---|---|
 | `search` | Subito. La ricerca è finita quando cambia il numero in `state` |
 | `networks` | Reti vicine, ognuna una sola volta: nome, segnale e protezione |
-| `connect` | Subito. Senza password la rete deve essere aperta |
-| `disconnect` | La rete e la password sono dimenticate |
+| `connect` | Subito. Senza password la rete deve essere aperta. Di una rete nascosta va detto che lo è |
+| `connect_saved` | Subito, con la password conservata |
+| `saved` | Nomi delle reti conservate dall'utente, mai le password |
+| `forget` | Elimina una rete conservata. Se è in uso il computer la lascia |
+| `disconnect` | Lascia la rete. Quelle conservate restano, ma il computer non vi torna da solo fino al prossimo accesso |
 | `state` | Che cosa sta facendo, perché l'ultimo collegamento non è riuscito, segnale e rete scelta |
 
 - Se la rete scompare il servizio la cerca da solo e si ricollega, anche dopo che la sessione è finita.
-- La password resta solo nella memoria del servizio: allo spegnimento si perde. Nessuna risposta la contiene.
+- Una password accettata si conserva tra i [segreti](../services/segreti.md) dell'utente che l'ha scritta. Nessuna risposta la contiene.
+- Dopo l'accesso il servizio si collega da solo alla rete conservata con il segnale più forte. Se non riesce riprova ogni 30 secondi.
+- Una rete aperta non si conserva: il computer non vi torna mai da solo.
+- Una rete nascosta si chiama per nome solo se è stata aggiunta come tale, perché chi è vicino sente quel nome.
+- Alla fine della sessione il computer resta collegato, ma il servizio non può più leggere i segreti.
 - Il [registro delle operazioni](../services/registro-delle-operazioni.md) riceve chi ha scelto una rete e con quale esito, non quale rete.
 
 ## Uso della libreria
@@ -75,7 +82,7 @@ Una rete WPA2 non dice che la password è sbagliata: lo si deduce quando smette 
 
 - **Password:** si unisce subito al nome della rete. Il risultato vale solo per quella rete, si azzera quando non serve e non compare nei messaggi di errore.
 - **Rete con lo stesso nome:** una rete aperta non può prendere il posto di quella protetta, perché chi si collega indica anche la protezione attesa.
-- **Da WPA3 a WPA2:** se tra i router con quel nome uno offre WPA3, quelli con il solo WPA2 sono ignorati finché non si sceglie di nuovo la rete.
+- **Da WPA3 a WPA2:** se tra i router con quel nome uno offre WPA3, quelli con il solo WPA2 sono ignorati. Vale anche dopo un riavvio, se la rete è conservata.
 - **Falsa chiusura:** con WPA3, e con WPA2 se la rete lo permette, una chiusura non cifrata non vale. Il computer chiede alla rete se è vera: se risponde si continua, altrimenti dopo un secondo il collegamento si chiude.
 - **Annunci alterati:** la protezione annunciata si confronta con quella firmata durante l'accordo sulle chiavi. Se è diversa, il collegamento si chiude.
 - **Messaggi ripetuti:** ogni numero vale una volta. Una richiesta ripetuta non rimette in uso le stesse chiavi, come sfruttava l'attacco KRACK del 2017.
@@ -91,8 +98,9 @@ Una rete WPA2 non dice che la password è sbagliata: lo si deduce quando smette 
 - Solo le velocità di base, fino a 54 Mbit/s, e nessuna priorità.
 - Se la rete rinnova la chiave principale, il collegamento si chiude e va ripetuto. Quella comune invece si rinnova.
 - Se la rete cambia canale il collegamento si interrompe finché una ricerca non la ritrova.
-- Una rete nascosta si vede senza nome, e non ci si può collegare.
-- Le password non si conservano: dopo ogni accensione la rete va scelta di nuovo.
+- Prima dell'accesso di un utente il Wi-Fi non è collegato.
+- Ogni utente conserva al massimo 32 reti.
+- Mancano la pagina di accesso delle reti pubbliche e il passaggio tra più router della stessa rete senza interruzioni.
 
 ## Prove
 
@@ -105,14 +113,23 @@ Su Linux, con `cargo test -p nova-wifi`:
 
 In QEMU, scenario `wifi`, con un router in un'altra macchina virtuale, su cui girano Linux 6.8 e `hostapd` 2.10:
 
-- ricerca di quattro reti: una WPA2, una aperta e due WPA3, che usano la password in modi diversi;
+- ricerca di cinque reti: una WPA2, una aperta, due WPA3, che usano la password in modi diversi, e una nascosta;
 - password sbagliata, password per la rete aperta e rete assente: rifiutate con il motivo giusto;
 - collegamento, indirizzo assegnato dal router e connessione TCP, che continua durante un'altra ricerca;
 - un milione di byte in andata e ritorno;
 - router spento per tre secondi: il computer si ricollega da solo e la stessa connessione riprende;
 - cavo collegato e poi scollegato: si passa dal cavo e si torna al Wi-Fi, rimasto collegato;
 - rete lasciata: il router non si raggiunge più;
-- su ciascuna rete WPA3: password sbagliata, collegamento e connessione TCP, che continua dopo una falsa chiusura inviata da un estraneo.
+- su ciascuna rete WPA3: password sbagliata, collegamento e connessione TCP, che continua dopo una falsa chiusura inviata da un estraneo;
+- rete nascosta: assente finché non si dice che lo è, poi collegata;
+- password conservate solo dopo il collegamento, usate di nuovo e dimenticate;
+- al secondo accesso il computer si collega da solo; dimenticata quella rete, trova la nascosta.
+
+Nello scenario `impostazioni-wifi`, con lo stesso router e confrontando ogni punto dello schermo con l'immagine attesa:
+
+- `mario` sceglie una rete WPA3, sbaglia la password, la corregge e si collega; dai Controlli rapidi lascia la rete e la ritrova senza riscriverla;
+- `anna` trova il computer collegato, ma non vede le reti conservate da `mario`;
+- sul disco e nel registro non si leggono né la password né il nome della rete.
 
 `cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, o se il computer non verifica le false chiusure.
 

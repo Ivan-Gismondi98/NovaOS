@@ -5,19 +5,21 @@ use std::time::Duration;
 
 use nova_audit_log::Result as Outcome;
 use nova_ethernet::{MAX_PACKET, SLOTS};
-use nova_rt::ipc::Handle;
+use nova_rt::ipc::{Channel, Handle};
 use nova_rt::{CallError, MAX_HANDLES};
+use nova_secrets_client::Secrets;
 use nova_service::{Audit, MAX_MESSAGE, Manager, Reply, Request, Resources, read_group};
 use nova_wifi::{
-    Address, Credentials, Failure as LinkFailure, Passphrase, Phase as RadioPhase, Problem, Ssid,
-    Unsupported, Wireless,
+    Address, Choice, Credentials, Failure as LinkFailure, Passphrase, Phase as RadioPhase, Problem,
+    Ssid, Unsupported, Wireless,
 };
 use nova_wifi_protocol::{
     Failure, MAX_LENGTH, Network, PROTOCOL, Phase, Reply as Answer, Request as Question, Security,
     State,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
+use crate::memory::{Fresh, Memory};
 use crate::outlet::Outlet;
 use crate::radio::Radio;
 
@@ -37,6 +39,14 @@ pub struct Service {
     audit: Audit,
     /// Chi ha scelto la rete, finché l'esito non è nel registro delle operazioni.
     chooser: Option<String>,
+    /// Utente della sessione aperta per ultima, e le sue reti.
+    session: Option<(String, Memory)>,
+    /// Password da conservare se la rete scelta la accetta.
+    fresh: Option<Fresh>,
+    /// Rete conservata a cui il servizio si sta collegando da solo.
+    trial: Option<Ssid>,
+    /// Ricerche già esaminate per scegliere una rete.
+    searches: u32,
     /// Restano messaggi da leggere: il loro segnale è già consumato.
     has_more: bool,
     /// Quando chiedere una radio e l'attesa successiva, se manca.
@@ -66,6 +76,10 @@ impl nova_service::Service for Service {
             outlet: Outlet::default(),
             audit: Audit::default(),
             chooser: None,
+            session: None,
+            fresh: None,
+            trial: None,
+            searches: 0,
             has_more: false,
             retry: (nova_rt::now(), FIRST_RETRY),
         };
@@ -107,7 +121,7 @@ impl nova_service::Service for Service {
         &mut self,
         _: &mut Manager,
         client: &mut Client,
-        request: Request,
+        mut request: Request,
         buffer: &mut [u8; MAX_MESSAGE],
     ) -> Result<Reply<Client>, CallError> {
         let mut handles: [Option<Handle>; MAX_HANDLES] = Default::default();
@@ -125,9 +139,24 @@ impl nova_service::Service for Service {
                 None => Err(Failure::NoRadio),
             },
             (Client::System, Some(Question::OpenSession(user))) => {
-                share = Some(Client::Session(user.into()));
-                Ok(Answer::Shared)
+                match request.handles[0].take() {
+                    Some(secrets) => {
+                        let secrets = Secrets(Channel(secrets));
+                        let memory = Memory::new(secrets, nova_rt::now());
+                        self.session = Some((user.into(), memory));
+                        share = Some(Client::Session(user.into()));
+                        Ok(Answer::Shared)
+                    }
+                    None => Err(Failure::Request),
+                }
             }
+            (Client::System, Some(Question::Share)) => match &self.session {
+                Some((user, _)) => {
+                    share = Some(Client::Session(user.clone()));
+                    Ok(Answer::Shared)
+                }
+                None => Err(Failure::NotFound),
+            },
             (Client::Session(user), Some(question)) => self.answer(user, question, &mut name),
             _ => Err(Failure::Denied),
         };
@@ -158,7 +187,13 @@ impl nova_service::Service for Service {
         let now = nova_rt::now();
         match (&self.radio, &self.wireless) {
             (None, _) => Some(self.retry.0.saturating_sub(now)),
-            (Some(_), Some(wireless)) => wireless.next(now),
+            (Some(_), Some(wireless)) => {
+                let memory = self.session.as_ref().map(|(_, memory)| memory);
+                let search = memory
+                    .filter(|_| wireless.target().is_none())
+                    .and_then(|memory| memory.wait(now));
+                wireless.next(now).into_iter().chain(search).min()
+            }
             _ => None,
         }
     }
@@ -168,6 +203,7 @@ impl nova_service::Service for Service {
             self.radio = None;
             self.retry = (nova_rt::now(), FIRST_RETRY);
         }
+        self.remember();
         self.tell_network();
         self.record(manager);
         Ok(())
@@ -197,6 +233,36 @@ impl Service {
         name: &'a mut Vec<u8>,
     ) -> Result<Answer<'a>, Failure> {
         let now = nova_rt::now();
+        // Un canale di una sessione precedente non legge né cambia le reti di chi è entrato dopo.
+        let session = self.session.as_mut().filter(|(owner, _)| owner == user);
+        let mut memory = session.map(|(_, memory)| memory);
+        let unavailable = |_| Failure::NotSaved;
+        match question {
+            // Anche senza radio.
+            Question::GetSaved(index) => {
+                let memory = memory.ok_or(Failure::NotSaved)?;
+                let list = memory.list().map_err(unavailable)?;
+                let ssid = list.get(index as usize).ok_or(Failure::NotFound)?;
+                name.extend(ssid.as_bytes());
+                return Ok(Answer::Saved(name));
+            }
+            Question::Forget(ssid) => {
+                let ssid = Ssid::new(ssid).ok_or(Failure::Request)?;
+                let memory = memory.ok_or(Failure::NotSaved)?;
+                memory.forget(&ssid).map_err(unavailable)?;
+                let wireless = self.wireless.as_mut();
+                let is_used = |wireless: &&mut Wireless| {
+                    wireless.target().is_some_and(|choice| choice.ssid == ssid)
+                };
+                if let Some(wireless) = wireless.filter(is_used) {
+                    wireless.disconnect();
+                    self.fresh = None;
+                    memory.resume(now);
+                }
+                return Ok(Answer::Done);
+            }
+            _ => {}
+        }
         let wireless = self.wireless.as_mut().filter(|_| self.radio.is_some());
         let wireless = wireless.ok_or(Failure::NoRadio)?;
         match question {
@@ -218,7 +284,11 @@ impl Service {
                     security: security(network.security),
                 }))
             }
-            Question::Connect { ssid, passphrase } => {
+            Question::Connect {
+                ssid,
+                passphrase,
+                is_hidden,
+            } => {
                 let ssid = Ssid::new(ssid).ok_or(Failure::Request)?;
                 let credentials = match passphrase {
                     Some(text) => {
@@ -227,17 +297,46 @@ impl Service {
                     }
                     None => Credentials::None,
                 };
-                wireless.connect(ssid, credentials, now);
+                if let Some(memory) = &mut memory {
+                    memory.chosen(&ssid, now);
+                }
+                self.fresh = passphrase.map(|text| Fresh {
+                    passphrase: Zeroizing::new(text.into()),
+                });
+                let choice = Choice {
+                    ssid,
+                    credentials,
+                    is_hidden,
+                    needs_wpa3: false,
+                };
+                wireless.connect(choice, now);
+                self.trial = None;
+                self.chooser = Some(user.into());
+                Ok(Answer::Done)
+            }
+            Question::ConnectSaved(ssid) => {
+                let ssid = Ssid::new(ssid).ok_or(Failure::Request)?;
+                let memory = memory.ok_or(Failure::NotSaved)?;
+                let choice = memory.load(&ssid).ok_or(Failure::NotSaved)?;
+                memory.chosen(&ssid, now);
+                self.fresh = None;
+                wireless.connect(choice, now);
+                self.trial = None;
                 self.chooser = Some(user.into());
                 Ok(Answer::Done)
             }
             Question::Disconnect => {
                 wireless.disconnect();
+                if let Some(memory) = &mut memory {
+                    memory.stop();
+                }
+                self.fresh = None;
                 self.chooser = None;
                 Ok(Answer::Done)
             }
             Question::State => {
-                name.extend(wireless.target().into_iter().flat_map(Ssid::as_bytes));
+                let target = wireless.target();
+                name.extend(target.iter().flat_map(|choice| choice.ssid.as_bytes()));
                 let (searches, is_searching) = wireless.searches();
                 Ok(Answer::State(State {
                     phase: phase(wireless.phase()),
@@ -248,7 +347,11 @@ impl Service {
                     ssid: name,
                 }))
             }
-            Question::OpenCard | Question::OpenSession(_) => Err(Failure::Denied),
+            Question::OpenCard
+            | Question::OpenSession(_)
+            | Question::Share
+            | Question::GetSaved(_)
+            | Question::Forget(_) => Err(Failure::Denied),
         }
     }
 
@@ -299,6 +402,43 @@ impl Service {
             }
         }
         radio.notify().is_ok()
+    }
+
+    /// Conserva la rete che ha accettato la password e, se nessuna è in uso, torna a una conservata.
+    fn remember(&mut self) {
+        let (Some(wireless), Some((user, memory))) = (&mut self.wireless, &mut self.session) else {
+            return;
+        };
+        if wireless.phase() == RadioPhase::Connected {
+            // Da qui si sa anche se la rete ammette WPA3.
+            if let (Some(fresh), Some(choice)) = (self.fresh.take(), wireless.target()) {
+                memory.save(choice, &fresh);
+            }
+            self.trial = None;
+            return;
+        }
+        if self.radio.is_none() || wireless.target().is_some() {
+            return;
+        }
+        if let Some(ssid) = self.trial.take()
+            && wireless.problem() == Some(Problem::Link(LinkFailure::WrongPassphrase))
+        {
+            memory.refuse(ssid);
+        }
+        let now = nova_rt::now();
+        let (searches, is_searching) = wireless.searches();
+        if !is_searching && searches != self.searches {
+            self.searches = searches;
+            if let Some(choice) = memory.choose(wireless.networks()) {
+                self.trial = Some(choice.ssid.clone());
+                self.chooser = Some(user.clone());
+                wireless.connect(choice, now);
+                return;
+            }
+        }
+        if memory.must_search(now) {
+            wireless.search(now);
+        }
     }
 
     /// Il cavo della scheda offerta al servizio di rete segue la rete.

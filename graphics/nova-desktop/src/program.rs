@@ -23,12 +23,14 @@ use nova_system_sounds_client::{Notifier, SystemSounds};
 use nova_ui::{Problem, Surface, View};
 use nova_update_search_control::Search;
 use nova_vpn_client::Door as VpnDoor;
+use nova_wifi_client::Door as WifiDoor;
 
 use crate::cards_link::CardsLink;
 use crate::documents::Documents;
 use crate::documents_link::DocumentsLink;
 use crate::updates_link::{News, UpdatesLink};
 use crate::vpn_link::VpnLink;
+use crate::wifi_link::WifiLink;
 use crate::{Command, DockLook, End, Installed, Part, State, VpnChange, has_trash, read_installed};
 
 const SYSTEM: &str = "/programmi/sistema";
@@ -62,6 +64,8 @@ pub struct Options<'a> {
     pub sounds: Option<SystemSounds>,
     /// Assente se la sessione non può usare le VPN.
     pub vpn: Option<VpnDoor>,
+    /// Assente se la sessione non può scegliere la rete Wi-Fi.
+    pub wifi: Option<WifiDoor>,
     /// Assente se la sessione non può autorizzare le schede.
     pub cards: Option<Cards>,
     /// Assente se la sessione non può cercare nuove versioni, o non deve chiederlo.
@@ -142,6 +146,7 @@ struct Desktop<'a> {
     portable: bool,
     sounds: Option<Notifier>,
     vpn: Option<VpnLink>,
+    wifi: Option<WifiLink>,
     cards: Option<CardsLink>,
     updates: Option<UpdatesLink>,
     documents: Option<DocumentsLink>,
@@ -180,6 +185,7 @@ pub fn run(
         portable: options.portable,
         sounds: options.sounds.map(Notifier::new),
         vpn: options.vpn.and_then(|door| VpnLink::start(door).ok()),
+        wifi: options.wifi.and_then(|door| WifiLink::start(door).ok()),
         cards: options.cards.and_then(|cards| CardsLink::start(cards).ok()),
         updates: options
             .search
@@ -196,6 +202,9 @@ pub fn run(
     desktop.state.set_can_suspend(can_suspend);
     if desktop.vpn.is_some() {
         desktop.state.offer_vpns();
+    }
+    if desktop.wifi.is_some() {
+        desktop.state.offer_wifi();
     }
     // Dopo un'interruzione le applicazioni di prima sono ancora aperte.
     for index in 0.. {
@@ -246,6 +255,7 @@ impl Desktop<'_> {
             self.receive()?;
             self.collect()?;
             self.collect_vpn();
+            self.collect_wifi();
             if let Some(cards) = self.cards.as_ref().and_then(CardsLink::list) {
                 self.state.cards_read(&cards);
             }
@@ -290,6 +300,7 @@ impl Desktop<'_> {
         });
         let mut handles = vec![&self.display.0.0, self.applications.handle()];
         handles.extend(self.vpn.as_ref().map(VpnLink::handle));
+        handles.extend(self.wifi.as_ref().map(WifiLink::handle));
         handles.extend(self.cards.as_ref().map(CardsLink::handle));
         handles.extend(self.updates.as_ref().map(UpdatesLink::handle));
         handles.extend(self.documents.as_ref().map(DocumentsLink::handle));
@@ -543,6 +554,12 @@ impl Desktop<'_> {
         }
     }
 
+    fn collect_wifi(&mut self) {
+        while let Some(answer) = self.wifi.as_ref().and_then(WifiLink::answer) {
+            self.state.wifi_read(answer.wifi, answer.is_done);
+        }
+    }
+
     fn collect_updates(&mut self) {
         let Some(updates) = &self.updates else {
             return;
@@ -709,6 +726,11 @@ impl Desktop<'_> {
             }
             Command::ReadVpns => self.ask_vpn(None),
             Command::ChangeVpn(change) => self.ask_vpn(Some(change)),
+            Command::Wifi(change) => {
+                if let Some(wifi) = &self.wifi {
+                    wifi.ask(change);
+                }
+            }
             Command::SearchDaily(is_daily) => {
                 let updates = self.updates.as_ref();
                 if !updates.is_some_and(|updates| updates.choose(is_daily)) {

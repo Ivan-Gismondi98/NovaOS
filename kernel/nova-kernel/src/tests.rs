@@ -197,6 +197,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "impostazioni-rete"
         | "impostazioni-schede"
         | "impostazioni-vpn"
+        | "impostazioni-wifi"
         | "impostazioni-aggiornamenti"
         | "impostazioni-ricerca"
         | "impostazioni-applicazioni"

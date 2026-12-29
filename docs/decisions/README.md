@@ -460,3 +460,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0308](0308-funzioni-mancanti.md) | Funzioni che i siti si aspettano e Servo non ha | Approvata per delega, da rivedere |
 | [0310](0310-programmi-linux-con-vulkan.md) | Programmi per Linux che disegnano con Vulkan | Piano approvato, dettagli da rivedere |
 | [0311](0311-applicazioni-dalla-shell.md) | Applicazioni aperte dalla shell | Approvata |
+| [0312](0312-reti-wifi-e-password.md) | Reti Wi-Fi nelle Impostazioni e password conservate | Da rivedere |

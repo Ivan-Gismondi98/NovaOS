@@ -24,6 +24,7 @@ nova-ethernet = { path = "../../drivers/nova-ethernet" }
 nova-ethernet-port = { path = "../../drivers/nova-ethernet-port" }
 nova-radio = { path = "../../drivers/nova-radio" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-secrets-client = { path = "../../services/nova-secrets-client" }
 nova-service = { path = "../../services/nova-service" }
 nova-wifi = { path = "../nova-wifi" }
 nova-wifi-protocol = { path = "../nova-wifi-protocol" }

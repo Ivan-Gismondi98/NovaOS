@@ -148,7 +148,8 @@ Se un'applicazione dichiara dei [permessi](../services/permessi.md) che l'utente
 
 | Voce | Che cosa mostra o cambia |
 |---|---|
-| Rete | Collegata, in attesa di un indirizzo, cavo scollegato |
+| Rete | Collegata, in attesa di un indirizzo, cavo scollegato o, con il Wi-Fi, non collegata |
+| Wi-Fi | La [rete in uso](impostazioni.md#wi-fi), oppure le reti conservate che si sentono, fino a tre, con un interruttore |
 | VPN | Le [VPN](impostazioni.md#vpn) dell'utente, con un interruttore. Con una in uso si vede solo quella, e se il server non risponde il traffico risulta fermo |
 | Volume | Quello di tutto il computer, con Silenzioso |
 | Non disturbare | Come nell'elenco delle [notifiche](#notifiche) |

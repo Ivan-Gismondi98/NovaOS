@@ -48,6 +48,8 @@ pub(crate) enum Script {
     Network,
     /// VPN aggiunta da un file, usata ed eliminata.
     Vpn,
+    /// Reti Wi-Fi scelte dalle Impostazioni e dai Controlli rapidi, con un router vero.
+    Wifi,
     /// Una nuova versione del sistema installata da un file, e provata dopo il riavvio.
     Updates,
     /// Una nuova versione cercata in rete, annunciata sulla scrivania e scaricata.
@@ -163,6 +165,7 @@ impl Script {
             Self::Settings => "impostazioni",
             Self::Network => "impostazioni-rete",
             Self::Vpn => "impostazioni-vpn",
+            Self::Wifi => "impostazioni-wifi",
             Self::Updates => "impostazioni-aggiornamenti",
             Self::Search => "impostazioni-ricerca",
             Self::Packages => "impostazioni-applicazioni",
@@ -267,6 +270,10 @@ pub(crate) fn check_network(directory: &Path, log: &Path, end: Instant) -> Resul
 
 pub(crate) fn check_vpn(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Vpn, directory, log, end)
+}
+
+pub(crate) fn check_wifi(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Wifi, directory, log, end)
 }
 
 pub(crate) fn check_updates(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

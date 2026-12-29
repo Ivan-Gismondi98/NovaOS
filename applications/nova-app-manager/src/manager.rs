@@ -60,13 +60,14 @@ const IDENTITY: &str = "identita";
 const STORE: &str = "rustystore";
 /// Conserva le password.
 const VAULT: &str = "rustyvault";
-/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN
-/// e, per la password di chi le usa, identità.
-const SETTINGS_SERVICES: [&str; 4] = [
+/// Servizi della sessione che ricevono, oltre a quelli di ogni applicazione: preferenze, copie di sicurezza, VPN,
+/// Wi-Fi e, per la password di chi le usa, identità.
+const SETTINGS_SERVICES: [&str; 5] = [
     nova_preferences_client::SERVICE,
     IDENTITY,
     nova_backup_control::SERVICE,
     nova_vpn_client::SERVICE,
+    nova_wifi_client::SERVICE,
 ];
 /// Servizi della sessione che la scrivania non riceve.
 const WITHOUT_DESKTOP: [&str; 1] = [nova_backup_control::SERVICE];
@@ -75,7 +76,7 @@ const PHOTOS: &str = "rustyphotos";
 /// Cartella in cui RustyShot conserva le proprie, dentro ai documenti.
 const PICTURES: &str = "Immagini";
 /// Applicazioni avviate nello stesso momento.
-const MAX_RUNNING: usize = 20;
+const MAX_RUNNING: usize = 19;
 const PAGE: u64 = 4096;
 /// Memoria che deve restare libera per avviare un'altra applicazione. Una con una finestra ne usa circa 16 MiB: con
 /// meno si aprirebbe solo per interrompersi.
@@ -88,12 +89,12 @@ const SPARE_MEMORY: u64 = 60 << 20;
 /// Con più memoria ne lascia una parte su tante: chi ha un computer più grande apre più applicazioni.
 const SPARE_PART: u64 = 8;
 /// Servizi della sessione, al massimo.
-const MAX_SERVICES: usize = 6;
-// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i cinque delle
+const MAX_SERVICES: usize = 7;
+// Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i sei delle
 // impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks e di RustyStore. La finestra per
 // scegliere un file ne aggiunge tre, l'avviso della memoria uno.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 12 + 3 + 1
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 13 + 3 + 1
         <= nova_rt::ipc::SHORT_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
