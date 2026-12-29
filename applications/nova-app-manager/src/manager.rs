@@ -20,6 +20,7 @@ use nova_display_client::{Error as DisplayError, Program, ProgramRights};
 use nova_launcher::{Application, OpenError};
 use nova_permissions_client::{
     Error as PermissionError, Permissions, Refusal as PermissionRefusal, Request as Permission,
+    Resource,
 };
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::{CallError, Rights, process};
@@ -114,6 +115,8 @@ struct Running {
     name: String,
     child: Child,
     display: Option<Entrance>,
+    /// All'avvio aveva il permesso di leggere i documenti.
+    has_documents: bool,
     /// Per alcune applicazioni del sistema, il canale con cui si rivolgono al gestore.
     requests: Option<(Asker, Channel)>,
     /// Applicazione del sistema che si apre una sola volta.
@@ -498,11 +501,13 @@ impl Manager {
             return;
         };
         for running in &mut self.running {
+            let has_documents = running.has_documents;
             let mut open = |owner: &str, is_saving| {
                 if self.chooser.is_some() {
                     return Err(DisplayError::Full);
                 }
-                let (chooser, channel) = FileChooser::open(owner, is_saving, &mut self.relays)?;
+                let (chooser, channel) =
+                    FileChooser::open(owner, has_documents, is_saving, &mut self.relays)?;
                 self.chooser = Some(chooser);
                 Ok(channel)
             };
@@ -766,6 +771,8 @@ impl Manager {
         let allowed = evaluation.map_err(permission_error)?.allowed;
         let request = nova_secrets_client::Request::ShareApplication(identity);
         // Senza segreti o senza audio un'applicazione può comunque funzionare.
+        let has_documents =
+            allowed.contains(Resource::Documents) || allowed.contains(Resource::DocumentChanges);
         let secrets = secrets.share(&request, TIMEOUT).ok();
         let access = nova_launcher::audio_access(allowed);
         let audio = audio.as_ref().and_then(|audio| audio.share(access).ok());
@@ -848,6 +855,7 @@ impl Manager {
             name: application.name,
             child,
             display,
+            has_documents,
             requests,
             is_single,
             is_stopped: false,

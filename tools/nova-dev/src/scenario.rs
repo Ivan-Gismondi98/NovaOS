@@ -5,7 +5,6 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
 use crate::cli::VmOptions;
-use crate::crafts::Craft;
 use crate::desktop::Script;
 use crate::{
     Error, arm64, claude_code, crafts, engine, image, linux, natural_voice, std_library, vm, volume,
@@ -3708,7 +3707,61 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: false,
-        devices: Devices::Desktop(Script::WordCraft),
+        devices: Devices::Desktop(Script::Craft(crafts::WORDCRAFT)),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "gridcraft",
+        description: "GridCraft, il programma ufficiale per Linux: un foglio con un calcolo, salvato e riletto; serve prima `cargo nova craft gridcraft --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Craft(crafts::GRIDCRAFT)),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "deckcraft",
+        description: "DeckCraft, il programma ufficiale per Linux: una presentazione, salvata e riletta; serve prima `cargo nova craft deckcraft --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Craft(crafts::DECKCRAFT)),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
+        name: "pdfcraft",
+        description: "PDFCraft, il programma ufficiale per Linux: un PDF aperto; serve prima `cargo nova craft pdfcraft --test`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::Craft(crafts::PDFCRAFT)),
         processor: Processor::Modern,
         processors: 4,
         // QEMU finisce solo se la macchina si spegne davvero.
@@ -4732,13 +4785,15 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
                 );
                 continue;
             }
-            let needs_craft = matches!(scenario.devices, Devices::Desktop(Script::WordCraft));
-            if needs_craft && crafts::find("wordcraft").and_then(Craft::folder).is_err() {
-                println!(
-                    "Scenario {}: tralasciato, manca `cargo nova craft wordcraft --test`.",
-                    scenario.name
-                );
-                continue;
+            if let Devices::Desktop(Script::Craft(index)) = scenario.devices {
+                let craft = &crafts::CRAFTS[index];
+                if craft.folder().is_err() {
+                    println!(
+                        "Scenario {}: tralasciato, manca `cargo nova craft {} --test`.",
+                        scenario.name, craft.name
+                    );
+                    continue;
+                }
             }
             let needs_claude = matches!(scenario.devices, Devices::Desktop(Script::ClaudeCode));
             if needs_claude && claude_code::folder().is_err() {

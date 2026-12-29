@@ -16,6 +16,7 @@ bench = false
 nova-audio-client = { path = "../../audio/nova-audio-client" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
+nova-file-choice = { path = "../../applications/nova-file-choice" }
 nova-linux-abi = { path = "../nova-linux-abi" }
 nova-linux-signals = { path = "../nova-linux-signals" }
 nova-linux-pulse = { path = "../nova-linux-pulse" }
