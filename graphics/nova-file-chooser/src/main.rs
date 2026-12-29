@@ -20,6 +20,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // L'applicazione è già finita, o non segue il protocollo.
         return Ok(());
     };
+    // Lo dice il gestore: senza permesso l'applicazione non deve sapere che cosa c'è nei documenti.
+    let has_documents = std::env::args().nth(2).as_deref() == Some(nova_file_choice::DOCUMENTS);
+    if request.wants_path() && !has_documents {
+        return Err("percorso chiesto senza il permesso di usare i documenti".into());
+    }
     let display = service(nova_display_client::SERVICE).ok_or("nessuno schermo")?;
     // Non apre altri programmi.
     let disks = System::new(service(nova_external_disks::SERVICE), None);

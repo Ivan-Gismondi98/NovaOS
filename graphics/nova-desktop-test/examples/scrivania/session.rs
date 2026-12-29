@@ -99,8 +99,13 @@ pub(crate) const TERMINAL: &str = "rustyterminal";
 const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera";
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
-/// WordCraft vero, al cui posto qui si apre Appunti.
-pub(crate) const WORDCRAFT: &str = "wordcraft";
+/// Le applicazioni vere di ArtCraft, al cui posto qui si apre Appunti.
+pub(crate) const CRAFTS: [(&str, &str); 4] = [
+    ("wordcraft", "WordCraft"),
+    ("gridcraft", "GridCraft"),
+    ("deckcraft", "DeckCraft"),
+    ("pdfcraft", "PDFCraft"),
+];
 /// Claude Code vero, al cui posto qui si apre una shell finta.
 pub(crate) const CLAUDE_CODE: &str = "claude-code";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
@@ -471,11 +476,13 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
             });
         }
     }
-    if state.applications().favorites() == [WORDCRAFT] {
-        all.push(Installed {
-            title: "WordCraft".into(),
-            ..installed(WORDCRAFT, None)
-        });
+    for (name, title) in CRAFTS {
+        if state.applications().favorites() == [name] {
+            all.push(Installed {
+                title: title.into(),
+                ..installed(name, None)
+            });
+        }
     }
     if state.applications().favorites() == [CLAUDE_CODE] {
         all.push(Installed {
@@ -1042,6 +1049,10 @@ impl Session {
                 nova_file_chooser::TITLE
             }
             nova_file_choice::Request::Save(_) => nova_file_chooser::SAVE_TITLE,
+            // Solo dei programmi per Linux, che qui non si eseguono.
+            nova_file_choice::Request::OpenPath(_) | nova_file_choice::Request::SavePath(_) => {
+                return Err("percorso di un file non previsto".into());
+            }
         };
         let place = self.output.join("file");
         let documents = match &request {
@@ -1058,7 +1069,7 @@ impl Session {
                 files::create_with_versions(&place, self.name, &self.output)?
             }
             nova_file_choice::Request::Open(_) => files::create_with_sounds(&place, self.name)?,
-            nova_file_choice::Request::Save(_) => {
+            _ => {
                 let (documents, _) = files::create(&place, self.name)?;
                 // Quella di RustyShot, creata durante la prova.
                 if owner == rusty_shot::TITLE {

@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 336 voci, 8 sono complete, 257 funzionano solo in QEMU e 71 sono da fare.
+Su 339 voci, 8 sono complete, 260 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 336 voci, 8 sono complete, 257 funzionano solo in QEMU e 71 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 91 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 34% | 0 | 11 | 5 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 36% | 0 | 14 | 5 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -630,6 +630,12 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 ![WordCraft in NOVA OS, con un documento salvato](docs/design/prototipo/nova-os-wordcraft.jpg)
 
 *Schermata reale in QEMU. Il pacchetto si prepara con un comando e non è ancora pubblicato.*
+
+- [GridCraft, DeckCraft e PDFCraft](docs/apps/artcraft.md), per fogli di calcolo, presentazioni e PDF: le versioni ufficiali si aprono, le prime due salvano e la terza mostra un PDF. Per aprire e salvare compare la finestra di NOVA OS, che ora serve anche a WordCraft.
+
+![GridCraft in NOVA OS: la finestra di sistema con cui si sceglie dove salvare il foglio](docs/design/prototipo/nova-os-gridcraft.jpg)
+
+*Schermata reale in QEMU.*
 
 - [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
 

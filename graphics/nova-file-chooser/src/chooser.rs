@@ -5,13 +5,13 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use nova_file_choice::{MAX_FILE, Request, Wanted};
+use nova_file_choice::{Chosen, MAX_FILE, Request, Wanted};
 use nova_ui::Application;
 use nova_ui::core::{Action, Layer, TextEdit, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use rusty_files::{Content, Disk, Disks, Finder, Item, about, check_name, read_folder};
 
-use crate::save::save;
+use crate::save::{check_free, save};
 
 use crate::view::{
     CANCEL, CHOOSE, CONTENT, DISK, DOCUMENTS, ITEM, LIST, MAX_SHOWN, NAME, SEARCH, SIDEBAR, UP,
@@ -33,6 +33,9 @@ pub trait Owner {
 
     /// Il file che voleva salvare lo è, con questo nome.
     fn saved(&mut self, name: &str);
+
+    /// Le dice quale file dei documenti usare o creare. L'errore è una frase per l'utente.
+    fn give_path(&mut self, path: &str) -> Result<(), String>;
 
     /// È finita, o non vuole più il file.
     fn is_gone(&self) -> bool;
@@ -61,6 +64,8 @@ pub struct Chooser {
     /// Assente quando l'applicazione vuole ricevere un file.
     pub(crate) draft: Option<Draft>,
     asker: Box<dyn Owner>,
+    /// L'applicazione può già usare i documenti, e vuole sapere solo quale file.
+    pub(crate) wants_path: bool,
     /// L'applicazione riceve il file a parti.
     is_in_parts: bool,
     /// File da consegnare a parti.
@@ -93,8 +98,20 @@ impl Chooser {
         asker: Box<dyn Owner>,
     ) -> Self {
         let is_in_parts = matches!(request, Request::OpenParts(_));
+        let wants_path = request.wants_path();
+        // Un file da creare: lo scrive l'applicazione.
+        let request = match request {
+            Request::SavePath(name) => Request::Save(Chosen {
+                name,
+                content: Vec::new(),
+            }),
+            request => request,
+        };
         let (wanted, draft) = match request {
-            Request::Open(wanted) | Request::OpenParts(wanted) => (Some(wanted), None),
+            Request::Open(wanted) | Request::OpenParts(wanted) | Request::OpenPath(wanted) => {
+                (Some(wanted), None)
+            }
+            Request::SavePath(_) => (None, None),
             Request::Save(file) => {
                 // Lo propone l'applicazione: uno che non va bene lascia il campo vuoto.
                 let proposed = Some(file.name).filter(|name| check_name(name).is_ok());
@@ -121,6 +138,7 @@ impl Chooser {
             wanted,
             draft,
             asker,
+            wants_path,
             is_in_parts,
             offered: None,
             items: Vec::new(),
@@ -153,6 +171,10 @@ impl Chooser {
     fn look(&mut self) -> bool {
         self.last_look = Instant::now();
         let mut found = self.disks.look();
+        if self.wants_path {
+            // Il permesso dell'applicazione riguarda solo i documenti.
+            found.clear();
+        }
         found.retain(|disk| disk.content == Content::Files);
         if found == self.found {
             return false;
@@ -231,7 +253,10 @@ impl Chooser {
             return;
         };
         let name = rusty_files::name(path);
-        let sent = if self.is_in_parts {
+        let sent = if self.wants_path {
+            let path = path.clone();
+            self.give_path(&path)
+        } else if self.is_in_parts {
             self.offer(&name)
         } else {
             match read_file(path, self.wanted.max_length()) {
@@ -250,6 +275,11 @@ impl Chooser {
             Ok(()) => self.is_finished = true,
             Err(problem) => self.problem = Some(problem),
         }
+    }
+
+    fn give_path(&mut self, path: &Path) -> Result<(), String> {
+        let path = path.strip_prefix(&self.root).unwrap_or(path);
+        self.asker.give_path(&path.to_string_lossy())
     }
 
     /// Con la finestra ancora aperta: dopo un errore l'utente ne può scegliere un altro.
@@ -278,6 +308,18 @@ impl Chooser {
         let mut name = draft.name.text().trim().to_owned();
         if !name.is_empty() && !self.wanted.accepts(&name) {
             name.extend(self.wanted.endings().take(1).flat_map(|end| [".", end]));
+        }
+        if self.wants_path {
+            let target = self.folder.join(&name);
+            let given = check_name(&name)
+                .map_err(String::from)
+                .and_then(|()| check_free(&target, &name))
+                .and_then(|()| self.give_path(&target));
+            match given {
+                Ok(()) => self.is_finished = true,
+                Err(problem) => self.problem = Some(problem),
+            }
+            return;
         }
         let disk = self.disk().cloned();
         let saved = check_name(&name).map_err(String::from).and_then(|()| {

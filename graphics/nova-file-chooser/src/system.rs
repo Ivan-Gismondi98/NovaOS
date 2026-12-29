@@ -14,8 +14,8 @@ pub fn options(request: &Request) -> Result<Options<'static>, &'static str> {
     let size = |(width, height)| Size::new(width, height);
     Ok(Options {
         title: match request {
-            Request::Open(_) | Request::OpenParts(_) => TITLE,
-            Request::Save(_) => SAVE_TITLE,
+            Request::Open(_) | Request::OpenParts(_) | Request::OpenPath(_) => TITLE,
+            Request::Save(_) | Request::SavePath(_) => SAVE_TITLE,
         },
         size: size(SIZE).ok_or("dimensioni non valide")?,
         minimum: size(MINIMUM).ok_or("dimensioni minime non valide")?,
@@ -82,6 +82,14 @@ impl Owner for Client {
     fn saved(&mut self, name: &str) {
         // Il file c'è: l'applicazione può solo non saperne il nome.
         let _ = self.asker.saved(name);
+    }
+
+    fn give_path(&mut self, path: &str) -> Result<(), String> {
+        self.asker.give_path(path).map_err(|error| {
+            eprintln!("Percorso non consegnato: {error:?}");
+            "L'applicazione non può usare questo file: prova con un nome o una cartella più brevi."
+                .into()
+        })
     }
 
     fn is_gone(&self) -> bool {

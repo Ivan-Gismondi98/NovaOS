@@ -324,6 +324,7 @@ fn check_memory() {
     assert_eq!(code(pages.protect(0..PAGE, WRITE | EXECUTE)), ACCESS);
     assert_eq!(code(Pages::new(0, READ)), INVALID);
     check_shared_memory().unwrap();
+    check_growing_memory().unwrap();
     println!("Memoria provata");
 }
 
@@ -385,6 +386,57 @@ fn check_shared_memory() -> io::Result<()> {
     let content = pages.content();
     let ends = [PAGE, PAGE + 1, 3 * PAGE].map(|index| content[index]);
     assert_eq!(ends, [7, 0, 0]);
+    Ok(())
+}
+
+/// Un file senza nome che si allunga a ogni nuova parte da vedere, come fa Mesa con la memoria della scheda grafica.
+fn check_growing_memory() -> io::Result<()> {
+    const SHARED: c_int = 1;
+    const FIXED_NO_REPLACE: c_int = 0x10_0000;
+    /// Con una copia a ogni passo servirebbe più della memoria concessa.
+    const LARGE: usize = 3 << 20;
+    const STEPS: usize = 16;
+    // SAFETY: il nome termina con uno zero.
+    let file = unsafe { memfd_create(c"cresce".as_ptr(), 0) };
+    done(file.min(0))?;
+    // SAFETY: il file è appena stato creato, e non è di nessun altro.
+    let file = unsafe { File::from_raw_fd(file) };
+    let mut end = 0;
+    let mut add = |length: usize| {
+        let start = end;
+        end += length;
+        file.set_len(end as u64)?;
+        let null = ptr::null_mut();
+        Pages::map(null, length, READ | WRITE, SHARED, file.as_raw_fd(), start)
+    };
+    let mut small = vec![add(PAGE)?];
+    let mut large = add(LARGE)?;
+    large.content().fill(5);
+    for step in 0..STEPS {
+        let mut pages = add(PAGE)?;
+        pages.content().fill(step as u8);
+        small.push(pages);
+    }
+    // Altra memoria poco dopo l'ultima parte, se lì è libero: il file che cresce non deve toccarla.
+    let last = small.last().map_or(ptr::null_mut(), |pages| pages.0);
+    let place = last.wrapping_byte_add(8 * PAGE);
+    let mut other = Pages::at(place, PAGE, READ | WRITE, ANONYMOUS | FIXED_NO_REPLACE).ok();
+    if let Some(other) = &mut other {
+        other.content().fill(9);
+    }
+    for step in STEPS..2 * STEPS {
+        let mut pages = add(PAGE)?;
+        assert!(pages.content().iter().all(|byte| *byte == 0));
+        pages.content().fill(step as u8);
+        small.push(pages);
+    }
+    if let Some(other) = &mut other {
+        assert!(other.content().iter().all(|byte| *byte == 9));
+    }
+    assert!(large.content().iter().all(|byte| *byte == 5));
+    for (step, pages) in small[1..].iter_mut().enumerate() {
+        assert!(pages.content().iter().all(|byte| *byte == step as u8));
+    }
     Ok(())
 }
 

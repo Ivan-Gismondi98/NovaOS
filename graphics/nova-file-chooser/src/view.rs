@@ -80,6 +80,14 @@ impl Chooser {
         let search = Node::field(SEARCH, "Cerca qui", "Cerca qui", &self.search);
         let owner = &self.owner;
         let explanation = match self.draft {
+            _ if self.wants_path => match self.draft {
+                Some(_) => format!(
+                    "«{owner}» può già usare i tuoi documenti: scegli dove creerà il file e con che nome."
+                ),
+                None => format!(
+                    "«{owner}» può già usare i tuoi documenti: scegli quale file deve aprire."
+                ),
+            },
             Some(_) => format!(
                 "«{owner}» vuole salvare un file. Saprà che nome gli dai, non in quale cartella."
             ),

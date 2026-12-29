@@ -14,7 +14,7 @@ use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Program, Scenario, Second};
 use crate::{
-    Error, arm64, backups, components, desktop, disk, external, host_text, hotplug, input,
+    Error, arm64, backups, components, crafts, desktop, disk, external, host_text, hotplug, input,
     installation, installed, interaction, known_cards, linux, local_store, messages, network,
     portable, preferences, qmp, repairs, screen, sdk, secure_boot, sharing, sound, std_library,
     suspension, timing, usb, volume, wifi, windows,
@@ -330,7 +330,18 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
-        Devices::Desktop(Script::WordCraft) => Some(desktop::check_wordcraft),
+        Devices::Desktop(Script::Craft(crafts::WORDCRAFT)) => {
+            Some(desktop::check_craft::<{ crafts::WORDCRAFT }>)
+        }
+        Devices::Desktop(Script::Craft(crafts::GRIDCRAFT)) => {
+            Some(desktop::check_craft::<{ crafts::GRIDCRAFT }>)
+        }
+        Devices::Desktop(Script::Craft(crafts::DECKCRAFT)) => {
+            Some(desktop::check_craft::<{ crafts::DECKCRAFT }>)
+        }
+        Devices::Desktop(Script::Craft(crafts::PDFCRAFT)) => {
+            Some(desktop::check_craft::<{ crafts::PDFCRAFT }>)
+        }
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
@@ -395,7 +406,7 @@ pub(crate) fn boot(
         // Python e git leggono molti file.
         Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
-        Devices::Desktop(Script::WordCraft) => 1200,
+        Devices::Desktop(Script::Craft(_)) => 1200,
         // Il programma supera i 300 MB, e qui si legge e si traduce lentamente.
         Devices::Desktop(Script::ClaudeCode) => 600,
         Devices::Blank(Medium::Voice) => 120,
@@ -492,7 +503,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Shell) => volume::check_shell_files(&work_dir.0)?,
         Devices::Desktop(Script::Zoom) => volume::check_zoom(&work_dir.0)?,
         Devices::Desktop(Script::Gestures) => volume::check_gestures(&work_dir.0)?,
-        Devices::Desktop(Script::WordCraft) => volume::check_wordcraft(&work_dir.0)?,
+        Devices::Desktop(Script::Craft(index)) => volume::check_craft(&work_dir.0, index)?,
         Devices::Desktop(Script::Shot) => volume::check_shots(&work_dir.0)?,
         Devices::Desktop(Script::Layout) => volume::check_layout(&work_dir.0)?,
         Devices::Desktop(Script::Suspension(_)) => volume::check_suspension(&work_dir.0)?,
@@ -874,7 +885,7 @@ fn qemu_args(
         ) => "2048",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(
-            Script::NaturalVoice | Script::SlowVoice | Script::WordCraft | Script::ClaudeCode,
+            Script::NaturalVoice | Script::SlowVoice | Script::Craft(_) | Script::ClaudeCode,
         )) => "4096",
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
