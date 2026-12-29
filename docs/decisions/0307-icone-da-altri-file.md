@@ -13,7 +13,7 @@ Un terzo difetto faceva sparire le icone già disegnate, per esempio riaprendo A
 
 Due prove su siti veri, nella stessa notte, hanno trovato altre cause:
 
-- **ANSA, dalla seconda apertura:** le immagini aspettavano in coda. Servo chiede a gruppi di 10 i numeri con cui le consegna a chi disegna, e ogni richiesta attende che la pagina sia libera. Con 170 immagini pronte insieme le icone, ultime in coda, comparivano dopo molti secondi.
+- **ANSA, dalla seconda apertura:** le foto, già nella copia sul computer, arrivano tutte insieme. Servo le consegnava alla pagina una dopo l'altra, con i programmi che ciascuna fa partire, e ridisegnava solo dopo l'ultima. Le icone erano in fondo alla coda. Intanto la pagina restava incompleta per secondi.
 - **Reddit:** la libreria del sito ripete l'attributo `xmlns`. Per copiare il disegno Servo lo scrive in XML, che non ammette ripetizioni, e lo rifiuta tutto.
 
 ## Decisione
@@ -26,7 +26,8 @@ Due prove su siti veri, nella stessa notte, hanno trovato altre cause:
 | Da dove | Solo dallo stesso sito, con le regole di sicurezza che la pagina dichiara | È la regola degli altri browser |
 | Limiti | 32 file per pagina, 4 MB ciascuno, 256 KB per disegno | Una pagina non deve consumare la memoria del motore |
 | Icone uguali | Il disegno resta finché lo usa almeno un elemento | Disegnarle una per una costerebbe tempo e memoria |
-| Immagini in coda | Numeri a gruppi di 256 | Una sola attesa invece di decine. Sono solo contatori, non occupano memoria |
+| Molte immagini insieme | La pagina si ridisegna anche tra una e l'altra, al massimo ogni decimo di secondo e per un quarto del tempo. Le icone passano davanti alle foto | La norma del web lo permette tra due lavori qualsiasi. Vale anche per clic e scorrimento |
+| Consegna delle immagini | A gruppi di 256 invece di 10 | Ogni gruppo aspettava che la pagina fosse libera |
 | Ciò che XML rifiuta | Dalla copia si tolgono commenti, `xmlns` ripetuti e nomi come `@click` o `:class` | Non cambiano il disegno, ma lo facevano rifiutare |
 
 ## Limiti

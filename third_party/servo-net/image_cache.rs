@@ -493,6 +493,9 @@ struct KeyCache {
     evicted_images: HashSet<(LoadKey, DeviceIntSize)>,
 }
 
+/// NOVA OS: photos delivered to the page at once.
+const PHOTOS_AT_ONCE: usize = 32;
+
 impl KeyCache {
     fn new() -> Self {
         KeyCache {
@@ -500,6 +503,22 @@ impl KeyCache {
             images_pending_keys: VecDeque::new(),
             evicted_images: HashSet::new(),
         }
+    }
+
+    /// NOVA OS: icons go before photos, which can be hundreds. An icon has no listeners in the page.
+    fn add_waiting(&mut self, image: PendingKey) {
+        let position = match image {
+            PendingKey::Svg(_) => self.waiting_icons(),
+            _ => self.images_pending_keys.len(),
+        };
+        self.images_pending_keys.insert(position, image);
+    }
+
+    fn waiting_icons(&self) -> usize {
+        self.images_pending_keys
+            .iter()
+            .take_while(|image| matches!(image, PendingKey::Svg(_)))
+            .count()
     }
 }
 
@@ -616,14 +635,14 @@ impl ImageCacheStore {
         }
         match self.key_cache.cache {
             KeyCacheState::PendingBatch | KeyCacheState::Processing => {
-                self.key_cache.images_pending_keys.push_back(pending_image);
+                self.key_cache.add_waiting(pending_image);
             },
             KeyCacheState::Ready(ref mut cache) => match cache.pop() {
                 Some(image_key) => {
                     self.set_key_and_finish_load(pending_image, image_key);
                 },
                 None => {
-                    self.key_cache.images_pending_keys.push_back(pending_image);
+                    self.key_cache.add_waiting(pending_image);
                     self.fetch_more_image_keys();
                 },
             },
@@ -653,9 +672,14 @@ impl ImageCacheStore {
             KeyCacheState::Processing => {
                 // We can set this now to ready as we have the exclusive write access.
                 self.key_cache.cache = KeyCacheState::Ready(image_keys);
+                // NOVA OS: all the icons, but few photos. The page runs a program for each photo, and
+                // meanwhile it would not hear that an icon is ready.
                 let len = min(
                     self.key_cache.cache.size(),
-                    self.key_cache.images_pending_keys.len(),
+                    min(
+                        self.key_cache.waiting_icons() + PHOTOS_AT_ONCE,
+                        self.key_cache.images_pending_keys.len(),
+                    ),
                 );
                 let images = self
                     .key_cache

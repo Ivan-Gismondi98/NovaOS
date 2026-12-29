@@ -202,8 +202,8 @@ Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più ape
 | Sito | Esito |
 |---|---|
 | ansa.it | Le foto arrivano quasi sempre. Compaiono logo, menu, utente e stelline, ma **dalla seconda apertura le icone possono sparire**: lo provoca un programma pubblicitario del sito |
-| github.com | Anche la pagina iniziale si vede bene |
-| reddit.com | **Mancano ancora le icone** di voto, commento e condivisione |
+| github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
+| reddit.com | Si vede bene, icone comprese |
 | repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |
 | taleteweb.it | Si vede bene. Una volta su sette non è arrivato un carattere del sito |
 | corriere.it, youtube.com | Come prima |

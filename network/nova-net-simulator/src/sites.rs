@@ -423,6 +423,7 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/annunci") => page("Annunci", include_str!("../siti/annunci.html")),
         (SHOP, _, "/router") => page("Router", include_str!("../siti/router.html")),
         (SHOP, _, "/icone") => page("Icone", include_str!("../siti/icone.html")),
+        (SHOP, _, "/affollata") => page("Affollata", include_str!("../siti/affollata.html")),
         (SHOP, _, "/funzioni") => page("Funzioni", include_str!("../siti/funzioni.html")),
         // Anche da un altro sito, da cui la pagina non può prenderli.
         (_, _, "/disegni.svg") => file("image/svg+xml", include_bytes!("../siti/disegni.svg")),

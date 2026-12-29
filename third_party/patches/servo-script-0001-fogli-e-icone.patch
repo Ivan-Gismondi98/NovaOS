@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2026-12-29 06:01:54.791160234 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 06:01:54.820578382 +0000
+--- a/css/stylesheet_loader.rs	2026-12-29 06:29:46.354333324 +0000
++++ b/css/stylesheet_loader.rs	2026-12-29 06:29:46.474052318 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2026-12-29 06:01:54.796632994 +0000
-+++ b/dom/document/document.rs	2026-12-29 06:01:54.829266589 +0000
+--- a/dom/document/document.rs	2026-12-29 06:29:46.376093490 +0000
++++ b/dom/document/document.rs	2026-12-29 06:29:46.478923905 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -48,7 +48,7 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              active_media_elements: Default::default(),
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 06:01:54.842164053 +0000
++++ b/dom/svg/external_use.rs	2026-12-29 06:29:46.490150966 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -400,8 +400,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2026-12-29 06:01:54.810050452 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 06:01:54.842180006 +0000
+--- a/dom/svg/mod.rs	2026-12-29 06:29:46.442025884 +0000
++++ b/dom/svg/mod.rs	2026-12-29 06:29:46.490167784 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -411,8 +411,8 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2026-12-29 06:01:54.810398525 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:01:54.842142761 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-29 06:29:46.443445194 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:29:46.490104490 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -546,3 +546,84 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          let owner_window = self.owner_window();
          owner_window
              .image_cache()
+diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
+--- a/dom/window/windowproxy.rs	2026-12-29 06:29:46.461134853 +0000
++++ b/dom/window/windowproxy.rs	2026-12-29 06:29:46.493960418 +0000
+@@ -1026,7 +1026,9 @@
+             ))
+         } else if let Some(parent_proxy) = self.parent() {
+             // Step 4. Assert: parentDoc is fully active.
+-            assert!(parent_proxy.currently_active().is_some());
++            // NOVA OS: a frame can start while the page around it goes away. Stopping every page is worse
++            // than a frame without ancestors, as above.
++            parent_proxy.currently_active()?;
+             parent_proxy.document_origin_and_internal_ancestor_origin_objects_list()
+         } else {
+             None
+diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
+--- a/event_loop/script_thread.rs	2026-12-29 06:29:46.465975968 +0000
++++ b/event_loop/script_thread.rs	2026-12-29 06:29:46.495174460 +0000
+@@ -285,6 +285,10 @@
+ 
+     /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
+     last_render_opportunity_time: Cell<Option<Instant>>,
++
++    /// NOVA OS: see [`ScriptThread::update_a_late_rendering`].
++    rendering_pause: Cell<Duration>,
++
+     /// State that is common to `WebView`s to be shared with all of their `Pipeline`s. Each
+     /// is stored as a `Weak` and pruned lazily so that there does not need to be any
+     /// management when `WebView`s are closed.
+@@ -978,6 +982,7 @@
+                     webview_states: Default::default(),
+                     documents: DomRefCell::new(DocumentCollection::default()),
+                     last_render_opportunity_time: Default::default(),
++                    rendering_pause: Cell::new(Duration::from_millis(100)),
+                     window_proxies: Default::default(),
+                     incomplete_loads: DomRefCell::new(vec![]),
+                     incomplete_parser_contexts: IncompleteParserContexts(RefCell::new(vec![])),
+@@ -1079,6 +1084,28 @@
+         document.event_handler().handle_pending_input_events(cx);
+     }
+ 
++    /// NOVA OS: hundreds of messages can wait together, such as the photos of a page that comes from
++    /// the cache. The page would show nothing new until the last one. An update can happen between
++    /// any two tasks; here it takes at most a quarter of the time.
++    fn update_a_late_rendering(&self, cx: &mut JSContext, began: Instant) {
++        let last = self.last_render_opportunity_time.get();
++        let is_late = last.map_or(began, |last| last.max(began)).elapsed() > self.rendering_pause.get();
++        if !is_late ||
++            !self
++                .documents
++                .borrow()
++                .iter()
++                .any(|(_, document)| document.needs_rendering_update(cx.no_gc()))
++        {
++            return;
++        }
++        self.update_the_rendering(cx);
++        // Updates that do nothing, such as those of a page that cannot be shown yet, wait too.
++        let begin = self.last_render_opportunity_time.replace(Some(Instant::now()));
++        let took = begin.map_or(Duration::ZERO, |begin| begin.elapsed());
++        self.rendering_pause.set((took * 3).max(Duration::from_millis(100)));
++    }
++
+     fn cancel_scheduled_update_the_rendering(&self) {
+         if let Some(timer_id) = self.scheduled_update_the_rendering.borrow_mut().take() {
+             self.timer_scheduler.borrow_mut().cancel_timer(timer_id);
+@@ -1435,6 +1462,7 @@
+         }
+ 
+         debug!("Processing {} messages", sequential.len());
++        let began = Instant::now();
+         for message in sequential.drain(..) {
+             let result = match message
+                 .pipeline_id()
+@@ -1451,6 +1479,7 @@
+             if result.is_break() {
+                 return result;
+             }
++            self.update_a_late_rendering(cx, began);
+         }
+         debug!("Done processing messages");
+ 

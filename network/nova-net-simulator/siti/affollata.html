@@ -1,0 +1,20 @@
+<p>Molte immagini insieme, ognuna con il suo lavoro. Intanto la pagina deve continuare a ridisegnarsi.</p>
+<script>
+const busy = (time) => { const end = performance.now() + time; while (performance.now() < end); };
+let arrived = 0, drawn = 0, first = 0;
+const draw = () => { drawn++; requestAnimationFrame(draw); };
+requestAnimationFrame(draw);
+for (let number = 0; number < 40; number++) {
+  const image = new Image();
+  image.onload = () => {
+    if (arrived++ === 0) first = drawn;
+    image.style.opacity = 0.9;
+    busy(30);
+    if (arrived === 40) document.title = drawn - first >= 3 ? "Viva" : "Ferma";
+  };
+  image.src = `/logo.png?${number}`;
+  document.body.append(image);
+}
+// Le immagini si accumulano mentre la pagina è occupata.
+setTimeout(() => busy(500), 20);
+</script>

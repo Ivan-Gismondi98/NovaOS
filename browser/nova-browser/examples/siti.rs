@@ -169,8 +169,10 @@ fn check_icons(test: &mut Test, seen: &Seen) {
     assert_eq!(asked, 1, "una volta sola, e solo al proprio sito");
 }
 
-/// Le funzioni che NOVA aggiunge a Servo o vi accende. La pagina cambia titolo quando funzionano tutte.
+/// Le funzioni che NOVA aggiunge a Servo o vi accende, e una pagina che si ridisegna mentre lavora. Il titolo cambia
+/// quando tutto è riuscito.
 fn check_functions(test: &mut Test) {
+    test.open("negozio.prova/affollata", "Viva");
     test.open("negozio.prova/funzioni", "abcdefghi");
 }
 
