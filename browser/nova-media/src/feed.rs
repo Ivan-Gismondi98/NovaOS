@@ -10,7 +10,9 @@ use symphonia::core::io::MediaSource;
 /// Oltre questi byte ancora da leggere si smette di scaricare, e sotto [`LOW`] si ricomincia.
 const HIGH: u64 = 12 << 20;
 const LOW: u64 = 4 << 20;
-/// Byte conservati in tutto. Un sito che non permette di riprendere un file da metà può arrivare fin qui.
+/// Byte conservati in tutto. Ciò che si è già letto resta solo per tornare indietro in fretta.
+const KEPT: usize = 24 << 20;
+/// Come [`KEPT`], se il sito non permette di riprendere un file da metà.
 const LIMIT: usize = 64 << 20;
 /// Se manca meno di così conviene attendere, invece di chiedere il file da un altro punto.
 const NEAR: u64 = 256 << 10;
@@ -72,8 +74,9 @@ impl State {
                 .map(|part| part.data.len())
                 .sum::<usize>()
         };
-        while total(self) + length > LIMIT {
-            let free = LIMIT.saturating_sub(total(self));
+        let limit = if self.can_restart { KEPT } else { LIMIT };
+        while total(self) + length > limit {
+            let free = limit.saturating_sub(total(self));
             let position = self.position;
             let is_used = |part: &Part| (part.start..=part.end()).contains(&position);
             if let Some(old) = self

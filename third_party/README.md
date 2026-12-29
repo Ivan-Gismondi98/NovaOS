@@ -179,9 +179,10 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna e li rimette: chi usa la libreria li può conservare.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie, e conserva un disegno finché lo usa almeno un elemento: prima, togliendo un'icona dalla pagina sparivano tutte quelle uguali.
+- `http_loader.rs` non conserva audio e video, che possono essere più grandi della memoria, e di una pagina fatta solo da un film non scarica il contenuto: il lettore lo chiede a parte.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) e [0309](../docs/decisions/0309-conservare-i-cookie.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md) e [0317](../docs/decisions/0317-audio-e-video.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 

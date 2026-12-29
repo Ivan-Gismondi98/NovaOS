@@ -2372,6 +2372,18 @@ async fn http_network_fetch(
         return response;
     }
 
+    // NOVA OS: un film non si conserva, né si scarica due volte.
+    let media = nova::media(request, &response);
+    if media != nova::Media::No {
+        response
+            .headers
+            .insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    if media == nova::Media::Page {
+        *response_body.lock() = ResponseBody::Done(vec![]);
+        return response;
+    }
+
     // We're about to spawn a future to be waited on here
     let (done_sender, done_receiver) = unbounded_channel();
     *done_chan = Some((done_sender.clone(), done_receiver));
@@ -2423,8 +2435,13 @@ async fn http_network_fetch(
         4096
     }
     .min(pref!(network_max_content_length) as usize);
+    let is_kept = media == nova::Media::No;
     let _ = done_sender.send(Data::ContentLength(prealloc_size));
-    *response_body.lock() = ResponseBody::Receiving(Vec::with_capacity(prealloc_size));
+    *response_body.lock() = ResponseBody::Receiving(Vec::with_capacity(if is_kept {
+        prealloc_size
+    } else {
+        0
+    }));
     let response_body2 = response_body.clone();
 
     spawn_task(
@@ -2440,7 +2457,9 @@ async fn http_network_fetch(
                     )));
                 }
                 if let ResponseBody::Receiving(ref mut body) = *response_body_accumulator.lock() {
-                    body.extend_from_slice(&chunk);
+                    if is_kept {
+                        body.extend_from_slice(&chunk);
+                    }
                     let _ = done_sender.send(Data::Payload(chunk));
                 }
                 future::ready(Ok(response_body_accumulator))

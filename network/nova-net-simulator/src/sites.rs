@@ -318,12 +318,12 @@ fn film(kind: &'static str, body: &[u8], request: &Request) -> Response {
     response.header(&format!("Content-Range: bytes {from}-{last}/{length}"))
 }
 
-/// Un minuto e mezzo di silenzio senza compressione: 17 MB.
-fn silence() -> Vec<u8> {
+/// Silenzio senza compressione: 17 MB sono un minuto e mezzo.
+fn silence(seconds: u32) -> Vec<u8> {
     const RATE: u32 = 48_000;
-    const LENGTH: u32 = RATE * 4 * 90;
+    let length = RATE * 4 * seconds;
     let mut wave = b"RIFF".to_vec();
-    wave.extend((LENGTH + 36).to_le_bytes());
+    wave.extend((length + 36).to_le_bytes());
     wave.extend(b"WAVEfmt ");
     // Senza compressione, due canali, 16 bit.
     wave.extend(16_u32.to_le_bytes());
@@ -332,8 +332,8 @@ fn silence() -> Vec<u8> {
     wave.extend((RATE * 4).to_le_bytes());
     wave.extend([4, 0, 16, 0]);
     wave.extend(b"data");
-    wave.extend(LENGTH.to_le_bytes());
-    wave.resize(wave.len() + LENGTH as usize, 0);
+    wave.extend(length.to_le_bytes());
+    wave.resize(wave.len() + length as usize, 0);
     wave
 }
 
@@ -471,7 +471,8 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/minuto.webm") => film("video/webm", FILM, request),
         (SHOP, _, "/colori.webm") => film("video/webm", COLORS, request),
         (SHOP, _, "/rovinato.webm") => film("video/webm", &[7; 5000], request),
-        (SHOP, _, "/lungo.wav") => film("audio/wav", &silence(), request),
+        (SHOP, _, "/lungo.wav") => film("audio/wav", &silence(90), request),
+        (SHOP, _, "/enorme.wav") => film("audio/wav", &silence(1000), request),
         // Anche da un altro sito, da cui la pagina non può prenderli.
         (_, _, "/disegni.svg") => file("image/svg+xml", include_bytes!("../siti/disegni.svg")),
         (SHOP, _, "/cerca") => page("Cerca", include_str!("../siti/cerca.html")),

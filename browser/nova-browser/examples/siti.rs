@@ -215,6 +215,7 @@ fn main() {
     if addresses.is_empty() {
         check_video(&mut test, &sites.seen);
         check_controls(&mut test);
+        check_big_file(&mut test);
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);
         println!("Tutto come previsto");
@@ -379,6 +380,37 @@ fn check_controls(test: &mut Test) {
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
     test.open("negozio.prova/funzioni", "abcdefghijk");
+}
+
+/// Memoria del motore, in megabyte.
+fn memory() -> u64 {
+    let own = std::process::id().to_string();
+    let processes = fs::read_dir("/proc").unwrap().flatten();
+    let status = processes.filter_map(|entry| fs::read_to_string(entry.path().join("status")).ok());
+    let value = |text: &str, name: &str| {
+        let line = text.lines().find_map(|line| line.strip_prefix(name));
+        line.and_then(|line| line.split_whitespace().next().map(str::to_owned))
+    };
+    let engine = status.filter(|text| value(text, "PPid:").as_ref() == Some(&own));
+    engine
+        .filter_map(|text| value(&text, "VmRSS:")?.parse::<u64>().ok())
+        .sum::<u64>()
+        / 1024
+}
+
+/// Un file aperto da solo si scarica a mano a mano: qui sono 183 MB, e un film ne ha anche di più.
+fn check_big_file(test: &mut Test) {
+    test.open("negozio.prova/affollata", "Viva");
+    let before = memory();
+    test.window.visit("negozio.prova/enorme.wav");
+    let begin = Instant::now();
+    let mut most = 0;
+    while begin.elapsed() < Duration::from_secs(4) {
+        test.rest(1);
+        most = most.max(memory());
+    }
+    println!("file da 183 MB: memoria del motore da {before} a {most} MB");
+    assert!(before > 50 && most < before + 100);
 }
 
 /// Un testo cercato in una pagina.
