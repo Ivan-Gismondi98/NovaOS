@@ -82,6 +82,10 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `addr2line` | 0.27.1 | Apache-2.0 OR MIT | https://github.com/gimli-rs/addr2line |
 | `adler2` | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2 |
 | `adler32furious` | 0.1.2 | MIT OR Apache-2.0 | https://github.com/srijs/adler32furious |
+| `aead` | 0.6.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
+| `aes` | 0.9.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-ciphers |
+| `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs |
+| `aes-kw` | 0.3.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/key-wraps |
 | `aho-corasick` | 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick |
 | `aligned` | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-embedded-community/aligned |
 | `aligned-vec` | 0.6.4 | MIT | https://github.com/sarah-ek/aligned-vec/ |
@@ -98,6 +102,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `app_units` | 0.7.8 | MPL-2.0 | https://github.com/servo/app_units |
 | `arbitrary` | 1.5.0 | MIT OR Apache-2.0 | https://github.com/rust-fuzz/arbitrary/ |
 | `arg_enum_proc_macro` | 0.3.4 | MIT | https://github.com/lu-zero/arg_enum_proc_macro |
+| `argon2` | 0.6.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes |
 | `arrayref` | 0.3.9 | BSD-2-Clause | https://github.com/droundy/arrayref |
 | `arraystring` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/paulocsanz/arraystring |
 | `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | https://github.com/bluss/arrayvec |
@@ -114,16 +119,20 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `aws-lc-rs` | 1.20.0 | ISC AND (Apache-2.0 OR ISC) | https://github.com/aws/aws-lc-rs |
 | `aws-lc-sys` | 0.48.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | https://github.com/aws/aws-lc-rs |
 | `backtrace` | 0.3.77 | MIT OR Apache-2.0 | https://github.com/rust-lang/backtrace-rs |
+| `base16ct` | 1.0.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | `base64` | 0.23.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| `base64ct` | 1.8.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `bincode` | 1.3.3 | MIT | https://github.com/servo/bincode |
 | `bindgen` | 0.72.1 | BSD-3-Clause | https://github.com/rust-lang/rust-bindgen |
 | `bit_field` | 0.10.4 | MIT OR Apache-2.0 | https://github.com/phil-opp/rust-bit-field |
 | `bitflags` | 1.3.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
 | `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
 | `bitstream-io` | 4.10.0 | MIT OR Apache-2.0 | https://github.com/tuffy/bitstream-io |
+| `blake2` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | `block-buffer` | 0.10.4 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `block-buffer` | 0.12.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
+| `block-padding` | 0.4.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `block2` | 0.6.2 | MIT | https://github.com/madsmtm/objc2 |
 | `brotli` | 9.1.6 | BSD-3-Clause AND MIT | https://github.com/dropbox/rust-brotli |
 | `brotli-decompressor` | 6.4.2 | BSD-3-Clause OR MIT | https://github.com/dropbox/rust-brotli-decompressor |
@@ -139,6 +148,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `byteorder-lite` | 0.1.0 | Unlicense OR MIT | https://github.com/image-rs/byteorder-lite |
 | `bytes` | 1.12.2 | MIT | https://github.com/tokio-rs/bytes |
 | `calendrical_calculations` | 0.2.4 | Apache-2.0 | https://github.com/unicode-org/icu4x |
+| `cbc` | 0.2.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-modes |
 | `cbindgen` | 0.29.4 | MPL-2.0 | https://github.com/mozilla/cbindgen |
 | `cc` | 1.16.0 | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
 | `cexpr` | 0.6.0 | Apache-2.0 OR MIT | https://github.com/jethrogb/rust-cexpr |
@@ -146,13 +156,16 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `cfg_aliases` | 0.2.2 | MIT | https://github.com/katharostech/cfg_aliases |
 | `cgl` | 0.3.2 | MIT  OR  Apache-2.0 | https://github.com/servo/cgl-rs |
 | `chacha20` | 0.10.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/stream-ciphers |
+| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs |
 | `chardetng` | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/chardetng |
 | `chrono` | 0.4.46 | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
+| `cipher` | 0.5.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `clang-sys` | 1.9.1 | Apache-2.0 | https://github.com/KyleMayes/clang-sys |
 | `clap` | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | `clap_builder` | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | `clap_lex` | 1.1.2 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | `cmake` | 0.1.58 | MIT OR Apache-2.0 | https://github.com/rust-lang/cmake-rs |
+| `cmov` | 0.5.4 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
 | `cobs` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/jamesmunns/cobs.rs |
 | `color` | 0.3.3 | Apache-2.0 OR MIT | https://github.com/linebender/color |
 | `color_quant` | 1.1.0 | MIT | https://github.com/image-rs/color_quant.git |
@@ -171,6 +184,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `core-text` | 20.1.0 | MIT OR Apache-2.0 | https://github.com/servo/core-foundation-rs |
 | `core_detect` | 1.0.0 | MIT OR Apache-2.0 | https://github.com/thomcc/core_detect |
 | `core_maths` | 0.1.1 | MIT | https://github.com/robertbastian/core_maths |
+| `cpubits` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `cpufeatures` | 0.3.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `crc32fast` | 1.5.6 | MIT OR Apache-2.0 | https://github.com/srijs/rust-crc32fast |
@@ -179,10 +193,17 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `crossbeam-epoch` | 0.9.21 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | `crunchy` | 0.2.4 | MIT | https://github.com/eira-fransham/crunchy |
+| `crypto-bigint` | 0.7.12 | Apache-2.0 OR MIT | https://github.com/RustCrypto/crypto-bigint |
 | `crypto-common` | 0.1.7 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `crypto-common` | 0.2.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
+| `crypto-primes` | 0.7.2 | Apache-2.0 OR MIT | https://github.com/entropyxyz/crypto-primes |
+| `cshake` | 0.2.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/XOFs |
 | `cssparser` | 0.38.0 | MPL-2.0 | https://github.com/servo/rust-cssparser |
 | `cssparser-macros` | 0.7.1 | MPL-2.0 | https://github.com/servo/rust-cssparser |
+| `ctr` | 0.10.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/block-modes |
+| `ctutils` | 0.4.9 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
+| `curve25519-dalek` | 5.1.1 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek |
+| `curve25519-dalek-derive` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/dalek-cryptography/curve25519-dalek |
 | `darling` | 0.20.11 | MIT | https://github.com/TedDriggs/darling |
 | `darling` | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | `darling_core` | 0.20.11 | MIT | https://github.com/TedDriggs/darling |
@@ -191,6 +212,8 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `darling_macro` | 0.24.1 | MIT | https://github.com/TedDriggs/darling |
 | `data-encoding` | 2.11.1 | MIT | https://github.com/ia0/data-encoding |
 | `data-url` | 0.3.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
+| `dbl` | 0.5.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
+| `der` | 0.8.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `deranged` | 0.5.9 | MIT OR Apache-2.0 | https://github.com/jhpratt/deranged |
 | `derive_more` | 2.1.1 | MIT | https://github.com/JelteF/derive_more |
 | `derive_more-impl` | 2.1.1 | MIT | https://github.com/JelteF/derive_more |
@@ -208,7 +231,13 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `dunce` | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | https://gitlab.com/kornelski/dunce |
 | `dwrote` | 0.11.5 | MPL-2.0 | https://github.com/servo/dwrote-rs |
 | `dyn-clone` | 1.0.20 | MIT OR Apache-2.0 | https://github.com/dtolnay/dyn-clone |
+| `ecdsa` | 0.17.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
+| `ed25519` | 3.0.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek |
+| `ed448` | 0.5.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
+| `ed448-goldilocks` | 0.14.0-pre.15 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves/tree/master/ed448-goldilocks |
 | `either` | 1.19.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
+| `elliptic-curve` | 0.14.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/traits |
 | `embedded-io` | 0.4.0 | MIT OR Apache-2.0 | https://github.com/embassy-rs/embedded-io |
 | `embedded-io` | 0.6.1 | MIT OR Apache-2.0 | https://github.com/rust-embedded/embedded-hal |
 | `encoding_c` | 0.9.8 | Apache-2.0 OR MIT | https://github.com/hsivonen/encoding_c |
@@ -229,7 +258,9 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/fastrand |
 | `fdeflate` | 0.3.7 | MIT OR Apache-2.0 | https://github.com/image-rs/fdeflate |
 | `fearless_simd` | 0.4.1 | Apache-2.0 OR MIT | https://github.com/linebender/fearless_simd |
+| `ff` | 0.14.0 | MIT OR Apache-2.0 | https://github.com/zkcrypto/ff |
 | `fft-convolver` | 0.4.0 | MIT | https://github.com/neodsp/fft-convolver |
+| `fiat-crypto` | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause | https://github.com/mit-plv/fiat-crypto |
 | `filetime` | 0.2.30 | MIT OR Apache-2.0 | https://github.com/alexcrichton/filetime |
 | `find-msvc-tools` | 0.1.18 | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
 | `fixed_decimal` | 0.7.3 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -262,6 +293,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `getrandom` | 0.2.17 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | `getrandom` | 0.4.4 | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| `ghash` | 0.6.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/universal-hashes |
 | `gif` | 0.14.2 | MIT OR Apache-2.0 | https://github.com/image-rs/image-gif |
 | `gimli` | 0.34.1 | MIT OR Apache-2.0 | https://github.com/gimli-rs/gimli |
 | `gl_generator` | 0.14.0 | Apache-2.0 | https://github.com/brendanzab/gl-rs/ |
@@ -270,10 +302,12 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `glob` | 0.3.4 | MIT OR Apache-2.0 | https://github.com/rust-lang/glob |
 | `glow` | 0.17.0 | MIT OR Apache-2.0 OR Zlib | https://github.com/grovesNL/glow |
 | `glslopt` | 0.1.14 | MIT | https://github.com/jamienicol/glslopt-rs |
+| `group` | 0.14.0 | MIT OR Apache-2.0 | https://github.com/zkcrypto/group |
 | `guillotiere` | 0.7.0 | MIT OR Apache-2.0 | https://github.com/nical/guillotiere |
 | `h2` | 0.4.21 | MIT | https://github.com/hyperium/h2 |
 | `half` | 2.7.1 | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
 | `harfrust` | 0.15.0 | MIT | https://github.com/harfbuzz/harfrust |
+| `hash2curve` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
 | `hashbrown` | 0.12.3 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
 | `hashbrown` | 0.15.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
 | `hashbrown` | 0.16.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
@@ -285,6 +319,8 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `heck` | 0.5.0 | MIT OR Apache-2.0 | https://github.com/withoutboats/heck |
 | `hermit-abi` | 0.5.3 | MIT OR Apache-2.0 | https://github.com/hermit-os/hermit-rs |
 | `hex` | 0.4.3 | MIT OR Apache-2.0 | https://github.com/KokaKiwi/rust-hex |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/KDFs/ |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs |
 | `html5ever` | 0.40.1 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
 | `http` | 1.6.0 | MIT OR Apache-2.0 | https://github.com/hyperium/http |
 | `http-body` | 1.1.0 | MIT | https://github.com/hyperium/http-body |
@@ -339,6 +375,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `imsz` | 0.4.1 | MIT | https://github.com/panzi/imsz |
 | `indexmap` | 1.9.3 | Apache-2.0 OR MIT | https://github.com/bluss/indexmap |
 | `indexmap` | 2.15.0 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
+| `inout` | 0.2.6 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `interpolate_name` | 0.2.4 | MIT | https://github.com/lu-zero/interpolate_name |
 | `inventory` | 0.3.29 | MIT OR Apache-2.0 | https://github.com/dtolnay/inventory |
 | `ipc-channel` | 0.23.2 | MIT OR Apache-2.0 | https://github.com/servo/ipc-channel |
@@ -365,6 +402,9 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `jni-sys-macros` | 0.4.1 | MIT OR Apache-2.0 | https://github.com/jni-rs/jni-sys |
 | `jobserver` | 0.1.36 | MIT OR Apache-2.0 | https://github.com/rust-lang/jobserver-rs |
 | `js-sys` | 0.3.108 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys |
+| `k12` | 0.5.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/XOFs |
+| `keccak` | 0.2.4 | Apache-2.0 OR MIT | https://github.com/RustCrypto/sponges |
+| `kem` | 0.3.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/traits |
 | `keyboard-types` | 0.8.3 | MIT OR Apache-2.0 | https://github.com/rust-windowing/keyboard-types |
 | `khronos_api` | 3.1.0 | Apache-2.0 | https://github.com/brendanzab/gl-rs/ |
 | `kurbo` | 0.13.2 | Apache-2.0 OR MIT | https://github.com/linebender/kurbo |
@@ -395,6 +435,9 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | `mio` | 1.2.6 | MIT | https://github.com/tokio-rs/mio |
+| `ml-dsa` | 0.1.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
+| `ml-kem` | 0.3.8 | Apache-2.0 OR MIT | https://github.com/RustCrypto/KEMs |
+| `module-lattice` | 0.2.7 | Apache-2.0 OR MIT | https://github.com/RustCrypto/KEMs |
 | `moxcms` | 0.8.2 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/moxcms.git |
 | `mozjs` | 0.28.0 | MPL-2.0 | https://github.com/servo/mozjs/ |
 | `mozjs_collator_glue` | 153.8.0 | MPL-2.0 | https://github.com/servo/mozjs |
@@ -446,6 +489,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `objc2-metal` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | https://github.com/madsmtm/objc2 |
 | `objc2-quartz-core` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | https://github.com/madsmtm/objc2 |
 | `object` | 0.40.0 | Apache-2.0 OR MIT | https://github.com/gimli-rs/object |
+| `ocb3` | 0.2.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs |
 | `ohos-deviceinfo` | 0.1.0 | Apache-2.0 | https://github.com/openharmony-rs/ohos-deviceinfo |
 | `ohos-deviceinfo-sys` | 0.1.8 | Apache-2.0 | https://github.com/openharmony-rs/ohos-sys |
 | `ohos-media-sys` | 0.1.2 | Apache-2.0 | https://github.com/openharmony-rs/ohos-sys |
@@ -455,15 +499,22 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `once_cell_polyfill` | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/once_cell_polyfill |
 | `openssl-probe` | 0.2.2 | MIT OR Apache-2.0 | https://github.com/rustls/openssl-probe |
 | `ordered-channel` | 1.2.0 | MIT OR Apache-2.0 | https://gitlab.com/kornelski/ordered-channel |
+| `p256` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
+| `p384` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
+| `p521` | 0.14.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | https://github.com/Amanieu/parking_lot |
 | `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | https://github.com/Amanieu/parking_lot |
+| `password-hash` | 0.6.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `paste` | 1.0.15 | MIT OR Apache-2.0 | https://github.com/dtolnay/paste |
 | `pastey` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/as1100k/pastey |
+| `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes |
 | `peek-poke` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/webrender |
 | `peek-poke-derive` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/webrender |
+| `pem-rfc7468` | 1.0.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `peniko` | 0.6.1 | Apache-2.0 OR MIT | https://github.com/linebender/peniko |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url/ |
 | `petgraph` | 0.8.3 | MIT OR Apache-2.0 | https://github.com/petgraph/petgraph |
+| `phc` | 0.6.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `phf` | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
 | `phf_codegen` | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
 | `phf_generator` | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
@@ -473,10 +524,14 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `pin-project` | 1.2.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project |
 | `pin-project-internal` | 1.2.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project |
 | `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
+| `pkcs1` | 0.8.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
+| `pkcs8` | 0.11.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `pkg-config` | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/pkg-config-rs |
 | `plane-split` | 0.18.0 | MPL-2.0 | https://github.com/servo/plane-split |
 | `png` | 0.18.1 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
+| `poly1305` | 0.9.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/universal-hashes |
 | `polycool` | 0.4.0 | MIT OR Apache-2.0 | https://github.com/linebender/kurbo |
+| `polyval` | 0.7.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/universal-hashes |
 | `portable-atomic` | 1.15.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic |
 | `portable-atomic-util` | 0.2.8 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic-util |
 | `postcard` | 1.2.0 | MIT OR Apache-2.0 | https://github.com/jamesmunns/postcard |
@@ -486,6 +541,8 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `precomputed-hash` | 0.1.1 | MIT | https://github.com/emilio/precomputed-hash |
 | `prettyplease` | 0.2.37 | MIT OR Apache-2.0 | https://github.com/dtolnay/prettyplease |
 | `primal-check` | 0.3.4 | MIT OR Apache-2.0 | https://github.com/huonw/primal |
+| `primefield` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
+| `primeorder` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
 | `proc-macro-crate` | 3.5.0 | MIT OR Apache-2.0 | https://github.com/bkchr/proc-macro-crate |
 | `proc-macro2` | 1.0.113 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
 | `profiling` | 1.0.18 | MIT OR Apache-2.0 | https://github.com/aclysma/profiling |
@@ -518,9 +575,11 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `resvg` | 0.50.0 | Apache-2.0 OR MIT | https://github.com/linebender/resvg |
+| `rfc6979` | 0.6.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
 | `rgb` | 0.8.53 | MIT | https://github.com/kornelski/rust-rgb |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
 | `roxmltree` | 0.21.3 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/roxmltree |
+| `rsa` | 0.10.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/RSA |
 | `rsqlite-vfs` | 0.1.1 | MIT | crates.io |
 | `rtsan-standalone` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
 | `rtsan-standalone-macros` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
@@ -548,6 +607,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `sea-query` | 1.0.2 | MIT OR Apache-2.0 | https://github.com/SeaQL/sea-query |
 | `sea-query-derive` | 1.0.0 | MIT OR Apache-2.0 | https://github.com/SeaQL/sea-query |
 | `sea-query-rusqlite` | 0.8.0 | MIT OR Apache-2.0 | https://github.com/SeaQL/sea-query |
+| `sec1` | 0.8.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `security-framework` | 3.7.0 | MIT OR Apache-2.0 | https://github.com/kornelski/rust-security-framework |
 | `security-framework-sys` | 2.17.0 | MIT OR Apache-2.0 | https://github.com/kornelski/rust-security-framework |
 | `selectors` | 0.43.0 | MPL-2.0 | https://github.com/servo/stylo |
@@ -561,6 +621,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `serde_urlencoded` | 0.7.1 | MIT OR Apache-2.0 | https://github.com/nox/serde_urlencoded |
 | `serde_with` | 3.25.0 | MIT OR Apache-2.0 | https://github.com/jonasbb/serde_with/ |
 | `serde_with_macros` | 3.25.0 | MIT OR Apache-2.0 | https://github.com/jonasbb/serde_with/ |
+| `serdect` | 0.4.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `servo` | 0.9.0 | MPL-2.0 | https://github.com/servo/servo |
 | `servo-allocator` | 0.9.0 | MPL-2.0 | https://github.com/servo/servo |
 | `servo-background-hang-monitor` | 0.9.0 | MPL-2.0 | https://github.com/servo/servo |
@@ -621,9 +682,12 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `sha1_smol` | 1.0.1 | BSD-3-Clause | https://github.com/mitsuhiko/sha1-smol |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| `sha3` | 0.12.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| `shake` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/XOFs |
 | `shlex` | 1.3.0 | MIT OR Apache-2.0 | https://github.com/comex/rust-shlex |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | https://github.com/comex/rust-shlex |
 | `signal-hook-registry` | 1.4.9 | MIT OR Apache-2.0 | https://github.com/vorner/signal-hook |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/traits |
 | `simd-adler32` | 0.3.10 | MIT | https://github.com/mcountryman/simd-adler32 |
 | `simd_cesu8` | 1.2.1 | Apache-2.0 OR MIT | https://github.com/seancroach/simd_cesu8 |
 | `simd_helpers` | 0.1.1 | MIT | https://github.com/lu-zero/simd_helpers |
@@ -639,6 +703,8 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `smallvec` | 1.16.7 | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
 | `socket2` | 0.6.7 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | `speexdsp-resampler` | 0.1.0 | BSD-3-Clause | https://github.com/rust-av/speexdsp-rs |
+| `spki` | 0.8.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
+| `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `sqlite-wasm-rs` | 0.5.5 | MIT | https://github.com/Spxg/sqlite-wasm-rs |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 | https://github.com/storyyeller/stable_deref_trait |
 | `static_assertions` | 1.1.0 | MIT OR Apache-2.0 | https://github.com/nvzqz/static-assertions-rs |
@@ -726,6 +792,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `unicode-segmentation` | 1.14.0 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | `unicode-vo` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/unicode-vo |
 | `unicode_categories` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/swgillespie/unicode-categories |
+| `universal-hash` | 0.6.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `untrusted` | 0.9.0 | ISC | https://github.com/briansmith/untrusted |
 | `url` | 2.5.9 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | `urlpattern` | 0.3.0 | MIT | https://github.com/denoland/rust-urlpattern |
@@ -793,13 +860,17 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `winnow` | 1.0.5 | MIT | https://github.com/winnow-rs/winnow |
 | `wio` | 0.2.2 | MIT OR Apache-2.0 | https://github.com/retep998/wio-rs |
 | `wit-bindgen` | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wit-bindgen |
+| `wnaf` | 0.14.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
 | `wr_glyph_rasterizer` | 0.70.1 | MPL-2.0 | crates.io |
 | `wr_malloc_size_of` | 0.2.2 | MIT OR Apache-2.0 | crates.io |
 | `write16` | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/write16 |
 | `writeable` | 0.6.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | `wuff` | 0.2.10 | MIT | https://github.com/nicoburns/wuff |
 | `wuff-capi` | 0.2.0 | MIT | https://github.com/nicoburns/wuff |
+| `x-wing` | 0.1.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/KEMs/tree/master/x-wing |
 | `x11-dl` | 2.21.0 | MIT | https://github.com/AltF02/x11-rs.git |
+| `x25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek |
+| `x448` | 0.14.0-pre.12 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves/tree/master/x448 |
 | `xattr` | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | `xml` | 1.4.0 | MIT | https://github.com/kornelski/xml-rs |
 | `xml-rs` | 0.8.29 | MIT | https://github.com/kornelski/xml-rs |

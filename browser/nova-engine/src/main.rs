@@ -9,6 +9,7 @@
 
 mod downloads;
 mod drawing;
+mod find;
 mod fonts;
 mod input;
 mod network;
@@ -48,6 +49,9 @@ const STACK: usize = 128 << 10;
 
 /// Ciò che le pagine conservano per sé, oltre ai cookie.
 const DATA: StorageType = StorageType::Local.union(StorageType::Session);
+
+/// Le funzioni che i siti danno per scontate e che Servo 0.9 non ha: animazioni e lavori a tempo perso.
+const MISSING: &str = include_str!("mancanze.js");
 
 /// Servo 0.9 mostra una notifica solo quando arriva una sua immagine: chi non ne ha ne riceve una vuota, che non si vede.
 const NOTIFICATIONS: &str = r#"
@@ -146,6 +150,14 @@ fn preferences() -> Preferences {
     preferences.dom_composition_event_enabled = true;
     preferences.layout_css_aspect_ratio_enabled = true;
     preferences.layout_css_font_variations_enabled = true;
+    // I numeri con cui WebRender riconosce le immagini si chiedono a gruppi, uno alla volta, passando dalla pagina. Con 10,
+    // il valore di Servo, le ultime icone di un sito pieno di foto aspettavano molti secondi.
+    preferences.image_key_batch_size = 256;
+    preferences.layout_css_backdrop_filter_enabled = true;
+    preferences.dom_exec_command_enabled = true;
+    preferences.dom_offscreen_canvas_enabled = true;
+    preferences.dom_permissions_enabled = true;
+    preferences.dom_storage_manager_api_enabled = true;
     preferences
 }
 
@@ -186,6 +198,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     shared.send(&Event::Ready);
     let scripts = Rc::new(UserContentManager::new(&servo));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
+    scripts.add_script(Rc::new(UserScript::from(MISSING)));
     let tabs = Tabs {
         servo,
         canvas,
@@ -437,7 +450,7 @@ impl Tabs {
 }
 
 /// Un'azione sulla pagina di una scheda.
-fn act(command: Command, view: &WebView, page: &Page) {
+fn act(command: Command, view: &WebView, page: &Rc<Page>) {
     match command {
         Command::Back if view.can_go_back() => drop(view.go_back(1)),
         Command::Forward if view.can_go_forward() => drop(view.go_forward(1)),
@@ -445,6 +458,7 @@ fn act(command: Command, view: &WebView, page: &Page) {
         Command::Reload => view.reload(),
         Command::Zoom(percent) => view.set_page_zoom(f32::from(percent) / 100.0),
         Command::Paste(text) => input::paste(text, view, page),
+        Command::Find(text, step) => find::find(&text, step, view, page),
         _ => {
             if matches!(
                 command,

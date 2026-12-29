@@ -146,7 +146,8 @@ impl<M: Motor> Browser<M> {
             | Event::Alive(_)
             | Event::Loading
             | Event::Visit(_)
-            | Event::Link(..) => {}
+            | Event::Link(..)
+            | Event::Found(..) => {}
         }
         true
     }

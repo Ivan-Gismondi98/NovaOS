@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nova_browser_network::{Reason, Report, Server};
 use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor as PageCursor, Event, FIRST_TAB, Key, MAX_CLIPBOARD,
-    MAX_PART, MAX_SIDE, MAX_TABS, OWN_TABS, Point, Question, SCALES, Site, Size, Traces,
+    MAX_PART, MAX_SIDE, MAX_TABS, OWN_TABS, Point, Question, SCALES, Site, Size, Step, Traces,
 };
 use nova_ui::core::{
     Action, Bitmap, EditCommand, Layer, Motion, Point as Place, TextEdit, WidgetId,
@@ -25,6 +25,7 @@ use crate::address::{
 };
 use crate::choices::{Choices, MAX_FAVORITES, SEARCHES, next_zoom};
 use crate::downloads::{self, Downloads, Keeper, Reception};
+use crate::find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS, Find};
 use crate::keys;
 use crate::pages;
 use crate::settings::{
@@ -170,6 +171,8 @@ pub(crate) struct Tab {
     opened: Option<Instant>,
     /// Pagina di un sito in arrivo, e da quando.
     visit: Option<(String, Instant)>,
+    /// Pagina di cui è appena arrivato l'indirizzo. Il motore può dire dopo che non è riuscito a caricarla.
+    arrived: Option<(String, Instant)>,
     /// L'utente ha interrotto la pagina in arrivo.
     is_stopped: bool,
     cursor: PageCursor,
@@ -184,6 +187,7 @@ pub(crate) struct Tab {
     is_drawn: bool,
     /// Scheda con la pagina che ha aperto questa.
     opener: Option<u32>,
+    find: Option<Find>,
 }
 
 impl Tab {
@@ -199,6 +203,7 @@ impl Tab {
             is_loading: false,
             opened: None,
             visit: None,
+            arrived: None,
             is_stopped: false,
             cursor: PageCursor::Arrow,
             questions: VecDeque::new(),
@@ -208,6 +213,7 @@ impl Tab {
             told_zoom: None,
             is_drawn: false,
             opener: None,
+            find: None,
         }
     }
 
@@ -938,13 +944,11 @@ impl Browser {
 
     /// Mostra perché una pagina non è arrivata. Falso se questa scheda non la attendeva.
     fn miss(&mut self, address: String) -> bool {
-        // Prima ne può essere stata chiesta un'altra.
-        if self
-            .tab
-            .visit
-            .take_if(|(visited, _)| *visited == address)
-            .is_none()
-        {
+        // Prima ne può essere stata chiesta un'altra. Il suo indirizzo può essere già arrivato, da un altro thread.
+        let is_it = |(visited, _): &mut (String, Instant)| *visited == address;
+        let is_visited = self.tab.visit.take_if(is_it).is_some();
+        let arrived = self.tab.arrived.take_if(is_it);
+        if !is_visited && arrived.is_none_or(|(_, start)| start.elapsed() > UNCLAIMED) {
             return false;
         }
         self.tab.is_loading = false;
@@ -1123,20 +1127,31 @@ impl Browser {
                     // Il motore manda subito dopo quello della nuova pagina.
                     self.tab.page.title.clear();
                     (self.tab.asked, self.tab.is_muted) = (0, false);
+                    if let Some(find) = &mut self.tab.find {
+                        find.found = None;
+                    }
                 }
                 self.tab.waiting = None;
                 self.tab.opened = None;
                 self.hear();
                 // Se arriva un'altra parte della cronologia, la pagina attesa è ancora in arrivo.
-                self.tab.visit.take_if(|(visited, _)| *visited == address);
+                let arrived = self.tab.visit.take_if(|(visited, _)| *visited == address);
+                self.tab.arrived = arrived.map(|(address, _)| (address, Instant::now()));
                 self.tab.is_stopped &= self.tab.visit.is_some();
-                self.failures.clear();
+                let current = server(&address).map(|(server, _)| server);
+                self.failures
+                    .retain(|server, _| Some(server) == current.as_ref());
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
                 self.tab.page.has_forward = has_forward;
                 self.tab.told_zoom.get_or_insert(100);
                 self.tell_zoom();
                 self.describe();
+            }
+            Event::Found(place, count) => {
+                if let Some(find) = &mut self.tab.find {
+                    find.found = Some((place, count));
+                }
             }
             Event::Loading => self.tab.is_loading = !self.tab.is_stopped,
             Event::Loaded if self.tab.waiting.is_none() => {
@@ -1431,6 +1446,18 @@ impl Browser {
                 self.set_zoom(Some(next_zoom(self.zoom(), false)));
             }
             _ if keys::ZERO.contains(&code) && is_control => self.set_zoom(None),
+            keys::F if is_control && self.can_find() => self.open_find(),
+            keys::F3 if is_plain && self.can_find() => self.find_again(Step::Next),
+            keys::G if is_control && self.can_find() => self.find_again(Step::Next),
+            keys::F3 | keys::G
+                if modifiers.shift
+                    && !modifiers.alt
+                    && modifiers.control == (code == keys::G)
+                    && self.can_find() =>
+            {
+                self.find_again(Step::Previous);
+            }
+            keys::ESCAPE if is_plain && self.find().is_some() => self.close_find(),
             keys::W if is_control => self.close_tab(self.visible),
             keys::TAB | keys::PAGE_DOWN if is_control => self.select_beside(1),
             keys::PAGE_UP if is_control => self.select_beside(-1),
@@ -1452,6 +1479,43 @@ impl Browser {
             _ => return false,
         }
         true
+    }
+
+    /// C'è una pagina in cui cercare.
+    fn can_find(&self) -> bool {
+        self.tab.shown == Shown::Page && self.tab.page.picture.is_some()
+    }
+
+    /// Ricerca aperta sulla pagina che si vede.
+    pub(crate) fn find(&self) -> Option<&Find> {
+        self.tab.find.as_ref().filter(|_| self.can_find())
+    }
+
+    fn open_find(&mut self) {
+        let find = self.tab.find.get_or_insert_default();
+        find.text.apply(EditCommand::SelectAll);
+        self.focus(FIND);
+    }
+
+    fn close_find(&mut self) {
+        self.tab.find = None;
+        self.focus(PAGE);
+    }
+
+    fn look_for(&mut self, step: Step) {
+        if let Some(find) = &self.tab.find {
+            let wanted = find.wanted();
+            self.send(Command::Find(wanted, step));
+        }
+    }
+
+    fn find_again(&mut self, step: Step) {
+        let has_text = self.find().is_some_and(|find| !find.text.text().is_empty());
+        if has_text {
+            self.look_for(step);
+        } else {
+            self.open_find();
+        }
     }
 
     /// Ingrandimento della pagina che si vede.
@@ -1697,6 +1761,18 @@ impl Application for Browser {
             Action::Activate(downloads::STOP) => self.stop_download(),
             Action::Activate(downloads::PLACE) => self.downloads.place(),
             Action::Activate(ZOOM) => self.set_zoom(None),
+            Action::Activate(FIND_CLOSE) => self.close_find(),
+            Action::Activate(FIND_NEXT) | Action::Submit(FIND) => self.find_again(Step::Next),
+            Action::Activate(FIND_PREVIOUS) => self.find_again(Step::Previous),
+            Action::Edit(FIND, command) => {
+                if let Some(find) = &mut self.tab.find {
+                    let before = find.wanted();
+                    find.text.apply(command);
+                    if find.wanted() != before {
+                        self.look_for(Step::Here);
+                    }
+                }
+            }
             Action::Activate(REFUSE) => self.decide_notifications(false),
             Action::Activate(MUTE) => {
                 self.reply(Answer::Dismiss);

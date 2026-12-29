@@ -17,10 +17,11 @@ use std::{env, fs, thread};
 
 use comune::Window;
 use nova_browser::{
-    CLEAR, CONFIRM, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE, SETTINGS,
-    SETTINGS_LIST, STOP, TAB, start_local,
+    CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, NEW_TAB, PAGE, RELOAD, RETRY, RETURN, SAVE,
+    SETTINGS, SETTINGS_LIST, STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
+use nova_display_protocol::Modifiers;
 use nova_engine_client::{FIRST_TAB, OWN_TABS};
 use nova_net_simulator::sites::{self, ADS, ANCIENT, BANK, HOME, NAMES, OLD, SHOP, Seen, Sites};
 use nova_net_simulator::tls;
@@ -138,6 +139,79 @@ fn look(test: &mut Test, addresses: &[String]) {
         );
         test.save(&format!("sito-{index}"));
     }
+}
+
+/// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito. Poi uno rimasto
+/// dopo che la pagina ne ha tolto uno uguale, e uno scritto in un modo che XML non accetta.
+fn check_icons(test: &mut Test, seen: &Seen) {
+    test.open("negozio.prova/icone", "Icone");
+    let top = test.window.find(PAGE).unwrap().bounds.y as usize;
+    // La pagina intera arriva poco dopo.
+    test.rest(100);
+    test.save("icone");
+    let width = test.window.size.0 as usize;
+    let frame = test.window.view.image().unwrap().frame();
+    let pixels = frame.as_chunks::<4>().0;
+    let color = |row: usize| pixels[(top + 30 + 60 * row) * width + 30];
+    for (row, expected) in [
+        (0, [200, 0, 0]),
+        (1, [0, 200, 0]),
+        (2, [0, 0, 200]),
+        (4, [200, 0, 200]),
+        (5, [0, 200, 200]),
+    ] {
+        let color = color(row);
+        let is_right = (0..3).all(|channel| color[channel].abs_diff(expected[channel]) < 3);
+        assert!(is_right, "{row}: {color:?}");
+    }
+    assert!(color(3)[..3].iter().all(|channel| *channel > 200));
+    let asked = seen.with("disegni.svg").len();
+    assert_eq!(asked, 1, "una volta sola, e solo al proprio sito");
+}
+
+/// Le funzioni che NOVA aggiunge a Servo o vi accende, e una pagina che si ridisegna mentre lavora. Il titolo cambia
+/// quando tutto è riuscito.
+fn check_functions(test: &mut Test) {
+    test.open("negozio.prova/affollata", "Viva");
+    test.open("negozio.prova/funzioni", "abcdefghi");
+}
+
+/// Un testo cercato in una pagina.
+fn check_find(test: &mut Test) {
+    const CONTROL: Modifiers = Modifiers {
+        shift: false,
+        control: true,
+        alt: false,
+        system: false,
+    };
+    const PLAIN: Modifiers = Modifiers {
+        control: false,
+        ..CONTROL
+    };
+    test.open("negozio.prova/cerca", "Cerca");
+    test.window.key(0x09, CONTROL);
+    for (text, found) in [
+        ("casa", "1 di 3"),
+        ("casa grande", "1 di 1"),
+        ("(di", "1 di 1"),
+        ("nascosta", "Nessuno"),
+        ("casa", "1 di 3"),
+    ] {
+        test.window.key(0x09, CONTROL);
+        test.window.write(text);
+        test.wait(text, |window| window.has(found));
+        test.rest(20);
+        test.save(&format!("cerca-{}", text.replace(' ', "-")));
+    }
+    // L'ultimo è in fondo alla pagina.
+    test.window.click(FIND_PREVIOUS);
+    test.wait("precedente", |window| window.has("3 di 3"));
+    test.rest(30);
+    test.save("cerca-in-fondo");
+    test.window.key(0x3c, PLAIN);
+    test.wait("da capo", |window| window.has("1 di 3"));
+    test.window.key(0x29, PLAIN);
+    assert!(test.window.find(FIND_PREVIOUS).is_none());
 }
 
 /// Notifiche con permesso, ed eliminazione di ciò che i siti hanno salvato, senza riavviare il motore.
@@ -324,6 +398,9 @@ fn check(test: &mut Test, seen: &Seen) {
     });
     let paid = seen.with("banca.prova/paga");
     assert_eq!(paid, ["POST https://banca.prova/paga [largo=si] somma=100"]);
+    check_icons(test, seen);
+    check_functions(test);
+    check_find(test);
     test.open("negozio.prova/annunci", "Annunci mostrati");
     let ads = seen.with(ADS);
     assert_eq!(ads.len(), 2);
@@ -369,6 +446,8 @@ fn check(test: &mut Test, seen: &Seen) {
     });
     test.window.click(RELOAD);
     test.wait("interrotta", |window| window.has("Ricarica"));
+    // La pagina seguente può usare una connessione che si sta ancora chiudendo.
+    test.rest(20);
     test.window.visit("negozio.prova/muto");
     test.rest(50);
     test.window.click(RELOAD);

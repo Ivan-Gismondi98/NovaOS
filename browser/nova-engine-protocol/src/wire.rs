@@ -4,9 +4,9 @@ use std::io::{self, Read, Write};
 
 use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
-    MAX_CHOICES, MAX_CLIPBOARD, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART, MAX_SITES,
-    MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size, Traces,
-    WINDOW, ZOOMS,
+    MAX_CHOICES, MAX_CLIPBOARD, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART,
+    MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size,
+    Step, Traces, WINDOW, ZOOMS,
 };
 
 const HEAD: usize = 5;
@@ -559,6 +559,15 @@ impl Message for Command {
                 writer.number(*percent);
                 32
             }
+            Self::Find(text, step) => {
+                writer.bytes(text.as_bytes(), MAX_FOUND)?;
+                writer.0.push(match step {
+                    Step::Here => 0,
+                    Step::Next => 1,
+                    Step::Previous => 2,
+                });
+                33
+            }
             Self::Leave => 19,
             Self::Copy => 20,
             Self::Cut => 21,
@@ -663,6 +672,15 @@ impl Message for Command {
             }
             31 => Self::Download(reader.long()?, reader.flag()?),
             32 => Self::Zoom(reader.number().filter(|percent| ZOOMS.contains(percent))?),
+            33 => Self::Find(
+                reader.text(MAX_FOUND)?,
+                match reader.byte()? {
+                    0 => Step::Here,
+                    1 => Step::Next,
+                    2 => Step::Previous,
+                    _ => return None,
+                },
+            ),
             _ => return None,
         })
     }
@@ -798,6 +816,11 @@ impl Message for Event {
                 writer.flags(&[*is_complete]);
                 25
             }
+            Self::Found(place, count) => {
+                writer.long(*place);
+                writer.long(*count);
+                26
+            }
         })
     }
 
@@ -861,6 +884,14 @@ impl Message for Event {
             },
             24 => Self::Piece(reader.long()?, reader.bytes(MAX_PART)?),
             25 => Self::Downloaded(reader.long()?, reader.flag()?),
+            26 => {
+                let (place, count) = (reader.long()?, reader.long()?);
+                // Uno selezionato c'è sempre, se ce n'è almeno uno.
+                if place > count || (place == 0) != (count == 0) {
+                    return None;
+                }
+                Self::Found(place, count)
+            }
             _ => return None,
         })
     }

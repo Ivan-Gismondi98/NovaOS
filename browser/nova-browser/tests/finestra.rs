@@ -14,16 +14,16 @@ use std::rc::Rc;
 
 use comune::Window;
 use nova_browser::{
-    ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FORGET,
-    FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE, PLACE, RELOAD, REOPEN,
-    RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE,
-    UNFAVORITE, ZOOM,
+    ADDRESS, ANSWER, ASK_AGAIN, BACK, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FIND,
+    FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS, PAGE,
+    PLACE, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SMALLER, STAR,
+    STOP, TAB, TRACE, UNFAVORITE, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
 use nova_engine_client::{
     Answer, Area, Broken, Button, Choice, Command, Cursor, Event, FIRST_TAB, Key, MAX_CLIPBOARD,
-    MAX_TABS, OWN_TABS, Point, Question, Site, Size, Traces,
+    MAX_TABS, OWN_TABS, Point, Question, Site, Size, Step, Traces,
 };
 use nova_ui::{Application as _, ClipboardRequest};
 
@@ -371,6 +371,34 @@ fn a_missing_site_says_why_and_can_be_tried_again() {
         // Quella di Servo per gli errori non si vede.
         assert!(test.window.has("Apro la pagina…"));
     }
+}
+
+/// Le due notizie vengono da thread diversi del motore.
+#[test]
+fn a_failure_told_after_the_address_is_explained() {
+    let mut test = Test::with_page();
+    let address = "https://banca.it/";
+    let arrival = |address: &str| Event::Address {
+        address: address.into(),
+        has_back: true,
+        has_forward: false,
+    };
+    test.tell([Event::Visit(address.into())]);
+    test.report(Report::Failed(
+        server("banca.it", 443),
+        Reason::Unsafe(Refusal::Expired),
+    ));
+    test.tell([arrival(address), Event::Failed(address.into())]);
+    assert!(test.window.has("è scaduto"));
+    // Di una pagina già lasciata non si parla più.
+    test.window.click(RETRY);
+    test.tell([
+        Event::Visit(address.into()),
+        arrival(address),
+        arrival("https://altro.it/"),
+        Event::Failed(address.into()),
+    ]);
+    assert!(!test.window.has("interrotta"));
 }
 
 #[test]
@@ -1162,6 +1190,56 @@ fn the_traces_of_the_sites_can_be_erased() {
     test.window.visit("nova:impostazioni");
     test.window.key(W, CONTROL);
     assert_eq!(test.title(), "Moduli - NOVA Browser");
+}
+
+#[test]
+fn a_text_is_found_in_the_page() {
+    const F: u16 = 0x09;
+    const F3: u16 = 0x3c;
+    const SHIFT: Modifiers = Modifiers {
+        shift: true,
+        ..PLAIN
+    };
+    let mut test = Test::with_page();
+    test.window.key(F, CONTROL);
+    test.commands();
+    test.window.write("casa");
+    let find = |text: &str, step| Command::Find(text.into(), step);
+    assert_eq!(test.commands().last(), Some(&find("casa", Step::Here)));
+    test.tell([Event::Found(1, 12)]);
+    assert!(test.window.has("1 di 12"));
+    // Invio e F3 vanno avanti, con le maiuscole si torna indietro.
+    test.window.key(0x28, PLAIN);
+    test.window.key(F3, PLAIN);
+    test.window.key(F3, SHIFT);
+    test.window.click(FIND_PREVIOUS);
+    assert_eq!(
+        test.commands(),
+        [
+            find("casa", Step::Next),
+            find("casa", Step::Next),
+            find("casa", Step::Previous),
+            find("casa", Step::Previous),
+        ]
+    );
+    test.tell([Event::Found(0, 0)]);
+    assert!(test.window.has("Nessuno"));
+    // I risultati di un'altra pagina non valgono più.
+    test.arrive("testo.html", "Testo", true);
+    assert!(!test.window.has("Nessuno") && test.window.find(FIND).is_some());
+    // Il motore non riceve più di quanto accetta.
+    test.window.write(&"è".repeat(200));
+    let is_short = |command: &Command| match command {
+        Command::Find(text, _) => text.len() <= 256,
+        _ => true,
+    };
+    assert!(test.commands().iter().all(is_short));
+    test.window.key(0x29, PLAIN);
+    assert!(test.window.find(FIND).is_none());
+    // Dove non c'è una pagina non si cerca.
+    test.window.click(NEW_TAB);
+    test.window.key(F, CONTROL);
+    assert!(test.window.find(FIND).is_none());
 }
 
 #[test]

@@ -24,7 +24,7 @@ mod tests;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
 use std::time::Duration;
@@ -106,15 +106,19 @@ pub trait System: Send + 'static {
     );
 }
 
-/// Interrompe ogni connessione in corso, da un altro thread. Le successive si aprono come sempre.
+/// Interrompe ogni connessione chiesta finora, da un altro thread. Le successive si aprono come sempre, anche se il thread
+/// della rete era occupato e se ne accorge più tardi.
 pub struct Stopper {
-    is_wanted: Arc<AtomicBool>,
+    /// La prima connessione da non interrompere, 0 se non c'è nulla da fare.
+    until: Arc<AtomicU64>,
+    next: Arc<AtomicU64>,
     waker: Box<dyn Fn() + Send>,
 }
 
 impl Stopper {
     pub fn stop(&self) {
-        self.is_wanted.store(true, Ordering::Release);
+        self.until
+            .store(self.next.load(Ordering::Acquire), Ordering::Release);
         (self.waker)();
     }
 }
@@ -135,17 +139,19 @@ pub fn start<S: System>(
 ) -> io::Result<(impl FnMut(u32, Request) + Send + 'static, Stopper)> {
     let client = Client::for_sites(authorities)?;
     let stopper = Stopper {
-        is_wanted: Arc::default(),
+        until: Arc::default(),
+        next: Arc::default(),
         waker: system.waker(),
     };
-    let must_stop = Arc::clone(&stopper.is_wanted);
+    let until = Arc::clone(&stopper.until);
     let (sender, waiting) = sync_channel(MAX_ORDERS);
     let mut orders = Orders {
         sender: Some(sender),
+        next: Arc::clone(&stopper.next),
         waker: system.waker(),
     };
     thread::Builder::new().spawn(move || {
-        links::Links::new(system, &client, replies, report).run(&waiting, &must_stop);
+        links::Links::new(system, &client, replies, report).run(&waiting, &until);
     })?;
     let handle = move |connection, request| orders.send(connection, request);
     Ok((handle, stopper))
@@ -153,12 +159,17 @@ pub fn start<S: System>(
 
 struct Orders {
     sender: Option<SyncSender<(u32, Request)>>,
+    next: Arc<AtomicU64>,
     waker: Box<dyn Fn() + Send>,
 }
 
 impl Orders {
     fn send(&mut self, connection: u32, request: Request) {
         if let Some(sender) = &self.sender {
+            if matches!(request, Request::Connect { .. }) {
+                self.next
+                    .store(u64::from(connection) + 1, Ordering::Release);
+            }
             // Se il thread è finito, è finito anche il motore.
             let _ = sender.send((connection, request));
             (self.waker)();

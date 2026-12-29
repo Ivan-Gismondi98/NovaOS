@@ -1,0 +1,22 @@
+<style>body { margin: 0 } h1 { display: none } svg { display: block; width: 60px; height: 60px } b { display: block }</style>
+<b style="color: rgb(200, 0, 0)"><svg fill="currentColor"><use href="/disegni.svg#quadrato"/></svg></b>
+<svg><use xlink:href="/disegni.svg#sfumato"/></svg>
+<x-icona></x-icona>
+<svg><use href="https://annunci.prova/disegni.svg#quadrato"/></svg>
+<svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="rgb(200, 0, 200)"/></svg>
+<div><svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="rgb(200, 0, 200)"/></svg></div>
+<div id="riscritta"><svg viewBox="0 0 10 10" @click="x" :class="y"><!-- a -- b --><path d="M0 0h10v10H0z" fill="rgb(0, 200, 200)"/></svg></div>
+<script>
+// Come fanno alcune librerie: copiano gli attributi uno a uno, e ripetono xmlns.
+riscritta.firstChild.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+// Il disegno uguale che resta deve vedersi ancora.
+setTimeout(() => document.querySelector("svg[viewBox]").remove(), 300);
+customElements.define("x-icona", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = `<svg style="display: none"><symbol id="dentro" viewBox="0 0 10 10"><path
+      d="M0 0h10v10H0z" fill="rgb(0, 0, 200)"/></symbol></svg><svg style="display: block; width: 60px; height: 60px"><use
+      href="#dentro"/></svg>`;
+  }
+});
+</script>

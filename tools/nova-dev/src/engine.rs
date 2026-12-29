@@ -21,7 +21,7 @@ pub(crate) const ENGINE: &str = "motore";
 const EXECUTABLE: &str = "nova-engine";
 /// Libreria del motore troppo grande per tenerne una copia nel repository, dove c'è solo la nostra modifica.
 const CORRECTED: &str = "servo-script-0.9.0";
-const CORRECTION: &str = "third_party/patches/servo-script-0001-fogli-con-nonce.patch";
+const CORRECTION: &str = "third_party/patches/servo-script-0001-fogli-e-icone.patch";
 /// Caratteri del sistema, per gli alfabeti che mancano ai successivi.
 const FONTS: &str = "graphics/nova-renderer/assets";
 /// Caratteri di Ubuntu. Servo non usa gli altri pesi dei caratteri variabili, come quelli del sistema: il grassetto

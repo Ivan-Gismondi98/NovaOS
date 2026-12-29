@@ -54,6 +54,14 @@ Quando un sito dà un file invece di una pagina, il browser dice quale sito, il 
 
 Ctrl e + ingrandisce la pagina, Ctrl e − la rimpicciolisce, Ctrl e 0 la riporta com'era. Il valore vale per la scheda e compare nella barra: premerlo lo annulla. Nelle impostazioni si sceglie la grandezza di tutte le pagine, che resta anche dopo la chiusura.
 
+### Cercare nella pagina
+
+![La parola «finestra» cercata in una pagina](../design/prototipo/nova-os-browser-cerca.jpg)
+
+*Schermata di riferimento della prova in QEMU, che la confronta punto per punto.*
+
+Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al primo risultato e il riquadro dice quanti sono. Invio e F3 passano al successivo, Maiusc+F3 al precedente, Esc chiude. Maiuscole, spazi e a capo non contano, gli accenti sì.
+
 ### Impostazioni
 
 ![Impostazioni di NOVA Browser, e l'avviso di un sito](../design/prototipo/nova-os-browser-impostazioni.jpg)
@@ -115,6 +123,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
+| Testo cercato in una pagina | Scenario `browser`, esempio `siti` |
 | Pagina ingrandita e riportata com'era | Scenario `browser` |
 | File dato da un sito: domanda, cartella scelta e contenuto riletto dal disco; un altro rifiutato | Scenario `browser-siti` |
 | File interrotto, fermato, troppo grande o proposto di nuovo dopo un rifiuto; nomi pericolosi | `browser/nova-browser`, prove ed esempio `siti` |
@@ -186,6 +195,19 @@ Provati di nuovo il 29 dicembre 2026 sullo stesso computer, con lo stesso motore
 
 Da questa prova vengono le correzioni della decisione [0302](../decisions/0302-connessioni-dei-siti.md) e quelle sugli attributi doppi delle icone, che su questi siti restano da provare.
 
+### Con le decisioni 0302-0308
+
+Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più aperture.
+
+| Sito | Esito |
+|---|---|
+| ansa.it | Si vede bene, foto e loghi compresi, in dieci aperture su dieci. **Tre icone piccole**, prese da un file, dalla terza apertura possono comparire diversi secondi dopo il resto |
+| github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
+| reddit.com | Si vede bene, icone comprese |
+| repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |
+| taleteweb.it | Si vede bene. Una volta su sette non è arrivato un carattere del sito |
+| corriere.it, youtube.com | Come prima |
+
 ### Prima e dopo la decisione 0301
 
 ![nodejs.org e crates.io, prima e dopo: compaiono logo, icone, titolo, disegni e numeri di riga](../design/prototipo/nova-os-resa.jpg)
@@ -225,10 +247,10 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Al massimo 32 connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Se una non risponde, premere ancora Indietro la chiede da capo: per superarla si attende l'avviso, oppure si apre un'altra scheda. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
-- Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`. Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
+- Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
 - Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
 - I puntini di un testo che non ci sta (`text-overflow: ellipsis`) compaiono solo nelle scritture da sinistra a destra.
-- Le regole CSS con `@container` non valgono.
+- Le regole CSS con `@container` e le colonne di testo non valgono. Mancano WebAssembly e la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md).
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.

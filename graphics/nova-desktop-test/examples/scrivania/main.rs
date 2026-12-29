@@ -63,6 +63,7 @@ const L: (u16, &str) = (0x0f, "l");
 const T: (u16, &str) = (0x17, "t");
 const W: (u16, &str) = (0x1a, "w");
 /// Sulla tastiera italiana.
+const F: (u16, &str) = (0x09, "f");
 const PLUS: (u16, &str) = (0x30, "bracket_right");
 const ZERO: (u16, &str) = (0x27, "0");
 const ONE: (u16, &str) = (0x1e, "1");
@@ -1205,6 +1206,15 @@ fn mario_browser(session: &mut Session) -> Outcome {
     session.look("ingrandita")?;
     session.control(ZERO)?;
     session.browse("Testo e colori - ")?;
+    session.look("come-prima")?;
+    session.control(F)?;
+    session.write("finestra")?;
+    session.browse("1 di 2")?;
+    session.key(ENTER)?;
+    session.browse("2 di 2")?;
+    session.look("parola-cercata")?;
+    session.key(ESCAPE)?;
+    session.look("ricerca-chiusa")?;
     session.click_page((65, 129))?;
     session.browse("Moduli - ")?;
     session.look("collegamento")?;

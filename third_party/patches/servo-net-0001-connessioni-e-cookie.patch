@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 04:47:53.241219436 +0000
-+++ b/Cargo.toml	2026-12-29 04:47:53.247398324 +0000
+--- a/Cargo.toml	2026-12-29 06:29:46.287823295 +0000
++++ b/Cargo.toml	2026-12-29 06:29:46.299069790 +0000
 @@ -47,10 +47,6 @@
  test = false
  doctest = false
@@ -68,8 +68,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  manual_string_new = "warn"
  
 diff -ruN a/connector.rs b/connector.rs
---- a/connector.rs	2026-12-29 04:47:53.241351047 +0000
-+++ b/connector.rs	2026-12-29 04:47:53.247663259 +0000
+--- a/connector.rs	2026-12-29 06:29:46.288054995 +0000
++++ b/connector.rs	2026-12-29 06:29:46.299778751 +0000
 @@ -665,16 +665,10 @@
      }
  }
@@ -98,8 +98,8 @@ diff -ruN a/connector.rs b/connector.rs
 +        .build(crate::nova::Connector)
  }
 diff -ruN a/cookie_storage.rs b/cookie_storage.rs
---- a/cookie_storage.rs	2026-12-29 04:47:53.241519444 +0000
-+++ b/cookie_storage.rs	2026-12-29 04:47:53.247702272 +0000
+--- a/cookie_storage.rs	2026-12-29 06:29:46.288262797 +0000
++++ b/cookie_storage.rs	2026-12-29 06:29:46.299911168 +0000
 @@ -11,7 +11,7 @@
  use std::net::IpAddr;
  use std::time::SystemTime;
@@ -142,8 +142,8 @@ diff -ruN a/cookie_storage.rs b/cookie_storage.rs
              // Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
              // If the cookies' name is not empty, output the cookie's name followed by the %x3D ("=") character.
 diff -ruN a/fetch/methods.rs b/fetch/methods.rs
---- a/fetch/methods.rs	2026-12-29 04:47:53.242364467 +0000
-+++ b/fetch/methods.rs	2026-12-29 04:47:53.247876360 +0000
+--- a/fetch/methods.rs	2026-12-29 06:29:46.289039812 +0000
++++ b/fetch/methods.rs	2026-12-29 06:29:46.300726000 +0000
 @@ -284,6 +284,7 @@
  
      // Step 17: Run main fetch given fetchParams.
@@ -153,8 +153,8 @@ diff -ruN a/fetch/methods.rs b/fetch/methods.rs
      if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
          request_body_stream_closer.disarm();
 diff -ruN a/http_loader.rs b/http_loader.rs
---- a/http_loader.rs	2026-12-29 04:47:53.243186689 +0000
-+++ b/http_loader.rs	2026-12-29 04:47:53.247430595 +0000
+--- a/http_loader.rs	2026-12-29 06:29:46.290561212 +0000
++++ b/http_loader.rs	2026-12-29 06:29:46.299351408 +0000
 @@ -79,7 +79,7 @@
  
  use crate::async_runtime::spawn_task;
@@ -269,8 +269,8 @@ diff -ruN a/http_loader.rs b/http_loader.rs
      }
      context
 diff -ruN a/image_cache.rs b/image_cache.rs
---- a/image_cache.rs	2026-12-29 04:47:53.243353666 +0000
-+++ b/image_cache.rs	2026-12-29 04:47:53.247532227 +0000
+--- a/image_cache.rs	2026-12-29 06:29:46.290907632 +0000
++++ b/image_cache.rs	2026-12-29 06:29:46.299513697 +0000
 @@ -96,6 +96,38 @@
          .map_err(|_| "Not a valid SVG document")
  }
@@ -326,7 +326,73 @@ diff -ruN a/image_cache.rs b/image_cache.rs
      cors_status: CorsStatus,
  }
  
-@@ -698,7 +732,8 @@
+@@ -459,6 +493,9 @@
+     evicted_images: HashSet<(LoadKey, DeviceIntSize)>,
+ }
+ 
++/// NOVA OS: photos delivered to the page at once.
++const PHOTOS_AT_ONCE: usize = 32;
++
+ impl KeyCache {
+     fn new() -> Self {
+         KeyCache {
+@@ -467,6 +504,22 @@
+             evicted_images: HashSet::new(),
+         }
+     }
++
++    /// NOVA OS: icons go before photos, which can be hundreds. An icon has no listeners in the page.
++    fn add_waiting(&mut self, image: PendingKey) {
++        let position = match image {
++            PendingKey::Svg(_) => self.waiting_icons(),
++            _ => self.images_pending_keys.len(),
++        };
++        self.images_pending_keys.insert(position, image);
++    }
++
++    fn waiting_icons(&self) -> usize {
++        self.images_pending_keys
++            .iter()
++            .take_while(|image| matches!(image, PendingKey::Svg(_)))
++            .count()
++    }
+ }
+ 
+ #[derive(Debug, Default, MallocSizeOf)]
+@@ -582,14 +635,14 @@
+         }
+         match self.key_cache.cache {
+             KeyCacheState::PendingBatch | KeyCacheState::Processing => {
+-                self.key_cache.images_pending_keys.push_back(pending_image);
++                self.key_cache.add_waiting(pending_image);
+             },
+             KeyCacheState::Ready(ref mut cache) => match cache.pop() {
+                 Some(image_key) => {
+                     self.set_key_and_finish_load(pending_image, image_key);
+                 },
+                 None => {
+-                    self.key_cache.images_pending_keys.push_back(pending_image);
++                    self.key_cache.add_waiting(pending_image);
+                     self.fetch_more_image_keys();
+                 },
+             },
+@@ -619,9 +672,14 @@
+             KeyCacheState::Processing => {
+                 // We can set this now to ready as we have the exclusive write access.
+                 self.key_cache.cache = KeyCacheState::Ready(image_keys);
++                // NOVA OS: all the icons, but few photos. The page runs a program for each photo, and
++                // meanwhile it would not hear that an icon is ready.
+                 let len = min(
+                     self.key_cache.cache.size(),
+-                    self.key_cache.images_pending_keys.len(),
++                    min(
++                        self.key_cache.waiting_icons() + PHOTOS_AT_ONCE,
++                        self.key_cache.images_pending_keys.len(),
++                    ),
+                 );
+                 let images = self
+                     .key_cache
+@@ -698,7 +756,8 @@
  
                  let vector_image = VectorImage {
                      id: key,
@@ -336,9 +402,87 @@ diff -ruN a/image_cache.rs b/image_cache.rs
                      metadata,
                      cors_status: vector_image.cors_status,
                      load_time: pending_load.response_end,
+@@ -1068,6 +1127,24 @@
+             return RasterizationResult::InvalidSvgParameters;
+         };
+ 
++        // NOVA OS: equal `<svg>` elements have the same image. Every one is counted, even when the
++        // image is ready, and the image goes away with the last.
++        let old_mapped_image_id = svg_id.and_then(|svg_id| {
++            let mut map = self.svg_id_image_id_map.lock();
++            let old = map.insert(svg_id, image_id)?;
++            (old != image_id && !map.values().any(|id| *id == old)).then_some(old)
++        });
++
++        if let Some(old_mapped_image_id) = old_mapped_image_id {
++            // NOVA OS: the picture itself stays, for an element that takes it again.
++            store
++                .rasterized_vector_images
++                .remove(&(old_mapped_image_id, requested_size));
++            store
++                .svg_rasterization_task_store
++                .remove_all_for_id(old_mapped_image_id);
++        }
++
+         // This early return relies on the fact that the result of image rasterization cannot
+         // ever be `None`. If that were the case we would need to check whether the entry
+         // in the `HashMap` was `Occupied` or not.
+@@ -1079,20 +1156,6 @@
+             return RasterizationResult::Image(result.clone());
+         }
+ 
+-        if let Some(svg_id) = svg_id &&
+-            let Some(old_mapped_image_id) =
+-                self.svg_id_image_id_map.lock().insert(svg_id, image_id) &&
+-            old_mapped_image_id != image_id
+-        {
+-            store.vector_images.remove(&old_mapped_image_id);
+-            store
+-                .rasterized_vector_images
+-                .remove(&(old_mapped_image_id, requested_size));
+-            store
+-                .svg_rasterization_task_store
+-                .remove_all_for_id(old_mapped_image_id);
+-        }
+-
+         let natural_size = vector_image.svg_tree.size().to_int_size();
+         let natural_tinyskia_size = {
+             let width = natural_size.width().min(MAX_SVG_PIXMAP_DIMENSION);
+@@ -1231,12 +1294,30 @@
+         cors_setting: &Option<CorsSettings>,
+     ) {
+         let mut store = self.store.lock();
++        // NOVA OS: another `<svg>` element may use it.
++        if let Some(ImageResponse::Loaded(Image::Vector(image), _)) = store
++            .completed_loads
++            .get(&(url.clone(), origin.clone(), *cors_setting))
++            .map(|loaded| &loaded.image_response) &&
++            store.vector_images.contains_key(&image.id) &&
++            self.svg_id_image_id_map
++                .lock()
++                .values()
++                .any(|id| *id == image.id)
++        {
++            return;
++        }
+         store.remove_loaded_image(url, origin, cors_setting);
+     }
+ 
+     fn evict_rasterized_image(&self, svg_id: &Uuid) {
+         let mut store = self.store.lock();
+-        if let Some(mapped_image_id) = self.svg_id_image_id_map.lock().remove(svg_id) {
++        let mapped_image_id = {
++            let mut map = self.svg_id_image_id_map.lock();
++            map.remove(svg_id)
++                .filter(|removed| !map.values().any(|id| id == removed))
++        };
++        if let Some(mapped_image_id) = mapped_image_id {
+             store.pending_loads.remove(&mapped_image_id);
+             store.vector_images.remove(&mapped_image_id);
+             let images_to_remove = store
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 04:47:53.243450464 +0000
-+++ b/lib.rs	2026-12-29 04:47:53.247975349 +0000
+--- a/lib.rs	2026-12-29 06:29:46.291085138 +0000
++++ b/lib.rs	2026-12-29 06:29:46.301279942 +0000
 @@ -19,6 +19,7 @@
  pub mod http_loader;
  pub mod image_cache;
@@ -349,7 +493,7 @@ diff -ruN a/lib.rs b/lib.rs
  pub mod resource_thread;
 diff -ruN a/nova.rs b/nova.rs
 --- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 04:47:53.247413034 +0000
++++ b/nova.rs	2026-12-29 06:29:46.299198690 +0000
 @@ -0,0 +1,403 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -755,8 +899,8 @@ diff -ruN a/nova.rs b/nova.rs
 +    client.request(request).await
 +}
 diff -ruN a/request_interceptor.rs b/request_interceptor.rs
---- a/request_interceptor.rs	2026-12-29 04:47:53.243925988 +0000
-+++ b/request_interceptor.rs	2026-12-29 04:47:53.248093581 +0000
+--- a/request_interceptor.rs	2026-12-29 06:29:46.292057997 +0000
++++ b/request_interceptor.rs	2026-12-29 06:29:46.301800192 +0000
 @@ -32,7 +32,8 @@
          let is_for_main_frame = matches!(request.destination, Destination::Document);
          let web_resource_request = WebResourceRequest {
@@ -768,8 +912,8 @@ diff -ruN a/request_interceptor.rs b/request_interceptor.rs
              destination: request.destination,
              referrer_url: request.referrer.to_url().cloned(),
 diff -ruN a/resource_thread.rs b/resource_thread.rs
---- a/resource_thread.rs	2026-12-29 04:47:53.244024025 +0000
-+++ b/resource_thread.rs	2026-12-29 04:47:53.248107168 +0000
+--- a/resource_thread.rs	2026-12-29 06:29:46.292165030 +0000
++++ b/resource_thread.rs	2026-12-29 06:29:46.301865059 +0000
 @@ -67,6 +67,7 @@
  use crate::http_loader::{HttpState, http_redirect_fetch};
  use crate::protocols::ProtocolRegistry;
@@ -831,8 +975,8 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                          &fetch_params.request,
                          &response,
 diff -ruN a/websocket_loader.rs b/websocket_loader.rs
---- a/websocket_loader.rs	2026-12-29 04:47:53.246069876 +0000
-+++ b/websocket_loader.rs	2026-12-29 04:47:53.247370916 +0000
+--- a/websocket_loader.rs	2026-12-29 06:29:46.296283341 +0000
++++ b/websocket_loader.rs	2026-12-29 06:29:46.297713386 +0000
 @@ -15,7 +15,7 @@
  use std::sync::atomic::{AtomicBool, Ordering};
  

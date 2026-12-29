@@ -452,3 +452,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0303](0303-preferiti.md) | Preferiti di NOVA Browser | Approvata per delega, da rivedere |
 | [0304](0304-scaricare-i-file.md) | Scaricare i file dai siti | Approvata per delega, da rivedere |
 | [0305](0305-uso-quotidiano-del-browser.md) | Ingrandire le pagine, nome del sito sempre visibile e server che cambiano connessione | Approvata per delega, da rivedere |
+| [0306](0306-cercare-nella-pagina.md) | Cercare un testo nella pagina | Approvata per delega, da rivedere |
+| [0307](0307-icone-da-altri-file.md) | Icone prese da un file o da un componente della pagina | Approvata per delega, da rivedere |
+| [0308](0308-funzioni-mancanti.md) | Funzioni che i siti si aspettano e Servo non ha | Approvata per delega, da rivedere |

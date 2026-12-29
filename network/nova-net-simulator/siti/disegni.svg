@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs><linearGradient id="tinta"><stop stop-color="rgb(0, 200, 0)"/></linearGradient></defs>
+  <symbol id="quadrato" viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></symbol>
+  <symbol id="sfumato" viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="url(#tinta)"/></symbol>
+</svg>
