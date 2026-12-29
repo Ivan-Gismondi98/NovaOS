@@ -87,7 +87,9 @@ fn truncate_legacy_indirect_mapping_before_free<B: BlockIo>(
 }
 
 struct InodeOwnedBlocks {
-    data: Vec<AbsoluteBN>,
+    /// First block and length of each run, sorted and disjoint. One entry per
+    /// block would need memory proportional to the size of the file.
+    data: Vec<(AbsoluteBN, u32)>,
     metadata: Vec<AbsoluteBN>,
 }
 
@@ -97,6 +99,26 @@ impl InodeOwnedBlocks {
     }
 }
 
+/// Sorts the runs and joins the ones that touch or overlap, so that no block
+/// appears twice.
+fn joined(mut runs: Vec<(AbsoluteBN, u32)>) -> Ext4Result<Vec<(AbsoluteBN, u32)>> {
+    runs.sort_unstable();
+    let mut data: Vec<(AbsoluteBN, u32)> = Vec::new();
+    for (first, count) in runs {
+        // The last block must have a number too.
+        let end = first.checked_add(count)?.raw();
+        if let Some((last, length)) = data.last_mut()
+            && first.raw() <= last.raw() + u64::from(*length)
+            && let Ok(whole) = u32::try_from(end.max(last.raw() + u64::from(*length)) - last.raw())
+        {
+            *length = whole;
+        } else {
+            data.push((first, count));
+        }
+    }
+    Ok(data)
+}
+
 fn inode_owned_blocks<B: BlockIo>(
     fs: &mut Ext4FileSystem,
     block_dev: &mut Jbd2Dev<B>,
@@ -104,20 +126,17 @@ fn inode_owned_blocks<B: BlockIo>(
     inode: &mut Ext4Inode,
 ) -> Ext4Result<InodeOwnedBlocks> {
     ensure_inode_free_is_supported(fs, inode)?;
-    let mut mapped_blocks: Vec<AbsoluteBN> = if inode.uses_extents() {
+    let mut runs: Vec<(AbsoluteBN, u32)> = if inode.uses_extents() {
         // Unwritten extents, which reads skip, own their blocks too.
         let extents = ExtentTree::with_filesystem(inode, fs, inode_num).all_extents(block_dev)?;
-        let mut blocks = Vec::new();
-        for extent in extents {
-            let first = AbsoluteBN::new(extent.start_block());
-            for offset in 0..extent.len() {
-                blocks.push(first.checked_add(offset)?);
-            }
-        }
-        blocks
+        let run = |extent: Ext4Extent| (AbsoluteBN::new(extent.start_block()), extent.len());
+        extents.into_iter().map(run).collect()
     } else {
         crate::indirect::collect_legacy_inode_ownership(fs, block_dev, inode_num, inode)?
             .into_data_blocks()
+            .into_iter()
+            .map(|block| (block, 1))
+            .collect()
     };
     let mut metadata = if inode.uses_extents() {
         ExtentTree::with_filesystem(inode, fs, inode_num).external_node_blocks(block_dev)?
@@ -129,20 +148,22 @@ fn inode_owned_blocks<B: BlockIo>(
     // directory and non-inline symlink mappings. Their payload blocks carry
     // filesystem structure and must be revoked just like external extent
     // nodes before allocator reuse.
-    let mut data = if inode.is_dir() || inode.is_symlink() {
-        metadata.append(&mut mapped_blocks);
-        Vec::new()
-    } else {
-        mapped_blocks
-    };
-    data.sort_unstable();
-    data.dedup();
+    if inode.is_dir() || inode.is_symlink() {
+        for (first, count) in core::mem::take(&mut runs) {
+            for offset in 0..count {
+                metadata.push(first.checked_add(offset)?);
+            }
+        }
+    }
+    let data = joined(runs)?;
     metadata.sort_unstable();
     metadata.dedup();
-    if metadata
-        .iter()
-        .any(|block| data.binary_search(block).is_ok())
-    {
+    let is_data = |block: &AbsoluteBN| {
+        let after = data.partition_point(|(first, _)| first <= block);
+        let run = after.checked_sub(1).and_then(|index| data.get(index));
+        run.is_some_and(|(first, count)| block.raw() - first.raw() < u64::from(*count))
+    };
+    if metadata.iter().any(is_data) {
         return Err(Ext4Error::corrupted().with_operation("inode:owned_block_kind_overlap"));
     }
     Ok(InodeOwnedBlocks { data, metadata })
@@ -153,9 +174,12 @@ fn release_inode_owned_blocks<B: BlockIo>(
     block_dev: &mut Jbd2Dev<B>,
     owned: InodeOwnedBlocks,
 ) -> Ext4Result<()> {
-    for block in owned.data {
-        fs.datablock_cache.invalidate(block);
-        fs.free_block(block_dev, block)?;
+    for (first, count) in owned.data {
+        for offset in 0..count {
+            let block = first.checked_add(offset)?;
+            fs.datablock_cache.invalidate(block);
+            fs.free_block(block_dev, block)?;
+        }
     }
     for block in owned.metadata {
         block_dev.forget_detached_metadata(block)?;

@@ -80,7 +80,8 @@ impl Craft {
             "identificativo = {name}\nnome = {title}\nversione = {version}\neditore = {PUBLISHER}\n\
              descrizione = {description}\nambiente = linux\nfinestre = sì\nmemoria = {memory}\n\
              permesso = documenti: Aprire i tuoi file\n\
-             permesso = modifica-documenti: Salvare i tuoi file\n"
+             permesso = modifica-documenti: Salvare i tuoi file\n\
+             permesso = appunti: Incollare ciò che hai copiato\n"
         )
     }
 

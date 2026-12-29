@@ -51,6 +51,11 @@ pub(crate) enum Object<F> {
     DataDevice,
     /// Gli appunti, offerti al programma.
     DataOffer,
+    /// Gli appunti per chi non ha finestre, o li usa a parte. Le sorgenti sono le stesse, con altri numeri di richiesta.
+    ControlManager,
+    ControlSource(Copied),
+    ControlDevice,
+    ControlOffer,
     /// Dati trascinati sopra una superficie.
     DragOffer(Offered),
 }
@@ -68,10 +73,11 @@ pub(crate) enum Global {
     FrameManager,
     ShapeManager,
     DataManager,
+    ControlManager,
 }
 
 impl Global {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Compositor,
         Self::Subcompositor,
         Self::SharedMemory,
@@ -82,6 +88,7 @@ impl Global {
         Self::FrameManager,
         Self::ShapeManager,
         Self::DataManager,
+        Self::ControlManager,
     ];
 
     pub(crate) fn interface(self) -> (&'static str, u32) {
@@ -96,6 +103,7 @@ impl Global {
             Self::FrameManager => ("org_kde_kwin_server_decoration_manager", 1),
             Self::ShapeManager => ("wp_cursor_shape_manager_v1", 1),
             Self::DataManager => ("wl_data_device_manager", 3),
+            Self::ControlManager => ("ext_data_control_manager_v1", 1),
         }
     }
 
@@ -111,6 +119,7 @@ impl Global {
             Self::FrameManager => Object::FrameManager,
             Self::ShapeManager => Object::ShapeManager,
             Self::DataManager => Object::DataManager,
+            Self::ControlManager => Object::ControlManager,
         }
     }
 }

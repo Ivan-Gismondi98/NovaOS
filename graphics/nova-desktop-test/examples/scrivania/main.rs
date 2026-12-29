@@ -1680,6 +1680,12 @@ fn mario_wordcraft(session: &mut Session) -> Outcome {
         session.line(&format!("tasti {key}"));
     }
     session.line("cambia scritto 150");
+    // Copia ciò che ha scritto e lo incolla di seguito.
+    for keys in ["ctrl a", "ctrl c", "end", "ctrl v"] {
+        session.line(&format!("tasti {keys}"));
+        session.line("riposa 4");
+    }
+    session.line("cambia incollato 150");
     session.line("tasti ctrl s");
     session.line("cambia salva 2000");
     // La finestra di WordCraft si allunga dopo aver letto la cartella.

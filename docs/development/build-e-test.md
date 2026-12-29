@@ -162,7 +162,8 @@ I numeri della memoria possono cambiare. Se la macchina non termina entro 60 sec
 | Opzione | Effetto |
 |---|---|
 | nessuna | Riprende dal disco della volta precedente, in `target/nova/nova-desktop-vero.disco` |
-| `--new` | Cancella quel disco e ricomincia. Serve anche per provare i programmi appena compilati |
+| `--update` | Porta in quel disco i programmi del sistema appena compilati. Utenti, file, scelte e applicazioni scaricate restano. Il disco di prima si conserva accanto, in `disco0.prima`, fino alla volta successiva |
+| `--new` | Cancella quel disco e ricomincia |
 | `--usb` | Parte da una [chiavetta simulata](../boot/avvio-da-chiavetta.md), con un disco tutto suo |
 | `--kvm` | Usa il processore del computer: molto più veloce, vedere [Con il processore reale](#con-il-processore-reale) |
 | `--display <nome>` | Schermo di QEMU, da `qemu-system-x86_64 -display help`. Quello predefinito è `gtk`, che si apre a 1280x800; la finestra si può allargare. Con `sdl` i clic possono finire altrove, vedere sotto |
@@ -350,7 +351,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `linux-rete` | Programmi per Linux che usano la rete, i nomi e le attese su molte connessioni insieme |
 | `linux-segnali` | Segnali ricevuti, attesi e inviati tra programmi per Linux e tra i loro thread |
 | `linux-shell` | La shell e alcuni comandi di Ubuntu eseguono uno script |
-| `wordcraft` | Il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`, altrimenti si tralascia |
+| `wordcraft` | Il programma ufficiale [WordCraft](../apps/artcraft.md) si apre, riceve del testo, lo copia e lo incolla, e salva un documento, riletto poi su Linux. Serve prima `cargo nova craft wordcraft --test`, altrimenti si tralascia |
 | `claude-code` | Il programma ufficiale [Claude Code](../apps/claude-code.md) si apre in RustyTerminal, riceve del testo e chiede l'accesso. Serve prima `cargo nova claude-code`, altrimenti si tralascia |
 | `linux-finestre` | Un programma per Linux con una [finestra propria](../compat/programmi-linux.md#finestre): testo, appunti, trascinamento, puntatore, tocco, menu, dimensioni e chiusura |
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |

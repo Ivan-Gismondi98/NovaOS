@@ -10,7 +10,7 @@
 
 | Applicazione | Versione | In NOVA OS |
 |---|---|---|
-| WordCraft, documenti | 0.22.0 | In QEMU si apre, scrive e salva |
+| WordCraft, documenti | 0.22.0 | In QEMU si apre, scrive, copia, incolla e salva |
 
 Le altre diciassette aprono la loro finestra su Linux con lo stesso componente grafico, e non sono ancora state provate in NOVA OS. Nessun pacchetto è pubblicato: ognuno lo prepara sul proprio computer.
 
@@ -34,6 +34,7 @@ Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta
 
 - **Installazione.** In NOVA OS aperto con `cargo nova desktop` è in [RustyStore](rustystore.md#applicazioni-preparate-su-questo-computer), se il pacchetto è pronto.
 - **Documenti.** WordCraft chiede di aprire e di salvare i tuoi file: vede solo la cartella Documenti e la propria.
+- **Copia e incolla.** Con Ctrl+C e Ctrl+V. Il pulsante «Incolla» della barra richiede anche il permesso di leggere gli appunti, che WordCraft chiede al primo avvio.
 - **Memoria.** Può usarne fino a 1,5 GB; la quantità si legge prima di installare.
 - **Rete.** Non la riceve, quindi non controlla da sola se c'è una versione nuova.
 

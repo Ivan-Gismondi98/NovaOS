@@ -1,12 +1,13 @@
 //! Finestre del programma: la presa del protocollo Wayland, dietro cui ci sono il traduttore e il servizio grafico di
 //! NOVA OS.
 //!
-//! Passano da qui anche gli appunti: il servizio grafico decide quando il programma li può leggere.
+//! Passano da qui anche gli appunti: il servizio grafico decide quando il programma li può leggere, e lo decide guardando
+//! le sue finestre. Chi copia e incolla da un'altra connessione, che non ne ha, usa quindi quella delle finestre.
 //!
 //! Gli eventi si elaborano quando il programma legge o attende: finché calcola senza farlo, la sua finestra non risponde.
 
 use alloc::collections::VecDeque;
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -46,17 +47,22 @@ const EMPTY: Rect = Rect {
 };
 
 /// Connessione del programma, con le sue finestre.
-pub(crate) struct Screen(RefCell<State>);
+pub(crate) struct Screen(Rc<RefCell<State>>);
+
+/// L'ultima connessione del programma che ha aperto una finestra.
+#[derive(Clone, Default)]
+pub(crate) struct Windowed(Rc<RefCell<Weak<RefCell<State>>>>);
 
 struct State {
+    windowed: Windowed,
     display: Rc<Display>,
     /// I file scambiati con il programma: memoria oppure flussi.
     server: Server<Rc<Open>>,
     windows: Vec<Shown>,
     /// Eventi arrivati mentre si attendevano gli appunti.
     postponed: VecDeque<(WindowId, EventKind)>,
-    /// Testi che il programma sta copiando, e se sono password.
-    copied: Vec<(Rc<Open>, bool)>,
+    /// Testi che il programma sta copiando, da quale sorgente e se sono password.
+    copied: Vec<(Rc<Open>, u32, bool)>,
     /// Testi che il programma sta incollando, e quanti byte ha già ricevuto.
     pasted: Vec<(Rc<Open>, Vec<u8>, usize)>,
     /// Il servizio grafico non c'è più.
@@ -74,9 +80,10 @@ struct Shown {
 }
 
 impl Screen {
-    pub(crate) fn open(door: &Door) -> Result<Self, Errno> {
+    pub(crate) fn open(door: &Door, windowed: &Windowed) -> Result<Self, Errno> {
         let channel = door.open().map_err(|_| Errno::Refused)?;
-        Ok(Self(RefCell::new(State {
+        Ok(Self(Rc::new(RefCell::new(State {
+            windowed: windowed.clone(),
             display: Rc::new(Display(channel)),
             server: Server::default(),
             windows: Vec::new(),
@@ -84,7 +91,7 @@ impl Screen {
             copied: Vec::new(),
             pasted: Vec::new(),
             is_over: false,
-        })))
+        }))))
     }
 
     /// Byte e file inviati dal programma.
@@ -104,6 +111,9 @@ impl Screen {
         };
         state.server.receive(data, files, nova_rt::now(), &read);
         state.settle();
+        if !state.windows.is_empty() {
+            *state.windowed.0.borrow_mut() = Rc::downgrade(&self.0);
+        }
         Ok(data.len())
     }
 
@@ -212,7 +222,12 @@ impl State {
             self.is_over |= self.execute(action).is_err();
         }
         while let Some(file) = self.server.take_paste() {
-            match self.clipboard() {
+            let main = self.main();
+            let text = match &main {
+                Some(main) => main.borrow_mut().clipboard(),
+                None => self.clipboard(),
+            };
+            match text {
                 Ok(text) => self.pasted.push((file, text, 0)),
                 Err(_) => self.is_over = true,
             }
@@ -221,6 +236,16 @@ impl State {
         for shown in &mut self.windows {
             self.is_over |= shown.draw(&self.display, &self.server).is_err();
         }
+    }
+
+    /// La connessione con le finestre, se è un'altra.
+    fn main(&self) -> Option<Rc<RefCell<Self>>> {
+        let main = self
+            .windows
+            .is_empty()
+            .then(|| self.windowed.0.borrow().upgrade());
+        // Questa è già in uso, quindi non può essere lei.
+        main.flatten().filter(|main| main.try_borrow_mut().is_ok())
     }
 
     /// Il testo degli appunti, vuoto se il programma non li può leggere. Attende la risposta: spesso chi incolla guarda
@@ -250,10 +275,15 @@ impl State {
     /// Fa proseguire i testi copiati e incollati. Vero se il programma ha qualcosa di nuovo da leggere.
     fn move_texts(&mut self) -> bool {
         let mut is_new = false;
+        let main = self.main();
+        let display = main.map_or_else(
+            || Rc::clone(&self.display),
+            |main| Rc::clone(&main.borrow().display),
+        );
         // Quando il programma chiude il file, il testo è completo.
-        for (file, is_secret) in self
+        for (file, source, is_secret) in self
             .copied
-            .extract_if(.., |(file, _)| Rc::strong_count(file) == 1)
+            .extract_if(.., |(file, ..)| Rc::strong_count(file) == 1)
         {
             let length = file.memory().map_or(0, |file| file.length());
             let mut text = vec![0; length.min(MAX_CLIPBOARD as u64 + 1) as usize];
@@ -267,7 +297,8 @@ impl State {
                 Clipboard::copy
             };
             // Un testo troppo lungo non si copia.
-            self.is_over |= !text.is_empty() && copy(&self.display, &text).is_err();
+            self.is_over |= !text.is_empty() && copy(&display, &text).is_err();
+            self.server.finish_copy(source);
         }
         self.pasted.retain_mut(|(file, text, sent)| {
             while *sent < text.len() {
@@ -324,7 +355,7 @@ impl State {
             Action::Copy { source, is_secret } => {
                 let file = Open::in_memory(Rc::default());
                 self.server.collect(source, Rc::clone(&file));
-                self.copied.push((file, is_secret));
+                self.copied.push((file, source, is_secret));
             }
             Action::SetCursor(id, cursor) => {
                 display.send(&Request::SetCursor(id, cursor), None)?;

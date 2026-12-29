@@ -24,7 +24,7 @@ impl Local {
         match path {
             wayland::SOCKET => {
                 let door = services.display.as_ref().ok_or(Errno::NotFound)?;
-                Screen::open(door).map(|screen| Self::Screen(Box::new(screen)))
+                Screen::open(door, &services.windowed).map(|screen| Self::Screen(Box::new(screen)))
             }
             pulse::SOCKET => {
                 let audio = services.audio.as_ref().ok_or(Errno::NotFound)?;
