@@ -158,7 +158,7 @@ impl Linux {
         }
     }
 
-    /// Nome di una presa locale. Vuoto se non è un percorso.
+    /// Nome di una presa locale: un percorso, o uno zero seguito da altri byte. Può essere vuoto.
     fn local_name(&self, address: u64, length: u64) -> Result<Vec<u8>, Errno> {
         /// `sockaddr_un`.
         const LONGEST: u64 = 110;
@@ -167,25 +167,31 @@ impl Linux {
         if u64::from(u16::from_le_bytes(*family)) != LOCAL {
             return Err(Errno::NoFamily);
         }
+        if path.first() == Some(&0) {
+            return Ok(path.to_vec());
+        }
         let path = path.split(|byte| *byte == 0).next();
         Ok(path.unwrap_or_default().to_vec())
     }
 
-    /// Esistono solo le prese di finestre, suono e portale. A quelle dei programmi non risponde nessuno.
-    fn connect_local(&mut self, open: &Open, address: u64, length: u64) -> Result<u64, Errno> {
+    /// Raggiunge le prese di finestre, suono e portale, e quelle offerte da questo processo o da chi lo ha avviato.
+    fn connect_local(&mut self, open: &Rc<Open>, address: u64, length: u64) -> Result<u64, Errno> {
         let Source::Local(local) = &open.source else {
             return Err(Errno::NotSocket);
         };
-        let path = self.local_name(address, length)?;
+        let mut path = self.local_name(address, length)?;
         if local.get().is_some() {
             return Err(Errno::AlreadyConnected);
         }
         let new = match Local::open(&path, &self.files) {
             Err(Errno::NotFound) if !path.is_empty() => {
-                let path = self.files.resolve(HERE, &path)?;
-                let file = self.files.open(path, flags::READ_ONLY)?;
-                self.files.close(file)?;
-                return Err(Errno::Refused);
+                if path[0] != 0 {
+                    path = self.files.resolve(HERE, &path)?;
+                    let file = self.files.open(path.clone(), flags::READ_ONLY)?;
+                    self.files.close(file)?;
+                }
+                let number = self.processes.number;
+                return self.files.reach(open, &path, number).map(|()| 0);
             }
             new => new?,
         };
@@ -193,30 +199,30 @@ impl Linux {
         Ok(0)
     }
 
-    /// Un programma può offrire una presa agli altri, di solito per accorgersi di essere già aperto. In NOVA OS gli altri
-    /// non la vedono, quindi resta in attesa. Il suo file esiste, perché può volerne cambiare i permessi.
-    fn bind_local(&mut self, open: &Open, address: u64, length: u64) -> Result<u64, Errno> {
+    /// Un programma può offrire una presa ai processi che avvia. Le altre applicazioni non la vedono. Il suo file esiste,
+    /// perché può volerne cambiare i permessi.
+    fn bind_local(&mut self, open: &Rc<Open>, address: u64, length: u64) -> Result<u64, Errno> {
         let Source::Local(local) = &open.source else {
             return Err(Errno::NotSocket);
         };
-        let path = self.local_name(address, length)?;
+        let mut path = self.local_name(address, length)?;
         if local.get().is_some() {
             return Err(Errno::Invalid);
         }
-        if !path.is_empty() {
-            let path = self.files.resolve(HERE, &path)?;
+        if path.first().is_some_and(|first| *first != 0) {
+            path = self.files.resolve(HERE, &path)?;
             let options = flags::WRITE_ONLY | flags::CREATE | flags::NEW;
             let file = self
                 .files
-                .open(path, options)
+                .open(path.clone(), options)
                 .map_err(|error| match error {
                     Errno::Exists => Errno::AddressInUse,
                     error => error,
                 })?;
             self.files.close(file)?;
         }
-        local.get_or_init(|| Local::Offered);
-        Ok(0)
+        let number = self.processes.number;
+        self.files.offer(open, path, number).map(|()| 0)
     }
 
     /// Invia byte e file a una presa locale, che prende sempre tutto.
@@ -503,11 +509,10 @@ impl Linux {
     }
 
     pub(super) fn listen_on(&mut self, file: u64) -> Result<u64, Errno> {
-        if let Source::Local(local) = &self.files.get(file)?.source {
-            return match local.get() {
-                Some(Local::Offered) => Ok(0),
-                _ => Err(Errno::Invalid),
-            };
+        match &self.files.get(file)?.source {
+            Source::Door(_) => return Ok(0),
+            Source::Local(_) => return Err(Errno::Invalid),
+            _ => {}
         }
         self.files
             .with_socket(file, 0, |socket, network, _| socket.listen(network))
@@ -522,11 +527,21 @@ impl Linux {
         options: u64,
     ) -> Result<u64, Errno> {
         let open = self.files.get(file)?;
-        if let Source::Local(local) = &open.source {
-            return match local.get() {
-                Some(Local::Offered) if open.waits() => self.pause_for(file, INPUT, None),
-                Some(Local::Offered) => Err(Errno::TryAgain),
-                _ => Err(Errno::Invalid),
+        if let Source::Door(_) | Source::Local(_) = &open.source {
+            return match self.files.accept_link(&open, options) {
+                Err(Errno::TryAgain) if open.waits() => self.pause_for(file, INPUT, None),
+                Err(error) => Err(error),
+                Ok(new) => {
+                    // Chi si collega non ha un nome: solo la famiglia.
+                    let result = match target {
+                        0 => Ok(0),
+                        _ => self.socket_name(new, target, length, true),
+                    };
+                    if result.is_err() {
+                        self.files.close(new)?;
+                    }
+                    result.map(|_| new)
+                }
             };
         }
         let (new, remote) = match self.files.accept(file, options) {
@@ -551,8 +566,8 @@ impl Linux {
         length: u64,
         is_remote: bool,
     ) -> Result<u64, Errno> {
-        if let Source::Link(_) = &self.files.get(file)?.source {
-            // Non ha un nome: solo la famiglia.
+        if let Source::Link(_) | Source::Door(_) = &self.files.get(file)?.source {
+            // Il nome non si riporta: solo la famiglia.
             let count = self.read_number(length)?.min(2);
             self.memory
                 .write(target, count.into())?
@@ -597,7 +612,7 @@ impl Linux {
         let open = self.files.get(file)?;
         match &open.source {
             Source::Socket(socket) => Ok(!socket.is_stream),
-            Source::Link(_) | Source::Local(_) => Ok(false),
+            Source::Link(_) | Source::Local(_) | Source::Door(_) => Ok(false),
             _ => Err(Errno::NotSocket),
         }
     }
@@ -970,10 +985,8 @@ impl Linux {
                 socket.is_listening(),
             ),
             Source::Link(link) => (link.kind as u64, LOCAL, false),
-            Source::Local(local) => {
-                let listens = matches!(local.get(), Some(Local::Offered));
-                (STREAM, LOCAL, listens)
-            }
+            Source::Local(_) => (STREAM, LOCAL, false),
+            Source::Door(_) => (STREAM, LOCAL, true),
             _ => return Err(Errno::NotSocket),
         };
         let value = match (level, name) {

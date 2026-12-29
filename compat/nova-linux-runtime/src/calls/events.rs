@@ -6,10 +6,11 @@ use core::time::Duration;
 
 use nova_linux_abi::Errno;
 
-use super::{Linux, MAX_PARTS, duration};
+use super::{HERE, Linux, MAX_PARTS, duration};
 use crate::files::{BROKEN, ENDED, Files, HUNG_UP, INPUT, MAX_FILES, OUTPUT, Source};
 use crate::polls::{Change, Poll};
 use crate::threads::is_past;
+use crate::timers::Timer;
 
 /// Byte di un evento di `epoll`, senza spazi tra i campi.
 const EVENT: usize = 12;
@@ -39,6 +40,7 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         let deadline = self.thread.progress.deadline(|| Ok(timeout))?;
+        self.files.look();
         let mut ready = 0;
         let mut pending = Vec::new();
         for entry in self.memory.write(list, count * 8)?.as_chunks_mut::<8>().0 {
@@ -73,6 +75,7 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         let deadline = self.thread.progress.deadline(|| Ok(timeout))?;
+        self.files.look();
         let length = 8 * count.div_ceil(64);
         let mut wanted = Vec::new();
         for address in sets {
@@ -129,6 +132,77 @@ impl Linux {
         self.files.add(counter, options & !ONE_AT_A_TIME)
     }
 
+    /// Una sveglia, con uno degli orologi noti.
+    pub(super) fn create_timer(&mut self, clock: u64, options: u64) -> Result<u64, Errno> {
+        super::clock(clock)?;
+        self.files.add(Source::Timer(Timer::new(clock)), options)
+    }
+
+    /// Intervallo e tempo che manca, come li scrive `timerfd_gettime`.
+    pub(super) fn read_timer(&mut self, file: u64, target: u64) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
+        let Source::Timer(timer) = &open.source else {
+            return Err(Errno::Invalid);
+        };
+        let [rest, interval] = timer.rest();
+        let words = [interval, rest].map(|time| [time.as_secs(), time.subsec_nanos().into()]);
+        self.memory.write_words(target, words.as_flattened())?;
+        Ok(0)
+    }
+
+    /// `is_absolute` se la scadenza è un'ora e non un'attesa.
+    pub(super) fn change_timer(&mut self, arguments: [u64; 4]) -> Result<u64, Errno> {
+        const ABSOLUTE: u64 = 1;
+        let [file, options, new, old] = arguments;
+        let open = self.files.get(file)?;
+        let Source::Timer(timer) = &open.source else {
+            return Err(Errno::Invalid);
+        };
+        // La seconda opzione avvisa se cambia l'ora, che qui non cambia mentre un programma attende.
+        if options & !(ABSOLUTE | 2) != 0 {
+            return Err(Errno::Invalid);
+        }
+        let interval = duration(self.memory.read_words(new)?)?;
+        let time = duration(self.memory.read_words(new.wrapping_add(16))?)?;
+        if old != 0 {
+            self.read_timer(file, old)?;
+        }
+        let next = match time {
+            Duration::ZERO => None,
+            time if options & ABSOLUTE != 0 => {
+                let rest = time.saturating_sub(super::clock(timer.clock)?);
+                nova_rt::now().checked_add(rest)
+            }
+            time => nova_rt::now().checked_add(time),
+        };
+        timer.set(next, interval);
+        self.files.changed.set(true);
+        Ok(0)
+    }
+
+    pub(super) fn add_watch(&mut self, file: u64, path: u64, options: u64) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
+        let Source::Watcher(watcher) = &open.source else {
+            return Err(Errno::Invalid);
+        };
+        let path = self.memory.read_path(path)?;
+        let path = self.files.resolve(HERE, &path)?;
+        let number = watcher.add(&mut self.files, path, options)?;
+        // Chi attende deve sapere quando guardare.
+        self.files.changed.set(true);
+        Ok(number)
+    }
+
+    pub(super) fn remove_watch(&mut self, file: u64, number: u64) -> Result<u64, Errno> {
+        let open = self.files.get(file)?;
+        let Source::Watcher(watcher) = &open.source else {
+            return Err(Errno::Invalid);
+        };
+        watcher.remove(number)?;
+        self.files.changed.set(true);
+        Ok(0)
+    }
+
     pub(super) fn change_poll(
         &mut self,
         poll: u64,
@@ -183,6 +257,7 @@ impl Linux {
         // Prima di comunicare eventi che poi andrebbero persi.
         self.memory.write(target, limit * EVENT as u64)?;
         let deadline = self.thread.progress.deadline(|| Ok(timeout))?;
+        self.files.look();
         let ready = poll.collect(&self.files, limit as usize, false);
         if ready.is_empty() && !is_past(deadline) {
             self.pause = Some(Files::pause(poll.waited(), deadline));

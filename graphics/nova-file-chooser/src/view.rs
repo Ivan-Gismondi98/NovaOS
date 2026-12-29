@@ -8,6 +8,7 @@ use crate::chooser::Chooser;
 
 pub const TITLE: &str = "Scegli un file";
 pub const SAVE_TITLE: &str = "Salva un file";
+pub const FOLDER_TITLE: &str = "Scegli una cartella";
 /// Dimensioni iniziali e minime della finestra, in punti.
 pub const SIZE: (u32, u32) = (760, 540);
 pub const MINIMUM: (u32, u32) = (480, 380);
@@ -52,6 +53,7 @@ impl Chooser {
     fn title(&self) -> &'static str {
         match self.draft {
             Some(_) => SAVE_TITLE,
+            None if self.wants_folder => FOLDER_TITLE,
             None => TITLE,
         }
     }
@@ -80,6 +82,9 @@ impl Chooser {
         let search = Node::field(SEARCH, "Cerca qui", "Cerca qui", &self.search);
         let owner = &self.owner;
         let explanation = match self.draft {
+            _ if self.wants_folder => format!(
+                "«{owner}» può già usare i tuoi documenti: apri la cartella che deve usare, poi sceglila."
+            ),
             _ if self.wants_path => match self.draft {
                 Some(_) => format!(
                     "«{owner}» può già usare i tuoi documenti: scegli dove creerà il file e con che nome."
@@ -112,7 +117,7 @@ impl Chooser {
                 !draft.name.text().trim().is_empty(),
                 AROUND + FIELD,
             ),
-            None => ("Scegli", self.chosen.is_some(), AROUND),
+            None => ("Scegli", self.wants_folder || self.chosen.is_some(), AROUND),
         };
         let field = self.draft.as_ref().map(|draft| {
             Node::field(NAME, "Nome del file", "Nome del file", &draft.name).width(Length::Fill)
@@ -195,6 +200,7 @@ impl Chooser {
                 )
             }
             (Some(_), 0) => "Nessun elemento con questo nome.".into(),
+            _ if self.wants_folder => format!("Sceglierai «{}».", self.path()),
             (None, 0) if self.hidden == 0 => "Questa cartella è vuota.".into(),
             (None, 0) => "Qui non c'è nessun file adatto.".into(),
             (_, items) => format!("{}.", count(items)),

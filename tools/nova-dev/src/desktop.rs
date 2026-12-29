@@ -535,6 +535,7 @@ pub(crate) const CHECKS_OF_CRAFTS: [Check; crafts::CRAFTS.len()] = [
     check_craft::<16>,
     check_craft::<17>,
     check_craft::<18>,
+    check_craft::<19>,
 ];
 
 pub(crate) fn check_claude_code(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

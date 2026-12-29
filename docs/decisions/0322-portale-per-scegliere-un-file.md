@@ -40,7 +40,7 @@ Il servizio si raggiunge con D-Bus, un sistema di messaggi tra programmi.
 
 ## Limiti
 
-- Non si sceglie una cartella, e si apre un file alla volta, come nella decisione 0321.
+- Una cartella si sceglie dalla [decisione 0326](0326-file-osservati-sveglie-e-prese.md) in poi. Si apre un file alla volta, come nella decisione 0321.
 - Valgono al massimo quattro finestre chieste insieme dallo stesso programma. La finestra di sistema è comunque una sola.
 - Non si scambiano file aperti attraverso la presa.
 

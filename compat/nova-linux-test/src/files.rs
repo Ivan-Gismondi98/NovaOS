@@ -3,7 +3,9 @@
 
 use std::ffi::{CStr, c_long};
 use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{
+    BufRead, BufReader, BufWriter, ErrorKind, IoSlice, IoSliceMut, Read, Seek, SeekFrom, Write,
+};
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -22,14 +24,19 @@ const EXISTS: i32 = 17;
 const IN_USE: i32 = 98;
 const REFUSED: i32 = 111;
 
-/// Una presa offerta agli altri programmi: esiste, ma nessuno si collega.
+/// Una presa con un nome esiste come file, e lo stesso programma può raggiungerla.
 fn check_offered_socket() -> io::Result<()> {
     let path = "lavoro/presa";
     assert_eq!(code(UnixStream::connect(path)), NOT_FOUND);
     let listener = UnixListener::bind(path)?;
     fs::set_permissions(path, Permissions::from_mode(0o600))?;
     assert_eq!(code(UnixListener::bind(path)), IN_USE);
-    assert_eq!(code(UnixStream::connect(path)), REFUSED);
+    let mut near = UnixStream::connect(path)?;
+    let (mut far, _) = listener.accept()?;
+    near.write_all(b"prova")?;
+    let mut text = [0; 5];
+    far.read_exact(&mut text)?;
+    assert_eq!(&text, b"prova");
     // Uno spostamento che non deve sostituire nulla.
     fs::write("lavoro/altro", "")?;
     let move_new = |to: &CStr| {
@@ -50,6 +57,35 @@ fn check_offered_socket() -> io::Result<()> {
     assert_eq!(code(UnixListener::bind(same)), IN_USE);
     listener.set_nonblocking(true)?;
     assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    drop(listener);
+    assert_eq!(code(UnixStream::connect(path)), REFUSED);
+    fs::remove_file(path)
+}
+
+/// Un file riceve e consegna un elenco di parti in una volta sola: certi programmi non ripetono la chiamata.
+fn check_parts(path: &Path) -> io::Result<()> {
+    const WRITE_AT: c_long = 296;
+    let mut file = OpenOptions::new();
+    let mut file = file.read(true).write(true).create_new(true).open(path)?;
+    let parts = ["uno", "", "due", "tre"].map(|part| IoSlice::new(part.as_bytes()));
+    assert_eq!(file.write_vectored(&parts)?, 9);
+    // SAFETY: `IoSlice` ha la forma che la chiamata si aspetta.
+    let written = unsafe {
+        syscall(
+            WRITE_AT,
+            file.as_raw_fd(),
+            parts.as_ptr(),
+            4_usize,
+            3_usize,
+            0_usize,
+        )
+    };
+    assert_eq!(written, 9);
+    file.seek(SeekFrom::Start(0))?;
+    let (mut first, mut rest) = ([0; 4], [0; 20]);
+    let mut parts = [IoSliceMut::new(&mut first), IoSliceMut::new(&mut rest)];
+    assert_eq!(file.read_vectored(&mut parts)?, 12);
+    assert_eq!((&first, &rest[..8]), (b"unou", &b"noduetre"[..]));
     fs::remove_file(path)
 }
 
@@ -58,6 +94,7 @@ pub(crate) fn check() -> io::Result<()> {
     fs::create_dir_all("lavoro/interna")?;
     fs::create_dir_all("/dati/lavoro/interna")?;
     check_offered_socket()?;
+    check_parts("lavoro/parti.txt".as_ref())?;
     fs::write("lavoro/uno.txt", "uno")?;
     assert_eq!(
         fs::read_to_string("/dati/./lavoro/interna/../uno.txt")?,
@@ -243,6 +280,19 @@ fn check_descriptors() -> io::Result<()> {
     let status = fs::read_to_string("/proc/self/stat")?;
     assert!(status.starts_with(&format!("{} (", process::id())));
     assert!(fs::write("/proc/self/statm", "0").is_err());
+    // Un indirizzo dello stack sta in una delle parti che si possono modificare.
+    let place = (&raw const status).addr();
+    let map = fs::read_to_string("/proc/self/maps")?;
+    let found = map.lines().find(|line| {
+        let range = line
+            .split(' ')
+            .next()
+            .and_then(|range| range.split_once('-'));
+        let (start, end) = range.unwrap();
+        let [start, end] = [start, end].map(|text| usize::from_str_radix(text, 16).unwrap());
+        (start..end).contains(&place)
+    });
+    assert!(found.unwrap().contains(" rw-p "));
     let program = Command::new("/proc/self/exe").arg("codice").status()?;
     assert_eq!(program.code(), Some(7));
     Ok(())

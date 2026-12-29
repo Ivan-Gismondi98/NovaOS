@@ -30,9 +30,9 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `close_range`, `read`, `readv`, `pread64`, `preadv`, `preadv2`, `write`, `writev`, `pwrite64`, `pwritev`, `pwritev2`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 64 file aperti insieme per cartella concessa. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
-| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `epoll_pwait2`, `eventfd`, `eventfd2` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture |
-| Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo coppie già collegate, vedere [Programmi che collaborano](#programmi-che-collaborano), e la presa delle [finestre](#finestre) |
+| File aperti | `open`, `openat`, `creat`, `close`, `close_range`, `read`, `readv`, `pread64`, `preadv`, `preadv2`, `write`, `writev`, `pwrite64`, `pwritev`, `pwritev2`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 64 file aperti insieme per cartella concessa. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. Un elenco di parti si trasferisce per intero solo con i file; altrove passa la prima, e il programma ripete la chiamata. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
+| Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `epoll_pwait2`, `eventfd`, `eventfd2`, `timerfd_create`, `timerfd_settime`, `timerfd_gettime`, `inotify_init`, `inotify_init1`, `inotify_add_watch`, `inotify_rm_watch` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture. Per `inotify` vedere [File osservati](#file-osservati) |
+| Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo flussi, coppie già collegate e prese con un nome della stessa applicazione, vedere [Programmi che collaborano](#programmi-che-collaborano), e la presa delle [finestre](#finestre) |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat`, `link`, `linkat`, `symlink`, `symlinkat`, `statfs`, `fstatfs` | I dischi non hanno collegamenti: crearne uno dà `EPERM`. `statfs` indica lo spazio del disco |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
 | Attributi dei file | `listxattr`, `getxattr`, `setxattr`, `removexattr` e le varianti con `l` e `f` | L'elenco è sempre vuoto, il resto dà `EOPNOTSUPP`, come su un disco che non li conosce |
@@ -70,6 +70,7 @@ Limiti:
 I processi di una stessa applicazione possono dividersi il lavoro, come fanno RSCode e VSCodium. Le scelte e i limiti sono nella decisione [0323](../decisions/0323-programmi-che-collaborano.md).
 
 - `socketpair` crea flussi, messaggi e pacchetti, che conservano i propri confini. Un messaggio può portare file aperti con `SCM_RIGHTS`: memoria, flussi, altre coppie di prese e file delle cartelle.
+- Una presa con un nome, creata con `bind`, si raggiunge dal processo che l'ha offerta e da quelli che ha avviato dopo.
 - `SO_PEERCRED` e `SO_PASSCRED` dicono quale processo invia.
 - Un `futex` in memoria condivisa vale tra processi diversi.
 - Nessuno può raggiungere un processo di un'altra applicazione: servono file aperti ricevuti da chi li ha già.
@@ -84,6 +85,12 @@ La memoria resta in comune finché uno dei due non la modifica, una pagina alla 
 
 Un programma collegato in modo dinamico indica un altro programma, di solito `/lib64/ld-linux-x86-64.so.2`, che ne carica le librerie. Il traduttore li mette in memoria entrambi e fa partire il secondo, come Linux. NOVA OS non fornisce queste librerie: chi avvia il programma gli concede le cartelle in cui le cerca, per Ubuntu `/lib64` e `/lib/x86_64-linux-gnu`. Funzionano `glibc` e `musl`.
 
+## File osservati
+
+`inotify` avvisa un programma quando cambia un file o il contenuto di una cartella. Il servizio dei file di NOVA OS non invia questi avvisi, quindi il traduttore confronta ogni tanto ciò che c'è con ciò che c'era: vedere la decisione [0326](../decisions/0326-file-osservati-sveglie-e-prese.md). Un cambiamento si scopre dopo circa un secondo; chi osserva migliaia di file aspetta di più.
+
+Letture, aperture e cambi di permessi non si segnalano. Di due cambiamenti vicini si può vedere solo il risultato.
+
 ## Rete
 
 Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [servizio di rete](../network/servizio-di-rete.md); senza, `socket` dà `EACCES`. Valgono le regole di ogni altro programma: permessi, numero di connessioni, limiti sulla rete locale e sulle connessioni in ingresso. I programmi che avvia ricevono un canale proprio, con gli stessi diritti.
@@ -93,7 +100,7 @@ Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [s
 Limiti:
 
 - ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 191 in tutto: con una ventina di processi insieme `fork` può rispondere `EMFILE`;
-- una presa locale offerta agli altri programmi esiste, ma nessuno la vede: `accept` attende senza fine, e chi si collega è rifiutato;
+- una presa con un nome vale solo per i flussi; chi è stato avviato prima di `bind`, chi ha avviato il processo e le altre applicazioni trovano il file, ma la connessione è rifiutata;
 - prese di rete ed `epoll` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono. Di un `eventfd` ricevono una copia, che poi cambia da sola;
 - la porta locale scelta con `bind` prima di `connect` si ignora;
 - una porta TCP occupata si scopre con `listen`, non con `bind`;
@@ -109,6 +116,7 @@ Di sé stesso, e di nessun altro, un programma trova:
 |---|---|
 | `/proc/self/exe` | Il programma: si legge, e si può eseguire di nuovo |
 | `/proc/self/fd/N`, `/dev/fd/N`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr` | Un file già aperto. Un file di un disco si riapre dal suo percorso, il resto è lo stesso flusso |
+| `/proc/self/maps` | Indirizzi in uso e permessi, senza i nomi dei file. `glibc` vi cerca i limiti dello stack |
 | `/proc/self/stat`, `/proc/self/statm` | Nome, memoria e tempo del processore. Ciò che NOVA OS non misura vale zero |
 | `/proc/version`, `/sys/devices/system/cpu/online` | Le risposte di `uname`, e i processori disponibili |
 
@@ -172,13 +180,12 @@ Limiti:
 
 - niente X11, OpenGL e blocco del puntatore. Vulkan funziona solo se il pacchetto contiene un componente che disegna con il processore, come per [WordCraft](../apps/artcraft.md);
 - non si trascina tra finestre diverse, né verso le applicazioni di NOVA OS o da queste;
-- dalla finestra per i file non si sceglie una cartella, né più file insieme; i messaggi affidati a `zenity` non si mostrano;
+- dalla finestra per i file se ne sceglie uno alla volta; i messaggi affidati a `zenity` non si mostrano;
 - immagini e testi con formattazione si copiano solo dentro lo stesso programma;
 - un menu non può uscire dalla finestra: si sposta o si accorcia;
 - le finestre appartengono al processo che si è collegato, non a quelli che avvia;
 - se il servizio grafico si interrompe, il programma perde la connessione;
-- la forma del puntatore è una di quelle di NOVA OS;
-- `inotify` manca: un programma non si accorge dei file cambiati da altri.
+- la forma del puntatore è una di quelle di NOVA OS.
 
 ## Prove
 

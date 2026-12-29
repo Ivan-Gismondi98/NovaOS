@@ -33,7 +33,7 @@ pub use paths::{MAX_PATH, Paths, Place, absolute};
 pub use records::{FileKind, FileRecord, push_entry};
 pub use sound::{Frame, Samples, SoundFormat, SoundReader, SoundWriter};
 pub use stack::{Auxiliary, Start, TooLong};
-pub use system::{ProcessRecord, descriptor, own_path, system_file};
+pub use system::{ProcessRecord, descriptor, memory_map, own_path, system_file};
 pub use wake::WakeRule;
 
 /// Byte di una pagina.

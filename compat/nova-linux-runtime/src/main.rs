@@ -26,6 +26,8 @@ mod sockets;
 mod sound;
 mod startup;
 mod threads;
+mod timers;
+mod watches;
 mod wayland;
 
 use alloc::rc::Rc;
@@ -92,7 +94,7 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     let terminal = terminal.and_then(|channel| Terminal::connect(channel).ok());
     let terminal = terminal.map(Rc::new);
     if display.is_some() {
-        variables.extend(wayland::VARIABLES.map(|text| text.as_bytes().to_vec()));
+        variables.extend(wayland::variables());
     }
     if audio.is_some() {
         variables.push(pulse::VARIABLE.as_bytes().to_vec());

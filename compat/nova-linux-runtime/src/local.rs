@@ -17,8 +17,6 @@ pub(crate) enum Local {
     Screen(Box<Screen>),
     Music(Music),
     Portal(Portal),
-    /// Offerta dal programma agli altri, che non la vedono: nessuno si collega.
-    Offered,
 }
 
 impl Local {
@@ -48,7 +46,6 @@ impl Local {
             Self::Screen(screen) => screen.send(data, files),
             Self::Music(music) => music.send(data),
             Self::Portal(portal) => portal.send(data),
-            Self::Offered => Err(Errno::NotConnected),
         }
     }
 
@@ -62,7 +59,6 @@ impl Local {
             Self::Screen(screen) => screen.receive(limit, changed),
             Self::Music(music) => Ok((music.receive(limit, changed)?, Vec::new())),
             Self::Portal(portal) => Ok((portal.receive(limit, changed)?, Vec::new())),
-            Self::Offered => Err(Errno::NotConnected),
         }
     }
 
@@ -72,7 +68,6 @@ impl Local {
             Self::Screen(screen) => screen.events(changed),
             Self::Music(music) => music.events(changed),
             Self::Portal(portal) => portal.events(changed),
-            Self::Offered => 0,
         }
     }
 
@@ -81,7 +76,6 @@ impl Local {
             Self::Screen(screen) => screen.waited(list),
             Self::Music(music) => music.waited(list),
             Self::Portal(portal) => portal.waited(list),
-            Self::Offered => {}
         }
     }
 }

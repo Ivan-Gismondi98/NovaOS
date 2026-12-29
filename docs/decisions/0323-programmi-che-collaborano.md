@@ -46,7 +46,7 @@ L'area per i programmi di altri sistemi passa da 64 GiB a 1 TiB: VSCodium ne pre
 - Nella memoria in comune ogni risveglio può essere di troppo, e lo spostamento di chi attende li risveglia tutti: chi attende controlla di nuovo, come chiede Linux.
 - La copia di un processo vede ancora la memoria comune, ma per ingrandire una parte che c'era già deve richiederla dal file.
 - Accorciare un file in memoria lo azzera, quindi occupa per un momento le pagine tolte.
-- Nessun programma può ancora offrire una presa con un nome agli altri processi della stessa applicazione.
+- Le prese con un nome sono nella decisione [0326](0326-file-osservati-sveglie-e-prese.md).
 
 ## Verifica
 
