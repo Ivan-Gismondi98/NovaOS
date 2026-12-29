@@ -1,12 +1,12 @@
 //! Pagina degli schermi e del loro spegnimento.
 
-use nova_preferences::Preferences;
+use nova_preferences::{Energy, Preferences};
 use nova_ui::ScreenInfo;
 use nova_ui::core::{Node, TextRole};
 use nova_ui::theme::ResolvedTheme;
 
 use crate::Settings;
-use crate::pages::{SLEEP, ZOOM, caption, choice, fact, group, heading, reset};
+use crate::pages::{ENERGY, SLEEP, ZOOM, caption, choice, fact, group, heading, reset};
 
 /// Immagini al secondo, intere se lo schermo ne dichiara un numero quasi intero.
 fn refresh(thousandths: u32) -> String {
@@ -26,6 +26,21 @@ fn screen(screen: &ScreenInfo) -> Node {
         fact("Frequenza", &refresh(screen.refresh)),
         fact("Ingrandimento", &format!("{}%", screen.scale.percent())),
     ])
+}
+
+/// Che cosa cambia davvero con un profilo.
+fn describe(energy: Energy) -> &'static str {
+    match energy {
+        Energy::Balanced => {
+            "Le attività in secondo piano, come le copie di sicurezza, lasciano il passo alle applicazioni e usano i processori liberi."
+        }
+        Energy::Performance => {
+            "Quando i processori sono tutti occupati, le attività in secondo piano cedono quasi tutto il tempo alle applicazioni."
+        }
+        Energy::Efficiency => {
+            "Le attività in secondo piano usano al massimo un quarto dei processori, e possono richiedere più tempo. La trasparenza automatica è spenta."
+        }
+    }
 }
 
 impl Settings {
@@ -56,6 +71,10 @@ impl Settings {
                 caption(
                     "Le applicazioni continuano a lavorare. Il primo tasto o movimento riaccende lo schermo e non fa altro.",
                 ),
+            ]),
+            group([
+                choice(&ENERGY, preferences, theme, width),
+                caption(describe(preferences.energy)),
             ]),
             reset(),
         ]);

@@ -12,14 +12,18 @@
 //!   vicino a dove ha lavorato.
 //! - Un **gruppo** conta come un solo thread, quanti che siano i suoi, e può avere un limite di thread
 //!   e di tempo. I gruppi stanno uno dentro l'altro: un limite vale anche per quelli interni.
+//! - Un **profilo**, [`Policy`], cambia lo spazio del lavoro in secondo piano, senza mai toglierlo del tutto.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod groups;
+mod policy;
 
 use groups::Groups;
 pub use groups::{GroupId, Limits, MAX_DEPTH};
+pub use policy::Policy;
+use policy::Throttle;
 
 /// Durata massima di un turno, in nanosecondi.
 pub const SLICE: u64 = 4_000_000;
@@ -31,8 +35,6 @@ pub const PRIORITY_LIMIT: u64 = 80_000_000;
 const PREEMPTION_MARGIN: u64 = 1_000_000;
 /// Vantaggio concesso a chi si risveglia: risponde presto, senza accumulare credito mentre dorme.
 const WAKE_CREDIT: u64 = SLICE;
-
-const FULL_WEIGHT: u64 = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
@@ -48,16 +50,22 @@ impl Class {
         self <= Self::Realtime
     }
 
-    /// Il lavoro non urgente sta meglio sui core che consumano meno.
-    fn prefers_efficient(self) -> bool {
+    /// Lavoro non urgente.
+    fn is_in_background(self) -> bool {
         self >= Self::Background
     }
 
-    fn weight(self) -> u64 {
+    /// Il lavoro non urgente sta meglio sui core che consumano meno.
+    fn prefers_efficient(self) -> bool {
+        self.is_in_background()
+    }
+
+    /// Quante volte più in fretta scorre il tempo virtuale, rispetto a un thread interattivo.
+    fn divisor(self, policy: &Policy) -> u64 {
         match self {
-            Self::Critical | Self::Realtime | Self::Interactive => FULL_WEIGHT,
-            Self::Background => FULL_WEIGHT / 8,
-            Self::Idle => FULL_WEIGHT / 64,
+            Self::Critical | Self::Realtime | Self::Interactive => 1,
+            Self::Background => policy.background_divisor(),
+            Self::Idle => policy.idle_divisor(),
         }
     }
 }
@@ -134,7 +142,7 @@ struct Thread {
     state: State,
     /// Un risveglio arrivato prima dell'attesa: la prossima attesa finisce subito.
     wake_pending: bool,
-    /// Tempo usato, diviso per il peso della classe.
+    /// Tempo usato, moltiplicato per il divisore della classe.
     virtual_time: u64,
     /// Ordine di arrivo tra i thread pronti.
     turn: u64,
@@ -160,6 +168,8 @@ pub struct Scheduler<const THREADS: usize, const PROCESSORS: usize> {
     processors: [Processor; PROCESSORS],
     /// Ogni gruppo ha almeno un thread, al suo interno o in un gruppo interno.
     groups: Groups<THREADS>,
+    policy: Policy,
+    background: Throttle,
     next_generation: u64,
     next_turn: u64,
     /// Tempo virtuale di riferimento: non torna mai indietro.
@@ -199,6 +209,8 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
                 busy: 0,
             }; PROCESSORS],
             groups: Groups::new(),
+            policy: Policy::BALANCED,
+            background: Throttle::new(),
             next_generation: 0,
             next_turn: 0,
             floor: 0,
@@ -223,6 +235,28 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             .filter(|processor| same_core(processor))
         {
             processor.core = core;
+        }
+        self.background.set(&self.policy, self.online());
+    }
+
+    /// Cambia profilo, da subito e per tutti.
+    pub fn set_policy(&mut self, policy: Policy) {
+        self.policy = policy;
+        self.background.set(&policy, self.online());
+        self.forgive_background();
+    }
+
+    fn online(&self) -> u64 {
+        self.processors().0 as u64
+    }
+
+    /// Chi lavora in secondo piano e ha atteso per il limite non recupera tutto insieme: lo pagherebbero gli altri.
+    fn forgive_background(&mut self) {
+        let lowest = self.floor.saturating_sub(WAKE_CREDIT);
+        for thread in self.threads.iter_mut().flatten() {
+            if thread.class.is_in_background() {
+                thread.virtual_time = thread.virtual_time.max(lowest);
+            }
         }
     }
 
@@ -358,11 +392,19 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     pub fn next_choice(&self, processor: usize, now: u64) -> Option<u64> {
         // Chi ha esaurito il tempo del gruppo aspetta la finestra successiva, e nessun altro evento
         // potrebbe risvegliarlo.
-        let window = self.groups.next_window();
+        let windows = [self.groups.next_window(), self.background.next_window()];
+        let window = windows.into_iter().flatten().min();
         let Some(id) = self.running(processor) else {
             return window;
         };
-        let turn = now + self.groups.available(self.group(id)).min(SLICE);
+        let mut available = self.groups.available(self.group(id)).min(SLICE);
+        if self
+            .get(id)
+            .is_some_and(|thread| thread.class.is_in_background())
+        {
+            available = available.min(self.background.available());
+        }
+        let turn = now + available;
         Some(window.map_or(turn, |window| window.min(turn)))
     }
 
@@ -377,6 +419,9 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     ) -> Option<ThreadId> {
         self.leave(processor, leave, elapsed);
         self.groups.update(now);
+        if self.background.update(now) {
+            self.forgive_background();
+        }
 
         let state = &mut self.processors[processor];
         if now.saturating_sub(state.window_start) >= WINDOW {
@@ -432,7 +477,9 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     }
 
     fn can_run(&self, thread: &Thread) -> bool {
-        thread.state == State::Ready && !self.groups.is_exhausted(thread.group)
+        thread.state == State::Ready
+            && !self.groups.is_exhausted(thread.group)
+            && !(thread.class.is_in_background() && self.background.is_exhausted())
     }
 
     /// Processori che eseguono un thread, un bit ciascuno.
@@ -538,8 +585,11 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         if thread.class.has_priority() {
             self.processors[processor].priority_used += elapsed;
         } else {
+            if thread.class.is_in_background() {
+                self.background.charge(elapsed);
+            }
             thread.virtual_time +=
-                elapsed * FULL_WEIGHT / thread.class.weight() * self.groups.divisor(thread.group);
+                elapsed * thread.class.divisor(&self.policy) * self.groups.divisor(thread.group);
         }
         thread.state = match leave {
             Leave::Preempted => State::Ready,

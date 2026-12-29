@@ -1990,7 +1990,7 @@ pub(crate) fn check_layout(directory: &Path) -> Result<(), Error> {
     ] {
         let look = read(format!("/preferenze/{user}.txt"))?;
         if !look.ends_with(&format!(
-            "\ndock = {dock}\ndimensione-dock = {size}\npulsanti-finestre = sinistra\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
+            "\ndock = {dock}\ndimensione-dock = {size}\npulsanti-finestre = sinistra\nlettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\nenergia = equilibrato\n"
         )) {
             return Err(format!("dock dell'utente {user} inatteso:\n{look}").into());
         }
@@ -2132,7 +2132,7 @@ pub(crate) fn check_zone(directory: &Path) -> Result<(), Error> {
     for (user, zone) in [(1000, "Asia/Tokyo"), (1001, "Pacific/Auckland")] {
         let path = format!("/preferenze/{user}.txt");
         let text = String::from_utf8(read_file(&volume, &path)?)?;
-        if !text.ends_with(&format!("\nfuso-orario = {zone}\n")) {
+        if !text.ends_with(&format!("\nfuso-orario = {zone}\nenergia = equilibrato\n")) {
             return Err(format!("fuso orario dell'utente {user} inatteso").into());
         }
     }
@@ -2236,7 +2236,7 @@ pub(crate) fn check_files(directory: &Path) -> Result<(), Error> {
 /// Le scelte fatte nelle impostazioni sono sul disco, ognuna per il suo utente.
 pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
-    let expected = |color: &str, dark: &str, transparency: &str, dock: &str| {
+    let expected = |color: &str, dark: &str, transparency: &str, dock: &str, energy: &str| {
         format!(
             "versione = 1\n\
              tema-chiaro = pure\n\
@@ -2252,11 +2252,11 @@ pub(crate) fn check_settings(directory: &Path) -> Result<(), Error> {
              dock = {dock}\n\
              dimensione-dock = 100%\n\
              pulsanti-finestre = sinistra\n\
-             lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n"
+             lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\nenergia = {energy}\n"
         )
     };
-    let mario = expected("#1a7f37", "deep-blue", "auto", "lato");
-    let anna = expected("tema", "cosmic", "accesa", "basso");
+    let mario = expected("#1a7f37", "deep-blue", "auto", "lato", "efficienza");
+    let anna = expected("tema", "cosmic", "accesa", "basso", "prestazioni");
     let choices = "nova-permessi 1\n\
                    1000 standard ricette rete consenti\n\
                    1000 standard ricette microfono nega\n";
@@ -2430,7 +2430,7 @@ pub(crate) fn check_preferences(directory: &Path) -> Result<(), Error> {
                     dock = tema\n\
                     dimensione-dock = 100%\n\
                     pulsanti-finestre = sinistra\n\
-                    lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\n";
+                    lettore-schermo = spento\nblocco-automatico = 10\nspegni-schermo = 15\ningrandimento = 100%\nfuso-orario = Europe/Rome\nenergia = equilibrato\n";
     for (path, expected) in [
         ("/preferenze/1000.txt", expected),
         ("/preferenze/1000.alterato", ""),

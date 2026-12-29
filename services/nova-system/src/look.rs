@@ -3,8 +3,9 @@
 use alloc::string::{String, ToString};
 
 use nova_permissions_client::Owner;
-use nova_preferences_client::{Gestures, Preferences, Request, Settings, answer_door};
+use nova_preferences_client::{Energy, Gestures, Preferences, Request, Settings, answer_door};
 use nova_rt::ipc::{Channel, Handle};
+use nova_rt::process::Profile;
 
 use crate::services::{Choices, Services};
 use crate::{Base, Problem};
@@ -22,6 +23,8 @@ pub(crate) struct Look {
     gestures: String,
     /// Collegamenti con cui sono state lette e mostrate.
     links: [Option<u32>; 2],
+    /// Profilo già chiesto al kernel per questo utente.
+    energy: Option<Energy>,
 }
 
 /// Vero se manca solo un servizio di cui si può fare a meno.
@@ -49,6 +52,7 @@ impl Look {
             text: String::new(),
             gestures: String::new(),
             links: [None; 2],
+            energy: None,
         };
         look.update(services, base, false, false)?;
         Ok(Some(look))
@@ -90,6 +94,9 @@ impl Look {
                 Err(problem) => return Err(problem),
             }
         }
+        if let Ok(preferences) = Preferences::parse(&self.text) {
+            self.set_energy(base, preferences.energy);
+        }
         if is_stale && services.has_display && !self.text.is_empty() {
             show(services, base, Choices::Style(&self.text))?;
         }
@@ -98,6 +105,21 @@ impl Look {
         }
         self.links = services.look_links();
         Ok(())
+    }
+
+    fn set_energy(&mut self, base: &Base, energy: Energy) {
+        if self.energy == Some(energy) {
+            return;
+        }
+        self.energy = Some(energy);
+        let profile = match energy {
+            Energy::Balanced => Profile::Balanced,
+            Energy::Performance => Profile::Performance,
+            Energy::Efficiency => Profile::Efficiency,
+        };
+        if let Err(error) = base.set_profile(profile) {
+            log!("Profilo di sistema non cambiato: {error:?}");
+        }
     }
 
     fn read(
@@ -139,8 +161,9 @@ impl Look {
         failure.map_or(Ok(is_open), Err)
     }
 
-    /// Chi userà il computer dopo non deve trovare l'aspetto e i gesti scelti da un altro.
+    /// Chi userà il computer dopo non deve trovare l'aspetto, i gesti e il profilo scelti da un altro.
     pub(crate) fn close(&mut self, services: &mut Services, base: &Base) -> Result<(), Problem> {
+        self.set_energy(base, Energy::default());
         let initial = Preferences::default().to_string();
         if services.has_display && !self.text.is_empty() && self.text != initial {
             show(services, base, Choices::Style(&initial))?;

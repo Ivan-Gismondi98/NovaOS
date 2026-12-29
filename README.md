@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 34% fatto, 66% da fare.**
 
-Su 313 voci, 8 sono complete, 236 funzionano solo in QEMU e 69 sono da fare.
+Su 314 voci, 8 sono complete, 237 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -41,7 +41,7 @@ Su 313 voci, 8 sono complete, 236 funzionano solo in QEMU e 69 sono da fare.
 | 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 35% | 0 | 5 | 2 | 2 | conclusa |
-| 5 | Thread, processi e scheduler | `████░░░░░░` 41% | 0 | 5 | 1 | 2 | conclusa |
+| 5 | Thread, processi e scheduler | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
@@ -90,6 +90,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Se il sistema si blocca, scrive sullo schermo il motivo e gli ultimi messaggi: i computer comuni non hanno una porta da cui leggerli in altro modo.
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza. Con più CPU, ogni programma riceve la memoria più vicina al processore che lo esegue.
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
+- Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
@@ -99,7 +100,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Permette ai programmi le istruzioni AVX e AVX2, che velocizzano video, cifratura e pagine web, solo dove non espongono dati di altri.
 - Dopo l'avvio affida tutto a un programma iniziale, che fa partire driver e servizi. Alla chiusura spegne il computer.
 
-**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Mancano Secure Boot, sospensione e risparmio energetico.
+**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt. Mancano Secure Boot e sospensione.
 
 **Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
 <!-- fine area: kernel -->

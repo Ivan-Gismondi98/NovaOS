@@ -113,7 +113,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 45] = [
+const SETTINGS: [(&str, &str, Page); 46] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -140,6 +140,11 @@ const SETTINGS: [(&str, &str, Page); 45] = [
     (
         "Dimensione di tutto",
         "accessibilità ingrandimento schermo zoom grande vista",
+        Page::Screens,
+    ),
+    (
+        "Profilo di sistema",
+        "energia efficienza prestazioni consumo batteria velocità",
         Page::Screens,
     ),
     ("Animazioni", "accessibilità movimento", Page::Look),

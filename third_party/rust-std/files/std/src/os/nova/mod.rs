@@ -88,6 +88,11 @@ pub trait CommandExt {
     #[stable(feature = "nova_services", since = "1.100.0")]
     fn share_memory(&mut self, bytes: u64) -> &mut process::Command;
 
+    /// Il programma lavora in secondo piano, con quelli che avvierà: se il processore è conteso ne riceve molto meno degli
+    /// altri, e il profilo di sistema può limitarlo ancora.
+    #[stable(feature = "nova_services", since = "1.100.0")]
+    fn in_background(&mut self) -> &mut process::Command;
+
     /// Permette al programma di scegliere gli indirizzi della propria memoria e di ricevere da sé le
     /// chiamate di altri sistemi. Serve a chi esegue programmi scritti per quelli.
     #[stable(feature = "nova_services", since = "1.100.0")]
@@ -138,6 +143,11 @@ impl CommandExt for process::Command {
 
     fn share_memory(&mut self, bytes: u64) -> &mut process::Command {
         self.as_inner_mut().share_memory(bytes);
+        self
+    }
+
+    fn in_background(&mut self) -> &mut process::Command {
+        self.as_inner_mut().in_background();
         self
     }
 

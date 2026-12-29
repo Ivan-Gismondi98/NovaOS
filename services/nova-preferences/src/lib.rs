@@ -65,6 +65,17 @@ impl Transparency {
     }
 }
 
+/// Profilo di sistema mentre questo utente usa il computer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Energy {
+    #[default]
+    Balanced,
+    /// Il lavoro in secondo piano cede quasi tutto il tempo alle applicazioni.
+    Performance,
+    /// Il lavoro in secondo piano ha un limite anche a processori liberi, e la trasparenza automatica è spenta.
+    Efficiency,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preferences {
     pub light_theme: ThemeId,
@@ -93,6 +104,7 @@ pub struct Preferences {
     pub time_zone: TimeZone,
     /// Percentuale con cui ingrandire tutto ciò che è sullo schermo, oltre a quanto decide il sistema.
     pub zoom: u16,
+    pub energy: Energy,
 }
 
 const fn hour(hour: u8) -> MinuteOfDay {
@@ -127,11 +139,18 @@ impl Default for Preferences {
             sleep_after: Some(15),
             time_zone: TimeZone::INITIAL,
             zoom: 100,
+            energy: Energy::Balanced,
         }
     }
 }
 
 impl Preferences {
+    /// Se la trasparenza dipende da quanto è veloce il computer. Il profilo Efficiency la evita comunque.
+    #[must_use]
+    pub fn measures_transparency(&self) -> bool {
+        self.transparency == Transparency::Auto && self.energy != Energy::Efficiency
+    }
+
     /// Controlla che si possano applicare, a qualsiasi ora: temi esistenti e leggibili, orari diversi.
     pub fn check(&self) -> Result<(), ThemeError> {
         if self.light_from == self.dark_from {

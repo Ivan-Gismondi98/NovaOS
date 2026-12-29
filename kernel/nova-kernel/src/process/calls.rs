@@ -11,8 +11,8 @@ use core::time::Duration;
 use nova_abi::{
     Call, CallError, DEFAULT_STACK_PAGES, DevicePort, FOREVER, INTERRUPTION, MANY_THREADS,
     MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_RANDOM, MAX_SHARED_MEMORY, MAX_STACK_PAGES, MAX_WAIT,
-    MESSAGE_VERSION, MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Rights,
-    START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
+    MESSAGE_VERSION, MessageHeader, Outcome, PROCESS_THREADS, PlacedAccess, Priority, Profile,
+    Rights, START_VERSION, ScreenMode, StartHeader, THREAD_VERSION, ThreadHeader, Usage, encode,
 };
 use nova_elf::Program;
 use nova_hal::{PAGE_SIZE, Redirection, SystemCall};
@@ -241,6 +241,14 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             Object::Machine => time::correct_date(second.cast_signed()).map(|()| 0),
             _ => Err(CallError::Handle),
         },
+        Call::SetProfile => {
+            let profile = Profile::from_number(second).ok_or(CallError::Argument)?;
+            match process.object(first, Rights::WRITE)? {
+                Object::Machine => threads::set_profile(profile),
+                _ => return Err(CallError::Handle),
+            }
+            Ok(0)
+        }
         Call::SetThreadPointer => {
             if first >= USER_END {
                 return Err(CallError::Address);

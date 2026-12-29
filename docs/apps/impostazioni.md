@@ -14,7 +14,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 |---|---|
 | Aspetto | Modalità chiara, scura o automatica con i suoi orari; tema scuro; colore; contrasto; dimensione del testo; animazioni; trasparenza |
 | Scrivania | Posizione e dimensione del dock, lato dei pulsanti delle finestre, blocco automatico dello schermo |
-| Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md) |
+| Schermi ed energia | Risoluzione, frequenza e ingrandimento di ogni schermo collegato; [dimensione di tutto](../decisions/0170-ingrandimento.md); [spegnimento automatico](../decisions/0171-spegnimento-dello-schermo.md); [profilo di sistema](../decisions/0285-profili-di-sistema.md) |
 | [Interazione e gesti](../design/NOVA_INTERACTION_SETTINGS.md) | Profilo, scorrimento naturale, velocità del puntatore, tempo del doppio clic con una riga di prova, clic sul titolo delle finestre, pressione prolungata su dock e barra, durata delle pressioni, movimento tollerato, operazione di ogni gesto con tre o quattro dita, profili salvati |
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra dodici, e scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
@@ -28,6 +28,10 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 Aspetto, Scrivania, Schermi ed energia, Interazione e gesti, Tastiera, Suoni e Data e ora hanno un pulsante che riporta ai valori iniziali le sole scelte di quella pagina. Il campo Cerca, a sinistra, trova un'impostazione per nome o per argomento, per esempio «microfono» o «vista».
 
 Risoluzione e frequenza sono quelle indicate dallo schermo e non si possono ancora cambiare. La pagina si aggiorna da sola quando si collega o si scollega uno schermo.
+
+![Pagina Schermi ed energia delle Impostazioni in NOVA Deep Blue: tra Equilibrato, Prestazioni ed Efficienza è scelto Efficienza, con la spiegazione di che cosa cambia](../design/prototipo/nova-os-profili-di-sistema.jpg)
+
+*Schermata reale in QEMU.*
 
 Accanto alla trasparenza la pagina mostra quanto tempo richiede un'immagine a schermo intero con e senza, misurato su quel computer, e che cosa ha deciso la scelta Auto.
 
@@ -146,8 +150,8 @@ Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una 
 
 In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
 
-- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, concede un permesso e ne nega un altro, crea un utente e ne elimina uno, cerca una pagina, copia un testo e lo incolla nel launcher;
-- `anna`, da NOVA Cosmic con la trasparenza accesa: apre le Impostazioni e cambia pagina con la tastiera, porta il dock in basso, sbaglia la password e poi la cambia;
+- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, sceglie il profilo di sistema Efficienza, concede un permesso e ne nega un altro, crea un utente e ne elimina uno, cerca una pagina, copia un testo e lo incolla nel launcher;
+- `anna`, da NOVA Cosmic con la trasparenza accesa: apre le Impostazioni e cambia pagina con la tastiera, porta il dock in basso, sceglie il profilo Prestazioni, sbaglia la password e poi la cambia;
 - la scelta Auto di `mario` parte da una misura; i tempi mostrati sono l'unica parte dello schermo che non si confronta;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno e, nel registro, i due tentativi di `anna`.
 
