@@ -49,7 +49,7 @@ La **tabella degli interrupt** resta riservata al kernel: chi la modifica può f
 
 ## Schermo del firmware
 
-Il kernel riconosce la scheda grafica i cui registri contengono l'immagine lasciata dal firmware. Chi la apre senza il diritto `USE_MEMORY` la trova com'era e può ottenere l'immagine con `MapScreen`. Quando finisce, la scheda non viene ripristinata, a meno che ne abbia ottenuto i registri. Dopo un ripristino, o l'uso da parte di un driver vero, l'immagine non è più disponibile.
+Il kernel riconosce la scheda grafica i cui registri contengono l'immagine lasciata dal firmware. Chi la apre senza il diritto `USE_MEMORY` la trova com'era e può ottenere l'immagine con `MapScreen`. Da quel momento il kernel non vi scrive più i propri [messaggi](hal.md#messaggi-sullo-schermo); chi vuole sapere soltanto la forma dell'immagine passa 1 come ultimo argomento, e lo schermo resta al kernel. Quando finisce, la scheda non viene ripristinata, a meno che ne abbia ottenuto i registri. Dopo un ripristino, o l'uso da parte di un driver vero, l'immagine non è più disponibile.
 
 ## Fine dell'uso
 

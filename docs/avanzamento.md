@@ -44,6 +44,7 @@ Peso 1, conclusa.
 
 - QEMU, `dati`: dati di avvio con versione, controllati dal kernel, e logo sullo schermo
 - QEMU, `interruzione`: gestione delle eccezioni e messaggi di errore
+- QEMU, `schermo-blocco`: messaggi del kernel e motivo di un blocco leggibili sullo schermo, senza porta seriale
 - QEMU, `versione-danneggiata`: caricatore di avvio proprio, in Rust, usato solo su richiesta
 - da fare: NOVA Boot Manager al posto di Limine
 
@@ -119,6 +120,8 @@ Peso 4, conclusa.
 - QEMU, `schede-a-caldo`: schede nuove ferme finché un amministratore non le autorizza
 - QEMU, `schede-ricordate`: schede autorizzate per sempre e revoca, anche mentre un disco è in uso
 - QEMU, `impostazioni-schede`: avviso e pagina per autorizzare e revocare le schede
+- da fare: tastiera e touchpad interni dei portatili (PS/2)
+- da fare: porte USB dei computer senza controller 3.0 (EHCI)
 - da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 

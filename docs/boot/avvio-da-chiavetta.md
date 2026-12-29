@@ -22,6 +22,12 @@ cargo nova desktop --usb
 
 Al primo avvio si crea l'utente, che resta sulla chiavetta.
 
+## Se il computer non parte
+
+Per 3 secondi compare un menu. La seconda voce, «NOVA OS, con i messaggi sullo schermo», sostituisce il logo con ciò che il kernel sta facendo: l'ultima riga dice dove si è fermato. Si sceglie con le frecce e Invio.
+
+I messaggi compaiono da soli se il kernel si ferma per un errore, oppure se dopo un minuto il sistema non ha ancora disegnato nulla. Una foto dello schermo basta per capire che cosa è successo.
+
 ## Come funziona
 
 La chiavetta contiene le stesse partizioni di un disco [installato](installazione.md): due versioni del sistema e i dati. Preferenze, file e applicazioni restano quindi sulla chiavetta, e si ritrovano su qualsiasi computer la avvii.

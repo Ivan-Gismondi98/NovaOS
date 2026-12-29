@@ -111,6 +111,22 @@ fn accepts_complete_data() {
 }
 
 #[test]
+fn the_screen_is_available_even_if_the_rest_is_wrong() {
+    let mut info = valid();
+    info.regions[0].kind = 99;
+    assert!(info.validate().is_err());
+    assert_eq!(info.screen().unwrap().height, 800);
+    info.framebuffer.pitch = 4;
+    assert!(info.screen().is_none());
+    let mut info = valid();
+    info.direct_map_offset = 0;
+    assert!(info.screen().is_none());
+    info = valid();
+    info.framebuffer.physical_base = 0;
+    assert!(info.screen().is_none());
+}
+
+#[test]
 fn optional_data_can_be_missing() {
     let mut info = valid();
     info.framebuffer = RawFramebuffer::default();

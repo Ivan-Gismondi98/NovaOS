@@ -249,7 +249,9 @@ impl Builder {
         match self.loader(scenario) {
             Loader::Nova => fs::write(file, content)?,
             Loader::Limine => {
-                fs::write(file, limine::config(content))?;
+                // Una chiavetta si prova su computer diversi, spesso senza porta seriale.
+                let has_menu = matches!(scenario.devices, Devices::Portable { .. });
+                fs::write(file, limine::config(content, has_menu))?;
                 return Ok(limine_file);
             }
         }
@@ -369,6 +371,9 @@ fn uses_manager(scenario: &Scenario) -> bool {
 
 fn loader_config(scenario: &Scenario) -> String {
     let mut config = loader_start(scenario.name);
+    if scenario.devices == Devices::KernelScreen {
+        config.push_str(" messaggi=schermo");
+    }
     if scenario.devices.has_system() {
         // Con due versioni il volume dipende da quella scelta all'avvio.
         if !scenario.devices.has_slots() {

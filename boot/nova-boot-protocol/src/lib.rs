@@ -88,6 +88,16 @@ pub struct BootInfo<'a> {
 }
 
 impl RawBootInfo {
+    /// Schermo descritto dal loader, per segnalare un errore anche quando il resto non è valido. Controlla solo che la
+    /// descrizione sia coerente. Va raggiunto tramite la mappa del loader, a [`Self::direct_map_offset`].
+    #[must_use]
+    pub fn screen(&self) -> Option<Framebuffer> {
+        if self.framebuffer.physical_base == 0 || self.direct_map_offset < HIGHER_HALF {
+            return None;
+        }
+        Framebuffer::new(&self.framebuffer, MemoryMap::EMPTY).ok()
+    }
+
     pub fn validate(&self) -> Result<BootInfo<'_>, BootError> {
         if self.magic != MAGIC {
             return Err(BootError::Magic);

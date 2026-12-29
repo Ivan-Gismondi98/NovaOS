@@ -65,4 +65,10 @@ Nella stessa cartella: `cosmic-200.jpg` e `deep-blue-200.jpg`.
 cargo run --release -p nova-ui-prototype -- logo-avvio ../kernel/nova-boot-screen/assets/simbolo.rgb
 ```
 
-Una prova in `graphics/` segnala un'immagine non aggiornata.
+Allo stesso modo si rigenerano i caratteri con cui il kernel scrive sullo schermo, da Noto Sans Mono:
+
+```bash
+cargo run --release -p nova-ui-prototype -- caratteri-avvio ../kernel/nova-boot-screen/assets/caratteri.bin
+```
+
+Una prova in `graphics/` segnala un file non aggiornato.

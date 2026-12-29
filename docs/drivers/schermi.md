@@ -43,7 +43,7 @@ Se nessun driver riconosce il modello della scheda, il gestore dei dispositivi a
 - C'è un solo schermo. Di un'immagine più grande si vede l'inizio; attorno a una più piccola resta il nero.
 - Ogni zona viene copiata dal processore: costa più che con un driver vero.
 
-Il kernel offre lo schermo solo a chi usa la scheda senza poterle far raggiungere la memoria, con `MapScreen`, e finché nessuno l'ha ripristinata.
+Il kernel offre lo schermo solo a chi usa la scheda senza poterle far raggiungere la memoria, con `MapScreen`, e finché nessuno l'ha ripristinata. Il driver lo prende alla prima immagine ricevuta: fino ad allora possono comparirvi i [messaggi del kernel](../kernel/hal.md#messaggi-sullo-schermo).
 
 ## Sicurezza
 

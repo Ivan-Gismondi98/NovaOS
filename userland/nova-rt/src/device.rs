@@ -58,6 +58,15 @@ impl Control {
         Ok((start, length as usize))
     }
 
+    /// Forma dell'immagine lasciata dal firmware, sulla quale il kernel può ancora scrivere i suoi messaggi.
+    pub fn screen_mode(&self) -> Result<ScreenMode, CallError> {
+        let mut mode = [0; ScreenMode::LENGTH];
+        let target = mode.as_mut_ptr().addr() as u64;
+        // SAFETY: il kernel scrive soltanto in `mode`.
+        unsafe { call(Call::MapScreen as u64, [self.0.raw(), target, 1]) }?;
+        Ok(ScreenMode::decode(&mode))
+    }
+
     /// Rende accessibile l'immagine lasciata dal firmware e ne restituisce inizio e forma. Dopo averla
     /// modificata serve una barriera, perché il processore può ritardare le scritture.
     pub fn map_screen(&self) -> Result<(NonNull<u8>, ScreenMode), CallError> {
