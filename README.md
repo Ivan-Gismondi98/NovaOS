@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 329 voci, 8 sono complete, 253 funzionano solo in QEMU e 68 sono da fare.
+Su 331 voci, 8 sono complete, 254 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 329 voci, 8 sono complete, 253 funzionano solo in QEMU e 68 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 88 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 35% | 0 | 10 | 4 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 34% | 0 | 11 | 5 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -611,6 +611,12 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU. Il pacchetto si prepara con un comando e non è ancora pubblicato.*
 
+- [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
+
+![Claude Code in RustyTerminal, con un messaggio e la richiesta di accesso](docs/design/prototipo/nova-os-claude-code.jpg)
+
+*Schermata reale in QEMU. Ognuno scarica il programma da Anthropic: NOVA OS non lo distribuisce.*
+
 ![Un editor di Ubuntu, scritto con GTK, in una finestra di NOVA OS](docs/design/prototipo/nova-os-programma-linux.jpg)
 
 Si possono anche installare come applicazioni, con gli stessi permessi delle altre.
@@ -714,7 +720,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
 - il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube, ma non ancora i video;
-- audio e video nei [formati liberi](docs/decisions/0314-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic;
+- audio e video nei [formati liberi](docs/decisions/0315-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.

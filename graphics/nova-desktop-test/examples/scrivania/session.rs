@@ -101,6 +101,8 @@ const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera
 pub(crate) const WINDOWS: &str = "finestre";
 /// WordCraft vero, al cui posto qui si apre Appunti.
 pub(crate) const WORDCRAFT: &str = "wordcraft";
+/// Claude Code vero, al cui posto qui si apre una shell finta.
+pub(crate) const CLAUDE_CODE: &str = "claude-code";
 /// Tempi inventati: servono solo a occupare lo spazio di quelli veri, che la prova non confronta.
 const COST: TransparencyCost = TransparencyCost {
     without: Duration::from_micros(40_000),
@@ -473,6 +475,12 @@ fn state(name: &str, applications: Applications, services: &Services, now: u64) 
         all.push(Installed {
             title: "WordCraft".into(),
             ..installed(WORDCRAFT, None)
+        });
+    }
+    if state.applications().favorites() == [CLAUDE_CODE] {
+        all.push(Installed {
+            title: "Claude Code".into(),
+            ..installed(CLAUDE_CODE, None)
         });
     }
     // Solo negli scenari che le provano.
@@ -985,7 +993,7 @@ impl Session {
                 running.app.work();
                 running.picture.view.invalidate();
             }
-            if [TOOLS, TERMINAL].contains(&&*running.name) {
+            if [TOOLS, TERMINAL, CLAUDE_CODE].contains(&&*running.name) {
                 // Ciò che il programma ha appena scritto.
                 running.app.work();
             }
@@ -1303,6 +1311,9 @@ impl Session {
                             ("RustyTerminal", rusty_terminal::SIZE, minimum)
                         }
                         TOOLS => ("Strumenti", rusty_terminal::SIZE, rusty_terminal::MINIMUM),
+                        CLAUDE_CODE => {
+                            ("Claude Code", rusty_terminal::SIZE, rusty_terminal::MINIMUM)
+                        }
                         _ => ("Appunti", SIZE, SIZE),
                     };
                     let shown = match &*name {
@@ -1413,6 +1424,9 @@ impl Session {
                             let allowed = self.services.evaluate(TOOLS).allowed;
                             let shell = Tools::new(allowed.contains(Resource::Network));
                             Box::new(Terminal::new("Strumenti", Box::new(shell)))
+                        }
+                        CLAUDE_CODE => {
+                            Box::new(Terminal::new("Claude Code", Box::new(Tools::new(false))))
                         }
                         _ => Box::new(Notes::default()),
                     };

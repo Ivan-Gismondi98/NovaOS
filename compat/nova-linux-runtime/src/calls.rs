@@ -7,6 +7,7 @@ mod terminal;
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
@@ -15,15 +16,19 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
-use nova_linux_abi::{Access, Errno, FileRecord, PAGE, WakeRule, encode, name, number};
+use nova_linux_abi::{
+    Access, Errno, FileKind, FileRecord, PAGE, ProcessRecord, WakeRule, encode, name, number,
+    own_path, system_file,
+};
 use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
 use nova_rt::{log_format, placed, thread};
 
-use crate::files::{ALL_BYTES, Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
+use crate::files::{self, ALL_BYTES, Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
 use crate::load::{self, Entry, Refusal, STACK};
 use crate::memory::{ANONYMOUS, FIXED, FIXED_NO_REPLACE, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
+use crate::shared::MemoryFile;
 use crate::sound::pcm::{self, Pcm};
 use crate::threads::{
     Event, Futexes, Lock, Pause, Progress, ThreadSignals, ThreadState, announce_join, is_past,
@@ -40,6 +45,8 @@ const CLEAR_AT_END: u64 = 0x20_0000;
 const TELL_CHILD: u64 = 0x100_0000;
 /// Byte sotto lo stack che un programma può usare senza spostarlo.
 const RED_ZONE: u64 = 128;
+/// Con `preadv2` e `pwritev2` indica la posizione attuale del file.
+const NO_POSITION: u64 = u64::MAX;
 const NANOSECONDS: u64 = 1_000_000_000;
 /// Segnale per un accesso vietato.
 const BAD_ACCESS: u8 = 11;
@@ -921,7 +928,8 @@ impl Linux {
         if self.threads > 1 && self.original.is_none() {
             return Err(self.refuse(number::EXECVE));
         }
-        let path = self.path(HERE, path)?;
+        // Il nuovo processo non saprebbe più quale programma o file indica un collegamento.
+        let path = self.files.follow(self.path(HERE, path)?);
         let arguments = self.texts(arguments)?;
         let variables = self.texts(variables)?;
         let image = load::examine(&mut self.files, path.clone(), arguments.clone());
@@ -1042,25 +1050,43 @@ impl Linux {
             number::WRITEV => self.first_part(second, third, |linux, address, length| {
                 linux.write(first, address, length)
             }),
-            number::PREAD64 => {
-                self.refresh(first)?;
-                let target = self.memory.write(second, third)?;
-                let count = self.files.read_at(first, fourth, target)?;
-                Ok(count as u64)
+            number::PREAD64 => self.read_at(first, second, third, fourth),
+            number::PWRITE64 => self.write_at(first, second, third, fourth),
+            // Chi le usa sa fare a meno delle opzioni.
+            number::PREADV2 | number::PWRITEV2 if sixth != 0 => Err(Errno::NotSupported),
+            number::PREADV2 if fourth == NO_POSITION => {
+                self.first_part(second, third, |linux, address, length| {
+                    linux.read(first, address, length)
+                })
             }
-            number::PWRITE64 => {
-                let source = self.memory.read(second, third)?;
-                if let Source::Memory(file, _) = &self.files.get(first)?.source {
-                    let source = source.to_vec();
-                    let count = file.write(&mut self.memory, fourth, &source)?;
-                    return Ok(count as u64);
-                }
-                let count = self.files.write_at(first, fourth, source)?;
-                Ok(count as u64)
+            number::PWRITEV2 if fourth == NO_POSITION => {
+                self.first_part(second, third, |linux, address, length| {
+                    linux.write(first, address, length)
+                })
+            }
+            number::PREADV | number::PREADV2 => {
+                self.first_part(second, third, |linux, address, length| {
+                    linux.read_at(first, address, length, fourth)
+                })
+            }
+            number::PWRITEV | number::PWRITEV2 => {
+                self.first_part(second, third, |linux, address, length| {
+                    linux.write_at(first, address, length, fourth)
+                })
             }
             number::LSEEK => self.files.seek(first, second.cast_signed(), third),
             number::CLOSE => {
                 self.files.close(first)?;
+                self.memory.forget_closed().map(|()| 0)
+            }
+            number::CLOSE_RANGE => {
+                /// Riguarda i thread, che qui hanno sempre gli stessi descrittori.
+                const SEPARATE: u64 = 2;
+                const ON_EXEC: u64 = 4;
+                if third & !(SEPARATE | ON_EXEC) != 0 || first as u32 > second as u32 {
+                    return Err(Errno::Invalid);
+                }
+                self.files.close_range(first, second, third & ON_EXEC != 0);
                 self.memory.forget_closed().map(|()| 0)
             }
             number::DUP => self.files.duplicate(first, 0, false),
@@ -1133,6 +1159,18 @@ impl Linux {
             | number::REMOVEXATTR
             | number::LREMOVEXATTR => self.record(HERE, first, 0).and(Err(Errno::NotSupported)),
             number::UMASK => Ok(0o022),
+            // I dischi di NOVA OS non hanno collegamenti, come quelli FAT su Linux: chi li crea copia o rinomina.
+            number::LINK => self.record(HERE, first, 0).and(Err(Errno::Permission)),
+            number::LINKAT => self.record(first, second, 0).and(Err(Errno::Permission)),
+            number::SYMLINK | number::SYMLINKAT => Err(Errno::Permission),
+            number::STATFS => {
+                self.record(HERE, first, 0)?;
+                self.describe_disk(second)
+            }
+            number::FSTATFS => {
+                self.files.get(first)?;
+                self.describe_disk(second)
+            }
             number::READLINK => self.read_link(HERE, first, second, third),
             number::READLINKAT => self.read_link(first, second, third, fourth),
             number::GETDENTS64 => {
@@ -1224,6 +1262,11 @@ impl Linux {
             number::EPOLL_PWAIT => {
                 self.block_with(fifth)?;
                 self.wait_for_events(first, second, third, Self::milliseconds(fourth))
+            }
+            number::EPOLL_PWAIT2 => {
+                self.block_with(fifth)?;
+                let timeout = self.optional_time(fourth)?;
+                self.wait_for_events(first, second, third, timeout)
             }
             number::EVENTFD => self.create_counter(first, 0),
             number::EVENTFD2 => self.create_counter(first, second),
@@ -1338,6 +1381,8 @@ impl Linux {
             number::TKILL => self.send_to_thread(first, second),
             number::TGKILL if first == self.processes.number => self.send_to_thread(second, third),
             number::TGKILL => Err(Errno::Search),
+            // Le librerie le provano a ogni avvio e, se mancano, usano quelle di prima.
+            number::RSEQ | number::CLONE3 | number::PIDFD_OPEN => Err(Errno::NoCall),
             _ => Err(self.refuse(call)),
         }
     }
@@ -1479,6 +1524,36 @@ impl Linux {
         self.read_file(file, address, length, true)
     }
 
+    fn read_at(
+        &mut self,
+        file: u64,
+        address: u64,
+        length: u64,
+        position: u64,
+    ) -> Result<u64, Errno> {
+        self.refresh(file)?;
+        let target = self.memory.write(address, length)?;
+        let count = self.files.read_at(file, position, target)?;
+        Ok(count as u64)
+    }
+
+    fn write_at(
+        &mut self,
+        file: u64,
+        address: u64,
+        length: u64,
+        position: u64,
+    ) -> Result<u64, Errno> {
+        let source = self.memory.read(address, length)?;
+        if let Source::Memory(file, _) = &self.files.get(file)?.source {
+            let source = source.to_vec();
+            let count = file.write(&mut self.memory, position, &source)?;
+            return Ok(count as u64);
+        }
+        let count = self.files.write_at(file, position, source)?;
+        Ok(count as u64)
+    }
+
     fn write(&mut self, file: u64, address: u64, length: u64) -> Result<u64, Errno> {
         let result = self.write_file(file, address, length, true);
         if result == Err(Errno::Pipe) {
@@ -1509,12 +1584,47 @@ impl Linux {
 
     /// Percorso assoluto dal testo del programma. `base` è la cartella da cui parte, se è relativo.
     fn path(&self, base: u64, address: u64) -> Result<Vec<u8>, Errno> {
-        self.files.resolve(base, &self.memory.read_path(address)?)
+        let path = self.files.resolve(base, &self.memory.read_path(address)?)?;
+        Ok(own_path(path, self.processes.number))
+    }
+
+    /// Contenuto di un file che descrive questo processo o il computer.
+    fn system_file(&self, path: &[u8]) -> Result<Option<Vec<u8>>, Errno> {
+        if !path.starts_with(b"/proc/") && !path.starts_with(b"/sys/") {
+            return Ok(None);
+        }
+        let usage = nova_rt::process::own_usage().map_err(|_| Errno::Io)?;
+        let areas = self.memory.areas.all().iter();
+        let pages = areas
+            .map(|area| area.range.end - area.range.start)
+            .sum::<u64>()
+            / PAGE;
+        let record = ProcessRecord {
+            number: self.processes.number,
+            parent: self.processes.parent,
+            group: self.group(0)?,
+            session: self.session(),
+            threads: self.threads,
+            program: self.files.program(),
+            present: usage.pages,
+            // Tra quelle presenti ci sono anche le pagine del traduttore.
+            pages: pages.max(usage.pages),
+            time: usage.processor / 10_000_000,
+            processors: usage.processors,
+        };
+        Ok(system_file(path, &record).map(String::into_bytes))
     }
 
     fn open(&mut self, base: u64, address: u64, options: u64) -> Result<u64, Errno> {
         let path = self.path(base, address)?;
-        self.files.open(path, options)
+        let Some(content) = self.system_file(&path)? else {
+            return self.files.open(path, options);
+        };
+        if options & flags::ACCESS != 0 {
+            return Err(Errno::Access);
+        }
+        let source = Source::Memory(Rc::new(MemoryFile::new(content)), Cell::new(0));
+        self.files.add(source, options & flags::CLOSE_ON_EXEC)
     }
 
     fn pipe(&mut self, address: u64, options: u64) -> Result<u64, Errno> {
@@ -1541,6 +1651,9 @@ impl Linux {
             return self.files.describe(base);
         }
         let path = self.path(base, address)?;
+        if self.system_file(&path)?.is_some() {
+            return Ok(files::record(FileKind::Regular, 0, 3, 0, 0));
+        }
         self.files.describe_path(path, options & NO_FOLLOW == 0)
     }
 
@@ -1928,6 +2041,19 @@ impl Linux {
             SET_AREA_NAME => Err(Errno::Invalid),
             _ => Err(Errno::Invalid),
         }
+    }
+
+    /// Il servizio dei file non dice quanto spazio c'è: come un disco di Linux che non lo dichiara, qui vale zero.
+    fn describe_disk(&mut self, address: u64) -> Result<u64, Errno> {
+        const LONGEST_NAME: u64 = 255;
+        /// `NOVA`: nessun tipo di Linux ha questo numero.
+        const KIND: u64 = 0x4e4f_5641;
+        let mut words = [0; 15];
+        words[0] = KIND;
+        words[1] = PAGE;
+        words[8] = LONGEST_NAME;
+        words[9] = PAGE;
+        self.memory.write_words(address, &words).map(|()| 0)
     }
 
     fn describe_system(&mut self, address: u64) -> Result<u64, Errno> {

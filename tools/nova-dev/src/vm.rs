@@ -332,6 +332,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::WordCraft) => Some(desktop::check_wordcraft),
+        Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
         Devices::Desktop(Script::LinuxWindows) => Some(desktop::check_linux_windows),
         Devices::Desktop(Script::Shell) => Some(desktop::check_shell),
         Devices::Desktop(Script::Tools) => Some(desktop::check_tools),
@@ -394,6 +395,8 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Tools) => 120,
         // Il programma si prepara a disegnare traducendo le proprie istruzioni, lentamente in emulazione.
         Devices::Desktop(Script::WordCraft) => 1200,
+        // Il programma supera i 300 MB, e qui si legge e si traduce lentamente.
+        Devices::Desktop(Script::ClaudeCode) => 600,
         Devices::Blank(Medium::Voice) => 120,
         _ => 0,
     };
@@ -874,9 +877,9 @@ fn qemu_args(
             ),
         ) => "2048",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
-        Some(Devices::Desktop(Script::NaturalVoice | Script::SlowVoice | Script::WordCraft)) => {
-            "4096"
-        }
+        Some(Devices::Desktop(
+            Script::NaturalVoice | Script::SlowVoice | Script::WordCraft | Script::ClaudeCode,
+        )) => "4096",
         // Si riempie con l'ultima finestra della prova. Se il sistema cresce, e la prova non arriva a «quasi piena» o la
         // finestra viene rifiutata, va adattata: riesce per circa sette mebibyte in più o in meno.
         Some(Devices::Desktop(Script::FullMemory)) => "918",

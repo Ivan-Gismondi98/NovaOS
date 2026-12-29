@@ -35,8 +35,8 @@ use nova_preferences::Applications;
 use nova_ui::core::Role;
 use nova_window_manager::Fill;
 use session::{
-    APPLICATIONS, BROWSER, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT, STORE, Session,
-    TERMINAL, TOOLS, Target, VAULT, WINDOWS, WORDCRAFT,
+    APPLICATIONS, BROWSER, CLAUDE_CODE, DISKS, FILES, GUEST, MONITOR, PHOTOS, SECURITY, SHOT,
+    STORE, Session, TERMINAL, TOOLS, Target, VAULT, WINDOWS, WORDCRAFT,
 };
 
 const TAB: (u16, &str) = (0x2b, "tab");
@@ -324,6 +324,8 @@ fn anna_documents(session: &mut Session) -> Outcome {
 
 /// Con il testo grande i documenti stanno in fondo a un elenco che scorre.
 fn luca_documents(session: &mut Session) -> Outcome {
+    // Il puntatore resta dove lo ha lasciato anna, sopra a ciò che si aprirà.
+    session.point_at(150, 700)?;
     session.look("vuota")?;
     session.call(Shortcut::Search, "spc")?;
     session.look("ricerca")?;
@@ -1656,6 +1658,35 @@ fn mario_memory(session: &mut Session) -> Outcome {
 }
 
 /// Il programma vero si guarda solo in QEMU: qui se ne conosce l'effetto sulla scrivania, prima e dopo.
+/// Il contenuto della finestra è quello del programma, che qui non c'è: si guarda solo che arrivi.
+fn mario_claude_code(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Claude Code")?;
+    session.line("cambia aperta 3000");
+    session.line("riposa 35");
+    session.line("cambia fiducia 0");
+    // «Yes, I trust this folder».
+    session.line("tasti down");
+    session.line("riposa 2");
+    session.line("tasti ret");
+    session.line("riposa 40");
+    session.line("cambia pronto 0");
+    for key in ["c", "i", "a", "o"] {
+        session.line(&format!("tasti {key}"));
+    }
+    session.line("riposa 5");
+    session.line("cambia scritto 0");
+    session.line("tasti ret");
+    session.line("riposa 15");
+    session.line("cambia risposta 0");
+    session.close_window()?;
+    session.line("con-calma");
+    session.look("chiusa")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 fn mario_wordcraft(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "WordCraft")?;
@@ -4605,6 +4636,10 @@ fn main() -> Outcome {
         Some("terminale") => (TERMINALS.to_vec(), &[TOOLS]),
         Some("terminale-strumenti") => (LARGE_TOOLS.to_vec(), &[TOOLS]),
         Some("linux-finestre") => (LINUX.to_vec(), &[WINDOWS]),
+        Some("claude-code") => (
+            vec![("mario", "", mario_claude_code, End::ShutDown)],
+            &[CLAUDE_CODE],
+        ),
         Some("wordcraft") => (
             vec![("mario", "", mario_wordcraft, End::ShutDown)],
             &[WORDCRAFT],

@@ -7,7 +7,9 @@ use std::thread;
 use crate::cli::VmOptions;
 use crate::crafts::Craft;
 use crate::desktop::Script;
-use crate::{Error, arm64, crafts, engine, image, linux, natural_voice, std_library, vm, volume};
+use crate::{
+    Error, arm64, claude_code, crafts, engine, image, linux, natural_voice, std_library, vm, volume,
+};
 
 /// Codici con cui QEMU termina quando il kernel usa `exit_emulator`, in kernel/nova-hal.
 const KERNEL_SUCCESS: i32 = 33;
@@ -3714,6 +3716,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "claude-code",
+        description: "Claude Code, il programma ufficiale: la prima schermata in RustyTerminal; serve prima `cargo nova claude-code`",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::ClaudeCode),
+        processor: Processor::Modern,
+        processors: 4,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "linux-finestre",
         description: "un programma per Linux con una finestra propria: testo, trascinamento, puntatore, tocco, menu e dimensioni",
         program: Program::Kernel,
@@ -4675,6 +4695,14 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
             if needs_craft && crafts::find("wordcraft").and_then(Craft::folder).is_err() {
                 println!(
                     "Scenario {}: tralasciato, manca `cargo nova craft wordcraft --test`.",
+                    scenario.name
+                );
+                continue;
+            }
+            let needs_claude = matches!(scenario.devices, Devices::Desktop(Script::ClaudeCode));
+            if needs_claude && claude_code::folder().is_err() {
+                println!(
+                    "Scenario {}: tralasciato, manca `cargo nova claude-code`.",
                     scenario.name
                 );
                 continue;

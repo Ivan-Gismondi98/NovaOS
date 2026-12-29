@@ -177,7 +177,7 @@ impl Linux {
             request::GET_FOREGROUND => terminal.foreground().map_err(convert)?,
             request::GET_SESSION => self.session(),
             request::AVAILABLE => terminal.available().map_err(convert)?,
-            _ => return Err(Errno::Invalid),
+            _ => return Err(Errno::NotTerminal),
         };
         let target = self.memory.write(value, 4)?;
         target.copy_from_slice(&(number as u32).to_le_bytes());

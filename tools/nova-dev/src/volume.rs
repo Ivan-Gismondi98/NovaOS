@@ -17,8 +17,8 @@ use nova_sdk::project::copy_folder;
 use crate::desktop::Script;
 use crate::std_library;
 use crate::{
-    Error, cargo, crafts, disk, engine, image, known_cards, linux, natural_voice, package,
-    repository, sdk,
+    Error, cargo, claude_code, crafts, disk, engine, image, known_cards, linux, natural_voice,
+    package, repository, sdk,
 };
 
 const MIB: u64 = 1 << 20;
@@ -1298,6 +1298,12 @@ const CRAFT_CHOICES: &str = "nova-permessi 1\n\
                              1000 standard wordcraft documenti consenti\n\
                              1000 standard wordcraft modifica-documenti consenti\n";
 
+const CLAUDE_CODE_SETTINGS: &str = r#"{"hasCompletedOnboarding":true,"theme":"light"}"#;
+const CLAUDE_CODE_CHOICES: &str = "nova-permessi 1\n\
+                                   1000 standard claude-code rete nega\n\
+                                   1000 standard claude-code documenti consenti\n\
+                                   1000 standard claude-code modifica-documenti consenti\n";
+
 const NO_POWER_SOUNDS: &str = "nova-suoni 1\nprofilo personalizzato\nvolume 100\nmuto no\nbase standard\n\
                                spento alimentazione.avvio\nspento alimentazione.spegnimento\n";
 const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
@@ -1321,6 +1327,7 @@ pub(crate) fn create_desktop(
     let extra = match script {
         Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
         Script::WordCraft => crafts::SPACE,
+        Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
         Script::Real => natural_voice::SPACE + browser,
         Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
@@ -1521,6 +1528,19 @@ fn prepare_desktop<'a>(
             fs::write(choices.join("scelte.txt"), CRAFT_CHOICES)?;
             add_translator(directory, &linux::translator()?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = wordcraft\n")
+        }
+        Script::ClaudeCode => {
+            claude_code::install(&content)?;
+            // Come dopo il primo uso: senza rete la prima configurazione non può proseguire.
+            let home = content.join("utenti/1000/applicazioni/standard/claude-code");
+            fs::create_dir_all(&home)?;
+            fs::write(home.join(".claude.json"), CLAUDE_CODE_SETTINGS)?;
+            let choices = content.join("permessi");
+            fs::create_dir_all(&choices)?;
+            fs::write(choices.join("scelte.txt"), CLAUDE_CODE_CHOICES)?;
+            add_translator(directory, &linux::translator()?)?;
+            add_terminal(&content, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "preferita = claude-code\n")
         }
         Script::Shell => {
             install_terminal(&content, programs)?;

@@ -224,6 +224,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "browser-video"
         | "browser-guasti"
         | "browser-memoria"
+        | "claude-code"
         | "wordcraft"
         | "terminale-strumenti"
         | "linux-finestre"
