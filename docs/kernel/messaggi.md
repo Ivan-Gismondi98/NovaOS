@@ -42,7 +42,7 @@ Un flusso collega chi scrive a chi legge, per esempio l'uscita di un programma a
 | Handle aperti per processo | 256 |
 | Eventi, canali, flussi, programmi e processi creati da un processo e ancora esistenti | 256 |
 | Memoria di tutti i messaggi in coda | 16 MiB |
-| Memoria di tutti i flussi e dei programmi creati da un file | 24 MiB, contata anche tra le pagine di chi li crea |
+| Memoria di tutti i flussi e dei programmi creati da un file | 32 MiB, contata anche tra le pagine di chi li crea |
 
 Un canale può viaggiare in un altro canale. Il kernel rifiuta l'invio se una coda finirebbe per contenere sé stessa: nessuno potrebbe più raggiungerla né liberarne la memoria.
 

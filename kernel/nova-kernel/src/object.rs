@@ -124,7 +124,7 @@ impl Program {
 /// protegge lo heap, che è di 64 MiB.
 pub(crate) struct ContentCharge(usize);
 
-const MAX_CONTENT: usize = 24 * 1024 * 1024;
+const MAX_CONTENT: usize = 32 * 1024 * 1024;
 
 static CONTENT_BYTES: AtomicUsize = AtomicUsize::new(0);
 
