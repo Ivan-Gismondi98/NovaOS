@@ -28,7 +28,8 @@ Il programma ha una licenza di Anthropic, con [queste condizioni](https://code.c
 
 ## Uso
 
-- Si apre dal dock, oppure dalla [shell](shell.md#applicazioni) scrivendo `claude-code`.
+- `cargo nova desktop --new` lo mette nel disco di NOVA OS, se il pacchetto è pronto. `--new` cancella il disco precedente.
+- Si apre dalle Applicazioni, oppure dalla [shell](shell.md#applicazioni) scrivendo `claude-code`.
 - Chiede tre permessi: rete, lettura dei documenti e loro modifica. Senza la rete non risponde.
 - Parte nel suo modo automatico: decide da sé quali operazioni sono sicure. Maiusc+Tab passa a quello che chiede conferma.
 - Lavora nella cartella Documenti. Non vede altri file, a parte i propri.

@@ -1314,13 +1314,21 @@ pub(crate) fn create_desktop(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
-    let mut browser = 0;
+    // Applicazioni che si preparano a parte, se sono pronte.
+    let mut others = 0;
     if script == Script::Real {
         if engine::folder().is_ok() {
             install_browser(directory, programs, script)?;
-            browser = ENGINE;
+            others += ENGINE;
         } else {
             println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
+        }
+        if claude_code::folder().is_ok() {
+            claude_code::install(&content_path(directory))?;
+            add_translator(directory, &linux::translator()?)?;
+            others += claude_code::SPACE;
+        } else {
+            println!("Senza Claude Code: per averlo, prima cargo nova claude-code.");
         }
     }
     let programs = prepare_desktop(directory, programs, script)?;
@@ -1329,7 +1337,7 @@ pub(crate) fn create_desktop(
         Script::WordCraft => crafts::SPACE,
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
-        Script::Real => natural_voice::SPACE + browser,
+        Script::Real => natural_voice::SPACE + others,
         Script::NaturalVoice | Script::SlowVoice => natural_voice::SPACE,
         _ => 0,
     };
