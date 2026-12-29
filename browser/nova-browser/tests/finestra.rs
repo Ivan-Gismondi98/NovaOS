@@ -522,6 +522,26 @@ fn the_address_bar_belongs_to_the_user() {
     assert_eq!(test.title(), "Banca sicura - NOVA Browser");
 }
 
+/// Con un indirizzo più lungo della barra, il nome del sito resta visibile.
+#[test]
+fn a_long_address_starts_with_its_site() {
+    let mut test = Test::with_page();
+    let mut look = |site: &str| {
+        let address = format!("https://{site}.test/{}", "a".repeat(400));
+        test.arrive_site(&address, false);
+        let field = test.window.find(ADDRESS).unwrap().bounds;
+        test.window.view.invalidate();
+        test.window.view.draw(&test.window.browser).unwrap();
+        let frame = test.window.view.image().unwrap().frame().to_vec();
+        let row = test.window.size.0 as usize * 4;
+        let rows = field.y as usize * row..(field.y + field.height) as usize * row;
+        frame[rows].to_vec()
+    };
+    let first = look("uno");
+    assert!(first == look("uno"));
+    assert!(first != look("due"));
+}
+
 #[test]
 fn the_clipboard_opens_only_with_the_keyboard() {
     let mut test = Test::with_page();

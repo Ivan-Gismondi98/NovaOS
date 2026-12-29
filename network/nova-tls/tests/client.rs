@@ -205,6 +205,35 @@ fn talks_to_older_sites() {
     assert_eq!(refusal, Some(Refusal::TooOld));
 }
 
+/// Un server può rispondere e chiudere mentre gli si scrive ancora.
+#[test]
+fn what_arrived_before_an_interruption_can_be_read() {
+    struct Closing(Channel);
+    impl Read for Closing {
+        fn read(&mut self, target: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read(target)
+        }
+    }
+    impl Write for Closing {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.write_all(data)?;
+            Err(ErrorKind::ConnectionReset.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut channel = Channel::new(&Server::new(provider()));
+    let mut session = agree(&client(), VALID, &mut channel).unwrap();
+    session.exchange(&mut channel).unwrap();
+    session.write(b"prova").unwrap();
+    let error = session.exchange(&mut Closing(channel)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ConnectionReset);
+    let mut part = [0; 10];
+    assert_eq!(session.read(&mut part).unwrap(), Some(5));
+    assert_eq!(&part[..5], b"prova");
+}
+
 #[test]
 fn tells_why_a_site_is_refused() {
     use Refusal::{Expired, Forged, OtherName, UnknownAuthority};

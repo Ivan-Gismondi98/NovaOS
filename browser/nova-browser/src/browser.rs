@@ -11,7 +11,9 @@ use nova_engine_client::{
     Answer, Broken, Button, Command, Cursor as PageCursor, Event, FIRST_TAB, Key, MAX_CLIPBOARD,
     MAX_PART, MAX_SIDE, MAX_TABS, OWN_TABS, Point, Question, SCALES, Site, Size, Traces,
 };
-use nova_ui::core::{Action, Bitmap, EditCommand, Layer, Point as Place, TextEdit, WidgetId};
+use nova_ui::core::{
+    Action, Bitmap, EditCommand, Layer, Motion, Point as Place, TextEdit, WidgetId,
+};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{
     Application, Button as Pushed, ClipboardRequest, Cursor, Message, PageEvent, ScreenInfo,
@@ -68,6 +70,8 @@ const UNCLAIMED: Duration = Duration::from_secs(2);
 const MAX_EVENTS: usize = 64;
 /// Domande di una pagina prima di offrire di non riceverne altre.
 const PATIENCE: u32 = 2;
+/// Di un indirizzo lungo si vede l'inizio, con il nome del sito.
+const SHOW_SITE: EditCommand = EditCommand::Move(Motion::Start);
 /// Notifiche dei siti che attendono di essere mostrate. Le altre si perdono.
 const MAX_NOTIFICATIONS: usize = 8;
 /// Finché la finestra non comunica le proprie.
@@ -633,9 +637,11 @@ impl Browser {
                 && self.focus.1 == ADDRESS
                 && self.tab.address.selected() == self.tab.address.text();
             self.tab.address = TextEdit::with_text(text);
-            if is_chosen {
-                self.tab.address.apply(EditCommand::SelectAll);
-            }
+            self.tab.address.apply(if is_chosen {
+                EditCommand::SelectAll
+            } else {
+                SHOW_SITE
+            });
         }
         if !self.is_visible() {
             return;
@@ -1777,6 +1783,7 @@ impl Application for Browser {
                 if let Some(button) = button(pressed) {
                     self.tab.is_editing = false;
                     self.describe();
+                    self.tab.address.apply(SHOW_SITE);
                     self.send(Command::Press(button, point(at)));
                 }
             }

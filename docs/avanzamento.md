@@ -388,6 +388,7 @@ Peso 8, in corso.
 - QEMU, `browser-siti`: notifiche dei siti, con un permesso per ciascuno
 - da fare: un motore per ogni sito, e gli altri permessi per sito
 - QEMU, `browser-siti`: preferiti, conservati dopo la chiusura
+- QEMU, `browser`: pagine ingrandite e rimpicciolite
 - QEMU, `browser-siti`: file scaricati dai siti e salvati dove vuole l'utente
 - da fare: cronologia conservata
 - da fare: Web Shield

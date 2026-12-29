@@ -165,13 +165,13 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 
 - `connector.rs` e `websocket_loader.rs` chiedono ogni connessione a chi usa la libreria, invece di aprirla.
 - `cookie_storage.rs`, `http_loader.rs` e `websocket_loader.rs` accettano e mandano cookie solo per il sito mostrato nella scheda da cui parte la richiesta.
-- `http_loader.rs` ripete su un'altra connessione una richiesta di sola lettura rimasta senza risposta, tranne quando l'utente ha fermato la pagina.
+- `http_loader.rs` ripete su un'altra connessione una richiesta di sola lettura rimasta senza risposta, o che il server chiede di mandare altrove, tranne quando l'utente ha fermato la pagina.
 - `http_loader.rs` consegna a chi usa la libreria i file da salvare, invece di mostrarli come pagine.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md) e [0304](../docs/decisions/0304-scaricare-i-file.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md) e [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 

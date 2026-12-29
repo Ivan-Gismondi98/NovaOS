@@ -665,6 +665,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;
 - le schede, fino a 32, che si aprono anche da un collegamento;
 - i preferiti, nella pagina iniziale;
+- l'ingrandimento delle pagine, di una scheda o di tutte;
 - i file da scaricare: il browser chiede prima, e tu scegli dove salvarli;
 - le impostazioni: motore di ricerca, cookie, dati e copie da eliminare per tutti i siti o per uno solo;
 - le notifiche dei siti, solo di quelli che accetti;
