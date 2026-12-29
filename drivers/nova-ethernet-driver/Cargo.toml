@@ -23,6 +23,7 @@ nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-ethernet = { path = "../nova-ethernet" }
 nova-ethernet-port = { path = "../nova-ethernet-port" }
 nova-intel-ethernet = { path = "../nova-intel-ethernet" }
+nova-realtek-ethernet = { path = "../nova-realtek-ethernet" }
 nova-registers = { path = "../nova-registers" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-virtio = { path = "../nova-virtio" }

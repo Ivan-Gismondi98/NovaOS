@@ -9,7 +9,7 @@ mod virtio;
 use core::time::Duration;
 
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_input::PROTOCOL;
 use nova_input_server::Server;
 use nova_rt::device::{Control, KEYBOARD_CONTROLLER};
@@ -24,18 +24,16 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 2, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Model {
+    devices: matches([
+        Match::Model {
             vendor: VENDOR,
             device: FIRST_DEVICE + kind::INPUT,
-        }),
-        Some(Match::Model {
+        },
+        Match::Model {
             vendor: KEYBOARD_CONTROLLER[0],
             device: KEYBOARD_CONTROLLER[1],
-        }),
-        None,
-        None,
-    ],
+        },
+    ]),
     memory_access: true,
     is_realtime: false,
     pages: 200,

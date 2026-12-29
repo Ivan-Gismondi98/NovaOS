@@ -1,6 +1,6 @@
 # Schede di rete
 
-Una scheda di rete invia e riceve pacchetti Ethernet. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-ethernet`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-ethernet-driver`, con una parte per ogni [famiglia di schede](#schede-riconosciute). I programmi usano `drivers/nova-ethernet-port`. Le scelte e i motivi sono nelle decisioni [0033](../decisions/0033-schede-di-rete.md) e [0181](../decisions/0181-schede-di-rete-intel.md).
+Una scheda di rete invia e riceve pacchetti Ethernet. Chi la usa parla sempre lo stesso protocollo, `drivers/nova-ethernet`, qualunque sia il driver. Oggi ne esiste uno, `drivers/nova-ethernet-driver`, con una parte per ogni [famiglia di schede](#schede-riconosciute). I programmi usano `drivers/nova-ethernet-port`. Le scelte e i motivi sono nelle decisioni [0033](../decisions/0033-schede-di-rete.md), [0181](../decisions/0181-schede-di-rete-intel.md) e [0290](../decisions/0290-schede-di-rete-realtek.md).
 
 Indirizzi IP, connessioni e nomi non spettano al driver, ma al [servizio di rete](../network/servizio-di-rete.md).
 
@@ -11,8 +11,14 @@ Indirizzi IP, connessioni e nomi non spettano al driver, ma al [servizio di rete
 | VirtIO 1.x | `1af4:1041` | Macchine virtuali | In QEMU |
 | Intel 82574L | `8086:10d3` | Computer fissi e industriali, schede aggiuntive | Solo simulata da QEMU |
 | Intel 82576 | `8086:10c9` | Server | Solo simulata da QEMU |
+| Realtek 8139C+ | `10ec:8139`, dalla revisione 20 | Computer dei primi anni 2000 | Solo simulata da QEMU |
+| Realtek RTL8111, 8168 e 8411 | `10ec:8168` e `10ec:8161` | Quasi tutte le schede madri e molti portatili | **No**, solo su Linux con registri simulati |
+| Realtek RTL8101 e 8106 | `10ec:8136` | Portatili | No, come sopra |
+| Realtek RTL8169 e 8110 | `10ec:8169` e `10ec:8167` | Computer dal 2003 al 2008 circa | No, come sopra |
 
 Registri e code delle schede Intel sono in `drivers/nova-intel-ethernet`, che si prova anche su Linux. All'avvio il driver ferma la scheda, la ripristina e ne legge l'indirizzo dalla memoria permanente. Poi, se il cavo risulta scollegato, le fa concordare la velocità con l'altro capo: una scheda vera impiega alcuni secondi.
+
+Quelli delle schede Realtek sono in `drivers/nova-realtek-ethernet`. Il driver legge dalla scheda il modello esatto e lascia ferma una scheda che non conosce. Se la scheda non offre interrupt MSI, il driver la controlla ogni millisecondo durante l'uso e ogni 10 a riposo.
 
 ## Uso
 
@@ -47,7 +53,7 @@ In QEMU, scenario `rete`, con una rete simulata che non raggiunge quella del com
 - porta occupata, sostituita e lasciata a un altro client;
 - richieste errate, contatori e lunghezze impossibili.
 
-Gli scenari `rete-intel` e `rete-intel-server` ripetono le stesse prove con le schede Intel.
+Gli scenari `rete-intel`, `rete-intel-server` e `rete-realtek` ripetono le stesse prove con le altre schede.
 
 Nello scenario `permessi` QEMU scollega e ricollega il cavo.
 
@@ -55,6 +61,7 @@ Fallisce se il driver non controlla le lunghezze o concede la porta a due client
 
 ## Limiti attuali
 
-- Nessuna scheda fisica è mai stata provata. Mancano i modelli più comuni nei computer attuali, come Realtek RTL8111 e Intel I219 e I225.
+- Nessuna scheda fisica è mai stata provata. Le famiglie Realtek più diffuse non hanno una versione simulata, quindi la prima prova sarà su un computer vero. Mancano Intel I217, I219 e I225, e Realtek RTL8125.
+- Sulle schede Realtek il driver non carica microcodice: su alcune revisioni il collegamento può essere più lento o meno stabile.
 - Nessuna funzione della scheda per alleggerire il processore, e una copia per ogni pacchetto in ciascuna direzione.
 - Nessun pacchetto oltre 1514 byte e nessuna VLAN.

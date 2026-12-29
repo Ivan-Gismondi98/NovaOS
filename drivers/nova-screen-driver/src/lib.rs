@@ -9,7 +9,7 @@ mod device;
 
 use nova_driver::virtio::transport;
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_rt::device::Control;
 use nova_rt::ipc::{Event, Handle};
 use nova_rt::memory::SharedMemory;
@@ -25,15 +25,10 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 1, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Model {
-            vendor: VENDOR,
-            device: FIRST_DEVICE + kind::GRAPHICS,
-        }),
-        None,
-        None,
-        None,
-    ],
+    devices: matches([Match::Model {
+        vendor: VENDOR,
+        device: FIRST_DEVICE + kind::GRAPHICS,
+    }]),
     memory_access: true,
     is_realtime: false,
     pages: 400,

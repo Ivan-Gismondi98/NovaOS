@@ -13,7 +13,7 @@ use core::time::Duration;
 use nova_block::{Description, PROTOCOL, reply};
 use nova_disk_server::{self as server, Direct, Server, Step};
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
-use nova_driver_manifest::{FRAMEWORK, Identity, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Identity, Manifest, Match, architecture, matches};
 use nova_nvme::{CLASS, SUBCLASS};
 use nova_rt::device::Control;
 use nova_virtio::{FIRST_DEVICE, VENDOR, kind};
@@ -26,18 +26,16 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 2, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Model {
+    devices: matches([
+        Match::Model {
             vendor: VENDOR,
             device: FIRST_DEVICE + kind::BLOCK,
-        }),
-        Some(Match::Class {
+        },
+        Match::Class {
             class: CLASS,
             subclass: SUBCLASS,
-        }),
-        None,
-        None,
-    ],
+        },
+    ]),
     memory_access: true,
     is_realtime: false,
     pages: 256,
