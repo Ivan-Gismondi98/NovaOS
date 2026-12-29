@@ -271,7 +271,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, ritagliate e affiancate.*
 
-- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta, e un pulsante la chiude. Dal dock le apre anche una freccia della tastiera. Chi sta scrivendo può continuare: il pannello non prende la tastiera. In 4K anche sei anteprime grandi compaiono entro il tempo di un'immagine, misurato finora solo nel contenitore di sviluppo.
+- Fermando il puntatore per mezzo secondo su un'applicazione aperta compaiono le anteprime delle sue finestre, anche di quelle ridotte a icona o in un altro desktop. Un clic porta davanti quella scelta, e un pulsante la chiude. Dal dock le apre anche una freccia della tastiera. Chi sta scrivendo può continuare: il pannello non prende la tastiera. In 4K anche sei anteprime grandi compaiono entro il tempo di un'immagine, misurato su un computer fisico con il servizio grafico eseguito in Linux: 11,7 ms di solito, 13,5 al massimo.
 
 ![Le anteprime accanto al dock: in NOVA Pure sopra l'icona, in NOVA Cosmic alla sua destra con la finestra di un altro desktop](docs/design/prototipo/nova-os-anteprime.jpg)
 

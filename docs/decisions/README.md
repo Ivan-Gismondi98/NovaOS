@@ -437,8 +437,8 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0284](0284-shell-dal-vivo.md) | La shell di NOVA OS dal vivo in RustyTerminal | Presa per delega, da rivedere |
 | [0285](0285-profili-di-sistema.md) | Profili di sistema Balanced, Performance ed Efficiency | Da rivedere |
 | [0286](0286-sospensione-in-memoria.md) | Sospensione in memoria | Da rivedere |
-| [0288](0288-avviso-di-memoria-quasi-piena.md) | Avviso del kernel quando la memoria sta finendo | Presa per delega, da rivedere |
-| [0289](0289-applicazioni-che-liberano-memoria.md) | Applicazioni che liberano memoria quando sta finendo | Presa per delega, da rivedere |
+| [0288](0288-avviso-di-memoria-quasi-piena.md) | Avviso del kernel quando la memoria sta finendo | Approvata |
+| [0289](0289-applicazioni-che-liberano-memoria.md) | Applicazioni che liberano memoria quando sta finendo | Approvata |
 | [0290](0290-schede-di-rete-realtek.md) | Schede di rete Realtek | Approvata per delega, da rivedere |
 | [0291](0291-chiavetta-per-computer-senza-uefi.md) | Chiavetta avviabile dai computer senza UEFI | Approvata per delega, da rivedere |
 | [0292](0292-numeri-casuali-senza-generatore.md) | Numeri casuali sui processori senza generatore | Approvata per delega, da rivedere anche con un esperto |

@@ -1,8 +1,8 @@
 # 0288 — Avviso del kernel quando la memoria sta finendo
 
-- **Stato:** Presa con la delega del 29 dicembre 2026, da rivedere
+- **Stato:** Approvata
 - **Data:** 29 dicembre 2026
-- **Approvata da:** Da approvare
+- **Approvata da:** Il Señor, il 29 dicembre 2026, con il riepilogo del lavoro svolto per sua delega
 - **Riferimenti:** REV19, Allegato A, cap. 8; decisioni [0032](0032-limiti-delle-risorse.md), [0154](0154-rustymonitor.md) e [0210](0210-memoria-delle-applicazioni.md); [piano della prima tappa](https://claude.ai/artifact/RsbFnHREHN3fhrsejuyULv)
 
 ## Contesto
