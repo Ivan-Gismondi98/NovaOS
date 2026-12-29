@@ -23,6 +23,16 @@ pub(crate) fn print_summary(info: &BootInfo<'_>) {
         None => println!("Data di avvio: ignota"),
     }
 
+    // `tools/nova-dev` cerca queste righe.
+    println!(
+        "Secure Boot: {}",
+        match info.secure_boot() {
+            Some(true) => "attivo",
+            Some(false) => "spento",
+            None => "sconosciuto",
+        }
+    );
+
     match info.framebuffer() {
         Ok(Some(screen)) => println!("Framebuffer: {}x{}", screen.width, screen.height),
         Ok(None) => println!("Framebuffer: assente"),

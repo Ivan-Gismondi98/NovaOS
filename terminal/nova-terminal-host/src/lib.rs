@@ -16,7 +16,7 @@ use nova_rt::ipc::{Channel, Event, Handle, Message, Received};
 use nova_rt::pipe::{self, Reader, Writer};
 use nova_rt::process::{Outcome, Process};
 use nova_rt::{CallError, MAX_DATA};
-use nova_terminal::{Settings, Signal, Size, Terminal};
+use nova_terminal::{Settings, Signal, Size, Terminal, local};
 use nova_terminal_client::protocol as message;
 
 /// Processi collegati insieme. Un'attesa può comprendere 64 oggetti, e chi offre il terminale ne ha altri.
@@ -50,6 +50,8 @@ pub struct Start {
     pub terminal: Channel,
     /// Da consegnare in quest'ordine.
     pub signals: Ends,
+    /// Dove scrive ciò che va mostrato, se non lo chiede al terminale.
+    pub output: Writer,
     /// Da restituire a [`Host::started`].
     pub token: Token,
 }
@@ -100,6 +102,7 @@ impl Host {
         Ok(Start {
             terminal,
             signals,
+            output: self.writer.try_clone()?,
             token,
         })
     }
@@ -126,11 +129,26 @@ impl Host {
     }
 
     /// Vero se i tasti vanno a un programma avviato dal primo, che di solito è una shell: chiudere la finestra lo
-    /// interromperebbe.
+    /// interromperebbe. Può essere nel gruppo della shell o in uno suo.
     #[must_use]
     pub fn is_busy(&self) -> bool {
-        let first = self.processes.iter().find(|entry| entry.number == FIRST);
-        first.is_some_and(|entry| entry.group != self.foreground)
+        for entry in &self.processes {
+            let is_foreground = entry.group == self.foreground;
+            if entry.number == FIRST {
+                if !is_foreground {
+                    return true;
+                }
+            } else if is_foreground && entry.member.as_ref().is_some_and(is_running) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Vero se è il terminale a comporre le righe. Una shell che ha una riga propria lo chiede solo mentre esegue.
+    #[must_use]
+    pub fn composes_lines(&self) -> bool {
+        self.terminal.settings().has(local::CANONICAL)
     }
 
     /// Oggetti da attendere. Cambiano dopo ogni [`Self::serve`].
@@ -210,9 +228,8 @@ impl Host {
         self.take_output();
         self.update_ready();
         self.processes.retain(|entry| {
-            let is_over = |member: &Member| !matches!(member.process().outcome(), Ok(None));
             // L'esito del primo va conservato.
-            entry.number == FIRST || !entry.member.as_ref().is_some_and(is_over)
+            entry.number == FIRST || entry.member.as_ref().is_none_or(is_running)
         });
     }
 
@@ -426,6 +443,10 @@ impl Host {
             self.is_ready = is_ready;
         }
     }
+}
+
+fn is_running(member: &Member) -> bool {
+    matches!(member.process().outcome(), Ok(None))
 }
 
 struct Reply {

@@ -18,10 +18,18 @@ bench = false
 [dependencies]
 brush-builtins = { version = "=0.3.0", path = "../../third_party/brush-builtins" }
 brush-core = { version = "=0.6.0", path = "../../third_party/brush-core" }
+nova-line-editor = { path = "../nova-line-editor" }
 tokio = { version = "1", default-features = false, features = ["rt"] }
 
 [target.'cfg(target_os = "nova")'.dependencies]
 nova-getrandom = { path = "../../userland/nova-getrandom" }
+nova-linux-signals = { path = "../../compat/nova-linux-signals" }
+nova-rt = { path = "../../userland/nova-rt" }
+nova-terminal = { path = "../nova-terminal" }
+nova-terminal-client = { path = "../nova-terminal-client" }
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["macros", "rt"] }
 
 [patch.crates-io]
 brush-core = { path = "../../third_party/brush-core" }

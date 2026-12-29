@@ -1,8 +1,8 @@
 //! Ricerca delle tabelle ACPI che servono al kernel.
 
 use nova_acpi::{
-    DeviceIsolation, HEADER_SIZE, Nodes, PciConfiguration, PowerOff, PowerRegisters, PowerTimer,
-    Processors, ResetRegister, Table, table_length,
+    DeviceIsolation, FirmwareCalls, HEADER_SIZE, Nodes, PciConfiguration, PowerOff, PowerRegisters,
+    PowerTimer, Processors, ResetRegister, Sleep, Table, table_length,
 };
 use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
 
@@ -13,7 +13,9 @@ use crate::boot_data;
 pub(crate) struct AcpiTables<'a> {
     pub(crate) power_timer: Option<PowerTimer>,
     pub(crate) reset: Option<ResetRegister>,
+    pub(crate) firmware_calls: Option<FirmwareCalls>,
     pub(crate) power_off: Option<PowerOff>,
+    pub(crate) sleep: Option<Sleep>,
     pub(crate) processors: Option<Processors<'a>>,
     pub(crate) nodes: Option<Nodes<'a>>,
     pub(crate) pci: Option<PciConfiguration>,
@@ -48,9 +50,20 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
         };
         let result = match &table.signature() {
             b"FACP" => PowerRegisters::parse(&table)
-                .map(|registers| tables.power_off = read_power_off(info, registers))
+                .map(|registers| {
+                    // I valori da scrivere nei registri stanno in un'altra tabella.
+                    let found = registers.and_then(|registers| {
+                        Some((registers, read_table(info, registers.definitions)?))
+                    });
+                    if let Some((registers, definitions)) = found {
+                        tables.power_off = registers.power_off(&definitions);
+                        tables.sleep = registers.sleep(&definitions);
+                    }
+                })
                 .and_then(|()| ResetRegister::parse(&table))
                 .map(|register| tables.reset = register)
+                .and_then(|()| FirmwareCalls::parse(&table))
+                .map(|calls| tables.firmware_calls = calls)
                 .and_then(|()| PowerTimer::parse(&table))
                 .map(|timer| tables.power_timer = timer),
             b"APIC" => Processors::parse(&table).map(|list| tables.processors = Some(list)),
@@ -66,12 +79,6 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
         }
     }
     tables
-}
-
-/// I valori da scrivere nei registri stanno in un'altra tabella.
-fn read_power_off(info: &BootInfo<'_>, registers: Option<PowerRegisters>) -> Option<PowerOff> {
-    let registers = registers?;
-    registers.power_off(&read_table(info, registers.definitions)?)
 }
 
 fn read_table<'a>(info: &BootInfo<'a>, address: u64) -> Option<Table<'a>> {

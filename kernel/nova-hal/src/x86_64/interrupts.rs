@@ -12,8 +12,8 @@ use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use super::{port, processors, registers};
 use crate::{
-    DEVICE_INTERRUPTS, Interrupt, InterruptError, InterruptMessage, disable_interrupts,
-    restore_interrupts,
+    ControllerArea, ControllerId, DEVICE_INTERRUPTS, FirmwareClock, Interrupt, InterruptError,
+    InterruptMessage, PAGE_SIZE, disable_interrupts, restore_interrupts,
 };
 
 /// Numeri assegnati agli interrupt. I primi 32 appartengono alle eccezioni.
@@ -65,8 +65,10 @@ const BASE_ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 static CONTROLLER: AtomicU64 = AtomicU64::new(0);
 static HANDLER: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
-/// Indirizzo fisico della pagina di registri del controller locale.
-pub fn interrupt_controller() -> Result<u64, InterruptError> {
+/// Registri del controller locale, che occupano una pagina. L'indirizzo lo indica il processore, non il firmware.
+pub fn interrupt_controller(
+    _firmware: Option<[ControllerArea; 2]>,
+) -> Result<[ControllerArea; 2], InterruptError> {
     const PRESENT: u32 = 1 << 9;
     if __cpuid(1).edx & PRESENT == 0 {
         return Err(InterruptError::Unsupported);
@@ -76,7 +78,11 @@ pub fn interrupt_controller() -> Result<u64, InterruptError> {
     if base & BASE_ENABLED == 0 || base & BASE_EXTENDED != 0 {
         return Err(InterruptError::Unsupported);
     }
-    Ok(base & BASE_ADDRESS)
+    let area = ControllerArea {
+        start: base & BASE_ADDRESS,
+        length: PAGE_SIZE,
+    };
+    Ok([area, ControllerArea::default()])
 }
 
 /// Prepara il controller degli interrupt. Gli interrupt restano disabilitati.
@@ -86,10 +92,10 @@ pub fn interrupt_controller() -> Result<u64, InterruptError> {
 ///
 /// # Safety
 ///
-/// `controller` deve essere l'indirizzo virtuale della pagina indicata da
-/// [`interrupt_controller`], mappata in scrittura e senza cache per sempre. Va chiamata una sola
+/// `controller` deve contenere gli indirizzi virtuali dei registri indicati da
+/// [`interrupt_controller`], mappati in scrittura e senza cache per sempre. Va chiamata una sola
 /// volta, dopo [`crate::init`].
-pub unsafe fn init_interrupts(controller: u64, on_interrupt: fn(Interrupt)) {
+pub unsafe fn init_interrupts([controller, _]: [u64; 2], on_interrupt: fn(Interrupt)) {
     HANDLER.store(on_interrupt as *mut (), Ordering::Relaxed);
     CONTROLLER.store(controller, Ordering::Relaxed);
     disable_legacy_controller();
@@ -115,8 +121,8 @@ pub(super) fn init_local_controller() {
 
 /// Identificativo del controller del processore corrente.
 #[must_use]
-pub fn controller_id() -> u8 {
-    (read(register::IDENTIFIER) >> 24) as u8
+pub fn controller_id() -> ControllerId {
+    ControllerId(read(register::IDENTIFIER) >> 24)
 }
 
 /// Messaggio con cui un dispositivo genera [`Interrupt::Device`] sul processore corrente.
@@ -128,13 +134,13 @@ pub fn controller_id() -> u8 {
 pub fn device_message(index: usize) -> InterruptMessage {
     assert!(index < DEVICE_INTERRUPTS, "interrupt inesistente");
     InterruptMessage {
-        address: 0xfee0_0000 | u64::from(controller_id()) << 12,
+        address: 0xfee0_0000 | u64::from(controller_id().0) << 12,
         value: u32::from(FIRST_DEVICE) + index as u32,
     }
 }
 
 /// Invia un messaggio a un altro processore.
-pub(super) fn send(controller: u8, message: u32) {
+pub(super) fn send(ControllerId(controller): ControllerId, message: u32) {
     const ASSERTED: u32 = 1 << 14;
     const PENDING: u32 = 1 << 12;
     // I due registri vanno scritti insieme: un interrupt nel mezzo potrebbe inviarne un altro.
@@ -142,14 +148,14 @@ pub(super) fn send(controller: u8, message: u32) {
     while read(register::COMMAND) & PENDING != 0 {
         hint::spin_loop();
     }
-    write(register::COMMAND_TARGET, u32::from(controller) << 24);
+    write(register::COMMAND_TARGET, controller << 24);
     write(register::COMMAND, message | ASSERTED);
     restore_interrupts(enabled);
 }
 
 /// Sposta i numeri dei due chip 8259, che altrimenti coincidono con quelli delle eccezioni, e ne
 /// spegne tutte le linee.
-fn disable_legacy_controller() {
+pub(super) fn disable_legacy_controller() {
     const COMMAND: [u16; 2] = [0x20, 0xa0];
     const DATA: [u16; 2] = [0x21, 0xa1];
     const INITIALIZE: u8 = 0x11;
@@ -229,6 +235,9 @@ pub fn measure_timer(reference: &ReferenceCounter) -> Result<u64, InterruptError
     }
 }
 
+/// Nome di [`ReferenceCounter`], da mostrare.
+pub const REFERENCE_NAME: &str = "contatore ACPI";
+
 /// Contatore a frequenza fissa letto da una porta di I/O.
 #[derive(Debug)]
 pub struct ReferenceCounter {
@@ -238,17 +247,35 @@ pub struct ReferenceCounter {
 }
 
 impl ReferenceCounter {
+    /// Usa il contatore descritto dal firmware: senza, restituisce `None`.
+    ///
     /// # Safety
     ///
-    /// `port` deve appartenere al contatore: leggerla non deve avere effetti.
+    /// La porta deve appartenere al contatore: leggerla non deve avere effetti.
     #[must_use]
-    pub unsafe fn new(port: u16, bits: u32, frequency: u64) -> Self {
-        let mask = u32::MAX >> (32 - bits.clamp(1, 32));
-        Self {
+    pub unsafe fn new(clock: Option<FirmwareClock>) -> Option<Self> {
+        let FirmwareClock {
             port,
-            mask,
+            bits,
             frequency,
-        }
+        } = clock?;
+        Some(Self {
+            port,
+            mask: u32::MAX >> (32 - bits.clamp(1, 32)),
+            frequency,
+        })
+    }
+
+    /// Bit significativi.
+    #[must_use]
+    pub fn bits(&self) -> u32 {
+        self.mask.count_ones()
+    }
+
+    /// In hertz.
+    #[must_use]
+    pub fn frequency(&self) -> u64 {
+        self.frequency
     }
 
     #[must_use]

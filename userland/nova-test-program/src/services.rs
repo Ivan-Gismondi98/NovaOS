@@ -90,6 +90,11 @@ fn check_usage(program: &Program) {
         CallError::Argument,
     );
     expect(raw(Call::SetProfile, [0, 0, 0]), CallError::Handle);
+    // Né sospendere il computer, o sapere se si può.
+    expect(nova_rt::suspend(&child.0), CallError::Rights);
+    expect(nova_rt::suspend(&memory.0), CallError::Handle);
+    expect(nova_rt::can_suspend(&child.0), CallError::Rights);
+    expect(raw(Call::Suspend, [0, 1, 0]), CallError::Handle);
     ok(child.stop());
     let _ = wait_outcome(&child);
     expect(usage(&child.0), CallError::Closed);

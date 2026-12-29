@@ -78,6 +78,9 @@ pub(crate) fn hand_over() {
 
 /// Mostra i messaggi se tra un minuto lo schermo è ancora libero.
 pub(crate) fn watch() {
+    if TARGET.get().is_none() {
+        return;
+    }
     let work = Work {
         run: |_| {
             if !IS_TAKEN.load(Ordering::Relaxed) && !IS_LIVE.load(Ordering::Relaxed) {

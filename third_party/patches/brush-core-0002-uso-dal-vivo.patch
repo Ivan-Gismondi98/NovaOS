@@ -1,0 +1,80 @@
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -377,6 +377,7 @@ impl From<&ErrorKind> for results::ExecutionExitCode {
+             ErrorKind::FunctionNameShadowsSpecialBuiltin { .. } => Self::InvalidUsage,
+             ErrorKind::IoError(io_err) => io_err.into(),
+             ErrorKind::BuiltinError(inner, ..) => inner.as_exit_code(),
++            ErrorKind::Interrupted => Self::Interrupted,
+             _ => Self::GeneralError,
+         }
+     }
+--- a/src/extensions.rs
++++ b/src/extensions.rs
+@@ -117,6 +117,12 @@ pub trait ProcessLauncher: Clone + Default + Send + Sync + 'static {
+         let _ = request;
+         std::io::ErrorKind::Unsupported.into()
+     }
++
++    /// Returns whether the user has asked, e.g. with Ctrl+C, to abandon what the shell is
++    /// running. Checked before each pipeline; until this returns `false` again, none starts.
++    fn is_interrupted(&self) -> bool {
++        false
++    }
+ }
+ 
+ /// Default process launcher implementation: launches native processes, where
+--- a/src/interp.rs
++++ b/src/interp.rs
+@@ -389,6 +389,13 @@ impl Execute for ast::Pipeline {
+         shell: &mut Shell<impl extensions::ShellExtensions>,
+         params: &ExecutionParameters,
+     ) -> Result<ExecutionResult, error::Error> {
++        use crate::extensions::ProcessLauncher as _;
++
++        // Abandon everything up to the whole program, loops included.
++        if shell.process_launcher().is_interrupted() {
++            return Err(error::ErrorKind::Interrupted.into());
++        }
++
+         // Capture current timing if so requested.
+         let stopwatch = self
+             .timed
+--- a/src/openfiles.rs
++++ b/src/openfiles.rs
+@@ -17,6 +17,11 @@ pub trait Stream: std::io::Read + std::io::Write + Send + Sync {
+     /// Clones the stream into a boxed trait object.
+     fn clone_box(&self) -> Box<dyn Stream>;
+ 
++    /// Whether the stream is associated with a terminal.
++    fn is_terminal(&self) -> bool {
++        false
++    }
++
+     /// Converts the stream into an `OwnedFd`. Returns an error if the operation
+     /// is not supported or if it fails.
+     #[cfg(unix)] // ast-grep-ignore: platform-cfg-outside-sys
+@@ -185,7 +190,8 @@ impl OpenFile {
+             Self::Stdout(f) => f.is_terminal(),
+             Self::Stderr(f) => f.is_terminal(),
+             Self::File(f) => f.is_terminal(),
+-            Self::PipeReader(_) | Self::PipeWriter(_) | Self::Stream(_) => false,
++            Self::PipeReader(_) | Self::PipeWriter(_) => false,
++            Self::Stream(s) => s.is_terminal(),
+         }
+     }
+ }
+--- a/src/shell/io.rs
++++ b/src/shell/io.rs
+@@ -82,6 +82,12 @@ impl<SE: extensions::ShellExtensions> crate::Shell<SE> {
+         err: &error::Error,
+     ) -> Result<(), error::Error> {
+         use crate::extensions::ErrorFormatter as _;
++
++        // The user already knows.
++        if matches!(err.kind(), error::ErrorKind::Interrupted) {
++            return Ok(());
++        }
++
+         let str = self.error_formatter.format_error(err, self);
+         write!(file, "{str}")?;
+ 

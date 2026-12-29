@@ -35,7 +35,7 @@ impl<T> Lock<T> {
             .is_err()
         {
             // Chi tiene il blocco può attendere una risposta da questo processore.
-            crate::x86_64::serve_requests();
+            crate::arch::serve_requests();
             hint::spin_loop();
         }
         Guard {

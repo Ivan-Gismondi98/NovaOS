@@ -38,5 +38,5 @@ Il responsabile del progetto ha chiesto che il blocco dello schermo sia «gestit
 - Chi sviluppa un'applicazione non deve fare nulla: a schermo bloccato la finestra perde il focus, come quando se ne usa un'altra.
 - I segreti dell'utente restano aperti anche a schermo bloccato, perché le applicazioni continuano a lavorare.
 - Se la schermata si interrompe mentre nessuno è entrato riparte tutto il sistema, come per gli altri componenti.
-- Il blocco automatico non sa se si guarda un video: un'applicazione non può ancora chiedere di rinviarlo. Quando il computer sospende lo schermo non si blocca, perché la sospensione non esiste ancora.
+- Il blocco automatico non sa se si guarda un video: un'applicazione non può ancora chiedere di rinviarlo. Con la [sospensione](0286-sospensione-in-memoria.md), arrivata in seguito, lo schermo si blocca sempre.
 - La schermata non elenca gli utenti: il nome va scritto. Così non si scopre chi usa il computer.

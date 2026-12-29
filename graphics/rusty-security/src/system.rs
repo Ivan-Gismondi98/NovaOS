@@ -109,7 +109,17 @@ impl Computer for System {
         if versions.is_none() {
             self.updates = None;
         }
-        Facts { firewall, versions }
+        let secure_boot = self.applications.as_mut().and_then(|applications| {
+            match applications.ask(&Request::GetSecureBoot, TIMEOUT) {
+                Ok(Reply::SecureBoot(is_active)) => is_active,
+                _ => None,
+            }
+        });
+        Facts {
+            firewall,
+            versions,
+            secure_boot,
+        }
     }
 
     fn viewer(&mut self) -> Option<Viewer> {

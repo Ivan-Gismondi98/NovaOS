@@ -119,6 +119,7 @@ impl Unit for Vtd {
         for active in [command::TRANSLATION, command::INTERRUPTS, command::QUEUE] {
             self.set(active, false)?;
         }
+        self.tail = 0;
         self.registers.write64(register::QUEUE_TAIL, 0);
         self.registers.write64(register::QUEUE_ADDRESS, self.queue);
         self.set(command::QUEUE, true)?;

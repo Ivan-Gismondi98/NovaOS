@@ -17,7 +17,7 @@ NOVA OS ── canali dell'utente ──> sessione, con il gestore ──> appli
 
 ## Che cosa riceve la scrivania
 
-- La cartella personale come `/dati` e `/programmi` in sola lettura.
+- La cartella personale come `/dati` e `/programmi` in sola lettura. Se il sistema e i dati stanno in volumi diversi, anche `/programmi/applicazioni`, con le applicazioni installate dagli utenti.
 - I canali per identità, [pacchetti](pacchetti.md) e applicazioni.
 - **Non** riceve quelli di permessi, segreti, rete e audio: può solo chiedere al gestore di usarli per un'applicazione installata, e per i [Controlli rapidi](scrivania.md#controlli-rapidi) leggere lo stato della rete e cambiare il volume. Riceve un ingresso al servizio della [VPN](../network/vpn-wireguard.md), per le sole VPN dell'utente.
 - Riceve un ingresso al [servizio grafico](../display/finestre.md#collegamento) per le proprie finestre. Non può leggere lo schermo, né gli appunti copiati da altri.

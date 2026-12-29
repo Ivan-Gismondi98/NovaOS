@@ -10,7 +10,8 @@ use nova_boot_protocol::BootInfo;
 use nova_memory::Budget;
 use nova_scheduler::Class;
 use nova_supervision::system::{
-    BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, START,
+    BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, MODULE, OPTIONS, PROGRAM, PROTOCOL, SECURE_BOOT,
+    START,
 };
 
 use crate::channel::{Endpoint, Message, SendError};
@@ -64,6 +65,9 @@ pub(crate) fn start(info: &BootInfo<'_>) -> Option<Arc<Process>> {
         send(&near, OPTIONS, options.unwrap_or_default().as_bytes(), None)?;
         if let Some(partition) = info.boot_partition() {
             send(&near, BOOT_PARTITION, &partition, None)?;
+        }
+        if let Some(is_active) = info.secure_boot() {
+            send(&near, SECURE_BOOT, &[is_active.into()], None)?;
         }
         let modules = info.modules().into_iter().flatten();
         for module in modules.filter(|module| module.name != MODULE) {

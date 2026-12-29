@@ -4,9 +4,9 @@ use std::io::{self, Read, Write};
 
 use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
-    MAX_CHOICES, MAX_CLIPBOARD, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART, MAX_SITES,
-    MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size, Step, Traces,
-    WINDOW, ZOOMS,
+    MAX_CHOICES, MAX_CLIPBOARD, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST, MAX_LENGTH, MAX_PART,
+    MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply, Request, SCALES, Site, Size,
+    Step, Traces, WINDOW, ZOOMS,
 };
 
 const HEAD: usize = 5;

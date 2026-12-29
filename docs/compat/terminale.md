@@ -43,7 +43,7 @@ Ogni programma avviato da un altro si presenta al terminale, che ne assegna il n
 - Mancano velocità della linea e controllo del modem, che qui non hanno un significato.
 - Allargando la finestra le righe andate a capo non si ricompongono.
 - Mancano immagini, collegamenti e colore della sottolineatura.
-- I programmi NOVA scritti con la libreria standard non lo usano ancora.
+- Tra i programmi NOVA lo usa solo la [shell](../apps/shell.md#limiti): quelli che avvia ricevono la tastiera come un flusso.
 
 ## Prove
 

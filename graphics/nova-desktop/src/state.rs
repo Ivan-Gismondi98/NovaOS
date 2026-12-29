@@ -28,7 +28,8 @@ use crate::installed::{FILES, PHOTOS, SETTINGS, SHOT};
 use crate::launcher::{self, FAVORITE, FORGET, FOUND, LIST, PIN, RECENT, SEARCH, SETTING};
 use crate::layers::{
     self, APPLICATION, APPLICATIONS, CANCEL, CLOSE, CONFIRM, DESKTOP, FIND, FOLDER, FORCE,
-    KEYBOARD, LOCK, LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, USER, WINDOW, WINDOWS,
+    KEYBOARD, LOCK, LOG_OUT, Part, RESTART, SETTINGS_ITEM, SHUT_DOWN, SUSPEND, USER, WINDOW,
+    WINDOWS,
 };
 use crate::notifications::{
     self, BANNER_CLOSE, BANNER_OPEN, CLEAR, DISMISS, MUTE, NOTIFICATION_LIST, NOTIFICATIONS, OPEN,
@@ -174,6 +175,8 @@ pub enum Command {
     ReadHold,
     /// Blocca lo schermo fino alla password dell'utente.
     Lock,
+    /// Blocca lo schermo e sospende il computer.
+    Suspend,
     End(End),
 }
 
@@ -182,6 +185,7 @@ pub struct State {
     pub(crate) user: String,
     /// L'utente ha una password con cui sbloccare lo schermo.
     pub(crate) can_lock: bool,
+    pub(crate) can_suspend: bool,
     /// Ora mostrata all'utente.
     pub(crate) time: String,
     /// Giorno mostrato all'utente. Vuoto se il computer non lo conosce.
@@ -275,6 +279,11 @@ impl State {
 
     pub fn set_can_lock(&mut self, can_lock: bool) {
         self.can_lock = can_lock;
+    }
+
+    /// Offre di sospendere il computer. Al risveglio lo schermo è bloccato.
+    pub fn set_can_suspend(&mut self, can_suspend: bool) {
+        self.can_suspend = can_suspend;
     }
 
     /// Data e ora UTC del computer, in minuti dal 1970. Si mostrano quelle del luogo scelto dall'utente.
@@ -918,6 +927,9 @@ impl State {
         } else if id == LOCK {
             self.close_menu();
             self.commands.push(Command::Lock);
+        } else if id == SUSPEND {
+            self.close_menu();
+            self.commands.push(Command::Suspend);
         } else if id == LOG_OUT {
             self.leave(End::LogOut);
         } else if id == RESTART {
