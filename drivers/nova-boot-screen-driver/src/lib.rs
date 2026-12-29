@@ -11,7 +11,7 @@ mod pixels;
 use core::sync::atomic::{Ordering, fence};
 
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_rt::device::Control;
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_screen::{Area, Description, MAX_SIDE, PIXEL, PROTOCOL, Size};
@@ -27,22 +27,21 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 1, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
+    devices: matches([
         // VGA, 3D e altre.
-        Some(Match::Class {
+        Match::Class {
             class: DISPLAY,
             subclass: 0x00,
-        }),
-        Some(Match::Class {
+        },
+        Match::Class {
             class: DISPLAY,
             subclass: 0x02,
-        }),
-        Some(Match::Class {
+        },
+        Match::Class {
             class: DISPLAY,
             subclass: 0x80,
-        }),
-        None,
-    ],
+        },
+    ]),
     memory_access: false,
     is_realtime: false,
     pages: 400,

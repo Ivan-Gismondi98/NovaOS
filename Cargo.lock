@@ -1216,6 +1216,7 @@ dependencies = [
  "nova-ethernet",
  "nova-ethernet-port",
  "nova-intel-ethernet",
+ "nova-realtek-ethernet",
  "nova-registers",
  "nova-rt",
  "nova-virtio",
@@ -1905,6 +1906,13 @@ dependencies = [
  "nova-driver-manifest",
  "nova-rt",
  "nova-virtio",
+]
+
+[[package]]
+name = "nova-realtek-ethernet"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
 ]
 
 [[package]]

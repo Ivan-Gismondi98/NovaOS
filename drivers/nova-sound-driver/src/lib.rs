@@ -8,7 +8,7 @@ mod hda;
 mod virtio;
 
 use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
-use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture};
+use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_rt::device::Control;
 use nova_rt::ipc::Handle;
 use nova_sound::{Direction, PROTOCOL};
@@ -22,18 +22,16 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     version: [0, 2, 0],
     framework: FRAMEWORK,
     architectures: architecture::X86_64,
-    devices: [
-        Some(Match::Model {
+    devices: matches([
+        Match::Model {
             vendor: VENDOR,
             device: FIRST_DEVICE + kind::SOUND,
-        }),
-        Some(Match::Class {
+        },
+        Match::Class {
             class: nova_hda::CLASS[0],
             subclass: nova_hda::CLASS[1],
-        }),
-        None,
-        None,
-    ],
+        },
+    ]),
     memory_access: true,
     is_realtime: true,
     pages: 400,

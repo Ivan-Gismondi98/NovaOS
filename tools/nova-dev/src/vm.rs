@@ -838,7 +838,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Reserved
             | Devices::Disks(_)
             | Devices::Network
-            | Devices::IntelNetwork(_)
+            | Devices::RealNetwork(_)
             | Devices::Sound
             | Devices::HdaSound
             | Devices::UsbSound
@@ -913,7 +913,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     match devices {
         Devices::None
         | Devices::Network
-        | Devices::IntelNetwork(_)
+        | Devices::RealNetwork(_)
         | Devices::Sound
         | Devices::HdaSound => {}
         Devices::Nodes => {
@@ -1339,7 +1339,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
     if matches!(
         devices,
         Devices::Network
-            | Devices::IntelNetwork(_)
+            | Devices::RealNetwork(_)
             | Devices::LinuxNetwork
             | Devices::LinuxApplications
             | Devices::LinuxTools(_)
@@ -1369,7 +1369,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         // indietro ciò che riceve. Il suo indirizzo e quello della scheda sono anche in
         // userland/nova-test-program, `network.rs`. Per i permessi, i programmi per Linux e la pagina
         // della rete risponde invece la rete simulata da questo programma, che offre anche i nomi.
-        let network = if matches!(devices, Devices::Network | Devices::IntelNetwork(_)) {
+        let network = if matches!(devices, Devices::Network | Devices::RealNetwork(_)) {
             network::echo("rete0")
         } else if matches!(devices, Devices::Repository | Devices::Slots(_)) {
             // Per ogni connessione QEMU avvia di nuovo questo programma, che risponde con un file.
@@ -1417,13 +1417,15 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             );
         }
         let card = match devices {
-            Devices::IntelNetwork(card) => card.into(),
+            Devices::RealNetwork(card) => card.into(),
             _ => format!("virtio-net-pci,{isolated}"),
         };
+        // Una scheda PCI non entra in una porta PCI Express.
+        let bus = if card == "rtl8139" { "" } else { "bus=port8," };
         add(
             "-device",
             format!(
-                "{card},bus=port8,netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
+                "{card},{bus}netdev=rete0,id={},mac=52:54:00:4e:4f:56,romfile=",
                 network::CARD
             ),
         );

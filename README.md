@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 33% fatto, 67% da fare.**
 
-Su 297 voci, 8 sono complete, 222 funzionano solo in QEMU e 67 sono da fare.
+Su 298 voci, 8 sono complete, 223 funzionano solo in QEMU e 67 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 297 voci, 8 sono complete, 222 funzionano solo in QEMU e 67 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 14 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 40% | 0 | 4 | 1 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 33% | 0 | 10 | 5 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 34% | 0 | 11 | 5 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 44% | 0 | 80 | 10 | 8 | in corso |
@@ -111,7 +111,7 @@ I driver sono programmi isolati. Un gestore sceglie quello adatto a ogni disposi
 | Dispositivo | Supporto attuale |
 |---|---|
 | Dischi | VirtIO, NVMe, SATA e chiavette USB, provati con dischi simulati, anche con settori da 4096 byte (NVMe e USB). Il sistema si installa e si avvia anche da un disco SATA. Le chiavette si collegano e si tolgono a computer acceso, anche attraverso concentratori; un errore o un disco lento non fermano la tastiera. Le porte USB funzionano anche nei computer precedenti al 2012 circa, senza controller 3.0 |
-| Rete | Scheda VirtIO e Intel 82574L e 82576, simulate |
+| Rete | Schede VirtIO, Intel 82574L e 82576 e Realtek 8139C+, simulate. Le Realtek RTL8111 e 8169, molto diffuse, sono scritte ma non ancora provate: QEMU non le simula |
 | Audio | Scheda VirtIO e Intel HDA, il tipo presente in quasi tutti i computer, simulata. Cuffie e casse USB: il suono vi passa appena si collegano, e torna al computer quando si tolgono. Provate con un dispositivo simulato |
 | Grafica | Scheda VirtIO, con lo schermo preparato dal firmware come riserva |
 | Input | Tastiera, mouse, tavoletta e schermo tattile VirtIO; tastiere, mouse e tavolette USB, anche collegati a computer acceso; tastiera e mouse PS/2, il tipo interno dei portatili non recenti. Provati con dispositivi simulati |

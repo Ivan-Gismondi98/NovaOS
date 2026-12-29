@@ -55,8 +55,8 @@ pub(crate) enum Devices {
     Disks(Interface),
     /// Una scheda di rete, anch'essa controllata, su una rete simulata da QEMU.
     Network,
-    /// Come sopra, con una scheda Intel: il nome è quello di QEMU.
-    IntelNetwork(&'static str),
+    /// Come sopra, con un modello di scheda esistente: il nome è quello di QEMU.
+    RealNetwork(&'static str),
     /// Due schede audio, anch'esse controllate: la prima scrive il suono in un file, la seconda lo legge.
     Sound,
     /// Come [`Self::Sound`], con schede Intel HDA.
@@ -1151,7 +1151,7 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: true,
-        devices: Devices::IntelNetwork("e1000e"),
+        devices: Devices::RealNetwork("e1000e"),
         // Per i numeri casuali.
         processor: Processor::Modern,
         processors: 2,
@@ -1173,7 +1173,29 @@ pub(crate) const ALL: &[Scenario] = &[
         program: Program::Kernel,
         optional_data: false,
         programs: true,
-        devices: Devices::IntelNetwork("igb"),
+        devices: Devices::RealNetwork("igb"),
+        // Per i numeri casuali.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Pacchetti scambiati",
+            "Pacchetti in eccesso provati",
+            "Porte sostituite",
+            "Client difettosi provati",
+            "Indirizzo ricevuto dalla rete",
+            "Connessione TCP provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "rete-realtek",
+        description: "come rete, con una scheda Realtek 8139C+ simulata",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::RealNetwork("rtl8139"),
         // Per i numeri casuali.
         processor: Processor::Modern,
         processors: 2,

@@ -429,3 +429,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0276](0276-messaggi-del-kernel-sullo-schermo.md) | Messaggi del kernel sullo schermo | Approvata per delega, da rivedere |
 | [0277](0277-tastiera-e-touchpad-ps2.md) | Tastiera e touchpad PS/2 | Approvata per delega, da rivedere |
 | [0278](0278-porte-usb-2-senza-controller-3.md) | Porte USB dei computer senza controller 3.0 | Approvata per delega, da rivedere |
+| [0290](0290-schede-di-rete-realtek.md) | Schede di rete Realtek | Approvata per delega, da rivedere |

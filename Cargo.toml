@@ -60,6 +60,7 @@ members = [
     "drivers/nova-nvme",
     "drivers/nova-ps2",
     "drivers/nova-random-driver",
+    "drivers/nova-realtek-ethernet",
     "drivers/nova-registers",
     "drivers/nova-sata-driver",
     "drivers/nova-screen",

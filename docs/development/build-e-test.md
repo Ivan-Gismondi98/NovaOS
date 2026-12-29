@@ -203,7 +203,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `disco-nvme` | Le stesse prove con un [disco NVMe](../drivers/dischi.md#dischi-nvme) simulato |
 | `disco-sata` | Le stesse prove con due [dischi SATA](../drivers/dischi.md#dischi-sata) dello stesso controller, simulati |
 | `rete` | Pacchetti scambiati con un router simulato da QEMU, anche in eccesso e con client difettosi; indirizzo automatico e connessioni TCP, dirette e tramite il servizio di rete, che viene interrotto e sostituito. Senza contatti con la rete del computer |
-| `rete-intel`, `rete-intel-server` | Come sopra, con le schede Intel 82574L e 82576 simulate da QEMU |
+| `rete-intel`, `rete-intel-server`, `rete-realtek` | Come sopra, con le schede Intel 82574L e 82576 e Realtek 8139C+ simulate da QEMU |
 | `audio` | Suono riprodotto e registrato per intero con due [schede audio](../drivers/schede-audio.md) virtuali, che usano file al posto di quelle del computer; [servizio audio](../audio/servizio-audio.md) con più programmi, volumi e permessi |
 | `audio-hda` | Come sopra, con due schede Intel HDA simulate da QEMU |
 | `audio-usb` | Cuffie USB collegate, scelte e tolte mentre un programma suona. Ogni brano deve uscire dal dispositivo previsto |
