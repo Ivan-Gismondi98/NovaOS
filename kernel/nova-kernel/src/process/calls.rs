@@ -158,7 +158,13 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         }
         Call::MapScreen => {
             process.check_writable(second, ScreenMode::LENGTH)?;
-            let (address, mode) = process.control(first)?.map_screen(&process.space)?;
+            let control = process.control(first)?;
+            let mode = control.screen_mode()?;
+            let address = match third {
+                0 => control.map_screen(&process.space)?,
+                1 => 0,
+                _ => return Err(CallError::Argument),
+            };
             process.write(second, &mode.encode())?;
             Ok(address)
         }

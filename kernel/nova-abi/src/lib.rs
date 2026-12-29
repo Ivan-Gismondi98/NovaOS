@@ -155,8 +155,9 @@ pub enum Call {
     GetMemoryAddress = 38,
     /// Rende accessibile l'immagine lasciata sullo schermo dal firmware e ne restituisce l'indirizzo.
     /// Funziona finché nessuno ha ripristinato la scheda. L'errore è [`CallError::Unavailable`] se il
-    /// dispositivo non ha quell'immagine. Argomenti: handle dell'uso e indirizzo a cui scrivere un
-    /// [`ScreenMode`].
+    /// dispositivo non ha quell'immagine. Da quel momento il kernel non vi scrive più i suoi messaggi: chi
+    /// vuole sapere solo la forma passa 1 come ultimo argomento, e ottiene 0 come indirizzo. Argomenti: handle
+    /// dell'uso, indirizzo a cui scrivere un [`ScreenMode`] e 0 oppure 1.
     MapScreen = 39,
     /// Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra [`PLACED_START`] e
     /// [`PLACED_END`], dove non c'è già altra memoria. Solo per i processi avviati con

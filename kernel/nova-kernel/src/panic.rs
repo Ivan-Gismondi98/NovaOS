@@ -1,11 +1,11 @@
-//! Gestione dei panic: messaggio sulla seriale, poi arresto.
+//! Gestione dei panic: messaggio sulla seriale e sullo schermo, poi arresto.
 
 use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use nova_hal::Outcome;
 
-use crate::console;
+use crate::{boot_screen, console};
 
 static EXIT_EMULATOR: AtomicBool = AtomicBool::new(false);
 /// Processore che ha segnalato il primo panic, contando da uno.
@@ -28,7 +28,8 @@ fn panic(info: &PanicInfo<'_>) -> ! {
         Ok(_) => {
             // Fermati gli altri, nessuno può alterare lo stato o il messaggio.
             nova_hal::stop_other_processors();
-            console::print_now(format_args!("[PANIC] {info}\n"));
+            console::print_now(format_args!("{} {info}\n", boot_screen::PROBLEM_MARK));
+            boot_screen::show_failure();
         }
         // Un secondo panic sullo stesso processore nasce mentre si scrive il primo: non si riprova.
         Err(first) if first == current => {}

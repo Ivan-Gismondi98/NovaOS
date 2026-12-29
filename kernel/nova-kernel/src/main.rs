@@ -64,6 +64,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
             Err(error) => panic!("loader non compatibile: {error:?}"),
         },
     };
+    boot_screen::use_loader_map(&raw);
     let info = match raw.validate() {
         Ok(info) => info,
         Err(error) => panic!("dati di avvio non validi: {error:?}"),
@@ -83,6 +84,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     process::init();
     threads::init();
     deferred::init();
+    boot_screen::watch();
     device::init(tables.pci, info.framebuffer().ok().flatten());
     // Dopo aver spento l'accesso alla memoria dei dispositivi.
     isolation::init(tables.isolation, &info);

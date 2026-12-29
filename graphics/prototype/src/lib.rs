@@ -2,6 +2,7 @@
 //! gruppi di librerie candidate. Non fa parte del sistema: su NOVA OS gira solo in uno scenario di prova.
 
 pub mod arrangement;
+pub mod boot_font;
 pub mod boot_logo;
 pub mod cost;
 pub mod desktop;

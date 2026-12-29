@@ -217,6 +217,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `dischi-esterni` | [File di chiavette](../storage/dischi-esterni.md) preparate da altri sistemi, letti, modificati, preparati da capo e divisi in più volumi |
 | `chiavetta` | [Dischi USB](../drivers/usb.md#dischi) collegati e tolti mentre la macchina è accesa, con errori e rallentamenti |
 | `schermo-avvio` | Le stesse immagini sullo schermo lasciato dal firmware, per le schede senza un driver proprio |
+| `schermo-blocco` | [Messaggi del kernel sullo schermo](../kernel/hal.md#messaggi-sullo-schermo), poi il motivo di un blocco, letti da due immagini dello schermo di QEMU |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
 | `settori-grandi` | Le stesse operazioni su un disco NVMe con [settori da 4096 byte](../drivers/dischi.md#settori-da-4096-byte) |

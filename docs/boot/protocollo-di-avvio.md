@@ -58,13 +58,13 @@ Il numero casuale viene dal generatore del processore. Se manca resta solo il co
 | Partizione di avvio | No | Identificatore GPT della partizione da cui viene il kernel. Indica [quale versione del sistema](versioni-del-sistema.md) è in esecuzione |
 | Parametri di avvio | No | Testo ASCII stampabile fino a 256 byte |
 
-Se manca o non è valido un dato obbligatorio, il kernel scrive il motivo sulla seriale e si ferma. Un dato facoltativo non valido viene ignorato e segnalato.
+Se manca o non è valido un dato obbligatorio, il kernel scrive il motivo sulla seriale e, se può, sullo [schermo](../kernel/hal.md#messaggi-sullo-schermo), poi si ferma. Un dato facoltativo non valido viene ignorato e segnalato.
 
 Gli indirizzi sono fisici, salvo la base virtuale del kernel. Per leggere la memoria fisica si somma lo scostamento della mappa diretta, che non copre le aree riservate o difettose.
 
 Le informazioni sul processore non passano dal loader: il kernel le legge dal processore.
 
-Il kernel scrive sulla seriale un riepilogo dei dati ricevuti. Della RSDP controlla anche firma e somme di verifica; le tabelle a cui rimanda sono descritte in [Interrupt e tempo](../kernel/interrupt-e-tempo.md). Il framebuffer viene riconosciuto ma non usato.
+Il kernel scrive sulla seriale un riepilogo dei dati ricevuti. Della RSDP controlla anche firma e somme di verifica; le tabelle a cui rimanda sono descritte in [Interrupt e tempo](../kernel/interrupt-e-tempo.md). Sul framebuffer mostra il logo.
 
 ## Stato della macchina all'ingresso
 
@@ -83,5 +83,7 @@ Il punto di ingresso passa subito allo stack del kernel e chiama codice Rust con
 ## Parametri riconosciuti
 
 `prova=<nome>` esegue una prova e chiude QEMU con il suo esito. I nomi sono quelli degli [scenari](../development/build-e-test.md#scenari). Le prove scrivono sulla porta usata da QEMU per chiudersi, quindi vanno usate solo lì.
+
+`messaggi=schermo` mostra i messaggi del kernel [sullo schermo](../kernel/hal.md#messaggi-sullo-schermo), al posto del logo, finché il sistema non disegna la propria interfaccia.
 
 `volume=<identificatore>` indica la partizione del sistema, letta dal [programma iniziale](../services/avvio-del-sistema.md). Quest'ultimo è il modulo di nome `sistema`: se manca, il kernel scrive i messaggi e resta in attesa.

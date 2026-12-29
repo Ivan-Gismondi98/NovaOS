@@ -132,7 +132,7 @@ Le strutture in `kernel/nova-kernel/src/limine.rs` seguono la specifica del prot
 | Noto Sans, sottoinsiemi latino, latino esteso, greco e cirillico | pacchetto 6.0.0 | OFL-1.1 | https://github.com/notofonts | Testo dell'interfaccia, anche nel servizio grafico; [testo della licenza](../graphics/nova-renderer/assets/OFL.txt) | [Conversione in TTF, meno caratteri e larghezza fissata](../graphics/nova-renderer/assets/README.md) | 26 dicembre 2026 |
 | Noto Sans Hebrew, sottoinsieme | 3.001 | OFL-1.1 | https://github.com/notofonts/hebrew | Testo ebraico in ogni programma; [testo della licenza](../graphics/nova-renderer/assets/OFL-hebrew.txt) | [Meno caratteri e larghezza fissata](../graphics/nova-renderer/assets/README.md) | 28 dicembre 2026 |
 | Noto Sans Arabic, sottoinsieme | 2.012 | OFL-1.1 | https://github.com/notofonts/arabic | Testo arabo in ogni programma; [testo della licenza](../graphics/nova-renderer/assets/OFL-arabic.txt) | [Meno caratteri e larghezza fissata](../graphics/nova-renderer/assets/README.md) | 28 dicembre 2026 |
-| Noto Sans Mono, sottoinsieme | 2.015 | OFL-1.1 | https://github.com/notofonts/notofonts.github.io | Testo di RustyTerminal; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Meno caratteri](../graphics/rusty-terminal/assets/README.md) | 27 dicembre 2026 |
+| Noto Sans Mono, sottoinsieme | 2.015 | OFL-1.1 | https://github.com/notofonts/notofonts.github.io | Testo di RustyTerminal e, convertito in punti, messaggi del kernel sullo schermo; [testo della licenza](../graphics/rusty-terminal/assets/OFL.txt) | [Meno caratteri](../graphics/rusty-terminal/assets/README.md); per il kernel, [immagini di 191 caratteri](../docs/design/prototipo/README.md#avvio) | 27 dicembre 2026 |
 
 ### Suoni di sistema
 

@@ -56,20 +56,19 @@ pub struct BootScreenDriver {
 
 struct BootCard {
     description: Description,
-    video: Video,
+    /// Manca fino alla prima immagine: prima di allora sullo schermo possono comparire i messaggi del kernel,
+    /// utili se il sistema non trova il proprio disco.
+    video: Option<Video>,
     image: Option<(Size, Mapping)>,
     // Finché esiste, nessun altro usa la scheda.
-    _control: Control,
+    control: Control,
 }
 
 impl Driver for BootScreenDriver {
     const PROTOCOL: u32 = PROTOCOL;
 
     fn start(control: Control) -> Result<Self, Error> {
-        let (start, mode) = control.map_screen()?;
-        // SAFETY: il kernel rende accessibile l'immagine descritta da `mode` fino alla fine del programma, e
-        // solo questo valore la usa.
-        let video = unsafe { Video::new(start, &mode) };
+        let mode = control.screen_mode()?;
         let description = Description {
             screens: 1,
             width: mode.width.min(MAX_SIDE),
@@ -79,9 +78,9 @@ impl Driver for BootScreenDriver {
         Ok(Self {
             card: BootCard {
                 description,
-                video,
+                video: None,
                 image: None,
-                _control: control,
+                control,
             },
             owner: Owner::default(),
         })
@@ -113,8 +112,14 @@ impl Card for BootCard {
         let Some(mapping) = mapping.filter(|mapping| mapping.length() >= length) else {
             return Ok(false);
         };
+        if self.video.is_none() {
+            let (start, mode) = self.control.map_screen()?;
+            // SAFETY: il kernel rende accessibile l'immagine descritta da `mode` fino alla fine del programma, e
+            // solo questo valore la usa.
+            self.video = Some(unsafe { Video::new(start, &mode) });
+        }
         // Un'immagine più piccola dello schermo lascia il resto nero.
-        self.video.clear([size.width, size.height]);
+        self.clear([size.width, size.height]);
         self.image = Some((size, mapping));
         self.copy(Area {
             x: 0,
@@ -129,7 +134,7 @@ impl Card for BootCard {
         if screen != 0 || self.image.take().is_none() {
             return Ok(false);
         }
-        self.video.clear([0, 0]);
+        self.clear([0, 0]);
         fence(Ordering::SeqCst);
         Ok(true)
     }
@@ -149,12 +154,18 @@ impl Card for BootCard {
 }
 
 impl BootCard {
+    fn clear(&mut self, kept: [u32; 2]) {
+        if let Some(video) = &mut self.video {
+            video.clear(kept);
+        }
+    }
+
     /// Copia una zona dell'immagine, tranne la parte che esce dallo schermo.
     fn copy(&mut self, area: Area) {
-        let Some((size, mapping)) = &self.image else {
+        let (Some((size, mapping)), Some(video)) = (&self.image, &mut self.video) else {
             return;
         };
-        let [width, height] = self.video.size();
+        let [width, height] = video.size();
         let right = (area.x + area.width).min(width);
         let bottom = (area.y + area.height).min(height);
         // Molti punti alla volta, senza occupare troppo stack.
@@ -165,7 +176,7 @@ impl BootCard {
                 let points = &mut points[..count];
                 let start = (y as usize * size.width as usize + x as usize) * PIXEL;
                 mapping.read(start, points.as_flattened_mut());
-                self.video.write(x, y, points);
+                video.write(x, y, points);
             }
         }
         // Il processore può trattenere le ultime scritture.

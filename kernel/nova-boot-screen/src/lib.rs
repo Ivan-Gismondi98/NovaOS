@@ -1,9 +1,15 @@
-//! Schermata di avvio: il simbolo di NOVA al centro di uno sfondo scuro.
+//! Schermata di avvio: il simbolo di NOVA al centro di uno sfondo scuro, oppure messaggi di testo.
 //!
 //! Calcola il colore di ogni pixel e non tocca la memoria video, che appartiene al kernel.
 #![no_std]
 
-use nova_boot_protocol::{ColorMask, Framebuffer};
+mod log;
+pub mod text;
+
+pub use log::Log;
+
+pub use nova_boot_protocol::ColorMask;
+use nova_boot_protocol::Framebuffer;
 
 /// Simbolo quadrato già disegnato sullo sfondo: tre byte per pixel, senza intestazione.
 const LOGO: &[u8] = include_bytes!("../assets/simbolo.rgb");
@@ -15,7 +21,7 @@ const LARGE_SCREEN: u32 = 1440;
 
 #[derive(Clone, Copy, Debug)]
 pub struct BootScreen {
-    colors: [ColorMask; 3],
+    colors: Colors,
     left: u32,
     top: u32,
     side: u32,
@@ -33,7 +39,7 @@ impl BootScreen {
             0
         };
         Self {
-            colors: [screen.red, screen.green, screen.blue],
+            colors: Colors::new(screen),
             left: (screen.width - side) / 2,
             top: (screen.height - side) / 2,
             side,
@@ -46,10 +52,7 @@ impl BootScreen {
             (Some(x), Some(y)) if x < self.side && y < self.side => self.logo(x, y),
             _ => BACKGROUND,
         };
-        self.colors
-            .into_iter()
-            .zip(color)
-            .fold(0, |pixel, (mask, value)| pixel | encode(mask, value))
+        self.colors.encode(color)
     }
 
     /// Media dei pixel del simbolo che cadono in uno dello schermo.
@@ -68,6 +71,21 @@ impl BootScreen {
     }
 }
 
+/// Posizione di rosso, verde e blu in un pixel.
+#[derive(Clone, Copy, Debug)]
+struct Colors([ColorMask; 3]);
+
+impl Colors {
+    fn new(screen: &Framebuffer) -> Self {
+        Self([screen.red, screen.green, screen.blue])
+    }
+
+    fn encode(&self, color: [u8; 3]) -> u32 {
+        let parts = self.0.into_iter().zip(color);
+        parts.fold(0, |pixel, (mask, value)| pixel | encode(mask, value))
+    }
+}
+
 /// Porta un colore da 8 bit alla dimensione e alla posizione richieste dallo schermo.
 fn encode(mask: ColorMask, value: u8) -> u32 {
     let maximum = (1_u64 << mask.size) - 1;
@@ -81,7 +99,7 @@ mod tests {
 
     use super::*;
 
-    fn screen(width: u32, height: u32) -> Framebuffer {
+    pub(crate) fn screen(width: u32, height: u32) -> Framebuffer {
         let color = |shift| ColorMask { size: 8, shift };
         Framebuffer {
             range: PhysRange::new(0x8000_0000, u64::from(width * height * 4)).unwrap(),

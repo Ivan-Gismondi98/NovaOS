@@ -28,7 +28,7 @@ use nova_speculation::{barrier, confine};
 
 use crate::device::Control;
 use crate::object::SharedMemory;
-use crate::{entry, heap, processors};
+use crate::{boot_screen, entry, heap, processors};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
 /// servirà ad avviare gli altri processori.
@@ -92,6 +92,7 @@ pub(crate) fn init(info: &BootInfo<'_>) {
     }
 
     let protections = nova_hal::enable_protections();
+    boot_screen::forget();
     // SAFETY: il nuovo spazio contiene il kernel e il suo stack agli stessi indirizzi e la stessa
     // mappa diretta. Segmenti ed eccezioni stanno nell'immagine del kernel. È attivo un solo
     // processore.
