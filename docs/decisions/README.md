@@ -442,6 +442,7 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0290](0290-schede-di-rete-realtek.md) | Schede di rete Realtek | Approvata per delega, da rivedere |
 | [0291](0291-chiavetta-per-computer-senza-uefi.md) | Chiavetta avviabile dai computer senza UEFI | Approvata per delega, da rivedere |
 | [0292](0292-numeri-casuali-senza-generatore.md) | Numeri casuali sui processori senza generatore | Approvata per delega, da rivedere anche con un esperto |
+| [0293](0293-wifi-wpa2.md) | Wi-Fi: ricerca, collegamento e WPA2 | Da rivedere |
 | [0295](0295-comandi-per-i-file.md) | Comandi propri per i file nella shell, invece di quelli di uutils | Presa per delega, da rivedere |
 | [0296](0296-kernel-su-arm64.md) | Lo stesso kernel su ARM64: avvio, HAL e strumenti | Da rivedere |
 | [0297](0297-memoria-e-processori-su-arm64.md) | Memoria, interrupt e più processori su ARM64 | Da rivedere |

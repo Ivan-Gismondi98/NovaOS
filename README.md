@@ -178,6 +178,8 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
+**In preparazione:** il [Wi-Fi](docs/network/wifi.md). Ricerca delle reti, collegamento e cifratura WPA2 sono scritti e provati solo su Linux, con un router simulato: NOVA OS non si collega ancora.
+
 **Limiti:** nessuna scheda di rete è stata provata su un computer vero, e mancano le più comuni. Se il servizio si interrompe riparte da solo, ma le applicazioni già aperte vanno riaperte per usare di nuovo la rete. Mancano multicast e l'interfaccia per le regole del firewall con indirizzi e porte. TLS non è ancora stato provato con siti veri.
 
 **Approfondimenti:** [protocolli](docs/network/protocolli.md) · [servizio di rete](docs/network/servizio-di-rete.md) · [connessioni cifrate](docs/network/connessioni-cifrate.md)
@@ -297,7 +299,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-- A schermo intero barra e dock spariscono. Tornano appena il puntatore tocca il loro bordo, con un tocco o con la tastiera, e si nascondono di nuovo quando ci si allontana.
+- A schermo intero barra e dock spariscono. Tornano quando il puntatore si ferma mezzo secondo sul loro bordo, con un tocco o con la tastiera, e si nascondono di nuovo quando ci si allontana. La finestra non si sposta mai, quindi i clic arrivano sempre dove si preme.
 
 ![Una finestra di NOVA OS a schermo intero: senza barra né dock; con il dock richiamato dal bordo; con barra e pulsanti; e in NOVA Deep Blue con il dock di lato richiamato da un dito](docs/design/prototipo/nova-os-schermo-intero.jpg)
 

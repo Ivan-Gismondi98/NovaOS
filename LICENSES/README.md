@@ -103,6 +103,17 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 | `cmac` | 0.8.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs | Collegato |
 | `dbl` | 0.5.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils | Collegato |
 
+### Wi-Fi
+
+`nova-wifi` usa le librerie di RustCrypto. Oltre a quelle già elencate servono le quattro qui sotto. Verificato il 29 dicembre 2026.
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso |
+|---|---|---|---|---|
+| `aes-kw` | 0.3.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/key-wraps | Collegato |
+| `ccm` | 0.6.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs | Collegato |
+| `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes | Collegato |
+| `sha1` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes | Collegato |
+
 ### VPN
 
 `nova-wireguard` usa `gotatun-noise`, con licenza MPL-2.0, e le librerie di RustCrypto e dalek: l'elenco completo è in [vpn.md](vpn.md).

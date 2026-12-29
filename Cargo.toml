@@ -102,6 +102,7 @@ members = [
     "network/nova-vpn-client",
     "network/nova-vpn-protocol",
     "network/nova-vpn-service",
+    "network/nova-wifi",
     "network/nova-wireguard",
     "services/nova-accounts",
     "browser/nova-fake-engine",
