@@ -1164,7 +1164,13 @@ const BROWSING: [Turn; 2] = [
     ("anna", LARGER, anna_browser, End::ShutDown),
 ];
 const SITES: [Turn; 2] = [
-    ("mario", "", mario_visits, End::LogOut),
+    // Non quello iniziale, che il browser usa quando non legge le preferenze.
+    (
+        "mario",
+        "fuso-orario = America/New_York",
+        mario_visits,
+        End::LogOut,
+    ),
     ("anna", LARGER, anna_visits, End::ShutDown),
 ];
 const FILMS: [Turn; 1] = [("mario", "", mario_watches, End::ShutDown)];
@@ -1374,7 +1380,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
         ("negozio.prova/router", "Raggiunti: 0 - ", "router"),
         (
             "negozio.prova/fuso",
-            "Fuso Europe/Rome -60,-120 12:00:00 - ",
+            "Fuso America/New_York 300,240 06:00:00 - ",
             "fuso",
         ),
     ] {
