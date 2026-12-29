@@ -31,6 +31,7 @@ use std::process;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use net::nova;
 use nova_engine_protocol::{
@@ -70,6 +71,10 @@ if (self.Notification) {
   });
 }
 "#;
+
+/// Se non ne ha ancora, il browser aspetta i programmi con cui si disegna prima di chiedere una pagina: dopo non potrebbe più
+/// conservarli. Su un computer lento non per sempre.
+const LONGEST_READYING: Duration = Duration::from_secs(10);
 
 /// Che cosa risveglia il thread principale.
 enum Signal {
@@ -205,7 +210,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let shared = Shared::new(output);
     // Le richieste che non sono di una scheda.
     servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
-    shared.send(&Event::Ready);
     let scripts = Rc::new(UserContentManager::new(&servo));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
     scripts.add_script(Rc::new(UserScript::from(MISSING)));
@@ -222,6 +226,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         scripts,
         script: None,
         readying,
+        latest: Some(Instant::now() + LONGEST_READYING),
     };
     tabs.work(&signals);
     Ok(())
@@ -245,19 +250,34 @@ struct Tabs {
     script: Option<Rc<UserScript>>,
     /// Finché l'utente non apre una pagina.
     readying: Option<Readying>,
+    /// Quando dire comunque di essere pronti. Assente dopo averlo detto.
+    latest: Option<Instant>,
 }
 
 impl Tabs {
+    /// Da qui il browser chiede le pagine.
+    fn announce(&mut self) {
+        if self.latest.take().is_some() {
+            self.shared.send(&Event::Ready);
+        }
+    }
+
     fn work(mut self, signals: &Receiver<Signal>) {
         loop {
             let is_waiting = self.open.values().any(|(_, page)| page.is_waiting());
-            let first = if is_waiting {
+            let first = if let Some(latest) = self.latest {
+                signals.recv_timeout(latest.saturating_duration_since(Instant::now()))
+            } else if is_waiting {
                 signals.recv_timeout(PAUSE)
             } else {
                 signals.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             let first = match first {
                 Ok(first) => first,
+                Err(RecvTimeoutError::Timeout) if self.latest.is_some() => {
+                    self.announce();
+                    continue;
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     for (view, page) in self.open.values() {
                         page.insist(view);
@@ -287,6 +307,10 @@ impl Tabs {
                 if self.open.is_empty() {
                     programs::hand_over(&self.shared.output);
                 }
+                self.announce();
+            }
+            if self.latest.is_some() && programs::are_known() {
+                self.announce();
             }
             let Some((view, page)) = self.open.get(&self.shown) else {
                 continue;
