@@ -293,6 +293,8 @@ pub enum Command {
     /// Parte successiva di ciò che è arrivato con [`Event::Programs`] da un motore precedente. L'ultima è vuota. Il motore non
     /// ne ha bisogno, ma senza li prepara di nuovo.
     Programs(Vec<u8>),
+    /// L'utente ha chiuso la finestra. Il motore manda un'ultima volta [`Event::Cookies`], se sono cambiati, e finisce.
+    Finish,
 }
 
 /// Ciò che il browser comunica su una connessione chiesta con [`Request::Connect`].

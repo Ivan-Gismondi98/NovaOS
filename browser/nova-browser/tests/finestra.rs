@@ -1250,6 +1250,13 @@ fn cookies_return_after_closing_if_the_user_wants() {
     // Un'altra finestra solo quelli con una scadenza.
     let mut test = open();
     assert_eq!(restored(&mut test), both[..1]);
+    // Ciò che cambia proprio mentre si chiude.
+    let last = [Event::Title("Fine".into()), cookies("ultimi", "")];
+    let events = last.map(Ok).into_iter().chain([Err(Broken::Ended)]);
+    test.fake.0.borrow_mut().events.extend(events);
+    test.window.browser.finish();
+    assert!(test.commands().contains(&Command::Finish));
+    assert_eq!(restored(&mut open()), [Command::Restore("ultimi".into())]);
 
     test.window.click(SETTINGS);
     test.window.click(KEEP_COOKIES);

@@ -26,7 +26,7 @@ L'ospite ha segreti solo in memoria: la sua chiave sparisce con la sessione.
 ## Conseguenze
 
 - Il protocollo con il motore ha due messaggi in più, con al massimo 120 KiB di cookie per gruppo. Oltre, si tralasciano quelli non usati da più tempo.
-- I cookie vanno al browser mezzo secondo dopo l'ultimo cambiamento: chi chiude la finestra prima perde quello.
+- I cookie vanno al browser mezzo secondo dopo l'ultimo cambiamento, e di nuovo alla chiusura della finestra. Chi esce dalla sessione o spegne in quel mezzo secondo perde l'ultimo.
 - Alcuni siti usano per l'accesso un cookie senza scadenza, a meno che si scelga «Ricordami»: lì si esce ancora chiudendo la finestra.
 - I dati salvati dalle pagine (`localStorage`) spariscono ancora: i siti che tengono lì l'accesso lo richiedono di nuovo.
 - Chi può scrivere sul disco può rimettere un file precedente, come per i segreti.

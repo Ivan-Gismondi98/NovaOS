@@ -618,6 +618,7 @@ impl Message for Command {
                 writer.bytes(part, MAX_PART)?;
                 35
             }
+            Self::Finish => 36,
             Self::Download(number, is_wanted) => {
                 writer.long(*number);
                 writer.flags(&[*is_wanted]);
@@ -691,6 +692,7 @@ impl Message for Command {
             ),
             34 => Self::Restore(reader.text(MAX_COOKIES)?),
             35 => Self::Programs(reader.bytes(MAX_PART)?),
+            36 => Self::Finish,
             _ => return None,
         })
     }

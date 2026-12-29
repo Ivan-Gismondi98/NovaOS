@@ -488,6 +488,11 @@ impl Tabs {
             Command::Part(request, data) => self.shared.resources().part(request, data),
             Command::Complete(request) => self.shared.resources().complete(request),
             Command::Refuse(request) => self.shared.resources().refuse(request),
+            // Dopo i comandi già arrivati, che possono aver rimesso dei cookie.
+            Command::Finish => {
+                cookies::tell_last(&self.shared.output);
+                leave(0);
+            }
             // Vedere `read_commands`.
             Command::Link(..) | Command::Download(..) | Command::Programs(_) => {}
             _ => {
