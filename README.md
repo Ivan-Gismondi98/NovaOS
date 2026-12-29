@@ -648,6 +648,10 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *Le impostazioni del browser e la notifica di un sito, in QEMU.*
 
+![nodejs.org e crates.io, prima e dopo le correzioni: compaiono logo, icone, titolo, disegni e numeri di riga](docs/design/prototipo/nova-os-resa.jpg)
+
+*Due siti veri prima e dopo le correzioni della [decisione 0281](docs/decisions/0281-resa-dei-siti.md), con lo stesso browser su Linux.*
+
 NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quotidiano: finora ha funzionato in QEMU, con siti simulati e con sedici siti veri. Repubblica, Amazon e ANSA si vedono bene; GitHub e Reddit male, e in Stack Overflow non si entra: vedere l'[elenco](docs/browser/nova-browser.md#siti-veri). Sono pronti:
 
 - la finestra, in Rust: barra dell'indirizzo, indietro, avanti, ricarica, pagina iniziale, con mouse, dita e tastiera. Le parole che non sono un indirizzo si cercano con uno di sette motori, a scelta;

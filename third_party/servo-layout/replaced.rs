@@ -106,6 +106,18 @@ impl NaturalSizes {
         }
     }
 
+    /// NOVA OS: `servo-net` gives an empty identifier to SVG images with proportions only.
+    pub(crate) fn of_image(image: &Image, width: f32, height: f32) -> Self {
+        let sizes = Self::from_width_and_height(width, height);
+        match image {
+            Image::Vector(image) if image.svg_id.is_some_and(|id| id.is_nil()) => Self {
+                ratio: sizes.ratio,
+                ..Self::empty()
+            },
+            _ => sizes,
+        }
+    }
+
     pub(crate) fn from_natural_size_in_dots(natural_size_in_dots: PhysicalSize<f64>) -> Self {
         // FIXME: should 'image-resolution' (when implemented) be used *instead* of
         // `script::dom::htmlimageelement::ImageRequest::current_pixel_density`?

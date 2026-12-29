@@ -135,6 +135,14 @@ fn preferences() -> Preferences {
     preferences.intl_locale_override = "it-IT".into();
     // Ogni sito deve chiedere il permesso: vedere `Page::request_permission`.
     preferences.dom_notification_enabled = true;
+    // Servo le ha, ma spente. I siti di oggi le danno per scontate: senza la prima, molte pagine restano vuote.
+    preferences.dom_intersection_observer_enabled = true;
+    preferences.dom_adoptedstylesheet_enabled = true;
+    preferences.dom_fontface_enabled = true;
+    preferences.dom_visual_viewport_enabled = true;
+    preferences.dom_composition_event_enabled = true;
+    preferences.layout_css_aspect_ratio_enabled = true;
+    preferences.layout_css_font_variations_enabled = true;
     preferences
 }
 

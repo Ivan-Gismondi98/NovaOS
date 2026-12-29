@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Resa</title>
+<!-- Ogni riquadro è verde solo se funziona ciò che molti siti danno per scontato: vedere `check_rendering`. -->
+<style>
+  body { margin: 0; background: #203040 }
+  .casella { position: absolute; top: 20px; width: 40px; height: 40px }
+  .verde { fill: #10c040 }
+  #proporzioni { left: 220px; height: auto; aspect-ratio: 1; background: #10c040 }
+  #osservato { left: 270px }
+  #osservato.visto { background: #10c040 }
+  #adottato { left: 320px }
+  #maschera { left: 370px; background: #10c040; mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='5'/%3E%3C/svg%3E") }
+  #intera { left: 420px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='5' fill='%2310c040'/%3E%3C/svg%3E") }
+  #sfumato { left: 470px; font: bold 60px/40px sans-serif; text-align: center; color: transparent; background: linear-gradient(90deg, #10c040, #10c040) text }
+  #contiene { left: 570px }
+  #contiene:has(.arrivato) { background: #10c040 }
+  #fermate stop { stop-color: #10c040 }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" class="casella verde" style="left: 20px" viewBox="0 0 8 8"><path d="M0 0H8V8H0z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="casella verde" style="left: 70px" viewBox="0 0 8 8"><path d="M0 0H8V8H0z"/></svg>
+<svg class="casella verde" style="left: 120px"><use href="#quadrato"/></svg>
+<svg class="casella verde" style="left: 170px"><use xlink:href="#quadrato"/></svg>
+<div class="casella" id="proporzioni"></div>
+<div class="casella" id="osservato"></div>
+<div class="casella" id="adottato"></div>
+<div class="casella" id="maschera"></div>
+<div class="casella" id="intera"></div>
+<div class="casella" id="sfumato">I</div>
+<div class="casella" id="contiene"><b></b></div>
+<svg class="casella" id="fermate" style="left: 520px" viewBox="0 0 8 8"><linearGradient id="tinta"><stop offset="0"/><stop offset="1"/></linearGradient><path fill="url(#tinta)" d="M0 0H8V8H0z"/></svg>
+<svg width="0" height="0"><symbol id="quadrato" viewBox="0 0 8 8"><path d="M0 0H8V8H0z"/></symbol></svg>
+<script>
+  new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      entry.target.classList.toggle("visto", entry.isIntersecting);
+    }
+  }).observe(document.querySelector("#osservato"));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.querySelector("#contiene b").className = "arrivato";
+  }));
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("#adottato { background: #10c040 }");
+  document.adoptedStyleSheets = [sheet];
+</script>

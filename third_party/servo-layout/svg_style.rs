@@ -5,7 +5,8 @@
 //! NOVA OS: gives the style sheets of the page to inline `<svg>` elements.
 //!
 //! An inline `<svg>` is drawn from a serialized copy, which knows only its own attributes.
-//! Here the computed values that come from the page are written in that copy.
+//! Here the computed values that come from the page are written in that copy, together with
+//! the elements that `<use>` takes from the rest of the page.
 
 use std::fmt::Write as _;
 
@@ -16,7 +17,7 @@ use script::layout_dom::{ServoLayoutElement, ServoLayoutNode};
 use servo_url::ServoUrl;
 use style::color::AbsoluteColor;
 use style::properties::ComputedValues;
-use style::values::computed::SVGPaint;
+use style::values::computed::{Color, SVGPaint};
 use style::values::generics::svg::SVGPaintKind;
 use style_traits::ToCss;
 use web_atoms::{LocalName, ns};
@@ -39,6 +40,64 @@ const INHERITED: [&str; 12] = [
     "visibility",
 ];
 
+/// Attributes that describe a shape, for the elements copied for `<use>`.
+const SHAPE: [&str; 50] = [
+    "id",
+    "viewBox",
+    "preserveAspectRatio",
+    "d",
+    "x",
+    "y",
+    "width",
+    "height",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "points",
+    "transform",
+    "style",
+    "fill",
+    "fill-rule",
+    "fill-opacity",
+    "clip-rule",
+    "clip-path",
+    "mask",
+    "stroke",
+    "stroke-width",
+    "stroke-opacity",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "opacity",
+    "offset",
+    "stop-color",
+    "stop-opacity",
+    "gradientUnits",
+    "gradientTransform",
+    "fx",
+    "fy",
+    "spreadMethod",
+    "clipPathUnits",
+    "maskUnits",
+    "maskContentUnits",
+    "patternUnits",
+    "patternTransform",
+    "color",
+    "display",
+];
+
+/// The longest text copied for `<use>`, and the deepest element.
+const LONGEST_COPY: usize = 256 * 1024;
+const DEEPEST_COPY: usize = 64;
+
 /// The declarations to add to an element of the copy, in document order.
 struct Styled {
     name: LocalName,
@@ -59,7 +118,16 @@ pub(crate) fn styled_source(node: ServoLayoutNode<'_>, source: ServoUrl) -> Serv
     .map(String::from);
     let mut comes_from_page = false;
     collect(node, element, &initial, &mut styled, &mut comes_from_page);
-    if !comes_from_page {
+    let size = own_size(element);
+    let mut names = Vec::new();
+    find_uses(node, &mut names);
+    // Without these changes the copy that already exists is right.
+    let has_names = ["xmlns", "xlink"].iter().any(|name| {
+        element
+            .attribute_as_str(&ns!(xmlns), &LocalName::from(*name))
+            .is_some()
+    });
+    if !comes_from_page && size.is_none() && names.is_empty() && !has_names {
         return source;
     }
 
@@ -68,9 +136,169 @@ pub(crate) fn styled_source(node: ServoLayoutNode<'_>, source: ServoUrl) -> Serv
         .strip_prefix(PREFIX)
         .and_then(|encoded| STANDARD.decode(encoded).ok())
         .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(|xml| write_styles(&xml, &styled))
+        .and_then(|xml| match comes_from_page {
+            true => write_styles(&xml, &styled),
+            false => Some(xml),
+        })
+        .and_then(|xml| {
+            let xml = match has_names {
+                true => remove_repeated_names(&xml)?,
+                false => xml,
+            };
+            finish(xml, size, &copy_used(node, &names))
+        })
         .and_then(|xml| ServoUrl::parse(&format!("{PREFIX}{}", STANDARD.encode(xml))).ok())
         .unwrap_or(source)
+}
+
+/// The size given by the page to an `<svg>` without a `viewBox`, whose units are then pixels.
+fn own_size(element: ServoLayoutElement<'_>) -> Option<(f32, f32)> {
+    if element
+        .attribute_as_str(&ns!(), &LocalName::from("viewBox"))
+        .is_some()
+    {
+        return None;
+    }
+    let data = element.style_data()?.element_data.borrow();
+    let position = data.styles.get_primary()?.get_position();
+    let length = |size: &style::values::computed::Size| match size {
+        style::values::computed::Size::LengthPercentage(value) => value.0.to_length(),
+        _ => None,
+    };
+    let size = (
+        length(&position.width)?.px(),
+        length(&position.height)?.px(),
+    );
+    (size.0 > 0.0 && size.1 > 0.0).then_some(size)
+}
+
+/// The identifiers in the old `xlink:href` attributes: the copy already has the elements of the
+/// others.
+fn find_uses(node: ServoLayoutNode<'_>, names: &mut Vec<String>) {
+    for child in node.dom_children() {
+        if let Some(element) = child.as_element() {
+            if element.local_name() == &LocalName::from("use")
+                && let Some(name) = element
+                    .attribute_as_str(&ns!(xlink), &LocalName::from("href"))
+                    .and_then(|address| address.strip_prefix('#'))
+                && !names.iter().any(|known| known == name)
+            {
+                names.push(name.to_owned());
+            }
+            find_uses(child, names);
+        }
+    }
+}
+
+/// The elements with these identifiers, from the rest of the page.
+fn copy_used(node: ServoLayoutNode<'_>, names: &[String]) -> String {
+    let mut copy = String::new();
+    if names.is_empty() {
+        return copy;
+    }
+    let mut root = node;
+    // Only attributes and children are read, which do not change during layout.
+    #[expect(unsafe_code)]
+    while let Some(parent) = unsafe { root.dangerous_dom_parent() } {
+        root = parent;
+    }
+    let mut nodes = vec![root];
+    while let Some(current) = nodes.pop() {
+        if current == node {
+            continue;
+        }
+        if let Some(element) = current.as_element()
+            && let Some(id) = element.attribute_as_str(&ns!(), &LocalName::from("id"))
+            && names.iter().any(|name| name == id)
+        {
+            write_copy(&mut copy, current, element, 0);
+        }
+        nodes.extend(current.dom_children());
+    }
+    copy
+}
+
+fn write_copy(
+    copy: &mut String,
+    node: ServoLayoutNode<'_>,
+    element: ServoLayoutElement<'_>,
+    depth: usize,
+) {
+    let name = element.local_name();
+    if depth > DEEPEST_COPY || copy.len() > LONGEST_COPY || !is_name(name) {
+        return;
+    }
+    let _ = write!(copy, "<{name}");
+    for attribute in SHAPE {
+        if let Some(value) = element.attribute_as_str(&ns!(), &LocalName::from(attribute)) {
+            let _ = write!(copy, " {attribute}=\"{}\"", escape(value));
+        }
+    }
+    copy.push('>');
+    for child in node.dom_children() {
+        if let Some(element) = child.as_element() {
+            write_copy(copy, child, element, depth + 1);
+        }
+    }
+    let _ = write!(copy, "</{name}>");
+}
+
+fn is_name(name: &str) -> bool {
+    name.starts_with(|letter: char| letter.is_ascii_alphabetic())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for letter in value.chars() {
+        match letter {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '"' => escaped.push_str("&quot;"),
+            letter if letter.is_control() => escaped.push(' '),
+            letter => escaped.push(letter),
+        }
+    }
+    escaped
+}
+
+/// Writes the default namespace only once. An element of the page with `xmlns` has it twice in
+/// the copy, which is then refused.
+fn remove_repeated_names(xml: &str) -> Option<String> {
+    const NAMES: &str = " xmlns=\"http://www.w3.org/2000/svg\"";
+    let end = tag_end(xml)?;
+    let (tag, rest) = xml.split_at(end);
+    let first = tag.find(NAMES)? + NAMES.len();
+    let (start, others) = tag.split_at(first);
+    let others = others
+        .replace(NAMES, "")
+        .replace(" xlink=\"", " xmlns:xlink=\"");
+    Some(format!("{start}{others}{rest}"))
+}
+
+/// Adds the size to the root element, and the elements used by it.
+fn finish(mut xml: String, size: Option<(f32, f32)>, used: &str) -> Option<String> {
+    if !used.is_empty() {
+        let end = xml.rfind("</")?;
+        xml.insert_str(end, used);
+    }
+    let Some(size) = size else {
+        return Some(xml);
+    };
+    for (name, value) in [("width", size.0), ("height", size.1)] {
+        let end = tag_end(&xml)?;
+        let attribute = format!(" {name}=\"");
+        match attribute_start(&xml[..end], &attribute) {
+            Some(start) => {
+                let end = start + xml[start..].find('"')?;
+                xml.replace_range(start..end, &value.to_string());
+            }
+            None => xml.insert_str(end - 1, &format!("{attribute}{value}\"")),
+        }
+    }
+    Some(xml)
 }
 
 fn collect(
@@ -89,7 +317,6 @@ fn collect(
             .map(|style| style.clone())
     });
     let attribute = |name: &str| element.attribute_as_str(&ns!(), &LocalName::from(name));
-    let has_style = attribute("style").is_some();
 
     let mut declarations = String::new();
     let mut values = parent.clone();
@@ -101,22 +328,31 @@ fn collect(
                 continue;
             }
             let _ = write!(declarations, ";{name}:{value}");
-            *comes_from_page |= !has_style
-                && match attribute {
-                    None => true,
-                    Some(attribute) => differs(attribute, value),
-                };
+            *comes_from_page |= attribute.is_none_or(|attribute| differs(attribute, value));
+        }
+        if **element.local_name() == *"stop" {
+            let svg = style.get_svg();
+            let color = color(&svg.stop_color, &style.get_inherited_text().color);
+            // The attributes are not part of the style: they win over the initial values.
+            if color != "#000000" {
+                let _ = write!(declarations, ";stop-color:{color}");
+                *comes_from_page |= attribute("stop-color") != Some(&color);
+            }
+            if svg.stop_opacity != 1.0 {
+                let _ = write!(declarations, ";stop-opacity:{}", svg.stop_opacity);
+                *comes_from_page = true;
+            }
         }
         if style.get_box().display.is_none() {
             declarations.push_str(";display:none");
-            *comes_from_page |= attribute("display").is_none() && !has_style;
+            *comes_from_page |= attribute("display").is_none();
         }
         let opacity = style.get_effects().opacity;
         if opacity != 1.0 {
             // The opacity of the whole image is applied when it is displayed.
             let opacity = if styled.is_empty() { 1.0 } else { opacity };
             let _ = write!(declarations, ";opacity:{opacity}");
-            *comes_from_page |= styled.is_empty() || (attribute("opacity").is_none() && !has_style);
+            *comes_from_page |= styled.is_empty() || attribute("opacity").is_none();
         }
     }
     styled.push(Styled {
@@ -170,20 +406,21 @@ fn inherited(style: &ComputedValues, parent: &[String; 12]) -> [String; 12] {
     ]
 }
 
+fn color(color: &Color, current_color: &AbsoluteColor) -> String {
+    let color = color.resolve_to_absolute(current_color).into_srgb_legacy();
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let [red, green, blue] = [color.components.0, color.components.1, color.components.2].map(byte);
+    if color.alpha >= 1.0 {
+        format!("#{red:02x}{green:02x}{blue:02x}")
+    } else {
+        format!("rgba({red},{green},{blue},{})", color.alpha)
+    }
+}
+
 fn paint(paint: &SVGPaint, current_color: &AbsoluteColor) -> Option<String> {
     match &paint.kind {
         SVGPaintKind::None => Some("none".into()),
-        SVGPaintKind::Color(color) => {
-            let color = color.resolve_to_absolute(current_color).into_srgb_legacy();
-            let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let [red, green, blue] = [color.components.0, color.components.1, color.components.2]
-                .map(byte);
-            Some(if color.alpha >= 1.0 {
-                format!("#{red:02x}{green:02x}{blue:02x}")
-            } else {
-                format!("rgba({red},{green},{blue},{})", color.alpha)
-            })
-        },
+        SVGPaintKind::Color(value) => Some(color(value, current_color)),
         // Gradients and patterns are looked up inside the copy.
         SVGPaintKind::PaintServer(url) => {
             let url = url.to_css_string();
@@ -192,7 +429,7 @@ fn paint(paint: &SVGPaint, current_color: &AbsoluteColor) -> Option<String> {
                 .chars()
                 .all(|letter| letter.is_alphanumeric() || "-_.:".contains(letter))
                 .then(|| format!("url(#{fragment})"))
-        },
+        }
         SVGPaintKind::ContextFill | SVGPaintKind::ContextStroke => None,
     }
 }
@@ -222,7 +459,7 @@ fn write_styles(xml: &str, styled: &[Styled]) -> Option<String> {
             (_, [_, ..]) => {
                 let element = styled.next()?;
                 add_style(&mut result, tag, element)?;
-            },
+            }
         }
     }
     result.push_str(rest);
@@ -315,8 +552,50 @@ mod tests {
     }
 
     #[test]
+    fn repeated_names_are_removed() {
+        let names = "xmlns=\"http://www.w3.org/2000/svg\"";
+        let xml =
+            format!("<svg {names} {names} xlink=\"y\" role=\"img\"><path {names}></path></svg>");
+        assert_eq!(
+            remove_repeated_names(&xml).unwrap(),
+            format!("<svg {names} xmlns:xlink=\"y\" role=\"img\"><path {names}></path></svg>")
+        );
+        let once = format!("<svg {names}></svg>");
+        assert_eq!(remove_repeated_names(&once).unwrap(), once);
+    }
+
+    #[test]
+    fn size_and_used_elements_are_added() {
+        assert_eq!(
+            finish(
+                "<svg width=\"1em\"><use></use></svg>".into(),
+                Some((24.0, 16.5)),
+                "<symbol></symbol>"
+            )
+            .unwrap(),
+            "<svg width=\"24\" height=\"16.5\"><use></use><symbol></symbol></svg>"
+        );
+        assert_eq!(
+            finish("<svg></svg>".into(), None, "").unwrap(),
+            "<svg></svg>"
+        );
+    }
+
+    #[test]
+    fn copied_text_cannot_add_markup() {
+        assert_eq!(escape("a\"><b&\n"), "a&quot;>&lt;b&amp; ");
+        assert!(is_name("linearGradient") && !is_name("a b") && !is_name("") && !is_name("x:y"));
+    }
+
+    #[test]
     fn other_elements_are_refused() {
-        assert!(write_styles("<svg><g></g></svg>", &[styled("svg", ""), styled("path", "")]).is_none());
+        assert!(
+            write_styles(
+                "<svg><g></g></svg>",
+                &[styled("svg", ""), styled("path", "")]
+            )
+            .is_none()
+        );
         assert!(write_styles("<svg></svg>", &[styled("svg", ""), styled("path", "")]).is_none());
     }
 

@@ -63,6 +63,9 @@ pub(crate) struct LayoutContext<'a> {
 
     /// The device dimensions on which this layout is running, in device pixels.
     pub device_size: Size2D<f32, DevicePixel>,
+
+    /// NOVA OS: the values of the counters, when they are needed.
+    pub counters: std::sync::OnceLock<crate::counters::Counters>,
 }
 
 impl LayoutContext<'_> {
@@ -262,7 +265,7 @@ impl ImageResolver {
     ) -> Option<RasterImage> {
         match self
             .image_cache
-            .rasterize_vector_image(image_id, size, svg_id)
+            .rasterize_vector_image(image_id, size, svg_id.filter(|id| !id.is_nil()))
         {
             RasterizationResult::Image(raster_image) => Some(raster_image),
             RasterizationResult::PendingRasterization => {
@@ -379,5 +382,18 @@ impl ImageResolver {
             },
             Image::LightDark(..) => unreachable!("light-dark() should be disabled"),
         }
+    }
+}
+
+impl LayoutContext<'_> {
+    /// NOVA OS: the values of a counter for a box, the innermost last.
+    pub(crate) fn counter_values(
+        &self,
+        node: script::layout_dom::ServoLayoutNode<'_>,
+        name: &style::values::CustomIdent,
+    ) -> Vec<i32> {
+        self.counters
+            .get_or_init(|| crate::counters::Counters::of_document(node))
+            .values(node, name)
     }
 }

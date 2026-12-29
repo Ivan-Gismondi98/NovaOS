@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 00:39:18.278256925 +0000
-+++ b/Cargo.toml	2026-12-29 00:39:18.285235626 +0000
+--- a/Cargo.toml	2026-12-29 02:43:42.477847795 +0000
++++ b/Cargo.toml	2026-12-29 02:43:42.482573680 +0000
 @@ -37,18 +37,6 @@
  test = true
  doctest = false
@@ -30,9 +30,1454 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  [dependencies.bitflags]
  version = "2.11"
  
+@@ -212,6 +203,9 @@
+ [dependencies.stylo_atoms]
+ version = "0.25.0"
+ 
++[dependencies.stylo_static_prefs]
++version = "0.25.0"
++
+ [dependencies.stylo_traits]
+ version = "0.25.0"
+ 
+diff -ruN a/context.rs b/context.rs
+--- a/context.rs	2026-12-29 02:43:42.478102444 +0000
++++ b/context.rs	2026-12-29 02:43:42.482587180 +0000
+@@ -63,6 +63,9 @@
+ 
+     /// The device dimensions on which this layout is running, in device pixels.
+     pub device_size: Size2D<f32, DevicePixel>,
++
++    /// NOVA OS: the values of the counters, when they are needed.
++    pub counters: std::sync::OnceLock<crate::counters::Counters>,
+ }
+ 
+ impl LayoutContext<'_> {
+@@ -262,7 +265,7 @@
+     ) -> Option<RasterImage> {
+         match self
+             .image_cache
+-            .rasterize_vector_image(image_id, size, svg_id)
++            .rasterize_vector_image(image_id, size, svg_id.filter(|id| !id.is_nil()))
+         {
+             RasterizationResult::Image(raster_image) => Some(raster_image),
+             RasterizationResult::PendingRasterization => {
+@@ -381,3 +384,16 @@
+         }
+     }
+ }
++
++impl LayoutContext<'_> {
++    /// NOVA OS: the values of a counter for a box, the innermost last.
++    pub(crate) fn counter_values(
++        &self,
++        node: script::layout_dom::ServoLayoutNode<'_>,
++        name: &style::values::CustomIdent,
++    ) -> Vec<i32> {
++        self.counters
++            .get_or_init(|| crate::counters::Counters::of_document(node))
++            .values(node, name)
++    }
++}
+diff -ruN a/counters.rs b/counters.rs
+--- a/counters.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/counters.rs	2026-12-29 02:43:42.482691428 +0000
+@@ -0,0 +1,399 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: the values of CSS counters and of numbered lists.
++//!
++//! The document is visited once, the first time that a layout needs a number.
++//! <https://drafts.csswg.org/css-lists-3/#auto-numbering>
++
++use std::collections::HashMap;
++
++use layout_api::{LayoutElement, LayoutNode};
++use script::layout_dom::ServoLayoutNode;
++use style::dom::OpaqueNode;
++use style::properties::ComputedValues;
++use style::selector_parser::PseudoElement;
++use style::values::CustomIdent;
++use style::values::generics::counters::{Content, ContentItem};
++use web_atoms::{LocalName, ns};
++
++/// The deepest element that is visited.
++const DEEPEST: usize = 2048;
++
++/// A box that can show counters.
++#[derive(Clone, Copy, Eq, Hash, PartialEq)]
++enum Place {
++    Marker,
++    Before,
++    After,
++}
++
++/// Counters visible from a box, the innermost last.
++type Visible = Vec<(CustomIdent, i32)>;
++
++#[derive(Default)]
++pub(crate) struct Counters(HashMap<(OpaqueNode, Place), Visible>);
++
++impl Counters {
++    pub(crate) fn of_document(node: ServoLayoutNode<'_>) -> Self {
++        let mut root = node;
++        // Only what does not change during box construction is read.
++        #[expect(unsafe_code)]
++        while let Some(parent) = unsafe { root.dangerous_flat_tree_parent() } {
++            root = parent;
++        }
++        let mut visit = Visit::default();
++        visit.children(root, 0);
++        visit.found
++    }
++
++    /// The values of a counter, the innermost last. A counter that does not exist is zero.
++    pub(crate) fn values(&self, node: ServoLayoutNode<'_>, name: &CustomIdent) -> Vec<i32> {
++        let place = match node.pseudo_element_chain().innermost() {
++            Some(PseudoElement::Before) => Place::Before,
++            Some(PseudoElement::After) => Place::After,
++            _ => Place::Marker,
++        };
++        let visible = self.0.get(&(node.opaque(), place));
++        let values: Vec<_> = visible
++            .into_iter()
++            .flatten()
++            .filter(|(counter, _)| counter == name)
++            .map(|(_, value)| *value)
++            .collect();
++        match values.is_empty() {
++            true => vec![0],
++            false => values,
++        }
++    }
++}
++
++pub(crate) fn list_item() -> CustomIdent {
++    CustomIdent("list-item".into())
++}
++
++#[derive(Default)]
++struct Visit {
++    scopes: Scopes,
++    found: Counters,
++}
++
++impl Visit {
++    fn children(&mut self, node: ServoLayoutNode<'_>, depth: usize) {
++        if depth > DEEPEST {
++            return;
++        }
++        for child in node.flat_tree_children() {
++            self.element(child, depth);
++        }
++    }
++
++    fn element(&mut self, node: ServoLayoutNode<'_>, depth: usize) {
++        let Some(element) = node.as_element() else {
++            return;
++        };
++        // Without a style it is not displayed.
++        let Some(data) = element.style_data() else {
++            return;
++        };
++        let (style, before, after) = {
++            let data = data.element_data.borrow();
++            let Some(style) = data.styles.get_primary() else {
++                return;
++            };
++            (
++                style.clone(),
++                data.styles.pseudos.get(&PseudoElement::Before).cloned(),
++                data.styles.pseudos.get(&PseudoElement::After).cloned(),
++            )
++        };
++        if style.get_box().display.is_none() {
++            return;
++        }
++
++        let name = element.local_name();
++        let number = |name: &str| {
++            element
++                .attribute_as_str(&ns!(), &LocalName::from(name))
++                .and_then(|value| value.trim().parse::<i32>().ok())
++        };
++        let is_list = ["ol", "ul", "menu"].contains(&&**name);
++        if is_list {
++            let is_reversed = &**name == "ol"
++                && element
++                    .attribute_as_str(&ns!(), &LocalName::from("reversed"))
++                    .is_some();
++            let start = number("start").filter(|_| &**name == "ol");
++            let start = start.unwrap_or_else(|| match is_reversed {
++                true => count_items(node),
++                false => 1,
++            });
++            let step = if is_reversed { -1 } else { 1 };
++            self.scopes.reset(&list_item(), start.saturating_sub(step));
++        }
++        if style.get_box().display.is_list_item() {
++            match number("value").filter(|_| &**name == "li") {
++                Some(value) => self.scopes.set(&list_item(), value),
++                None => self.scopes.add(&list_item(), list_step(node)),
++            }
++        }
++        self.scopes.apply(&style);
++        if style.get_box().display.is_list_item() {
++            let visible = self.scopes.visible.clone();
++            self.found.0.insert((node.opaque(), Place::Marker), visible);
++        }
++
++        let outside = self.scopes.enter();
++        self.pseudo(node, before.as_deref(), Place::Before);
++        self.children(node, depth + 1);
++        self.pseudo(node, after.as_deref(), Place::After);
++        self.scopes.leave(outside);
++    }
++
++    fn pseudo(&mut self, node: ServoLayoutNode<'_>, style: Option<&ComputedValues>, place: Place) {
++        let Some(style) = style else {
++            return;
++        };
++        let Content::Items(content) = &style.get_counters().content else {
++            return;
++        };
++        self.scopes.apply(style);
++        let is_counter =
++            |item: &_| matches!(item, ContentItem::Counter(..) | ContentItem::Counters(..));
++        if content.items.iter().any(is_counter) {
++            let visible = self.scopes.visible.clone();
++            self.found.0.insert((node.opaque(), place), visible);
++        }
++    }
++}
++
++fn is_item(node: ServoLayoutNode<'_>) -> bool {
++    node.as_element()
++        .is_some_and(|element| &**element.local_name() == "li")
++}
++
++fn count_items(list: ServoLayoutNode<'_>) -> i32 {
++    list.dom_children().filter(|child| is_item(*child)).count() as i32
++}
++
++/// How much the number changes from the previous element of the same list.
++fn list_step(item: ServoLayoutNode<'_>) -> i32 {
++    // Only attributes are read.
++    #[expect(unsafe_code)]
++    let list = unsafe { item.dangerous_dom_parent() }.and_then(|list| list.as_element());
++    let is_reversed = list.is_some_and(|list| {
++        &**list.local_name() == "ol"
++            && list
++                .attribute_as_str(&ns!(), &LocalName::from("reversed"))
++                .is_some()
++    });
++    if is_reversed { -1 } else { 1 }
++}
++
++/// The counters that exist at a point of the document.
++#[derive(Default)]
++struct Scopes {
++    visible: Visible,
++    /// Those before belong to the ancestors.
++    own: usize,
++}
++
++impl Scopes {
++    fn apply(&mut self, style: &ComputedValues) {
++        let counters = style.get_counters();
++        for pair in counters.counter_reset.iter() {
++            // The initial value of `reversed()` without a number is not calculated.
++            let value = if pair.value == i32::MIN {
++                0
++            } else {
++                pair.value
++            };
++            self.reset(&pair.name, value);
++        }
++        for pair in counters.counter_increment.iter() {
++            self.add(&pair.name, pair.value);
++        }
++        for pair in counters.counter_set.iter() {
++            self.set(&pair.name, pair.value);
++        }
++    }
++
++    /// A new counter, which replaces the one of a previous sibling.
++    fn reset(&mut self, name: &CustomIdent, value: i32) {
++        let mut siblings = self.visible[self.own..].iter_mut();
++        match siblings.find(|(counter, _)| counter == name) {
++            Some(counter) => counter.1 = value,
++            None => self.visible.push((name.clone(), value)),
++        }
++    }
++
++    fn innermost(&mut self, name: &CustomIdent) -> &mut i32 {
++        let place = self
++            .visible
++            .iter()
++            .rposition(|(counter, _)| counter == name)
++            .unwrap_or_else(|| {
++                self.visible.push((name.clone(), 0));
++                self.visible.len() - 1
++            });
++        &mut self.visible[place].1
++    }
++
++    fn add(&mut self, name: &CustomIdent, value: i32) {
++        let counter = self.innermost(name);
++        *counter = counter.saturating_add(value);
++    }
++
++    fn set(&mut self, name: &CustomIdent, value: i32) {
++        *self.innermost(name) = value;
++    }
++
++    fn enter(&mut self) -> usize {
++        std::mem::replace(&mut self.own, self.visible.len())
++    }
++
++    fn leave(&mut self, outside: usize) {
++        self.visible.truncate(self.own);
++        self.own = outside;
++    }
++}
++
++/// Digits of the numeric styles, from zero.
++fn zero(name: &str) -> Option<char> {
++    Some(match name {
++        "arabic-indic" => '\u{660}',
++        "bengali" => '\u{9E6}',
++        "cambodian" | "khmer" => '\u{17E0}',
++        "devanagari" => '\u{966}',
++        "gujarati" => '\u{AE6}',
++        "gurmukhi" => '\u{A66}',
++        "kannada" => '\u{CE6}',
++        "lao" => '\u{ED0}',
++        "malayalam" => '\u{D66}',
++        "mongolian" => '\u{1810}',
++        "myanmar" => '\u{1040}',
++        "oriya" => '\u{B66}',
++        "persian" => '\u{6F0}',
++        "tamil" => '\u{BE6}',
++        "telugu" => '\u{C66}',
++        "thai" => '\u{E50}',
++        "tibetan" => '\u{F20}',
++        _ => return None,
++    })
++}
++
++/// A number in a style, or in decimal when the style is not known or cannot write it.
++pub(crate) fn write_number(name: &str, value: i32) -> String {
++    let letters = |letters: &str| alphabetic(&letters.chars().collect::<Vec<_>>(), value);
++    let written = match name {
++        "decimal-leading-zero" if value < 0 => Some(format!("-{:02}", value.unsigned_abs())),
++        "decimal-leading-zero" => Some(format!("{value:02}")),
++        "lower-alpha" | "lower-latin" => letters("abcdefghijklmnopqrstuvwxyz"),
++        "upper-alpha" | "upper-latin" => letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
++        "lower-greek" => letters("αβγδεζηθικλμνξοπρστυφχψω"),
++        "lower-roman" => roman(value).map(|number| number.to_lowercase()),
++        "upper-roman" => roman(value),
++        _ => zero(name).map(|zero| {
++            let digits = value.to_string();
++            digits
++                .chars()
++                .map(|digit| match digit.to_digit(10) {
++                    Some(digit) => char::from_u32(zero as u32 + digit).unwrap_or('?'),
++                    None => digit,
++                })
++                .collect()
++        }),
++    };
++    written.unwrap_or_else(|| value.to_string())
++}
++
++fn alphabetic(letters: &[char], value: i32) -> Option<String> {
++    let mut left = usize::try_from(value).ok().filter(|value| *value > 0)?;
++    let mut written = Vec::new();
++    while left > 0 {
++        left -= 1;
++        written.push(letters[left % letters.len()]);
++        left /= letters.len();
++    }
++    Some(written.into_iter().rev().collect())
++}
++
++fn roman(value: i32) -> Option<String> {
++    const PARTS: [(i32, &str); 13] = [
++        (1000, "M"),
++        (900, "CM"),
++        (500, "D"),
++        (400, "CD"),
++        (100, "C"),
++        (90, "XC"),
++        (50, "L"),
++        (40, "XL"),
++        (10, "X"),
++        (9, "IX"),
++        (5, "V"),
++        (4, "IV"),
++        (1, "I"),
++    ];
++    if !(1..4000).contains(&value) {
++        return None;
++    }
++    let mut left = value;
++    let mut written = String::new();
++    for (part, letters) in PARTS {
++        while left >= part {
++            left -= part;
++            written.push_str(letters);
++        }
++    }
++    Some(written)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn numbers_are_written_in_each_style() {
++        for (style, value, expected) in [
++            ("decimal", 12, "12"),
++            ("decimal-leading-zero", 7, "07"),
++            ("decimal-leading-zero", -7, "-07"),
++            ("lower-alpha", 1, "a"),
++            ("lower-alpha", 28, "ab"),
++            ("upper-latin", 26, "Z"),
++            ("upper-latin", 702, "ZZ"),
++            ("lower-alpha", 0, "0"),
++            ("lower-roman", 14, "xiv"),
++            ("upper-roman", 3999, "MMMCMXCIX"),
++            ("upper-roman", 4000, "4000"),
++            ("devanagari", 10, "\u{967}\u{966}"),
++            ("sconosciuto", -3, "-3"),
++        ] {
++            assert_eq!(write_number(style, value), expected, "{style} {value}");
++        }
++    }
++
++    #[test]
++    fn counters_follow_the_structure_of_the_document() {
++        let name = CustomIdent("k".into());
++        let mut scopes = Scopes::default();
++        scopes.reset(&name, 0);
++        scopes.add(&name, 1);
++        let outside = scopes.enter();
++        scopes.reset(&name, 5);
++        scopes.add(&name, 1);
++        let values: Vec<_> = scopes.visible.iter().map(|counter| counter.1).collect();
++        assert_eq!(values, [1, 6]);
++        // A sibling restarts, without another level.
++        scopes.reset(&name, 0);
++        assert_eq!(scopes.visible.len(), 2);
++        scopes.leave(outside);
++        scopes.add(&name, 1);
++        assert_eq!(scopes.visible.len(), 1);
++        assert_eq!(scopes.visible[0].1, 2);
++        // Without a reset, the counter starts at the first element that increases it.
++        scopes.add(&CustomIdent("altro".into()), 3);
++        assert_eq!(scopes.visible[1].1, 3);
++    }
++}
+diff -ruN a/display_list/background.rs b/display_list/background.rs
+--- a/display_list/background.rs	2026-12-29 02:43:42.478150271 +0000
++++ b/display_list/background.rs	2026-12-29 02:43:42.482976815 +0000
+@@ -29,6 +29,43 @@
+     pub blend_mode: BackgroundBlendMode,
+ }
+ 
++/// How the images of a background or of a mask are laid out.
++pub(super) struct Tiles<'a> {
++    pub size: &'a Size,
++    pub repeat: &'a RepeatXY,
++    pub x: &'a LengthPercentage,
++    pub y: &'a LengthPercentage,
++}
++
++pub(super) struct PlacedTiles {
++    pub bounds: units::LayoutRect,
++    pub tile_size: units::LayoutSize,
++    pub tile_spacing: units::LayoutSize,
++    pub repeat: bool,
++}
++
++pub(super) fn area_of_clip(
++    fragment_builder: &super::BuilderForBoxFragment,
++    clip: Clip,
++) -> units::LayoutRect {
++    match clip {
++        Clip::ContentBox => *fragment_builder.content_rect(),
++        Clip::PaddingBox => *fragment_builder.padding_rect(),
++        Clip::BorderBox | Clip::BorderArea | Clip::Text => fragment_builder.border_rect,
++    }
++}
++
++pub(super) fn area_of_origin(
++    fragment_builder: &super::BuilderForBoxFragment,
++    origin: Origin,
++) -> units::LayoutRect {
++    match origin {
++        Origin::ContentBox => *fragment_builder.content_rect(),
++        Origin::PaddingBox => *fragment_builder.padding_rect(),
++        Origin::BorderBox => fragment_builder.border_rect,
++    }
++}
++
+ #[derive(Debug)]
+ struct Layout1DResult {
+     repeat: bool,
+@@ -71,11 +108,10 @@
+             return builder.paint_info.viewport_details.layout_size().into();
+         }
+ 
+-        match get_cyclic(&background.background_clip.0, layer_index) {
+-            Clip::ContentBox => *fragment_builder.content_rect(),
+-            Clip::PaddingBox => *fragment_builder.padding_rect(),
+-            Clip::BorderBox | Clip::BorderArea | Clip::Text => fragment_builder.border_rect,
+-        }
++        area_of_clip(
++            fragment_builder,
++            *get_cyclic(&background.background_clip.0, layer_index),
++        )
+     }
+ 
+     fn clip(
+@@ -104,10 +140,10 @@
+             Clip::PaddingBox => {
+                 fragment_builder.padding_edge_clip(builder, state, force_clip_creation)
+             },
+-            Clip::BorderBox => {
++            Clip::BorderBox | Clip::Text => {
+                 fragment_builder.border_edge_clip(builder, state, force_clip_creation)
+             },
+-            Clip::BorderArea | Clip::Text => unreachable!("Should be disabled behind a pref"),
++            Clip::BorderArea => unreachable!("Should be disabled behind a pref"),
+         }
+     }
+ 
+@@ -153,14 +189,13 @@
+             &self.style.get_background().background_attachment.0,
+             layer_index,
+         ) {
+-            BackgroundAttachment::Scroll => match get_cyclic(
+-                &self.style.get_background().background_origin.0,
+-                layer_index,
+-            ) {
+-                Origin::ContentBox => *fragment_builder.content_rect(),
+-                Origin::PaddingBox => *fragment_builder.padding_rect(),
+-                Origin::BorderBox => fragment_builder.border_rect,
+-            },
++            BackgroundAttachment::Scroll => area_of_origin(
++                fragment_builder,
++                *get_cyclic(
++                    &self.style.get_background().background_origin.0,
++                    layer_index,
++                ),
++            ),
+             BackgroundAttachment::Fixed => builder.paint_info.viewport_details.layout_size().into(),
+         }
+     }
+@@ -178,7 +213,34 @@
+     let positioning_area = painter.positioning_area(fragment_builder, builder, layer_index);
+     let common =
+         painter.common_properties(fragment_builder, builder, state, layer_index, painting_area);
++    let b = painter.style.get_background();
++    let tiles = place_tiles(
++        painting_area,
++        positioning_area,
++        natural_sizes,
++        &Tiles {
++            size: get_cyclic(&b.background_size.0, layer_index),
++            repeat: get_cyclic(&b.background_repeat.0, layer_index),
++            x: get_cyclic(&b.background_position_x.0, layer_index),
++            y: get_cyclic(&b.background_position_y.0, layer_index),
++        },
++    )?;
++    Some(BackgroundLayer {
++        common,
++        bounds: tiles.bounds,
++        tile_size: tiles.tile_size,
++        tile_spacing: tiles.tile_spacing,
++        repeat: tiles.repeat,
++        blend_mode: *get_cyclic(&b.background_blend_mode.0, layer_index),
++    })
++}
+ 
++pub(super) fn place_tiles(
++    painting_area: units::LayoutRect,
++    positioning_area: units::LayoutRect,
++    natural_sizes: NaturalSizes,
++    tiles: &Tiles<'_>,
++) -> Option<PlacedTiles> {
+     // https://drafts.csswg.org/css-backgrounds/#background-size
+     enum ContainOrCover {
+         Contain,
+@@ -204,8 +266,7 @@
+         tile_size
+     };
+ 
+-    let b = painter.style.get_background();
+-    let mut tile_size = match get_cyclic(&b.background_size.0, layer_index) {
++    let mut tile_size = match tiles.size {
+         Size::Contain => size_contain_or_cover(ContainOrCover::Contain),
+         Size::Cover => size_contain_or_cover(ContainOrCover::Cover),
+         Size::ExplicitSize { width, height } => {
+@@ -257,11 +318,11 @@
+         return None;
+     }
+ 
+-    let RepeatXY(repeat_x, repeat_y) = *get_cyclic(&b.background_repeat.0, layer_index);
++    let RepeatXY(repeat_x, repeat_y) = *tiles.repeat;
+     let result_x = layout_1d(
+         &mut tile_size.width,
+         repeat_x,
+-        get_cyclic(&b.background_position_x.0, layer_index),
++        tiles.x,
+         painting_area.min.x - positioning_area.min.x,
+         painting_area.size().width,
+         positioning_area.size().width,
+@@ -269,7 +330,7 @@
+     let result_y = layout_1d(
+         &mut tile_size.height,
+         repeat_y,
+-        get_cyclic(&b.background_position_y.0, layer_index),
++        tiles.y,
+         painting_area.min.y - positioning_area.min.y,
+         painting_area.size().height,
+         positioning_area.size().height,
+@@ -280,14 +341,11 @@
+     );
+     let tile_spacing = units::LayoutSize::new(result_x.tile_spacing, result_y.tile_spacing);
+ 
+-    let blend_mode = *get_cyclic(&b.background_blend_mode.0, layer_index);
+-    Some(BackgroundLayer {
+-        common,
++    Some(PlacedTiles {
+         bounds,
+         tile_size,
+         tile_spacing,
+         repeat: result_x.repeat || result_y.repeat,
+-        blend_mode,
+     })
+ }
+ 
+diff -ruN a/display_list/ellipsis.rs b/display_list/ellipsis.rs
+--- a/display_list/ellipsis.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/display_list/ellipsis.rs	2026-12-29 02:43:42.482960080 +0000
+@@ -0,0 +1,98 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: the three dots after a text that does not fit (`text-overflow: ellipsis`).
++//!
++//! Only for text from left to right. The dots are painted, not taken from the font.
++
++use app_units::Au;
++use style::computed_values::text_wrap_mode::T as TextWrapMode;
++use style::properties::ComputedValues;
++use style::values::specified::text::TextOverflowSide;
++use webrender_api::units::{LayoutPoint, LayoutRect, LayoutSize};
++use webrender_api::{ColorF, CommonItemProperties, GlyphInstance};
++
++use super::DisplayListBuilder;
++use crate::fragment_tree::BoxFragmentWithStyle;
++use crate::geom::{PhysicalPoint, PhysicalRect};
++use crate::style_ext::ComputedValuesExt;
++
++/// The distance between two dots and the size of one, as parts of the size of the font.
++const STEP: f32 = 0.3;
++const DOT: f32 = 0.12;
++
++/// Where the text of a box must end.
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct TextEdge {
++    start: Au,
++    end: Au,
++    /// Whether the only line of the box goes past the end: every text of it leaves room for the
++    /// dots. Otherwise only a text that goes past the end by itself is cut.
++    is_line_cut: bool,
++}
++
++pub(super) fn edge(
++    fragment: &BoxFragmentWithStyle<'_>,
++    containing_block_origin: PhysicalPoint<Au>,
++) -> Option<TextEdge> {
++    let style: &ComputedValues = fragment.style();
++    let end = &style.get_text().text_overflow.second;
++    let is_hidden = !style
++        .effective_overflow(fragment.base.flags)
++        .x
++        .eq(&style::computed_values::overflow_x::T::Visible);
++    (*end == TextOverflowSide::Ellipsis && is_hidden && style.writing_mode.is_bidi_ltr())
++        .then(|| {
++            let content = fragment.content_rect();
++            TextEdge {
++                start: containing_block_origin.x + content.min_x(),
++                end: containing_block_origin.x + content.max_x(),
++                is_line_cut: *style.get_text_wrap_mode() == TextWrapMode::Nowrap &&
++                    fragment.scrollable_overflow().max_x() > content.max_x() + Au::from_px(1),
++            }
++        })
++}
++
++/// Removes the glyphs that do not fit before the dots, and returns where the dots begin.
++pub(super) fn cut(
++    glyphs: &mut Vec<GlyphInstance>,
++    text: PhysicalRect<Au>,
++    edge: TextEdge,
++    font_size: f32,
++) -> Option<f32> {
++    let dots = STEP * 3.0 * font_size;
++    let limit = edge.end.to_f32_px() - dots;
++    if limit < edge.start.to_f32_px() + dots ||
++        (!edge.is_line_cut && text.max_x() <= edge.end + Au::from_px(1))
++    {
++        return None;
++    }
++    let end = text.max_x().to_f32_px();
++    let fitting = (0..glyphs.len())
++        .take_while(|index| glyphs.get(index + 1).map_or(end, |next| next.point.x) <= limit)
++        .count();
++    let start = glyphs.get(fitting)?.point.x;
++    glyphs.truncate(fitting);
++    // A text that begins after the limit follows another one, which has the dots.
++    (start <= limit).then_some(start)
++}
++
++pub(super) fn paint_dots(
++    builder: &mut DisplayListBuilder,
++    common: &CommonItemProperties,
++    start: f32,
++    baseline: f32,
++    font_size: f32,
++    color: ColorF,
++) {
++    let size = (DOT * font_size).max(1.0);
++    for index in 0..3 {
++        let x = start + (index as f32 + 0.5) * STEP * font_size - size / 2.0;
++        let bounds = LayoutRect::from_origin_and_size(
++            LayoutPoint::new(x, baseline - size),
++            LayoutSize::new(size, size),
++        );
++        builder.wr().push_rect(common, bounds, color);
++    }
++}
+diff -ruN a/display_list/gradient.rs b/display_list/gradient.rs
+--- a/display_list/gradient.rs	2026-12-29 02:43:42.478250658 +0000
++++ b/display_list/gradient.rs	2026-12-29 02:43:42.482993071 +0000
+@@ -26,6 +26,58 @@
+     Conic(WebRenderConicGradient),
+ }
+ 
++/// NOVA OS: what a linear gradient is made of, also for `painted_text.rs`.
++pub(super) struct LinearGradient {
++    pub start: units::LayoutPoint,
++    pub end: units::LayoutPoint,
++    pub stops: Vec<wr::GradientStop>,
++    pub extend_mode: ExtendMode,
++}
++
++/// A linear gradient, or the color in the middle of the others.
++pub(super) fn linear_for_text(
++    style: &ComputedValues,
++    gradient: &Gradient,
++    size: Size2D<f32, LayoutPixel>,
++) -> Result<LinearGradient, wr::ColorF> {
++    let (mut stops, method) = match gradient {
++        Gradient::Linear {
++            items,
++            direction,
++            color_interpolation_method,
++            flags,
++            compat_mode: _,
++        } => {
++            return Ok(linear(
++                style,
++                items,
++                direction,
++                color_interpolation_method,
++                *flags,
++                size,
++            ));
++        },
++        Gradient::Radial {
++            color_interpolation_method,
++            items,
++            ..
++        } => (
++            gradient_items_to_color_stops(style, items, Au::from_f32_px(size.width)),
++            color_interpolation_method,
++        ),
++        Gradient::Conic {
++            color_interpolation_method,
++            items,
++            ..
++        } => (
++            conic_gradient_items_to_color_stops(style, items),
++            color_interpolation_method,
++        ),
++    };
++    let stops = create_webrender_stops(&mut stops, method, ExtendMode::Clamp);
++    Err(stops[stops.len() / 2].color)
++}
++
+ pub(super) fn build(
+     style: &ComputedValues,
+     gradient: &Gradient,
+@@ -94,6 +146,30 @@
+     gradient_box: Size2D<f32, LayoutPixel>,
+     builder: &mut super::DisplayListBuilder,
+ ) -> WebRenderGradient {
++    let gradient = linear(
++        style,
++        items,
++        line_direction,
++        color_interpolation_method,
++        flags,
++        gradient_box,
++    );
++    WebRenderGradient::Linear(builder.wr().create_gradient(
++        gradient.start,
++        gradient.end,
++        gradient.stops,
++        gradient.extend_mode,
++    ))
++}
++
++fn linear(
++    style: &ComputedValues,
++    items: &[GradientItem<Color, LengthPercentage>],
++    line_direction: &LineDirection,
++    color_interpolation_method: &ColorInterpolationMethod,
++    flags: GradientFlags,
++    gradient_box: Size2D<f32, LayoutPixel>,
++) -> LinearGradient {
+     use style::values::specified::position::HorizontalPositionKeyword::*;
+     use style::values::specified::position::VerticalPositionKeyword::*;
+     use units::LayoutVector2D as Vec2;
+@@ -181,12 +257,12 @@
+         gradient_items_to_color_stops(style, items, Au::from_f32_px(gradient_line_length));
+     let stops = create_webrender_stops(&mut color_stops, color_interpolation_method, extend_mode);
+ 
+-    WebRenderGradient::Linear(builder.wr().create_gradient(
+-        start_point,
+-        end_point,
++    LinearGradient {
++        start: start_point,
++        end: end_point,
+         stops,
+         extend_mode,
+-    ))
++    }
+ }
+ 
+ /// <https://drafts.csswg.org/css-images-3/#radial-gradients>
+diff -ruN a/display_list/mask.rs b/display_list/mask.rs
+--- a/display_list/mask.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/display_list/mask.rs	2026-12-29 02:43:42.483091759 +0000
+@@ -0,0 +1,135 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: icons drawn as a color seen through an image (`mask-image`).
++//!
++//! Only the color of the background is masked, and only by the opacity of one image. Other
++//! contents are painted as if there was no mask.
++
++use euclid::Size2D;
++use style::values::computed::image::Image;
++use webrender_api::units::LayoutRect;
++use webrender_api::{self as wr, FilterOp, RasterSpace, StackingContextFlags, TransformStyle};
++
++use super::background::{self, BackgroundPainter, Tiles, get_cyclic};
++use super::conversions::ToWebRender;
++use super::{BuilderForBoxFragment, DisplayListBuilder, TraversalState, rgba};
++use crate::context::ResolvedImage;
++use crate::replaced::NaturalSizes;
++
++impl BuilderForBoxFragment<'_> {
++    /// Returns whether the background was painted here.
++    pub(super) fn build_masked_color(
++        &self,
++        builder: &mut DisplayListBuilder,
++        state: &TraversalState,
++        painter: &BackgroundPainter,
++    ) -> bool {
++        let style = painter.style;
++        let svg = style.get_svg();
++        let background = style.get_background();
++        let [mask] = &svg.mask_image.0[..] else {
++            return false;
++        };
++        let is_image = match mask {
++            // An address with a fragment is most often a `<mask>`, which is not supported.
++            Image::Url(url) => url.url().is_some_and(|url| {
++                url.fragment().is_none() || url.scheme() == "data"
++            }),
++            Image::ImageSet(_) => true,
++            _ => false,
++        };
++        if !is_image ||
++            background.background_image.0.iter().any(|image| !matches!(image, Image::None))
++        {
++            return false;
++        }
++        let color = rgba(style.resolve_color(&background.background_color));
++        if color.a <= 0.0 {
++            return true;
++        }
++
++        let node = self.fragment.base.tag.map(|tag| tag.node);
++        let (image, size) = match builder.image_resolver.resolve_image(node, mask) {
++            Ok(ResolvedImage::Image { image, size, .. }) => (image, size),
++            Ok(_) => return false,
++            // Until the image arrives, nothing is seen through it.
++            Err(_) => return true,
++        };
++        let painting_area = background::area_of_clip(self, *get_cyclic(&svg.mask_clip.0, 0));
++        let Some(tiles) = background::place_tiles(
++            painting_area,
++            background::area_of_origin(self, *get_cyclic(&svg.mask_origin.0, 0)),
++            NaturalSizes::of_image(&image, size.width, size.height),
++            &Tiles {
++                size: get_cyclic(&svg.mask_size.0, 0),
++                repeat: get_cyclic(&svg.mask_repeat.0, 0),
++                x: get_cyclic(&svg.mask_position_x.0, 0),
++                y: get_cyclic(&svg.mask_position_y.0, 0),
++            },
++        ) else {
++            return true;
++        };
++        let scale = builder.device_pixel_ratio.get();
++        let Some(key) = builder.image_resolver.image_key_from_cached_image(
++            &image,
++            Size2D::new(tiles.tile_size.width * scale, tiles.tile_size.height * scale).to_i32(),
++            node,
++        ) else {
++            return true;
++        };
++
++        let mut common = builder.common_properties(state, painting_area, style);
++        if let Some(clip_chain_id) = self.border_edge_clip(builder, state, false) {
++            common.clip_chain_id = clip_chain_id;
++        }
++        // Every pixel takes the color of the background, and keeps its own opacity.
++        #[rustfmt::skip]
++        let matrix = [
++            0.0, 0.0, 0.0, 0.0,
++            0.0, 0.0, 0.0, 0.0,
++            0.0, 0.0, 0.0, 0.0,
++            0.0, 0.0, 0.0, color.a,
++            color.r, color.g, color.b, 0.0,
++        ];
++        builder.wr().push_stacking_context(
++            common.spatial_id,
++            common.flags,
++            None,
++            TransformStyle::Flat,
++            wr::MixBlendMode::Normal,
++            &[FilterOp::ColorMatrix(matrix)],
++            &[],
++            RasterSpace::Screen,
++            StackingContextFlags::empty(),
++            None,
++        );
++        let bounds: LayoutRect = tiles.bounds;
++        let rendering = style.get_image_rendering().to_webrender();
++        if tiles.repeat {
++            builder.wr().push_repeating_image(
++                &common,
++                bounds,
++                tiles.tile_size,
++                tiles.tile_spacing,
++                rendering,
++                wr::AlphaType::PremultipliedAlpha,
++                key,
++                wr::ColorF::WHITE,
++            );
++        } else {
++            builder.wr().push_image(
++                &common,
++                bounds,
++                rendering,
++                wr::AlphaType::PremultipliedAlpha,
++                key,
++                wr::ColorF::WHITE,
++            );
++        }
++        builder.wr().pop_stacking_context();
++        builder.mark_is_paintable();
++        true
++    }
++}
+diff -ruN a/display_list/mod.rs b/display_list/mod.rs
+--- a/display_list/mod.rs	2026-12-29 02:43:42.478342604 +0000
++++ b/display_list/mod.rs	2026-12-29 02:43:42.483014766 +0000
+@@ -3,6 +3,7 @@
+  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+ use std::cell::{OnceCell, RefCell};
++use std::collections::HashMap;
+ use std::sync::atomic::Ordering;
+ use std::sync::{Arc, LazyLock};
+ 
+@@ -73,10 +74,13 @@
+ mod background;
+ mod clip;
+ mod conversions;
++mod ellipsis;
+ mod gradient;
+ mod hit_test;
++mod mask;
+ mod paint_timing_handler;
+ mod paint_traversal;
++mod painted_text;
+ mod painted_region;
+ mod stacking_context;
+ 
+@@ -154,6 +158,9 @@
+     /// Glyphs of the text fragment being built, reused across fragments to avoid
+     /// an allocation per fragment.
+     glyph_buffer: Vec<GlyphInstance>,
++
++    /// NOVA OS: the backgrounds seen through text, by the address of their fragment.
++    text_backgrounds: HashMap<usize, painted_text::TextBackground>,
+ }
+ 
+ struct InspectorHighlight {
+@@ -252,6 +259,7 @@
+             shell_background_color,
+             frame_focused,
+             glyph_buffer: Vec::new(),
++            text_backgrounds: HashMap::new(),
+         };
+ 
+         // Clear any caret color from previous display list constructions.
+@@ -1207,6 +1215,10 @@
+         }
+ 
+         let parent_style = fragment.style();
++        let font_size = parent_style.get_font().font_size.computed_size().px();
++        let dots = state
++            .text_edge
++            .and_then(|edge| ellipsis::cut(&mut builder.glyph_buffer, rect, edge, font_size));
+         // Gecko gets the text bounding box based on the ink overflow bounds. Since
+         // we don't need to calculate this yet (as we do not implement `contain:
+         // paint`), we just need to make sure these boundaries are big enough to
+@@ -1216,6 +1228,19 @@
+         let glyph_bounds = rect.inflate(largest_advance * 2, Au::zero()).to_webrender();
+         let common = builder.common_properties(state, glyph_bounds, &parent_style);
+ 
++        if let Some(background) = state
++            .text_background
++            .and_then(|fragment| builder.text_backgrounds.get(&fragment).cloned())
++        {
++            background.paint(
++                builder,
++                &common,
++                glyph_bounds,
++                rect.to_webrender(),
++                fragment.font_key,
++            );
++        }
++
+         // Shadows. According to CSS-BACKGROUNDS, text shadows render in *reverse* order (front to
+         // back).
+         let shadows = &parent_style.get_inherited_text().text_shadow;
+@@ -1265,6 +1290,16 @@
+             rgba(glyph_fill_color),
+             None,
+         );
++        if let Some(start) = dots {
++            ellipsis::paint_dots(
++                builder,
++                &common,
++                start,
++                baseline_origin.y.to_f32_px(),
++                font_size,
++                rgba(glyph_fill_color),
++            );
++        }
+ 
+         if builder
+             .paint_timing_handler
+@@ -1840,9 +1875,14 @@
+         state: &TraversalState,
+         painter: &BackgroundPainter,
+     ) {
++        if self.build_masked_color(builder, state, painter) {
++            return;
++        }
+         let b = painter.style.get_background();
+         let background_color = painter.style.resolve_color(&b.background_color);
+-        if background_color.alpha > 0.0 {
++        if background_color.alpha > 0.0 &&
++            !painted_text::is_for_text(painter.style, b.background_image.0.len() - 1)
++        {
+             // https://drafts.csswg.org/css-backgrounds/#background-color
+             // “The background color is clipped according to the background-clip
+             //  value associated with the bottom-most background image layer.”
+@@ -1941,6 +1981,12 @@
+             painting_area_override: None,
+             positioning_area_override: None,
+         };
++        if painted_text::has_text_background(painter.style) {
++            let background = painted_text::TextBackground::new(self, builder, state, &painter);
++            builder
++                .text_backgrounds
++                .insert(paint_traversal::address(self.fragment), background);
++        }
+         self.build_background_for_painter(builder, state, &painter);
+     }
+ 
+@@ -1990,6 +2036,9 @@
+         let node = self.fragment.base.tag.map(|tag| tag.node);
+         // Reverse because the property is top layer first, we want to paint bottom layer first.
+         for (index, image) in b.background_image.0.iter().enumerate().rev() {
++            if painter.painting_area_override.is_none() && painted_text::is_for_text(style, index) {
++                continue;
++            }
+             let Ok(resolved_image) = builder.image_resolver.resolve_image(node, image) else {
+                 continue;
+             };
+@@ -2058,7 +2107,7 @@
+                     // FIXME: https://drafts.csswg.org/css-images-4/#the-image-resolution
+                     let dppx = 1.0;
+                     let intrinsic =
+-                        NaturalSizes::from_width_and_height(size.width / dppx, size.height / dppx);
++                        NaturalSizes::of_image(&image, size.width / dppx, size.height / dppx);
+                     let layer =
+                         background::layout_layer(self, painter, builder, state, index, intrinsic);
+ 
+diff -ruN a/display_list/paint_traversal.rs b/display_list/paint_traversal.rs
+--- a/display_list/paint_traversal.rs	2026-12-29 02:43:42.478512071 +0000
++++ b/display_list/paint_traversal.rs	2026-12-29 02:43:42.483069428 +0000
+@@ -9,9 +9,10 @@
+ use servo_base::id::ScrollTreeNodeId;
+ use style::values::computed::TextDecorationLine;
+ 
++use crate::display_list::painted_text::has_text_background;
+ use crate::display_list::{
+     ClipId, ContainerTimingRootChain, ContainerTimingRoots, FragmentTextDecoration,
+-    StackingContext, StackingContextFragments, resolve_underline_offset,
++    StackingContext, StackingContextFragments, ellipsis, resolve_underline_offset,
+ };
+ use crate::fragment_tree::{
+     BoxFragment, BoxFragmentWithStyle, Fragment, FragmentFlags, IFrameFragment, ImageFragment,
+@@ -587,6 +588,15 @@
+     /// Note that this does not include the box currently being visited, see
+     /// [`Self::container_timing_roots_including`].
+     pub container_timing_roots: ContainerTimingRoots,
++    /// NOVA OS: the nearest box whose background is seen through its text.
++    pub text_background: Option<usize>,
++    /// NOVA OS: where text that does not fit ends with an ellipsis.
++    pub text_edge: Option<ellipsis::TextEdge>,
++}
++
++/// Tells a fragment from the others while a display list is built.
++pub(super) fn address(fragment: &BoxFragmentWithStyle<'_>) -> usize {
++    Arc::as_ptr(fragment.box_fragment) as usize
+ }
+ 
+ impl Default for TraversalState {
+@@ -599,6 +609,8 @@
+             accumulated_opacity: 1.0,
+             containing_element_tag: Default::default(),
+             container_timing_roots: Default::default(),
++            text_background: None,
++            text_edge: None,
+         }
+     }
+ }
+@@ -648,6 +660,16 @@
+             text_decorations,
+             accumulated_opacity: self.accumulated_opacity * style.slow_clone_opacity(),
+             container_timing_roots: self.container_timing_roots_including(box_fragment),
++            text_edge: if box_fragment.is_inline_box() {
++                self.text_edge
++            } else {
++                ellipsis::edge(box_fragment, self.origin)
++            },
++            text_background: if has_text_background(style) {
++                Some(address(box_fragment))
++            } else {
++                self.text_background
++            },
+             // From <https://www.w3.org/TR/paint-timing/#sec-modifications-dom>:
+             // > Let element be the Element which determines the containing block of text.
+             // > Append text to element’s set of owned text nodes.
+@@ -697,6 +719,8 @@
+                 positioning_fragment.style.borrow().slow_clone_opacity(),
+             containing_element_tag: self.containing_element_tag,
+             container_timing_roots: self.container_timing_roots.clone(),
++            text_background: self.text_background,
++            text_edge: self.text_edge,
+         }
+     }
+ 
+@@ -712,6 +736,8 @@
+                     .map_or(1.0, |fragment| fragment.style().slow_clone_opacity()),
+             containing_element_tag: self.containing_element_tag,
+             container_timing_roots: stacking_context.container_timing_roots.clone(),
++            text_background: self.text_background,
++            text_edge: None,
+         }
+     }
+ }
+diff -ruN a/display_list/painted_text.rs b/display_list/painted_text.rs
+--- a/display_list/painted_text.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/display_list/painted_text.rs	2026-12-29 02:43:42.483104599 +0000
+@@ -0,0 +1,215 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: backgrounds seen only through text (`background-clip: text`).
++//!
++//! WebRender cannot clip to glyphs. The text is painted in thin strips instead, each with
++//! the color the background has there. Images are not supported.
++
++use std::rc::Rc;
++
++use style::color::AbsoluteColor;
++use style::computed_values::background_clip::single_value::T as Clip;
++use style::properties::ComputedValues;
++use webrender_api::units::{LayoutPoint, LayoutRect, LayoutSize, LayoutVector2D};
++use webrender_api::{self as wr, CommonItemProperties, ExtendMode, FontInstanceKey};
++
++use super::background::{self, BackgroundPainter, get_cyclic};
++use super::{BuilderForBoxFragment, DisplayListBuilder, TraversalState, gradient, rgba};
++use crate::context::ResolvedImage;
++use crate::replaced::NaturalSizes;
++
++const STRIP: f32 = 2.0;
++const MOST_STRIPS: f32 = 64.0;
++
++enum Paint {
++    Solid(wr::ColorF),
++    Linear {
++        bounds: LayoutRect,
++        tile: LayoutSize,
++        line: gradient::LinearGradient,
++    },
++}
++
++/// The layers of a background, from the bottom to the top.
++#[derive(Clone)]
++pub(crate) struct TextBackground(Rc<Vec<Paint>>);
++
++pub(super) fn has_text_background(style: &ComputedValues) -> bool {
++    style.get_background().background_clip.0.contains(&Clip::Text)
++}
++
++pub(super) fn is_for_text(style: &ComputedValues, layer: usize) -> bool {
++    *get_cyclic(&style.get_background().background_clip.0, layer) == Clip::Text
++}
++
++impl TextBackground {
++    pub(super) fn new(
++        fragment_builder: &BuilderForBoxFragment,
++        builder: &mut DisplayListBuilder,
++        state: &TraversalState,
++        painter: &BackgroundPainter,
++    ) -> Self {
++        let style = painter.style;
++        let background = style.get_background();
++        let images = &background.background_image.0;
++        let mut layers = Vec::new();
++        let color = style.resolve_color(&background.background_color);
++        if color.alpha > 0.0 && is_for_text(style, images.len() - 1) {
++            layers.push(Paint::Solid(rgba(color)));
++        }
++        for (index, image) in images.iter().enumerate().rev() {
++            if !is_for_text(style, index) {
++                continue;
++            }
++            let layer = match builder.image_resolver.resolve_image(None, image) {
++                Ok(ResolvedImage::Color(color)) => {
++                    layers.push(Paint::Solid(rgba(style.resolve_color(color))));
++                    continue;
++                },
++                Ok(ResolvedImage::Gradient(gradient)) => {
++                    background::layout_layer(
++                        fragment_builder,
++                        painter,
++                        builder,
++                        state,
++                        index,
++                        NaturalSizes::empty(),
++                    )
++                    .map(|layer| (layer, gradient))
++                },
++                _ => None,
++            };
++            let Some((layer, gradient)) = layer else {
++                continue;
++            };
++            layers.push(match gradient::linear_for_text(style, gradient, layer.tile_size) {
++                Ok(line) => Paint::Linear {
++                    bounds: layer.bounds,
++                    tile: layer.tile_size + layer.tile_spacing,
++                    line,
++                },
++                Err(color) => Paint::Solid(color),
++            });
++        }
++        Self(Rc::new(layers))
++    }
++
++    pub(super) fn paint(
++        &self,
++        builder: &mut DisplayListBuilder,
++        common: &CommonItemProperties,
++        glyph_bounds: LayoutRect,
++        text: LayoutRect,
++        font: FontInstanceKey,
++    ) {
++        let mut push = |clip_rect: LayoutRect, color: wr::ColorF| {
++            if color.a > 0.0 && !clip_rect.is_empty() {
++                builder.webrender_display_list_builder.push_text(
++                    &CommonItemProperties {
++                        clip_rect,
++                        ..*common
++                    },
++                    glyph_bounds,
++                    &builder.glyph_buffer,
++                    font,
++                    color,
++                    None,
++                );
++            }
++        };
++        for layer in self.0.iter() {
++            match layer {
++                Paint::Solid(color) => push(common.clip_rect, *color),
++                Paint::Linear { bounds, tile, line } => {
++                    let Some(area) = glyph_bounds.intersection(bounds) else {
++                        continue;
++                    };
++                    let direction = line.end - line.start;
++                    let middle = text.center();
++                    let is_vertical = (direction.y * text.height()).abs() >
++                        (direction.x * text.width()).abs();
++                    let (start, end) = if is_vertical {
++                        (area.min.y, area.max.y)
++                    } else {
++                        (area.min.x, area.max.x)
++                    };
++                    let step = ((end - start) / MOST_STRIPS).max(STRIP).ceil();
++                    let mut from = start.floor();
++                    while from < end {
++                        let to = from + step;
++                        let center = from + step / 2.0;
++                        let (strip, point) = if is_vertical {
++                            (
++                                LayoutRect::new(
++                                    LayoutPoint::new(area.min.x, from),
++                                    LayoutPoint::new(area.max.x, to),
++                                ),
++                                LayoutPoint::new(middle.x, center),
++                            )
++                        } else {
++                            (
++                                LayoutRect::new(
++                                    LayoutPoint::new(from, area.min.y),
++                                    LayoutPoint::new(to, area.max.y),
++                                ),
++                                LayoutPoint::new(center, middle.y),
++                            )
++                        };
++                        let place = point - bounds.min;
++                        let place = LayoutVector2D::new(
++                            place.x.rem_euclid(tile.width),
++                            place.y.rem_euclid(tile.height),
++                        );
++                        push(strip, line.color_at(place.to_point()));
++                        from = to;
++                    }
++                },
++            }
++        }
++    }
++}
++
++impl gradient::LinearGradient {
++    fn color_at(&self, point: LayoutPoint) -> wr::ColorF {
++        let direction = self.end - self.start;
++        let length = direction.square_length();
++        let mut offset = if length > 0.0 {
++            (point - self.start).dot(direction) / length
++        } else {
++            1.0
++        };
++        let (Some(first), Some(last)) = (self.stops.first(), self.stops.last()) else {
++            return rgba(AbsoluteColor::TRANSPARENT_BLACK);
++        };
++        let span = last.offset - first.offset;
++        if self.extend_mode == ExtendMode::Repeat && span > 0.0 {
++            offset = first.offset + (offset - first.offset).rem_euclid(span);
++        }
++        if offset <= first.offset {
++            return first.color;
++        }
++        for pair in self.stops.windows(2) {
++            let (a, b) = (pair[0], pair[1]);
++            if offset < b.offset {
++                let t = (offset - a.offset) / (b.offset - a.offset);
++                // Colors are mixed after multiplying them by their opacity.
++                let alpha = a.color.a + (b.color.a - a.color.a) * t;
++                if alpha <= 0.0 {
++                    return rgba(AbsoluteColor::TRANSPARENT_BLACK);
++                }
++                let mix = |from: f32, to: f32| {
++                    (from * a.color.a * (1.0 - t) + to * b.color.a * t) / alpha
++                };
++                return wr::ColorF::new(
++                    mix(a.color.r, b.color.r),
++                    mix(a.color.g, b.color.g),
++                    mix(a.color.b, b.color.b),
++                    alpha,
++                );
++            }
++        }
++        last.color
++    }
++}
+diff -ruN a/dom_traversal.rs b/dom_traversal.rs
+--- a/dom_traversal.rs	2026-12-29 02:43:42.478633054 +0000
++++ b/dom_traversal.rs	2026-12-29 02:43:42.482605346 +0000
+@@ -418,12 +418,20 @@
+                             };
+                             maybe_quote.map(PseudoElementContentItem::Text)
+                         },
+-                        ContentItem::Counter(_, style) | ContentItem::Counters(_, _, style) => {
+-                            // TODO: Add support for counters, this assumes a value of 0.
++                        ContentItem::Counter(name, style) => {
++                            let values = context.counter_values(pseudo_element_info.node, name);
+                             Some(PseudoElementContentItem::Text(
+-                                generate_counter_representation(style).to_string(),
++                                generate_counter_representation(style, *values.last()?),
+                             ))
+                         },
++                        ContentItem::Counters(name, separator, style) => {
++                            let values = context.counter_values(pseudo_element_info.node, name);
++                            let values: Vec<_> = values
++                                .into_iter()
++                                .map(|value| generate_counter_representation(style, value))
++                                .collect();
++                            Some(PseudoElementContentItem::Text(values.join(separator)))
++                        },
+                         ContentItem::NoOpenQuote | ContentItem::NoCloseQuote => None,
+                     }
+                 })
 diff -ruN a/flexbox/layout.rs b/flexbox/layout.rs
---- a/flexbox/layout.rs	2026-12-29 00:39:18.278755468 +0000
-+++ b/flexbox/layout.rs	2026-12-29 00:39:18.285679064 +0000
+--- a/flexbox/layout.rs	2026-12-29 02:43:42.478691634 +0000
++++ b/flexbox/layout.rs	2026-12-29 02:43:42.483377788 +0000
 @@ -407,6 +407,8 @@
      min_flex_factors: DesiredFlexFractionAndGrowOrShrinkFactor,
      max_flex_factors: DesiredFlexFractionAndGrowOrShrinkFactor,
@@ -97,10 +1542,71 @@ diff -ruN a/flexbox/layout.rs b/flexbox/layout.rs
              depends_on_block_constraints,
          }
      }
+diff -ruN a/layout_impl.rs b/layout_impl.rs
+--- a/layout_impl.rs	2026-12-29 02:43:42.479759687 +0000
++++ b/layout_impl.rs	2026-12-29 02:43:42.482518652 +0000
+@@ -103,6 +103,7 @@
+     process_resolved_font_style_query, process_resolved_style_request,
+     process_scroll_container_query,
+ };
++use crate::relative_selectors::restyle_anchors;
+ use crate::selection::PositionInInlineFormattingContext;
+ use crate::traversal::{RecalcStyle, compute_damage_and_rebuild_box_tree};
+ use crate::{BoxTree, FragmentTree};
+@@ -866,6 +867,16 @@
+ 
+ impl LayoutThread {
+     fn new(config: LayoutConfig) -> LayoutThread {
++        // NOVA OS: see `counters.rs`, `relative_selectors.rs`, `display_list/painted_text.rs`
++        // and `display_list/mask.rs`.
++        stylo_static_prefs::set_pref!("layout.css.counters.enabled", true);
++        stylo_static_prefs::set_pref!("layout.css.background-clip.text.enabled", true);
++        stylo_static_prefs::set_pref!("layout.css.webkit-text-fill-color.enabled", true);
++        stylo_static_prefs::set_pref!("layout.css.masking.enabled", true);
++        stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
++        stylo_static_prefs::set_pref!("layout.css.text-overflow.enabled", true);
++        stylo_static_prefs::set_pref!("layout.css.svg-properties.enabled", true);
++
+         // Let webrender know about this pipeline by sending an empty display list.
+         config
+             .paint_api
+@@ -1382,6 +1393,7 @@
+             parallelism_job_count_minimum: pref!(layout_parallelism_job_count_minimum) as usize,
+             parallelism_job_size_minimum: pref!(layout_parallelism_job_size_minimum) as usize,
+             device_size: reflow_request.viewport_details.device_size.cast_unit(),
++            counters: Default::default(),
+         };
+ 
+         let restyle = reflow_request
+@@ -2087,6 +2099,11 @@
+             style_data.hint.insert(restyle.hint);
+             style_data.damage = restyle.damage;
+         }
++
++        // NOVA OS: see `relative_selectors.rs`.
++        for element in &elements_with_snapshot {
++            restyle_anchors(unsafe { element.dangerous_style_element() });
++        }
+         Self {
+             elements_with_snapshot,
+         }
 diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 00:39:18.279669829 +0000
-+++ b/lib.rs	2026-12-29 00:39:18.286477958 +0000
-@@ -33,6 +33,7 @@
+--- a/lib.rs	2026-12-29 02:43:42.479814755 +0000
++++ b/lib.rs	2026-12-29 02:43:42.482621074 +0000
+@@ -11,6 +11,7 @@
+ mod cell;
+ mod containing_block;
+ mod context;
++mod counters;
+ mod display_list;
+ mod dom;
+ mod dom_traversal;
+@@ -29,10 +30,12 @@
+ mod positioned;
+ mod query;
+ mod quotes;
++mod relative_selectors;
+ mod replaced;
  mod selection;
  mod sizing;
  mod style_ext;
@@ -108,10 +1614,213 @@ diff -ruN a/lib.rs b/lib.rs
  pub mod table;
  mod traversal;
  
+diff -ruN a/lists.rs b/lists.rs
+--- a/lists.rs	2026-12-29 02:43:42.479837008 +0000
++++ b/lists.rs	2026-12-29 02:43:42.482632120 +0000
+@@ -9,6 +9,7 @@
+ use stylo_atoms::atom;
+ 
+ use crate::context::LayoutContext;
++use crate::counters::{list_item, write_number};
+ use crate::dom_traversal::{
+     NodeAndStyleInfo, PseudoElementContentItem, generate_pseudo_element_content,
+ };
+@@ -50,6 +51,10 @@
+         Content::Normal => marker_image().or_else(|| {
+             Some(vec![PseudoElementContentItem::Text(marker_string(
+                 &list_style.list_style_type,
++                || {
++                    let values = context.counter_values(info.node, &list_item());
++                    values.last().copied().unwrap_or_default()
++                },
+             )?)])
+         })?,
+     };
+@@ -65,71 +70,42 @@
+ }
+ 
+ /// <https://drafts.csswg.org/css-counter-styles-3/#generate-a-counter>
+-pub(crate) fn generate_counter_representation(counter_style: &CounterStyle) -> &str {
+-    // TODO: Most counter styles produce different results depending on the counter value.
+-    // Since we don't support counter properties yet, assume a value of 0 for now.
++///
++/// NOVA OS: with the value of the counter, which was always zero.
++pub(crate) fn generate_counter_representation(counter_style: &CounterStyle, value: i32) -> String {
+     match counter_style {
+-        CounterStyle::None | CounterStyle::String(_) => unreachable!("Invalid counter style"),
++        // `counter(name, none)` is empty.
++        CounterStyle::None => String::new(),
++        CounterStyle::String(string) => string.to_string(),
+         CounterStyle::Name(name) => match name.0 {
+-            atom!("disc") => "\u{2022}",            /* "•" */
+-            atom!("circle") => "\u{25E6}",          /* "◦" */
+-            atom!("square") => "\u{25AA}",          /* "▪" */
+-            atom!("disclosure-open") => "\u{25BE}", /* "▾" */
++            atom!("disc") => "\u{2022}".into(),            /* "•" */
++            atom!("circle") => "\u{25E6}".into(),          /* "◦" */
++            atom!("square") => "\u{25AA}".into(),          /* "▪" */
++            atom!("disclosure-open") => "\u{25BE}".into(), /* "▾" */
+             // TODO: Use U+25C2 "◂" depending on the direction.
+-            atom!("disclosure-closed") => "\u{25B8}", /* "▸" */
+-            atom!("decimal-leading-zero") => "00",
+-            atom!("arabic-indic") => "\u{660}", /* "٠" */
+-            atom!("bengali") => "\u{9E6}",      /* "০" */
+-            atom!("cambodian") | atom!("khmer") => "\u{17E0}", /* "០" */
+-            atom!("devanagari") => "\u{966}",   /* "०" */
+-            atom!("gujarati") => "\u{AE6}",     /* "૦" */
+-            atom!("gurmukhi") => "\u{A66}",     /* "੦" */
+-            atom!("kannada") => "\u{CE6}",      /* "೦" */
+-            atom!("lao") => "\u{ED0}",          /* "໐" */
+-            atom!("malayalam") => "\u{D66}",    /* "൦" */
+-            atom!("mongolian") => "\u{1810}",   /* "᠐" */
+-            atom!("myanmar") => "\u{1040}",     /* "၀" */
+-            atom!("oriya") => "\u{B66}",        /* "୦" */
+-            atom!("persian") => "\u{6F0}",      /* "۰" */
+-            atom!("tamil") => "\u{BE6}",        /* "௦" */
+-            atom!("telugu") => "\u{C66}",       /* "౦" */
+-            atom!("thai") => "\u{E50}",         /* "๐" */
+-            atom!("tibetan") => "\u{F20}",      /* "༠" */
+-            atom!("cjk-decimal") |
+-            atom!("cjk-earthly-branch") |
+-            atom!("cjk-heavenly-stem") |
+-            atom!("japanese-informal") => "\u{3007}", /* "〇" */
+-            atom!("korean-hangul-formal") => "\u{C601}", /* "영" */
+-            atom!("korean-hanja-informal") |
+-            atom!("korean-hanja-formal") |
+-            atom!("japanese-formal") |
+-            atom!("simp-chinese-informal") |
+-            atom!("simp-chinese-formal") |
+-            atom!("trad-chinese-informal") |
+-            atom!("trad-chinese-formal") |
+-            atom!("cjk-ideographic") => "\u{96F6}", /* "零" */
+-            // Fall back to decimal.
+-            _ => "0",
++            atom!("disclosure-closed") => "\u{25B8}".into(), /* "▸" */
++            _ => write_number(&name.0, value),
+         },
+-        CounterStyle::Symbols { ty, symbols } => match ty {
+-            // For numeric, use the first symbol, which represents the value 0.
+-            SymbolsType::Numeric => {
+-                symbol_to_string(symbols.0.first().expect("symbols() should have symbols"))
+-            },
+-            // For cyclic, the first symbol represents the value 1. However, it loops back,
+-            // so the last symbol represents the value 0.
+-            SymbolsType::Cyclic => {
+-                symbol_to_string(symbols.0.last().expect("symbols() should have symbols"))
+-            },
+-            // For the others, the first symbol represents the value 1, and 0 is out of range.
+-            // Therefore, fall back to `decimal`.
+-            SymbolsType::Alphabetic | SymbolsType::Symbolic | SymbolsType::Fixed => "0",
++        CounterStyle::Symbols { ty, symbols } => {
++            let symbols = &symbols.0;
++            let count = symbols.len() as i32;
++            let place = value.saturating_sub(1);
++            let symbol = |place: i32| symbol_to_string(&symbols[place as usize]).to_string();
++            match ty {
++                SymbolsType::Cyclic if count > 0 => symbol(place.rem_euclid(count)),
++                SymbolsType::Fixed if (0..count).contains(&place) => symbol(place),
++                // The others need many symbols together.
++                _ => value.to_string(),
++            }
+         },
+     }
+ }
+ 
+ /// <https://drafts.csswg.org/css-lists/#marker-string>
+-pub(crate) fn marker_string(list_style_type: &ListStyleType) -> Option<String> {
++fn marker_string(
++    list_style_type: &ListStyleType,
++    value: impl FnOnce() -> i32,
++) -> Option<String> {
+     let suffix = match &list_style_type.0 {
+         CounterStyle::None => return None,
+         CounterStyle::String(string) => return Some(string.to_string()),
+@@ -159,11 +135,13 @@
+             atom!("ethiopic-numeric") => "/ ",
+             _ => ". ",
+         },
+-        CounterStyle::Symbols { .. } => " ",
++        CounterStyle::Symbols { .. } => "\u{A0}",
+     };
++    // Bullets, the most common, have no number.
++    let value = if suffix == " " { 0 } else { value() };
+     Some(format!(
+         "{}{}",
+-        generate_counter_representation(&list_style_type.0),
++        generate_counter_representation(&list_style_type.0, value),
+         suffix
+     ))
+ }
+diff -ruN a/relative_selectors.rs b/relative_selectors.rs
+--- a/relative_selectors.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/relative_selectors.rs	2026-12-29 02:43:42.482708660 +0000
+@@ -0,0 +1,43 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: styles that depend on what an element contains (`:has()`).
++//!
++//! The style system records which elements anchor such a selector, but Servo does not
++//! restyle them when only a class, an attribute or a state changes further down.
++
++use selectors::matching::ElementSelectorFlags;
++use style::dom::TElement;
++use style::invalidation::element::restyle_hints::RestyleHint;
++
++/// Restyles the elements whose `:has()` may see the given one, with their contents.
++pub(crate) fn restyle_anchors<E: TElement>(changed: E) {
++    let restyle = |element: &E| {
++        if is_anchor(element) &&
++            let Some(mut data) = element.mutate_data()
++        {
++            data.hint.insert(RestyleHint::restyle_subtree());
++        }
++    };
++    let mut current = Some(changed);
++    while let Some(element) = current {
++        if element
++            .relative_selector_search_direction()
++            .contains(ElementSelectorFlags::RELATIVE_SELECTOR_SEARCH_DIRECTION_SIBLING)
++        {
++            let mut sibling = element.prev_sibling_element();
++            while let Some(element) = sibling {
++                restyle(&element);
++                sibling = element.prev_sibling_element();
++            }
++        }
++        restyle(&element);
++        current = element.traversal_parent();
++    }
++}
++
++fn is_anchor<E: TElement>(element: &E) -> bool {
++    element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR) ||
++        element.has_selector_flags(ElementSelectorFlags::ANCHORS_RELATIVE_SELECTOR_NON_SUBJECT)
++}
 diff -ruN a/replaced.rs b/replaced.rs
---- a/replaced.rs	2026-12-29 00:39:18.279806824 +0000
-+++ b/replaced.rs	2026-12-29 00:39:18.286568190 +0000
-@@ -296,10 +296,15 @@
+--- a/replaced.rs	2026-12-29 02:43:42.480027926 +0000
++++ b/replaced.rs	2026-12-29 02:43:42.482645820 +0000
+@@ -106,6 +106,18 @@
+         }
+     }
+ 
++    /// NOVA OS: `servo-net` gives an empty identifier to SVG images with proportions only.
++    pub(crate) fn of_image(image: &Image, width: f32, height: f32) -> Self {
++        let sizes = Self::from_width_and_height(width, height);
++        match image {
++            Image::Vector(image) if image.svg_id.is_some_and(|id| id.is_nil()) => Self {
++                ratio: sizes.ratio,
++                ..Self::empty()
++            },
++            _ => sizes,
++        }
++    }
++
+     pub(crate) fn from_natural_size_in_dots(natural_size_in_dots: PhysicalSize<f64>) -> Self {
+         // FIXME: should 'image-resolution' (when implemented) be used *instead* of
+         // `script::dom::htmlimageelement::ImageRequest::current_pixel_density`?
+@@ -296,10 +308,15 @@
              },
              // If `svg_source_result` is `Err()`, it means that the previous attempt
              // had errored, then don't attempt to serialize again.
@@ -129,7 +1838,7 @@ diff -ruN a/replaced.rs b/replaced.rs
              context
                  .image_resolver
                  .get_cached_image_for_url(
-@@ -313,7 +318,9 @@
+@@ -313,7 +330,9 @@
  
          let vector_image = cached_image.map(|image| match image {
              Image::Vector(mut vector_image) => {
@@ -141,8 +1850,8 @@ diff -ruN a/replaced.rs b/replaced.rs
              },
              _ => unreachable!("SVG element can't contain a raster image."),
 diff -ruN a/stylesheets/servo.css b/stylesheets/servo.css
---- a/stylesheets/servo.css	2026-12-29 00:39:18.279962757 +0000
-+++ b/stylesheets/servo.css	2026-12-29 00:39:18.286743901 +0000
+--- a/stylesheets/servo.css	2026-12-29 02:43:42.480305076 +0000
++++ b/stylesheets/servo.css	2026-12-29 02:43:42.484541257 +0000
 @@ -436,15 +436,6 @@
    display: block;
  }
@@ -161,8 +1870,8 @@ diff -ruN a/stylesheets/servo.css b/stylesheets/servo.css
    direction: inherit;
 diff -ruN a/svg_style.rs b/svg_style.rs
 --- a/svg_style.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/svg_style.rs	2026-12-29 00:39:18.285262483 +0000
-@@ -0,0 +1,333 @@
++++ b/svg_style.rs	2026-12-29 02:43:42.482671256 +0000
+@@ -0,0 +1,612 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -170,7 +1879,8 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +//! NOVA OS: gives the style sheets of the page to inline `<svg>` elements.
 +//!
 +//! An inline `<svg>` is drawn from a serialized copy, which knows only its own attributes.
-+//! Here the computed values that come from the page are written in that copy.
++//! Here the computed values that come from the page are written in that copy, together with
++//! the elements that `<use>` takes from the rest of the page.
 +
 +use std::fmt::Write as _;
 +
@@ -181,7 +1891,7 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +use servo_url::ServoUrl;
 +use style::color::AbsoluteColor;
 +use style::properties::ComputedValues;
-+use style::values::computed::SVGPaint;
++use style::values::computed::{Color, SVGPaint};
 +use style::values::generics::svg::SVGPaintKind;
 +use style_traits::ToCss;
 +use web_atoms::{LocalName, ns};
@@ -204,6 +1914,64 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +    "visibility",
 +];
 +
++/// Attributes that describe a shape, for the elements copied for `<use>`.
++const SHAPE: [&str; 50] = [
++    "id",
++    "viewBox",
++    "preserveAspectRatio",
++    "d",
++    "x",
++    "y",
++    "width",
++    "height",
++    "cx",
++    "cy",
++    "r",
++    "rx",
++    "ry",
++    "x1",
++    "y1",
++    "x2",
++    "y2",
++    "points",
++    "transform",
++    "style",
++    "fill",
++    "fill-rule",
++    "fill-opacity",
++    "clip-rule",
++    "clip-path",
++    "mask",
++    "stroke",
++    "stroke-width",
++    "stroke-opacity",
++    "stroke-linecap",
++    "stroke-linejoin",
++    "stroke-miterlimit",
++    "stroke-dasharray",
++    "stroke-dashoffset",
++    "opacity",
++    "offset",
++    "stop-color",
++    "stop-opacity",
++    "gradientUnits",
++    "gradientTransform",
++    "fx",
++    "fy",
++    "spreadMethod",
++    "clipPathUnits",
++    "maskUnits",
++    "maskContentUnits",
++    "patternUnits",
++    "patternTransform",
++    "color",
++    "display",
++];
++
++/// The longest text copied for `<use>`, and the deepest element.
++const LONGEST_COPY: usize = 256 * 1024;
++const DEEPEST_COPY: usize = 64;
++
 +/// The declarations to add to an element of the copy, in document order.
 +struct Styled {
 +    name: LocalName,
@@ -224,7 +1992,16 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +    .map(String::from);
 +    let mut comes_from_page = false;
 +    collect(node, element, &initial, &mut styled, &mut comes_from_page);
-+    if !comes_from_page {
++    let size = own_size(element);
++    let mut names = Vec::new();
++    find_uses(node, &mut names);
++    // Without these changes the copy that already exists is right.
++    let has_names = ["xmlns", "xlink"].iter().any(|name| {
++        element
++            .attribute_as_str(&ns!(xmlns), &LocalName::from(*name))
++            .is_some()
++    });
++    if !comes_from_page && size.is_none() && names.is_empty() && !has_names {
 +        return source;
 +    }
 +
@@ -233,9 +2010,169 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +        .strip_prefix(PREFIX)
 +        .and_then(|encoded| STANDARD.decode(encoded).ok())
 +        .and_then(|bytes| String::from_utf8(bytes).ok())
-+        .and_then(|xml| write_styles(&xml, &styled))
++        .and_then(|xml| match comes_from_page {
++            true => write_styles(&xml, &styled),
++            false => Some(xml),
++        })
++        .and_then(|xml| {
++            let xml = match has_names {
++                true => remove_repeated_names(&xml)?,
++                false => xml,
++            };
++            finish(xml, size, &copy_used(node, &names))
++        })
 +        .and_then(|xml| ServoUrl::parse(&format!("{PREFIX}{}", STANDARD.encode(xml))).ok())
 +        .unwrap_or(source)
++}
++
++/// The size given by the page to an `<svg>` without a `viewBox`, whose units are then pixels.
++fn own_size(element: ServoLayoutElement<'_>) -> Option<(f32, f32)> {
++    if element
++        .attribute_as_str(&ns!(), &LocalName::from("viewBox"))
++        .is_some()
++    {
++        return None;
++    }
++    let data = element.style_data()?.element_data.borrow();
++    let position = data.styles.get_primary()?.get_position();
++    let length = |size: &style::values::computed::Size| match size {
++        style::values::computed::Size::LengthPercentage(value) => value.0.to_length(),
++        _ => None,
++    };
++    let size = (
++        length(&position.width)?.px(),
++        length(&position.height)?.px(),
++    );
++    (size.0 > 0.0 && size.1 > 0.0).then_some(size)
++}
++
++/// The identifiers in the old `xlink:href` attributes: the copy already has the elements of the
++/// others.
++fn find_uses(node: ServoLayoutNode<'_>, names: &mut Vec<String>) {
++    for child in node.dom_children() {
++        if let Some(element) = child.as_element() {
++            if element.local_name() == &LocalName::from("use")
++                && let Some(name) = element
++                    .attribute_as_str(&ns!(xlink), &LocalName::from("href"))
++                    .and_then(|address| address.strip_prefix('#'))
++                && !names.iter().any(|known| known == name)
++            {
++                names.push(name.to_owned());
++            }
++            find_uses(child, names);
++        }
++    }
++}
++
++/// The elements with these identifiers, from the rest of the page.
++fn copy_used(node: ServoLayoutNode<'_>, names: &[String]) -> String {
++    let mut copy = String::new();
++    if names.is_empty() {
++        return copy;
++    }
++    let mut root = node;
++    // Only attributes and children are read, which do not change during layout.
++    #[expect(unsafe_code)]
++    while let Some(parent) = unsafe { root.dangerous_dom_parent() } {
++        root = parent;
++    }
++    let mut nodes = vec![root];
++    while let Some(current) = nodes.pop() {
++        if current == node {
++            continue;
++        }
++        if let Some(element) = current.as_element()
++            && let Some(id) = element.attribute_as_str(&ns!(), &LocalName::from("id"))
++            && names.iter().any(|name| name == id)
++        {
++            write_copy(&mut copy, current, element, 0);
++        }
++        nodes.extend(current.dom_children());
++    }
++    copy
++}
++
++fn write_copy(
++    copy: &mut String,
++    node: ServoLayoutNode<'_>,
++    element: ServoLayoutElement<'_>,
++    depth: usize,
++) {
++    let name = element.local_name();
++    if depth > DEEPEST_COPY || copy.len() > LONGEST_COPY || !is_name(name) {
++        return;
++    }
++    let _ = write!(copy, "<{name}");
++    for attribute in SHAPE {
++        if let Some(value) = element.attribute_as_str(&ns!(), &LocalName::from(attribute)) {
++            let _ = write!(copy, " {attribute}=\"{}\"", escape(value));
++        }
++    }
++    copy.push('>');
++    for child in node.dom_children() {
++        if let Some(element) = child.as_element() {
++            write_copy(copy, child, element, depth + 1);
++        }
++    }
++    let _ = write!(copy, "</{name}>");
++}
++
++fn is_name(name: &str) -> bool {
++    name.starts_with(|letter: char| letter.is_ascii_alphabetic())
++        && name
++            .bytes()
++            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
++}
++
++fn escape(value: &str) -> String {
++    let mut escaped = String::with_capacity(value.len());
++    for letter in value.chars() {
++        match letter {
++            '&' => escaped.push_str("&amp;"),
++            '<' => escaped.push_str("&lt;"),
++            '"' => escaped.push_str("&quot;"),
++            letter if letter.is_control() => escaped.push(' '),
++            letter => escaped.push(letter),
++        }
++    }
++    escaped
++}
++
++/// Writes the default namespace only once. An element of the page with `xmlns` has it twice in
++/// the copy, which is then refused.
++fn remove_repeated_names(xml: &str) -> Option<String> {
++    const NAMES: &str = " xmlns=\"http://www.w3.org/2000/svg\"";
++    let end = tag_end(xml)?;
++    let (tag, rest) = xml.split_at(end);
++    let first = tag.find(NAMES)? + NAMES.len();
++    let (start, others) = tag.split_at(first);
++    let others = others
++        .replace(NAMES, "")
++        .replace(" xlink=\"", " xmlns:xlink=\"");
++    Some(format!("{start}{others}{rest}"))
++}
++
++/// Adds the size to the root element, and the elements used by it.
++fn finish(mut xml: String, size: Option<(f32, f32)>, used: &str) -> Option<String> {
++    if !used.is_empty() {
++        let end = xml.rfind("</")?;
++        xml.insert_str(end, used);
++    }
++    let Some(size) = size else {
++        return Some(xml);
++    };
++    for (name, value) in [("width", size.0), ("height", size.1)] {
++        let end = tag_end(&xml)?;
++        let attribute = format!(" {name}=\"");
++        match attribute_start(&xml[..end], &attribute) {
++            Some(start) => {
++                let end = start + xml[start..].find('"')?;
++                xml.replace_range(start..end, &value.to_string());
++            }
++            None => xml.insert_str(end - 1, &format!("{attribute}{value}\"")),
++        }
++    }
++    Some(xml)
 +}
 +
 +fn collect(
@@ -254,7 +2191,6 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +            .map(|style| style.clone())
 +    });
 +    let attribute = |name: &str| element.attribute_as_str(&ns!(), &LocalName::from(name));
-+    let has_style = attribute("style").is_some();
 +
 +    let mut declarations = String::new();
 +    let mut values = parent.clone();
@@ -266,22 +2202,31 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +                continue;
 +            }
 +            let _ = write!(declarations, ";{name}:{value}");
-+            *comes_from_page |= !has_style
-+                && match attribute {
-+                    None => true,
-+                    Some(attribute) => differs(attribute, value),
-+                };
++            *comes_from_page |= attribute.is_none_or(|attribute| differs(attribute, value));
++        }
++        if **element.local_name() == *"stop" {
++            let svg = style.get_svg();
++            let color = color(&svg.stop_color, &style.get_inherited_text().color);
++            // The attributes are not part of the style: they win over the initial values.
++            if color != "#000000" {
++                let _ = write!(declarations, ";stop-color:{color}");
++                *comes_from_page |= attribute("stop-color") != Some(&color);
++            }
++            if svg.stop_opacity != 1.0 {
++                let _ = write!(declarations, ";stop-opacity:{}", svg.stop_opacity);
++                *comes_from_page = true;
++            }
 +        }
 +        if style.get_box().display.is_none() {
 +            declarations.push_str(";display:none");
-+            *comes_from_page |= attribute("display").is_none() && !has_style;
++            *comes_from_page |= attribute("display").is_none();
 +        }
 +        let opacity = style.get_effects().opacity;
 +        if opacity != 1.0 {
 +            // The opacity of the whole image is applied when it is displayed.
 +            let opacity = if styled.is_empty() { 1.0 } else { opacity };
 +            let _ = write!(declarations, ";opacity:{opacity}");
-+            *comes_from_page |= styled.is_empty() || (attribute("opacity").is_none() && !has_style);
++            *comes_from_page |= styled.is_empty() || attribute("opacity").is_none();
 +        }
 +    }
 +    styled.push(Styled {
@@ -335,20 +2280,21 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +    ]
 +}
 +
++fn color(color: &Color, current_color: &AbsoluteColor) -> String {
++    let color = color.resolve_to_absolute(current_color).into_srgb_legacy();
++    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
++    let [red, green, blue] = [color.components.0, color.components.1, color.components.2].map(byte);
++    if color.alpha >= 1.0 {
++        format!("#{red:02x}{green:02x}{blue:02x}")
++    } else {
++        format!("rgba({red},{green},{blue},{})", color.alpha)
++    }
++}
++
 +fn paint(paint: &SVGPaint, current_color: &AbsoluteColor) -> Option<String> {
 +    match &paint.kind {
 +        SVGPaintKind::None => Some("none".into()),
-+        SVGPaintKind::Color(color) => {
-+            let color = color.resolve_to_absolute(current_color).into_srgb_legacy();
-+            let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-+            let [red, green, blue] = [color.components.0, color.components.1, color.components.2]
-+                .map(byte);
-+            Some(if color.alpha >= 1.0 {
-+                format!("#{red:02x}{green:02x}{blue:02x}")
-+            } else {
-+                format!("rgba({red},{green},{blue},{})", color.alpha)
-+            })
-+        },
++        SVGPaintKind::Color(value) => Some(color(value, current_color)),
 +        // Gradients and patterns are looked up inside the copy.
 +        SVGPaintKind::PaintServer(url) => {
 +            let url = url.to_css_string();
@@ -357,7 +2303,7 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +                .chars()
 +                .all(|letter| letter.is_alphanumeric() || "-_.:".contains(letter))
 +                .then(|| format!("url(#{fragment})"))
-+        },
++        }
 +        SVGPaintKind::ContextFill | SVGPaintKind::ContextStroke => None,
 +    }
 +}
@@ -387,7 +2333,7 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +            (_, [_, ..]) => {
 +                let element = styled.next()?;
 +                add_style(&mut result, tag, element)?;
-+            },
++            }
 +        }
 +    }
 +    result.push_str(rest);
@@ -480,8 +2426,50 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +    }
 +
 +    #[test]
++    fn repeated_names_are_removed() {
++        let names = "xmlns=\"http://www.w3.org/2000/svg\"";
++        let xml =
++            format!("<svg {names} {names} xlink=\"y\" role=\"img\"><path {names}></path></svg>");
++        assert_eq!(
++            remove_repeated_names(&xml).unwrap(),
++            format!("<svg {names} xmlns:xlink=\"y\" role=\"img\"><path {names}></path></svg>")
++        );
++        let once = format!("<svg {names}></svg>");
++        assert_eq!(remove_repeated_names(&once).unwrap(), once);
++    }
++
++    #[test]
++    fn size_and_used_elements_are_added() {
++        assert_eq!(
++            finish(
++                "<svg width=\"1em\"><use></use></svg>".into(),
++                Some((24.0, 16.5)),
++                "<symbol></symbol>"
++            )
++            .unwrap(),
++            "<svg width=\"24\" height=\"16.5\"><use></use><symbol></symbol></svg>"
++        );
++        assert_eq!(
++            finish("<svg></svg>".into(), None, "").unwrap(),
++            "<svg></svg>"
++        );
++    }
++
++    #[test]
++    fn copied_text_cannot_add_markup() {
++        assert_eq!(escape("a\"><b&\n"), "a&quot;>&lt;b&amp; ");
++        assert!(is_name("linearGradient") && !is_name("a b") && !is_name("") && !is_name("x:y"));
++    }
++
++    #[test]
 +    fn other_elements_are_refused() {
-+        assert!(write_styles("<svg><g></g></svg>", &[styled("svg", ""), styled("path", "")]).is_none());
++        assert!(
++            write_styles(
++                "<svg><g></g></svg>",
++                &[styled("svg", ""), styled("path", "")]
++            )
++            .is_none()
++        );
 +        assert!(write_styles("<svg></svg>", &[styled("svg", ""), styled("path", "")]).is_none());
 +    }
 +
@@ -497,8 +2485,8 @@ diff -ruN a/svg_style.rs b/svg_style.rs
 +    }
 +}
 diff -ruN a/traversal.rs b/traversal.rs
---- a/traversal.rs	2026-12-29 00:39:18.280330611 +0000
-+++ b/traversal.rs	2026-12-29 00:39:18.286981526 +0000
+--- a/traversal.rs	2026-12-29 02:43:42.480875066 +0000
++++ b/traversal.rs	2026-12-29 02:43:42.484883066 +0000
 @@ -192,6 +192,18 @@
          )
      };

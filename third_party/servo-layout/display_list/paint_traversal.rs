@@ -9,9 +9,10 @@ use app_units::Au;
 use servo_base::id::ScrollTreeNodeId;
 use style::values::computed::TextDecorationLine;
 
+use crate::display_list::painted_text::has_text_background;
 use crate::display_list::{
     ClipId, ContainerTimingRootChain, ContainerTimingRoots, FragmentTextDecoration,
-    StackingContext, StackingContextFragments, resolve_underline_offset,
+    StackingContext, StackingContextFragments, ellipsis, resolve_underline_offset,
 };
 use crate::fragment_tree::{
     BoxFragment, BoxFragmentWithStyle, Fragment, FragmentFlags, IFrameFragment, ImageFragment,
@@ -587,6 +588,15 @@ pub(crate) struct TraversalState {
     /// Note that this does not include the box currently being visited, see
     /// [`Self::container_timing_roots_including`].
     pub container_timing_roots: ContainerTimingRoots,
+    /// NOVA OS: the nearest box whose background is seen through its text.
+    pub text_background: Option<usize>,
+    /// NOVA OS: where text that does not fit ends with an ellipsis.
+    pub text_edge: Option<ellipsis::TextEdge>,
+}
+
+/// Tells a fragment from the others while a display list is built.
+pub(super) fn address(fragment: &BoxFragmentWithStyle<'_>) -> usize {
+    Arc::as_ptr(fragment.box_fragment) as usize
 }
 
 impl Default for TraversalState {
@@ -599,6 +609,8 @@ impl Default for TraversalState {
             accumulated_opacity: 1.0,
             containing_element_tag: Default::default(),
             container_timing_roots: Default::default(),
+            text_background: None,
+            text_edge: None,
         }
     }
 }
@@ -648,6 +660,16 @@ impl TraversalState {
             text_decorations,
             accumulated_opacity: self.accumulated_opacity * style.slow_clone_opacity(),
             container_timing_roots: self.container_timing_roots_including(box_fragment),
+            text_edge: if box_fragment.is_inline_box() {
+                self.text_edge
+            } else {
+                ellipsis::edge(box_fragment, self.origin)
+            },
+            text_background: if has_text_background(style) {
+                Some(address(box_fragment))
+            } else {
+                self.text_background
+            },
             // From <https://www.w3.org/TR/paint-timing/#sec-modifications-dom>:
             // > Let element be the Element which determines the containing block of text.
             // > Append text to element’s set of owned text nodes.
@@ -697,6 +719,8 @@ impl TraversalState {
                 positioning_fragment.style.borrow().slow_clone_opacity(),
             containing_element_tag: self.containing_element_tag,
             container_timing_roots: self.container_timing_roots.clone(),
+            text_background: self.text_background,
+            text_edge: self.text_edge,
         }
     }
 
@@ -712,6 +736,8 @@ impl TraversalState {
                     .map_or(1.0, |fragment| fragment.style().slow_clone_opacity()),
             containing_element_tag: self.containing_element_tag,
             container_timing_roots: stacking_context.container_timing_roots.clone(),
+            text_background: self.text_background,
+            text_edge: None,
         }
     }
 }

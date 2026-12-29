@@ -7,7 +7,7 @@ use nova_engine_client::{
 };
 
 const SITE: &str = "https://prova.nova.invalid/";
-const PAGES: [(&str, &str, &str); 5] = [
+const PAGES: [(&str, &str, &str); 6] = [
     ("", "text/html", include_str!("../pagine/prima.html")),
     (
         "seconda.html",
@@ -18,6 +18,11 @@ const PAGES: [(&str, &str, &str); 5] = [
         "controlli.html",
         "text/html",
         include_str!("../pagine/controlli.html"),
+    ),
+    (
+        "resa.html",
+        "text/html",
+        include_str!("../pagine/resa.html"),
     ),
     ("stile.css", "text/css", include_str!("../pagine/stile.css")),
     (
@@ -50,6 +55,23 @@ const PURPLE: [u8; 3] = [0x70, 0x30, 0xe0];
 const EMPTY: Point = Point { x: 600, y: 420 };
 /// Sfondo della seconda pagina.
 const DARK: [u8; 3] = [0x20, 0x30, 0x40];
+/// I riquadri di `resa.html`, da sinistra. Il loro centro è a questa distanza dal precedente.
+const SHOWN: [&str; 12] = [
+    "icona con il proprio spazio dei nomi",
+    "icona con due spazi dei nomi",
+    "icona presa da un'altra parte della pagina",
+    "icona presa nel modo vecchio",
+    "proporzioni",
+    "elemento osservato",
+    "foglio di stile adottato",
+    "icona vista attraverso un'immagine",
+    "immagine con le sole proporzioni",
+    "testo sfumato",
+    "sfumatura colorata dal foglio di stile",
+    "stile che dipende dal contenuto",
+];
+const STEP: usize = 50;
+const GREEN: [u8; 3] = [0x10, 0xc0, 0x40];
 const TEXT: &str = "ciao";
 
 /// Il motore: su NOVA OS nel processo isolato, su Linux in uno normale.
@@ -284,6 +306,7 @@ pub(crate) fn check(motor: impl Motor) -> Seen {
     println!("Collegamento seguito, e ritorno alla prima pagina");
 
     check_controls(&mut browser);
+    check_rendering(&mut browser);
 
     browser.send(Command::Resize(SMALLER));
     browser.wait("dimensione", |browser| browser.size == SMALLER);
@@ -302,6 +325,18 @@ pub(crate) fn check(motor: impl Motor) -> Seen {
     browser.wait("rifiuto di un file", |browser| browser.crashed.is_some());
     println!("Un file non si apre come pagina");
     Seen { first, image }
+}
+
+/// Ciò che i siti di oggi danno per scontato.
+fn check_rendering<M: Motor>(browser: &mut Browser<M>) {
+    browser.send(Command::Open(format!("{SITE}resa.html")));
+    browser.wait("resa", |browser| {
+        browser.title == "Resa" && browser.shows(EMPTY, DARK)
+    });
+    for (name, x) in SHOWN.into_iter().zip((40..).step_by(STEP)) {
+        browser.wait(name, |browser| browser.shows(Point { x, y: 40 }, GREEN));
+    }
+    println!("Icone, proporzioni, elementi osservati e stili adottati");
 }
 
 /// Ciò che la pagina non può fare da sola: menu, domande, appunti, puntatore.

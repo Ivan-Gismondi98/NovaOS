@@ -165,15 +165,20 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `connector.rs` e `websocket_loader.rs` chiedono ogni connessione a chi usa la libreria, invece di aprirla.
 - `cookie_storage.rs`, `http_loader.rs` e `websocket_loader.rs` accettano e mandano cookie solo per il sito mostrato nella scheda da cui parte la richiesta.
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
+- `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
 I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md) e [0280](../docs/decisions/0280-schede-e-impostazioni-del-browser.md).
 
-## `servo-layout-0001`: icone colorate e righe strette
+## `servo-layout-0001`: icone, righe strette ed elenchi
 
 `servo-layout` è la parte di Servo che decide dove va ogni elemento di una pagina.
 
-- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano.
+- Un'icona `<svg>` scritta nella pagina si disegna da una copia, che non conosceva i fogli di stile: molte icone erano nere o invisibili. `svg_style.rs` scrive nella copia i valori già calcolati di colori, tratti, visibilità e opacità, e `traversal.rs` la rifà quando cambiano. Toglie anche lo spazio dei nomi scritto due volte, per cui la copia era rifiutata, e aggiunge le misure e gli elementi che `<use xlink:href>` prende dal resto della pagina.
+- `counters.rs` calcola i contatori del CSS e i numeri degli elenchi, che erano sempre zero. `lists.rs` e `dom_traversal.rs` li scrivono.
+- `display_list/painted_text.rs` disegna il testo sfumato, `display_list/mask.rs` le icone ritagliate da un'immagine e `display_list/ellipsis.rs` i puntini di un testo che non ci sta. Le proprietà CSS che servono si accendono in `layout_impl.rs`.
+- `relative_selectors.rs` ricalcola gli elementi con una regola `:has()` quando cambia ciò che contengono.
+- `replaced.rs` tratta come sole proporzioni quelle di un'immagine SVG senza misure: la segnala `image_cache.rs` di `servo-net`.
 - `flexbox/layout.rs` calcola la larghezza minima di una riga che non va a capo come somma di quelle degli elementi, non come la più grande.
 
-Il motivo è nella decisione [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).
+I motivi sono nelle decisioni [0239](../docs/decisions/0239-memoria-e-resa-di-nova-browser.md) e [0281](../docs/decisions/0281-resa-dei-siti.md). I casi non corretti sono nei [limiti del browser](../docs/browser/nova-browser.md#limiti).

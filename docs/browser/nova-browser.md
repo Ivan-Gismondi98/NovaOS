@@ -1,6 +1,6 @@
 # NOVA Browser
 
-La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md) e [0280](../decisions/0280-schede-e-impostazioni-del-browser.md), il programma che disegna le pagine in [Motore](motore.md).
+La finestra con cui si guardano i siti. È la quarta tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md): **è una versione di prova, non ancora per l'uso quotidiano**. Le scelte sono nelle decisioni [0237](../decisions/0237-finestra-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md), [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md), [0280](../decisions/0280-schede-e-impostazioni-del-browser.md) e [0281](../decisions/0281-resa-dei-siti.md), il programma che disegna le pagine in [Motore](motore.md).
 
 ![NOVA Browser in NOVA OS: un modulo con il menu aperto, e la stessa pagina con un altro tema e ingrandita](../design/prototipo/nova-os-browser.jpg)
 
@@ -150,6 +150,23 @@ Provati il 29 dicembre 2026 in NOVA OS dentro QEMU, sul computer del responsabil
 | ansa.it | Si vede bene, senza il logo |
 | it.wikipedia.org | Si apre, ma quattro icone in alto sono quadrati neri. Una volta la rete delle prove, che accettava 12 connessioni, lo ha rifiutato: ora ne accetta 64 |
 
+Questo elenco precede la decisione [0281](../decisions/0281-resa-dei-siti.md), che corregge la causa probabile del centro vuoto di GitHub e delle immagini mancanti di Reddit: vanno provati di nuovo.
+
+### Prima e dopo la decisione 0281
+
+![nodejs.org e crates.io, prima e dopo: compaiono logo, icone, titolo, disegni e numeri di riga](../design/prototipo/nova-os-resa.jpg)
+
+*A sinistra prima, a destra dopo. Lo stesso browser su Linux, il 29 dicembre 2026.*
+
+| Sito, su Linux | Prima | Dopo |
+|---|---|---|
+| ubuntu.com | Si vede bene, con i caratteri più pesanti del dovuto | Come in Chromium |
+| nodejs.org | Senza logo, menu e icone; righe del codice tutte con il numero 0; titolo in un riquadro scuro | Si vede bene |
+| huggingface.co | Senza icone | Si vede bene |
+| crates.io | Quadrati al posto delle icone, senza il disegno in testata | Si vede bene, tranne la luna tagliata |
+| rubygems.org | Senza alcune icone | Come prima: sono prese da un altro file |
+| npmjs.com | Fermo sulla verifica di Cloudflare, che la rete delle prove non lascia raggiungere | Come prima, con l'elenco numerato giusto |
+
 ## Misure
 
 28 dicembre 2026, finestra da 1000 × 680 punti, quattro processori emulati da QEMU: un computer vero è molto più veloce, ma non è ancora stato provato.
@@ -174,7 +191,11 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Al massimo otto connessioni insieme: le altre attendono.
 - Tornando indietro di più di due pagine, il sito le deve mandare di nuovo. Una pagina ottenuta con un modulo può inviare di nuovo il modulo, senza chiederlo.
 - Una pagina che non smette mai di crescere finisce la memoria del motore, che si chiude: al suo posto c'è «Riapri».
-- Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`, né le maschere.
+- Di un'icona SVG non si vedono le parti prese da un altro file, con `<use>`. Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
+- Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
+- I puntini di un testo che non ci sta (`text-overflow: ellipsis`) compaiono solo nelle scritture da sinistra a destra.
+- Le regole CSS con `@container` non valgono.
+- Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
 - Una sola finestra. Una scheda non si sposta e non si stacca. Mancano preferiti, cronologia conservata, scaricamenti, stampa, audio e video.

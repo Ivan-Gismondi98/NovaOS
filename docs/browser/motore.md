@@ -1,6 +1,6 @@
 # Motore di NOVA Browser
 
-Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, con due modifiche nostre, [alla parte che usa la rete](../../third_party/README.md#servo-net-0001-connessioni-e-cookie) e [a quella che dispone gli elementi](../../third_party/README.md#servo-layout-0001-icone-colorate-e-righe-strette), dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); le schede sono la prossima tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nelle decisioni [0236](../decisions/0236-motore-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md) e [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md).
+Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e restituisce immagini. È Servo 0.9.0, con due modifiche nostre, [alla parte che usa la rete](../../third_party/README.md#servo-net-0001-connessioni-e-cookie) e [a quella che dispone gli elementi](../../third_party/README.md#servo-layout-0001-icone-righe-strette-ed-elenchi), dentro un programma nostro per Linux che NOVA OS esegue con il [traduttore](../compat/programmi-linux.md). Lo usa la finestra di [NOVA Browser](nova-browser.md); le schede sono la prossima tappa della [decisione 0229](../decisions/0229-servo-in-nova-os.md). Le scelte sono nelle decisioni [0236](../decisions/0236-motore-di-nova-browser.md), [0238](../decisions/0238-siti-veri.md) e [0239](../decisions/0239-memoria-e-resa-di-nova-browser.md).
 
 ## Parti
 
@@ -47,6 +47,7 @@ La prima volta scarica le librerie da crates.io e compila Servo e SpiderMonkey: 
 | Immagine troppo grande, messaggi a caso, silenzio, interruzione, troppa memoria: ogni volta il browser prosegue e avvia un altro motore | `motore-isolato` |
 | Pagina con testo, sfumature e JavaScript, confrontata con quella disegnata su Linux | `motore` |
 | Clic, testo, rotellina, collegamento e ritorno, dimensione | `motore` |
+| Icone, maschere, testo sfumato, proporzioni, elementi osservati e fogli di stile adottati, che molti siti danno per scontati | `motore` |
 | Una pagina che non arriva si può abbandonare per un'altra | `motore` |
 | Un file non si apre come pagina | `motore` |
 

@@ -129,7 +129,8 @@ fn look(test: &mut Test, addresses: &[String]) {
         while test.window.has("Interrompi") && begin.elapsed() < LIMIT * 2 {
             test.rest(10);
         }
-        test.rest(100);
+        // Molte pagine mostrano il resto poco dopo.
+        test.rest(500);
         println!(
             "{address}: {:?} in {:?}",
             test.window.browser.title(),

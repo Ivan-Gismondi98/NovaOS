@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock};
 
@@ -73,10 +74,13 @@ use crate::style_ext::{BorderStyleColor, ComputedValuesExt};
 mod background;
 mod clip;
 mod conversions;
+mod ellipsis;
 mod gradient;
 mod hit_test;
+mod mask;
 mod paint_timing_handler;
 mod paint_traversal;
+mod painted_text;
 mod painted_region;
 mod stacking_context;
 
@@ -154,6 +158,9 @@ pub(crate) struct DisplayListBuilder<'a> {
     /// Glyphs of the text fragment being built, reused across fragments to avoid
     /// an allocation per fragment.
     glyph_buffer: Vec<GlyphInstance>,
+
+    /// NOVA OS: the backgrounds seen through text, by the address of their fragment.
+    text_backgrounds: HashMap<usize, painted_text::TextBackground>,
 }
 
 struct InspectorHighlight {
@@ -252,6 +259,7 @@ impl DisplayListBuilder<'_> {
             shell_background_color,
             frame_focused,
             glyph_buffer: Vec::new(),
+            text_backgrounds: HashMap::new(),
         };
 
         // Clear any caret color from previous display list constructions.
@@ -1207,6 +1215,10 @@ impl Fragment {
         }
 
         let parent_style = fragment.style();
+        let font_size = parent_style.get_font().font_size.computed_size().px();
+        let dots = state
+            .text_edge
+            .and_then(|edge| ellipsis::cut(&mut builder.glyph_buffer, rect, edge, font_size));
         // Gecko gets the text bounding box based on the ink overflow bounds. Since
         // we don't need to calculate this yet (as we do not implement `contain:
         // paint`), we just need to make sure these boundaries are big enough to
@@ -1215,6 +1227,19 @@ impl Fragment {
         // twice the size of the biggest advance in the advance dimention.
         let glyph_bounds = rect.inflate(largest_advance * 2, Au::zero()).to_webrender();
         let common = builder.common_properties(state, glyph_bounds, &parent_style);
+
+        if let Some(background) = state
+            .text_background
+            .and_then(|fragment| builder.text_backgrounds.get(&fragment).cloned())
+        {
+            background.paint(
+                builder,
+                &common,
+                glyph_bounds,
+                rect.to_webrender(),
+                fragment.font_key,
+            );
+        }
 
         // Shadows. According to CSS-BACKGROUNDS, text shadows render in *reverse* order (front to
         // back).
@@ -1265,6 +1290,16 @@ impl Fragment {
             rgba(glyph_fill_color),
             None,
         );
+        if let Some(start) = dots {
+            ellipsis::paint_dots(
+                builder,
+                &common,
+                start,
+                baseline_origin.y.to_f32_px(),
+                font_size,
+                rgba(glyph_fill_color),
+            );
+        }
 
         if builder
             .paint_timing_handler
@@ -1840,9 +1875,14 @@ impl<'a> BuilderForBoxFragment<'a> {
         state: &TraversalState,
         painter: &BackgroundPainter,
     ) {
+        if self.build_masked_color(builder, state, painter) {
+            return;
+        }
         let b = painter.style.get_background();
         let background_color = painter.style.resolve_color(&b.background_color);
-        if background_color.alpha > 0.0 {
+        if background_color.alpha > 0.0 &&
+            !painted_text::is_for_text(painter.style, b.background_image.0.len() - 1)
+        {
             // https://drafts.csswg.org/css-backgrounds/#background-color
             // “The background color is clipped according to the background-clip
             //  value associated with the bottom-most background image layer.”
@@ -1941,6 +1981,12 @@ impl<'a> BuilderForBoxFragment<'a> {
             painting_area_override: None,
             positioning_area_override: None,
         };
+        if painted_text::has_text_background(painter.style) {
+            let background = painted_text::TextBackground::new(self, builder, state, &painter);
+            builder
+                .text_backgrounds
+                .insert(paint_traversal::address(self.fragment), background);
+        }
         self.build_background_for_painter(builder, state, &painter);
     }
 
@@ -1990,6 +2036,9 @@ impl<'a> BuilderForBoxFragment<'a> {
         let node = self.fragment.base.tag.map(|tag| tag.node);
         // Reverse because the property is top layer first, we want to paint bottom layer first.
         for (index, image) in b.background_image.0.iter().enumerate().rev() {
+            if painter.painting_area_override.is_none() && painted_text::is_for_text(style, index) {
+                continue;
+            }
             let Ok(resolved_image) = builder.image_resolver.resolve_image(node, image) else {
                 continue;
             };
@@ -2058,7 +2107,7 @@ impl<'a> BuilderForBoxFragment<'a> {
                     // FIXME: https://drafts.csswg.org/css-images-4/#the-image-resolution
                     let dppx = 1.0;
                     let intrinsic =
-                        NaturalSizes::from_width_and_height(size.width / dppx, size.height / dppx);
+                        NaturalSizes::of_image(&image, size.width / dppx, size.height / dppx);
                     let layer =
                         background::layout_layer(self, painter, builder, state, index, intrinsic);
 

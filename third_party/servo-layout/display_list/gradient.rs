@@ -26,6 +26,58 @@ pub(super) enum WebRenderGradient {
     Conic(WebRenderConicGradient),
 }
 
+/// NOVA OS: what a linear gradient is made of, also for `painted_text.rs`.
+pub(super) struct LinearGradient {
+    pub start: units::LayoutPoint,
+    pub end: units::LayoutPoint,
+    pub stops: Vec<wr::GradientStop>,
+    pub extend_mode: ExtendMode,
+}
+
+/// A linear gradient, or the color in the middle of the others.
+pub(super) fn linear_for_text(
+    style: &ComputedValues,
+    gradient: &Gradient,
+    size: Size2D<f32, LayoutPixel>,
+) -> Result<LinearGradient, wr::ColorF> {
+    let (mut stops, method) = match gradient {
+        Gradient::Linear {
+            items,
+            direction,
+            color_interpolation_method,
+            flags,
+            compat_mode: _,
+        } => {
+            return Ok(linear(
+                style,
+                items,
+                direction,
+                color_interpolation_method,
+                *flags,
+                size,
+            ));
+        },
+        Gradient::Radial {
+            color_interpolation_method,
+            items,
+            ..
+        } => (
+            gradient_items_to_color_stops(style, items, Au::from_f32_px(size.width)),
+            color_interpolation_method,
+        ),
+        Gradient::Conic {
+            color_interpolation_method,
+            items,
+            ..
+        } => (
+            conic_gradient_items_to_color_stops(style, items),
+            color_interpolation_method,
+        ),
+    };
+    let stops = create_webrender_stops(&mut stops, method, ExtendMode::Clamp);
+    Err(stops[stops.len() / 2].color)
+}
+
 pub(super) fn build(
     style: &ComputedValues,
     gradient: &Gradient,
@@ -94,6 +146,30 @@ pub(super) fn build_linear(
     gradient_box: Size2D<f32, LayoutPixel>,
     builder: &mut super::DisplayListBuilder,
 ) -> WebRenderGradient {
+    let gradient = linear(
+        style,
+        items,
+        line_direction,
+        color_interpolation_method,
+        flags,
+        gradient_box,
+    );
+    WebRenderGradient::Linear(builder.wr().create_gradient(
+        gradient.start,
+        gradient.end,
+        gradient.stops,
+        gradient.extend_mode,
+    ))
+}
+
+fn linear(
+    style: &ComputedValues,
+    items: &[GradientItem<Color, LengthPercentage>],
+    line_direction: &LineDirection,
+    color_interpolation_method: &ColorInterpolationMethod,
+    flags: GradientFlags,
+    gradient_box: Size2D<f32, LayoutPixel>,
+) -> LinearGradient {
     use style::values::specified::position::HorizontalPositionKeyword::*;
     use style::values::specified::position::VerticalPositionKeyword::*;
     use units::LayoutVector2D as Vec2;
@@ -181,12 +257,12 @@ pub(super) fn build_linear(
         gradient_items_to_color_stops(style, items, Au::from_f32_px(gradient_line_length));
     let stops = create_webrender_stops(&mut color_stops, color_interpolation_method, extend_mode);
 
-    WebRenderGradient::Linear(builder.wr().create_gradient(
-        start_point,
-        end_point,
+    LinearGradient {
+        start: start_point,
+        end: end_point,
         stops,
         extend_mode,
-    ))
+    }
 }
 
 /// <https://drafts.csswg.org/css-images-3/#radial-gradients>
