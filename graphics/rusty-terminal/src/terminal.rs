@@ -211,12 +211,25 @@ impl Terminal {
         self.scrolled = self.scrolled.saturating_add_signed(lines).min(most);
     }
 
-    fn copy(&mut self) {
+    /// Vero se c'era qualcosa di selezionato.
+    fn copy(&mut self) -> bool {
         let text = self
             .selection
             .map_or_else(String::new, |selection| selection.text(&self.screen));
-        if !text.is_empty() {
+        let has_text = !text.is_empty();
+        if has_text {
             self.clipboard = Some(ClipboardRequest::Copy(text));
+        }
+        has_text
+    }
+
+    /// Il tasto destro copia ciò che è selezionato, altrimenti incolla. Vale anche nei programmi che usano il puntatore,
+    /// che non lo ricevono.
+    fn copy_or_paste(&mut self) {
+        if self.copy() {
+            self.selection = None;
+        } else {
+            self.clipboard = Some(ClipboardRequest::Paste);
         }
     }
 
@@ -225,7 +238,10 @@ impl Terminal {
         let only_shift = modifiers.shift && !modifiers.control && !modifiers.alt;
         let page = self.given.rows.saturating_sub(1).max(1) as isize;
         match shortcut.code {
-            input::COPY if modifiers.control && modifiers.shift => return self.copy(),
+            input::COPY if modifiers.control && modifiers.shift => {
+                self.copy();
+                return;
+            }
             input::PASTE if modifiers.control && modifiers.shift => {
                 self.clipboard = Some(ClipboardRequest::Paste);
                 return;
@@ -414,6 +430,7 @@ impl Application for Terminal {
                     self.send_mouse(MouseAction::Release(Button::Left), at);
                 }
             }
+            GridEvent::SecondaryPressed => self.copy_or_paste(),
             GridEvent::Scrolled { at, amount } => self.wheel(at, amount),
             GridEvent::Focused(is_active) => {
                 self.is_active = is_active;

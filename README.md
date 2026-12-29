@@ -454,6 +454,11 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 *Schermate reali in QEMU, affiancate.*
 
 - RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ogni installazione chiede la password di un amministratore. La connessione può essere cifrata, e ciò che arriva è sempre firmato. Un archivio di NOVA OS non c'è ancora.
+- Con `cargo nova desktop`, RustyStore offre WordCraft e Claude Code [preparati sul proprio computer](docs/apps/rustystore.md#applicazioni-preparate-su-questo-computer), senza passare dalla rete.
+
+![RustyStore in NOVA OS: WordCraft e Claude Code nell'archivio di questo computer, e la pagina di Claude Code prima di installarlo](docs/design/prototipo/nova-os-archivio-locale.jpg)
+
+*Schermate reali in QEMU, affiancate.*
 
 ![RustyMonitor in NOVA OS: processore e memoria di ogni applicazione, e la domanda prima di fermarne una](docs/design/prototipo/nova-os-monitor.jpg)
 
@@ -472,7 +477,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate: la shell di Ubuntu in RustyTerminal.*
 
-- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla. Ogni finestra ha solo i permessi della propria applicazione.
+- RustyTerminal apre le applicazioni per Linux da riga di comando, con colori, cronologia, copia e incolla, anche con il tasto destro. Ogni finestra ha solo i permessi della propria applicazione.
 
 ![RustyTerminal in NOVA OS con la shell del sistema: a sinistra file copiati, spostati, eliminati ed elencati, e una pausa fermata con Ctrl+C; a destra, in NOVA Deep Blue, le modifiche rifiutate senza il permesso](docs/design/prototipo/nova-os-shell.jpg)
 

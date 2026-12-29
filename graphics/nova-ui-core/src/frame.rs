@@ -69,6 +69,8 @@ impl Element {
             Kind::DockItem {
                 zoom: Some(zoom), ..
             } => self.rect.inset(-zoom.reach),
+            // Chi seleziona dall'inizio di una riga parte spesso dal margine.
+            Kind::Grid { .. } => self.rect.inset(-base::SPACE_2),
             _ => self.rect,
         }
     }

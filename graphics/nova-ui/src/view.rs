@@ -120,6 +120,8 @@ pub enum GridEvent {
     /// Il puntatore premuto si è spostato in un'altra cella.
     Dragged((usize, usize)),
     Released((usize, usize)),
+    /// Clic con il tasto destro.
+    SecondaryPressed,
     /// Punti, verso il basso se positivi.
     Scrolled {
         at: (usize, usize),
@@ -570,6 +572,22 @@ impl View {
                 };
                 self.send(app, UiEvent::PointerReleased(self.pointer));
                 self.grid_event(app, GridEvent::Released(at));
+            }
+            EventKind::PointerButton {
+                button: Button::Secondary,
+                is_pressed: true,
+                ..
+            } if self.grid_pressed.is_none() => {
+                let Some(id) = self.under(app, self.pointer) else {
+                    return false;
+                };
+                if self.grid_cell(app, id, self.pointer).is_none() {
+                    return false;
+                }
+                // La griglia deve avere la tastiera, o non riceverebbe il testo da incollare.
+                self.press(app, self.pointer, 1);
+                self.send(app, UiEvent::PointerReleased(self.pointer));
+                self.grid_event(app, GridEvent::SecondaryPressed);
             }
             _ => return false,
         }

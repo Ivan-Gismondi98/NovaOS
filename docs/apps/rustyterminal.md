@@ -26,8 +26,9 @@ Senza `ambiente = linux`, `terminale = sì` vale solo per la shell del sistema: 
 
 | Azione | Come |
 |---|---|
-| Copiare | Selezionare con il puntatore, poi Ctrl+Maiusc+C |
+| Copiare | Selezionare con il puntatore, anche partendo dal margine, poi Ctrl+Maiusc+C |
 | Incollare | Ctrl+Maiusc+V, oppure Maiusc+Ins |
+| Copiare e incollare con il puntatore | Tasto destro: copia ciò che è selezionato, altrimenti incolla |
 | Selezionare una parola o una riga | Due o tre clic |
 | Selezionare in un programma che usa il puntatore | Tenere premuto Maiusc |
 | Rivedere ciò che è uscito dallo schermo | Rotella, dito, Maiusc+Pag su e Pag giù, Maiusc+Inizio e Fine |
@@ -57,7 +58,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 - Manca il corsivo: compare come testo normale.
 - Le parole ebraiche e arabe si leggono, ma il cursore non segue la loro direzione.
 - I caratteri che il font non ha, come quelli cinesi o alcune figure, restano vuoti.
-- Il puntatore dei programmi riceve solo il pulsante sinistro e la rotella.
+- I programmi che usano il puntatore ricevono solo il pulsante sinistro e la rotella: il destro serve per copiare e incollare.
 - Il segnale acustico non ha effetto.
 - Allargando la finestra le righe già andate a capo non si ricompongono.
 - Lo schermo tattile vero non è stato provato.
