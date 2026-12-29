@@ -19,6 +19,7 @@ Alla prima prova su un computer vero l'accesso a un sito cadeva dopo meno di un 
 |---|---|---|
 | Memoria del motore | Fino a 2,5 GiB, più 128 MiB per la finestra | Un browser di oggi ne usa altrettanta con qualche pagina pesante |
 | Memoria per il resto | Il gestore delle applicazioni lascia sempre libero almeno un ottavo della memoria disponibile, e mai meno di prima | Una pagina non deve togliere la memoria al sistema |
+| Spazio per l'immagine della pagina | Almeno 3840×2160, circa 32 MiB, anche con uno schermo più piccolo (29 dicembre) | Si prepara una volta sola, con il motore. Ingrandendo la finestra di una macchina virtuale lo schermo cresce, e la pagina restava 1280×800 in un angolo |
 | Icone | Una modifica a `servo-layout`: nella copia dell'icona da disegnare si scrivono i valori già calcolati dal foglio di stile | Corregge tutti i siti, senza casi particolari |
 | Righe flex | La stessa modifica somma le larghezze minime degli elementi, se la riga non va a capo | È ciò che fanno gli altri browser |
 

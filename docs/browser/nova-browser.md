@@ -125,6 +125,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
 | Testo cercato in una pagina | Scenario `browser`, esempio `siti` |
 | Pagina ingrandita e riportata com'era | Scenario `browser` |
+| Schermo che cresce, o si ruota, dopo l'avvio del motore: la pagina lo riempie | `browser/nova-browser`, prove |
 | File dato da un sito: domanda, cartella scelta e contenuto riletto dal disco; un altro rifiutato | Scenario `browser-siti` |
 | File interrotto, fermato, troppo grande o proposto di nuovo dopo un rifiuto; nomi pericolosi | `browser/nova-browser`, prove ed esempio `siti` |
 | Dati eliminati per un sito solo, permesso negato o tolto, richiesta senza un clic, 32 schede | `browser/nova-browser`, prove ed esempio `siti` |

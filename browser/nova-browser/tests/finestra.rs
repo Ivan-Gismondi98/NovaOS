@@ -191,7 +191,8 @@ fn the_start_page_does_not_wait_for_the_engine() {
     let mut test = Test::new();
     assert!(test.window.has("si sta preparando") && test.window.has("Testo e colori"));
     let (_, largest) = test.fake.0.borrow().started[0];
-    assert_eq!((largest.width, largest.height), (1280, 800));
+    // Lo spazio non segue lo schermo, che può crescere dopo.
+    assert_eq!((largest.width, largest.height), (3840, 2160));
     assert!(test.window.find(BACK).unwrap().disabled);
     assert!(test.window.find(FORWARD).unwrap().disabled);
     assert!(test.window.find(RELOAD).unwrap().disabled);
@@ -278,9 +279,23 @@ fn the_page_follows_the_window() {
     let expected = Size::new((page.width * 1.5) as u16, (page.height * 1.5) as u16);
     assert_eq!(size, expected);
     // Mai più grande della memoria preparata per le immagini.
-    test.window.resize(1280, 800, 200);
-    let largest = Command::Resize(Size::new(1280, 800).unwrap());
+    test.window.resize(4096, 2400, 100);
+    let largest = Command::Resize(Size::new(3840, 2160).unwrap());
     assert!(test.commands().contains(&largest));
+}
+
+#[test]
+fn the_page_fills_a_screen_that_grows() {
+    let mut test = Test::with_page();
+    // In verticale è più alta di quella prevista, ma occupa la stessa memoria.
+    for (width, height) in [(1908, 962), (2160, 3840)] {
+        test.window.set_screen(width, height);
+        test.window.resize(width, height, 100);
+        let page = test.window.find(PAGE).unwrap().bounds;
+        assert_eq!(page.width as u32, width);
+        let size = Size::new(page.width as u16, page.height as u16).unwrap();
+        assert!(test.commands().contains(&Command::Resize(size)));
+    }
 }
 
 fn server(host: &str, port: u16) -> Server {

@@ -54,9 +54,16 @@ impl Window {
             size: (0, 0),
         };
         window.resize(1000, 680, 100);
+        window.set_screen(SCREEN.0, SCREEN.1);
+        window.send(EventKind::Focused(true));
+        window
+    }
+
+    /// L'unico schermo cambia dimensione.
+    pub(crate) fn set_screen(&mut self, width: u32, height: u32) {
         let screen = ScreenInfo {
             index: 0,
-            size: Size::new(SCREEN.0, SCREEN.1).unwrap(),
+            size: Size::new(width, height).unwrap(),
             refresh: 0,
             scale: Scale::new(100).unwrap(),
         };
@@ -65,9 +72,7 @@ impl Window {
             with: Duration::ZERO,
             limit: Duration::ZERO,
         };
-        window.browser.screens_changed(&[screen], cost);
-        window.send(EventKind::Focused(true));
-        window
+        self.browser.screens_changed(&[screen], cost);
     }
 
     pub(crate) fn keep_choices(&mut self, file: &std::path::Path) {
