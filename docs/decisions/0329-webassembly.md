@@ -1,4 +1,4 @@
-# 0323 — WebAssembly nelle pagine, con un interprete
+# 0329 — WebAssembly nelle pagine, con un interprete
 
 - **Stato:** Approvata; i dettagli sono da rivedere
 - **Data:** 29 dicembre 2026
