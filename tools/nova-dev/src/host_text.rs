@@ -456,6 +456,22 @@ mod tests {
         assert_eq!(decode("Zm9*"), None);
     }
 
+    /// Da eseguire a mano in WSL. Non cambia gli appunti di Windows.
+    #[test]
+    #[ignore = "richiede Windows"]
+    fn windows_is_ready() {
+        let started = Instant::now();
+        let mut windows = Windows::start().unwrap();
+        // Ci può essere di tutto, anche un'immagine.
+        windows.new_text().unwrap();
+        println!("pronto dopo {:?}", started.elapsed());
+        let started = Instant::now();
+        assert_eq!(windows.new_text().unwrap(), None);
+        println!("domanda: {:?}", started.elapsed());
+        windows.mark_seen().unwrap();
+        assert_eq!(windows.new_text().unwrap(), None);
+    }
+
     /// Da eseguire a mano in WSL: cambia gli appunti di Windows, e alla fine rimette il testo che c'era.
     #[test]
     #[ignore = "usa gli appunti di Windows"]

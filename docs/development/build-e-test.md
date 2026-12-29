@@ -89,7 +89,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
 | QEMU per ARM64 e firmware AAVMF | verificati con 8.2.2 e 2024.02 (Ubuntu 24.04) | scenari `arm64-*`, tralasciati con un messaggio se manca QEMU |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `appunti-condivisi`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
@@ -172,6 +172,17 @@ La finestra richiede il pacchetto `qemu-system-gui` di Ubuntu. Con WSL2 si apre 
 Windows tiene per sé molte combinazioni con il tasto Windows, che in NOVA OS è Sistema. La ricerca si apre anche con Ctrl+Alt+R, e le altre scorciatoie si cambiano nella pagina [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie).
 
 Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, il puntatore resta nell'area di prima: la freccia è in un punto e NOVA OS riceve il clic in un altro. È successo il 28 dicembre 2026 su un computer Windows, e si ripete su Linux con Weston e Xwayland. `gtk` non chiude il mouse. La sua finestra partirebbe da 640x480: `cargo nova desktop` le dà un tema con una dimensione minima di 1280x800, valido solo per quella finestra.
+
+#### Copiare e incollare con Windows
+
+In WSL2 un testo copiato o tagliato in NOVA OS si incolla in Windows, e viceversa. Vince sempre l'ultimo copiato.
+
+- Passa solo testo, fino a 1 MiB.
+- Windows riceve subito ciò che si copia in NOVA OS. NOVA OS legge gli appunti di Windows solo quando ci si incolla qualcosa.
+- Le password copiate da RustyVault non escono.
+- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
+
+La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --ignored`: usa gli appunti veri, e alla fine rimette il testo che c'era.
 
 ### Scenari
 
@@ -323,6 +334,7 @@ Con `sdl` QEMU chiude il mouse nella finestra. In WSL2, dopo averla ingrandita, 
 | `inattivita` | Lo schermo si blocca dopo un minuto senza usare il computer, e la password mostra di nuovo la finestra. Dura circa 90 secondi |
 | `interazione-usb` | Le stesse azioni con tastiera e mouse [USB](../drivers/usb.md), senza schermo tattile. La sessione legge anche una chiavetta |
 | `std` | Un programma che usa solo la [libreria standard di Rust](libreria-standard.md), con file, thread, processi e accessi vietati; poi le [copie di sicurezza](../storage/copie-di-sicurezza.md), riaperte anche su Linux |
+| `appunti-condivisi` | [Copia e incolla](#copiare-e-incollare-con-windows) tra RustyTerminal e il computer che ospita NOVA OS, simulato: nei due versi, con l'ultimo testo che vince, e senza risposta |
 | `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, applicazioni aperte per nome, file sul disco |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
 | `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |

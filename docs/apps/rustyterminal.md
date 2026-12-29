@@ -51,6 +51,7 @@ RustyTerminal parte con le cartelle e i permessi dell'applicazione che mostra, e
 - **In QEMU, scenario `terminale`:** due utenti usano `bash` di Ubuntu, uno con mouse e tastiera e uno con il tocco.
 - **In QEMU, scenario `terminale-strumenti`:** `git` e Python di Ubuntu in un'applicazione che dichiara 512 MiB. Python ne scrive 300, git salva una nota. La rete funziona per chi la concede, ed è negata a chi rifiuta.
 - **In QEMU, scenario `claude-code`:** il programma ufficiale [Claude Code](claude-code.md), con i suoi colori e i suoi simboli.
+- **In QEMU, scenario `appunti-condivisi`:** testo copiato e incollato tra il terminale e il [computer che ospita NOVA OS](../development/build-e-test.md#copiare-e-incollare-con-windows).
 - **In QEMU, scenario `shell-dal-vivo`:** la [shell di NOVA OS](shell.md#prove).
 
 ## Limiti attuali
