@@ -324,6 +324,8 @@ fn anna_documents(session: &mut Session) -> Outcome {
 
 /// Con il testo grande i documenti stanno in fondo a un elenco che scorre.
 fn luca_documents(session: &mut Session) -> Outcome {
+    // Il puntatore resta dove lo ha lasciato anna, sopra a ciò che si aprirà.
+    session.point_at(150, 700)?;
     session.look("vuota")?;
     session.call(Shortcut::Search, "spc")?;
     session.look("ricerca")?;
