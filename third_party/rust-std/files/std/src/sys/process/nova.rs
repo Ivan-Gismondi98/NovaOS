@@ -9,7 +9,7 @@ use nova_program::startup::{self, Kind};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::pipe::{self, Reader, Writer};
-use nova_rt::process::{self, Launch, Limits, Outcome, Program};
+use nova_rt::process::{self, Launch, Limits, Outcome, Priority, Program};
 
 use super::env::{CommandEnv, CommandEnvs, CommandResolvedEnvs};
 pub use crate::ffi::OsString as EnvKey;
@@ -134,6 +134,10 @@ impl Command {
     pub fn share_memory(&mut self, bytes: u64) {
         self.max_memory(bytes);
         self.share_pages = true;
+    }
+
+    pub fn in_background(&mut self) {
+        self.limits.priority = Priority::Background;
     }
 
     pub fn can_place(&mut self) {

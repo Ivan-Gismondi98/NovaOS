@@ -15,7 +15,9 @@ use nova_rt::ipc::{Channel, Handle, Message};
 
 pub use nova_permissions::Owner;
 pub use nova_preferences::protocol::{Refusal, Reply, Request, SERVICE};
-pub use nova_preferences::{Applications, Folders, Gestures, MAX_TEXT, Notifications, Preferences};
+pub use nova_preferences::{
+    Applications, Energy, Folders, Gestures, MAX_TEXT, Notifications, Preferences,
+};
 
 /// Chi risponde a un ingresso può dover attendere il servizio.
 const DOOR_TIMEOUT: Option<Duration> = Some(Duration::from_secs(90));

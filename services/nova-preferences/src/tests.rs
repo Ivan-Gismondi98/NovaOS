@@ -10,7 +10,7 @@ use nova_theme::{
 
 use crate::protocol::{Refusal, Reply, Request};
 use crate::{
-    Appearance, Applications, Component, Error, Folders, Gestures, Group, MAX_FAVORITES,
+    Appearance, Applications, Component, Energy, Error, Folders, Gestures, Group, MAX_FAVORITES,
     MAX_FOLDERS, MAX_MUTED, MAX_RECENT, MAX_TEXT, Movable, NOON, Notifications, Order, Preferences,
     ProfileError, TimeZone, Transparency, Unplaced, appearance,
 };
@@ -39,6 +39,7 @@ fn unusual() -> Preferences {
         sleep_after: Some(30),
         time_zone: TimeZone::find("Asia/Kathmandu").unwrap(),
         zoom: 150,
+        energy: Energy::Performance,
     }
 }
 
@@ -73,8 +74,23 @@ fn the_file_is_readable() {
          blocco-automatico = mai\n\
          spegni-schermo = 30\n\
          ingrandimento = 150%\n\
-         fuso-orario = Asia/Kathmandu\n"
+         fuso-orario = Asia/Kathmandu\n\
+         energia = prestazioni\n"
     );
+}
+
+#[test]
+fn efficiency_only_changes_an_automatic_transparency() {
+    let start = Preferences::default();
+    assert!(start.measures_transparency());
+    let saving = start.changed("energia = efficienza").unwrap();
+    assert_eq!(saving.energy, Energy::Efficiency);
+    assert!(!saving.measures_transparency());
+    let chosen = saving.changed("trasparenza = accesa").unwrap();
+    assert!(chosen.theme(false).transparency);
+    let fast = saving.changed("energia = prestazioni").unwrap();
+    assert!(fast.measures_transparency());
+    assert_eq!(start.changed("energia = gaming"), Err(Error::Value));
 }
 
 #[test]

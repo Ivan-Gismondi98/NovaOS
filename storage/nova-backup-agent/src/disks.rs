@@ -65,7 +65,8 @@ pub fn command(
         .env_clear()
         .stdin(Stdio::null())
         .folder(HOME, HOME, false)
-        .max_memory(MEMORY);
+        .max_memory(MEMORY)
+        .in_background();
     if let Some(control) = control {
         // L'utente non la vede, e non può contenere altro.
         let restored = Path::new(HOME).join(RESTORED);

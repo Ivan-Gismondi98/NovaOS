@@ -6,7 +6,7 @@ use core::time::Duration;
 use nova_rt::ipc::{Channel, Event, Handle, wait};
 use nova_rt::memory::SharedMemory;
 use nova_rt::process::{
-    Launch, Limits, Outcome, Priority, Process, Program, own_usage, usage, watch_memory,
+    Launch, Limits, Outcome, Priority, Process, Profile, Program, own_usage, usage, watch_memory,
 };
 use nova_rt::{Call, CallError, Rights};
 
@@ -80,6 +80,16 @@ fn check_usage(program: &Program) {
             .is_none_or(|(now, before)| now - before < Duration::from_mins(1)),
         "data modificata"
     );
+    // Né il profilo del sistema, neanche con un numero che non esiste.
+    for profile in Profile::ALL {
+        expect(nova_rt::set_profile(&child.0, profile), CallError::Rights);
+        expect(nova_rt::set_profile(&memory.0, profile), CallError::Handle);
+    }
+    expect(
+        raw(Call::SetProfile, [memory.0.raw(), 3, 0]),
+        CallError::Argument,
+    );
+    expect(raw(Call::SetProfile, [0, 0, 0]), CallError::Handle);
     ok(child.stop());
     let _ = wait_outcome(&child);
     expect(usage(&child.0), CallError::Closed);

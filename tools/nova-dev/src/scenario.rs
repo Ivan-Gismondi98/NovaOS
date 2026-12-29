@@ -860,6 +860,24 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "profili",
+        description: "tempo del lavoro in secondo piano secondo il profilo di sistema",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::None,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Profilo di sistema: Balanced",
+            "Profilo di sistema: Performance",
+            "Profilo di sistema: Efficiency",
+            "Profili provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "messaggi",
         description: "handle, eventi e messaggi tra programmi",
         program: Program::Kernel,
@@ -2947,8 +2965,12 @@ pub(crate) const ALL: &[Scenario] = &[
         exit_code: 0,
         messages: &[
             "Scrivania di mario",
+            "Profilo di sistema: Efficiency",
             "Scrivania terminata: exit code: 0",
+            // Il profilo finisce con la sessione di chi lo ha scelto.
+            "Profilo di sistema: Balanced",
             "Scrivania di anna",
+            "Profilo di sistema: Performance",
             "Scrivania terminata: exit code: 11",
             "Sistema chiuso",
             "Spegnimento del computer",

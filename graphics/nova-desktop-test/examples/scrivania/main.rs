@@ -443,6 +443,12 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.click_in(Role::Switch, "Ascoltare dal microfono")?;
     session.look("microfono-negato")?;
 
+    // Il kernel scrive nel registro il profilo che riceve.
+    session.click_in(Role::NavigationItem, "Schermi ed energia")?;
+    session.look("schermi")?;
+    session.click_in(Role::Radio, "Efficienza")?;
+    session.look("efficienza")?;
+
     // Gestire gli altri utenti richiede di nuovo la password.
     session.click_in(Role::NavigationItem, "Account")?;
     session.click_in(Role::TextField, "La tua password")?;
@@ -2106,6 +2112,10 @@ fn anna_settings(session: &mut Session) -> Outcome {
     session.look("scrivania")?;
     session.click_in(Role::Radio, "In basso")?;
     session.look("dock-in-basso")?;
+    session.click_in(Role::NavigationItem, "Schermi ed energia")?;
+    session.look("schermi")?;
+    session.touch_in(Role::Radio, "Prestazioni")?;
+    session.look("prestazioni")?;
 
     // Un tentativo sbagliato, poi la password nuova.
     session.click_in(Role::NavigationItem, "Account")?;
