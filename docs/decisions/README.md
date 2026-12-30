@@ -478,3 +478,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0327](0327-codice-in-comune-tra-i-processi.md) | Codice in comune tra i processi di un programma Linux | Da rivedere |
 | [0328](0328-terminali-creati-dai-programmi-linux.md) | Terminali creati dai programmi Linux | Da rivedere |
 | [0330](0330-programmi-con-molti-thread.md) | Programmi con molti thread: limiti, ora e risvegli | Da rivedere |
+| [0335](0335-suoni-piu-bassi-mentre-parla-il-lettore.md) | Suoni di sistema più bassi mentre parla il lettore dello schermo | Da rivedere |

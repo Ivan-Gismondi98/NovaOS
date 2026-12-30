@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 345 voci, 8 sono complete, 265 funzionano solo in QEMU e 72 sono da fare.
+Su 346 voci, 8 sono complete, 266 funzionano solo in QEMU e 72 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -49,7 +49,7 @@ Su 345 voci, 8 sono complete, 265 funzionano solo in QEMU e 72 sono da fare.
 | 10 | Rete | `███░░░░░░░` 35% | 0 | 15 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 91 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 19 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -394,7 +394,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - In ogni campo il testo si seleziona, copia, taglia e incolla, anche tra applicazioni diverse. Un'applicazione legge gli appunti solo quando è l'utente a incollare, o con il suo permesso.
 - Ctrl+Z annulla ciò che si è scritto, cancellato o incollato in un campo, e Ctrl+Y lo ripete. Nelle password non vale, per non conservare ciò che si è cancellato.
 - Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
-- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano con una voce naturale, o con una più semplice se il computer non è abbastanza potente, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale, e la voce naturale è stata ascoltata e approvata da una macchina virtuale su Windows. Con NOVA OS avviato direttamente su un computer fisico non è ancora stata provata. Con KVM comincia a parlare in meno di 300 millisecondi. Per ora i suoni di sistema non si abbassano mentre parla: quello di avvio può coprire le prime parole.
+- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano con una voce naturale, o con una più semplice se il computer non è abbastanza potente, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale, e la voce naturale è stata ascoltata e approvata da una macchina virtuale su Windows. Con NOVA OS avviato direttamente su un computer fisico non è ancora stata provata. Con KVM comincia a parlare in meno di 300 millisecondi. Mentre parla, i suoni di sistema si abbassano.
 
 ![La stessa scrivania di NOVA OS prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](docs/design/prototipo/nova-os-preferenze.jpg)
 
