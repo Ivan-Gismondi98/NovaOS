@@ -36,6 +36,7 @@ const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
 (async () => {
   check(MediaSource.isTypeSupported('video/webm; codecs="vp9"'), "VP9");
   check(!MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"'), "H.264");
+  check(MediaSource.isTypeSupported('video/mp4;codecs="vp09.00.41.08";width="1920";height="1080"'), "VP9 in MP4");
   const [small, large, sound] = await Promise.all(["pezzi-piccolo", "pezzi-grande", "pezzi-suono"].map(read));
   const source = new MediaSource();
   throws("InvalidStateError", () => source.addSourceBuffer("video/webm; codecs=vp9"));

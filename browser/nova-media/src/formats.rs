@@ -46,15 +46,26 @@ pub fn support(kind: &str) -> Support {
     }
 }
 
-/// Che cosa conterrà un film consegnato dalla pagina: immagini, suono. Assente se non si può riprodurre.
+/// Che cosa conterrà un film consegnato dalla pagina.
+pub(crate) struct Contents {
+    pub(crate) has_video: bool,
+    pub(crate) has_sound: bool,
+    pub(crate) is_mp4: bool,
+}
+
+/// Assente se non si può riprodurre.
 ///
 /// Qui il sito sceglie tra molte versioni secondo la risposta: si accetta solo ciò che si riproduce davvero.
-pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
+pub(crate) fn source_contents(kind: &str) -> Option<Contents> {
     let mut parts = kind.split(';').map(str::trim);
     let container = parts.next()?.to_ascii_lowercase();
-    if container != "video/webm" && container != "audio/webm" {
-        return None;
-    }
+    let (is_video, is_mp4) = match container.as_str() {
+        "video/webm" => (true, false),
+        "audio/webm" => (false, false),
+        "video/mp4" => (true, true),
+        "audio/mp4" => (false, true),
+        _ => return None,
+    };
     let mut contents = None;
     // Larghezza, altezza e immagini al secondo.
     let mut sizes = [None; 3];
@@ -72,8 +83,9 @@ pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
                 let mut found = (false, false);
                 for codec in value.split(',').map(str::trim) {
                     match codec {
-                        "opus" | "vorbis" => found.1 = true,
-                        "vp9" | "vp9.0" => found.0 = true,
+                        "opus" => found.1 = true,
+                        "vorbis" if !is_mp4 => found.1 = true,
+                        "vp9" | "vp9.0" if !is_mp4 => found.0 = true,
                         // Il primo numero è il profilo: quelli sopra lo zero hanno più colori di quanti se ne mostrano.
                         _ if codec.starts_with("vp09.00.") => found.0 = true,
                         _ => return None,
@@ -99,8 +111,14 @@ pub(crate) fn source_contents(kind: &str) -> Option<(bool, bool)> {
     {
         return None;
     }
-    let contents = contents.unwrap_or((container == "video/webm", true));
-    (container == "video/webm" || !contents.0).then_some(contents)
+    // Quasi tutti i film in MP4 contengono H.264: vale solo chi dice che cosa contiene.
+    let assumed = (!is_mp4).then_some((is_video, true));
+    let (has_video, has_sound) = contents.or(assumed)?;
+    (is_video || !has_video).then_some(Contents {
+        has_video,
+        has_sound,
+        is_mp4,
+    })
 }
 
 /// Dice se la pagina può consegnare un film di questo tipo, un tratto alla volta.

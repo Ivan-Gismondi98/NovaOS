@@ -565,12 +565,22 @@ fn what_can_be_played() {
 const SMALL: &[u8] = include_bytes!("file/pezzi-piccolo.webm");
 const LARGE: &[u8] = include_bytes!("file/pezzi-grande.webm");
 const TUNE: &[u8] = include_bytes!("file/pezzi-suono.webm");
+/// Gli stessi contenuti in frammenti di MP4.
+const SMALL_MP4: &[u8] = include_bytes!("file/pezzi-piccolo.mp4");
+const TUNE_MP4: &[u8] = include_bytes!("file/pezzi-suono.mp4");
 
-/// L'inizio di un file WebM, e i suoi tratti.
+/// L'inizio di un file, e i suoi tratti.
 fn cut(data: &[u8]) -> (&[u8], Vec<&[u8]>) {
-    let mark = [0x1F, 0x43, 0xB6, 0x75];
+    let is_mp4 = &data[4..8] == b"ftyp";
+    // In MP4 prima del nome c'è la misura.
+    let (mark, before) = if is_mp4 {
+        (*b"moof", 4)
+    } else {
+        ([0x1F, 0x43, 0xB6, 0x75], 0)
+    };
     let places: Vec<_> = (0..data.len() - 4)
         .filter(|place| data[*place..*place + 4] == mark)
+        .map(|place| place - before)
         .collect();
     let ends = places.iter().skip(1).copied().chain([data.len()]);
     let parts = places
@@ -590,10 +600,14 @@ struct Page {
 
 impl Page {
     fn new() -> Self {
+        Self::with("video/webm; codecs=\"vp9\"", "audio/webm; codecs=\"opus\"")
+    }
+
+    fn with(video: &str, sound: &str) -> Self {
         let source = Source::new();
         let test = Test::new(source.link().as_bytes(), false);
-        let video = source.add_buffer("video/webm; codecs=\"vp9\"").unwrap();
-        let sound = source.add_buffer("audio/webm; codecs=\"opus\"").unwrap();
+        let video = source.add_buffer(video).unwrap();
+        let sound = source.add_buffer(sound).unwrap();
         Self {
             test,
             source,
@@ -618,10 +632,23 @@ impl Page {
 
 #[test]
 fn a_page_can_give_a_film_in_pieces() {
+    give_in_pieces(&Page::new(), SMALL, TUNE);
+}
+
+#[test]
+fn a_page_can_give_pieces_of_mp4() {
+    let page = Page::with(
+        "video/mp4;codecs=\"vp09.00.21.08\";width=\"426\";height=\"240\"",
+        "audio/mp4; codecs=\"Opus\"",
+    );
+    give_in_pieces(&page, SMALL_MP4, TUNE_MP4);
+}
+
+fn give_in_pieces(page: &Page, film: &[u8], tune: &[u8]) {
     let _quiet = quiet();
-    let page = Page::new();
-    let (video, pictures) = cut(SMALL);
-    let (sound, notes) = cut(TUNE);
+    let (video, pictures) = cut(film);
+    let (sound, notes) = cut(tune);
+    assert!(pictures.len() > 1 && notes.len() > 1);
     page.source.append(page.video, video).unwrap();
     assert_eq!(page.count(|news| matches!(news, News::Known(_))), 0);
     page.source.append(page.sound, sound).unwrap();
@@ -844,7 +871,10 @@ fn a_page_cannot_give_too_much() {
 fn a_strange_page_never_stops_the_program() {
     let source = Source::new();
     let ids: Vec<_> = (0..20)
-        .filter_map(|_| source.add_buffer("video/webm; codecs=\"vp9,opus\""))
+        .filter_map(|index| {
+            let kind = ["webm", "mp4"][index % 2];
+            source.add_buffer(&format!("video/{kind}; codecs=\"vp09.00.10.08,opus\""))
+        })
         .collect();
     assert_eq!(ids.len(), 16);
     let test = Test::new(source.link().as_bytes(), false);
@@ -872,7 +902,7 @@ fn a_strange_page_never_stops_the_program() {
             6 => test.player.seek(time(dice(7))),
             7 => source.set_duration(time(dice(7))),
             _ => {
-                let mut data = FILM.to_vec();
+                let mut data = if id == ids[0] { FILM } else { SMALL_MP4 }.to_vec();
                 let place = dice(data.len() as u64) as usize;
                 data[place] ^= dice(256) as u8;
                 let _ = source.append(id, &data);
@@ -923,6 +953,11 @@ fn what_a_page_can_give() {
         ("video/mp4; codecs=\"avc1.42E01E\"", false),
         ("audio/mp4; codecs=\"mp4a.40.2\"", false),
         ("video/mp4; codecs=\"av01.0.08M.08\"", false),
+        ("video/mp4; codecs=\"vp09.00.41.08\"; width=1920", true),
+        ("audio/mp4; codecs=\"opus\"", true),
+        ("audio/mp4; codecs=\"vp09.00.41.08\"", false),
+        ("audio/mp4; codecs=\"vorbis\"", false),
+        ("video/mp4", false),
         ("video/webm", true),
         ("", false),
     ] {
