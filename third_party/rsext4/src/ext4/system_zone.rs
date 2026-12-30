@@ -79,10 +79,17 @@ impl SystemZoneMap {
         blocks: &[AbsoluteBN],
     ) -> Ext4Result<Self> {
         let mut zones = self.zones.to_vec();
-        zones.reserve(blocks.len());
+        // A journal has up to 262144 blocks, almost all contiguous: one zone
+        // for each would need megabytes, only to be merged by `finish`.
+        let mut run: Option<SystemZone> = None;
         for block in blocks {
-            zones.push(SystemZone::new(block.raw(), 1, Some(owner))?);
+            let zone = SystemZone::new(block.raw(), 1, Some(owner))?;
+            match &mut run {
+                Some(run) if run.end == zone.start => run.end = zone.end,
+                _ => zones.extend(run.replace(zone)),
+            }
         }
+        zones.extend(run);
         Self::finish(superblock.blocks_count(), zones)
     }
 

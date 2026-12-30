@@ -6,7 +6,7 @@ use nova_ui::core::{Rect, Role, SemanticNode};
 use rusty_settings::BackupContents;
 
 /// Byte della partizione creata da `tools/nova-dev`, `backups.rs`.
-const SIZE: u64 = 64 << 20;
+const SIZE: u64 = 140 << 30;
 const KEY: &str = "WWWW-WWWW-WWWW-WWWW-WWWW-WWWW-WWWW-WWWW-WWWW";
 /// Documenti di ogni utente, vedere `files.rs`.
 const DOCUMENTS: u32 = 6;
