@@ -33,12 +33,13 @@ Ogni volume ha un servizio dei file separato. Se si interrompe il gestore dei vo
 - Ciò che non era ancora permanente è perduto, come dopo uno spegnimento improvviso. In quel caso i file aperti in scrittura danno un errore finché non si riaprono, così chi stava salvando lo sa. Lo stesso vale per i file appena creati, per quelli già eliminati e per quelli bloccati.
 - Dopo cinque interruzioni ravvicinate il gestore rinuncia, e i canali si chiudono come prima.
 
-Il nuovo servizio controlla ciò che legge dalla memoria: posti, lunghezze e numeri errati si scartano. Nessuna chiamata nuova al kernel e nessuna dipendenza nuova. Un programma può tenere aperti 512 handle invece di 256, perché il servizio ne usa due per ognuno dei suoi 191 client.
+Il nuovo servizio controlla ciò che legge dalla memoria: posti, lunghezze e numeri errati si scartano. Nessuna chiamata nuova al kernel e nessuna dipendenza nuova. I client per volume passano da 511 a 500, perché ognuno occupa due dei 1024 handle del servizio.
 
 ## Conseguenze
 
 - **Se è il kernel a fermare il servizio i canali si chiudono come prima**: per esempio per un accesso alla memoria non valido o per lo stack esaurito. Nel codice Rust sicuro sono casi rari.
-- Ogni volume in uso occupa circa 200 KiB in più.
+- **Un programma con più di 64 file aperti su un volume perde il canale come prima**: conservarli tutti richiederebbe 8 MiB per volume.
+- Ogni volume in uso occupa circa mezzo MiB in più.
 - **I dischi esterni restano come prima**: possono sparire in ogni momento, e chi li usa se lo aspetta.
 - Se il disco scompare i canali si chiudono: ritrovare gli stessi file su un disco ricollegato non è sicuro.
 - Se a interrompersi è il gestore dei volumi, i file si perdono come prima.

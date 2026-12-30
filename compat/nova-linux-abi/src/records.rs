@@ -40,6 +40,8 @@ pub struct FileRecord {
     pub modified: u64,
     /// Utente e gruppo.
     pub owner: u32,
+    /// Nomi del file. Per una cartella, uno più di quelle che contiene e di quella che la contiene.
+    pub links: u32,
 }
 
 const BLOCK: u32 = 4096;
@@ -63,7 +65,7 @@ impl FileRecord {
         let mut words = [0; 18];
         words[0] = self.device.into();
         words[1] = self.node;
-        words[2] = 1;
+        words[2] = self.links.into();
         words[3] = u64::from(self.mode()) | owner << 32;
         words[4] = owner;
         words[6] = self.length;
@@ -84,7 +86,7 @@ impl FileRecord {
         let pair = |low: u32, high: u32| u64::from(low) | u64::from(high) << 32;
         let mut words = [0; 32];
         words[0] = pair(BASIC, BLOCK);
-        words[2] = pair(1, self.owner);
+        words[2] = pair(self.links, self.owner);
         words[3] = pair(self.owner, self.mode());
         words[4] = self.node;
         words[5] = self.length;
@@ -137,6 +139,7 @@ mod tests {
             length: 1000,
             modified: 1_800_000_000,
             owner: 1000,
+            links: 1,
         };
         let bytes: Vec<u8> = record
             .stat()

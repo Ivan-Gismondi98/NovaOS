@@ -250,8 +250,32 @@ fn the_system_draws_the_frame() {
         assert_eq!(client.take(FRAME), by_the_system);
         // Il programma chiede di disegnarla da sé.
         client.send(FRAME, 1, &[1]);
-        assert_eq!(client.take(FRAME), by_the_system);
+        if window == SURFACE {
+            // GTK insiste finché la risposta non è la sua.
+            assert_eq!(client.take(FRAME), [(0, vec![1])]);
+        } else {
+            assert_eq!(client.take(FRAME), by_the_system);
+        }
     }
+}
+
+/// Un puntatore animato chiede di continuo quando disegnare la prossima immagine.
+#[test]
+fn hidden_surfaces_follow_the_pace_of_a_screen() {
+    const CURSOR: u32 = 210;
+    const CALLBACK: u32 = 211;
+    let mut client = Client::with_window();
+    client.send(COMPOSITOR, 0, &[CURSOR]);
+    client.send(CURSOR, 3, &[CALLBACK]);
+    client.send(CURSOR, 6, &[]);
+    assert!(client.take(CALLBACK).is_empty());
+    let time = client.server.next_time().unwrap();
+    assert!(time > NOW && time < NOW + Duration::from_millis(20));
+    assert!(!client.server.advance(NOW));
+    assert!(client.server.advance(time));
+    client.collect();
+    assert_eq!(client.take(CALLBACK).len(), 1);
+    assert_eq!(client.server.next_time(), None);
 }
 
 /// Chi copia e incolla da una connessione senza finestre.

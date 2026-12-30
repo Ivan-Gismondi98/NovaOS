@@ -1345,6 +1345,8 @@ const CRAFT_CHOICES: [&str; 4] = [
     "microfono nega",
 ];
 
+const VSCODIUM_SETTINGS: &str = r#"{"workbench.startupEditor": "none", "workbench.reduceMotion": "on",
+"chat.disableAIFeatures": true, "workbench.secondarySideBar.defaultVisibility": "hidden"}"#;
 const CLAUDE_CODE_SETTINGS: &str = r#"{"hasCompletedOnboarding":true,"theme":"light"}"#;
 const CLAUDE_CODE_CHOICES: &str = "nova-permessi 1\n\
                                    1000 standard claude-code rete nega\n\
@@ -1600,7 +1602,7 @@ fn prepare_desktop<'a>(
             if index == crafts::PDFCRAFT {
                 install_documents(&content, &[LETTER])?;
             }
-            if index == crafts::RSCODE {
+            if index >= crafts::RSCODE {
                 install_documents(&content, &[])?;
             }
             let choices = content.join("permessi");
@@ -1612,6 +1614,17 @@ fn prepare_desktop<'a>(
                 format!("nova-permessi 1\n{}", lines.concat()),
             )?;
             add_translator(directory, &linux::translator()?)?;
+            if index == crafts::VSCODIUM {
+                // Con il processore imitato la barra che si muove finché la pagina iniziale non è pronta occupa tutto il
+                // tempo, e la pagina non lo è mai.
+                let home = format!(
+                    "utenti/1000/applicazioni/standard/{}/codium/User",
+                    craft.name
+                );
+                let home = content.join(home);
+                fs::create_dir_all(&home)?;
+                fs::write(home.join("settings.json"), VSCODIUM_SETTINGS)?;
+            }
             craft_favorite = format!("preferita = {}\n", craft.name);
             (&[(1001, DEEP_BLUE)][..], craft_favorite.as_str())
         }
@@ -2729,7 +2742,7 @@ pub(crate) fn check_craft(directory: &Path, index: usize) -> Result<(), Error> {
         crafts::GRIDCRAFT => ("Book1.xlsx", &["cat", "--csv"][..], "2\n3\n5\n"),
         crafts::DECKCRAFT => ("Presentation1.deckcraft", &["info"][..], "\"Nova\""),
         crafts::NOTEPADRR => ("Untitled 1.txt", &[][..], "Nova"),
-        crafts::RSCODE => ("lettera.txt", &[][..], "Nova "),
+        crafts::RSCODE | crafts::VSCODIUM => ("lettera.txt", &[][..], "Nova "),
         // Il file aperto non cambia.
         _ => return Ok(()),
     };
@@ -2883,6 +2896,8 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let expected = [
         "NOVA servizio-escluso errato fallita",
         "NOVA servizio-escluso enorme fallita",
+        // Senza una scheda di rete.
+        "NOVA servizio-escluso ora-di-rete fallita",
         "NOVA servizio-escluso orfano fallita",
         "NOVA servizio-escluso vuoto fallita",
         "NOVA sistema-ripartito sistema riuscita",

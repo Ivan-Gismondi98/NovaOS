@@ -240,7 +240,7 @@ impl Linux {
         let count = local.send(data, files)?;
         // Un altro thread può attendere la risposta.
         self.files.count(open, 0);
-        self.files.changed.set(true);
+        self.files.moved.borrow_mut().push(open);
         Ok(count as u64)
     }
 

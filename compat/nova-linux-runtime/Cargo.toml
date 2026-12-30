@@ -26,6 +26,7 @@ nova-net-client = { path = "../../network/nova-net-client" }
 nova-program = { path = "../../userland/nova-program" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-terminal-client = { path = "../../terminal/nova-terminal-client" }
+nova-terminal-host = { path = "../../terminal/nova-terminal-host" }
 
 [lints]
 workspace = true

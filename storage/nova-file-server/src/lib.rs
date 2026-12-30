@@ -21,7 +21,11 @@ pub use locks::MAX_LOCKS;
 use saved::{Board, Losses};
 
 /// File e cartelle aperti da ogni client.
-pub const MAX_OPEN: usize = 64;
+pub const MAX_OPEN: usize = 1024;
+/// Quelli che un client può sempre aprire. Gli altri solo se tutti insieme non superano [`MAX_ALL`], perché la memoria del
+/// servizio è poca.
+pub const ASSURED: usize = 64;
+pub const MAX_ALL: usize = 8192;
 
 /// Memoria condivisa con un client, che la può modificare in ogni momento.
 pub trait Memory {
@@ -71,6 +75,8 @@ pub struct Server<F> {
     /// Elementi creati dopo l'ultimo `sync`.
     new: BTreeSet<Node>,
     locks: Locks,
+    /// File e cartelle aperti da tutti i client.
+    open: usize,
     /// Client ricevuti finora.
     clients: u64,
     /// Ci sono modifiche che uno spegnimento potrebbe annullare.
@@ -89,6 +95,7 @@ impl<F: FileSystem> Server<F> {
             uses: BTreeMap::new(),
             new: BTreeSet::new(),
             locks: Locks::default(),
+            open: 0,
             clients: 0,
             changed: false,
             failed: false,
@@ -148,7 +155,7 @@ impl<F: FileSystem> Server<F> {
             id: self.clients,
             root: info.node,
             access,
-            files: alloc::vec![None; MAX_OPEN],
+            files: Vec::new(),
         })
     }
 
@@ -169,7 +176,7 @@ impl<F: FileSystem> Server<F> {
             return None;
         }
         self.hold(saved.root);
-        let mut files = Vec::with_capacity(MAX_OPEN);
+        let mut files = Vec::with_capacity(saved.files.len());
         for file in saved.files {
             let Some(saved::File {
                 mut file,
@@ -184,6 +191,7 @@ impl<F: FileSystem> Server<F> {
                 || losses.is_removed(file.node)
                 || losses.is_changed && (file.access.write || is_new)
                 || self.files.info(file.node).is_err();
+            self.open += 1;
             if !file.is_lost {
                 self.hold(file.node);
             }
@@ -200,8 +208,11 @@ impl<F: FileSystem> Server<F> {
 
     pub fn disconnect(&mut self, client: Client) {
         self.locks.disconnect(client.id);
-        let files = client.files.into_iter().flatten();
-        for file in files.filter(|file| !file.is_lost) {
+        for file in client.files.into_iter().flatten() {
+            self.open -= 1;
+            if file.is_lost {
+                continue;
+            }
             let _ = self.let_go(file.node);
         }
         let _ = self.let_go(client.root);
@@ -221,6 +232,7 @@ impl<F: FileSystem> Server<F> {
         {
             return Outcome::Reply(if matches!(request, Request::Close { .. }) {
                 *slot = None;
+                self.open -= 1;
                 Reply::Done
             } else {
                 Reply::Error(FileError::Device.into())
@@ -271,6 +283,7 @@ impl<F: FileSystem> Server<F> {
             Request::Close { file } => {
                 let slot = client.files.get_mut(file as usize);
                 let node = slot.and_then(Option::take).ok_or(Error::Closed)?.node;
+                self.open -= 1;
                 let mut others = client.files.iter().flatten();
                 let is_last = others.all(|other| other.node != node);
                 self.locks.close(node, client.id, file, is_last);
@@ -381,8 +394,12 @@ impl<F: FileSystem> Server<F> {
         if !client.access.contains(access) {
             return Err(Error::Denied);
         }
-        let index = client.files.iter().position(Option::is_none);
-        let index = index.ok_or(Error::Limit)?;
+        let files = &client.files;
+        let free = files.iter().position(Option::is_none);
+        let index = free.unwrap_or(files.len());
+        if index >= MAX_OPEN || index >= ASSURED && self.open >= MAX_ALL {
+            return Err(Error::Limit);
+        }
         let mut info = match self.find(client.root, path) {
             Ok(_) if create_new => return Err(FileError::Exists.into()),
             Err(Error::File(FileError::NotFound)) if create || create_new => {
@@ -407,12 +424,17 @@ impl<F: FileSystem> Server<F> {
             info = self.files.info(info.node)?;
         }
         self.hold(info.node);
-        client.files[index] = Some(OpenFile {
+        self.open += 1;
+        let file = Some(OpenFile {
             node: info.node,
             access,
             append,
             is_lost: false,
         });
+        match client.files.get_mut(index) {
+            Some(slot) => *slot = file,
+            None => client.files.push(file),
+        }
         Ok(Reply::Opened {
             file: index as u32,
             info,

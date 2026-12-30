@@ -9,7 +9,7 @@ use nova_file_protocol::{
     Access, Bytes, Error, Lock, Options, Reply, Request, Scope, Transfer, entries,
 };
 use nova_file_server::saved::{self, Board, Stage};
-use nova_file_server::{Client, MAX_LOCKS, MAX_OPEN, Memory, Outcome, Server};
+use nova_file_server::{ASSURED, Client, MAX_ALL, MAX_LOCKS, MAX_OPEN, Memory, Outcome, Server};
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, SECTOR};
 use nova_vfs::{Error as FileError, FileSystem, Kind, Position};
 
@@ -539,6 +539,36 @@ fn open_files_have_a_limit() {
 }
 
 #[test]
+fn many_clients_share_a_larger_limit() {
+    let (server, _, mut user) = start();
+    user.open(CREATE, "file");
+    let mut users: Vec<_> = (0..MAX_ALL / MAX_OPEN)
+        .map(|_| User::new(&server))
+        .collect();
+    let mut total = 1;
+    for user in &mut users {
+        while total < MAX_ALL
+            && matches!(user.try_open(Options::READ, "file"), Reply::Opened { .. })
+        {
+            total += 1;
+        }
+    }
+    assert_eq!(total, MAX_ALL);
+    // Chi ne ha pochi può ancora aprirne.
+    for _ in 1..ASSURED {
+        user.open(Options::READ, "file");
+    }
+    assert_eq!(
+        user.try_open(Options::READ, "file"),
+        Reply::Error(Error::Limit)
+    );
+    server
+        .borrow_mut()
+        .disconnect(users.pop().expect("client").client);
+    user.open(Options::READ, "file");
+}
+
+#[test]
 fn disk_errors_are_remembered() {
     let (server, disk, mut user) = start();
     let file = user.open(CREATE, "file");
@@ -877,4 +907,25 @@ fn stages_belong_to_one_client() {
     kept.save(&server, &[&user, &user]);
     let stages = [0, 1, 2].map(|place| kept.board.stage(place));
     assert_eq!(stages, [Stage::Free, Stage::Busy, Stage::Free]);
+}
+
+#[test]
+fn a_client_with_many_files_is_not_found_again() {
+    let (server, disk, mut user) = start();
+    let kept = Kept::new(&disk);
+    let mut files: Vec<_> = (0..=ASSURED).map(|_| user.open(CREATE, "file")).collect();
+    assert_eq!(user.ask(Request::Sync), Reply::Done);
+    kept.save(&server, &[&user]);
+    // Un file dimenticato lascerebbe il suo numero a un altro.
+    assert!(kept.restart(1).1[0].is_none());
+
+    let last = files.pop().unwrap();
+    assert_eq!(user.ask(Request::Close { file: last }), Reply::Done);
+    assert_eq!(user.ask(Request::Sync), Reply::Done);
+    kept.save(&server, &[&user]);
+    let mut user = kept.restart(1).1.remove(0).unwrap();
+    // Il conto dei file aperti continua, e chiuderli tutti lo riporta a zero.
+    for file in files {
+        assert_eq!(user.ask(Request::Close { file }), Reply::Done);
+    }
 }

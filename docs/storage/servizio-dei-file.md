@@ -34,8 +34,9 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 
 | Risorsa | Limite |
 |---|---|
-| File aperti per canale | 64 |
-| Canali serviti insieme | 191 |
+| File aperti per canale | 1024, quanti ne può avere un programma per Linux |
+| File aperti da tutti insieme | 8192. Chi ne ha meno di 64 può aprirne comunque |
+| Canali serviti insieme | 500 |
 | Blocchi per canale | 128 |
 | Percorso | 960 byte |
 | Memoria condivisa | Una per canale, fino a 4 MiB |
@@ -54,7 +55,7 @@ Il gestore dei volumi lo riavvia, e le applicazioni ritrovano i file aperti senz
 - la richiesta che era in corso riceve un errore;
 - se c'erano modifiche non ancora permanenti, i file aperti in scrittura danno un errore finché non si chiudono e si riaprono. Così un'applicazione che stava salvando lo sa, e può ripetere.
 
-Le modifiche recenti non ancora permanenti si perdono, come dopo uno spegnimento improvviso. Non vale per i dischi esterni, né se è il kernel a fermare il servizio. I motivi sono nella decisione [0332](../decisions/0332-file-che-sopravvivono-al-servizio.md).
+Le modifiche recenti non ancora permanenti si perdono, come dopo uno spegnimento improvviso. Non vale per i dischi esterni, né se è il kernel a fermare il servizio, né per chi ha più di 64 file aperti sullo stesso volume. I motivi sono nella decisione [0332](../decisions/0332-file-che-sopravvivono-al-servizio.md).
 
 Il 29 dicembre 2026 un utente vero aveva perso l'accesso ai file aperti: per eliminarne uno grande la libreria ne elencava in memoria ogni blocco, e lo spazio finiva. Anche quella causa è corretta: vedere [`rsext4-0008`](../../third_party/README.md).
 

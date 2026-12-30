@@ -9,14 +9,14 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::{Cell, UnsafeCell};
 use core::ops::Range;
-use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 
 use nova_linux_abi::{Access, Areas, Errno, PAGE, round_up};
 use nova_rt::placed::{SharedPages, remove};
 use nova_rt::{MAX_SHARED_PAGES, PLACED_END, PlacedAccess};
 
-use crate::memory::{Memory, READ_WRITE, encode, outside, overlap};
+use crate::memory::{Memory, READ, READ_WRITE, encode, outside, overlap};
 use crate::threads::Lock;
 
 /// Fine degli indirizzi per il programma. Da qui in poi ci sono le finestre.
@@ -58,6 +58,34 @@ fn close(window: &Range<u64>) {
     }
 }
 
+/// Mette in una finestra le prime `size` byte di `pages`.
+fn open(pages: &SharedPages, size: u64) -> Result<Range<u64>, Errno> {
+    let new = WINDOWS.with(|areas| {
+        let start = areas.find_free(size).map_err(|_| Errno::NoMemory)?;
+        areas.insert(start..start + size, READ_WRITE);
+        Ok(start..start + size)
+    })?;
+    let access = PlacedAccess {
+        read: true,
+        write: true,
+        execute: false,
+    };
+    let result = pages.place(0, new.start as usize, size as usize, access);
+    if result.is_err() {
+        WINDOWS.with(|areas| drop(areas.remove(&new)));
+        return Err(Errno::NoMemory);
+    }
+    Ok(new)
+}
+
+/// Toglie una finestra e ne libera gli indirizzi.
+fn discard(window: &Range<u64>) {
+    if !window.is_empty() {
+        close(window);
+        WINDOWS.with(|areas| drop(areas.remove(window)));
+    }
+}
+
 /// Le finestre di questo processo, che avrà anche una sua copia: le toglie [`close_copied`].
 pub(crate) fn windows() -> Vec<u64> {
     WINDOWS.with(|areas| {
@@ -92,7 +120,7 @@ pub(crate) struct MemoryFile {
 impl Drop for MemoryFile {
     fn drop(&mut self) {
         let (start, end) = self.window.get();
-        self.drop_window(&(start..end));
+        discard(&(start..end));
     }
 }
 
@@ -119,13 +147,6 @@ impl MemoryFile {
         &self.pages
     }
 
-    fn drop_window(&self, window: &Range<u64>) {
-        if !window.is_empty() {
-            close(window);
-            WINDOWS.with(|areas| drop(areas.remove(window)));
-        }
-    }
-
     /// Inizio della finestra, che comprende almeno i primi `end` byte del contenuto.
     fn window(&self, end: u64) -> Result<u64, Errno> {
         let (start, last) = self.window.get();
@@ -140,25 +161,9 @@ impl MemoryFile {
         let size = needed
             .max(SMALLEST_WINDOW)
             .max((2 * (last - start)).min(LONGEST + PAGE));
-        let new = WINDOWS.with(|areas| {
-            let start = areas.find_free(size).map_err(|_| Errno::NoMemory)?;
-            areas.insert(start..start + size, READ_WRITE);
-            Ok(start..start + size)
-        })?;
-        let access = PlacedAccess {
-            read: true,
-            write: true,
-            execute: false,
-        };
-        let result = self
-            .pages
-            .place(0, new.start as usize, size as usize, access);
-        if result.is_err() {
-            WINDOWS.with(|areas| drop(areas.remove(&new)));
-            return Err(Errno::NoMemory);
-        }
+        let new = open(&self.pages, size)?;
         self.window.set((new.start, new.end));
-        self.drop_window(&(start..last));
+        discard(&(start..last));
         Ok(new.start)
     }
 
@@ -238,6 +243,30 @@ impl MemoryFile {
     }
 }
 
+/// Contenuto di un file che non cambia, in memoria una volta sola per tutti i processi dell'applicazione. Il kernel non
+/// permette più a nessuno di modificarlo, quindi può contenere codice.
+pub(crate) struct Fixed(pub(crate) SharedPages);
+
+impl Fixed {
+    /// `read` riempie tutto il contenuto.
+    pub(crate) fn new(
+        length: u64,
+        read: impl FnOnce(&mut [u8]) -> Result<(), Errno>,
+    ) -> Result<Self, Errno> {
+        let size = round_up(length).filter(|size| (1..=LONGEST).contains(size));
+        let size = size.ok_or(Errno::TooLarge)?;
+        let pages = SharedPages::new().map_err(|_| Errno::NoMemory)?;
+        let window = open(&pages, size)?;
+        let start = ptr::with_exposed_provenance_mut(window.start as usize);
+        // SAFETY: la finestra è appena nata, tutta scrivibile, e la conosce solo questa funzione.
+        let result = read(unsafe { slice::from_raw_parts_mut(start, length as usize) });
+        discard(&window);
+        result?;
+        pages.seal().map_err(|_| Errno::NoMemory)?;
+        Ok(Self(pages))
+    }
+}
+
 /// Indirizzi in cui il programma vede un file.
 pub(crate) struct View {
     pub(crate) range: Range<u64>,
@@ -245,14 +274,17 @@ pub(crate) struct View {
     file: Option<Rc<MemoryFile>>,
     /// Posizione nel file.
     position: u64,
+    /// Mostra [`Fixed`]: per scriverci serve una copia.
+    pub(crate) is_fixed: bool,
 }
 
 impl View {
-    pub(crate) fn copied(range: Range<u64>) -> Self {
+    pub(crate) fn copied(range: Range<u64>, is_fixed: bool) -> Self {
         Self {
             range,
             file: None,
             position: 0,
+            is_fixed,
         }
     }
 }
@@ -296,7 +328,44 @@ impl Memory {
             range,
             file: Some(Rc::clone(file)),
             position,
+            is_fixed: false,
         });
+        Ok(())
+    }
+
+    /// Mostra una parte di un file che non cambia, senza scrittura. Dopo la fine del file ci sono zeri.
+    pub(crate) fn show_fixed(
+        &mut self,
+        fixed: &Fixed,
+        position: u64,
+        range: Range<u64>,
+        access: Access,
+    ) -> Result<(), Errno> {
+        self.remove(&range)?;
+        let size = length(&range) as usize;
+        let result = fixed
+            .0
+            .place(position / PAGE, range.start as usize, size, encode(access));
+        result.map_err(|_| Errno::NoMemory)?;
+        self.areas.insert_present(range.clone(), access);
+        self.views.push(View::copied(range, true));
+        Ok(())
+    }
+
+    /// Dà al programma una copia propria di ciò che in `range` mostra un file che non cambia. È leggibile e scrivibile.
+    pub(crate) fn copy_fixed(&mut self, range: &Range<u64>) -> Result<(), Errno> {
+        let views = self.views.iter().filter(|view| view.is_fixed);
+        let parts: Vec<_> = views
+            .map(|view| view.range.start.max(range.start)..view.range.end.min(range.end))
+            .filter(|part| !part.is_empty())
+            .collect();
+        for part in parts {
+            self.protect(&part, READ)?;
+            let content = self.read(part.start, length(&part))?.to_vec();
+            self.add(part.clone(), READ_WRITE)?;
+            self.write(part.start, length(&part))?
+                .copy_from_slice(&content);
+        }
         Ok(())
     }
 
@@ -307,11 +376,12 @@ impl Memory {
         }
         let split = |view: &View| {
             let start = view.range.start;
-            let (file, position) = (view.file.clone(), view.position);
+            let (file, position, is_fixed) = (view.file.clone(), view.position, view.is_fixed);
             outside(&view.range, range).map(move |part| View {
                 position: position + (part.start - start),
                 file: file.clone(),
                 range: part,
+                is_fixed,
             })
         };
         self.views = self.views.iter().flat_map(split).collect();

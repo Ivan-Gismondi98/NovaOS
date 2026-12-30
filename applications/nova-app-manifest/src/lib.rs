@@ -37,7 +37,7 @@ pub const PREVIOUS_KEY: &str = "chiave-precedente";
 /// Chiavi precedenti, al massimo.
 pub const MAX_PREVIOUS_KEYS: usize = 8;
 /// MiB che un'applicazione per Linux può chiedere per sé.
-pub const MEMORY: RangeInclusive<u32> = 128..=2048;
+pub const MEMORY: RangeInclusive<u32> = 128..=4096;
 /// Byte del nome mostrato e dell'editore.
 const MAX_TITLE: usize = 64;
 /// Byte della descrizione e del motivo di un permesso.
@@ -481,7 +481,7 @@ mod tests {
         let windows = format!("{BASE}ambiente = linux\nfinestre = sì\n");
         let parse = |line: &str| Manifest::parse(&format!("{windows}{line}\n"));
         assert_eq!(Manifest::parse(&windows).unwrap().memory, None);
-        for value in [128, 1024, 2048] {
+        for value in [128, 1024, 4096] {
             assert_eq!(
                 parse(&format!("memoria = {value}")).unwrap().memory,
                 Some(value)
@@ -489,7 +489,7 @@ mod tests {
         }
         let terminal = format!("{BASE}ambiente = linux\nterminale = sì\nmemoria = 512\n");
         assert_eq!(Manifest::parse(&terminal).unwrap().memory, Some(512));
-        for value in ["127", "2049", "-1", "1 GiB", ""] {
+        for value in ["127", "4097", "-1", "1 GiB", ""] {
             assert_eq!(
                 parse(&format!("memoria = {value}")),
                 Err(Error::Line(7)),

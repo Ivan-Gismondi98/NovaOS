@@ -59,6 +59,9 @@ const NO_MEMORY: u32 = 2;
 
 type Outcome<T = ()> = Result<T, Failure>;
 
+/// Tra un'immagine e l'altra di chi non è visibile.
+const FRAME_TIME: Duration = Duration::from_micros(16_667);
+const MAX_LATE: usize = 1024;
 /// Lato di un'immagine, al massimo.
 const MAX_SIDE: i32 = 8192;
 /// Superfici una dentro l'altra, al massimo.
@@ -87,6 +90,8 @@ pub struct Server<F> {
     /// Numero dell'ultima offerta degli appunti.
     pub(crate) last_offer: u32,
     pub(crate) pastes: VecDeque<F>,
+    /// Attese di chi disegna senza essere visibile, con il momento in cui finiscono.
+    late: VecDeque<(Duration, u32)>,
     pub(crate) drag: Option<Drag>,
 }
 
@@ -130,6 +135,7 @@ impl<F> Default for Server<F> {
             selection: None,
             last_offer: LAST,
             pastes: VecDeque::new(),
+            late: VecDeque::new(),
             drag: None,
         }
     }
@@ -414,8 +420,11 @@ impl<F> Server<F> {
                 self.decorate(new);
                 Ok(())
             }
+            // GTK ripete la richiesta finché la risposta non è quella che si aspetta: qui conta solo fermarlo, perché
+            // il titolo lo disegna comunque NOVA OS.
             Object::Frame if code == 1 => {
-                self.decorate(id);
+                let wanted = arguments.number()?;
+                self.send(Event::new(id, 0).number(wanted));
                 Ok(())
             }
             Object::ShapeManager if code == 1 || code == 2 => {
@@ -916,7 +925,8 @@ impl<F> Server<F> {
         self.show(id, damage)
     }
 
-    /// Dopo un cambiamento: apre la finestra, la ridisegna o avvisa subito chi non è visibile.
+    /// Dopo un cambiamento: apre la finestra o la ridisegna. Chi non è visibile prosegue al ritmo di uno schermo: con una
+    /// risposta immediata un puntatore animato occuperebbe tutto il tempo del programma.
     fn show(&mut self, id: u32, damage: Rect) -> Outcome {
         let surface = self.surface(id)?;
         let has_picture = surface.picture.is_some();
@@ -964,9 +974,13 @@ impl<F> Server<F> {
                 if matches!(&self.surface(id)?.role, Role::Window(window) if window.is_open) {
                     self.surface(id)?.callbacks = callbacks;
                 } else {
-                    let time = self.milliseconds();
-                    for callback in callbacks {
-                        self.finish_callback(callback, time);
+                    let time = self.now + FRAME_TIME;
+                    let late = callbacks.into_iter().map(|callback| (time, callback));
+                    self.late.extend(late);
+                    while self.late.len() > MAX_LATE {
+                        if let Some((_, callback)) = self.late.pop_front() {
+                            self.finish_callback(callback, self.milliseconds());
+                        }
                     }
                 }
             }
@@ -1484,6 +1498,23 @@ impl<F> Server<F> {
             self.configure(surface);
         }
         self.damage(surface, Rect::sized(MAX_SIDE, MAX_SIDE));
+    }
+
+    /// Quando va chiamata [`Self::advance`].
+    #[must_use]
+    pub fn next_time(&self) -> Option<Duration> {
+        self.late.front().map(|(time, _)| *time)
+    }
+
+    /// Avvisa chi non è visibile che può preparare la prossima immagine. Vero se c'era qualcuno.
+    pub fn advance(&mut self, now: Duration) -> bool {
+        self.now = now;
+        let mut is_changed = false;
+        while let Some((_, callback)) = self.late.pop_front_if(|(time, _)| *time <= now) {
+            self.finish_callback(callback, now.as_millis() as u32);
+            is_changed = true;
+        }
+        is_changed
     }
 
     /// L'ultima immagine di una finestra è sullo schermo: le sue parti possono preparare la prossima.

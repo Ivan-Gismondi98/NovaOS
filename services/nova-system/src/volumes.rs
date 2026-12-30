@@ -17,7 +17,7 @@ use nova_startup::Child;
 use nova_startup::Resources;
 
 /// Pagine del gestore, comprese quelle dei servizi dei file.
-pub(crate) const PAGES: u64 = 6800;
+pub(crate) const PAGES: u64 = 6900;
 const STACK_PAGES: u32 = 64;
 /// Supera il tempo che il gestore concede ai servizi dei file.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);

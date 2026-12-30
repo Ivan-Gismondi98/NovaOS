@@ -93,8 +93,9 @@ fn tell_crossed(_: usize) {
     }
 }
 
-/// Il servizio dei file ne tiene due per ognuno dei suoi 191 client: il canale e la memoria condivisa.
-const MAX_OPEN_HANDLES: usize = 512;
+const MAX_HANDLES: usize = 256;
+/// Handle e oggetti per chi può avere [`nova_abi::MANY_THREADS`] thread: programmi grandi, che si scambiano molta memoria.
+const MANY_HANDLES: usize = 1024;
 
 pub(crate) fn init() {
     nova_hal::set_user_handlers(calls::handle, on_return, on_invalid);
@@ -157,7 +158,12 @@ pub(crate) fn load(
 pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, ProcessError> {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-    let mut handles = HandleTable::new(MAX_OPEN_HANDLES);
+    let limit = if launch.max_threads > nova_abi::PROCESS_THREADS {
+        MANY_HANDLES
+    } else {
+        MAX_HANDLES
+    };
+    let mut handles = HandleTable::new(limit);
     let handle = match launch.capability {
         Some(capability) => handles.insert(capability).map_err(ProcessError::Handle)?,
         None => 0,
@@ -171,7 +177,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         _charge: launch.charge,
         area_start: image.area_start,
         handles: Lock::new(handles),
-        account: Account::new(),
+        account: Account::with_limit(limit),
         threads: Lock::new(Vec::with_capacity(1)),
         thread_count: AtomicUsize::new(1),
         max_threads: launch.max_threads as usize,

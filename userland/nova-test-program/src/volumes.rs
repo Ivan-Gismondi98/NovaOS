@@ -24,7 +24,7 @@ const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
 /// Pagine del gestore e dei servizi che avvia.
 const STACK_PAGES: u32 = 64;
 /// Pagine del gestore, comprese quelle dei servizi dei file.
-const PAGES: u64 = 6800;
+const PAGES: u64 = 6900;
 
 /// Gestore dei volumi in esecuzione.
 pub(crate) struct Manager {

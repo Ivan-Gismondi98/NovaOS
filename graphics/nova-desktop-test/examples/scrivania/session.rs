@@ -100,7 +100,7 @@ const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
 /// Le applicazioni vere di ArtCraft, al cui posto qui si apre Appunti.
-pub(crate) const CRAFTS: [(&str, &str); 20] = [
+pub(crate) const CRAFTS: [(&str, &str); 21] = [
     ("wordcraft", "WordCraft"),
     ("gridcraft", "GridCraft"),
     ("deckcraft", "DeckCraft"),
@@ -121,6 +121,7 @@ pub(crate) const CRAFTS: [(&str, &str); 20] = [
     ("craft-anything", "Craft Anything"),
     ("notepadrr", "NotepadRR"),
     ("rscode", "RSCode"),
+    ("codium", "VSCodium"),
 ];
 /// Claude Code vero, al cui posto qui si apre una shell finta.
 pub(crate) const CLAUDE_CODE: &str = "claude-code";
@@ -2738,7 +2739,7 @@ impl Session {
         let mut favorites = self.state.applications().favorites().iter();
         let minutes = if self.is_natural_voice {
             NATURAL_VOICE_MINUTES
-        } else if favorites.any(|name| [BROWSER, "rscode"].contains(&name.as_str())) {
+        } else if favorites.any(|name| [BROWSER, "rscode", "codium"].contains(&name.as_str())) {
             MANY_MINUTES
         } else {
             MINUTES

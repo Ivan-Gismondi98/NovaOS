@@ -45,8 +45,10 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 const IDLE: Duration = Duration::from_secs(1);
 /// ...o comunque dopo questo tempo dalla prima.
 const LONGEST: Duration = Duration::from_secs(5);
-/// Uno degli oggetti di un'attesa è il canale del proprietario.
-pub(crate) const MAX_CLIENTS: usize = MAX_WAIT - 1;
+/// Il servizio può avere 1024 handle, e ne usa due per ogni client: il canale e la memoria condivisa.
+pub(crate) const MAX_CLIENTS: usize = 500;
+// Uno degli oggetti di un'attesa è il canale del proprietario.
+const _: () = assert!(MAX_CLIENTS < MAX_WAIT);
 
 /// Codici di uscita.
 const NOT_MOUNTED: u32 = 1;

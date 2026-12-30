@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use nova_file_protocol::Access;
 use nova_vfs::Node;
 
-use crate::{Client, MAX_OPEN, Memory, OpenFile, Server};
+use crate::{ASSURED, Client, Memory, OpenFile, Server};
 
 const HEAD: usize = 4096;
 /// Elementi rimossi che trovano posto nella prima pagina.
@@ -22,8 +22,8 @@ const TOO_MANY: u16 = u16::MAX;
 
 /// Byte di un file aperto: elemento e caratteristiche.
 const FILE: usize = 16;
-/// Byte di un client: momento, diritti e cartella, poi i suoi file.
-const CLIENT: usize = 16 + MAX_OPEN * FILE;
+/// Byte di un client: momento, diritti, se ha altri file oltre a questi, e cartella, poi i suoi primi [`ASSURED`] file.
+const CLIENT: usize = 16 + ASSURED * FILE;
 
 const USED: u8 = 1;
 const READ: u8 = 1 << 1;
@@ -109,6 +109,9 @@ impl<M: Memory> Board<M> {
     pub fn save_client<F>(&self, place: usize, client: &Client, server: &Server<F>) {
         let mut data = vec![0; CLIENT];
         data[1] = client.access.to_byte();
+        // Chi ne ha di più non si ritrova: un numero dimenticato potrebbe passare a un altro file.
+        let others = client.files.iter().skip(ASSURED);
+        data[2] = others.flatten().next().is_some().into();
         data[8..16].copy_from_slice(&client.root.0.to_le_bytes());
         let places = data[16..].as_chunks_mut::<FILE>().0;
         for (place, file) in places.iter_mut().zip(&client.files) {
@@ -152,6 +155,9 @@ impl<M: Memory> Board<M> {
     pub(crate) fn client(&self, place: usize) -> Option<Saved> {
         let mut data = vec![0; CLIENT];
         self.0.read(position(place), &mut data);
+        if data[2] != 0 {
+            return None;
+        }
         let node = |data: &[u8]| {
             let number = data.first_chunk().copied().unwrap_or_default();
             Node(u64::from_le_bytes(number))
