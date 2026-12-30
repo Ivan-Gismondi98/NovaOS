@@ -508,6 +508,24 @@ pub(crate) fn check_video(directory: &Path) -> Result<(), Error> {
     .into())
 }
 
+/// Il film che Brave mostra ha una nota sola, un la: si deve sentire per almeno un secondo. In emulazione si interrompe,
+/// quindi conta quante volte al secondo il suono sale sopra lo zero in ogni decimo.
+pub(crate) fn check_film(directory: &Path) -> Result<(), Error> {
+    const TENTH: usize = 4800;
+    let frames = read_played(directory)?;
+    let is_note = |part: &&[Frame]| {
+        let rises = part
+            .windows(2)
+            .filter(|pair| pair[0][0] < 0 && pair[1][0] >= 0);
+        (43..=45).contains(&rises.count())
+    };
+    let count = frames.chunks(TENTH).filter(is_note).count();
+    if count < 10 {
+        return Err(format!("nota del film per {count} decimi di secondo").into());
+    }
+    Ok(())
+}
+
 /// Dalla scheda audio non deve uscire nulla.
 pub(crate) fn check_silence(directory: &Path) -> Result<(), Error> {
     let played = fs::read(played(directory))?;

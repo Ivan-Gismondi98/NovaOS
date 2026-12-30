@@ -540,6 +540,7 @@ pub(crate) const CHECKS_OF_CRAFTS: [Check; crafts::CRAFTS.len()] = [
     check_craft::<18>,
     check_craft::<19>,
     check_craft::<20>,
+    check_craft::<21>,
 ];
 
 pub(crate) fn check_claude_code(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
@@ -690,6 +691,7 @@ fn run(
         }
         // Un programma di altri disegna a modo suo: conta che lo schermo cambi, e poi resti fermo.
         ["cambia", name, points] => user.see_change(name, points.parse()?),
+        ["scorre", name, points] => user.see_motion(name, points.parse()?),
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),
         ["tre-dita-su", x, y] => user.swipe(3, (x.parse()?, y.parse()?)),

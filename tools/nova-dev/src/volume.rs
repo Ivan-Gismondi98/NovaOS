@@ -1338,11 +1338,12 @@ const RECIPE_PERMISSIONS: &str = "permesso = rete: Cerca ricette nuove.\n\
                                   permesso = microfono: Scrive le ricette sotto dettatura.\n";
 
 /// Senza il permesso per gli appunti, perché Ctrl+V deve funzionare lo stesso.
-const CRAFT_CHOICES: [&str; 4] = [
+const CRAFT_CHOICES: [&str; 5] = [
     "documenti consenti",
     "modifica-documenti consenti",
     "appunti nega",
     "microfono nega",
+    "rete consenti",
 ];
 
 const VSCODIUM_SETTINGS: &str = r#"{"workbench.startupEditor": "none", "workbench.reduceMotion": "on",
@@ -2755,6 +2756,7 @@ pub(crate) fn check_craft(directory: &Path, index: usize) -> Result<(), Error> {
         crafts::DECKCRAFT => ("Presentation1.deckcraft", &["info"][..], "\"Nova\""),
         crafts::NOTEPADRR => ("Untitled 1.txt", &[][..], "Nova"),
         crafts::RSCODE | crafts::VSCODIUM => ("lettera.txt", &[][..], "Nova "),
+        crafts::BRAVE => ("Ricevuta perché.txt", &[][..], "Hai speso 12 €."),
         // Il file aperto non cambia.
         _ => return Ok(()),
     };

@@ -279,13 +279,27 @@ fn check_descriptors() -> io::Result<()> {
         "spazio del disco: {space:?}"
     );
 
-    // I dischi non hanno collegamenti.
+    // I dischi non hanno collegamenti. Uno verso ciò che non esiste è un appunto, e dura quanto il programma.
+    use std::os::unix::fs::symlink;
     for result in [
         fs::hard_link(path, "lavoro/altro"),
-        std::os::unix::fs::symlink(path, "lavoro/altro"),
+        symlink(path, "lavoro/altro"),
     ] {
         assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
     }
+    // Chromium pretende che la sua cartella temporanea sia privata.
+    assert_eq!(fs::metadata("lavoro")?.permissions().mode() & 0o777, 0o700);
+    let link = "lavoro/blocco";
+    symlink("nova-1", link)?;
+    assert_eq!(fs::read_link(link)?.to_str(), Some("nova-1"));
+    let again = symlink("nova-2", link).unwrap_err();
+    assert_eq!(again.kind(), ErrorKind::AlreadyExists);
+    assert!(fs::symlink_metadata(link)?.is_symlink());
+    assert_eq!(fs::read(link).unwrap_err().kind(), ErrorKind::NotFound);
+    let is_link = |entry: std::io::Result<fs::DirEntry>| entry.unwrap().file_name() == "blocco";
+    assert!(fs::read_dir("lavoro")?.any(is_link));
+    fs::remove_file(link)?;
+    assert!(fs::symlink_metadata(link).is_err());
 
     let pages = fs::read_to_string("/proc/self/statm")?;
     let pages: Vec<u64> = pages
@@ -416,8 +430,16 @@ fn map_files() -> io::Result<()> {
     let (used, rest) = pages.content().split_at(expected.len() - end);
     assert!(used == &expected[end..] && rest.iter().all(|byte| *byte == 0));
     drop(pages);
-    // Le modifiche condivise non sono possibili: meglio un errore che dati persi.
+    // Le modifiche condivise non sono possibili: meglio un errore che dati persi. Chi può scrivere nel file con altre
+    // chiamate non lo vedrebbe cambiare.
     assert_eq!(code(map(READ | WRITE, SHARED, 0)), 19);
+    let writable = File::options()
+        .read(true)
+        .write(true)
+        .open("lavoro/righe.txt")?;
+    let place = writable.as_raw_fd();
+    let shared = Pages::map(ptr::null_mut(), PAGE, READ, SHARED, place, 0);
+    assert_eq!(code(shared), 19);
     assert_eq!(code(map(READ | WRITE | EXECUTE, PRIVATE, 0)), 13);
     assert_eq!(code(map(READ, PRIVATE, 100)), 22);
     Ok(())
