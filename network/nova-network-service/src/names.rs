@@ -24,10 +24,6 @@ pub(crate) struct Question {
 }
 
 /// Esito di una domanda. `None` se il nome non ha indirizzi, o se non si è potuto sapere.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "vive solo il tempo di essere consegnato"
-)]
 pub(crate) enum Found {
     Addresses(Option<Addresses>),
     Keys(Option<Keys>),

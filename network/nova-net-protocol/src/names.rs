@@ -161,10 +161,6 @@ impl<'a> Order<'a> {
 
 const _: () = assert!(2 + MAX_NAME <= MAX_LENGTH && 2 + 16 * MAX_ADDRESSES <= MAX_LENGTH);
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "vive solo il tempo di essere scritta o letta"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// Numero della domanda e indirizzi del nome. `None` se non ne ha, o se il server non ha risposto.
