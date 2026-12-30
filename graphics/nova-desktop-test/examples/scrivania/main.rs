@@ -1468,7 +1468,6 @@ fn mario_engines(session: &mut Session) -> Outcome {
         "Non sei entrato - ",
         "altro-motore",
     )?;
-    session.line("attendi Motore solo per banca.prova");
     session.click_in(Role::Button, "Indietro")?;
     session.browse("Nessuno ti segue - ")?;
     session.look("motore-di-prima")

@@ -1233,7 +1233,7 @@ impl Browser {
 
     /// Al posto di una pagina è arrivato un file: si torna a quella di prima.
     fn leave_visit(&mut self, tab: u32) {
-        let is_empty = self.inside(tab, |browser| {
+        let is_only_for_it = self.inside(tab, |browser| {
             let tab = &mut browser.tab;
             (tab.is_loading, tab.is_stopped) = (false, false);
             (tab.waiting, tab.visit, tab.opened) = (None, None, None);
@@ -1248,10 +1248,10 @@ impl Browser {
                 browser.show(Shown::Start);
             }
             browser.describe();
-            is_empty
+            is_empty && browser.tab.opener.is_some()
         });
         // Una scheda aperta solo per il file.
-        if is_empty == Some(true) && tab >= OWN_TABS && self.order.len() > 1 {
+        if is_only_for_it == Some(true) && self.order.len() > 1 {
             self.close_tab(tab);
         }
     }
@@ -1363,9 +1363,6 @@ impl Browser {
                 self.engine.is_ready = true;
                 if let Some(start) = self.engine.started {
                     println!("Motore pronto in {:?}", start.elapsed());
-                }
-                if let Duty::Site(site) = &self.engine.duty {
-                    println!("Motore solo per {site}");
                 }
                 self.give_all_cookies();
                 self.send(self.choices.shield.command());

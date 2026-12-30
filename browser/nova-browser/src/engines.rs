@@ -386,6 +386,8 @@ impl Browser {
             self.board(number);
             self.engine.duty = duty;
             self.engine.failure = None;
+            // Il registro del sistema non deve dire quale.
+            println!("Motore riservato a un sito");
             number
         });
         self.board(number);

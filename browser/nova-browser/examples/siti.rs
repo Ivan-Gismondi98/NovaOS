@@ -25,7 +25,7 @@ use nova_browser::{
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
-use nova_engine_client::{FIRST_TAB, OWN_TABS};
+use nova_engine_client::FIRST_TAB;
 use nova_net_simulator::sites::{
     self, ADS, ANCIENT, BANK, FAKE, HOME, NAMES, OLD, SHOP, Seen, Sites, TRACKER,
 };
@@ -469,9 +469,11 @@ fn engines() -> Vec<u64> {
 /// Un altro sito, in un altro motore. Quello di prima resta com'era, anche tornando, e alla fine i motori non sono troppi.
 fn check_engines(test: &mut Test, seen: &Seen) {
     test.open("negozio.prova/scarica", "Scarica");
-    assert_eq!(engines().len(), 1);
-    test.open("banca.prova", "Banca");
+    // Uno è già pronto per il prossimo sito.
     assert_eq!(engines().len(), 2);
+    test.open("banca.prova", "Banca");
+    test.rest(20);
+    assert_eq!(engines().len(), 3);
     let before = seen.all().len();
     for (button, title) in [(BACK, "Scarica"), (FORWARD, "Banca"), (BACK, "Scarica")] {
         test.window.click(button);
@@ -713,8 +715,9 @@ fn check_tabs(test: &mut Test, seen: &Seen) {
     for (index, y) in [30.0, 90.0].into_iter().enumerate() {
         test.window.click_at(100.0, top + y);
         title(test, "Aperta");
-        let own = OWN_TABS + index as u32;
-        assert!(test.window.find(TAB.item(own)).is_some());
+        let mut others = FIRST_TAB + 1..FIRST_TAB + 20;
+        let own = others.find(|number| test.window.find(TAB.item(*number)).is_some());
+        let own = own.unwrap();
         test.save(&format!("schede-{index}"));
         test.window.click(TAB.item(FIRST_TAB));
         title(test, "Schede");

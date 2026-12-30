@@ -87,6 +87,8 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
         )
     }))
     .with_choices(file.clone())
+    // Le immagini non dipendono da quanti sono.
+    .with_engines(3)
     .with_cookies(Safe {
         folder: own,
         key: [1; KEY].into(),

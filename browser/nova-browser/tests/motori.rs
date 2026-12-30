@@ -428,3 +428,28 @@ fn the_user_can_keep_sites_together() {
     // Un tasto qualsiasi non deve fermarsi in una scheda senza motore.
     test.window.key(0x04, Modifiers::default());
 }
+
+#[test]
+fn a_tab_opened_only_for_a_file_closes() {
+    let mut test = Test::new(3);
+    test.window.visit(SHOP);
+    test.arrive(0, SHOP, false);
+    let count = test.window.nodes().len();
+    let tab = OWN_TABS;
+    test.tell(0, [Event::Opened(tab), Event::Tab(tab), visit(SHOP, true)]);
+    let host = "negozio.it".into();
+    test.tell(
+        0,
+        [Event::Download {
+            number: 1,
+            tab,
+            host,
+            name: "a.zip".into(),
+            length: None,
+        }],
+    );
+    assert!(test.commands(0).contains(&Command::Close(tab)));
+    assert_eq!(test.window.address(), SHOP);
+    test.window.click(nova_browser::CANCEL);
+    assert_eq!(test.window.nodes().len(), count);
+}
