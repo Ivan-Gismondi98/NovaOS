@@ -1380,6 +1380,11 @@ fn mario_visits(session: &mut Session) -> Outcome {
         ("negozio.prova/router", "Raggiunti: 0 - ", "router"),
         ("negozio.prova/calcolo", "Calcolo riuscito - ", "calcolo"),
         (
+            "negozio.prova/lingua",
+            "Lingua it-IT 05/01/2026 12.345,6 true true - ",
+            "lingua",
+        ),
+        (
             "negozio.prova/fuso",
             "Fuso America/New_York 300,240 06:00:00 - ",
             "fuso",
