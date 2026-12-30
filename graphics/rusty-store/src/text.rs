@@ -67,9 +67,11 @@ pub(crate) fn explain(failure: &Failure, title: &str) -> String {
             return "Solo un amministratore può installare applicazioni.".into();
         }
         Failure::Download(reason) => return format!("«{title}» non è arrivata. {reason}"),
-        Failure::Stopped => return "Installazione annullata.".into(),
+        Failure::Stopped => return format!("Installazione di «{title}» annullata."),
         Failure::Unavailable => {
-            return format!("«{title}» non si è installata. Riprova tra poco.");
+            return format!(
+                "«{title}» non si è installata: un servizio non risponde. Riprova tra poco. Se continua, esci e accedi di nuovo."
+            );
         }
         Failure::Refused(refusal) => refusal,
     };
@@ -86,8 +88,8 @@ pub(crate) fn explain(failure: &Failure, title: &str) -> String {
         Refusal::Needed(name) => format!("«{name}» ha bisogno della versione installata."),
         Refusal::Limit => "Ci sono troppe applicazioni: rimuovine una dalle Impostazioni.".into(),
         Refusal::Full => "Lo spazio sul disco non basta.".into(),
-        Refusal::Busy => "Un altro amministratore sta installando qualcosa. Riprova tra poco.".into(),
-        Refusal::Denied => "Il permesso è scaduto: riscrivi la password.".into(),
+        Refusal::Busy => "Ce ne sono già troppe in arrivo. Riprova quando ne finisce una.".into(),
+        Refusal::Denied => "Il permesso è scaduto: chiedila di nuovo.".into(),
         Refusal::NotFound | Refusal::Request | Refusal::Unavailable => "Riprova tra poco.".into(),
     };
     format!("«{title}» non si è installata. {reason}")

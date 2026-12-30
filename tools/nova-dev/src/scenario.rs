@@ -2005,6 +2005,8 @@ pub(crate) const ALL: &[Scenario] = &[
             "Scaricata e installata: motore",
             "Scaricata e installata: disegno",
             "Scaricata e installata: editor",
+            "Due applicazioni grandi installate insieme",
+            "Un'altra applicazione grande installata",
             "Applicazioni aggiornate",
             "Nessun altro accesso",
             "Sistema chiuso",

@@ -11,7 +11,9 @@ use std::rc::Rc;
 
 use nova_app_manifest::Version;
 use nova_package::{Author, File, Fingerprint, PublicKey, SecretKey, build, hand_over};
-use nova_packages::{Error, NEW, OLD, Packages, Proposal, Refusal, SWAP, Storage};
+use nova_packages::{
+    Error, INCOMING, MAX_INCOMING, NEW, OLD, Packages, Proposal, Refusal, SWAP, Storage,
+};
 
 /// `None` indica una cartella.
 type Tree = BTreeMap<String, Option<Vec<u8>>>;
@@ -225,11 +227,11 @@ fn pack(
 type Outcome = Result<(), Error<Broken>>;
 
 fn install(packages: &mut Packages<Memory>, sample: &Sample) -> Outcome {
-    packages.begin(&sample.head)?;
+    packages.begin(0, &sample.head)?;
     for part in sample.content.chunks(3) {
-        packages.receive(part)?;
+        packages.receive(0, part)?;
     }
-    packages.commit(sample.key).map(|_| ())
+    packages.commit(0, sample.key).map(|_| ())
 }
 
 fn refused<T>(refusal: Refusal) -> Result<T, Error<Broken>> {
@@ -251,27 +253,27 @@ fn an_application_is_installed_updated_and_removed() {
     let memory = Memory::default();
     let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
     let first = sample("editor", "1.0.0", "", 1);
-    let proposal = packages.begin(&first.head).unwrap();
+    let proposal = packages.begin(0, &first.head).unwrap();
     assert_eq!(proposal.author, Author::New);
     assert_eq!(proposal.previous, None);
     assert_eq!(proposal.content_length, first.content.len() as u64);
-    assert_eq!(packages.commit(first.key), refused(Refusal::Content));
-    packages.receive(&first.content).unwrap();
+    assert_eq!(packages.commit(0, first.key), refused(Refusal::Content));
+    packages.receive(0, &first.content).unwrap();
     assert_eq!(
-        packages.commit(key(2).public()),
+        packages.commit(0, key(2).public()),
         refused(Refusal::Publisher)
     );
-    packages.commit(first.key).unwrap();
+    packages.commit(0, first.key).unwrap();
 
     let second = sample("editor", "1.1.0", "", 1);
-    let proposal = packages.begin(&second.head).unwrap();
+    let proposal = packages.begin(0, &second.head).unwrap();
     assert_eq!(proposal.author, Author::Known);
     assert_eq!(proposal.previous, Version::parse("1.0.0"));
     assert_eq!(
-        packages.begin(&second.head).err(),
+        packages.begin(0, &second.head).err(),
         refused::<Proposal>(Refusal::Order).err()
     );
-    packages.cancel().unwrap();
+    packages.cancel(0).unwrap();
     install(&mut packages, &second).unwrap();
     assert_eq!(packages.installed()[0].key, Some(second.key));
 
@@ -373,24 +375,27 @@ fn a_key_can_be_replaced() {
         assert_eq!(install(&mut packages, &stranger), publisher);
         if !skips {
             assert_eq!(
-                packages.begin(&second.head).unwrap().author,
+                packages.begin(0, &second.head).unwrap().author,
                 Author::Successor
             );
-            packages.receive(&second.content).unwrap();
-            assert_eq!(packages.commit(second.key), Ok(Author::Successor));
+            packages.receive(0, &second.content).unwrap();
+            assert_eq!(packages.commit(0, second.key), Ok(Author::Successor));
             // La vecchia chiave non vale più, nemmeno dopo un riavvio.
             let update = sample("editor", "1.1.1", "", 1);
             assert_eq!(install(&mut packages, &update), publisher);
             packages = Packages::open(memory, SYSTEM, project()).unwrap();
             assert_eq!(install(&mut packages, &update), publisher);
-            assert_eq!(packages.begin(&second.head).unwrap().author, Author::Known);
-            packages.cancel().unwrap();
+            assert_eq!(
+                packages.begin(0, &second.head).unwrap().author,
+                Author::Known
+            );
+            packages.cancel(0).unwrap();
         }
         assert_eq!(
-            packages.begin(&third.head).unwrap().author,
+            packages.begin(0, &third.head).unwrap().author,
             Author::Successor
         );
-        packages.cancel().unwrap();
+        packages.cancel(0).unwrap();
         install(&mut packages, &third).unwrap();
         assert_eq!(packages.installed()[0].key, Some(third.key));
         assert_eq!(
@@ -410,12 +415,12 @@ fn altered_content_is_abandoned() {
     let mut long = sample("editor", "1.0.0", "", 1);
     long.content.push(0);
     assert_eq!(install(&mut packages, &long), refused(Refusal::Content));
-    assert_eq!(packages.commit(long.key), refused(Refusal::Order));
+    assert_eq!(packages.commit(0, long.key), refused(Refusal::Order));
     assert!(memory.tree().is_empty());
     let mut head = sample("editor", "1.0.0", "", 1).head;
     head[60] ^= 1;
     assert!(matches!(
-        packages.begin(&head),
+        packages.begin(0, &head),
         Err(Error::Refused(Refusal::Package(_)))
     ));
 }
@@ -595,4 +600,71 @@ fn an_interruption_never_leaves_half_an_application() {
     for name in [NEW, OLD, SWAP] {
         assert!(!new.contains_key(name));
     }
+}
+
+#[test]
+fn packages_can_arrive_together() {
+    let memory = Memory::default();
+    let mut packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    let samples: Vec<_> = (0..MAX_INCOMING)
+        .map(|place| sample(&format!("app-{place}"), "1.0.0", "", 1))
+        .collect();
+    for (place, sample) in samples.iter().enumerate() {
+        packages.begin(place, &sample.head).unwrap();
+    }
+    assert_eq!(
+        packages.begin(MAX_INCOMING, &samples[0].head).err(),
+        Some(Error::Refused(Refusal::Order))
+    );
+    // Un byte per volta a ognuno.
+    for index in 0..samples[0].content.len() {
+        for (place, sample) in samples.iter().enumerate() {
+            packages
+                .receive(place, &sample.content[index..=index])
+                .unwrap();
+        }
+    }
+    // Uno si annulla, un altro è alterato: i rimanenti non se ne accorgono.
+    packages.cancel(0).unwrap();
+    assert_eq!(packages.receive(1, b"altro"), refused(Refusal::Content));
+    for (place, sample) in samples.iter().enumerate().skip(2).rev() {
+        packages.commit(place, sample.key).unwrap();
+    }
+    let names: Vec<_> = versions(&packages)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let expected: Vec<_> = (2..MAX_INCOMING)
+        .map(|place| format!("app-{place}"))
+        .collect();
+    assert_eq!(names, expected);
+    let is_left = |tree: &Tree| tree.keys().any(|path| path.starts_with(INCOMING));
+    assert!(!is_left(&memory.tree()));
+
+    // Il posto si riusa. Ciò che resta dopo un'interruzione si elimina.
+    packages.begin(0, &samples[0].head).unwrap();
+    packages.begin(1, &samples[1].head).unwrap();
+    assert!(is_left(&memory.tree()));
+    let packages = Packages::open(memory.clone(), SYSTEM, project()).unwrap();
+    assert_eq!(versions(&packages).len(), MAX_INCOMING - 2);
+    assert!(!is_left(&memory.tree()));
+}
+
+#[test]
+fn the_same_application_can_arrive_twice() {
+    let mut packages = Packages::open(Memory::default(), SYSTEM, project()).unwrap();
+    let (old, new) = (
+        sample("editor", "1.0.0", "", 1),
+        sample("editor", "2.0.0", "", 1),
+    );
+    for (place, sample) in [&old, &new].into_iter().enumerate() {
+        packages.begin(place, &sample.head).unwrap();
+        packages.receive(place, &sample.content).unwrap();
+    }
+    packages.commit(1, new.key).unwrap();
+    let version = packages.installed()[0].manifest.version;
+    assert_eq!(
+        packages.commit(0, old.key),
+        refused(Refusal::Older(version))
+    );
 }

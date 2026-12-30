@@ -90,6 +90,8 @@ struct World {
     /// Ciò che succede quando si ascolta un suono.
     outcome: Option<Outcome>,
     user: Option<User>,
+    /// Installa senza password.
+    is_trusted: bool,
     /// Presenti finché vale il permesso di gestirli.
     users: Option<Vec<User>>,
     /// Password attuale e nuova, come chieste al servizio.
@@ -215,6 +217,10 @@ impl Services for Fake {
         user.ok_or_else(|| world.fault.unwrap_or("nessuno").into())
     }
 
+    fn asks_password(&mut self) -> bool {
+        !self.0.borrow().is_trusted
+    }
+
     fn ask(&mut self, question: &Question<'_>) {
         let text = |text: &str| text.to_owned();
         self.0.borrow_mut().asked = Some(match *question {
@@ -228,6 +234,7 @@ impl Services for Fake {
             Question::SetRole { name, role } => (format!("ruolo {name}"), format!("{role:?}")),
             Question::Replace { name, password } => (format!("sostituisci {name}"), text(password)),
             Question::Delete { name } => (text("elimina"), text(name)),
+            Question::SetAsksPassword(asks) => (text("chiedi"), asks.to_string()),
         });
     }
 
@@ -1821,6 +1828,39 @@ fn an_administrator_creates_users() {
     window.world.borrow_mut().users.as_mut().unwrap().push(luca);
     window.answer(Ok(()));
     assert!(window.has("luca") && !window.has("Nuovo utente"));
+}
+
+#[test]
+fn an_administrator_can_install_without_the_password() {
+    let mut window = account(rusty_settings::Role::Administrator);
+    let switch = "Chiedi la password per installare da RustyStore";
+    window.click(Role::Switch, switch);
+    window.click(Role::Button, "Non chiedere");
+    assert_eq!(window.asked(), None);
+    window.fill(&[("La tua password", "sbagliata")]);
+    window.enter();
+    let expected = ("amministra".into(), "sbagliata".into());
+    assert_eq!(window.asked(), Some(expected));
+    window.answer(Err(Refusal::Wrong));
+    assert!(window.has("Installare senza password?"));
+    assert!(window.has("riscrivi la tua password"));
+    window.fill(&[("La tua password", "quella di mario")]);
+    window.enter();
+    window.asked().unwrap();
+    window.world.borrow_mut().users = Some(Vec::new());
+    window.answer(Ok(()));
+    assert_eq!(window.asked(), Some(("chiedi".into(), "false".into())));
+    window.answer(Ok(()));
+    assert!(!window.has("Installare senza password?"));
+    assert!(window.has("si installa senza password"));
+
+    window.click(Role::Switch, switch);
+    assert!(window.has("Chiedere la password?"));
+    window.click(Role::Button, "Annulla");
+    assert!(window.has("si installa senza password"));
+
+    let mut window = account(rusty_settings::Role::Standard);
+    assert!(!window.has(switch));
 }
 
 #[test]

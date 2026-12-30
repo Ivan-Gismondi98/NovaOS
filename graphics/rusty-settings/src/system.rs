@@ -610,6 +610,21 @@ impl Services for System {
         }
     }
 
+    fn asks_password(&mut self) -> bool {
+        let Some(identity) = &self.identity else {
+            return true;
+        };
+        match identity.ask(&IdentityRequest::AsksPassword, TIMEOUT) {
+            Ok((IdentityReply::Answer(answer), _)) => answer,
+            Err(IdentityError::Refused(_)) => true,
+            _ => {
+                // Come per `user`.
+                self.identity = None;
+                true
+            }
+        }
+    }
+
     fn ask(&mut self, question: &Question<'_>) {
         let request = match *question {
             Question::ChangePassword { old, new } => IdentityRequest::ChangePassword { old, new },
@@ -629,6 +644,7 @@ impl Services for System {
             },
             Question::Replace { name, password } => IdentityRequest::SetPassword { name, password },
             Question::Delete { name } => IdentityRequest::DeleteUser { name },
+            Question::SetAsksPassword(asks) => IdentityRequest::SetAsksPassword(asks),
         };
         self.is_administering = !matches!(
             question,

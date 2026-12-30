@@ -123,7 +123,7 @@ impl Page {
 }
 
 /// Nome, altre parole con cui la si può cercare, e pagina.
-const SETTINGS: [(&str, &str, Page); 51] = [
+const SETTINGS: [(&str, &str, Page); 52] = [
     (
         "Modalità chiara o scura",
         "aspetto notte giorno automatica",
@@ -315,6 +315,11 @@ const SETTINGS: [(&str, &str, Page); 51] = [
     (
         "Cambia password",
         "account utente sicurezza accesso blocco",
+        Page::Account,
+    ),
+    (
+        "Installa senza password",
+        "rustystore applicazioni amministratore chiedi scaricare account",
         Page::Account,
     ),
     (

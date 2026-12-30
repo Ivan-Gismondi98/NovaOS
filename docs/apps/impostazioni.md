@@ -76,6 +76,20 @@ I permessi li sceglie chi usa l'applicazione. Le notifiche e la GPU, meno delica
 
 Formato e controlli: [Pacchetti](pacchetti.md). Le scelte sono nella [decisione 0241](../decisions/0241-applicazioni-da-un-file.md).
 
+## Installare senza password
+
+![Impostazioni di NOVA OS: la domanda prima di installare senza password, e RustyStore che aggiorna senza chiederla](../design/prototipo/nova-os-senza-password.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
+Nella pagina «Account» un amministratore trova «Chiedi la password per installare da RustyStore», acceso all'inizio. Spegnerlo richiede la password una volta: da quel momento [RustyStore](rustystore.md) installa e aggiorna senza chiederla.
+
+- Vale solo per chi lo sceglie. Un utente standard non può installare in nessun caso.
+- Per rimuovere un'applicazione, installarne una da un file, gestire gli utenti e aggiornare il sistema la password serve ancora.
+- Chi trova aperta la tua sessione può installare applicazioni per tutti: la pagina lo dice prima di confermare. Conviene bloccare lo schermo quando ci si allontana.
+
+I motivi sono nella [decisione 0341](../decisions/0341-installare-senza-password.md).
+
 ## Rete
 
 ![Pagina Rete delle Impostazioni: un amministratore ha reso privata la rete e bloccato un'applicazione; un altro utente lo vede ma non può cambiarlo](../design/prototipo/nova-os-rete.jpg)

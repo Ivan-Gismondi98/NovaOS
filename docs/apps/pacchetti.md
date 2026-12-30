@@ -144,7 +144,9 @@ sessione <── canale di amministrazione ── pacchetti
 2. Il programma mostra all'utente nome, editore, chiave e permessi, e intanto invia il contenuto. Il servizio confronta ogni file con la sua impronta.
 3. L'utente accetta quella chiave e l'applicazione prende il proprio posto.
 
-- Il biglietto vale una volta sola e per un minuto. Il canale che se ne ottiene permette di cominciare operazioni per 5 minuti.
+- Il biglietto vale una volta sola e per un minuto. Il canale che se ne ottiene permette di cominciare operazioni per 5 minuti. Finché i dati arrivano la scadenza si sposta: ciò che è stato confermato insieme si installa anche con una rete lenta.
+- **Possono arrivare cinque pacchetti insieme**, uno per canale. Ognuno ha una propria cartella provvisoria e prende il suo posto da solo. Chi chiude il canale abbandona solo il proprio. I motivi sono nella [decisione 0340](../decisions/0340-installazioni-insieme.md).
+- Chi ha scelto di [non riscrivere la password](impostazioni.md#installare-senza-password) riceve un canale che installa ma non rimuove.
 - Senza quel canale una sessione può soltanto leggere l'elenco delle applicazioni, anche se l'utente è un amministratore.
 - **Un identificativo resta di chi l'ha usato per primo**, anche dopo la rimozione: i pacchetti con un'altra chiave vengono rifiutati, se quella precedente non l'ha autorizzata.
 - Una versione precedente viene rifiutata, così come la rimozione di un'applicazione di cui un'altra ha bisogno.
@@ -155,9 +157,9 @@ Nel [registro delle operazioni](../services/registro-delle-operazioni.md) compai
 
 ## Prove
 
-Su Linux: ogni bit alterato e ogni file interrotto dell'intestazione vengono rifiutati, così come una chiave sostituita, percorsi pericolosi, manifesti errati e cartelle con collegamenti. L'installazione, l'aggiornamento e la rimozione si interrompono in ogni punto.
+Su Linux: ogni bit alterato e ogni file interrotto dell'intestazione vengono rifiutati, così come una chiave sostituita, percorsi pericolosi, manifesti errati e cartelle con collegamenti. L'installazione, l'aggiornamento e la rimozione si interrompono in ogni punto. Cinque pacchetti arrivano un byte per volta a ciascuno, mentre uno si annulla e uno è alterato.
 
-In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro. Lo scenario `caratteri` rifiuta caratteri alterati, incompleti, di altri o guasti sul disco, poi li installa, li aggiorna e li rimuove mentre le applicazioni li usano. Lo scenario `impostazioni-applicazioni` ripete l'installazione con la [pagina delle Impostazioni](impostazioni.md#installare-applicazioni).
+In QEMU, scenario `pacchetti`: un amministratore installa due applicazioni collegate, ne avvia una, la aggiorna, accetta una nuova chiave e la rimuove. Vengono rifiutati un pacchetto alterato, uno con un'altra firma, uno con la chiave sostituita, un biglietto già usato, la rimozione senza password, il sesto pacchetto insieme agli altri e ogni modifica senza autorizzazione. Alla fine Linux controlla disco e registro. Lo scenario `caratteri` rifiuta caratteri alterati, incompleti, di altri o guasti sul disco, poi li installa, li aggiorna e li rimuove mentre le applicazioni li usano. Lo scenario `impostazioni-applicazioni` ripete l'installazione con la [pagina delle Impostazioni](impostazioni.md#installare-applicazioni).
 
 ## Limiti attuali
 

@@ -1261,6 +1261,13 @@ where
         )
     }
 
+    /// Metadata blocks changed since the last commit. Each has a copy in memory,
+    /// and every operation clones them all: callers should [`Self::sync`] before
+    /// they become many.
+    pub fn uncommitted_blocks(&self) -> usize {
+        self.device.uncommitted_blocks()
+    }
+
     pub fn sync(&mut self) -> Ext4Result<()> {
         self.ensure_mounted("sync:unmounted")?;
         if self.options.readonly {

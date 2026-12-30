@@ -458,12 +458,14 @@ fn mario_settings(session: &mut Session) -> Outcome {
 
     // Gestire gli altri utenti richiede di nuovo la password.
     session.click_in(Role::NavigationItem, "Account")?;
-    session.click_in(Role::TextField, "La tua password")?;
+    // Può essere più in basso di ciò che si vede, come il pulsante che segue.
+    session.reach(Role::TextField, "La tua password")?;
     session.look("altri-utenti")?;
     session.write(services::MARIO)?;
     session.key(ENTER)?;
     session.look("elenco-utenti")?;
-    session.click_in(Role::Button, "Crea un utente…")?;
+    session.reach(Role::Button, "Crea un utente…")?;
+    session.key(ENTER)?;
     session.look("nuovo-utente")?;
     session.click_in(Role::TextField, "Nome")?;
     session.write("sara")?;
@@ -477,7 +479,8 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("sara-creata")?;
     session.click_in(Role::ListItem, "luca")?;
     session.look("luca")?;
-    session.click_in(Role::Button, "Elimina…")?;
+    session.reach(Role::Button, "Elimina…")?;
+    session.key(ENTER)?;
     session.look("eliminare-luca")?;
     session.click_in(Role::Button, "Elimina")?;
     session.look("luca-eliminato")?;
@@ -972,11 +975,23 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.refresh()?;
     session.line("con-calma");
     session.look("installata")?;
-    session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
-    session.look("aggiornamenti")?;
-    session.reach(Role::TextField, "La tua password")?;
+
+    // D'ora in poi installa senza riscriverla.
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Account")?;
+    session.look("account")?;
+    let asks = "Chiedi la password per installare da RustyStore";
+    session.click_in(Role::Switch, asks)?;
+    session.look("senza-password")?;
     session.write(services::MARIO)?;
     session.key(ENTER)?;
+    session.look("scelta-cambiata")?;
+    session.click(Part::Dock, "RustyStore")?;
+    session.look("di-nuovo-archivio")?;
+    session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
+    session.look("aggiornamenti")?;
+    session.click_in(Role::Button, "Aggiorna tutto")?;
     session.refresh()?;
     session.line("con-calma");
     session.look("aggiornata")?;

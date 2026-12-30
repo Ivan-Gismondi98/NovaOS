@@ -97,6 +97,7 @@ struct World {
     /// Come li crea `prepare`, in `src/program.rs`.
     users: Vec<User>,
     password: String,
+    asks_password: bool,
     answer: Option<Result<(), Refusal>>,
     connection: Connection,
     /// Minuti dal 1970, regolati da un amministratore o dall'orologio del computer.
@@ -352,6 +353,7 @@ impl Services {
                 role,
             })
             .into(),
+            asks_password: true,
             password: match name {
                 "mario" => MARIO,
                 _ => PASSWORD,
@@ -1092,6 +1094,10 @@ impl rusty_settings::Services for Services {
         Ok(())
     }
 
+    fn asks_password(&mut self) -> bool {
+        self.0.borrow().asks_password
+    }
+
     fn ask(&mut self, question: &Question<'_>) {
         let mut world = self.0.borrow_mut();
         let person = |name: &str, role| User {
@@ -1112,6 +1118,7 @@ impl rusty_settings::Services for Services {
                     world.users[index].role = role;
                 }
             }
+            Question::SetAsksPassword(asks) => world.asks_password = asks,
             Question::Delete { name } => {
                 if let Some(index) = place(&world.users, name) {
                     world.users.remove(index);
