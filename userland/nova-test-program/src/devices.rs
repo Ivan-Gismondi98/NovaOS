@@ -121,6 +121,8 @@ pub(crate) fn use_device(handle: u64, is_reset: bool) {
     expect(device.open(), CallError::Busy);
     expect(control.0.duplicate(Rights::NONE), CallError::Rights);
     refuse_bad_requests(&control);
+    // Ne avrebbe ancora i registri.
+    expect(nova_rt::process::confine(), CallError::Busy);
 
     let mut generator = Generator::start_after(&control, is_reset);
     expect(control.connect_interrupt(0), CallError::Busy);

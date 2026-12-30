@@ -484,3 +484,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0333](0333-indirizzo-diverso-per-ogni-rete.md) | Un indirizzo diverso per ogni rete Wi-Fi | Da rivedere |
 | [0334](0334-porte-usb-1.md) | Porte USB 1.1 con controller OHCI | Da rivedere |
 | [0335](0335-suoni-piu-bassi-mentre-parla-il-lettore.md) | Suoni di sistema più bassi mentre parla il lettore dello schermo | Da rivedere |
+| [0336](0336-rinuncia-ai-permessi.md) | Un processo può rinunciare per sempre ai propri permessi | Da rivedere |
