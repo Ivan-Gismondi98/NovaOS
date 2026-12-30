@@ -102,6 +102,12 @@ pub(crate) struct Mutex<T> {
 // SAFETY: il valore si raggiunge solo tramite `MutexGuard`, che esiste uno alla volta.
 unsafe impl<T: Send> Sync for Mutex<T> {}
 
+impl<T: Default> Default for Mutex<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
+}
+
 impl<T> Mutex<T> {
     pub(crate) const fn new(value: T) -> Self {
         Self {

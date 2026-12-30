@@ -27,6 +27,7 @@ Mostra quanto lavorano il computer e ogni applicazione aperta, e permette di fer
 - Prima conviene chiuderla dalla sua finestra: così può chiedere se salvare. RustyMonitor lo ricorda.
 - La domanda dice che ciò che non è salvato va perso. Invio da solo sceglie di non fermare nulla.
 - La scrivania, il sistema e RustyMonitor stesso non si possono fermare da qui.
+- Si fermano anche i programmi che l'applicazione ha avviato, come i comandi di RustyTerminal.
 - Chi ha fermato un'applicazione non riceve l'avviso che si è interrotta.
 
 ## Consigli

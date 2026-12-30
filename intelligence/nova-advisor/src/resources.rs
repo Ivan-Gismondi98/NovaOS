@@ -20,6 +20,8 @@ const MOST: usize = 256;
 const FULL: f32 = 0.9;
 /// Parte di un solo processore: chi non riposa mai lo divide comunque con altri.
 const BUSY: f32 = 0.8;
+/// Parte delle misure dell'ultimo minuto che conta come tutte: disegnare una finestra può togliere un attimo a chiunque.
+const ALMOST_ALL: f32 = 0.9;
 /// Una crescita minore è normale.
 const GROWTH: u64 = 64 << 20;
 
@@ -92,19 +94,18 @@ impl Resources {
         Some(self.samples.iter().skip(first))
     }
 
-    /// La parte media nell'ultimo minuto, se in ogni misura è stata almeno `least`.
+    /// La parte media nell'ultimo minuto, se in quasi tutte le misure è stata almeno `least`.
     fn steady(&self, least: f32, share: impl Fn(&Sample) -> Option<f32>) -> Option<f32> {
-        let (mut sum, mut count) = (0.0, 0_u8);
+        let (mut sum, mut steady, mut count) = (0.0, 0_u8, 0_u8);
         // La prima misura riguarda il tempo che la precede.
         for sample in self.lasting()?.skip(1) {
             let share = share(sample)?;
-            if share < least {
-                return None;
-            }
             sum += share;
+            steady = steady.saturating_add((share >= least).into());
             count = count.saturating_add(1);
         }
-        (count > 0).then(|| sum / f32::from(count))
+        let count = f32::from(count);
+        (count > 0.0 && f32::from(steady) >= ALMOST_ALL * count).then(|| sum / count)
     }
 
     /// Dal più importante.
@@ -143,7 +144,7 @@ impl Resources {
                 title: format!("«{title}» lavora senza sosta"),
                 text: "Se aspetti un suo risultato, come un video o una copia, è normale. Altrimenti chiudila: le altre applicazioni saranno più veloci e il computer consumerà meno.".into(),
                 reason: format!(
-                    "Nell'ultimo minuto ha usato in media il {} del computer, senza mai scendere sotto un processore quasi intero.",
+                    "Nell'ultimo minuto ha usato in media il {} del computer, e quasi sempre almeno un processore intero.",
                     percent(share)
                 ),
                 date: None,
@@ -374,11 +375,15 @@ mod tests {
         assert_eq!(advice[0].about, About::Application(1));
         assert!(advice[0].title.contains("«P1»"));
         assert!(advice[0].reason.contains("25%"), "{}", advice[0].reason);
-        // Basta una pausa.
-        let resources = history(100, |time| {
-            vec![program(1, if time == 80 { 0.1 } else { 0.25 }, 50)]
-        });
-        assert_eq!(rules(&resources), [""; 0]);
+        // Un attimo non basta a dire che riposa, dieci secondi sì, anche se poi lavora di più.
+        let resting = |seconds: u64| {
+            history(100, move |time: u64| {
+                let is_resting = (60..60 + seconds).contains(&time);
+                vec![program(1, if is_resting { 0.0 } else { 0.9 }, 50)]
+            })
+        };
+        assert_eq!(rules(&resting(4)), ["applicazione-occupata"]);
+        assert_eq!(rules(&resting(10)), [""; 0]);
         // Il numero di processori conta: qui un quarto non è un processore intero.
         let mut resources = Resources::default();
         for time in 0..70 {

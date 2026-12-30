@@ -853,11 +853,11 @@ fn mario_security(session: &mut Session) -> Outcome {
     session.look("scelta")?;
     session.click_in(Role::Radio, "Accessi e utenti")?;
     session.look("accessi")?;
-    session.wheel(40)?;
+    session.wheel(90)?;
     session.look("in-fondo")?;
     session.click_in(Role::Button, "Mostra altre")?;
     session.look("altre")?;
-    session.wheel(-80)?;
+    session.wheel(-180)?;
     session.look("in-cima")?;
     session.click_in(Role::TextField, "Cerca nel registro, poi Invio")?;
     session.look("cerca")?;

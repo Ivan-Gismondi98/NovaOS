@@ -3,10 +3,10 @@
 //! Gli invarianti di sicurezza sono in `docs/kernel/processi.md`. In breve: ogni dato che arriva da
 //! un programma si controlla, e un suo errore termina solo lui.
 
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
-use core::mem;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use core::{mem, ptr};
 
 use nova_abi::{DEFAULT_STACK_PAGES, Outcome, PLACED_END, PLACED_START, Usage};
 use nova_capability::{CapabilityError, HandleTable};
@@ -57,8 +57,22 @@ pub(crate) struct Process {
     ended: AtomicBool,
     /// Thread che attendono la fine.
     waiters: Waiters,
+    /// Da chi discende, dal più lontano: solo processi ancora in uso quando questo è partito.
+    ancestors: Vec<Weak<Process>>,
+    descendants: Mutex<Descendants>,
     _charge: Charge,
 }
+
+/// Processi avviati da un processo, da quelli che ha avviato e così via, anche se nel frattempo lui è finito.
+#[derive(Default)]
+struct Descendants {
+    /// Fermati tutti insieme: chi parte dopo si ferma subito.
+    are_stopped: bool,
+    active: Vec<Weak<Process>>,
+}
+
+/// Oltre questo numero di antenati restano i più lontani, tra cui l'applicazione.
+const MAX_ANCESTORS: usize = 32;
 
 /// Risorse e argomenti di un nuovo processo.
 pub(crate) struct Launch {
@@ -75,6 +89,8 @@ pub(crate) struct Launch {
     pub(crate) limits: Option<Limits>,
     /// Posto tra gli oggetti di chi lo avvia.
     pub(crate) charge: Charge,
+    /// Chi lo avvia, se non è il kernel.
+    pub(crate) parent: Option<Arc<Process>>,
 }
 
 /// Richiesta di [`nova_abi::Call::WatchMemory`], al massimo una per processo.
@@ -192,7 +208,12 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         outcome: Lock::new(None),
         ended: AtomicBool::new(false),
         waiters: Waiters::new(),
+        ancestors: launch
+            .parent
+            .map_or_else(Vec::new, |parent| parent.lineage()),
+        descendants: Mutex::default(),
     });
+    let is_stopped = process.join_ancestors();
     let running = Arc::clone(&process);
     let [first, second] = launch.arguments;
     let membership = launch
@@ -207,7 +228,13 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         };
         running.remove_current_thread();
     })
-    .map_err(ProcessError::Thread)?;
+    .map_err(|error| {
+        process.leave_ancestors();
+        ProcessError::Thread(error)
+    })?;
+    if is_stopped {
+        process.kill();
+    }
     Ok(process)
 }
 
@@ -328,6 +355,7 @@ impl Process {
         // Fuori dal blocco: eliminare una capability può risvegliare altri thread.
         let handles = mem::replace(&mut *self.handles.lock(), HandleTable::new(0));
         drop(handles);
+        self.leave_ancestors();
         self.ended.store(true, Ordering::SeqCst);
         self.waiters.wake_all();
     }
@@ -343,6 +371,54 @@ impl Process {
             .lock()
             .iter()
             .for_each(|thread| threads::unpark(*thread));
+    }
+
+    /// Come [`Self::kill`], anche per tutti quelli che ne discendono e per quelli che stanno per partire.
+    fn kill_with_descendants(&self) {
+        self.kill();
+        let active: Vec<_> = {
+            let mut descendants = self.descendants.lock();
+            descendants.are_stopped = true;
+            descendants
+                .active
+                .iter()
+                .filter_map(Weak::upgrade)
+                .collect()
+        };
+        // Fuori dal blocco: potrebbe essere l'ultimo a usarli.
+        for process in active {
+            process.kill();
+        }
+    }
+
+    /// Antenati di chi parte da questo processo.
+    fn lineage(self: &Arc<Self>) -> Vec<Weak<Self>> {
+        // Un processo che nessuno usa più non si può fermare: ricordarlo farebbe crescere l'elenco senza fine.
+        let in_use = self.ancestors.iter().filter(|old| old.strong_count() > 0);
+        let in_use = in_use.take(MAX_ANCESTORS - 1).cloned();
+        in_use.chain([Arc::downgrade(self)]).collect()
+    }
+
+    /// Vero se nel frattempo un antenato è stato fermato con tutti i suoi.
+    fn join_ancestors(self: &Arc<Self>) -> bool {
+        let mut are_stopped = false;
+        for ancestor in self.ancestors.iter().filter_map(Weak::upgrade) {
+            let mut descendants = ancestor.descendants.lock();
+            descendants.active.push(Arc::downgrade(self));
+            are_stopped |= descendants.are_stopped;
+        }
+        are_stopped
+    }
+
+    fn leave_ancestors(&self) {
+        for ancestor in self.ancestors.iter().filter_map(Weak::upgrade) {
+            let mut descendants = ancestor.descendants.lock();
+            let active = &mut descendants.active;
+            active.retain(|process| !ptr::eq(process.as_ptr(), self));
+            if active.is_empty() {
+                active.shrink_to_fit();
+            }
+        }
     }
 
     /// Attende la fine del processo.

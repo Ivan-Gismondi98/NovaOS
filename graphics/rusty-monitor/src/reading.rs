@@ -11,6 +11,9 @@ const PAGE: u64 = 4096;
 
 /// Da dove vengono le misure, o le loro veci nelle prove.
 pub trait Computer {
+    /// Lo stesso orologio delle misure.
+    fn time(&self) -> Duration;
+
     fn read(&mut self) -> Reading;
 
     /// Ferma subito un'applicazione. L'errore è una frase per l'utente.

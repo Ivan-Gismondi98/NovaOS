@@ -29,7 +29,10 @@ pub(crate) struct Measures(Rc<RefCell<World>>);
 
 impl Measures {
     pub(crate) fn set_running(&self, running: Vec<(u32, String, String)>) {
-        self.0.borrow_mut().running = running;
+        let mut world = self.0.borrow_mut();
+        world.running = running;
+        // Ogni volta è ora di misurare.
+        world.time += Duration::from_secs(2);
     }
 
     pub(crate) fn set_busy(&self, name: &'static str) {
@@ -43,9 +46,12 @@ impl Measures {
 }
 
 impl Computer for Measures {
+    fn time(&self) -> Duration {
+        self.0.borrow().time
+    }
+
     fn read(&mut self) -> Reading {
-        let mut world = self.0.borrow_mut();
-        world.time += Duration::from_secs(1);
+        let world = self.0.borrow();
         let usage = Usage {
             // Uno dei due processori.
             processor: world.time.as_nanos() as u64,

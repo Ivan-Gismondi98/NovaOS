@@ -219,6 +219,7 @@ pub(crate) fn start_programs(handle: u64) {
     ok(child.stop());
 
     check_usage(&program);
+    check_descendants(&program);
     check_memory_watch(&program);
     check_heap();
 
@@ -498,6 +499,67 @@ pub(crate) fn spin_with_programs(handle: u64, count: u64) {
         ok(child.stop());
         wait_outcome(&child);
     }
+}
+
+/// Un discendente che lavora per sempre: gli antenati, tranne chi lo ha chiesto, sono già finiti.
+pub(crate) fn descend(handle: u64, depth: u64) {
+    let program = Program(match Handle::from_raw(handle) {
+        Some(handle) => handle,
+        None => panic!("programma assente"),
+    });
+    // Chi lo ha avviato finisce, e restituisce le proprie pagine.
+    ok(nova_rt::sleep(Duration::from_millis(20)));
+    if depth > 0 {
+        start_descending(&program, depth - 1);
+        return;
+    }
+    loop {
+        // Fermato in qualsiasi momento, anche mentre ne avvia uno.
+        let child = ok(program.start(PAGES, [Behavior::Spin as u64, 0], None));
+        ok(nova_rt::sleep(Duration::from_millis(1)));
+        ok(child.stop());
+        wait_outcome(&child);
+    }
+}
+
+fn start_descending(program: &Program, depth: u64) -> Process {
+    let launch = Launch {
+        // Con un limite proprio, i programmi che ha avviato non ne avrebbero altre dopo la sua fine.
+        pages: u64::MAX,
+        share_pages: true,
+        arguments: [Behavior::Descend as u64, depth],
+        ..Launch::ORDINARY
+    };
+    let copy = ok(program
+        .0
+        .duplicate(Rights::START | Rights::TRANSFER | Rights::DUPLICATE));
+    ok(program.start_with(&launch, Some(copy)))
+}
+
+/// Fermare un programma finito ferma quelli che ha avviato, e nessun altro.
+fn check_descendants(program: &Program) {
+    let other = ok(program.start(PAGES, [Behavior::Spin as u64, 0], None));
+    let before = ok(own_usage()).pages;
+    let child = start_descending(program, 2);
+    assert!(wait_outcome(&child) == Outcome::Exited(0), "esito errato");
+    ok(nova_rt::sleep(Duration::from_millis(200)));
+    // Da solo è già finito: gli altri lavorano ancora.
+    ok(child.stop());
+    ok(nova_rt::sleep(Duration::from_millis(50)));
+    assert!(ok(own_usage()).pages > before, "discendenti finiti da soli");
+    expect(raw(Call::Stop, [child.0.raw(), 2, 0]), CallError::Argument);
+    ok(child.stop_all());
+    let is_free = (0..200).any(|_| {
+        ok(nova_rt::sleep(Duration::from_millis(5)));
+        ok(own_usage()).pages == before
+    });
+    assert!(is_free, "discendenti ancora attivi");
+    assert!(
+        ok(other.outcome()).is_none(),
+        "fermato un programma estraneo"
+    );
+    ok(other.stop());
+    wait_outcome(&other);
 }
 
 /// Avvia programmi che ne avviano altri, ognuno con limiti molto più ampi di quello di questo, poi

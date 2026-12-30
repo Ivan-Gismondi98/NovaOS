@@ -1094,6 +1094,7 @@ impl<'a> Setup<'a> {
             is_supervisor: self.is_supervisor,
             limits: self.limits,
             charge: Account::new().charge()?,
+            parent: None,
         };
         process::launch(image, launch).ok()
     }

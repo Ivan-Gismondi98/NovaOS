@@ -27,6 +27,10 @@ struct State {
 }
 
 impl Computer for Fake {
+    fn time(&self) -> Duration {
+        self.0.borrow().reading.time
+    }
+
     fn read(&mut self) -> Reading {
         self.0.borrow().reading.clone()
     }
@@ -108,11 +112,12 @@ impl Window {
 
     /// Passano due secondi, in cui cambia ciò che dice `change`.
     fn after(&mut self, change: impl FnOnce(&mut Reading)) {
+        assert_eq!(self.monitor.pause(), Some(Duration::from_secs(2)));
         let mut state = self.computer.0.borrow_mut();
         state.reading.time += Duration::from_secs(2);
         change(&mut state.reading);
         drop(state);
-        assert_eq!(self.monitor.pause(), Some(Duration::from_secs(2)));
+        assert_eq!(self.monitor.pause(), Some(Duration::ZERO));
         assert!(self.monitor.work());
         self.check();
     }
@@ -157,6 +162,20 @@ impl Window {
             });
         }
     }
+}
+
+#[test]
+fn waking_up_early_measures_nothing() {
+    let mut window = Window::new();
+    window.after(|_| {});
+    let before = window.rows();
+    let mut state = window.computer.0.borrow_mut();
+    state.reading.time += Duration::from_millis(1500);
+    state.reading.programs.clear();
+    drop(state);
+    assert!(!window.monitor.work());
+    assert_eq!(window.monitor.pause(), Some(Duration::from_millis(500)));
+    assert_eq!(window.rows(), before);
 }
 
 #[test]
@@ -287,7 +306,12 @@ fn a_question_disappears_with_its_application() {
 #[test]
 fn a_silent_system_and_a_small_window_are_handled() {
     let mut window = Window::new();
-    window.after(|reading| *reading = Reading::default());
+    window.after(|reading| {
+        *reading = Reading {
+            time: reading.time,
+            ..Reading::default()
+        };
+    });
     assert!(window.has_text("Il sistema non risponde"));
     assert!(window.rows().is_empty());
     window.resize(480, 400);

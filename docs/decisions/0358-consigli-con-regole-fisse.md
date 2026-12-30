@@ -28,7 +28,7 @@ La Fase 17 chiede consigli su risorse e sicurezza. RustyMonitor e RustySecurity 
 | Dove | Quando |
 |---|---|
 | RustyMonitor | Memoria scarsa o quasi piena |
-| RustyMonitor | Un'applicazione occupa almeno l'80% di un processore per un minuto |
+| RustyMonitor | Un'applicazione occupa almeno l'80% di un processore per quasi tutto l'ultimo minuto |
 | RustyMonitor | Tutto il computer è occupato al 90% per un minuto, e non per una sola applicazione |
 | RustyMonitor | La memoria di un'applicazione cresce senza pause per due minuti, di almeno un quarto e 64 MB |
 | RustySecurity | Il firewall non risponde; una versione è pronta o non è riuscita ad avviarsi |
@@ -36,8 +36,21 @@ La Fase 17 chiede consigli su risorse e sicurezza. RustyMonitor e RustySecurity 
 | RustySecurity | Un servizio interrotto tre volte in un giorno; file del sistema rovinati |
 | RustySecurity | Una versione o un'applicazione rifiutata per la firma |
 
+## Fermare davvero
+
+Il consiglio più comune porta a «Ferma…», e la prova in QEMU ha mostrato che non bastava: fermato RustyTerminal, il comando senza fine continuava a occupare il processore, anche dopo l'uscita dell'utente.
+
+| Scelta | Vantaggi | Svantaggi |
+|---|---|---|
+| Ogni applicazione ferma i propri programmi | Nessun cambiamento al kernel | Un'applicazione bloccata non può farlo |
+| Fermare sempre anche i discendenti | Una regola sola | Cambia `kill` per la shell e per i programmi Linux |
+| **Il gestore delle applicazioni lo chiede al kernel** | Vale per ogni applicazione, anche bloccata | Il kernel ricorda chi ha avviato chi |
+
+Le regole sono in [Processi](../kernel/processi.md).
+
 ## Conseguenze
 
+- RustyMonitor misura ogni due secondi. Prima ogni immagine mostrata faceva ripartire subito la misura, e la finestra occupava da sola un processore.
 - Le soglie sono una prima scelta: vanno riviste con l'uso su computer veri.
 - Chi non apre le due finestre non vede consigli. Resta la notifica della memoria quasi piena, che c'era già.
 - Una regola nuova va aggiunta al crate con la sua prova.

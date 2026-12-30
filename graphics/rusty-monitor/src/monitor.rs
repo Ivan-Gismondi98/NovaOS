@@ -81,6 +81,11 @@ impl Monitor {
         monitor
     }
 
+    /// Quanto manca alla prossima misura.
+    fn rest(&self) -> Duration {
+        INTERVAL.saturating_sub(self.computer.time().saturating_sub(self.last.time))
+    }
+
     fn read(&mut self) {
         let now = self.computer.read();
         self.summary = Summary::new(Some(&self.last), &now);
@@ -206,10 +211,14 @@ impl Application for Monitor {
     }
 
     fn pause(&self) -> Option<Duration> {
-        Some(INTERVAL)
+        Some(self.rest())
     }
 
     fn work(&mut self) -> bool {
+        // Anche un'immagine appena mostrata risveglia la finestra: misurare allora non finirebbe mai.
+        if !self.rest().is_zero() {
+            return false;
+        }
         self.read();
         true
     }

@@ -162,6 +162,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::SpinWithPrograms => {
             succeed(|| services::spin_with_programs(handle, argument));
         }
+        Behavior::Descend => succeed(|| services::descend(handle, argument)),
         Behavior::Multiply => succeed(|| services::multiply(handle, argument)),
         Behavior::RandomCalls => succeed(|| random_calls::run(handle, argument)),
         Behavior::HoldRegisters => hold_registers(argument),
