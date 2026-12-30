@@ -1,4 +1,4 @@
-# 0352 — Le pagine già usate si riassegnano per prime
+# 0356 — Le pagine già usate si riassegnano per prime
 
 - **Stato:** Da rivedere: scelta di Claude durante la correzione dei video a scatti
 - **Data:** 30 dicembre 2026
