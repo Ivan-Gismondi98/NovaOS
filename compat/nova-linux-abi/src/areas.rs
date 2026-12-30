@@ -40,7 +40,7 @@ pub struct Areas {
 
 impl Areas {
     #[must_use]
-    pub fn new(limits: Range<u64>) -> Self {
+    pub const fn new(limits: Range<u64>) -> Self {
         Self {
             limits,
             areas: Vec::new(),
@@ -165,6 +165,21 @@ impl Areas {
         );
         self.merge();
         actions
+    }
+
+    /// Registra memoria che chi chiama ha già aggiunto da sé, dove prima non c'era nulla.
+    pub fn insert_present(&mut self, range: Range<u64>, access: Access) {
+        debug_assert!(self.is_free(&range), "intervallo in uso");
+        let index = self.position(range.start);
+        self.areas.insert(
+            index,
+            Area {
+                range,
+                access,
+                is_present: true,
+            },
+        );
+        self.merge();
     }
 
     /// Cambia i permessi. `None` se manca una parte dell'intervallo: in quel caso non cambia nulla.

@@ -508,8 +508,12 @@ fn give(
         send(Kind::Signals, b"", Some(handle))?;
     }
     send(Kind::Directory, &files.paths.current, None)?;
-    for (data, handle) in files.inheritance(is_copy)? {
-        send(Kind::File, &data, handle)?;
+    for file in files.inheritance(is_copy)? {
+        let mut handles = file.handles.into_iter();
+        send(Kind::File, &file.data, handles.next())?;
+        for handle in handles {
+            send(Kind::File, b"", Some(handle))?;
+        }
     }
     send(Kind::End, b"", None)
 }

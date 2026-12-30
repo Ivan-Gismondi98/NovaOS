@@ -28,20 +28,20 @@ const PRIMARY: u32 = 0x110;
 const SECONDARY: u32 = 0x111;
 
 #[repr(C)]
-struct Part {
-    address: *mut c_void,
-    length: usize,
+pub(crate) struct Part {
+    pub(crate) address: *mut c_void,
+    pub(crate) length: usize,
 }
 
 #[repr(C)]
-struct Message {
-    name: *mut c_void,
-    name_length: usize,
-    parts: *mut Part,
-    count: usize,
-    control: *mut c_void,
-    control_length: usize,
-    options: usize,
+pub(crate) struct Message {
+    pub(crate) name: *mut c_void,
+    pub(crate) name_length: usize,
+    pub(crate) parts: *mut Part,
+    pub(crate) count: usize,
+    pub(crate) control: *mut c_void,
+    pub(crate) control_length: usize,
+    pub(crate) options: usize,
 }
 
 /// Dati di controllo con un solo file.
@@ -56,8 +56,8 @@ struct Control {
 
 unsafe extern "C" {
     fn memfd_create(name: *const i8, options: u32) -> c_int;
-    fn sendmsg(socket: c_int, message: *const Message, options: c_int) -> isize;
-    fn recvmsg(socket: c_int, message: *mut Message, options: c_int) -> isize;
+    pub(crate) fn sendmsg(socket: c_int, message: *const Message, options: c_int) -> isize;
+    pub(crate) fn recvmsg(socket: c_int, message: *mut Message, options: c_int) -> isize;
 }
 
 /// Un messaggio da inviare.

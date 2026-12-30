@@ -13,6 +13,7 @@ extern crate alloc;
 mod calls;
 mod dialogs;
 mod files;
+mod link;
 mod load;
 mod local;
 mod memory;
@@ -82,6 +83,11 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         streams,
         chooser,
     } = environment;
+    // Prima che questo processo crei le proprie.
+    let state = (!state.is_empty()).then(|| match shared::close_copied(&state) {
+        Some(state) => state,
+        None => panic!("stato del programma errato"),
+    });
     // Senza un terminale il programma può comunque funzionare.
     let terminal = terminal.and_then(|channel| Terminal::connect(channel).ok());
     let terminal = terminal.map(Rc::new);
@@ -125,9 +131,9 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         };
         processes.connect(link);
     }
-    if !state.is_empty() {
+    if let Some(state) = state {
         files.set_program(&path);
-        Linux::resume(&state, files, processes);
+        Linux::resume(state, files, processes);
     }
     let result = load::examine(&mut files, path, arguments.collect())
         .and_then(|image| image.load(&variables, &mut files));

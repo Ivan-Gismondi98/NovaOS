@@ -1446,9 +1446,15 @@ fn check_messages(info: &BootInfo<'_>) {
         (Behavior::Handles, "handle"),
         (Behavior::Channels, "canali"),
         (Behavior::Pipes, "flussi"),
+        (Behavior::Queues, "code"),
         (Behavior::LeaveObjects, "oggetti lasciati"),
     ] {
-        expect_success(&start(program, behavior, 0), name);
+        // Ogni pacchetto di una coda conta almeno una pagina a chi lo invia.
+        let setup = Setup {
+            pages: 4 * PROCESS_PAGES,
+            ..Setup::new(program, behavior, 0)
+        };
+        expect_success(&setup.start(), name);
         expect_no_objects();
     }
     println!("Handle e canali provati");

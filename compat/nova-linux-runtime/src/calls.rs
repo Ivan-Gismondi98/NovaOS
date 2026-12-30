@@ -26,9 +26,9 @@ use nova_rt::{log_format, placed, thread};
 
 use crate::files::{self, ALL_BYTES, Files, INPUT, MAX_FILES, OUTPUT, Saved, Source, flags};
 use crate::load::{self, Entry, Refusal, STACK};
-use crate::memory::{ANONYMOUS, FIXED, FIXED_NO_REPLACE, Memory, READ_WRITE, SHARING};
+use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
 use crate::processes::{Check, Content, Processes, Status};
-use crate::shared::MemoryFile;
+use crate::shared::{self, MemoryFile};
 use crate::sound::pcm::{self, Pcm};
 use crate::threads::{
     Event, Futexes, Lock, Pause, Progress, ThreadSignals, ThreadState, announce_join, is_past,
@@ -486,6 +486,10 @@ fn clock(id: u64) -> Result<Duration, Errno> {
     }
 }
 
+/// Di `mmap`: solo per questo processo, e codice da eseguire.
+const PRIVATE: u64 = 2;
+const EXECUTE: u64 = 4;
+
 impl Linux {
     pub(crate) fn new(memory: Memory, files: Files, processes: Processes) -> Self {
         Self {
@@ -687,7 +691,8 @@ impl Linux {
         words.extend(copy.to_words());
         words.extend(self.signals.actions.as_flattened());
         words.extend(self.memory.to_words());
-        let state: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let words = shared::windows().into_iter().chain(words);
+        let state: Vec<u8> = words.flat_map(u64::to_le_bytes).collect();
         let program = self.files.program().to_vec();
         let content = Content::Copy(&state);
         self.processes
@@ -696,13 +701,7 @@ impl Linux {
     }
 
     /// Prosegue il programma di cui questo processo ha una copia, creata da [`Self::fork`].
-    pub(crate) fn resume(state: &[u8], files: Files, processes: Processes) -> ! {
-        let words: Vec<u64> = state
-            .as_chunks()
-            .0
-            .iter()
-            .map(|word| u64::from_le_bytes(*word))
-            .collect();
+    pub(crate) fn resume(words: &[u64], files: Files, processes: Processes) -> ! {
         let parts = words.split_first_chunk().and_then(|(thread, rest)| {
             let (registers, rest) = rest.split_first_chunk()?;
             let (actions, memory) = rest.split_at_checked(4 * SIGNALS)?;
@@ -812,6 +811,9 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         let count = u64::from(value as u32);
+        // Chi attende può essere in un altro processo solo nella memoria in comune, e se il programma non lo esclude.
+        let is_shared =
+            |memory: &Memory, address| arguments[1] & PRIVATE == 0 && memory.is_shared(address);
         let current = |memory: &Memory, expected: u64| {
             let bytes = memory.read(address, 4)?;
             Ok(bytes == (expected as u32).to_le_bytes())
@@ -831,15 +833,23 @@ impl Linux {
                     }))
                 })?;
                 let thread = &mut self.thread;
+                if is_shared(&self.memory, address) {
+                    self.pause = thread.wait_shared(address, value as u32, is_equal, deadline)?;
+                    return Ok(0);
+                }
                 self.pause = self
                     .futexes
                     .wait(thread, address, bits, is_equal, deadline)?;
                 Ok(0)
             }
-            WAKE | WAKE_WITH_BITS => Ok(self.futexes.wake(address, count, bits)),
+            WAKE | WAKE_WITH_BITS => Ok(self.wake(address, is_shared, count, bits)),
             MOVE | COMPARE_AND_MOVE => {
                 if operation == COMPARE_AND_MOVE && !current(&self.memory, last)? {
                     return Err(Errno::TryAgain);
+                }
+                if is_shared(&self.memory, address) {
+                    // Chi riprende senza motivo controlla e torna ad attendere, da solo.
+                    return Ok(self.wake(address, is_shared, u64::MAX, bits));
                 }
                 let woken = self.futexes.wake(address, count, bits);
                 Ok(woken + self.futexes.move_to(address, time, target))
@@ -847,13 +857,30 @@ impl Linux {
             WAKE_AND_CHANGE => {
                 let rule = WakeRule::decode(last as u32)?;
                 let old = self.memory.exchange(target, |old| rule.apply(old))?;
-                let mut woken = self.futexes.wake(address, count, bits);
+                let mut woken = self.wake(address, is_shared, count, bits);
                 if rule.is_met(old) {
-                    woken += self.futexes.wake(target, u64::from(time as u32), bits);
+                    woken += self.wake(target, is_shared, u64::from(time as u32), bits);
                 }
                 Ok(woken)
             }
             _ => Err(self.refuse(number::FUTEX)),
+        }
+    }
+
+    /// Risveglia al massimo `count` attese su un indirizzo.
+    fn wake(
+        &mut self,
+        address: u64,
+        is_shared: impl Fn(&Memory, u64) -> bool,
+        count: u64,
+        bits: u32,
+    ) -> u64 {
+        if !is_shared(&self.memory, address) {
+            return self.futexes.wake(address, count, bits);
+        }
+        match (count, self.memory.word(address)) {
+            (0, _) | (_, Err(_)) => 0,
+            (count, Ok(word)) => nova_rt::thread::wake_up_to(word, count),
         }
     }
 
@@ -1099,10 +1126,7 @@ impl Linux {
                 })
             }
             number::LSEEK => self.files.seek(first, second.cast_signed(), third),
-            number::CLOSE => {
-                self.files.close(first)?;
-                self.memory.forget_closed().map(|()| 0)
-            }
+            number::CLOSE => self.files.close(first).map(|()| 0),
             number::CLOSE_RANGE => {
                 /// Riguarda i thread, che qui hanno sempre gli stessi descrittori.
                 const SEPARATE: u64 = 2;
@@ -1111,7 +1135,7 @@ impl Linux {
                     return Err(Errno::Invalid);
                 }
                 self.files.close_range(first, second, third & ON_EXEC != 0);
-                self.memory.forget_closed().map(|()| 0)
+                Ok(0)
             }
             number::DUP => self.files.duplicate(first, 0, false),
             number::DUP2 if first == second => self.files.get(first).map(|_| first),
@@ -1253,7 +1277,7 @@ impl Linux {
             }
             number::FTRUNCATE => {
                 if let Source::Memory(file, _) = &self.files.get(first)?.source {
-                    return file.set_length(&mut self.memory, second).map(|()| 0);
+                    return file.set_length(second).map(|()| 0);
                 }
                 self.files.set_length(first, second).map(|()| 0)
             }
@@ -1306,6 +1330,11 @@ impl Linux {
             number::FLOCK => self.lock_whole(first, second),
 
             number::MMAP if fourth & ANONYMOUS == 0 => self.map_file(arguments),
+            number::MMAP if fourth & SHARING != PRIVATE && third & EXECUTE == 0 => {
+                // La vedranno anche le copie di questo processo.
+                self.memory
+                    .show(&MemoryFile::new()?, 0, [first, second, third, fourth])
+            }
             number::MMAP => self.memory.map(arguments),
             number::MUNMAP => self.memory.unmap(first, second),
             number::MPROTECT => self.memory.change(first, second, third),
@@ -1442,7 +1471,6 @@ impl Linux {
             let terminal = Rc::clone(terminal);
             return self.read_terminal(&terminal, open, address, length, waits);
         }
-        self.refresh(file)?;
         let target = self.memory.write(address, length)?;
         match self.files.read(file, target) {
             Err(Errno::TryAgain) if open.waits() && waits => {
@@ -1471,8 +1499,7 @@ impl Linux {
         let data = self.memory.read(address, length)?;
         match &open.source {
             Source::Memory(file, position) => {
-                let data = data.to_vec();
-                let count = file.write(&mut self.memory, position.get(), &data)? as u64;
+                let count = file.write(position.get(), data)? as u64;
                 position.set(position.get() + count);
                 return Ok(count);
             }
@@ -1485,7 +1512,14 @@ impl Linux {
         let mut done = self.thread.progress.done;
         loop {
             let source = self.memory.read(address + done, length - done)?;
-            match self.files.write(file, source) {
+            let result = match &open.source {
+                Source::Link(link) => {
+                    self.files.count(&open, 1);
+                    link.send(source, Vec::new(), self.processes.number)
+                }
+                _ => self.files.write(file, source),
+            };
+            match result {
                 Ok(count) if open.waits() && waits => {
                     done += count as u64;
                     if done == length || count == 0 {
@@ -1512,14 +1546,6 @@ impl Linux {
         }
     }
 
-    /// Riprende ciò che il programma ha scritto in un file che vede nella propria memoria, prima di leggerlo.
-    fn refresh(&self, file: u64) -> Result<(), Errno> {
-        match &self.files.get(file)?.source {
-            Source::Memory(file, _) => file.refresh(&self.memory),
-            _ => Ok(()),
-        }
-    }
-
     /// Un file senza nome, che esiste solo in memoria.
     fn create_memory(&mut self, name: u64, options: u64) -> Result<u64, Errno> {
         const CLOSE_ON_EXEC: u64 = 1;
@@ -1529,7 +1555,7 @@ impl Linux {
             return Err(Errno::Invalid);
         }
         self.memory.read_path(name)?;
-        let source = Source::Memory(Rc::default(), Cell::new(0));
+        let source = Source::Memory(MemoryFile::new()?, Cell::new(0));
         let closes = options & CLOSE_ON_EXEC != 0;
         self.files
             .add(source, if closes { flags::CLOSE_ON_EXEC } else { 0 })
@@ -1546,7 +1572,7 @@ impl Linux {
         }
         let end = start.checked_add(length).ok_or(Errno::TooLarge)?;
         if end > file.length() {
-            file.set_length(&mut self.memory, end)?;
+            file.set_length(end)?;
         }
         Ok(0)
     }
@@ -1562,7 +1588,6 @@ impl Linux {
         length: u64,
         position: u64,
     ) -> Result<u64, Errno> {
-        self.refresh(file)?;
         let target = self.memory.write(address, length)?;
         let count = self.files.read_at(file, position, target)?;
         Ok(count as u64)
@@ -1577,9 +1602,7 @@ impl Linux {
     ) -> Result<u64, Errno> {
         let source = self.memory.read(address, length)?;
         if let Source::Memory(file, _) = &self.files.get(file)?.source {
-            let source = source.to_vec();
-            let count = file.write(&mut self.memory, position, &source)?;
-            return Ok(count as u64);
+            return file.write(position, source).map(|count| count as u64);
         }
         let count = self.files.write_at(file, position, source)?;
         Ok(count as u64)
@@ -1654,7 +1677,7 @@ impl Linux {
         if options & flags::ACCESS != 0 {
             return Err(Errno::Access);
         }
-        let source = Source::Memory(Rc::new(MemoryFile::new(content)), Cell::new(0));
+        let source = Source::Memory(MemoryFile::with_content(&content)?, Cell::new(0));
         self.files.add(source, options & flags::CLOSE_ON_EXEC)
     }
 
@@ -1739,7 +1762,6 @@ impl Linux {
 
     /// Una copia del contenuto: le modifiche non arrivano al file, e quelle altrui non si vedono.
     fn map_file(&mut self, arguments: [u64; 6]) -> Result<u64, Errno> {
-        const PRIVATE: u64 = 2;
         const WRITE: u64 = 2;
         let [address, length, protection, options, file, position] = arguments;
         let access = Access::from_protection(protection).ok_or(Errno::Invalid)?;
@@ -1756,15 +1778,11 @@ impl Linux {
             return Ok(start);
         }
         let is_shared = options & SHARING != PRIVATE;
-        if let Source::Memory(memory, _) = &self.files.get(file)?.source {
-            if is_shared {
-                let is_placed = options & (FIXED | FIXED_NO_REPLACE) != 0;
-                if is_placed || access.execute {
-                    return Err(Errno::NotSupported);
-                }
-                return self.memory.show(memory, position, length);
-            }
-            memory.refresh(&self.memory)?;
+        if let Source::Memory(memory, _) = &self.files.get(file)?.source
+            && is_shared
+        {
+            let arguments = [address, length, protection, options];
+            return self.memory.show(memory, position, arguments);
         }
         if is_shared && protection & WRITE != 0 {
             return Err(Errno::NoDevice);
@@ -1812,6 +1830,11 @@ impl Linux {
                     })?;
                 let target = self.memory.write(value, 4)?;
                 target.copy_from_slice(&(count as u32).to_le_bytes());
+                Ok(0)
+            }
+            AVAILABLE if let Source::Link(link) = &open.source => {
+                let target = self.memory.write(value, 4)?;
+                target.copy_from_slice(&(link.available() as u32).to_le_bytes());
                 Ok(0)
             }
             SET_NO_WAIT => {

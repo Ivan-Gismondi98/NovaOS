@@ -30,6 +30,7 @@ mod pipe;
 mod power;
 mod process;
 mod processors;
+mod queue;
 mod suspend;
 mod sync;
 mod system;

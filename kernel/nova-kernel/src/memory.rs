@@ -12,13 +12,14 @@
 //! solo ciò che serve a entrarvi: vedere [`separate_programs`].
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr, slice};
 
-use nova_abi::{DEFAULT_STACK_PAGES, PLACED_END, PLACED_START, PlacedAccess};
+use nova_abi::{DEFAULT_STACK_PAGES, MAX_SHARED_PAGES, PLACED_END, PLACED_START, PlacedAccess};
 use nova_acpi::Nodes;
 use nova_boot_protocol::{BootInfo, PhysRange, RegionKind};
 use nova_hal::{Access, AddressSpace, Cache, Lock, MapError, PAGE_SIZE};
@@ -27,7 +28,7 @@ use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_wor
 use nova_speculation::{barrier, confine};
 
 use crate::device::Control;
-use crate::object::SharedMemory;
+use crate::object::{SharedMemory, SharedPages};
 use crate::{boot_screen, entry, heap, processors};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
@@ -445,6 +446,22 @@ pub(crate) struct UserSpace {
     threaded: bool,
     /// Può usare [`Self::place`].
     can_place: bool,
+    /// Parti di memoria condivisa tra gli indirizzi scelti dal programma, secondo il loro inizio. Non si
+    /// sovrappongono.
+    pages_shared: BTreeMap<u64, PlacedPages>,
+}
+
+/// Memoria condivisa che un processo non usa più.
+pub(crate) type Released = Vec<Arc<SharedPages>>;
+
+/// Parte di [`SharedPages`] tra gli indirizzi scelti dal programma.
+#[derive(Clone)]
+struct PlacedPages {
+    end: u64,
+    pages: Arc<SharedPages>,
+    /// Pagina che corrisponde all'inizio.
+    first: u64,
+    can_write: bool,
 }
 
 /// Parte di un processo con regole proprie. Le sue pagine, tranne quelle degli stack, appartengono a
@@ -462,6 +479,10 @@ pub(crate) enum Owner {
     },
     Memory {
         _memory: Arc<SharedMemory>,
+    },
+    /// Solo per eliminarla insieme alle altre, vedere [`UserSpace::clear`].
+    Pages {
+        _pages: Arc<SharedPages>,
     },
     /// Stack di un thread, preceduto da una pagina assente.
     Stack,
@@ -524,6 +545,84 @@ impl Drop for ContiguousPages {
             }
         });
         self.budget.give_back(self.pages);
+    }
+}
+
+/// Pagine azzerate che si occupano al primo uso, contate a chi le ha create. Ognuna torna libera quando non la usa più
+/// nemmeno un processo.
+pub(crate) struct SparsePages(Lock<SparseTable>);
+
+/// Come le tabelle del processore: ogni pagina di un livello contiene gli indirizzi di quelle del successivo. L'ultimo
+/// indica le pagine condivise. Così l'elenco non occupa lo heap del kernel e conta nello stesso limite.
+struct SparseTable {
+    tables: TablePages,
+    root: Option<u64>,
+}
+
+const SPARSE_LEVELS: u32 = 3;
+const SPARSE_ENTRIES: u64 = PAGE_SIZE / 8;
+const _: () = assert!(SPARSE_ENTRIES.pow(SPARSE_LEVELS) >= MAX_SHARED_PAGES);
+
+impl SparseTable {
+    fn get(&mut self, index: u64) -> Option<u64> {
+        let mut page = match self.root {
+            Some(root) => root,
+            None => *self.root.insert(self.tables.allocate()?),
+        };
+        for level in (0..SPARSE_LEVELS).rev() {
+            let entry = page + index / SPARSE_ENTRIES.pow(level) % SPARSE_ENTRIES * 8;
+            page = match self.tables.read(entry) {
+                0 => {
+                    let new = self.tables.allocate()?;
+                    self.tables.write(entry, new);
+                    new
+                }
+                page => page,
+            };
+        }
+        Some(page)
+    }
+
+    /// Libera una pagina e tutto ciò che indica, se `level` non è zero.
+    fn release(&mut self, page: u64, level: u32) {
+        if level > 0 {
+            for entry in 0..SPARSE_ENTRIES {
+                match self.tables.read(page + entry * 8) {
+                    0 => {}
+                    next => self.release(next, level - 1),
+                }
+            }
+        }
+        self.tables.release(page);
+    }
+}
+
+impl SparsePages {
+    pub(crate) fn new(budget: Arc<Budget>) -> Self {
+        Self(Lock::new(SparseTable {
+            tables: TablePages::new(Some(budget), false),
+            root: None,
+        }))
+    }
+
+    /// Indirizzo fisico di una pagina, minore di [`MAX_SHARED_PAGES`], che un processo in più sta per usare: la
+    /// restituirà come le proprie.
+    fn get(&self, index: u64) -> Result<u64, MemoryError> {
+        let mut table = self.0.lock();
+        let page = table.get(index).ok_or(MemoryError::OutOfFrames)?;
+        // Con il blocco: la pagina resta nella tabella, quindi assegnata.
+        with(|memory| memory.frames.share(page))
+            .then_some(page)
+            .ok_or(MemoryError::OutOfFrames)
+    }
+}
+
+impl Drop for SparsePages {
+    fn drop(&mut self) {
+        let mut table = self.0.lock();
+        if let Some(root) = table.root.take() {
+            table.release(root, SPARSE_LEVELS);
+        }
     }
 }
 
@@ -620,10 +719,23 @@ const MAX_MAPPINGS: usize = 256;
 /// Bastano per togliere le aree in qualsiasi ordine, con un margine per il resto della memoria.
 const MAX_FREE_RANGES: usize = MAX_MAPPINGS + 128;
 
+/// Parti di [`SharedPages`] in un processo. L'elenco sta nella memoria del kernel.
+const MAX_PLACED_PAGES: usize = 4096;
+
 const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 
 /// Parte alta di uno stack occupata subito: quasi tutti i thread non vanno oltre.
 const READY_STACK: u64 = DEFAULT_STACK_PAGES as u64 * PAGE_SIZE;
+
+/// La parte che contiene un indirizzo, e il suo inizio.
+fn part_at(parts: &BTreeMap<u64, PlacedPages>, address: u64) -> Option<(u64, &PlacedPages)> {
+    let (start, part) = parts.range(..=address).next_back()?;
+    (address < part.end).then_some((*start, part))
+}
+
+fn is_shared(parts: &BTreeMap<u64, PlacedPages>, address: u64) -> bool {
+    part_at(parts, address).is_some()
+}
 
 fn placed_access(access: PlacedAccess) -> Access {
     Access {
@@ -662,6 +774,7 @@ impl UserSpace {
             mappings: Vec::new(),
             threaded: false,
             can_place,
+            pages_shared: BTreeMap::new(),
         })
     }
 
@@ -763,6 +876,8 @@ impl UserSpace {
                         Err(error) => panic!("pagina utente {address:#x} non rimossa: {error:?}"),
                     };
                     count += 1;
+                    // Quelle condivise contano a chi le ha create.
+                    pages += usize::from(!is_shared(&self.pages_shared, address));
                 }
                 address += PAGE_SIZE;
             }
@@ -774,7 +889,6 @@ impl UserSpace {
                     .iter()
                     .for_each(|frame| memory.release(*frame))
             });
-            pages += count;
         }
         self.pages -= pages;
         if let Some(budget) = &self.budget {
@@ -792,14 +906,19 @@ impl UserSpace {
         Ok(start)
     }
 
-    /// Restituisce memoria ottenuta con [`Self::add`], anche solo in parte.
-    pub(crate) fn remove(&mut self, start: u64, length: u64) -> Result<(), MemoryError> {
+    /// Restituisce memoria ottenuta con [`Self::add`], anche solo in parte. Il risultato è memoria di altri, da eliminare
+    /// senza tenere blocchi.
+    pub(crate) fn remove(&mut self, start: u64, length: u64) -> Result<Released, MemoryError> {
         let invalid = MemoryError::Range(RangeError::Invalid);
         let end = start.checked_add(length).ok_or(invalid)?;
         if end <= PLACED_END {
             self.check_placed(start, length)?;
+            if self.pages_shared.len() >= MAX_PLACED_PAGES {
+                // Toglierne solo il centro ne crea una in più.
+                return Err(MemoryError::OutOfFrames);
+            }
             self.unmap(start, length);
-            return Ok(());
+            return Ok(self.forget_pages(start..end));
         }
         let shared = self.mappings.iter().position(|mapping| {
             mapping.range == (start..end) && matches!(mapping.owner, Owner::Memory { .. })
@@ -809,7 +928,7 @@ impl UserSpace {
             // La memoria si elimina solo dopo aver tolto le pagine.
             let mapping = self.mappings.swap_remove(index);
             self.unmap_shared_pages(&mapping.range);
-            return Ok(());
+            return Ok(Vec::new());
         }
         if length == 0
             || !(start | length).is_multiple_of(PAGE_SIZE)
@@ -829,7 +948,7 @@ impl UserSpace {
         }
         self.ranges.free(start, length)?;
         self.unmap(start, length);
-        Ok(())
+        Ok(Vec::new())
     }
 
     /// Aggiunge memoria azzerata a un indirizzo scelto dal programma. Le pagine si occupano al primo uso, che
@@ -892,11 +1011,19 @@ impl UserSpace {
     /// restano fermi.
     fn copy_part(&mut self, source: &mut Self, mut address: u64) -> Result<u64, MemoryError> {
         const PART: usize = 64;
+        let shared = &source.pages_shared;
         let source = source.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
         for _ in 0..PART {
             let Some((page, physical, access)) = source.next_page(address, PLACED_END) else {
                 return Ok(PLACED_END);
             };
+            if let Some((start, part)) = part_at(shared, page) {
+                // La troverà al primo uso, come quelle solo prenotate.
+                self.reserve_page(page, access)?;
+                self.add_copied(start, part, page);
+                address = page + PAGE_SIZE;
+                continue;
+            }
             match physical {
                 Some(physical) => {
                     self.map_common(page, physical, access)?;
@@ -1006,8 +1133,117 @@ impl UserSpace {
         let Some(access) = access else {
             return Ok(false);
         };
-        self.map_page(address / PAGE_SIZE * PAGE_SIZE, access)?;
+        let page = address / PAGE_SIZE * PAGE_SIZE;
+        if let Some((start, part)) = part_at(&self.pages_shared, page) {
+            let pages = Arc::clone(&part.pages);
+            let index = part.first + (page - start) / PAGE_SIZE;
+            self.map_shared_page(page, &pages, index, access)?;
+        } else {
+            self.map_page(page, access)?;
+        }
         Ok(true)
+    }
+
+    fn map_shared_page(
+        &mut self,
+        address: u64,
+        shared: &SharedPages,
+        index: u64,
+        access: Access,
+    ) -> Result<(), MemoryError> {
+        let frame = shared.content.get(index)?;
+        self.map_shared(address, &(frame..frame + PAGE_SIZE), access)
+            .inspect_err(|_| with(|memory| memory.release(frame)))
+    }
+
+    /// Aggiunge una parte di memoria condivisa a indirizzi scelti dal programma, dalla pagina `first` in poi.
+    pub(crate) fn place_pages(
+        &mut self,
+        pages: &Arc<SharedPages>,
+        first: u64,
+        range: Range<u64>,
+        access: PlacedAccess,
+        can_write: bool,
+    ) -> Result<(), MemoryError> {
+        let length = range.end.saturating_sub(range.start);
+        self.check_place(range.start, length)?;
+        let last = first.checked_add(length / PAGE_SIZE);
+        if last.is_none_or(|last| last > MAX_SHARED_PAGES)
+            || access.execute
+            || access.write && !can_write
+        {
+            return Err(MemoryError::Map(MapError::Permissions));
+        }
+        if self.pages_shared.len() >= MAX_PLACED_PAGES {
+            return Err(MemoryError::OutOfFrames);
+        }
+        let access = placed_access(access);
+        for page in range.clone().step_by(PAGE_SIZE as usize) {
+            if let Err(error) = self.reserve_page(page, access) {
+                self.unmap(range.start, page - range.start);
+                return Err(error);
+            }
+        }
+        let part = PlacedPages {
+            end: range.end,
+            pages: Arc::clone(pages),
+            first,
+            can_write,
+        };
+        self.pages_shared.insert(range.start, part);
+        Ok(())
+    }
+
+    /// Aggiunge la pagina di una parte condivisa, che nel processo di origine inizia a `start`. Va usata in ordine di
+    /// indirizzo: l'altro può togliere una parte durante la copia, e qui non ne deve restare più di ciò che si è copiato.
+    fn add_copied(&mut self, start: u64, part: &PlacedPages, page: u64) {
+        let first = part.first + (page - start) / PAGE_SIZE;
+        let end = page + PAGE_SIZE;
+        if let Some((start, last)) = self.pages_shared.iter_mut().next_back()
+            && last.end == page
+            && Arc::ptr_eq(&last.pages, &part.pages)
+            && last.can_write == part.can_write
+            && last.first + (page - start) / PAGE_SIZE == first
+        {
+            last.end = end;
+            return;
+        }
+        let copy = PlacedPages {
+            end,
+            first,
+            ..part.clone()
+        };
+        self.pages_shared.insert(page, copy);
+    }
+
+    /// Dimentica le parti condivise in un intervallo da cui le pagine sono già state tolte.
+    fn forget_pages(&mut self, range: Range<u64>) -> Released {
+        for edge in [range.start, range.end] {
+            let Some((start, part)) = part_at(&self.pages_shared, edge) else {
+                continue;
+            };
+            if start < edge {
+                let mut rest = part.clone();
+                rest.first += (edge - start) / PAGE_SIZE;
+                if let Some(part) = self.pages_shared.get_mut(&start) {
+                    part.end = edge;
+                }
+                self.pages_shared.insert(edge, rest);
+            }
+        }
+        self.pages_shared
+            .extract_if(range, |_, _| true)
+            .map(|(_, part)| part.pages)
+            .collect()
+    }
+
+    /// La memoria condivisa in cui si trova un indirizzo, e la posizione al suo interno.
+    pub(crate) fn shared_position(&self, address: u64) -> Option<(Arc<SharedPages>, u64)> {
+        let (start, part) = part_at(&self.pages_shared, address)?;
+        Some((
+            Arc::clone(&part.pages),
+            part.first * PAGE_SIZE + (address - start),
+        ))
     }
 
     /// Il programma ha usato un indirizzo assente. Vero se ora esiste e può riprovare; un accesso non permesso
@@ -1038,6 +1274,14 @@ impl UserSpace {
         access: PlacedAccess,
     ) -> Result<(), MemoryError> {
         self.check_placed(start, length)?;
+        // Quella condivisa non diventa mai eseguibile, né scrivibile senza il diritto.
+        if access.execute || access.write {
+            let mut parts = self.pages_shared.range(..start + length).rev();
+            let mut parts = parts.by_ref().take_while(|(_, part)| part.end > start);
+            if parts.any(|(_, part)| access.execute || !part.can_write) {
+                return Err(MemoryError::Map(MapError::Permissions));
+            }
+        }
         let access = placed_access(access);
         let space = self.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
         for page in (start..start + length).step_by(PAGE_SIZE as usize) {
@@ -1413,7 +1657,10 @@ impl UserSpace {
                 budget.close();
             }
         }
-        mappings.into_iter().map(|mapping| mapping.owner).collect()
+        let shared = mem::take(&mut self.pages_shared).into_values();
+        let shared = shared.map(|part| Owner::Pages { _pages: part.pages });
+        let mappings = mappings.into_iter().map(|mapping| mapping.owner);
+        mappings.chain(shared).collect()
     }
 }
 

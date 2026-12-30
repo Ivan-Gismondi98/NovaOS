@@ -64,6 +64,8 @@ pub enum Errno {
     NoOption = 92,
     /// Protocollo non supportato.
     NoProtocol = 93,
+    /// Tipo di presa sconosciuto.
+    NoSocketKind = 94,
     NotSupported = 95,
     /// Tipo di indirizzi non supportato, per una presa o per la sua destinazione.
     NoFamily = 97,

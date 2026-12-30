@@ -23,7 +23,6 @@ use nova_linux_abi::Errno;
 use nova_linux_wayland::{Action, Rect, Server};
 
 use crate::files::{ENDED, HUNG_UP, INPUT, OUTPUT, Open};
-use crate::memory::Memory;
 use crate::shared::MemoryFile;
 use crate::sockets::Waited;
 
@@ -97,19 +96,14 @@ impl Screen {
     }
 
     /// Byte e file inviati dal programma.
-    pub(crate) fn send(
-        &self,
-        memory: &Memory,
-        data: &[u8],
-        files: Vec<Rc<Open>>,
-    ) -> Result<usize, Errno> {
+    pub(crate) fn send(&self, data: &[u8], files: Vec<Rc<Open>>) -> Result<usize, Errno> {
         let state = &mut *self.0.borrow_mut();
         if state.is_over || state.server.is_broken() {
             return Err(Errno::Pipe);
         }
         let read = |file: &Rc<Open>, position: u64, target: &mut [u8]| {
             file.memory()
-                .is_some_and(|file| file.copy_to(memory, position, target).is_ok())
+                .is_some_and(|file| file.copy_to(position, target).is_ok())
         };
         state.server.receive(data, files, nova_rt::now(), &read);
         state.settle();
@@ -217,8 +211,13 @@ impl State {
     fn settle(&mut self) {
         if let Some(text) = self.server.wanted_keymap() {
             let length = text.len() as u32;
-            let file = Open::in_memory(Rc::new(MemoryFile::new(text)));
-            self.server.give_keymap(length, || Rc::clone(&file));
+            match MemoryFile::with_content(&text) {
+                Ok(file) => {
+                    let file = Open::in_memory(file);
+                    self.server.give_keymap(length, || Rc::clone(&file));
+                }
+                Err(_) => self.is_over = true,
+            }
         }
         while let Some(action) = self.server.take_action() {
             self.is_over |= self.execute(action).is_err();
@@ -290,7 +289,7 @@ impl State {
             let length = file.memory().map_or(0, |file| file.length());
             let mut text = vec![0; length.min(MAX_CLIPBOARD as u64 + 1) as usize];
             if let Some(file) = file.memory() {
-                file.read(0, &mut text);
+                self.is_over |= file.read(0, &mut text).is_err();
             }
             let text = String::from_utf8_lossy(&text);
             let copy = if is_secret {
@@ -355,7 +354,10 @@ impl State {
                 }
             }
             Action::Copy { source, is_secret } => {
-                let file = Open::in_memory(Rc::default());
+                let Ok(file) = MemoryFile::new().map(Open::in_memory) else {
+                    self.is_over = true;
+                    return Ok(());
+                };
                 self.server.collect(source, Rc::clone(&file));
                 self.copied.push((file, source, is_secret));
             }

@@ -17,6 +17,17 @@ L'handle passa ad altri con un messaggio. I diritti `READ` e `WRITE` stabiliscon
 
 La memoria esiste finché un handle, un programma o un dispositivo la usa, anche dopo la fine di chi l'ha creata. Le pagine contano nel limite del creatore.
 
+## Pagine da condividere
+
+Un processo con l'opzione [`CAN_PLACE`](processi.md#programmi-di-altri-sistemi) può usare anche una memoria diversa, pensata per programmi di altri sistemi. Il motivo è nella [decisione 0323](../decisions/0323-programmi-che-collaborano.md).
+
+| Chiamata | Effetto |
+|---|---|
+| `CreatePages` | Crea fino a 64 GiB di pagine, nessuna ancora occupata |
+| `PlacePages` | Ne mette una parte a un indirizzo scelto dal programma. Si toglie con `Unmap` e si cambia con `ProtectMemory`, anche solo in parte |
+
+Ogni pagina si occupa, azzerata, la prima volta che qualcuno la usa, e conta a chi ha creato la memoria. La copia di un processo continua a usare le stesse pagine. `WaitAddress` e `WakeAddress` lì valgono tra processi diversi, anche se gli indirizzi non coincidono. Le chiamate al kernel accettano questa memoria: i dati si copiano prima di controllarli. Non può raggiungerla nessun dispositivo.
+
 ## Memoria grande
 
 Fino a 4 MiB la memoria è un solo blocco contiguo: a un dispositivo basta un indirizzo. Oltre, è formata da blocchi contigui di 2 MiB, ciascuno con il proprio indirizzo, che il driver chiede con `GetMemoryAddress`. Un driver che non lo fa deve rifiutare memoria più grande di 4 MiB: chiederebbe al dispositivo di usare memoria di altri.
@@ -49,6 +60,8 @@ Scenario `condivisa`, in QEMU:
 - un'immagine 4K passa da un programma all'altro, che la rilegge per intero, anche dopo una modifica e la fine del creatore. Prende il posto di aree piccole già tolte;
 - un programma che scrive in memoria di sola lettura, o legge memoria già tolta, viene fermato;
 - alla fine non resta occupata nessuna pagina.
+
+Le pagine da condividere si provano nello scenario `servizi`: due processi si alternano a indirizzi diversi, uno è la copia dell'altro, e si rifiutano diritti mancanti e intervalli errati.
 
 Scenario `iommu`: un dispositivo scrive nella memoria collegata, ma non in quella di sola lettura né in quella già tolta. Scrive alla fine di ogni blocco di un'immagine 4K, senza toccare il resto.
 

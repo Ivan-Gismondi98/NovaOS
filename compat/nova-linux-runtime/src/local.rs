@@ -8,7 +8,6 @@ use core::cell::Cell;
 use nova_linux_abi::Errno;
 
 use crate::files::{Files, Open};
-use crate::memory::Memory;
 use crate::portal::{self, Portal};
 use crate::pulse::{self, Music};
 use crate::sockets::Waited;
@@ -44,14 +43,9 @@ impl Local {
     }
 
     /// Byte e file inviati dal programma: si prende sempre tutto.
-    pub(crate) fn send(
-        &self,
-        memory: &Memory,
-        data: &[u8],
-        files: Vec<Rc<Open>>,
-    ) -> Result<usize, Errno> {
+    pub(crate) fn send(&self, data: &[u8], files: Vec<Rc<Open>>) -> Result<usize, Errno> {
         match self {
-            Self::Screen(screen) => screen.send(memory, data, files),
+            Self::Screen(screen) => screen.send(data, files),
             Self::Music(music) => music.send(data),
             Self::Portal(portal) => portal.send(data),
             Self::Offered => Err(Errno::NotConnected),
