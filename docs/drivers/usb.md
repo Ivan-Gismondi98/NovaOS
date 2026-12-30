@@ -90,7 +90,7 @@ In QEMU:
 - `usb`: 105 tasti, uno per uno; mouse e rotellina; mouse tolto con un pulsante premuto; tavoletta e tastiera collegate a sistema acceso; tastiera dietro un concentratore, mouse dietro due, concentratore tolto con un pulsante del mouse premuto; driver chiuso e riavviato;
 - `chiavetta`: settori letti, scritti e riletti, richieste errate, un settore che non si riesce a leggere, tastiera usata mentre il disco è fermo, disco tolto durante le letture e sostituito da uno in sola lettura dietro un concentratore, canali separati tra input e dischi. A macchina spenta `nova-dev` confronta ogni settore dei due dischi con quello atteso;
 - `chiavetta-usb2`: le stesse prove dei dischi con un controller EHCI, senza concentratore;
-- `usb1` e `chiavetta-usb1`: le prove di `usb` e `chiavetta` con un controller OHCI;
+- `usb1` e `chiavetta-usb1`: le prove di `usb` e `chiavetta` con un controller OHCI. Quello di QEMU esegue un solo pacchetto alla volta: finché un disco non risponde anche la tastiera attende, e torna a funzionare quando il driver rinuncia al disco, dopo 20 secondi. La seconda prova controlla questo. Un controller vero serve gli altri dispositivi anche nel frattempo;
 - `sistema-usb2`: avvio del sistema da una chiavetta collegata a un controller EHCI;
 - `audio-usb`: cuffie che suonano per intero, vengono tolte e sostituite mentre un programma suona; ogni brano esce, campione per campione, dal dispositivo previsto;
 - `interazione-usb`: le [finestre](../display/finestre.md) usate con tastiera e mouse USB nel sistema completo, dove la sessione legge anche una chiavetta e i suoni di sistema escono da un paio di cuffie USB.
