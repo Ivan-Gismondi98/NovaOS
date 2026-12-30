@@ -94,6 +94,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
+| cryptsetup | verificato con 2.7.0 (Ubuntu 24.04), facoltativo | confronto dei volumi cifrati nelle prove di `nova-encrypted-volume` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.

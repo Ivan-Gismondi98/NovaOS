@@ -177,6 +177,7 @@ members = [
     "storage/nova-backup-control",
     "storage/nova-disk-format",
     "storage/nova-disk-repair",
+    "storage/nova-encrypted-volume",
     "storage/nova-volume-name",
     "storage/nova-ext4-check",
     "storage/nova-external-disks",
