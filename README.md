@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 36% fatto, 64% da fare.**
 
-Su 354 voci, 8 sono complete, 275 funzionano solo in QEMU e 71 sono da fare.
+Su 355 voci, 8 sono complete, 277 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -41,7 +41,7 @@ Su 354 voci, 8 sono complete, 275 funzionano solo in QEMU e 71 sono da fare.
 | 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
-| 5 | Thread, processi e scheduler | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
+| 5 | Thread, processi e scheduler | `█████░░░░░` 50% | 0 | 8 | 0 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
@@ -55,7 +55,7 @@ Su 354 voci, 8 sono complete, 275 funzionano solo in QEMU e 71 sono da fare.
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
-| 18 | ARM64 | `█░░░░░░░░░` 14% | 0 | 2 | 5 | 4 | non iniziata |
+| 18 | ARM64 | `█░░░░░░░░░` 18% | 0 | 3 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -90,7 +90,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Se il sistema si blocca, scrive sullo schermo il motivo e gli ultimi messaggi: i computer comuni non hanno una porta da cui leggerli in altro modo.
 - Usa più processori e divide il tempo tra i programmi secondo la loro urgenza. Con più CPU, ogni programma riceve la memoria più vicina al processore che lo esegue.
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
-- Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori.
+- Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori. Altri tre cambiano come le applicazioni si dividono i processori occupati, senza fermarne nessuna: Giochi dà più tempo a quella in uso, Creatività a quelle che eseguono più lavori insieme, Sviluppo evita che una compilazione rallenti il programma che l'ha avviata. Misurati in QEMU con programmi di prova.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
 - Riusa per prima la memoria appena restituita: un video non fa più crescere quella occupata dalla macchina virtuale fino al limite.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
@@ -108,9 +108,9 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e thread funzionano. Lì mancano ancora programmi, driver e quindi tutto il resto del sistema.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Lì mancano ancora i driver e quindi tutto il resto del sistema.
 
-**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
+**Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt, e nessuno di essi riguarda la scheda grafica o il disco. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
 
 **Approfondimenti:** [protocollo di avvio](docs/boot/protocollo-di-avvio.md) · [HAL ed eccezioni](docs/kernel/hal.md) · [ARM64](docs/kernel/arm64.md) · [memoria](docs/kernel/memoria.md) · [interrupt e tempo](docs/kernel/interrupt-e-tempo.md) · [processori](docs/kernel/processori.md) · [thread](docs/kernel/thread.md) · [processi](docs/kernel/processi.md) · [handle e messaggi](docs/kernel/messaggi.md) · [esecuzione speculativa](docs/kernel/esecuzione-speculativa.md) · [spegnimento](docs/kernel/alimentazione.md) · [avvio del sistema](docs/services/avvio-del-sistema.md) · [gestore dei servizi](docs/services/gestore-dei-servizi.md)
 <!-- fine area: kernel -->

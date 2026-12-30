@@ -12,7 +12,8 @@
 //!   vicino a dove ha lavorato.
 //! - Un **gruppo** conta come un solo thread, quanti che siano i suoi, e può avere un limite di thread
 //!   e di tempo. I gruppi stanno uno dentro l'altro: un limite vale anche per quelli interni.
-//! - Un **profilo**, [`Policy`], cambia lo spazio del lavoro in secondo piano, senza mai toglierlo del tutto.
+//! - Un **profilo**, [`Policy`], cambia lo spazio del lavoro in secondo piano, o come le applicazioni si dividono il
+//!   tempo, senza mai lasciarne una senza.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -20,8 +21,8 @@
 mod groups;
 mod policy;
 
-use groups::Groups;
 pub use groups::{GroupId, Limits, MAX_DEPTH};
+use groups::{Groups, Member};
 pub use policy::Policy;
 use policy::Throttle;
 
@@ -139,6 +140,8 @@ struct Thread {
     class: Class,
     affinity: Affinity,
     group: Option<GroupId>,
+    /// Appartiene a un processo avviato da quello che ha aperto il gruppo, non a quest'ultimo.
+    is_descendant: bool,
     state: State,
     /// Un risveglio arrivato prima dell'attesa: la prossima attesa finisce subito.
     wake_pending: bool,
@@ -148,6 +151,15 @@ struct Thread {
     turn: u64,
     last_processor: usize,
     used: u64,
+}
+
+impl Thread {
+    fn member(&self) -> Member {
+        Member {
+            is_descendant: self.is_descendant,
+            is_ordinary: self.class == Class::Interactive,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -246,8 +258,19 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     /// Cambia profilo, da subito e per tutti.
     pub fn set_policy(&mut self, policy: Policy) {
         self.policy = policy;
+        self.groups.set_weights(policy.weights());
         self.background.set(&policy, self.online());
         self.forgive_background();
+    }
+
+    /// Indica un thread dell'applicazione che l'utente sta usando, al posto della precedente. Conta solo per alcuni
+    /// profili, e solo se il suo processo ha aperto un gruppo: gli altri fanno parte di qualcosa di più grande.
+    pub fn set_foreground(&mut self, id: Option<ThreadId>) {
+        let thread = id.and_then(|id| self.get(id));
+        let group = thread
+            .filter(|thread| !thread.is_descendant)
+            .and_then(|thread| thread.group);
+        self.groups.set_foreground(group);
     }
 
     fn online(&self) -> u64 {
@@ -279,24 +302,47 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         group: Option<GroupId>,
         limits: Option<Limits>,
     ) -> Result<ThreadId, Full> {
+        self.insert(class, affinity, group, limits, false)
+    }
+
+    /// Come [`Self::add`], per un processo avviato da quello che ha aperto il gruppo, o da un suo discendente.
+    pub fn add_descendant(
+        &mut self,
+        class: Class,
+        affinity: Affinity,
+        group: Option<GroupId>,
+    ) -> Result<ThreadId, Full> {
+        self.insert(class, affinity, group, None, true)
+    }
+
+    fn insert(
+        &mut self,
+        class: Class,
+        affinity: Affinity,
+        group: Option<GroupId>,
+        limits: Option<Limits>,
+        is_descendant: bool,
+    ) -> Result<ThreadId, Full> {
         let slot = self.threads.iter().position(Option::is_none).ok_or(Full)?;
         let group = self.groups.enter(group, limits)?;
-        self.groups.activate(group);
         let generation = self.next_generation;
         self.next_generation += 1;
         let turn = self.take_turn();
-        self.threads[slot] = Some(Thread {
+        let thread = Thread {
             generation,
             class,
             affinity,
             group,
+            is_descendant,
             state: State::Ready,
             wake_pending: false,
             virtual_time: self.floor,
             turn,
             last_processor: 0,
             used: 0,
-        });
+        };
+        self.groups.activate(group, thread.member());
+        self.threads[slot] = Some(thread);
         self.count = self.count.max(slot + 1);
         Ok(ThreadId { slot, generation })
     }
@@ -369,6 +415,12 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         self.get(id)?.group
     }
 
+    /// Vero per i thread aggiunti con [`Self::add_descendant`].
+    #[must_use]
+    pub fn is_descendant(&self, id: ThreadId) -> bool {
+        self.get(id).is_some_and(|thread| thread.is_descendant)
+    }
+
     #[must_use]
     pub fn running(&self, processor: usize) -> Option<ThreadId> {
         self.at(self.processors[processor].running?)
@@ -389,9 +441,9 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         thread.state = State::Ready;
         thread.turn = turn;
         thread.virtual_time = thread.virtual_time.max(floor.saturating_sub(WAKE_CREDIT));
-        let group = thread.group;
+        let (group, member) = (thread.group, thread.member());
         self.next_turn += 1;
-        self.groups.activate(group);
+        self.groups.activate(group, member);
     }
 
     /// Istante, dopo `now`, in cui il processore deve tornare a scegliere.
@@ -595,8 +647,8 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             if thread.class.is_in_background() {
                 self.background.charge(elapsed);
             }
-            thread.virtual_time +=
-                elapsed * thread.class.divisor(&self.policy) * self.groups.divisor(thread.group);
+            let time = elapsed * thread.class.divisor(&self.policy);
+            thread.virtual_time += self.groups.scale(time, thread.group, thread.member());
         }
         thread.state = match leave {
             Leave::Preempted => State::Ready,
@@ -612,7 +664,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             Leave::Ended => State::Ended,
         };
         if matches!(thread.state, State::Waiting | State::Ended) {
-            self.groups.deactivate(thread.group);
+            self.groups.deactivate(thread.group, thread.member());
         }
         if thread.state == State::Ended {
             self.groups.leave(thread.group);

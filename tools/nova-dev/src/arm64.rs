@@ -1,7 +1,7 @@
 //! Prove del kernel per ARM64, sulla macchina `virt` di QEMU con firmware UEFI.
 //!
-//! Il kernel è lo stesso di x86-64, compilato per un altro processore. I programmi del sistema non sono ancora
-//! disponibili, quindi questi scenari hanno solo il kernel.
+//! Il kernel è lo stesso di x86-64, compilato per un altro processore. I driver e il programma iniziale non sono ancora
+//! disponibili: questi scenari usano solo il programma di prova e il gestore dei servizi.
 
 use std::env;
 use std::ffi::OsString;
@@ -64,8 +64,14 @@ pub(crate) fn qemu_args(
     };
     add("-machine", machine.into());
     add("-accel", "tcg".into());
-    // Un processore esistente, con le protezioni che il kernel usa.
-    add("-cpu", "cortex-a76".into());
+    let model = match scenario.processor {
+        // Senza le protezioni recenti, ma al sicuro da Meltdown.
+        Processor::Old => "cortex-a72",
+        Processor::ExposedArm => "a64fx",
+        // Un processore esistente, con le protezioni che il kernel usa.
+        _ => "cortex-a76",
+    };
+    add("-cpu", model.into());
     add("-smp", scenario.processors.to_string());
     add("-m", "256".into());
     add("-display", "none".into());
@@ -99,10 +105,10 @@ pub(crate) fn qemu_args(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{ALL, Program};
+    use crate::scenario::{ALL, Devices, Program};
 
     #[test]
-    fn arm64_scenarios_have_the_prefix_and_no_programs() {
+    fn arm64_scenarios_have_the_prefix_and_no_devices() {
         for scenario in ALL {
             let is_arm64 = scenario.program == Program::Arm64Kernel;
             assert_eq!(
@@ -111,7 +117,7 @@ mod tests {
                 "{}",
                 scenario.name
             );
-            assert!(!is_arm64 || !scenario.programs);
+            assert!(!is_arm64 || scenario.devices == Devices::None);
         }
     }
 

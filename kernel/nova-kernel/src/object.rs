@@ -55,7 +55,9 @@ impl Object {
             }
             Self::Reader(_) | Self::Taker(_) => common | Rights::DUPLICATE | Rights::RECEIVE,
             Self::Writer(_) | Self::Sender(_) => common | Rights::DUPLICATE | Rights::SEND,
-            Self::Machine => Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE,
+            Self::Machine => {
+                Rights::TRANSFER | Rights::DUPLICATE | Rights::READ | Rights::WRITE | Rights::FOCUS
+            }
             // Serve solo al processo del thread.
             Self::Thread(_) => Rights::WAIT,
             // L'uso è esclusivo e non si può passare ad altri.

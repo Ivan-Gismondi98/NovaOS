@@ -77,6 +77,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
     boot_screen::show(&info);
     let tables = acpi::read_tables(&info);
     power::init(&tables);
+    memory::defend();
     if let Some(nodes) = &tables.nodes {
         memory::set_nodes(nodes);
     }

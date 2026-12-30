@@ -26,6 +26,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 pub use context::{Context, switch_context};
 pub use defenses::{
     enable_defenses, forget_predictions, forget_returns, has_separate_tables, speculation_control,
+    use_entry_space,
 };
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
@@ -51,7 +52,7 @@ pub use startup::{
 pub use suspend::{board_date, is_virtual_machine, leave_processor, resume_processor, sleep};
 pub use topology::topology;
 pub use user::{
-    FAST_CALL, Position, Redirection, SystemCall, copy_shared, leave_user, run_user,
+    FAST_CALL, Position, Redirection, SystemCall, copy_shared, leave_user, publish_code, run_user,
     set_thread_pointer, set_user_handlers, set_user_stack,
 };
 pub use vectors::{VectorState, WIDE_VECTORS, has_wide_vectors};
