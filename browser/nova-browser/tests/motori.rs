@@ -99,8 +99,7 @@ impl Test {
     /// Comandi arrivati a un motore dall'ultima volta.
     fn commands(&mut self, engine: usize) -> Vec<Command> {
         let target = self.world.0.borrow()[engine].clone();
-        let commands = std::mem::take(&mut target.borrow_mut().commands);
-        commands
+        std::mem::take(&mut target.borrow_mut().commands)
     }
 
     /// La pagina di un sito parte e arriva.
