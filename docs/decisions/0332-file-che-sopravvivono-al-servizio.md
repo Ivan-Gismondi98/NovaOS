@@ -30,7 +30,7 @@ Ogni volume ha un servizio dei file separato. Se si interrompe il gestore dei vo
 - Prima di terminare per un errore del disco o per un panic, compresa la memoria esaurita, invia il canale di ogni client e la sua memoria condivisa. Un canale tiene pochi messaggi, quindi i client viaggiano a gruppi, in canali dentro un canale.
 - Se il servizio si interrompe, il gestore lo riavvia da solo dopo la breve attesa già prevista, con la stessa memoria e i client ricevuti. Il nuovo servizio riprende i client dov'erano. Chi scrive intanto attende.
 - La richiesta che era in corso riceve un errore del dispositivo. Le altre proseguono.
-- Ciò che non era ancora permanente è perduto, come dopo uno spegnimento improvviso. Un file creato o sostituito in quel momento non si può più usare: ogni richiesta riceve un errore, invece di raggiungere un file diverso.
+- Ciò che non era ancora permanente è perduto, come dopo uno spegnimento improvviso. In quel caso i file aperti in scrittura danno un errore finché non si riaprono, così chi stava salvando lo sa. Lo stesso vale per i file appena creati, per quelli già eliminati e per quelli bloccati.
 - Dopo cinque interruzioni ravvicinate il gestore rinuncia, e i canali si chiudono come prima.
 
 Il nuovo servizio controlla ciò che legge dalla memoria: posti, lunghezze e numeri errati si scartano. Nessuna chiamata nuova al kernel e nessuna dipendenza nuova. Un programma può tenere aperti 512 handle invece di 256, perché il servizio ne usa due per ognuno dei suoi 191 client.
@@ -50,4 +50,4 @@ Il nuovo servizio controlla ciò che legge dalla memoria: posti, lunghezze e num
 
 Su Linux, sulle regole del servizio: file ripresi, creati prima e dopo l'ultimo salvataggio, blocchi, modifica a metà e memoria alterata.
 
-In QEMU, scenario `volumi`: il servizio vero si interrompe con tre file aperti. Un'applicazione riceve un solo errore, poi legge e scrive con lo stesso canale. Il file creato poco prima risulta perduto, e ciò che è stato salvato si ritrova dopo la chiusura del volume.
+In QEMU, scenario `volumi`: il servizio vero si interrompe due volte mentre un'applicazione usa dei file. La prima volta tutto era salvato: riceve un solo errore, poi legge e scrive con lo stesso canale. La seconda c'erano modifiche recenti: i file in scrittura danno un errore, quello in lettura prosegue. Ciò che è stato salvato si ritrova dopo la chiusura del volume.

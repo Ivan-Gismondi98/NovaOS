@@ -321,26 +321,37 @@ pub(crate) fn use_volumes(handle: u64) {
     let _ = nova_rt::log("Servizi interrotti provati");
 }
 
-/// Richieste dopo le quali il servizio s'interrompe, quelle della prima parte di [`resume_files`].
+/// Richieste dopo le quali il servizio s'interrompe: quelle di ogni parte di [`resume_files`].
 const RESUMED_REQUESTS: u64 = 7;
 
 fn resume_files(manager: &Manager, id: Id) {
+    let lost = Reply::Error(Error::File(nova_vfs::Error::Device));
+    // Le modifiche diventano permanenti dopo un secondo senza richieste.
+    let wait_until_saved = || ok(nova_rt::sleep(Duration::from_secs(3)));
     let client = Client::new(manager.open(id, Access::ALL, ""));
     let old = client.open(Options::READ, "documenti/linux.txt");
     let saved = client.open(CREATE, "documenti/salvato");
     assert!(client.write_part(saved, 0, b"nuvo") == Reply::Count(4));
-    // Le modifiche diventano permanenti dopo un secondo senza richieste.
-    ok(nova_rt::sleep(Duration::from_secs(3)));
-    let new = client.open(CREATE, "documenti/nuovo");
+    wait_until_saved();
     client.expect_part(old, FROM_LINUX);
-
+    client.expect_part(old, FROM_LINUX);
     // Il servizio s'interrompe: solo questa richiesta non riesce, e non occorre chiedere un altro canale.
-    let lost = Reply::Error(Error::File(nova_vfs::Error::Device));
     assert!(client.read_part(old, 1) == lost, "interruzione attesa");
+
     client.expect_part(old, FROM_LINUX);
     assert!(client.write_part(saved, 1, b"ova") == Reply::Count(3));
-    // Un file creato poco prima non c'è più.
-    assert!(client.write_part(new, 0, b"x") == lost, "file perduto");
+    wait_until_saved();
+    let new = client.open(CREATE, "documenti/nuovo");
+    assert!(client.write_part(new, 0, b"x") == Reply::Count(1));
+    client.expect_part(old, FROM_LINUX);
+    client.expect_part(old, FROM_LINUX);
+    // Questa volta c'erano modifiche non ancora permanenti: chi scriveva deve saperlo.
+    assert!(client.read_part(old, 1) == lost, "interruzione attesa");
+
+    client.expect_part(old, FROM_LINUX);
+    for file in [saved, new] {
+        assert!(client.write_part(file, 0, b"x") == lost, "file perduto");
+    }
     for file in [new, saved, old] {
         client.succeed(Request::Close { file });
     }

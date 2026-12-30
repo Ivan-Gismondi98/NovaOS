@@ -52,7 +52,7 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 Il gestore dei volumi lo riavvia, e le applicazioni ritrovano i file aperti senza accorgersene, salvo per due casi:
 
 - la richiesta che era in corso riceve un errore;
-- un file creato o sostituito dopo l'ultimo salvataggio è perduto: le richieste che lo riguardano ricevono un errore, e si può solo chiudere.
+- se c'erano modifiche non ancora permanenti, i file aperti in scrittura danno un errore finché non si chiudono e si riaprono. Così un'applicazione che stava salvando lo sa, e può ripetere.
 
 Le modifiche recenti non ancora permanenti si perdono, come dopo uno spegnimento improvviso. Non vale per i dischi esterni, né se è il kernel a fermare il servizio. I motivi sono nella decisione [0332](../decisions/0332-file-che-sopravvivono-al-servizio.md).
 
