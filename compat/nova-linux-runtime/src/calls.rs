@@ -1,5 +1,6 @@
 //! Chiamate del programma: arrivano qui dal kernel, che non le conosce, e diventano chiamate a NOVA OS.
 
+mod confinement;
 mod events;
 mod network;
 mod signals;
@@ -24,17 +25,16 @@ use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
 use nova_rt::{log_format, placed, thread};
 
-use crate::files::{
-    self, ALL_BYTES, Files, INPUT, MAX_FILES, NEW_CONSOLE, OUTPUT, Saved, Source, flags,
-};
-use crate::load::{self, Entry, Refusal, STACK};
+use crate::files::{self, ALL_BYTES, Files, INPUT, NEW_CONSOLE, OUTPUT, Saved, Source, flags};
+use crate::load::{self, Entry, Refusal};
 use crate::memory::{ANONYMOUS, Memory, READ_WRITE, SHARING};
-use crate::processes::{Check, Content, Processes, Status};
+use crate::processes::{Check, Content, Isolation, Processes, Status};
 use crate::shared::{self, MemoryFile};
 use crate::sound::pcm::{self, Pcm};
 use crate::threads::{
     Event, Futexes, Lock, Pause, Progress, ThreadSignals, ThreadState, announce_join, is_past,
 };
+use confinement::{Guard, ISOLATION, OWN_NETWORK};
 use signals::{KILL, PIPE, Signals};
 
 /// Utente e gruppo comunicati al programma. Non corrispondono a nulla in NOVA OS.
@@ -45,6 +45,10 @@ const SET_DATA: u64 = 0x8_0000;
 const TELL_PARENT: u64 = 0x10_0000;
 const CLEAR_AT_END: u64 = 0x20_0000;
 const TELL_CHILD: u64 = 0x100_0000;
+/// Di `arch_prctl`.
+const SET_FS: u64 = 0x1002;
+/// Radice e cartella corrente in comune.
+const SHARES_ROOT: u64 = 0x200;
 /// Byte sotto lo stack che un programma può usare senza spostarlo.
 const RED_ZONE: u64 = 128;
 /// Con `preadv2` e `pwritev2` indica la posizione attuale del file.
@@ -90,6 +94,8 @@ pub(crate) struct Linux {
     is_stopped: bool,
     /// Il processo deve finire così appena la chiamata termina.
     ending: Option<Status>,
+    /// Ciò a cui il processo ha rinunciato.
+    guard: Guard,
 }
 
 /// Stato da ripristinare quando il nuovo processo esegue un programma o finisce.
@@ -106,6 +112,11 @@ struct Original {
     number: u64,
     number_of_thread: u64,
     parent: u64,
+    /// Dati del thread, che il nuovo processo può avere propri.
+    data: u64,
+    /// Il nuovo processo ha la stessa radice, e l'ha tolta a entrambi.
+    shares_root: bool,
+    loses_files: bool,
 }
 
 /// Riportano nel processore i [`Registers`] in cima allo stack e riprendono il programma dopo una chiamata.
@@ -513,6 +524,7 @@ impl Linux {
             original: None,
             is_stopped: false,
             ending: None,
+            guard: Guard::default(),
         }
     }
 
@@ -567,6 +579,7 @@ impl Linux {
     fn perform(&mut self, registers: &mut Registers) -> Next {
         let call = registers.value;
         match call {
+            _ if self.is_filtered(registers) => {}
             number::CLONE => {
                 /// La memoria resta in comune e l'originale attende: l'unico caso realizzabile così.
                 const SHARED_AND_WAITING: u64 = 0x4100;
@@ -575,9 +588,9 @@ impl Linux {
                 /// Memoria, file, segnali e numero di processo in comune, con dati propri: un thread.
                 const THREAD: u64 = 0x9_0d00;
                 /// Un processo separato, con eventuali dati propri.
-                const FORK: u64 = SET_DATA | TELL_PARENT | CLEAR_AT_END | TELL_CHILD;
+                const FORK: u64 = SET_DATA | TELL_PARENT | CLEAR_AT_END | TELL_CHILD | ISOLATION;
                 let [options, stack, ..] = registers.arguments;
-                if options & !SIGNAL == SHARED_AND_WAITING {
+                if options & !(SIGNAL | SET_DATA | SHARES_ROOT) == SHARED_AND_WAITING {
                     self.split(registers, stack);
                 } else if options & THREAD == THREAD {
                     registers.value = encode(self.create_thread(registers));
@@ -688,7 +701,13 @@ impl Linux {
         }
         let [options, stack, parent, child, data, _] = arguments;
         let has = |option| options & option != 0;
-        let number = self.processes.reserve()?;
+        let guard = self.guard.for_child(options)?;
+        let isolation = Isolation {
+            is_isolated: guard.is_isolated,
+            has_network: !has(OWN_NETWORK),
+        };
+        self.files.sends_content |= guard.is_isolated;
+        let number = self.processes.reserve(guard.is_isolated)?;
         if has(TELL_PARENT) {
             let target = self.memory.write(parent, 4)?;
             target.copy_from_slice(&(number as u32).to_le_bytes());
@@ -711,13 +730,20 @@ impl Linux {
         words.extend(self.thread.stack);
         words.extend(copy.to_words());
         words.extend(self.signals.actions.as_flattened());
+        words.extend(guard.to_words());
         words.extend(self.memory.to_words());
         let words = shared::windows().into_iter().chain(words);
         let state: Vec<u8> = words.flat_map(u64::to_le_bytes).collect();
         let program = self.files.program().to_vec();
         let content = Content::Copy(&state);
-        self.processes
-            .start(number, &program, content, &mut self.files, [0; 2])?;
+        self.processes.start(
+            number,
+            &program,
+            content,
+            &mut self.files,
+            [0; 2],
+            isolation,
+        )?;
         Ok(number)
     }
 
@@ -725,15 +751,19 @@ impl Linux {
     pub(crate) fn resume(words: &[u64], files: Files, processes: Processes) -> ! {
         let parts = words.split_first_chunk().and_then(|(thread, rest)| {
             let (registers, rest) = rest.split_first_chunk()?;
-            let (actions, memory) = rest.split_at_checked(4 * SIGNALS)?;
-            Some((thread, registers, actions, Memory::from_words(memory)?))
+            let (actions, rest) = rest.split_at_checked(4 * SIGNALS)?;
+            let (guard, memory) = Guard::from_words(rest)?;
+            let memory = Memory::from_words(memory)?;
+            Some((thread, registers, actions, (memory, guard)))
         });
-        let Some((&[blocked, clear, tell, data, start, options, size], registers, actions, memory)) =
+        let Some((&[blocked, clear, tell, data, start, options, size], registers, actions, rest)) =
             parts
         else {
             panic!("stato del programma errato");
         };
+        let (memory, guard) = rest;
         let mut linux = Self::new(memory, files, processes);
+        linux.guard = guard;
         linux
             .signals
             .actions
@@ -743,10 +773,11 @@ impl Linux {
             panic!("ora non leggibile: {error:?}");
         }
         let number = linux.processes.number;
+        let shown = linux.shown(number);
         if tell != 0
             && let Ok(target) = linux.memory.write(tell, 4)
         {
-            target.copy_from_slice(&(number as u32).to_le_bytes());
+            target.copy_from_slice(&(shown as u32).to_le_bytes());
         }
         let state = ThreadState {
             clear,
@@ -766,7 +797,9 @@ impl Linux {
         if stack == 0 || self.original.is_some() {
             return Err(Errno::Invalid);
         }
-        let number = self.processes.new_number()?;
+        let threads = &self.signals.threads;
+        let is_used = |number| threads.iter().any(|thread| thread.number.get() == number);
+        let number = self.processes.new_number(is_used)?;
         for (option, address) in [(TELL_PARENT, parent), (TELL_CHILD, child)] {
             if has(option) {
                 let target = self.memory.write(address, 4)?;
@@ -910,12 +943,14 @@ impl Linux {
 
     /// Da qui il thread fa la parte di un nuovo processo, che condivide la memoria ma non i file.
     fn split(&mut self, registers: &mut Registers, stack: u64) {
+        let is_clone = registers.value == number::CLONE;
+        let options = if is_clone { registers.arguments[0] } else { 0 };
         // Un processo nuovo che ne crea un altro prima di eseguire un programma: nessuno ne ha bisogno.
         if self.original.is_some() {
             registers.value = encode(Err(self.refuse(number::VFORK)));
             return;
         }
-        let new = match self.processes.reserve() {
+        let new = match self.processes.reserve(self.guard.is_isolated) {
             Ok(new) => new,
             Err(error) => {
                 registers.value = encode(Err(error));
@@ -932,10 +967,24 @@ impl Linux {
             number: self.processes.number,
             number_of_thread: self.thread.number,
             parent: self.processes.parent,
+            data: self.thread.data,
+            shares_root: options & SHARES_ROOT != 0,
+            loses_files: false,
         }));
         self.processes.parent = self.processes.number;
         self.processes.number = new;
         self.thread.number = new;
+        if options & SET_DATA != 0 {
+            let result = self.set_thread_data(SET_FS, registers.arguments[4]);
+            if let Err(error) = result
+                && let Some(original) = self.original.take()
+            {
+                self.processes.forget(self.processes.number);
+                self.join(*original, registers);
+                registers.value = encode(Err(error));
+                return;
+            }
+        }
         registers.value = 0;
         if stack != 0 {
             registers.stack = stack;
@@ -955,6 +1004,13 @@ impl Linux {
         self.thread.number = original.number_of_thread;
         self.processes.number = original.number;
         self.processes.parent = original.parent;
+        if self.thread.data != original.data {
+            // Era valido prima, e nessuno ha potuto togliere quella memoria se non il programma stesso.
+            let _ = self.set_thread_data(SET_FS, original.data);
+        }
+        if original.loses_files {
+            self.files.detach();
+        }
         announce_join();
     }
 
@@ -981,13 +1037,24 @@ impl Linux {
         content: Result<Content<'_>, Errno>,
         registers: &mut Registers,
     ) -> Result<(), Errno> {
+        // Il nuovo programma non avrebbe il filtro di questo processo.
+        if self.guard.has_filters() || self.files.is_detached() {
+            self.original = Some(original);
+            return Err(Errno::Permission);
+        }
+        let isolation = Isolation {
+            is_isolated: self.guard.is_isolated,
+            has_network: true,
+        };
         let new = self.processes.number;
         // Chi lo avvia è l'originale.
         self.processes.number = original.number;
         let sets = [self.signals.ignored(), self.thread.signals.blocked.get()];
         let files = &mut self.files;
-        let result =
-            content.and_then(|content| self.processes.start(new, path, content, files, sets));
+        let result = content.and_then(|content| {
+            self.processes
+                .start(new, path, content, files, sets, isolation)
+        });
         self.processes.number = new;
         if let Err(error) = result {
             self.original = Some(original);
@@ -1050,6 +1117,7 @@ impl Linux {
         self.memory = memory;
         self.files.close_on_exec();
         self.reset_signals();
+        self.guard.start_program();
         *registers = Registers::new(entry);
         Ok(())
     }
@@ -1096,7 +1164,7 @@ impl Linux {
             Status::Resumed => options & RESUMED != 0,
             _ => false,
         };
-        let (number, value) = match self.processes.check(wanted, accepts)? {
+        let (number, value) = match self.processes.check(wanted, true, false, accepts)? {
             Check::Ended(number, value) => (number, value),
             Check::Running(_) if !waits => return Ok(0),
             Check::Running(handles) => {
@@ -1112,6 +1180,57 @@ impl Linux {
             self.memory.write_words(usage, &[0; 18])?;
         }
         Ok(number)
+    }
+
+    /// `waitid`, che descrive ciò che è successo come un segnale e può lasciarlo da raccogliere.
+    fn wait_and_describe(&mut self, arguments: [u64; 6]) -> Result<u64, Errno> {
+        const DO_NOT_WAIT: u64 = 1;
+        const STOPPED: u64 = 2;
+        const ENDED: u64 = 4;
+        const RESUMED: u64 = 8;
+        const KEEP: u64 = 0x0100_0000;
+        let [kind, wanted, information, options, usage, _] = arguments;
+        if options & !(DO_NOT_WAIT | STOPPED | ENDED | RESUMED | KEEP) != 0
+            || options & (STOPPED | ENDED | RESUMED) == 0
+        {
+            return Err(Errno::Invalid);
+        }
+        let wanted = match kind {
+            // Tutti i processi appartengono allo stesso gruppo.
+            0 | 2 => None,
+            1 => Some(wanted),
+            _ => return Err(Errno::Invalid),
+        };
+        let accepts = |status| match status {
+            Status::Stopped(_) => options & STOPPED != 0,
+            Status::Resumed => options & RESUMED != 0,
+            _ => false,
+        };
+        let keeps = options & KEEP != 0;
+        let check = (self.processes).check(wanted, options & ENDED != 0, keeps, accepts)?;
+        let words = match check {
+            Check::Ended(number, value) => {
+                let (code, status) = match value.to_le_bytes() {
+                    [0xff, 0xff, ..] => (6, 18),
+                    [0x7f, signal, ..] => (5, signal),
+                    [0, code, ..] => (1, code),
+                    [signal, ..] => (2, signal & 0x7f),
+                };
+                [signals::CHILD, code, number, status.into()]
+            }
+            Check::Running(_) if options & DO_NOT_WAIT != 0 => [0; 4],
+            Check::Running(handles) => {
+                self.pause = Some(Pause::new(Event::Handles(handles), None));
+                return Ok(0);
+            }
+        };
+        if information != 0 {
+            self.memory.write_words(information, &words)?;
+        }
+        if usage != 0 {
+            self.memory.write_words(usage, &[0; 18])?;
+        }
+        Ok(0)
     }
 
     fn answer(&mut self, call: u64, arguments: [u64; 6]) -> Result<u64, Errno> {
@@ -1400,17 +1519,20 @@ impl Linux {
                 Ok(0)
             }
             number::WAIT4 => self.wait(first, second, third, fourth),
-            number::GETPID => Ok(self.processes.number),
-            number::GETTID => Ok(self.thread.number),
+            number::WAITID => self.wait_and_describe(arguments),
+            number::GETPID => Ok(self.shown(self.processes.number)),
+            number::GETTID => Ok(self.shown(self.thread.number)),
             number::SET_TID_ADDRESS => {
                 self.thread.clear = first;
-                Ok(self.thread.number)
+                Ok(self.shown(self.thread.number))
             }
             number::FUTEX => self.futex(arguments),
+            // Il primo non vede chi lo ha avviato.
+            number::GETPPID if self.guard.is_first => Ok(0),
             number::GETPPID => Ok(self.processes.parent),
             number::SETSID => {
                 self.set_group(0, 0)?;
-                Ok(self.processes.number)
+                Ok(self.shown(self.processes.number))
             }
             number::GETPGRP => self.group(0),
             number::GETPGID => self.group(first),
@@ -1427,7 +1549,12 @@ impl Linux {
             number::ARCH_PRCTL => self.set_thread_data(first, second),
             // Riguarda i blocchi lasciati da un thread interrotto, che qui non esistono.
             number::SET_ROBUST_LIST => Ok(0),
-            number::PRCTL => Self::control_process(first),
+            number::PRCTL => self.control_process(arguments),
+            number::SECCOMP => self.control_filters(first, second, third),
+            number::UNSHARE => self.isolate(first),
+            number::CHROOT => self.change_root(first),
+            number::CAPGET => self.privileges(first, second, false),
+            number::CAPSET => self.privileges(first, second, true),
             // Un processo ha solo la priorità normale. Linux conta all'indietro da 20.
             number::GETPRIORITY => Ok(20),
             number::SCHED_GETSCHEDULER => Ok(0),
@@ -1448,10 +1575,12 @@ impl Linux {
             // Lo spazio non si può riservare. Le librerie C, con questo errore, lo occupano scrivendo.
             number::FALLOCATE => self.reserve(first, second, third, fourth),
             number::UNAME => self.describe_system(first),
-            number::GETRLIMIT => self.write_limit(first, second),
-            number::PRLIMIT64 if third != 0 => Err(Errno::Access),
-            number::PRLIMIT64 if fourth == 0 => Ok(0),
-            number::PRLIMIT64 => self.write_limit(second, fourth),
+            number::GETRLIMIT => self.limit(first, 0, second),
+            number::SETRLIMIT => self.limit(first, second, 0),
+            number::PRLIMIT64 if first != 0 && self.meant(first) != self.processes.number => {
+                Err(Errno::Permission)
+            }
+            number::PRLIMIT64 => self.limit(second, third, fourth),
             number::GETRANDOM => {
                 let target = self.memory.write(first, second.min(1 << 20))?;
                 nova_rt::random(target).map_err(|_| Errno::NoCall)?;
@@ -1467,9 +1596,11 @@ impl Linux {
             number::ALARM => Ok(self.set_alarm(first)),
             number::SETITIMER => self.control_timer(first, second, third),
             number::GETITIMER => self.control_timer(first, 0, second),
-            number::KILL => self.send_signal(first, second),
-            number::TKILL => self.send_to_thread(first, second),
-            number::TGKILL if first == self.processes.number => self.send_to_thread(second, third),
+            number::KILL => self.send_signal(self.meant(first), second),
+            number::TKILL => self.send_to_thread(self.meant(first), second),
+            number::TGKILL if self.meant(first) == self.processes.number => {
+                self.send_to_thread(self.meant(second), third)
+            }
             number::TGKILL => Err(Errno::Search),
             // Le librerie le provano a ogni avvio e, se mancano, usano quelle di prima.
             number::RSEQ | number::CLONE3 | number::PIDFD_OPEN => Err(Errno::NoCall),
@@ -1679,7 +1810,7 @@ impl Linux {
         mut operation: impl FnMut(&mut Self, u64, u64, u64) -> Result<u64, Errno>,
     ) -> Result<u64, Errno> {
         let source = &self.files.get(file)?.source;
-        if !matches!(source, Source::File { .. } | Source::Memory(..)) || count > MAX_PARTS {
+        if !files::is_ordinary(source) || count > MAX_PARTS {
             return self.first_part(list, count, |linux, address, length| {
                 operation(linux, address, length, 0)
             });
@@ -1708,13 +1839,16 @@ impl Linux {
     /// Percorso assoluto dal testo del programma. `base` è la cartella da cui parte, se è relativo.
     fn path(&self, base: u64, address: u64) -> Result<Vec<u8>, Errno> {
         let path = self.files.resolve(base, &self.memory.read_path(address)?)?;
-        Ok(own_path(path, self.processes.number))
+        Ok(own_path(path, self.shown(self.processes.number)))
     }
 
     /// Contenuto di un file che descrive questo processo o il computer.
     fn system_file(&self, path: &[u8]) -> Result<Option<Vec<u8>>, Errno> {
         if !path.starts_with(b"/proc/") && !path.starts_with(b"/sys/") {
             return Ok(None);
+        }
+        if self.is_isolation_file(path, false) {
+            return Ok(Some(Vec::new()));
         }
         if path == b"/proc/self/maps" {
             return Ok(Some(memory_map(self.memory.areas.all()).into_bytes()));
@@ -1726,7 +1860,7 @@ impl Linux {
             .sum::<u64>()
             / PAGE;
         let record = ProcessRecord {
-            number: self.processes.number,
+            number: self.shown(self.processes.number),
             parent: self.processes.parent,
             group: self.group(0)?,
             session: self.session(),
@@ -1750,7 +1884,10 @@ impl Linux {
             return self.files.open(path, options);
         };
         if options & flags::ACCESS != 0 {
-            return Err(Errno::Access);
+            if !self.is_isolation_file(&path, true) {
+                return Err(Errno::Access);
+            }
+            return (self.files).add(Source::Null, options & flags::CLOSE_ON_EXEC);
         }
         let source = Source::Memory(MemoryFile::with_content(&content)?, Cell::new(0));
         self.files.add(source, options & flags::CLOSE_ON_EXEC)
@@ -2179,7 +2316,6 @@ impl Linux {
 
     /// La libreria C tiene in `fs` i dati di ogni thread.
     fn set_thread_data(&mut self, code: u64, address: u64) -> Result<u64, Errno> {
-        const SET_FS: u64 = 0x1002;
         if code != SET_FS {
             return Err(Errno::Invalid);
         }
@@ -2190,17 +2326,6 @@ impl Linux {
         unsafe { thread::set_pointer(pointer) }.map_err(|_| Errno::Fault)?;
         self.thread.data = address;
         Ok(0)
-    }
-
-    fn control_process(option: u64) -> Result<u64, Errno> {
-        const SET_NAME: u64 = 15;
-        const SET_AREA_NAME: u64 = 0x5356_4d41;
-        match option {
-            SET_NAME => Ok(0),
-            // La libreria C ne fa a meno.
-            SET_AREA_NAME => Err(Errno::Invalid),
-            _ => Err(Errno::Invalid),
-        }
     }
 
     /// Fuori dalle cartelle del programma non c'è un disco: lo spazio vale zero, come su Linux.
@@ -2275,21 +2400,5 @@ impl Linux {
         // Byte di ogni unità delle quantità sopra.
         words[13] = 1;
         self.memory.write_words(address, &words).map(|()| 0)
-    }
-
-    fn write_limit(&mut self, resource: u64, address: u64) -> Result<u64, Errno> {
-        const STACK_SIZE: u64 = 3;
-        const CORE_FILE: u64 = 4;
-        const FILES: u64 = 7;
-        let limit = match resource {
-            STACK_SIZE => STACK,
-            CORE_FILE => 0,
-            FILES => MAX_FILES as u64,
-            0..16 => u64::MAX,
-            _ => return Err(Errno::Invalid),
-        };
-        self.memory
-            .write_words(address, &[limit, limit])
-            .map(|()| 0)
     }
 }

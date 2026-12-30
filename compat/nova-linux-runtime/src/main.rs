@@ -45,7 +45,7 @@ use calls::Linux;
 use files::{Files, Services};
 use load::Refusal;
 use nova_linux_signals::{FIRST, Link};
-use processes::Processes;
+use processes::{Birth, Processes};
 use startup::Environment;
 
 #[global_allocator]
@@ -119,8 +119,14 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
     if files.document_door().is_some() {
         variables.push(portal::VARIABLE.as_bytes().to_vec());
     }
-    if files.inherit(inherited).is_none() {
+    let birth = Birth::decode(number);
+    files.sends_content = birth.sends_content;
+    // Un processo isolato non riceve il terminale.
+    if files.inherit(inherited, birth.room != 0).is_none() {
         panic!("file ereditati errati");
+    }
+    if birth.is_detached {
+        files.detach();
     }
     let mut arguments = arguments.into_iter();
     let translator = arguments.next().unwrap_or_default();
@@ -129,12 +135,13 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         let arguments: Vec<_> = arguments.collect();
         dialogs::run(chooser, &arguments, &mut files);
     }
-    let (number, parent) = match number {
+    let (number, parent) = match birth.number {
         0 => (FIRST, processes::OUTSIDE),
-        _ => (number, parent),
+        number => (number, parent),
     };
     let mut processes = Processes::new(number, parent, translator, terminal);
     processes.translator = program;
+    processes.set_room(birth.room);
     if !signals.is_empty() {
         let Some(link) = signals.try_into().ok().and_then(Link::receive) else {
             panic!("collegamento per i segnali errato");
