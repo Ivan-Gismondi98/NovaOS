@@ -6,12 +6,12 @@
 #![no_std]
 
 use core::arch::asm;
+use core::fmt;
 #[cfg(target_os = "none")]
 use core::panic::PanicInfo;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
-use core::{fmt, mem};
 
 pub mod device;
 pub mod heap;
@@ -236,7 +236,7 @@ fn on_panic(info: &PanicInfo<'_>) -> ! {
     let action = LAST_ACTION.swap(ptr::null_mut(), Ordering::AcqRel);
     if !action.is_null() {
         // SAFETY: l'indirizzo viene da `before_panic_exit`, che accetta solo funzioni di questo tipo.
-        let action = unsafe { mem::transmute::<*mut (), fn()>(action) };
+        let action = unsafe { core::mem::transmute::<*mut (), fn()>(action) };
         action();
     }
     exit(PANIC_EXIT_CODE)
