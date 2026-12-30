@@ -55,8 +55,8 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 
 | Dove | Contenuto | Punto |
 |---|---|---|
-| `claude/disco-cifrato-avvio` | Installazione con i dati cifrati e frase all'accensione | Scritta, controlli riusciti; ultime prove in corso |
-| `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta, prove in corso |
+| `claude/disco-cifrato-avvio` | Installazione con i dati cifrati e frase all'accensione | Finita e provata in QEMU; si riallinea a `main`, poi si unisce |
+| `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta; prove in QEMU in corso |
 | `claude/project-thread-5surkn` | Browser: nome del sito nascosto all'inizio delle connessioni | Provato su Linux; mancano la prova in QEMU e i documenti |
 | `claude/project-thread-vy2cal` | AI: meno memoria, permessi per misure, documenti e domande ricordate | Prova in QEMU in corso |
 | `claude/arm64-tappe-4-6` | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux | Scritte; si riallineano a `main` una alla volta |
