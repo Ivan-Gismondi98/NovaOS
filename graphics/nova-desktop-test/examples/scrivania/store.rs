@@ -1,12 +1,13 @@
 //! Archivio per RustyStore: lo stesso elenco che `tools/nova-dev`, `volume.rs`, pubblica per la macchina virtuale.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use nova_package::PublicKey;
 use nova_package_protocol::Application;
 use nova_repository::Index;
-use rusty_store::{Archive, Failure, Installation, Job, Services as StoreServices};
+use rusty_store::{Archive, Event, Failure, Job, Services as StoreServices};
 
 use crate::Outcome;
 use crate::services::{MARIO, Services};
@@ -28,7 +29,7 @@ pub(crate) struct Shop {
     /// Cartella delle immagini attese, accanto a quella pubblicata.
     pub(crate) output: PathBuf,
     pub(crate) arriving: Option<(u32, Result<Index, String>)>,
-    pub(crate) installation: Option<Result<(), (usize, Failure)>>,
+    pub(crate) events: VecDeque<(u32, Event)>,
 }
 
 impl StoreServices for Shop {
@@ -61,24 +62,33 @@ impl StoreServices for Shop {
         self.arriving.take()
     }
 
-    fn install(&mut self, password: &str, jobs: Vec<Job>) {
-        let result = if password == MARIO {
-            for Job { entry, .. } in jobs {
-                self.services.add_package(entry.manifest);
-            }
-            Ok(())
-        } else {
-            Err((0, Failure::Password))
-        };
-        self.installation = Some(result);
+    fn asks_password(&mut self) -> bool {
+        rusty_settings::Services::asks_password(&mut self.services)
     }
 
-    fn installation(&mut self) -> Installation {
-        let result = self.installation.take();
-        result.map_or(Installation::Running(0, 0), Installation::Ended)
+    fn authorize(&mut self, id: u32, password: Option<&str>) {
+        let is_right = password.map_or(!self.asks_password(), |password| password == MARIO);
+        let result = is_right.then_some(()).ok_or(Failure::Password);
+        self.events.push_back((id, Event::Authorized(result)));
     }
 
-    fn stop(&mut self) {}
+    fn install(&mut self, id: u32, jobs: Vec<Job>) -> bool {
+        for Job { entry, .. } in jobs {
+            self.services.add_package(entry.manifest);
+        }
+        self.events.push_back((id, Event::Ended(Ok(()))));
+        true
+    }
+
+    fn event(&mut self) -> Option<(u32, Event)> {
+        self.events.pop_front()
+    }
+
+    fn progress(&self, _id: u32) -> (usize, u64) {
+        (0, 0)
+    }
+
+    fn stop(&mut self, _id: u32) {}
 }
 
 fn read(output: &Path, key: &PublicKey) -> Outcome<Index> {

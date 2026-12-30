@@ -5,8 +5,9 @@
 //!
 //! | Nome | Contenuto |
 //! |---|---|
-//! | [`NEW`] | Applicazione in arrivo |
-//! | [`SWAP`] | Identificativo di quella che sta per prendere il proprio posto |
+//! | [`INCOMING`] e un numero | Applicazione in arrivo |
+//! | [`NEW`] | Applicazione arrivata per intero, che sta per prendere il proprio posto |
+//! | [`SWAP`] | Identificativo di quella in [`NEW`] |
 //! | [`OLD`] | Applicazione da eliminare |
 //! | [`PUBLISHERS`] | Chiave di chi ha pubblicato ogni applicazione |
 //!
@@ -32,10 +33,13 @@ use publishers::Publishers;
 
 pub use storage::Storage;
 
+pub const INCOMING: &str = ".nuova-";
 pub const NEW: &str = ".nuova";
 pub const OLD: &str = ".vecchia";
 pub const SWAP: &str = ".scambio";
 pub const PUBLISHERS: &str = ".editori";
+/// Pacchetti che possono arrivare insieme. Ognuno si indica con un numero, a partire da zero.
+pub const MAX_INCOMING: usize = 5;
 /// Applicazioni installate, e identificativi di cui si ricorda la chiave.
 pub const MAX_APPLICATIONS: usize = 1024;
 
@@ -106,7 +110,7 @@ pub struct Packages<S> {
     /// In ordine di identificativo.
     installed: Vec<Installed>,
     publishers: Publishers,
-    incoming: Option<Incoming>,
+    incoming: [Option<Incoming>; MAX_INCOMING],
 }
 
 impl<S: Storage> Packages<S> {
@@ -129,6 +133,11 @@ impl<S: Storage> Packages<S> {
             storage.remove(SWAP)?;
             storage.sync()?;
             storage.remove(NEW)?;
+        }
+        for name in storage.list("")? {
+            if name.starts_with(INCOMING) {
+                storage.remove(&name)?;
+            }
         }
         storage.remove(OLD)?;
         let mut publishers = Publishers::load(&mut storage)?;
@@ -154,7 +163,7 @@ impl<S: Storage> Packages<S> {
             project,
             installed,
             publishers,
-            incoming: None,
+            incoming: [const { None }; MAX_INCOMING],
         })
     }
 
@@ -164,16 +173,16 @@ impl<S: Storage> Packages<S> {
         &self.installed
     }
 
-    /// Applicazione che si sta ricevendo.
+    /// Applicazione che si sta ricevendo in quel posto.
     #[must_use]
-    pub fn incoming(&self) -> Option<&Manifest> {
-        let incoming = self.incoming.as_ref();
+    pub fn incoming(&self, place: usize) -> Option<&Manifest> {
+        let incoming = self.incoming.get(place)?.as_ref();
         incoming.map(|incoming| &incoming.package().manifest)
     }
 
-    /// Comincia a ricevere un pacchetto dalla sua intestazione.
-    pub fn begin(&mut self, head: &[u8]) -> Result<Proposal, Error<S::Error>> {
-        if self.incoming.is_some() {
+    /// Comincia a ricevere un pacchetto dalla sua intestazione, in un posto libero minore di [`MAX_INCOMING`].
+    pub fn begin(&mut self, place: usize, head: &[u8]) -> Result<Proposal, Error<S::Error>> {
+        if !self.incoming.get(place).is_some_and(Option::is_none) {
             return Err(Error::Refused(Refusal::Order));
         }
         let package =
@@ -187,18 +196,20 @@ impl<S: Storage> Packages<S> {
             previous: self.find(name).map(|known| known.manifest.version),
             content_length: package.content_length(),
         };
-        self.incoming = Some(Incoming::start(&mut self.storage, package, head)?);
+        let folder = folder(place);
+        let incoming = Incoming::start(&mut self.storage, folder, package, head)?;
+        self.incoming[place] = Some(incoming);
         // Conclude i file vuoti con cui può iniziare l'elenco.
-        self.receive(&[])?;
+        self.receive(place, &[])?;
         Ok(proposal)
     }
 
     /// Riceve la parte successiva del contenuto. Se è errata il pacchetto viene abbandonato.
-    pub fn receive(&mut self, data: &[u8]) -> Result<(), Error<S::Error>> {
-        let incoming = self.incoming.as_mut();
+    pub fn receive(&mut self, place: usize, data: &[u8]) -> Result<(), Error<S::Error>> {
+        let incoming = self.incoming.get_mut(place).and_then(Option::as_mut);
         let incoming = incoming.ok_or(Error::Refused(Refusal::Order))?;
         if !incoming.receive(&mut self.storage, data)? {
-            self.cancel()?;
+            self.cancel(place)?;
             return Err(Error::Refused(Refusal::Content));
         }
         Ok(())
@@ -208,8 +219,8 @@ impl<S: Storage> Packages<S> {
     ///
     /// Un rifiuto non abbandona il pacchetto: si può riprovare, per esempio dopo aver installato ciò che
     /// manca. Se la chiave è cambiata, da questo momento quella precedente non vale più.
-    pub fn commit(&mut self, accepted: PublicKey) -> Result<Author, Error<S::Error>> {
-        let incoming = self.incoming.as_ref();
+    pub fn commit(&mut self, place: usize, accepted: PublicKey) -> Result<Author, Error<S::Error>> {
+        let incoming = self.incoming.get(place).and_then(Option::as_ref);
         let incoming = incoming.ok_or(Error::Refused(Refusal::Order))?;
         if !incoming.is_complete() {
             return Err(Error::Refused(Refusal::Content));
@@ -226,6 +237,7 @@ impl<S: Storage> Packages<S> {
         };
         let name = new.manifest.name.clone();
 
+        self.storage.rename(&folder(place), NEW)?;
         self.storage.sync()?;
         self.storage.write(SWAP, name.as_bytes())?;
         self.storage.sync()?;
@@ -237,7 +249,7 @@ impl<S: Storage> Packages<S> {
         self.storage.sync()?;
         self.storage.remove(OLD)?;
 
-        self.incoming = None;
+        self.incoming[place] = None;
         match self.position(&name) {
             Ok(index) => self.installed[index] = new,
             Err(index) => self.installed.insert(index, new),
@@ -245,10 +257,14 @@ impl<S: Storage> Packages<S> {
         Ok(author)
     }
 
-    /// Abbandona il pacchetto in arrivo, se c'è.
-    pub fn cancel(&mut self) -> Result<(), S::Error> {
-        self.incoming = None;
-        self.storage.remove(NEW)
+    /// Abbandona il pacchetto in arrivo in quel posto, se c'è.
+    pub fn cancel(&mut self, place: usize) -> Result<(), S::Error> {
+        if let Some(incoming) = self.incoming.get_mut(place) {
+            *incoming = None;
+            // La cartella può esserci anche se l'inizio non è riuscito, per esempio con il disco pieno.
+            self.storage.remove(&folder(place))?;
+        }
+        Ok(())
     }
 
     /// Rimuove un'applicazione. I dati degli utenti e la chiave di chi l'ha pubblicata restano: nessun
@@ -403,6 +419,11 @@ fn read<S: Storage>(storage: &mut S, name: &str) -> Result<Option<Installed>, S:
         .filter(|package| package.manifest == manifest)
         .map(|package| package.key);
     Ok(Some(Installed { manifest, key }))
+}
+
+/// Cartella di un'applicazione in arrivo.
+fn folder(place: usize) -> String {
+    alloc::format!("{INCOMING}{place}")
 }
 
 fn join(folder: &str, path: &str) -> String {

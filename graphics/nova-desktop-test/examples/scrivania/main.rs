@@ -972,11 +972,23 @@ fn mario_store(session: &mut Session) -> Outcome {
     session.refresh()?;
     session.line("con-calma");
     session.look("installata")?;
-    session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
-    session.look("aggiornamenti")?;
-    session.reach(Role::TextField, "La tua password")?;
+
+    // D'ora in poi installa senza riscriverla.
+    session.call(Shortcut::Settings, "i")?;
+    session.look("impostazioni")?;
+    session.click_in(Role::NavigationItem, "Account")?;
+    session.look("account")?;
+    let asks = "Chiedi la password per installare da RustyStore";
+    session.click_in(Role::Switch, asks)?;
+    session.look("senza-password")?;
     session.write(services::MARIO)?;
     session.key(ENTER)?;
+    session.look("scelta-cambiata")?;
+    session.click(Part::Dock, "RustyStore")?;
+    session.look("di-nuovo-archivio")?;
+    session.click_in(Role::Button, "Vedi gli aggiornamenti")?;
+    session.look("aggiornamenti")?;
+    session.click_in(Role::Button, "Aggiorna tutto")?;
     session.refresh()?;
     session.line("con-calma");
     session.look("aggiornata")?;

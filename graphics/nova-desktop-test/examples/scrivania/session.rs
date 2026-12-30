@@ -1444,7 +1444,7 @@ impl Session {
                             services: self.services.clone(),
                             output: self.output.clone(),
                             arriving: None,
-                            installation: None,
+                            events: std::collections::VecDeque::new(),
                         }))),
                         VAULT => Box::new(Vault::new(
                             Box::new(Safe::new(self.services.clone(), Rc::clone(&self.vault))),
