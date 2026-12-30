@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
 
-Su 363 voci, 8 sono complete, 289 funzionano solo in QEMU e 66 sono da fare.
+Su 364 voci, 8 sono complete, 290 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ Su 363 voci, 8 sono complete, 289 funzionano solo in QEMU e 66 sono da fare.
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 44% | 0 | 16 | 2 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 36% | 0 | 17 | 6 | 4 | conclusa |
+| 10 | Rete | `███░░░░░░░` 37% | 0 | 18 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
@@ -181,6 +181,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate, con server simulati.*
 
+- Con i nomi cifrati accesi, NOVA Browser [nasconde anche il nome del sito](docs/network/connessioni-cifrate.md#nome-del-sito-nascosto) che ogni connessione direbbe all'inizio. Vale solo per i siti che lo permettono, e l'indirizzo del server resta visibile. Provato in QEMU con siti simulati, cercando il nome in ogni pacchetto uscito.
 - Riconosce il cavo scollegato e ricollegato.
 - Può far passare il traffico da una [VPN WireGuard](docs/network/vpn-wireguard.md), cifrato da un programma separato. Se la VPN cade la rete si ferma e nessun dato esce in chiaro, nemmeno se un servizio si interrompe. Le chiavi restano cifrate con la password dell'utente, e ogni VPN va confermata da un amministratore. Provato in QEMU con un server simulato.
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.

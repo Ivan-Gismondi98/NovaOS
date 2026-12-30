@@ -1,6 +1,6 @@
 # Componenti delle connessioni cifrate
 
-Librerie usate da `network/nova-tls`, oltre a quelle già elencate nell'[inventario](README.md). Arrivano da crates.io, senza modifiche. Verificato il 27 dicembre 2026.
+Librerie usate da `network/nova-tls`, oltre a quelle già elencate nell'[inventario](README.md). Arrivano da crates.io, senza modifiche. Verificato il 27 dicembre 2026; `hpke` e `zeroize_derive`, per il nome del sito nascosto, il 30 dicembre 2026.
 
 Tutte le licenze sono permissive. Chi distribuisce un programma che le usa deve includerne i testi. Per `webpki-roots`, l'elenco delle autorità di Mozilla, va incluso il testo della CDLA-Permissive-2.0.
 
@@ -23,6 +23,7 @@ Tutte le licenze sono permissive. Chi distribuisce un programma che le usa deve 
 | `group` | 0.14.0 | MIT OR Apache-2.0 | https://github.com/zkcrypto/group | Collegato |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/KDFs | Collegato |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs | Collegato |
+| `hpke` | 0.15.3 | MIT OR Apache-2.0 | https://github.com/rozbb/rust-hpke | Collegato |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits | Collegato |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell | Collegato |
 | `p256` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves | Collegato |
@@ -45,6 +46,7 @@ Tutte le licenze sono permissive. Chi distribuisce un programma che le usa deve 
 | `webpki-roots` | 1.0.12 | CDLA-Permissive-2.0 | https://github.com/rustls/webpki-roots | Collegato |
 | `wnaf` | 0.14.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves | Collegato |
 | `x25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek | Collegato |
+| `zeroize_derive` | 1.5.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils | Solo compilazione |
 
 `Cargo.lock` contiene anche `ring`, `getrandom`, `serde` e altri componenti facoltativi: non vengono compilati, e `nova-tls` non contiene codice C.
 

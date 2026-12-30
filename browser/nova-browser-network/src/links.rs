@@ -9,6 +9,7 @@ use nova_engine_client::{Replies, Reply, Request};
 use nova_tls::Client;
 
 use crate::connection::{Connection, End, Stage};
+use crate::keys::Known;
 use crate::{Report, Server, System};
 
 /// Connessioni insieme: il limite del servizio di rete per ogni programma.
@@ -39,6 +40,7 @@ pub(crate) struct Links<S: System, R> {
     system: S,
     /// Per chi può scegliere HTTP/2, e per chi no.
     clients: [Client; 2],
+    known: Known,
     replies: Replies,
     report: R,
     connections: BTreeMap<u32, Connection<S>>,
@@ -52,6 +54,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
                 client.with_protocols(&[MULTIPLEXED, PLAIN]),
                 client.with_protocols(&[PLAIN]),
             ],
+            known: Known::default(),
             replies,
             report,
             connections: BTreeMap::new(),
@@ -216,7 +219,8 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             return Turn::Wait;
         }
         let connections = self.connections.values();
-        let resolving = connections.filter(|other| matches!(other.stage, Stage::Resolving(_)));
+        let resolving = connections
+            .filter(|other| matches!(other.stage, Stage::Resolving(_) | Stage::FindingKeys(..)));
         if resolving.count() >= MAX_RESOLVING {
             return Turn::Wait;
         }
@@ -261,9 +265,13 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             let replies = &self.replies;
             let result = connection.step(
                 &mut self.system,
-                |host, can_multiplex| {
+                &mut self.known,
+                |host, can_multiplex, hidden| {
                     let client = if can_multiplex { multiplexed } else { plain };
-                    client.session(host)
+                    match hidden {
+                        Some(hidden) => client.hiding(hidden)?.session(host),
+                        None => client.session(host),
+                    }
                 },
                 |connection| {
                     if connection.is_encrypted {
@@ -299,7 +307,7 @@ impl<S: System, R: FnMut(Report)> Links<S, R> {
             }
             match &connection.stage {
                 Stage::Queued => limit(REVIEW),
-                Stage::Resolving(lookup) => lookups.push(lookup),
+                Stage::Resolving(lookup) | Stage::FindingKeys(lookup, _) => lookups.push(lookup),
                 Stage::Connecting(channel, _) | Stage::Securing(channel, _) => {
                     channels.push(channel);
                 }

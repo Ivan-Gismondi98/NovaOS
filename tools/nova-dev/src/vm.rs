@@ -269,6 +269,9 @@ pub(crate) fn boot(
             ) {
                 network::start_sites(&work_dir.0)?;
             }
+            if script == Script::BrowserHidden {
+                network::start_hidden(&work_dir.0)?;
+            }
             if script == Script::NetworkTime {
                 network::start_time(&work_dir.0)?;
             }
@@ -452,6 +455,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
+        Devices::Desktop(Script::BrowserHidden) => Some(desktop::check_browser_hidden),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
@@ -658,6 +662,7 @@ pub(crate) fn boot(
             volume::check_download(&work_dir.0)?;
             volume::check_engine_programs(&work_dir.0)?;
         }
+        Devices::Desktop(Script::BrowserHidden) => network::check_hidden(&work_dir.0)?,
         Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::BrowserVideo) => sound::check_video(&work_dir.0)?,
@@ -955,6 +960,7 @@ pub(crate) fn memory(devices: Option<Devices>) -> String {
                 | Script::BrowserVideo
                 | Script::BrowserFaults
                 | Script::BrowserHistory
+                | Script::BrowserHidden
                 | Script::Tools,
             ),
         ) => "2048",
@@ -1778,6 +1784,7 @@ fn device_args(
                     | Script::Suspension(_)
                     | Script::Browser
                     | Script::BrowserSites
+                    | Script::BrowserHidden
                     | Script::BrowserVideo
                     | Script::Craft(crafts::BRAVE)
             )
@@ -1814,6 +1821,7 @@ fn device_args(
                         | Script::NetworkTime
                         | Script::Names
                         | Script::BrowserSites
+                        | Script::BrowserHidden
                         | Script::BrowserVideo
                         | Script::Craft(crafts::BRAVE)
                 )

@@ -7,6 +7,7 @@
 //! davanti a messaggi errati, che nelle prove indicano un difetto.
 
 mod bridge;
+pub mod hidden;
 mod internet;
 pub mod names;
 pub mod sites;
@@ -143,6 +144,8 @@ pub struct Router {
     asked_names: [Vec<String>; 2],
     /// Server su questo computer, o altrove, con cui si collega chi cerca un sito.
     internet: Option<Internet>,
+    /// Testi da cercare nei pacchetti ricevuti, e se ci sono passati.
+    pub watched: Vec<(&'static str, bool)>,
     /// Indirizzo e router da assegnare, per prove con valori errati.
     pub forced: Option<Ipv4Addr>,
     pub forced_router: Option<Ipv4Addr>,
@@ -223,6 +226,7 @@ impl Router {
             private_names,
             asked_names: [Vec::new(), Vec::new()],
             internet: None,
+            watched: Vec::new(),
             forced: None,
             forced_router: None,
             has_v4: true,
@@ -306,6 +310,10 @@ impl Router {
         self.is_searched |= is_search(&packet);
         if let Some((vpn, ..)) = &mut self.vpn {
             vpn.observe(&packet);
+        }
+        for (text, is_seen) in &mut self.watched {
+            let text = text.as_bytes();
+            *is_seen |= packet.windows(text.len()).any(|part| part == text);
         }
         self.wire.incoming.push_back(packet);
     }
@@ -476,9 +484,10 @@ impl Router {
 
     fn answer_private_names(&mut self) {
         let (address, asked) = (self.address, &mut self.asked_names[1]);
+        let internet = &mut self.internet;
         let answer = |_: &ServerConnection, message: &[u8]| {
             asked.push(names::asked(message.get(2..).unwrap_or_default()));
-            names::answer_encrypted(message, address)
+            names::answer_encrypted_with(message, address, |name| internet.as_mut()?.find(name))
         };
         let sessions = &mut self.private_names;
         serve_encrypted(

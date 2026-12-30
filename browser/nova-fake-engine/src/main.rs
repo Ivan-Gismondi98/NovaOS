@@ -10,10 +10,11 @@ use std::io::{self, Write, stdin, stdout};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::FileExt;
 use std::process::{Command as Process, abort};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use nova_engine_protocol::{Command, Event, Fault, MEMORY, Size, receive, send};
+use nova_engine_protocol::{Command, Event, Fault, MEMORY, Reply, Request, Size, receive, send};
 
 const LARGE: usize = 1 << 30;
 
@@ -27,7 +28,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut size = Size::default();
     say(&Event::Ready);
     loop {
-        match receive(&mut stdin().lock()) {
+        // Chi esegue un compito può leggere altri comandi.
+        let command = receive(&mut stdin().lock());
+        match command {
             Ok(Command::Resize(new)) => size = new,
             Ok(Command::Ping(number)) => say(&Event::Alive(number)),
             Ok(Command::Open(address)) => {
@@ -64,6 +67,11 @@ fn say(event: &Event) {
 }
 
 fn perform(task: &str, memory: &File, size: Size, is_local: bool) -> io::Result<()> {
+    if let Some(host) = task.strip_prefix("visita-") {
+        let outcome = if visit(host)? { "raggiunto" } else { "perso" };
+        say(&Event::Title(format!("{host} {outcome}")));
+        return Ok(());
+    }
     let answer = match task {
         "isolamento" => escape().map_or_else(|| "isolato".into(), |way| format!("aperto: {way}")),
         "thread" => count_threads().to_string(),
@@ -112,6 +120,38 @@ fn perform(task: &str, memory: &File, size: Size, is_local: bool) -> io::Result<
     };
     say(&Event::Title(answer));
     Ok(())
+}
+
+/// Chiede la prima pagina di un sito cifrato, come farebbe il motore vero. `false` se non risponde.
+fn visit(host: &str) -> io::Result<bool> {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    let link = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    let ask = |request| say(&Event::Link(link, request));
+    ask(Request::Connect {
+        host: host.into(),
+        port: 443,
+        is_encrypted: true,
+        can_multiplex: false,
+    });
+    loop {
+        match receive(&mut stdin().lock()) {
+            Ok(Command::Ping(number)) => say(&Event::Alive(number)),
+            Ok(Command::Link(number, reply)) if number == link => match reply {
+                Reply::Connected { .. } => {
+                    let text = format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n");
+                    ask(Request::Data(text.into()));
+                }
+                Reply::Data(data) => {
+                    ask(Request::Close);
+                    return Ok(data.starts_with(b"HTTP/1.1 200"));
+                }
+                Reply::Sent(_) => {}
+                _ => return Ok(false),
+            },
+            Ok(_) => {}
+            Err(fault) => return Err(io::Error::other(format!("{fault:?}"))),
+        }
+    }
 }
 
 /// Primo modo trovato di uscire dal processo isolato.

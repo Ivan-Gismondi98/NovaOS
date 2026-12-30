@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_net_protocol::names::{Answer, Order, State};
+use nova_net_protocol::names::{Answer, Keys, Order, State, Wanted};
 use nova_net_protocol::{Addresses, MAX_LENGTH, MAX_NAME, PROTOCOL};
 use nova_permissions_client::firewall::NameServer;
 use nova_rt::CallError;
@@ -19,8 +19,18 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) struct Question {
     id: u16,
     name: String,
+    wanted: Wanted,
     end: Duration,
 }
+
+/// Esito di una domanda. `None` se il nome non ha indirizzi, o se non si è potuto sapere.
+pub(crate) enum Found {
+    Addresses(Option<Addresses>),
+    Keys(Option<Keys>),
+}
+
+/// Numero di una domanda, nome e che cosa se ne vuole sapere.
+pub(crate) type Pending = (u16, String, Wanted);
 
 #[derive(Default)]
 pub(crate) struct Names {
@@ -31,8 +41,8 @@ pub(crate) struct Names {
     /// Numero della prossima domanda.
     next: u16,
     /// Domande che il canale non ha ancora accettato.
-    waiting: Vec<(u16, String)>,
-    answers: Vec<(u16, Option<Addresses>)>,
+    waiting: Vec<Pending>,
+    answers: Vec<(u16, Found)>,
 }
 
 impl Names {
@@ -51,7 +61,7 @@ impl Names {
     /// Un servizio nuovo riceve il server e le domande senza risposta.
     pub(crate) fn join(
         &mut self,
-        pending: impl Iterator<Item = (u16, String)>,
+        pending: impl Iterator<Item = Pending>,
     ) -> Result<Channel, CallError> {
         let [near, far] = Channel::pair()?;
         self.channel = Some(near);
@@ -92,7 +102,7 @@ impl Names {
     }
 
     /// `None` se il nome è troppo lungo.
-    pub(crate) fn ask(&mut self, name: &str) -> Option<Question> {
+    pub(crate) fn ask(&mut self, name: &str, wanted: Wanted) -> Option<Question> {
         if name.is_empty() || name.len() > MAX_NAME {
             return None;
         }
@@ -100,12 +110,13 @@ impl Names {
         let id = self.next;
         // Altrimenti la riceverà il prossimo servizio, se qualcuno l'attende ancora.
         if self.channel.is_some() {
-            self.waiting.push((id, name.into()));
+            self.waiting.push((id, name.into(), wanted));
             self.flush();
         }
         Some(Question {
             id,
             name: name.into(),
+            wanted,
             end: nova_rt::now() + TIMEOUT,
         })
     }
@@ -114,8 +125,8 @@ impl Names {
         let Some(channel) = &self.channel else {
             return;
         };
-        while let Some((id, name)) = self.waiting.first() {
-            match send(channel, &Order::Ask(*id, name)) {
+        while let Some((id, name, wanted)) = self.waiting.first() {
+            match send(channel, &Order::Ask(*id, name, *wanted)) {
                 Ok(()) => {
                     self.waiting.remove(0);
                 }
@@ -142,7 +153,10 @@ impl Names {
             match answer {
                 Some(Answer::State(state)) if self.is_encrypted() => self.state = state,
                 Some(Answer::State(_)) => {}
-                Some(Answer::Addresses(id, addresses)) => self.answers.push((id, addresses)),
+                Some(Answer::Addresses(id, addresses)) => {
+                    self.answers.push((id, Found::Addresses(addresses)));
+                }
+                Some(Answer::Keys(id, keys)) => self.answers.push((id, Found::Keys(keys))),
                 None => {
                     self.channel = None;
                     if self.is_encrypted() {
@@ -155,15 +169,12 @@ impl Names {
     }
 
     /// Esito di una domanda. `None` se bisogna ancora attendere.
-    pub(crate) fn answer(
-        &mut self,
-        question: &Question,
-        now: Duration,
-    ) -> Option<Option<Addresses>> {
+    pub(crate) fn answer(&mut self, question: &Question, now: Duration) -> Option<Found> {
         let place = self.answers.iter().position(|(id, _)| *id == question.id);
         match place {
             Some(place) => Some(self.answers.swap_remove(place).1),
-            None => (now >= question.end).then_some(None),
+            None if now < question.end => None,
+            None => Some(question.failed()),
         }
     }
 
@@ -178,8 +189,16 @@ impl Question {
         self.end.saturating_sub(now)
     }
 
-    pub(crate) fn repeat(&self) -> (u16, String) {
-        (self.id, self.name.clone())
+    pub(crate) fn repeat(&self) -> Pending {
+        (self.id, self.name.clone(), self.wanted)
+    }
+
+    /// Ciò che si risponde se nessuno lo sa dire.
+    pub(crate) fn failed(&self) -> Found {
+        match self.wanted {
+            Wanted::Addresses => Found::Addresses(None),
+            Wanted::Keys => Found::Keys(None),
+        }
     }
 }
 

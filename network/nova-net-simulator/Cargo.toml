@@ -9,10 +9,12 @@ publish.workspace = true
 
 [dependencies]
 aes-siv = { version = "0.8.0", default-features = false, features = ["alloc"] }
+hkdf = { version = "0.13.0", default-features = false }
 nova-tls = { path = "../nova-tls" }
 nova-wireguard = { path = "../nova-wireguard" }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+sha2 = { version = "0.11.3", default-features = false }
 smoltcp = { version = "0.14.0", default-features = false, features = [
     "alloc",
     "auto-icmp-echo-reply",
@@ -24,6 +26,7 @@ smoltcp = { version = "0.14.0", default-features = false, features = [
     "socket-tcp",
     "socket-udp",
 ] }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets"] }
 
 [lints]
 workspace = true

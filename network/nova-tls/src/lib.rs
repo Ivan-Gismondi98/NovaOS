@@ -10,10 +10,12 @@
 mod cipher;
 mod digest;
 mod exchange;
+mod hidden;
 mod older;
 mod session;
 mod signature;
 
+pub use hidden::{HiddenName, Rejection, hiding_suites};
 pub use session::{Refusal, Session};
 
 use std::io::{self, Read, Write};
@@ -25,12 +27,17 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::sign::SigningKey;
 use rustls::version::{TLS12, TLS13};
 use rustls::{
-    ClientConfig, ClientConnection, Error, RootCertStore, StreamOwned, SupportedProtocolVersion,
+    ClientConfig, ClientConnection, ConfigBuilder, Error, RootCertStore, StreamOwned,
+    SupportedProtocolVersion, WantsVerifier,
 };
 
 /// Autorità di cui un programma si fida, e scelte comuni alle sue connessioni. Copiarlo costa poco.
 #[derive(Clone)]
-pub struct Client(Arc<ClientConfig>);
+pub struct Client {
+    config: Arc<ClientConfig>,
+    /// Le stesse autorità di `config`, da cui non si possono più leggere.
+    roots: Arc<RootCertStore>,
+}
 
 fn add(roots: &mut RootCertStore, authorities: &[&[u8]]) -> io::Result<()> {
     for authority in authorities {
@@ -38,6 +45,19 @@ fn add(roots: &mut RootCertStore, authorities: &[&[u8]]) -> io::Result<()> {
         roots.add(authority).map_err(io::Error::other)?;
     }
     Ok(())
+}
+
+/// Le scelte comuni a tutte le connessioni.
+fn finish(
+    config: ConfigBuilder<ClientConfig, WantsVerifier>,
+    roots: &Arc<RootCertStore>,
+) -> Arc<ClientConfig> {
+    let mut config = config
+        .with_root_certificates(Arc::clone(roots))
+        .with_no_client_auth();
+    // Riprendere una connessione precedente è più veloce, ma permette al server di riconoscere chi torna.
+    config.resumption = Resumption::disabled();
+    Arc::new(config)
 }
 
 impl Client {
@@ -89,25 +109,51 @@ impl Client {
         provider: CryptoProvider,
         versions: &[&'static SupportedProtocolVersion],
     ) -> io::Result<Self> {
-        let mut config = ClientConfig::builder_with_provider(Arc::new(provider))
+        let roots = Arc::new(roots);
+        let config = ClientConfig::builder_with_provider(Arc::new(provider))
             .with_protocol_versions(versions)
-            .map_err(io::Error::other)?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        // Riprendere una connessione precedente è più veloce, ma permette al server di riconoscere chi torna.
-        config.resumption = Resumption::disabled();
-        Ok(Self(Arc::new(config)))
+            .map_err(io::Error::other)?;
+        Ok(Self {
+            config: finish(config, &roots),
+            roots,
+        })
     }
 
     /// Protocolli che il programma sa usare dopo la cifratura, in ordine di preferenza, come `h2`.
     #[must_use]
     pub fn with_protocols(&self, protocols: &[&str]) -> Self {
-        let mut config = ClientConfig::clone(&self.0);
+        let mut config = ClientConfig::clone(&self.config);
         config.alpn_protocols = protocols
             .iter()
             .map(|name| name.as_bytes().to_vec())
             .collect();
-        Self(Arc::new(config))
+        Self {
+            config: Arc::new(config),
+            roots: Arc::clone(&self.roots),
+        }
+    }
+
+    /// Lo stesso programma, per una sola connessione che nasconde il nome del server a chi osserva la rete. Usa solo
+    /// TLS 1.3. Se il server non riconosce le chiavi la connessione non si apre: vedere [`Rejection`].
+    ///
+    /// # Errors
+    ///
+    /// Non accade con gli algoritmi inclusi.
+    pub fn hiding(&self, name: &HiddenName) -> io::Result<Self> {
+        let provider = Arc::clone(self.config.crypto_provider());
+        let config = ClientConfig::builder_with_provider(provider)
+            .with_ech(name.mode())
+            .map_err(io::Error::other)?;
+        let mut config = finish(config, &self.roots);
+        if let Some(config) = Arc::get_mut(&mut config) {
+            config
+                .alpn_protocols
+                .clone_from(&self.config.alpn_protocols);
+        }
+        Ok(Self {
+            config,
+            roots: Arc::clone(&self.roots),
+        })
     }
 
     /// Rende cifrato `stream`, che deve essere collegato a `name`: un nome o un indirizzo. Al ritorno il server ha
@@ -121,7 +167,7 @@ impl Client {
         let name = ServerName::try_from(name.to_owned())
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         let connection =
-            ClientConnection::new(Arc::clone(&self.0), name).map_err(io::Error::other)?;
+            ClientConnection::new(Arc::clone(&self.config), name).map_err(io::Error::other)?;
         let mut stream = StreamOwned::new(connection, stream);
         while stream.conn.is_handshaking() {
             stream.conn.complete_io(&mut stream.sock)?;

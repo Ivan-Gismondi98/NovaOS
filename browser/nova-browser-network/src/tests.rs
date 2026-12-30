@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use nova_engine_client::{Command, Event, Link, MAX_PART, Reply, WINDOW};
 use nova_engine_protocol::{receive, send};
-use nova_net_simulator::sites::{ANCIENT, HOME, OLD, SHOP, Sites};
+use nova_net_simulator::hidden;
+use nova_net_simulator::sites::{ANCIENT, BANK, HOME, OLD, SHOP, Sites};
 use nova_net_simulator::tls::{self, REFUSED};
 
 use super::*;
@@ -136,7 +137,7 @@ fn sites() -> (Sites, Local) {
 
 fn with(sites: Sites) -> (Sites, Local) {
     let mut system = Local::default();
-    for name in [SHOP, OLD, ANCIENT, HOME].into_iter().chain(REFUSED) {
+    for name in [SHOP, OLD, BANK, ANCIENT, HOME].into_iter().chain(REFUSED) {
         system.servers.insert((name.to_owned(), 80), sites.plain);
         system
             .servers
@@ -176,6 +177,55 @@ fn verifies_every_site() {
             .iter()
             .all(|line| line.starts_with("rifiutato"))
     );
+}
+
+#[test]
+fn hides_the_name_of_a_site() {
+    let (sites, mut system) = sites();
+    system.keys.insert(SHOP.to_owned(), hidden::published());
+    let mut motor = Motor::new(system);
+    for (number, name) in [(1, SHOP), (2, SHOP), (3, OLD)] {
+        motor.connect(number, name, 443);
+        motor.expect(number, &PLAIN);
+        assert_eq!(motor.report(), Report::Verified(server(name, 443)));
+        motor.get(number, name);
+    }
+    let public = format!("visibile {}", hidden::PUBLIC);
+    let hidden = format!("nascosto {SHOP}");
+    let old = format!("visibile {OLD}");
+    assert_eq!(
+        sites.names.all(),
+        [&*public, &hidden, &public, &hidden, &old]
+    );
+}
+
+/// Chi ospita il sito non nasconde più i nomi e lo dimostra: ci si ricollega, e da allora non ci si prova più.
+#[test]
+fn follows_a_site_that_stopped_hiding() {
+    let (sites, mut system) = sites();
+    system.keys.insert(BANK.to_owned(), hidden::forgotten());
+    let mut motor = Motor::new(system);
+    for number in 1..3 {
+        motor.connect(number, BANK, 443);
+        motor.expect(number, &PLAIN);
+        motor.get(number, BANK);
+    }
+    let public = format!("visibile {}", hidden::PUBLIC);
+    let bank = format!("visibile {BANK}");
+    assert_eq!(sites.names.all(), [&*public, &bank, &bank]);
+}
+
+/// Se chi traduce i nomi risponde a tutto tranne che alla domanda sulle chiavi, il nome resta nel computer.
+#[test]
+fn never_shows_a_name_without_asking_first() {
+    let (sites, mut system) = sites();
+    system.silent = Some(SHOP.to_owned());
+    let mut motor = Motor::new(system);
+    motor.connect(1, SHOP, 443);
+    motor.expect(1, &Reply::Broken);
+    let expected = Report::Failed(server(SHOP, 443), Reason::Silent);
+    assert_eq!(motor.report(), expected);
+    assert!(sites.names.all().is_empty());
 }
 
 #[test]

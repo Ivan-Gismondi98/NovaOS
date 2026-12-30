@@ -56,7 +56,6 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Dove | Contenuto | Punto |
 |---|---|---|
 | `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta; prove in QEMU in corso |
-| `claude/project-thread-5surkn` | Browser: nome del sito nascosto all'inizio delle connessioni | Provato su Linux; mancano la prova in QEMU e i documenti |
 | `claude/arm64-tappe-4-6` | ARM64: programmi per Linux | Scritti; si riallineano a `main`. Il resto del ramo è già unito |
 
 Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
@@ -85,7 +84,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 | ARM64: programmi per Linux, applicazioni per più processori, installazione, sospensione | 18 | 0,31 ciascuna |
 | Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
-| Nome del sito nascosto, Network Performance Engine | 10 | 0,12 ciascuna |
+| Network Performance Engine | 10 | 0,12 |
 | Servizi per sviluppatori | 14 | 0,11 |
 | Tastiere sui controller USB più vecchi (UHCI) | 7 | 0,09 |
 | Trascinamento con i programmi per Linux; estensioni, Git e debug negli editor; altre app di ArtCraft | 14B | 0,07 ciascuna |
