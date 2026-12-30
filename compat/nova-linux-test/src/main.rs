@@ -3,6 +3,7 @@
 
 #![expect(clippy::unwrap_used, reason = "le prove devono fermarsi sui difetti")]
 
+mod confined;
 mod console;
 mod drawing;
 mod files;
@@ -79,6 +80,7 @@ fn main() -> ExitCode {
             processes::check().unwrap();
             console::check().unwrap();
             shared::check().unwrap();
+            confined::check().unwrap();
             news::check().unwrap();
             locks::check().unwrap();
             check_errors();
@@ -97,6 +99,10 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
         },
+        Some("recinto") => {
+            confined::check().unwrap();
+            ExitCode::SUCCESS
+        }
         Some("notizie") => {
             news::check().unwrap();
             ExitCode::SUCCESS
