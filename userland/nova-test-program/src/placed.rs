@@ -4,15 +4,17 @@
 use core::arch::naked_asm;
 use core::cell::UnsafeCell;
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use core::time::Duration;
 
 use nova_rt::ipc::{Event, wait};
 use nova_rt::pipe;
-use nova_rt::placed::{interrupt_on, interrupted, place, protect, redirect_calls, remove};
+use nova_rt::placed::{
+    SharedPages, interrupt_on, interrupted, place, protect, redirect_calls, remove,
+};
 use nova_rt::process::Outcome;
 use nova_rt::thread::{self, Thread};
-use nova_rt::{CallError, PLACED_END, PLACED_START, PlacedAccess};
+use nova_rt::{CallError, MAX_SHARED_PAGES, PLACED_END, PLACED_START, PlacedAccess, Rights};
 
 use crate::PAGE;
 use crate::ipc::{expect, ok};
@@ -281,7 +283,155 @@ fn prepare_copy() {
     ok(unsafe { protect(COPIED, PAGE, NONE) });
 }
 
+/// Memoria condivisa in cui originale e copia si scrivono. Il primo numero indica a chi tocca.
+const COMMON: usize = 3 << 30;
+
+fn common(offset: usize) -> &'static AtomicU32 {
+    let source = core::ptr::with_exposed_provenance_mut::<u32>(COMMON + offset);
+    // SAFETY: la memoria esiste finché dura la prova, è allineata e la si usa solo così.
+    unsafe { AtomicU32::from_ptr(source) }
+}
+
+/// Aggiunge memoria condivisa in due posti, con una parte in comune.
+fn prepare_common() -> SharedPages {
+    let pages = ok(SharedPages::new());
+    ok(pages.place(5, COMMON, 4 * PAGE, WRITE));
+    ok(pages.place(7, COMMON + 8 * PAGE, 4 * PAGE, WRITE));
+    common(2 * PAGE + 4).store(12, Ordering::SeqCst);
+    assert!(
+        common(8 * PAGE + 4).load(Ordering::SeqCst) == 12,
+        "parti diverse"
+    );
+    assert!(
+        common(3 * PAGE).load(Ordering::SeqCst) == 0,
+        "memoria non azzerata"
+    );
+    pages
+}
+
+/// Attende che il primo numero diventi `value`, che cambia un altro processo.
+fn wait_common(value: u32) {
+    loop {
+        // La seconda parte: per l'attesa conta la memoria, non l'indirizzo.
+        let turn = common(8 * PAGE);
+        match turn.load(Ordering::SeqCst) {
+            now if now == value => return,
+            now => ok(thread::wait(turn, now, Some(Duration::from_secs(20)))),
+        }
+    }
+}
+
+fn set_common(value: u32) {
+    common(2 * PAGE).store(value, Ordering::SeqCst);
+    thread::wake(common(2 * PAGE));
+}
+
+/// La copia di un processo usa la stessa memoria, non una sua.
+fn check_common() {
+    let turn = common(8 * PAGE).load(Ordering::SeqCst);
+    // Pagina che l'altro non ha mai usato, e una che ha già modificato.
+    common(3 * PAGE + 8).store(turn + 1, Ordering::SeqCst);
+    assert!(common(9 * PAGE + 8).load(Ordering::SeqCst) == turn + 1);
+    assert!(
+        common(8 * PAGE + 4).load(Ordering::SeqCst) == 12,
+        "memoria non condivisa"
+    );
+    // Il kernel la usa come le altre.
+    let (reader, writer) = ok(pipe::create());
+    ok(writer.write(&[9; 4]));
+    // SAFETY: la memoria esiste, e il riferimento finisce con la chiamata.
+    let target = unsafe { &mut *core::ptr::with_exposed_provenance_mut::<[u8; 4]>(COMMON + PAGE) };
+    assert!(reader.read(target) == Ok(4), "lettura non riuscita");
+    for value in (turn + 1..turn + 60).step_by(2) {
+        set_common(value);
+        wait_common(value + 1);
+    }
+    // Togliere la propria parte non riguarda l'altro.
+    // SAFETY: non la usa più nessuno in questo processo.
+    ok(unsafe { remove(COMMON, 2 * PAGE) });
+    ok(place(COMMON, 2 * PAGE, WRITE));
+    assert!(
+        common(PAGE).load(Ordering::SeqCst) == 0,
+        "memoria privata non azzerata"
+    );
+    common(PAGE).store(1, Ordering::SeqCst);
+}
+
+/// Copie avviate mentre altri thread modificano la memoria.
+const COPIES: usize = 40;
+
+/// L'altra parte di [`check_common`], per tutte le copie.
+extern "C" fn answer_common(copies: usize) -> ! {
+    for value in (1..60 * copies as u32).step_by(2) {
+        wait_common(value);
+        set_common(value + 1);
+    }
+    // SAFETY: nessuno usa dati di questo stack.
+    unsafe { thread::exit() }
+}
+
+/// Richieste errate per la memoria condivisa, e permessi.
+fn refuse_common(pages: &SharedPages) {
+    let free = COMMON + 32 * PAGE;
+    let end = PLACED_END as usize;
+    for (address, length) in [
+        (0, PAGE),
+        (end, PAGE),
+        (free + 1, PAGE),
+        (free, 1),
+        (free, 0),
+        (free, usize::MAX - PAGE + 1),
+        (COMMON, PAGE),
+        (COMMON - PAGE, 2 * PAGE),
+    ] {
+        expect(pages.place(0, address, length, WRITE), CallError::Address);
+    }
+    for first in [MAX_SHARED_PAGES, MAX_SHARED_PAGES - 1, u64::MAX] {
+        expect(
+            pages.place(first, free, 2 * PAGE, WRITE),
+            CallError::Address,
+        );
+    }
+    expect(pages.place(0, free, PAGE, EXECUTE), CallError::Address);
+    ok(pages.place(MAX_SHARED_PAGES - 1, free, PAGE, WRITE));
+    common(32 * PAGE).store(1, Ordering::SeqCst);
+    // SAFETY: nessun riferimento indica questa memoria.
+    expect(unsafe { protect(free, PAGE, EXECUTE) }, CallError::Address);
+    // SAFETY: come sopra.
+    ok(unsafe { remove(free, PAGE) });
+
+    // Chi può solo leggere non ottiene la scrittura nemmeno dopo.
+    let reading = SharedPages(ok(pages.0.duplicate(Rights::READ)));
+    expect(reading.place(5, free, PAGE, WRITE), CallError::Rights);
+    ok(reading.place(5, free, PAGE, READ));
+    // SAFETY: come sopra.
+    expect(unsafe { protect(free, PAGE, WRITE) }, CallError::Address);
+    let writing = SharedPages(ok(pages.0.duplicate(Rights::WRITE)));
+    expect(writing.place(5, free + PAGE, PAGE, READ), CallError::Rights);
+    // Togliendo il centro restano le due estremità, ognuna al suo posto.
+    // SAFETY: come sopra.
+    ok(unsafe { remove(free, PAGE) });
+    ok(pages.place(5, free, 5 * PAGE, WRITE));
+    // SAFETY: come sopra.
+    ok(unsafe { remove(free + PAGE, 2 * PAGE) });
+    common(32 * PAGE).store(21, Ordering::SeqCst);
+    common(35 * PAGE).store(22, Ordering::SeqCst);
+    assert!(common(0).load(Ordering::SeqCst) == 21, "parte spostata");
+    assert!(
+        common(3 * PAGE).load(Ordering::SeqCst) == 22,
+        "parte spostata"
+    );
+    // SAFETY: come sopra.
+    unsafe {
+        ok(remove(free, PAGE));
+        ok(remove(free + 3 * PAGE, 2 * PAGE));
+    }
+    common(0).store(0, Ordering::SeqCst);
+    common(3 * PAGE).store(0, Ordering::SeqCst);
+}
+
 fn check_copy() {
+    check_common();
     // SAFETY: questa memoria esiste, e nessun altro la usa.
     ok(unsafe { protect(COPIED, PAGE, WRITE) });
     for (offset, expected) in [(5, 77), (6, 0), (PAGE, 0), (4 * PAGE, 0)] {
@@ -326,6 +476,12 @@ extern "C" fn keep_writing(address: usize) -> ! {
 /// Un processo parte con una copia della memoria di questo.
 pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
     prepare_copy();
+    let pages = prepare_common();
+    refuse_common(&pages);
+    // La memoria resta anche senza il suo handle.
+    drop(pages);
+    // SAFETY: il thread usa solo memoria condivisa.
+    let answering = ok(unsafe { Thread::start(0, answer_common, 2 + COPIES) });
     for _ in 0..2 {
         assert!(start() == Outcome::Exited(0), "memoria non copiata");
     }
@@ -335,12 +491,22 @@ pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
         // SAFETY: il thread usa solo un numero che nessun altro usa.
         ok(unsafe { Thread::start(0, keep_writing, COPIED + 2 * PAGE + offset) })
     });
-    for _ in 0..40 {
+    for _ in 0..COPIES {
         assert!(start() == Outcome::Exited(0), "memoria non copiata");
     }
     STOPPED.store(true, Ordering::Relaxed);
     for writer in &writers {
         ok(wait(&[&writer.0], None));
+    }
+    ok(wait(&[&answering.0], None));
+    assert!(
+        common(PAGE).load(Ordering::SeqCst) == 0x0909_0909,
+        "memoria cambiata"
+    );
+    // SAFETY: nessuno la usa più.
+    unsafe {
+        ok(remove(COMMON, 4 * PAGE));
+        ok(remove(COMMON + 8 * PAGE, 4 * PAGE));
     }
     let source = core::ptr::with_exposed_provenance_mut::<u8>(COPIED + 5);
     // SAFETY: come in `prepare_copy`.

@@ -278,7 +278,7 @@ impl<C: Chooser> Server<C> {
         else {
             return;
         };
-        match dialog.and_then(|dialog| self.chooser.choose(&dialog)) {
+        match self.chooser.choose(&dialog) {
             Some(pending) => self.dialogs.push((path, filters, pending)),
             None => self.finish(&path, &filters, FAILED, None),
         }

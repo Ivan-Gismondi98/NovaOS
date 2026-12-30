@@ -1850,6 +1850,42 @@ fn mario_notepadrr(session: &mut Session) -> Outcome {
     close_craft(session)
 }
 
+fn mario_rscode(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "RSCode")?;
+    session.line("cambia aperta 200000");
+    session.line("riposa 60");
+    session.line("cambia ferma 0");
+    // «Open Folder…», poi i documenti stessi.
+    session.point_at(340, 267)?;
+    session.line("premi");
+    session.line("rilascia");
+    choose_in_craft(session, "cartella", 100_000)?;
+    session.line("riposa 60");
+    session.line("cambia documenti 0");
+    session.line("tasti ctrl p");
+    session.line("riposa 20");
+    for key in ["l", "e", "t", "t", "e", "r", "a", "dot", "t", "x", "t"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+    session.line("riposa 20");
+    session.line("cambia ricerca 0");
+    session.line("tasti ret");
+    session.line("riposa 40");
+    session.line("cambia lettera 0");
+    for key in ["shift n", "o", "v", "a", "spc"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+    session.line("riposa 10");
+    session.line("cambia scritto 0");
+    session.line("tasti ctrl s");
+    session.line("riposa 20");
+    session.line("cambia salvato 0");
+    close_craft(session)
+}
+
 fn close_craft(session: &mut Session) -> Outcome {
     session.close_window()?;
     session.line("con-calma");
@@ -4905,6 +4941,10 @@ fn main() -> Outcome {
         Some("notepadrr") => (
             vec![("mario", "", mario_notepadrr, End::ShutDown)],
             &["notepadrr"],
+        ),
+        Some("rscode") => (
+            vec![("mario", "", mario_rscode, End::ShutDown)],
+            &["rscode"],
         ),
         Some(name) if let Some(craft) = CRAFTS[4..].iter().find(|craft| craft.0 == name) => (
             vec![("mario", "", mario_opens_craft, End::ShutDown)],

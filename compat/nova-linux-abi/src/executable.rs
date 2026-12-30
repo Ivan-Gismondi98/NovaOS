@@ -198,7 +198,7 @@ mod tests {
 
     use super::*;
 
-    const LIMITS: Range<u64> = 0x1_0000..0x10_0000_0000;
+    const LIMITS: Range<u64> = 0x1_0000..0x100_0000_0000;
 
     /// Programma con le parti indicate: tipo, permessi, posizione, indirizzo, byte nel file e in memoria.
     fn file(kind: u16, entry: u64, parts: &[[u64; 6]]) -> Vec<u8> {

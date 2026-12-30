@@ -3815,6 +3815,11 @@ pub(crate) const ALL: &[Scenario] = &[
         ..opened_craft(crafts::NOTEPADRR)
     },
     Scenario {
+        name: "rscode",
+        description: "RSCode, il programma ufficiale per Linux: apre una cartella, modifica un file e lo salva; serve prima `cargo nova craft rscode --test`",
+        ..opened_craft(crafts::RSCODE)
+    },
+    Scenario {
         name: "claude-code",
         description: "Claude Code, il programma ufficiale: la prima schermata in RustyTerminal; serve prima `cargo nova claude-code`",
         program: Program::Kernel,

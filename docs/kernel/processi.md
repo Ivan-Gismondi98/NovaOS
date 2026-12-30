@@ -99,7 +99,8 @@ Un processo avviato con l'opzione `CAN_PLACE` può eseguire un programma scritto
 
 | Chiamata | Effetto |
 |---|---|
-| `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 64 GiB. Ogni pagina si occupa al primo uso |
+| `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 1 TiB. Ogni pagina si occupa al primo uso |
+| `PlacePages` | Aggiunge una parte di [pagine da condividere](memoria-condivisa.md#pagine-da-condividere) con altri processi |
 | `ProtectMemory` | Ne cambia i permessi, fino a renderla irraggiungibile, e ne conserva il contenuto |
 | `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread in una funzione dello stesso programma, su un altro stack |
 | `InterruptProgram` | Porta il thread a una funzione, sullo stesso stack, quando è segnalato un evento o arriva un istante mentre esegue quest'area. Vedere la decisione [0162](../decisions/0162-interruzione-dei-programmi.md) |
@@ -109,7 +110,7 @@ Il kernel non mette mai nulla in quell'area. La memoria non può essere insieme 
 
 Una pagina non ancora usata è solo prenotata: la tabella ne conserva i permessi, senza alcun indirizzo, e il processore segnala il primo accesso. Allora il kernel la assegna, azzerata, e il programma riprende. Vale anche quando il primo a usarla è il kernel, per una chiamata. Si può prenotare più di quanto resta, ma una sola richiesta non può superare tutta la memoria concessa al processo. Se le pagine finiscono, il primo accesso termina il programma.
 
-Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica. La copia avviene a gruppi di 64 pagine: se nel frattempo altri thread la modificano può contenerne solo una parte.
+Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica, e quelle da condividere per sempre. La copia avviene a gruppi di 64 pagine: se nel frattempo altri thread la modificano può contenerne solo una parte.
 
 Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
 

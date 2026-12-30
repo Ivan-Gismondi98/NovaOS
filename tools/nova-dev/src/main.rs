@@ -32,6 +32,7 @@ mod limine;
 mod linux;
 mod local_store;
 mod messages;
+mod modules;
 mod natural_voice;
 mod network;
 mod portable;

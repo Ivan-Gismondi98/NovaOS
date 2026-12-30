@@ -122,7 +122,7 @@ pub(crate) fn check() -> io::Result<()> {
 }
 
 unsafe extern "C" {
-    fn fork() -> c_int;
+    pub(crate) fn fork() -> c_int;
     fn waitpid(process: c_int, status: *mut c_int, options: c_int) -> c_int;
 }
 
@@ -186,7 +186,7 @@ fn check_pair() -> io::Result<()> {
     Ok(())
 }
 
-fn wait_for(process: c_int) -> c_int {
+pub(crate) fn wait_for(process: c_int) -> c_int {
     let mut status = 0;
     // SAFETY: scrive solo l'esito.
     let result = unsafe { waitpid(process, &raw mut status, 0) };

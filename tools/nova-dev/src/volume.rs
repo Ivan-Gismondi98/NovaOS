@@ -1359,7 +1359,7 @@ pub(crate) fn create_desktop(
     let programs = prepare_desktop(directory, programs, script)?;
     let extra = match script {
         Script::Browser | Script::BrowserSites | Script::BrowserVideo => ENGINE,
-        Script::Craft(_) => crafts::SPACE,
+        Script::Craft(index) => crafts::space(index),
         Script::ClaudeCode => claude_code::SPACE,
         Script::Tools => TOOLS_SPACE,
         Script::Real => natural_voice::SPACE + others,
@@ -1597,6 +1597,9 @@ fn prepare_desktop<'a>(
             install_chooser(&content, programs)?;
             if index == crafts::PDFCRAFT {
                 install_documents(&content, &[LETTER])?;
+            }
+            if index == crafts::RSCODE {
+                install_documents(&content, &[])?;
             }
             let choices = content.join("permessi");
             fs::create_dir_all(&choices)?;
@@ -2724,6 +2727,7 @@ pub(crate) fn check_craft(directory: &Path, index: usize) -> Result<(), Error> {
         crafts::GRIDCRAFT => ("Book1.xlsx", &["cat", "--csv"][..], "2\n3\n5\n"),
         crafts::DECKCRAFT => ("Presentation1.deckcraft", &["info"][..], "\"Nova\""),
         crafts::NOTEPADRR => ("Untitled 1.txt", &[][..], "Nova"),
+        crafts::RSCODE => ("lettera.txt", &[][..], "Nova "),
         // Il file aperto non cambia.
         _ => return Ok(()),
     };

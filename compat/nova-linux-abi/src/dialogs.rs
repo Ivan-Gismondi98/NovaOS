@@ -13,6 +13,8 @@ pub enum Dialog {
     Open(Vec<String>),
     /// Dove creare un file, con il nome proposto.
     Save(String),
+    /// Una cartella.
+    Folder,
 }
 
 /// Tipi di file che un programma vuole mostrare.
@@ -89,8 +91,7 @@ impl Endings {
 }
 
 impl Dialog {
-    /// Dagli argomenti, compreso il nome del programma. `None` per ciò che NOVA OS non mostra, come i messaggi e la
-    /// scelta di una cartella.
+    /// Dagli argomenti, compreso il nome del programma. `None` per ciò che NOVA OS non mostra, come i messaggi.
     #[must_use]
     pub fn parse(arguments: &[Vec<u8>]) -> Option<Self> {
         let mut arguments = arguments
@@ -99,6 +100,7 @@ impl Dialog {
             .map(|argument| str::from_utf8(argument).ok());
         let mut is_file = false;
         let mut is_saving = false;
+        let mut is_folder = false;
         let mut name = "";
         let mut endings = Endings::default();
         while let Some(argument) = arguments.next() {
@@ -110,7 +112,7 @@ impl Dialog {
             match option {
                 "--file-selection" => is_file = true,
                 "--save" => is_saving = true,
-                "--directory" => return None,
+                "--directory" => is_folder = true,
                 "--filename" => name = value.or_else(|| arguments.next().flatten())?,
                 "--file-filter" => {
                     let filter = value.or_else(|| arguments.next().flatten())?;
@@ -125,7 +127,9 @@ impl Dialog {
             }
         }
         is_file.then(|| {
-            if is_saving {
+            if is_folder {
+                Dialog::Folder
+            } else if is_saving {
                 endings.save(name)
             } else {
                 endings.open()
@@ -152,6 +156,8 @@ mod tests {
     #[test]
     fn a_file_to_open_has_the_endings_of_every_filter() {
         assert_eq!(parse(&["--file-selection"]), open(&[]));
+        let folder = parse(&["--file-selection", "--directory"]);
+        assert_eq!(folder, Some(Dialog::Folder));
         let filters = [
             "--file-selection",
             "--file-filter",
@@ -185,7 +191,7 @@ mod tests {
     fn other_windows_are_not_shown() {
         for arguments in [
             &["--question", "--text", "Vuoi?"][..],
-            &["--file-selection", "--directory"],
+            &["--directory"],
             &["--file-selection", "--filename"],
             &[],
         ] {
