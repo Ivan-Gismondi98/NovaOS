@@ -34,7 +34,14 @@ pub(crate) fn run() {
         Ok(no_network(replies))
     })
     .unwrap();
-    assert_eq!(motor.next(LIMIT).unwrap(), Some(Event::Ready));
+    // Al primo avvio il motore consegna anche i programmi con cui disegna, da conservare.
+    let first = loop {
+        match motor.next(LIMIT).unwrap() {
+            Some(Event::Programs(_)) => {}
+            event => break event,
+        }
+    };
+    assert_eq!(first, Some(Event::Ready));
     let seen = check(motor);
     println!("Prima pagina in {:?}", seen.first);
     fs::write(image, seen.image).unwrap();
