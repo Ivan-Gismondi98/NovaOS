@@ -420,7 +420,7 @@ fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
     // WebAssembly: in una pagina, in secondo piano, e vietato da una pagina.
     test.open("negozio.prova/calcolo", "Calcolo riuscito");
-    test.open("negozio.prova/funzioni", "abcdefghijk");
+    test.open("negozio.prova/funzioni", "abcdefghijkl");
     test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 

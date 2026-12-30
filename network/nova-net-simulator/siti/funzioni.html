@@ -12,7 +12,7 @@
   const done = new Set();
   const right = (letter, is_right) => {
     if (is_right) done.add(letter);
-    if (done.size === 11) document.title = [...done].sort().join("");
+    if (done.size === 12) document.title = [...done].sort().join("");
   };
   const x = (element) => Math.round(element.getBoundingClientRect().left);
   const slide = { transform: ["translateX(0)", "translateX(200px)"] };
@@ -52,6 +52,11 @@
   right("j", typeof all === "undefined" && !all && all == null && all !== undefined && all.moved === moved
     && all[0] === document.documentElement && all.length === document.querySelectorAll("*").length
     && [...all].includes(back) && all.absent === undefined && all.item("held") === held);
+
+  // Un documento preparato dalla pagina non fa ripartire i programmi del browser, che cambierebbero questo oggetto.
+  new DOMParser().parseFromString("<head></head>", "text/html");
+  document.implementation.createHTMLDocument("altro");
+  setTimeout(() => right("l", document.all === all), 200);
 
   // Dove si preme, contando dal bordo interno. Molte barre del tempo ne dipendono.
   const place = document.createElement("div");
