@@ -33,7 +33,12 @@ pub(crate) fn run(options: &DesktopOptions) -> Result<(), Error> {
         }
         fs::create_dir_all(&partial)?;
         if options.is_usb {
-            portable::prepare(&partial, &image, portable::DEFAULT_GIB)?;
+            portable::prepare(
+                &partial,
+                &image,
+                portable::DEFAULT_GIB,
+                portable::Content::Complete,
+            )?;
         } else {
             volume::create_desktop(&partial, &std_library::programs()?, Script::Real)?;
         }

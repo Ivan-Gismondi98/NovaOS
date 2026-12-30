@@ -485,7 +485,7 @@ mod tests {
     fn every_file_has_a_hash() {
         let config = limine::config(
             "kernel = /k.elf\nparametri = prova=a\nmodulo = uno /a.elf\nmodulo = due /b.elf\n",
-            false,
+            None,
         );
         let text = with_hashes(&config, |path| Ok(format!("<{path}>"))).unwrap();
         for line in [

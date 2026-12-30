@@ -4,6 +4,7 @@ mod suspend;
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -25,7 +26,7 @@ use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
-use crate::{boot_data, boot_screen, entry, heap, isolation, panic, power, system, time};
+use crate::{boot_data, boot_screen, console, entry, heap, isolation, panic, power, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -47,10 +48,21 @@ pub(crate) fn requested<'a>(info: &BootInfo<'a>) -> Option<&'a str> {
     }
 }
 
+/// Prova che la chiavetta di `cargo nova usb` offre nel menu. Uguale a `computer`, ma l'esito resta sullo schermo: la
+/// porta che chiude QEMU, in un computer vero, potrebbe appartenere a un dispositivo.
+const REAL_COMPUTER: &str = "computer-vero";
+
+/// Una prova del kernel, che va in panic se non riesce.
+type Check = fn(&BootInfo<'_>);
+
 /// Esegue la prova e chiude QEMU con il suo esito.
 pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
     if name == "schermo-blocco" {
         stop_on_screen();
+    }
+    if name == REAL_COMPUTER {
+        check_computer(info);
+        nova_hal::halt()
     }
     panic::exit_emulator_on_panic();
     match name {
@@ -86,8 +98,13 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "spegnimento-diretto" => power::off(),
         "sospensione" => suspend::check(info),
         "thread" => check_threads(),
+        "computer" => check_computer(info),
         // La seconda esiste solo su ARM64.
-        "processori" | "virtualizzazione" => check_processors(),
+        "processori" | "virtualizzazione" => {
+            let processors = nova_hal::online_processors();
+            assert!(processors == 4, "processori attivi: {processors}");
+            check_processors();
+        }
         "topologia" => check_topology(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
@@ -295,6 +312,51 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
     }
     println!("NOVA OS: prova completata");
     nova_hal::exit_emulator(Outcome::Success)
+}
+
+/// Le prove che non richiedono dispositivi simulati, una dopo l'altra: valgono su qualsiasi computer.
+fn check_computer(info: &BootInfo<'_>) {
+    let checks: [(&str, Check); 12] = [
+        // Per prima: le altre lasciano pagine occupate qua e là, e un'immagine 4K ha bisogno di 32 MiB continui.
+        ("condivisa", check_shared_memory),
+        ("memoria", |_| check_memory()),
+        ("tempo", |_| check_time()),
+        ("thread", |_| check_threads()),
+        ("processori", |_| check_processors()),
+        ("processo", check_processes),
+        ("isolamento", check_isolation),
+        ("difese", |info| {
+            check_defenses(info, nova_hal::has_separate_tables(), check_program_threads);
+        }),
+        ("messaggi", check_messages),
+        ("servizi", check_services),
+        ("quote", check_quotas),
+        ("profili", check_profiles),
+    ];
+    let show = |title: &str, text: &str| {
+        console::with_output(|| boot_screen::show_page(title, text));
+    };
+    let mut report = format!(
+        "Processore: {}\nProcessori in uso: {}\nMemoria libera: {} MiB\n\n",
+        nova_hal::cpu_info(),
+        nova_hal::online_processors(),
+        (memory::free_frames() as u64 * PAGE_SIZE) >> 20
+    );
+    for (index, (name, check)) in checks.iter().enumerate() {
+        let title = format!("Prova {} di {}: {name}", index + 1, checks.len());
+        println!("{title}");
+        show(&title, &report);
+        let start = time::now();
+        check(info);
+        let duration = (time::now() - start).as_millis();
+        report.push_str(&format!("Riuscita: {name}, {duration} ms\n"));
+    }
+    show(
+        "Prove riuscite. Fotografa questa schermata, poi spegni tenendo premuto il pulsante di accensione.",
+        &report,
+    );
+    println!("{report}");
+    println!("Prove del computer riuscite: {}", checks.len());
 }
 
 fn expect_exception(fault: Fault) {
@@ -623,8 +685,9 @@ fn check_disabled_interrupts() {
     let before = time::interrupts();
     let start = time::now();
     while time::now() - start < Duration::from_millis(5) {}
+    // Il conto comprende gli altri processori, che nel frattempo li gestiscono.
     assert!(
-        time::interrupts() == before,
+        nova_hal::online_processors() > 1 || time::interrupts() == before,
         "interrupt gestito mentre erano disabilitati"
     );
     drop(guard);
@@ -643,7 +706,6 @@ fn sleep(milliseconds: u64) {
 
 /// Fa lavorare insieme tutti i processori su heap, pagine e dati protetti da un blocco.
 fn check_processors() {
-    const EXPECTED: usize = 4;
     const ROUNDS: usize = 300;
     static COUNTER: Lock<usize> = Lock::new(0);
 
@@ -669,12 +731,8 @@ fn check_processors() {
         }
     }
 
-    assert!(
-        nova_hal::online_processors() == EXPECTED,
-        "processori attivi: {}",
-        nova_hal::online_processors()
-    );
-    let handles: Vec<_> = (0..EXPECTED)
+    let processors = nova_hal::online_processors();
+    let handles: Vec<_> = (0..processors)
         .map(|index| {
             spawn(Class::Interactive, Affinity::only(index), move || {
                 work(index)
@@ -683,11 +741,11 @@ fn check_processors() {
         .collect();
     handles.into_iter().for_each(Handle::join);
     assert!(
-        *COUNTER.lock() == EXPECTED * ROUNDS * 20,
+        *COUNTER.lock() == processors * ROUNDS * 20,
         "incrementi persi: {}",
         *COUNTER.lock()
     );
-    println!("Processori provati: {EXPECTED}");
+    println!("Processori provati: {processors}");
 }
 
 /// Otto processori in quattro core e due CPU: quattro thread devono avere un core ciascuno.
