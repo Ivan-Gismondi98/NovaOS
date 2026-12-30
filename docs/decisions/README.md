@@ -489,6 +489,6 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0340](0340-installazioni-insieme.md) | Più applicazioni si installano insieme | Da rivedere |
 | [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |
 | [0342](0342-ai-locale.md) | Un modello linguistico locale, in un programma senza permessi | Da rivedere |
+| [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0347](0347-programmi-su-arm64.md) | Programmi isolati e difese dall'esecuzione speculativa su ARM64 | Da rivedere |
 | [0351](0351-prove-su-un-computer-vero.md) | Prove su un computer vero dalla chiavetta, che contiene anche NOVA Browser | Da rivedere |
-| [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
