@@ -99,6 +99,14 @@ const CARD_NETWORK: &str = "NOVA tre";
 const CABLE_TIME: Duration = Duration::from_secs(4);
 /// Canale delle reti del router.
 const CHANNEL: u8 = 6;
+/// Velocità senza numero di 802.11n, come in `network/nova-wifi-router`.
+const BASIC: u8 = 0xff;
+/// Velocità più alta di 802.11g, in decimi di Mbit/s.
+const FASTEST_BASIC: u32 = 540;
+/// Un messaggio di un gruppo ogni tanti arriva in ritardo, dopo alcuni di quelli successivi, come quando una scheda vera
+/// ripete solo quello che è andato perso.
+const LATE_ONE_IN: u64 = 20;
+const LATE_BY: u32 = 3;
 const REPORT: &str = "Radio: ";
 
 /// Macchina virtuale del router, che si ferma quando non serve più.
@@ -129,6 +137,15 @@ struct Air {
     /// False chiusure inviate, e messaggi di controllo cifrati con cui NOVA OS chiede se sono vere.
     goodbyes: u64,
     questions: u64,
+    /// Messaggi di dati dal router per NOVA OS, per velocità scelta da Linux.
+    rates: BTreeMap<u8, u64>,
+    /// Router e priorità per cui NOVA OS ha accettato gruppi, visti quando l'accordo è in chiaro, e messaggi arrivati così
+    /// a una velocità di 802.11n.
+    agreements: BTreeSet<([u8; 6], u8)>,
+    grouped: u64,
+    /// Il messaggio trattenuto, quanti ne deve ancora lasciar passare, e quanti sono stati trattenuti.
+    late: Option<(Vec<u8>, u32)>,
+    delayed: u64,
     leaks: Vec<String>,
     /// Indirizzi con cui NOVA OS è entrato in ogni rete, e con cui ha cercato quelle vicine.
     joined: BTreeMap<Vec<u8>, BTreeSet<[u8; 6]>>,
@@ -142,6 +159,7 @@ struct Air {
 impl Air {
     fn note(&mut self, sender: usize, frame: &[u8]) {
         self.counts[sender] += 1;
+        self.note_agreement(sender, frame);
         self.encrypted += u64::from(is_encrypted(frame));
         self.questions += u64::from(sender == 1 && frame.starts_with(&[0xd0, 0x40]));
         if sender == 0
@@ -228,6 +246,97 @@ impl Air {
             return Err(format!("indirizzo della scheda mostrato a {:02x?}", self.shown).into());
         }
         Ok(())
+    }
+}
+
+impl Air {
+    /// Un messaggio del router e la velocità scelta da Linux. Vero se fa parte di un gruppo.
+    fn note_rate(&mut self, frame: &[u8], rate: u8) -> bool {
+        let Some((header, _)) = frame.split_first_chunk::<26>() else {
+            return false;
+        };
+        if !is_encrypted(frame) || header[4] & 1 != 0 {
+            return false;
+        }
+        *self.rates.entry(rate).or_default() += 1;
+        let router = header[10..].first_chunk().copied().unwrap_or_default();
+        let is_grouped = rate != BASIC
+            && header[0] == 0x88
+            && self.agreements.contains(&(router, header[24] & 0xf));
+        self.grouped += u64::from(is_grouped);
+        is_grouped
+    }
+
+    /// NOVA OS accetta, o il router chiude, un accordo per una priorità.
+    fn note_agreement(&mut self, sender: usize, frame: &[u8]) {
+        let Some((header, body)) = frame.split_first_chunk::<24>() else {
+            return;
+        };
+        if header[..2] != [0xd0, 0] {
+            return;
+        }
+        let router = header[16..].first_chunk().copied().unwrap_or_default();
+        match (sender, body) {
+            (1, [3, 1, _, 0, 0, wanted, ..]) => {
+                self.agreements.insert((router, wanted >> 2 & 0xf));
+            }
+            (0, [3, 2, _, which, ..]) => {
+                self.agreements.remove(&(router, which >> 4));
+            }
+            _ => {}
+        }
+    }
+
+    /// I dati devono essere arrivati a gruppi, e a una velocità che senza 802.11n non esiste.
+    fn check_rates(&self) -> Result<(), Error> {
+        let mut fast = 0;
+        for (&rate, count) in &self.rates {
+            if rate == BASIC {
+                println!("{REPORT}dal router alle velocità di base: {count} messaggi di dati");
+                continue;
+            }
+            let speed = speed(rate);
+            println!(
+                "{REPORT}dal router a {},{} Mbit/s (802.11n, MCS {}{}): {count} messaggi di dati",
+                speed / 10,
+                speed % 10,
+                rate & 0x7f,
+                if rate & 0x80 != 0 {
+                    ", pausa breve"
+                } else {
+                    ""
+                }
+            );
+            if speed > FASTEST_BASIC {
+                fast += count;
+            }
+        }
+        println!(
+            "{REPORT}{} messaggi a gruppi, {} consegnati in ritardo",
+            self.grouped, self.delayed
+        );
+        if fast < 500 || self.grouped < 500 || self.delayed < 20 {
+            return Err("802.11n non usato, o troppo poco".into());
+        }
+        Ok(())
+    }
+}
+
+/// Dal registro del router, prima che spegnesse le reti.
+fn repeated_segments(log: &str) -> Option<u64> {
+    let (before, _) = log.split_once(" ripetuti")?;
+    before.rsplit(' ').next()?.parse().ok()
+}
+
+/// Decimi di Mbit/s di una velocità di 802.11n su 20 MHz: numero, con il bit alto se la pausa tra i simboli è breve.
+fn speed(rate: u8) -> u32 {
+    const ONE_STREAM: [u32; 8] = [65, 130, 195, 260, 390, 520, 585, 650];
+    let index = rate & 0x7f;
+    let speed = ONE_STREAM[usize::from(index % 8)] * (u32::from(index / 8) + 1);
+    if rate & 0x80 != 0 {
+        speed * 10 / 9
+    } else {
+        speed
     }
 }
 
@@ -334,6 +443,14 @@ impl Router {
         self.check_air()?;
         let air = lock(&self.air);
         air.check_addresses()?;
+        air.check_rates()?;
+        let repeated = repeated_segments(&fs::read_to_string(&self.log)?)
+            .ok_or("il router non dice quanti dati ha ripetuto")?;
+        println!("{REPORT}{repeated} segmenti TCP ripetuti dal router");
+        // Senza rimettere in ordine i gruppi, quasi ogni messaggio in ritardo andrebbe perso.
+        if repeated > air.delayed / 2 {
+            return Err("messaggi a gruppi persi invece che rimessi in ordine".into());
+        }
         // Se i dati non fossero passati da qui il controllo non varrebbe nulla.
         if air.encrypted < 1000 {
             return Err("troppo pochi messaggi cifrati".into());
@@ -386,7 +503,7 @@ fn until_end(result: io::Result<()>) {
     }
 }
 
-/// Un messaggio radio per volta, dopo la sua lunghezza.
+/// Un messaggio radio per volta, dopo la sua lunghezza e la velocità scelta da Linux.
 fn receive_from_router(
     mut radio: UnixStream,
     control: Option<&Path>,
@@ -398,13 +515,18 @@ fn receive_from_router(
         radio.read_exact(&mut length)?;
         let message = &mut data[..u16::from_be_bytes(length).into()];
         radio.read_exact(message)?;
+        let Some((&mut rate, message)) = message.split_first_mut() else {
+            continue;
+        };
         let Some((envelope, frame)) = Envelope::decode(message) else {
             continue;
         };
+        let mut is_grouped = false;
         let goodbye;
         let mut air = lock(air);
         let (envelope, frame) = if !frame.is_empty() {
             air.note(0, frame);
+            is_grouped = air.note_rate(frame, rate);
             (envelope, frame)
         } else if envelope.signal == 0 {
             if let Some(control) = control.map(Path::to_path_buf) {
@@ -431,16 +553,39 @@ fn receive_from_router(
             };
             (envelope, &goodbye[..])
         };
-        let Some(computer) = air.computer.as_mut().filter(|_| frame.len() <= MAX_FRAME) else {
+        if frame.len() > MAX_FRAME {
             continue;
-        };
+        }
         let mut packets = Vec::new();
         split(envelope, frame, |packet| {
             packets.extend((packet.len() as u32).to_be_bytes());
             packets.extend(packet);
         });
-        if computer.write_all(&packets).is_err() {
-            air.computer = None;
+        air.pass(packets, is_grouped);
+    }
+}
+
+impl Air {
+    /// Consegna a NOVA OS un messaggio, già diviso in pacchetti. Ogni tanto ne trattiene uno di un gruppo.
+    fn pass(&mut self, packets: Vec<u8>, is_grouped: bool) {
+        if is_grouped && self.late.is_none() && self.grouped.is_multiple_of(LATE_ONE_IN) {
+            self.delayed += 1;
+            self.late = Some((packets, LATE_BY));
+            return;
+        }
+        let mut ready = packets;
+        // Non resta fermo a lungo: anche gli annunci delle reti contano.
+        if let Some((late, wait)) = &mut self.late {
+            *wait -= 1;
+            if *wait == 0 {
+                ready.append(late);
+                self.late = None;
+            }
+        }
+        if let Some(computer) = &mut self.computer
+            && computer.write_all(&ready).is_err()
+        {
+            self.computer = None;
         }
     }
 }
@@ -628,6 +773,33 @@ mod tests {
         assert_eq!(&second[94..102], b"00000005");
         assert_eq!(&second[110..124], b"init\0\0ciao!\0\0\0");
         assert!(contains(&data, b"TRAILER!!!\0"));
+    }
+
+    #[test]
+    fn high_rates_and_groups_are_counted() {
+        for (rate, expected) in [(0, 65), (5, 520), (7, 650), (0x87, 722), (15, 1300)] {
+            assert_eq!(speed(rate), expected);
+        }
+        let mut data = [0; 40];
+        data[..2].copy_from_slice(&[0x88, 0x42]);
+        data[10] = 2;
+        let mut agreement = [0; 33];
+        agreement[0] = 0xd0;
+        agreement[16] = 2;
+        agreement[24..].copy_from_slice(&[3, 1, 7, 0, 0, 2, 0x10, 0, 0]);
+        let mut air = Air::default();
+        assert!(!air.note_rate(&data, 7), "nessun accordo");
+        air.note_agreement(1, &agreement);
+        assert!(air.note_rate(&data, 7));
+        assert!(!air.note_rate(&data, BASIC));
+        data[24] = 1;
+        assert!(!air.note_rate(&data, 7), "un'altra priorità");
+        assert_eq!((air.grouped, air.rates[&7]), (1, 3));
+        assert!(air.check_rates().is_err());
+
+        let log = "Router: pausa. TCP: 859 segmenti, 3 ripetuti\nRouter: reti accese";
+        assert_eq!(repeated_segments(log), Some(3));
+        assert_eq!(repeated_segments("Router: reti accese"), None);
     }
 
     #[test]

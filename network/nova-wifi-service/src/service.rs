@@ -232,8 +232,8 @@ impl Service {
             }
             // Un'altra scheda: la rete va scelta di nuovo.
             wireless => {
-                *wireless =
-                    new_address().and_then(|address| Wireless::new(address, &radio.channels));
+                *wireless = new_address()
+                    .and_then(|address| Wireless::new(address, &radio.channels, radio.high_rates));
             }
         }
         self.card = Some(Address(radio.address));
@@ -412,8 +412,11 @@ impl Service {
         let now = nova_rt::now();
         let outlet = &mut self.outlet;
         let received = radio.receive(BATCH, |frame, reception| {
-            if let Some(packet) = wireless.receive(frame, reception, now) {
-                outlet.send(&packet);
+            let mut packet = wireless.receive(frame, reception, now);
+            // Un messaggio può sbloccarne altri, arrivati prima.
+            while let Some(ready) = packet {
+                outlet.send(&ready);
+                packet = wireless.packet();
             }
         });
         let Ok(received) = received else {
@@ -421,6 +424,9 @@ impl Service {
         };
         self.has_more = received == BATCH;
         wireless.tick(now, random);
+        while let Some(packet) = wireless.packet() {
+            outlet.send(&packet);
+        }
         let (visits, _) = wireless.searches();
         if visits != self.visits
             && let Some(address) = new_address()

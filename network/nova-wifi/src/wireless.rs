@@ -5,6 +5,7 @@ use core::time::Duration;
 
 use crate::elements::{Security, Ssid};
 use crate::frame::Address;
+use crate::high_rates::HighRates;
 use crate::keys::Credentials;
 use crate::scan::{Network, Reception, Scan, probe_request};
 use crate::station::{Failure, Refused, State, Station};
@@ -86,6 +87,7 @@ pub struct Wireless {
     /// Indirizzo usato quando nessuna rete è in uso.
     visitor: Address,
     channels: Vec<u8>,
+    high_rates: Option<HighRates>,
     station: Station,
     target: Option<Target>,
     search: Option<Search>,
@@ -101,15 +103,16 @@ pub struct Wireless {
 }
 
 impl Wireless {
-    /// `visitor` è l'indirizzo con cui cerca le reti; `channels` i canali su cui la scheda può trasmettere. `None` se non
-    /// ce ne sono.
+    /// `visitor` è l'indirizzo con cui cerca le reti; `channels` i canali su cui la scheda può trasmettere; `high_rates`
+    /// ciò che sa usare di 802.11n. `None` se non ci sono canali.
     #[must_use]
-    pub fn new(visitor: Address, channels: &[u8]) -> Option<Self> {
+    pub fn new(visitor: Address, channels: &[u8], high_rates: Option<HighRates>) -> Option<Self> {
         Some(Self {
             visitor,
             last_channel: *channels.first()?,
             channels: channels.to_vec(),
-            station: Station::new(visitor),
+            high_rates,
+            station: Station::new(visitor, high_rates),
             target: None,
             search: None,
             probes: Vec::new(),
@@ -224,7 +227,8 @@ impl Wireless {
         }
     }
 
-    /// Un messaggio ricevuto dalla radio. Restituisce il pacchetto Ethernet che contiene, se è per questo computer.
+    /// Un messaggio ricevuto dalla radio. Restituisce il primo pacchetto Ethernet pronto, se era per questo
+    /// computer; gli altri si leggono con [`Self::packet`].
     pub fn receive(
         &mut self,
         bytes: &[u8],
@@ -235,6 +239,11 @@ impl Wireless {
             search.scan.receive(bytes, reception);
         }
         self.station.receive(bytes, now)
+    }
+
+    /// Prossimo pacchetto Ethernet arrivato. Va chiamata finché ne restituisce, dopo [`Self::receive`] e [`Self::tick`].
+    pub fn packet(&mut self) -> Option<Vec<u8>> {
+        self.station.packet()
     }
 
     /// Prossimo messaggio da trasmettere su [`Self::channel`].
@@ -411,7 +420,7 @@ impl Wireless {
             let (ssid, credentials) = (&choice.ssid, &choice.credentials);
             if self.station.own() != choice.address {
                 // Anche i numeri dei messaggi ripartono: continuando dai precedenti direbbero chi è.
-                self.station = Station::new(choice.address);
+                self.station = Station::new(choice.address, self.high_rates);
             }
             let joined = self
                 .station
