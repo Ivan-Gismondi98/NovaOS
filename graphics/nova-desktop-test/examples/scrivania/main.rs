@@ -1456,8 +1456,18 @@ fn mario_visits(session: &mut Session) -> Outcome {
 
 /// Un altro sito usa un altro motore. La pagina di prima è rimasta nel suo, e tornando indietro il sito non riceve nulla.
 fn mario_engines(session: &mut Session) -> Outcome {
-    open_site(session, "negozio.prova/seguito", "Nessuno ti segue - ", "seguito")?;
-    open_site(session, "banca.prova/conto", "Non sei entrato - ", "altro-motore")?;
+    open_site(
+        session,
+        "negozio.prova/seguito",
+        "Nessuno ti segue - ",
+        "seguito",
+    )?;
+    open_site(
+        session,
+        "banca.prova/conto",
+        "Non sei entrato - ",
+        "altro-motore",
+    )?;
     session.line("attendi Motore solo per banca.prova");
     session.click_in(Role::Button, "Indietro")?;
     session.browse("Nessuno ti segue - ")?;
