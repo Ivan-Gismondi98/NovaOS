@@ -160,7 +160,8 @@ fn used_memory() -> u64 {
     nova_rt::process::own_usage().map_or(0, |usage| usage.pages * PAGE)
 }
 
-/// Quelle con cui `tools/nova-dev/src/std_library.rs` compila il programma.
+/// Quelle con cui `tools/nova-dev/src/std_library.rs` compila il programma, che esiste solo per x86-64.
+#[cfg(target_arch = "x86_64")]
 fn has_instructions() -> bool {
     is_x86_feature_detected!("avx2")
         && is_x86_feature_detected!("bmi1")
@@ -169,4 +170,9 @@ fn has_instructions() -> bool {
         && is_x86_feature_detected!("fma")
         && is_x86_feature_detected!("lzcnt")
         && is_x86_feature_detected!("movbe")
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn has_instructions() -> bool {
+    false
 }

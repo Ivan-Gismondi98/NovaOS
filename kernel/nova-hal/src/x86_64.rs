@@ -59,9 +59,6 @@ pub use vectors::{VectorState, WIDE_VECTORS, has_wide_vectors};
 
 use crate::{Access, CpuInfo, FirmwareCalls, MAX_PROCESSORS, Outcome, PowerRegisters};
 
-/// Parti che mancano prima di poter completare l'avvio: nessuna.
-pub const MISSING: Option<&str> = None;
-
 /// Nomi delle protezioni in [`crate::Protections`].
 pub const PROTECTION_NAMES: [&str; 2] = ["SMEP", "SMAP"];
 

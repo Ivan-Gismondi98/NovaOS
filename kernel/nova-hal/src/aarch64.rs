@@ -34,8 +34,8 @@ pub use interrupts::{
 };
 pub use messages::{connect_device, disconnect_device, init_messages, message_memory};
 pub use missing::{
-    KeyboardController, MISSING, PciPorts, board_date, is_virtual_machine, leave_processor,
-    protected_entry, resume_processor, sleep,
+    KeyboardController, PciPorts, board_date, is_virtual_machine, leave_processor, protected_entry,
+    resume_processor, sleep,
 };
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub use processors::{

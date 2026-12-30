@@ -4,6 +4,7 @@ use std::num::NonZero;
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
 
+use crate::architecture::Architecture;
 use crate::cli::VmOptions;
 use crate::desktop::Script;
 use crate::{
@@ -264,6 +265,15 @@ impl Devices {
         matches!(self, Self::Desktop(Script::SharedClipboard | Script::Real))
     }
 
+    /// Vero se la prova prevede il riavvio della macchina.
+    pub(crate) fn restarts(self) -> bool {
+        self.has_slots()
+            || matches!(
+                self,
+                Self::Preferences | Self::Desktop(Script::Launcher | Script::Quiet)
+            )
+    }
+
     /// Vero se il sistema completo parte dal suo programma iniziale.
     pub(crate) fn has_system(self) -> bool {
         matches!(
@@ -415,6 +425,15 @@ pub(crate) enum Program {
     Arm64Kernel,
 }
 
+impl Program {
+    pub(crate) const fn architecture(self) -> Architecture {
+        match self {
+            Self::Kernel | Self::Uefi => Architecture::X86_64,
+            Self::Arm64Kernel => Architecture::Arm64,
+        }
+    }
+}
+
 /// Ciò che avvia `cargo nova desktop`. Non è tra le prove: termina quando lo decide chi lo usa.
 pub(crate) const REAL: Scenario = Scenario {
     name: "desktop-vero",
@@ -524,6 +543,260 @@ const fn opened_craft(index: usize) -> Scenario {
         ],
     }
 }
+
+// Messaggi delle prove uguali sulle due architetture.
+
+const STANDARD_LIBRARY: &[&str] = &[
+    "Ambiente e tempo provati",
+    "File provati",
+    "Accessi non autorizzati rifiutati",
+    "Thread provati",
+    "Processi provati",
+    "Libreria standard provata",
+    // Uscita di hexyl, un programma di terze parti.
+    "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
+    "Error: path is outside the folders granted to this program",
+    "Copie eseguite: 2",
+    "Copie ripristinate",
+    "Copie provate",
+    KERNEL_FINISHED,
+];
+const SHELL: &[&str] = &[
+    "Script eseguiti: 8",
+    "Programma tra i documenti rifiutato",
+    "Numero del processo rifiutato",
+    "| 75 6e 6f 0a 64 75 65 20 | 70 61 72 6f 6c 65 0a 70 |uno_due |parole_p|",
+    KERNEL_FINISHED,
+];
+const DRAWINGS: &[&str] = &[
+    "NOVA Pure: sfondo",
+    "Cosmic: sfondo",
+    "Deep Blue: sfondo",
+    "Schermate disegnate",
+    KERNEL_FINISHED,
+];
+const SYSTEM: &[&str] = &[
+    "Fermo un componente: dispositivi",
+    "Sistema interrotto: ",
+    "Fermo un componente: volumi",
+    "Sistema interrotto: ",
+    "Fermo un componente: servizi",
+    "Sistema interrotto: ",
+    "Fermo un componente: sessione",
+    "Sistema interrotto: ",
+    "Sistema avviato",
+    "Sessione avviata per ospite",
+    "Sessione terminata",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const IDENTITY: &[&str] = &[
+    "Primo utente creato",
+    "Amministrazione provata",
+    "Suoni senza scheda audio provati",
+    "Sessione di mario provata",
+    "Accesso con password riuscito",
+    "Preferenze dei suoni dell'utente 1001 alterate",
+    "Sessione di anna provata",
+    "Tentativi ripetuti bloccati",
+    "Sessione di ospite provata",
+    "Biglietto falso inviato",
+    "Accesso non valido: Wrong",
+    "Accessi provati",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const PERMISSIONS: &[&str] = &[
+    "Suono alimentazione.avvio: Played",
+    "Suoni di sistema provati",
+    "Applicazione isolata, documenti: nulla",
+    "Rete locale esclusa senza il permesso",
+    "Applicazione isolata, documenti: lettura",
+    "Suono rete.persa: Played",
+    "Suono rete.ripristinata: Played",
+    "Rete usata da un'applicazione con il permesso",
+    "Microfono usato da un'applicazione con il permesso",
+    "Applicazione isolata, documenti: lettura",
+    "Firewall provato",
+    "Connessioni in ingresso accettate con il permesso",
+    "Applicazione isolata, documenti: modifica",
+    "Applicazione isolata, documenti: nulla",
+    "Prima sessione provata",
+    "Preferenze dei suoni ritrovate",
+    "Applicazione isolata, documenti: lettura",
+    "Applicazione isolata, documenti: nulla",
+    "Seconda sessione provata",
+    "Suono sessione.accesso: Played",
+    "Terza sessione provata",
+    "Suono sessione.uscita: Played",
+    "Permessi provati",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const PACKAGES: &[&str] = &[
+    "Modifiche senza autorizzazione rifiutate",
+    "Applicazione installata avviata: 1.0.0",
+    "Pacchetti installati",
+    "Pacchetti alterati o di altri rifiutati",
+    "Applicazione installata avviata: 2.0.0",
+    "Applicazione aggiornata",
+    "Chiave dell'editore sostituita",
+    "Applicazione rimossa",
+    "Nessun altro accesso",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const WINDOWS: &[&str] = &[
+    "Schermo 1: 1280x800",
+    "Servizio grafico pronto",
+    "Due finestre mostrate",
+    "Programma interrotto",
+    "Programma scollegato: richiesta grafica errata",
+    "Richieste errate rifiutate",
+    "Programmi invadenti chiusi",
+    "Zona aggiornata",
+    "Finestre chiuse",
+    "Finestre provate",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const INTERACTION: &[&str] = &[
+    "Dispositivi di input pronti: 3",
+    "Finestre pronte",
+    "Testo: chiusa",
+    "Interazione provata",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const BACKUPS: &[&str] = &[
+    "Chiave di recupero",
+    "Copia di sicurezza eseguita",
+    "Disco delle copie da ricollegare",
+    "Copia di sicurezza già presente",
+    "Suono file.backup-fallito: Unavailable",
+    "Copie automatiche provate",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const REPAIRS: &[&str] = &[
+    "Perdite trovate: 3",
+    "Disco pieno, file esclusi: ",
+    "Disco su cui copiare tolto",
+    "Disco danneggiato tolto",
+    "Recuperati in: ",
+    "Disco in eliminazione tolto",
+    "Eliminato /lavoro/perso 2.txt",
+    "Eseguito: /lavoro/perso 2.txt",
+    "Volume allungato e riempito",
+    "Riparazione provata",
+    "Sistema chiuso",
+    KERNEL_FINISHED,
+];
+const LAUNCHER: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 10",
+    "Sistema chiuso",
+    "Riavvio del computer",
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const SETTINGS: &[&str] = &[
+    "Scrivania di mario",
+    "Applicazione in uso indicata al kernel",
+    "Profilo di sistema: Gaming",
+    "Profilo di sistema: Creative",
+    "Profilo di sistema: Development",
+    "Profilo di sistema: Efficiency",
+    "Scrivania terminata: exit code: 0",
+    // Il profilo finisce con la sessione di chi lo ha scelto.
+    "Profilo di sistema: Balanced",
+    "Scrivania di anna",
+    "Profilo di sistema: Performance",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const NETWORK_SETTINGS: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const FILES: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const STORE: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const LIVE_SHELL: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const CONTROLS: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const LOGIN: &[&str] = &[
+    "Schermata di accesso pronta",
+    "Scrivania di mario",
+    "Suono sessione.blocco: Unavailable",
+    "Servizio grafico interrotto",
+    "Servizio grafico pronto",
+    "interruzione chiesta dalla prova",
+    "Lo schermo resta bloccato",
+    "Suono sessione.sblocco: Unavailable",
+    "Scrivania terminata: exit code: 0",
+    "Schermata di accesso pronta",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 0",
+    "Schermata di accesso pronta",
+    "Scrivania di ospite",
+    "Scrivania terminata: exit code: 0",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const ENCRYPTED_NAMES: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
+const DESKTOP: &[&str] = &[
+    "Scrivania di mario",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di anna",
+    "Scrivania terminata: exit code: 0",
+    "Scrivania di luca",
+    "Scrivania terminata: exit code: 11",
+    "Sistema chiuso",
+    "Spegnimento del computer",
+];
 
 pub(crate) const ALL: &[Scenario] = &[
     DEFAULT,
@@ -1803,21 +2076,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Basic,
         processors: 4,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Fermo un componente: dispositivi",
-            "Sistema interrotto: ",
-            "Fermo un componente: volumi",
-            "Sistema interrotto: ",
-            "Fermo un componente: servizi",
-            "Sistema interrotto: ",
-            "Fermo un componente: sessione",
-            "Sistema interrotto: ",
-            "Sistema avviato",
-            "Sessione avviata per ospite",
-            "Sessione terminata",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: SYSTEM,
     },
     Scenario {
         name: "identita",
@@ -1830,22 +2089,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Primo utente creato",
-            "Amministrazione provata",
-            "Suoni senza scheda audio provati",
-            "Sessione di mario provata",
-            "Accesso con password riuscito",
-            "Preferenze dei suoni dell'utente 1001 alterate",
-            "Sessione di anna provata",
-            "Tentativi ripetuti bloccati",
-            "Sessione di ospite provata",
-            "Biglietto falso inviato",
-            "Accesso non valido: Wrong",
-            "Accessi provati",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: IDENTITY,
     },
     Scenario {
         name: "suoni-guasto",
@@ -1902,33 +2146,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Suono alimentazione.avvio: Played",
-            "Suoni di sistema provati",
-            "Applicazione isolata, documenti: nulla",
-            "Rete locale esclusa senza il permesso",
-            "Applicazione isolata, documenti: lettura",
-            "Suono rete.persa: Played",
-            "Suono rete.ripristinata: Played",
-            "Rete usata da un'applicazione con il permesso",
-            "Microfono usato da un'applicazione con il permesso",
-            "Applicazione isolata, documenti: lettura",
-            "Firewall provato",
-            "Connessioni in ingresso accettate con il permesso",
-            "Applicazione isolata, documenti: modifica",
-            "Applicazione isolata, documenti: nulla",
-            "Prima sessione provata",
-            "Preferenze dei suoni ritrovate",
-            "Applicazione isolata, documenti: lettura",
-            "Applicazione isolata, documenti: nulla",
-            "Seconda sessione provata",
-            "Suono sessione.accesso: Played",
-            "Terza sessione provata",
-            "Suono sessione.uscita: Played",
-            "Permessi provati",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: PERMISSIONS,
     },
     Scenario {
         name: "pacchetti",
@@ -1941,19 +2159,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Modifiche senza autorizzazione rifiutate",
-            "Applicazione installata avviata: 1.0.0",
-            "Pacchetti installati",
-            "Pacchetti alterati o di altri rifiutati",
-            "Applicazione installata avviata: 2.0.0",
-            "Applicazione aggiornata",
-            "Chiave dell'editore sostituita",
-            "Applicazione rimossa",
-            "Nessun altro accesso",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: PACKAGES,
     },
     Scenario {
         name: "applicazioni",
@@ -2513,21 +2719,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Basic,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Ambiente e tempo provati",
-            "File provati",
-            "Accessi non autorizzati rifiutati",
-            "Thread provati",
-            "Processi provati",
-            "Libreria standard provata",
-            // Uscita di hexyl, un programma di terze parti.
-            "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
-            "Error: path is outside the folders granted to this program",
-            "Copie eseguite: 2",
-            "Copie ripristinate",
-            "Copie provate",
-            KERNEL_FINISHED,
-        ],
+        messages: STANDARD_LIBRARY,
     },
     Scenario {
         name: "shell",
@@ -2539,13 +2731,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Script eseguiti: 8",
-            "Programma tra i documenti rifiutato",
-            "Numero del processo rifiutato",
-            "| 75 6e 6f 0a 64 75 65 20 | 70 61 72 6f 6c 65 0a 70 |uno_due |parole_p|",
-            KERNEL_FINISHED,
-        ],
+        messages: SHELL,
     },
     Scenario {
         name: "linux",
@@ -2773,13 +2959,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Basic,
         processors: 3,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "NOVA Pure: sfondo",
-            "Cosmic: sfondo",
-            "Deep Blue: sfondo",
-            "Schermate disegnate",
-            KERNEL_FINISHED,
-        ],
+        messages: DRAWINGS,
     },
     Scenario {
         name: "finestre",
@@ -2791,20 +2971,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Schermo 1: 1280x800",
-            "Servizio grafico pronto",
-            "Due finestre mostrate",
-            "Programma interrotto",
-            "Programma scollegato: richiesta grafica errata",
-            "Richieste errate rifiutate",
-            "Programmi invadenti chiusi",
-            "Zona aggiornata",
-            "Finestre chiuse",
-            "Finestre provate",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: WINDOWS,
     },
     Scenario {
         name: "interazione",
@@ -2816,14 +2983,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Dispositivi di input pronti: 3",
-            "Finestre pronte",
-            "Testo: chiusa",
-            "Interazione provata",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: INTERACTION,
     },
     Scenario {
         name: "interazione-usb",
@@ -2929,16 +3089,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Chiave di recupero",
-            "Copia di sicurezza eseguita",
-            "Disco delle copie da ricollegare",
-            "Copia di sicurezza già presente",
-            "Suono file.backup-fallito: Unavailable",
-            "Copie automatiche provate",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: BACKUPS,
     },
     Scenario {
         name: "motore-isolato",
@@ -2997,20 +3148,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 2,
         exit_code: KERNEL_SUCCESS,
-        messages: &[
-            "Perdite trovate: 3",
-            "Disco pieno, file esclusi: ",
-            "Disco su cui copiare tolto",
-            "Disco danneggiato tolto",
-            "Recuperati in: ",
-            "Disco in eliminazione tolto",
-            "Eliminato /lavoro/perso 2.txt",
-            "Eseguito: /lavoro/perso 2.txt",
-            "Volume allungato e riempito",
-            "Riparazione provata",
-            "Sistema chiuso",
-            KERNEL_FINISHED,
-        ],
+        messages: REPAIRS,
     },
     Scenario {
         name: "vpn",
@@ -3155,18 +3293,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 10",
-            "Sistema chiuso",
-            "Riavvio del computer",
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: LAUNCHER,
     },
     Scenario {
         name: "ricerca",
@@ -3223,22 +3350,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Applicazione in uso indicata al kernel",
-            "Profilo di sistema: Gaming",
-            "Profilo di sistema: Creative",
-            "Profilo di sistema: Development",
-            "Profilo di sistema: Efficiency",
-            "Scrivania terminata: exit code: 0",
-            // Il profilo finisce con la sessione di chi lo ha scelto.
-            "Profilo di sistema: Balanced",
-            "Scrivania di anna",
-            "Profilo di sistema: Performance",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: SETTINGS,
     },
     Scenario {
         name: "impostazioni-rete",
@@ -3251,14 +3363,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: NETWORK_SETTINGS,
     },
     Scenario {
         name: "impostazioni-vpn",
@@ -3530,14 +3635,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: FILES,
     },
     Scenario {
         name: "monitor",
@@ -3632,14 +3730,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: STORE,
     },
     Scenario {
         name: "rustyvault",
@@ -4030,14 +4121,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: LIVE_SHELL,
     },
     Scenario {
         name: "appunti-condivisi",
@@ -4167,14 +4251,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: CONTROLS,
     },
     Scenario {
         name: "gesti",
@@ -4267,14 +4344,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: ENCRYPTED_NAMES,
     },
     Scenario {
         name: "ingrandimento",
@@ -4387,16 +4457,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Scrivania di mario",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 0",
-            "Scrivania di luca",
-            "Scrivania terminata: exit code: 11",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: DESKTOP,
     },
     Scenario {
         name: "accesso",
@@ -4409,25 +4470,7 @@ pub(crate) const ALL: &[Scenario] = &[
         processors: 2,
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
-        messages: &[
-            "Schermata di accesso pronta",
-            "Scrivania di mario",
-            "Suono sessione.blocco: Unavailable",
-            "Servizio grafico interrotto",
-            "Servizio grafico pronto",
-            "interruzione chiesta dalla prova",
-            "Lo schermo resta bloccato",
-            "Suono sessione.sblocco: Unavailable",
-            "Scrivania terminata: exit code: 0",
-            "Schermata di accesso pronta",
-            "Scrivania di anna",
-            "Scrivania terminata: exit code: 0",
-            "Schermata di accesso pronta",
-            "Scrivania di ospite",
-            "Scrivania terminata: exit code: 0",
-            "Sistema chiuso",
-            "Spegnimento del computer",
-        ],
+        messages: LOGIN,
     },
     Scenario {
         name: "lettore",
@@ -4732,7 +4775,6 @@ pub(crate) const ALL: &[Scenario] = &[
             MEMORY_READY,
             "dati non eseguibili, PXN attivo, PAN attivo",
             "Interrupt attivi",
-            "Avvio incompleto su ARM64: manca il programma iniziale",
             KERNEL_FINISHED,
         ],
     ),
@@ -5296,6 +5338,213 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         programs: true,
+        devices: Devices::Programs,
+        processors: 2,
+        ..arm64(
+            "arm64-std",
+            "ARM64: programmi con la libreria standard di Rust",
+            KERNEL_SUCCESS,
+            STANDARD_LIBRARY,
+        )
+    },
+    Scenario {
+        programs: true,
+        devices: Devices::Shell,
+        processors: 2,
+        ..arm64(
+            "arm64-shell",
+            "ARM64: script di shell con gli stessi risultati di bash",
+            KERNEL_SUCCESS,
+            SHELL,
+        )
+    },
+    Scenario {
+        programs: true,
+        devices: Devices::Graphics,
+        processors: 3,
+        ..arm64(
+            "arm64-grafica",
+            "ARM64: interfaccia disegnata nei tre temi, identica a quella di Linux",
+            KERNEL_SUCCESS,
+            DRAWINGS,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::System,
+        processors: 4,
+        ..arm64(
+            "arm64-sistema",
+            "ARM64: sistema completo, avviato dal disco, che riparte dopo un'interruzione",
+            KERNEL_SUCCESS,
+            SYSTEM,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Identity,
+        processors: 2,
+        ..arm64(
+            "arm64-identita",
+            "ARM64: accessi, sessioni e amministrazione degli utenti",
+            KERNEL_SUCCESS,
+            IDENTITY,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Permissions,
+        processors: 2,
+        ..arm64(
+            "arm64-permessi",
+            "ARM64: applicazioni isolate, con i soli permessi scelti dall'utente",
+            KERNEL_SUCCESS,
+            PERMISSIONS,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Packages,
+        processors: 2,
+        ..arm64(
+            "arm64-pacchetti",
+            "ARM64: applicazioni installate, aggiornate e rimosse da pacchetti firmati",
+            KERNEL_SUCCESS,
+            PACKAGES,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Windows,
+        processors: 2,
+        ..arm64(
+            "arm64-finestre",
+            "ARM64: finestre di più programmi, uno dei quali si interrompe",
+            KERNEL_SUCCESS,
+            WINDOWS,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Interaction,
+        processors: 2,
+        ..arm64(
+            "arm64-interazione",
+            "ARM64: finestre usate con mouse, tastiera e schermo tattile",
+            KERNEL_SUCCESS,
+            INTERACTION,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Backups,
+        processors: 2,
+        ..arm64(
+            "arm64-copie",
+            "ARM64: copie di sicurezza automatiche su un disco USB, riaperte su Linux",
+            KERNEL_SUCCESS,
+            BACKUPS,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Repairs,
+        processors: 2,
+        ..arm64(
+            "arm64-riparazione-esterna",
+            "ARM64: riparazione di un disco USB danneggiato",
+            KERNEL_SUCCESS,
+            REPAIRS,
+        )
+    },
+    Scenario {
+        programs: false,
+        devices: Devices::Desktop(Script::VirtualDesktops),
+        processors: 2,
+        ..arm64(
+            "arm64-desktop",
+            "ARM64: desktop virtuali, finestre affiancate e ridotte a icona",
+            0,
+            DESKTOP,
+        )
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Launcher),
+        processors: 2,
+        ..arm64("arm64-launcher", "ARM64: launcher e ricerca", 0, LAUNCHER)
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Settings),
+        processors: 2,
+        ..arm64("arm64-impostazioni", "ARM64: impostazioni", 0, SETTINGS)
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Network),
+        processors: 2,
+        ..arm64(
+            "arm64-impostazioni-rete",
+            "ARM64: rete configurata dalle impostazioni",
+            0,
+            NETWORK_SETTINGS,
+        )
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Files),
+        processors: 2,
+        ..arm64(
+            "arm64-rustyfiles",
+            "ARM64: file e cartelle in una finestra",
+            0,
+            FILES,
+        )
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Store),
+        processors: 2,
+        ..arm64(
+            "arm64-rustystore",
+            "ARM64: applicazioni installate da un archivio in rete",
+            0,
+            STORE,
+        )
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Shell),
+        processors: 2,
+        ..arm64(
+            "arm64-shell-dal-vivo",
+            "ARM64: terminale e shell usati da due utenti",
+            0,
+            LIVE_SHELL,
+        )
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Controls),
+        processors: 2,
+        ..arm64(
+            "arm64-controlli",
+            "ARM64: controlli rapidi, con rete e audio",
+            0,
+            CONTROLS,
+        )
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Login),
+        processors: 2,
+        ..arm64("arm64-accesso", "ARM64: schermata di accesso", 0, LOGIN)
+    },
+    Scenario {
+        devices: Devices::Desktop(Script::Names),
+        processors: 2,
+        ..arm64(
+            "arm64-nomi-cifrati",
+            "ARM64: nomi dei siti chiesti a un server con una connessione cifrata",
+            0,
+            ENCRYPTED_NAMES,
+        )
+    },
+    Scenario {
+        programs: true,
         devices: Devices::RealNetwork("e1000e"),
         processors: 2,
         ..arm64(
@@ -5393,7 +5642,7 @@ pub(crate) fn run_all(options: &VmOptions, loader: image::Loader) -> Result<(), 
     }
     let builder = image::Builder::prepare(&programs, loader)?;
     // Compilati prima, per non togliere processori alle macchine virtuali.
-    std_library::programs()?;
+    std_library::programs(Architecture::X86_64)?;
     linux::programs()?;
     natural_voice::build()?;
     std_library::model_runner()?;

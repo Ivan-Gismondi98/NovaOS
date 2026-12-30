@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 
 use nova_sdk::project::copy_folder;
 
+use crate::architecture::Architecture;
 use crate::package::{self, read_key};
 use crate::release::{add, add_libraries, write};
 use crate::screen::{self, Screenshot};
@@ -261,7 +262,7 @@ pub(crate) fn create(path: Option<&Path>) -> Result<(), Error> {
         &folder.join("licenze.txt"),
         licenses(&root, &system)?.as_bytes(),
     )?;
-    let programs = std_library::programs()?;
+    let programs = std_library::programs(Architecture::X86_64)?;
     fs::copy(
         volume::find(&programs, NAME)?,
         folder.join(nova_app_manifest::PROGRAM),

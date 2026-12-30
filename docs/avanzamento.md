@@ -463,7 +463,9 @@ Peso 4, non iniziata.
 - QEMU, `arm64-driver`: driver
 - da fare: isolamento dei dispositivi con SMMU
 - da fare: programmi per Linux su ARM64
-- da fare: sistema completo in emulazione
+- QEMU, `arm64-sistema`: sistema completo in emulazione
+- da fare: installazione, aggiornamenti e Secure Boot su ARM64
+- da fare: applicazioni e kit di sviluppo per più architetture
 - da fare: prove su dispositivi fisici
 
 ## Fase 19: Qualità, sicurezza, distribuzione e supporto
