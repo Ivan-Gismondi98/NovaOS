@@ -911,13 +911,14 @@ fn qemu_args(
             Devices::Engine { is_real: true }
             | Devices::Desktop(
                 Script::Browser
-                | Script::BrowserSites
                 | Script::BrowserVideo
                 | Script::BrowserFaults
                 | Script::BrowserHistory
                 | Script::Tools,
             ),
         ) => "2048",
+        // Più di un motore, uno per ogni sito.
+        Some(Devices::Desktop(Script::BrowserSites)) => "6144",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
         Some(Devices::Desktop(
             Script::NaturalVoice | Script::SlowVoice | Script::Craft(_) | Script::ClaudeCode,
