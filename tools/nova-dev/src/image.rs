@@ -94,6 +94,7 @@ const GRAPHICS_FILE: &str = "::/nova/grafica.elf";
 const READER_FILE: &str = "::/nova/lettore.elf";
 
 const PROGRAM_FILE: &str = "::/nova/programma.elf";
+const PROGRAM_MODULE: &str = "modulo = programma /nova/programma.elf\n";
 const MANAGER_FILE: &str = "::/nova/servizi.elf";
 const MANAGER_MODULE: &str = "modulo = servizi /nova/servizi.elf\n";
 /// Moduli aggiunti agli scenari con dispositivi: nome del programma, percorso e nome del modulo.
@@ -282,8 +283,8 @@ impl Builder {
             Loader::Nova => fs::write(file, content)?,
             Loader::Limine => {
                 // Una chiavetta si prova su computer diversi, spesso senza porta seriale.
-                let has_menu = matches!(scenario.devices, Devices::Portable { .. });
-                fs::write(file, limine::config(content, has_menu))?;
+                let tests = is_portable(scenario).then(computer_tests);
+                fs::write(file, limine::config(content, tests.as_deref()))?;
                 return Ok(limine_file);
             }
         }
@@ -307,7 +308,7 @@ impl Builder {
                 let manager = programs.join("nova-service-manager");
                 let loader = limine::arm64_program(&self.output_dir)?;
                 let config = image.with_extension("conf");
-                fs::write(&config, limine::config(&loader_config(scenario), false))?;
+                fs::write(&config, limine::config(&loader_config(scenario), None))?;
                 let module = image.with_extension("txt");
                 let mut files = vec![
                     (loader.as_path(), ARM64_BOOT_FILE),
@@ -354,8 +355,7 @@ impl Builder {
                     (config.as_path(), config_file),
                     (kernel.as_path(), KERNEL_FILE),
                 ];
-                let is_portable = matches!(scenario.devices, Devices::Portable { .. });
-                let old_loader = (is_portable && config_file == limine_file)
+                let old_loader = (is_portable(scenario) && config_file == limine_file)
                     .then(|| limine::old_program(&self.output_dir))
                     .transpose()?;
                 if let Some(old_loader) = &old_loader {
@@ -370,7 +370,7 @@ impl Builder {
                     fs::write(&module, MODULE)?;
                     files.push((&module, MODULE_FILE));
                 }
-                if scenario.programs {
+                if scenario.programs || is_portable(scenario) {
                     files.push((&program, PROGRAM_FILE));
                 }
                 if uses_manager(scenario) {
@@ -480,7 +480,7 @@ fn loader_config(scenario: &Scenario) -> String {
         config.push_str("schermo = 1280x800\nmodulo = prova /nova/prova.txt\n");
     }
     if scenario.programs {
-        config.push_str("modulo = programma /nova/programma.elf\n");
+        config.push_str(PROGRAM_MODULE);
     }
     if uses_manager(scenario) {
         config.push_str(MANAGER_MODULE);
@@ -501,6 +501,18 @@ fn loader_start(scenario: &str) -> String {
         format!(" prova={test}")
     };
     format!("kernel = /nova/kernel.elf\nparametri ={test}")
+}
+
+fn is_portable(scenario: &Scenario) -> bool {
+    matches!(scenario.devices, Devices::Portable { .. })
+}
+
+/// Voce del menu della chiavetta che prova processore, memoria e kernel di un computer vero.
+fn computer_tests() -> String {
+    format!(
+        "{}\n{PROGRAM_MODULE}{MANAGER_MODULE}",
+        loader_start("computer-vero")
+    )
 }
 
 /// Immagini del sistema da usare, non da provare.

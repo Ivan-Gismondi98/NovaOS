@@ -148,6 +148,22 @@ pub(crate) fn write(text: &str) {
     ROW.store(row, Ordering::Relaxed);
 }
 
+/// Sostituisce tutto con un testo, che resta com'è: i prossimi messaggi non compaiono. Da chiamare dentro
+/// `console::with_output`.
+pub(crate) fn show_page(title: &str, text: &str) {
+    IS_LIVE.store(false, Ordering::Relaxed);
+    let Some((video, grid)) = TARGET.get() else {
+        return;
+    };
+    video.clear(&grid);
+    let mut row = 0;
+    print_row(&video, &grid, &mut row, title, TITLE);
+    for line in text.lines() {
+        print_row(&video, &grid, &mut row, line, NORMAL);
+    }
+    fence(Ordering::SeqCst);
+}
+
 /// Mostra il motivo per cui il kernel si è fermato, preceduto dagli ultimi messaggi. Va chiamata dopo averlo scritto, con
 /// gli altri processori fermi.
 pub(crate) fn show_failure() {

@@ -843,7 +843,8 @@ pub(crate) fn create_linux_tools(
     create_with_desktop(directory, programs, "prova-pacchetti")
 }
 
-fn add_translator(directory: &Path, translator: &Path) -> Result<(), Error> {
+/// Ciò che esegue i programmi per Linux.
+pub(crate) fn add_translator(directory: &Path, translator: &Path) -> Result<(), Error> {
     let folder = content_path(directory).join("programmi/compatibilita");
     fs::create_dir_all(&folder)?;
     fs::copy(translator, folder.join("linux"))?;
@@ -1404,14 +1405,21 @@ pub(crate) fn create_desktop(
     create_larger(directory, &programs, extra)
 }
 
+/// Aggiunge NOVA Browser, se questo computer ha preparato il motore. Restituisce se lo ha fatto.
+pub(crate) fn add_browser(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<bool, Error> {
+    if engine::folder().is_err() {
+        println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
+        return Ok(false);
+    }
+    install_browser(directory, programs, Script::Real)?;
+    Ok(true)
+}
+
 /// Applicazioni che si preparano a parte, se sono pronte. Restituisce i byte che servono in più.
 fn add_prepared(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<u64, Error> {
     let mut others = STORE_SPACE;
-    if engine::folder().is_ok() {
-        install_browser(directory, programs, Script::Real)?;
+    if add_browser(directory, programs)? {
         others += ENGINE;
-    } else {
-        println!("Senza NOVA Browser: per averlo, prima cargo nova engine --test.");
     }
     // Anche se ora l'archivio è vuoto: i pacchetti si possono preparare dopo.
     add_translator(directory, &linux::translator()?)?;

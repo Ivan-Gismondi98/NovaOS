@@ -202,6 +202,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
 | `tempo` | Orologio, timer, lavoro rinviato e interrupt in attesa |
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
+| `computer` | Le dodici prove del menu della [chiavetta](../boot/avvio-da-chiavetta.md#prove-del-computer), una dopo l'altra, con due processori AMD |
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `difese`, `difese-thread`, `difese-messaggi`; gli stessi con `difese-amd` | [Difese dall'esecuzione speculativa](../kernel/esecuzione-speculativa.md) con processori Intel e AMD esposti: contenuto delle tabelle dei programmi, poi isolamento, thread e messaggi. QEMU avvisa che non simula alcuni comandi: è previsto |
