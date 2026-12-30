@@ -8,8 +8,9 @@
 extern crate alloc;
 
 mod locks;
+pub mod saved;
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use locks::{Locks, Owner};
@@ -17,6 +18,7 @@ use nova_file_protocol::{Access, Error, Options, Reply, Request, Scope, Transfer
 use nova_vfs::{Error as FileError, FileSystem, Info, Kind, Name, Node, Position};
 
 pub use locks::MAX_LOCKS;
+use saved::{Board, Losses};
 
 /// File e cartelle aperti da ogni client.
 pub const MAX_OPEN: usize = 64;
@@ -37,6 +39,8 @@ struct OpenFile {
     node: Node,
     access: Access,
     append: bool,
+    /// Il servizio si è interrotto e ciò che il client crede di avervi scritto può mancare: può solo chiuderlo.
+    is_lost: bool,
 }
 
 /// Collegamento di un client. Va restituito a [`Server::disconnect`].
@@ -64,6 +68,8 @@ pub enum Outcome {
 pub struct Server<F> {
     files: F,
     uses: BTreeMap<Node, Use>,
+    /// Elementi creati dopo l'ultimo `sync`.
+    new: BTreeSet<Node>,
     locks: Locks,
     /// Client ricevuti finora.
     clients: u64,
@@ -81,6 +87,7 @@ impl<F: FileSystem> Server<F> {
         Self {
             files,
             uses: BTreeMap::new(),
+            new: BTreeSet::new(),
             locks: Locks::default(),
             clients: 0,
             changed: false,
@@ -103,6 +110,9 @@ impl<F: FileSystem> Server<F> {
         let result = self.files.sync();
         self.failed |= result.is_err();
         self.changed &= result.is_err();
+        if result.is_ok() {
+            self.new.clear();
+        }
         result
     }
 
@@ -128,6 +138,10 @@ impl<F: FileSystem> Server<F> {
         if info.kind != Kind::Directory {
             return Err(FileError::NotDirectory.into());
         }
+        if self.new.contains(&info.node) {
+            // Chi riceve una cartella la conserva anche se il servizio si interrompe: deve essere già sul disco.
+            self.sync()?;
+        }
         self.hold(info.node);
         self.clients += 1;
         Ok(Client {
@@ -138,9 +152,56 @@ impl<F: FileSystem> Server<F> {
         })
     }
 
+    /// Ritrova un client di un servizio che si è interrotto, dal suo posto in `board`. `None` se la sua cartella non c'è
+    /// più.
+    ///
+    /// Restano utilizzabili i file che sono di certo come il client li ha lasciati. Gli altri danno un errore finché non
+    /// li chiude: chi ha scritto deve sapere che qualcosa può mancare.
+    pub fn restore<M: Memory>(
+        &mut self,
+        board: &Board<M>,
+        place: usize,
+        losses: &Losses,
+    ) -> Option<Client> {
+        let saved = board.client(place)?;
+        let root = self.files.info(saved.root).ok()?;
+        if root.kind != Kind::Directory || losses.is_removed(saved.root) {
+            return None;
+        }
+        self.hold(saved.root);
+        let mut files = Vec::with_capacity(MAX_OPEN);
+        for file in saved.files {
+            let Some(saved::File {
+                mut file,
+                is_new,
+                is_locked,
+            }) = file
+            else {
+                files.push(None);
+                continue;
+            };
+            file.is_lost |= is_locked
+                || losses.is_removed(file.node)
+                || losses.is_changed && (file.access.write || is_new)
+                || self.files.info(file.node).is_err();
+            if !file.is_lost {
+                self.hold(file.node);
+            }
+            files.push(Some(file));
+        }
+        self.clients += 1;
+        Some(Client {
+            id: self.clients,
+            root: saved.root,
+            access: saved.access,
+            files,
+        })
+    }
+
     pub fn disconnect(&mut self, client: Client) {
         self.locks.disconnect(client.id);
-        for file in client.files.into_iter().flatten() {
+        let files = client.files.into_iter().flatten();
+        for file in files.filter(|file| !file.is_lost) {
             let _ = self.let_go(file.node);
         }
         let _ = self.let_go(client.root);
@@ -154,18 +215,18 @@ impl<F: FileSystem> Server<F> {
         request: Request<'_>,
         memory: Option<&dyn Memory>,
     ) -> Outcome {
-        let is_change = matches!(
-            request,
-            Request::Open { .. }
-                | Request::Close { .. }
-                | Request::Write(_)
-                | Request::SetLength { .. }
-                | Request::CreateDirectory { .. }
-                | Request::Remove { .. }
-                | Request::Rename { .. }
-                | Request::RenameNew { .. }
-                | Request::Sync
-        );
+        if let Some(file) = request_file(&request)
+            && let Some(slot) = client.files.get_mut(file as usize)
+            && slot.is_some_and(|file| file.is_lost)
+        {
+            return Outcome::Reply(if matches!(request, Request::Close { .. }) {
+                *slot = None;
+                Reply::Done
+            } else {
+                Reply::Error(FileError::Device.into())
+            });
+        }
+        let is_change = is_change(&request);
         let result = match request {
             Request::Share { access, path } => {
                 let allowed = client.access.contains(access);
@@ -245,7 +306,8 @@ impl<F: FileSystem> Server<F> {
                 }
                 let (directory, name) = self.find_parent(client.root, path)?;
                 self.changed = true;
-                self.files.create(directory, name, Kind::Directory)?;
+                let info = self.files.create(directory, name, Kind::Directory)?;
+                self.new.insert(info.node);
             }
             Request::Remove { kind, path } => {
                 let (directory, name) = self.find_parent(client.root, path)?;
@@ -327,7 +389,9 @@ impl<F: FileSystem> Server<F> {
                 // Se manca una cartella del percorso l'errore resta quello.
                 let (directory, name) = self.find_parent(client.root, path)?;
                 self.changed = true;
-                self.files.create(directory, name, Kind::File)?
+                let info = self.files.create(directory, name, Kind::File)?;
+                self.new.insert(info.node);
+                info
             }
             result => result?,
         };
@@ -347,6 +411,7 @@ impl<F: FileSystem> Server<F> {
             node: info.node,
             access,
             append,
+            is_lost: false,
         });
         Ok(Reply::Opened {
             file: index as u32,
@@ -510,6 +575,36 @@ impl<F: FileSystem> Server<F> {
             }
             None => self.files.release(node),
         }
+    }
+}
+
+/// Vero se la richiesta può modificare il filesystem.
+#[must_use]
+pub fn is_change(request: &Request<'_>) -> bool {
+    matches!(
+        request,
+        Request::Open { .. }
+            | Request::Close { .. }
+            | Request::Write(_)
+            | Request::SetLength { .. }
+            | Request::CreateDirectory { .. }
+            | Request::Remove { .. }
+            | Request::Rename { .. }
+            | Request::RenameNew { .. }
+            | Request::Sync
+    )
+}
+
+/// File aperto a cui si riferisce una richiesta.
+fn request_file(request: &Request<'_>) -> Option<u32> {
+    match *request {
+        Request::Read(transfer) | Request::Write(transfer) => Some(transfer.file),
+        Request::Close { file }
+        | Request::Info { file }
+        | Request::SetLength { file, .. }
+        | Request::List { file, .. }
+        | Request::Lock { file, .. } => Some(file),
+        _ => None,
     }
 }
 

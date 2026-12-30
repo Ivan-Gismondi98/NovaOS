@@ -24,7 +24,7 @@ const LIMIT: Option<Duration> = Some(Duration::from_secs(50));
 /// Pagine del gestore e dei servizi che avvia.
 const STACK_PAGES: u32 = 64;
 /// Pagine del gestore, comprese quelle dei servizi dei file.
-const PAGES: u64 = 6600;
+const PAGES: u64 = 6800;
 
 /// Gestore dei volumi in esecuzione.
 pub(crate) struct Manager {
@@ -282,6 +282,18 @@ pub(crate) fn use_volumes(handle: u64) {
     manager.stop();
     let _ = nova_rt::log("Volume protetto provato");
 
+    // Un'applicazione continua a usare i suoi file quando il servizio riparte.
+    let manager = Manager::start(&volumes, &storage, [RESUMED_REQUESTS, 0]);
+    manager.add_disk(session.connect(MANIFEST.name));
+    resume_files(&manager, volume.id);
+    manager.stop();
+    let manager = Manager::start(&volumes, &storage, [0; 2]);
+    manager.add_disk(session.connect(MANIFEST.name));
+    let client = Client::new(manager.open(volume.id, Access::ALL, ""));
+    client.expect_content("documenti/salvato", b"nova");
+    manager.stop();
+    let _ = nova_rt::log("Servizio dei file ripreso");
+
     // Un servizio che si interrompe sempre non viene riavviato senza fine.
     let arguments = [Behavior::FaultyStorage as u64, 0];
     let manager = Manager::start(&volumes, &faulty, arguments);
@@ -307,6 +319,32 @@ pub(crate) fn use_volumes(handle: u64) {
     manager.stop();
     session.close(&disk);
     let _ = nova_rt::log("Servizi interrotti provati");
+}
+
+/// Richieste dopo le quali il servizio s'interrompe, quelle della prima parte di [`resume_files`].
+const RESUMED_REQUESTS: u64 = 7;
+
+fn resume_files(manager: &Manager, id: Id) {
+    let client = Client::new(manager.open(id, Access::ALL, ""));
+    let old = client.open(Options::READ, "documenti/linux.txt");
+    let saved = client.open(CREATE, "documenti/salvato");
+    assert!(client.write_part(saved, 0, b"nuvo") == Reply::Count(4));
+    // Le modifiche diventano permanenti dopo un secondo senza richieste.
+    ok(nova_rt::sleep(Duration::from_secs(3)));
+    let new = client.open(CREATE, "documenti/nuovo");
+    client.expect_part(old, FROM_LINUX);
+
+    // Il servizio s'interrompe: solo questa richiesta non riesce, e non occorre chiedere un altro canale.
+    let lost = Reply::Error(Error::File(nova_vfs::Error::Device));
+    assert!(client.read_part(old, 1) == lost, "interruzione attesa");
+    client.expect_part(old, FROM_LINUX);
+    assert!(client.write_part(saved, 1, b"ova") == Reply::Count(3));
+    // Un file creato poco prima non c'è più.
+    assert!(client.write_part(new, 0, b"x") == lost, "file perduto");
+    for file in [new, saved, old] {
+        client.succeed(Request::Close { file });
+    }
+    manager.expect_states([State::Active, State::Idle]);
 }
 
 fn refuse_bad_requests(manager: &Manager) {

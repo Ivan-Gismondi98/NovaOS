@@ -27,6 +27,10 @@ pub mod owner {
     /// Inizia a usare un filesystem. Handle: un canale verso la sua partizione, che il servizio usa
     /// per intero. Dati: nessuno, oppure `nova_sealed_volume::Seal::encode`: allora il volume è in sola lettura, e ciò che
     /// non corrisponde alle impronte non si può leggere.
+    ///
+    /// Possono seguire altri tre handle, che chi avvia il servizio conserva: una memoria condivisa di
+    /// `nova_file_server::saved::length` byte e i due capi di una coda. Il servizio vi annota i propri client, e quelli che
+    /// vi trova sono di un servizio che si è interrotto: li ritrova dov'erano.
     pub const MOUNT: u32 = 1;
     /// Risposta a [`MOUNT`]. Dati: uno se il filesystem è in sola lettura, zero altrimenti.
     pub const READY: u32 = 2;
