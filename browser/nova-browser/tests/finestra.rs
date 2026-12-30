@@ -15,9 +15,10 @@ use std::rc::Rc;
 use comune::{Window, safe};
 use nova_browser::{
     ADDRESS, ANSWER, ASK_AGAIN, BACK, Browser, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FIND,
-    FIND_PREVIOUS, FORGET, FORGET_SITE, FORWARD, KEEP_COOKIES, LISTED, MUTE, Motor, NEW_TAB,
-    NOTIFICATIONS, PAGE, PLACE, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS,
-    SETTINGS_LIST, SMALLER, STAR, STOP, TAB, TRACE, UNFAVORITE, ZOOM,
+    FIND_PREVIOUS, FORGET, FORGET_PERIOD, FORGET_SITE, FORGET_VISIT, FORGET_VISITS, FORWARD,
+    HISTORY, HISTORY_LIST, KEEP_COOKIES, KEEP_HISTORY, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS,
+    PAGE, PERIOD, PLACE, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST,
+    SMALLER, STAR, STOP, TAB, TRACE, UNFAVORITE, VISIT, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -1275,6 +1276,95 @@ fn cookies_return_after_closing_if_the_user_wants() {
     test.window.click(SETTINGS);
     assert!(test.window.has("i tuoi segreti"));
     assert!(test.window.find(KEEP_COOKIES).unwrap().disabled);
+}
+
+#[test]
+fn visited_pages_can_be_found_and_forgotten() {
+    const H: u16 = 0x0b;
+    let folder = std::env::temp_dir().join(format!("nova-visite-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("cronologia");
+    let open = || {
+        let choices = folder.join("scelte.txt");
+        let mut test =
+            Test::with(|browser| browser.with_choices(choices).with_cookies(safe(&folder)));
+        test.tell([Event::Ready]);
+        test
+    };
+    let rows = |test: &mut Test| {
+        let rows = (0..).take_while(|index| test.window.find(VISIT.item(*index)).is_some());
+        rows.count()
+    };
+    let mut test = open();
+    test.window.click(HISTORY);
+    assert_eq!(test.window.address(), "nova:cronologia");
+    assert!(test.window.has("Nessuna pagina visitata."));
+    for (address, has_back) in [
+        ("https://a.test/uno?utm_source=x", false),
+        ("https://a.test/due", true),
+        ("https://b.test/", true),
+    ] {
+        test.window.visit(address);
+        test.arrive_site(address, has_back);
+    }
+    // Una pagina che non arriva non è una visita, nemmeno se il motore ne ha già detto l'indirizzo.
+    let missing = "https://assente.test/";
+    test.window.visit(missing);
+    test.arrive_site(missing, true);
+    test.report(Report::Failed(server("assente.test", 443), Reason::Unknown));
+    test.tell([Event::Failed(missing.into())]);
+    test.window.key(H, CONTROL);
+    assert_eq!(rows(&mut test), 3);
+    assert!(test.window.has("Oggi") && !test.window.has("utm_source"));
+    test.window.write("DUE");
+    assert_eq!(rows(&mut test), 1);
+    test.commands();
+    test.window.click(VISIT.item(0));
+    assert!(
+        test.commands()
+            .contains(&Command::Open("https://a.test/due".into()))
+    );
+    // La chiusura scrive ciò che manca.
+    assert!(!file.exists());
+    test.fake
+        .0
+        .borrow_mut()
+        .events
+        .push_back(Err(Broken::Ended));
+    test.window.browser.finish();
+    assert!(file.exists());
+
+    let mut test = open();
+    test.window.key(H, CONTROL);
+    assert_eq!(rows(&mut test), 3);
+    test.window.click(FORGET_VISIT.item(0));
+    assert_eq!(rows(&mut test), 2);
+    test.window.click(FORGET_VISITS.item(1));
+    assert_eq!(rows(&mut test), 0);
+    // Eliminare vale subito anche sul disco.
+    let mut test = open();
+    test.window.click(HISTORY);
+    assert_eq!(rows(&mut test), 0);
+    test.window.visit("https://c.test/");
+    test.arrive_site("https://c.test/", false);
+    test.window.key(H, CONTROL);
+    test.window.reach(HISTORY_LIST, FORGET_PERIOD);
+    test.window.click(PERIOD.item(3));
+    test.window.click(FORGET_PERIOD);
+    assert_eq!(rows(&mut test), 0);
+    assert!(!file.exists());
+
+    // Chi non la vuole non ne lascia, e la scelta resta.
+    test.window.reach(HISTORY_LIST, KEEP_HISTORY);
+    test.window.click(KEEP_HISTORY);
+    test.window.visit("https://d.test/");
+    test.arrive_site("https://d.test/", false);
+    test.window.browser.finish();
+    assert!(!file.exists());
+    let mut test = open();
+    test.window.click(HISTORY);
+    assert!(test.window.has("non ricorda le pagine"));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
