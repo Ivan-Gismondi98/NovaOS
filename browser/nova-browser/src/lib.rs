@@ -19,6 +19,7 @@ mod pages;
 mod programs;
 mod safe;
 mod settings;
+mod sound;
 mod view;
 
 pub use browser::{Browser, Motor, Start};
@@ -37,6 +38,9 @@ pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
     SMALLER, TRACE,
 };
+#[cfg(target_os = "nova")]
+pub use sound::speakers;
+pub use sound::{Horn, Open, Period, SOUND_PERIOD, no_speakers};
 pub use view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, FAVORITE, FORWARD, HISTORY,
     LISTED, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR, START_LIST,

@@ -22,6 +22,8 @@ mod manager;
 mod pressure;
 #[cfg(target_os = "nova")]
 mod relay;
+#[cfg(target_os = "nova")]
+mod zone;
 
 #[cfg(target_os = "nova")]
 pub use channels::Channels;

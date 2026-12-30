@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::os::nova::take_service;
     use std::rc::Rc;
 
-    use nova_browser::{Browser, MINIMUM, SIZE, TITLE, start};
+    use nova_browser::{Browser, MINIMUM, SIZE, TITLE, speakers, start};
     use nova_display_client::{Door, Size};
     use nova_rt::ipc::{Channel, Handle};
 
@@ -29,12 +29,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     // Senza il permesso manca, e il browser lo spiega quando serve.
     let network = service(nova_net_client::SERVICE).map(nova_net_client::Network);
+    // Se manca, le pagine si vedono lo stesso.
+    let speakers = speakers(service(nova_audio_client::SERVICE).map(nova_audio_client::Audio));
     // Quanta ne resta alla sessione, senza toglierla alle altre applicazioni: lo sa chi avvia il browser.
     let memory = std::env::args()
         .nth(1)
         .ok_or("memoria non indicata")?
         .parse()?;
-    let start = move |size, largest| start(network.as_ref(), memory, size, largest);
+    let start =
+        move |size, largest| start(network.as_ref(), speakers.clone(), memory, size, largest);
     let mut browser = Browser::new(Box::new(start)).with_choices("/dati/scelte.txt".into());
     // Senza i segreti dell'utente i cookie non vanno sul disco.
     if let Some(safe) = service(nova_secrets_client::SERVICE).and_then(place::safe) {

@@ -35,6 +35,7 @@ use crate::file_chooser::{CHOOSER, FileChooser};
 use crate::fonts::Fonts;
 use crate::pressure::Pressure;
 use crate::relay::Relay;
+use crate::zone;
 
 /// Cartella personale dell'utente.
 const HOME: &str = "/dati";
@@ -813,6 +814,8 @@ impl Manager {
             }
             if uses_engine {
                 command.arg((free - SPARE_MEMORY.max(free / SPARE_PART)).to_string());
+                // Le pagine mostrano l'ora dell'utente. Un cambio vale dalla prossima apertura.
+                command.env("TZ", zone::name(&mut self.relays));
             }
             if is_settings {
                 command.args(&subject);

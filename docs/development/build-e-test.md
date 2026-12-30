@@ -38,7 +38,7 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 - `userland/nova-identity-test`, `userland/nova-permissions-test` e `userland/nova-packages-test`: accesso, sessioni e applicazione di prova;
 - `applications/`: manifesto, formato, servizio e client dei [pacchetti](../apps/pacchetti.md), [archivi](../apps/archivi.md) e [gestore delle applicazioni](../apps/gestore-delle-applicazioni.md);
 - `compat/nova-linux-abi`, `compat/nova-linux-runtime` e `compat/nova-linux-test`: [programmi per Linux](../compat/programmi-linux.md) e programma di prova;
-- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-browser`: la sua [finestra](../browser/nova-browser.md). `browser/nova-engine`, con Servo, si compila a parte;
+- `browser/nova-engine-protocol`, `browser/nova-engine-client`, `browser/nova-engine-test` e `browser/nova-fake-engine`: [motore di NOVA Browser](../browser/motore.md) e prove. `browser/nova-browser`: la sua [finestra](../browser/nova-browser.md). `browser/nova-engine`, con Servo, `browser/nova-media`, che legge audio e video, e `browser/nova-wasm`, che esegue i programmi WebAssembly delle pagine, si compilano a parte. Le loro prove non sono in `cargo nova check`: `cargo test` nella cartella della seconda, circa mezzo minuto; per la terza `cargo test --release -p nova-wasm -p nova-engine --test prova` in `browser/nova-engine`, dopo `cargo nova engine`;
 - `userland/nova-launcher`: avvio delle applicazioni isolate;
 - `services/nova-system`: [programma iniziale](../services/avvio-del-sistema.md);
 - `services/nova-service-manager`: gestore dei servizi;
@@ -184,7 +184,7 @@ In WSL2 un testo copiato o tagliato in NOVA OS si incolla in Windows, e vicevers
 - Passa solo testo, fino a 1 MiB.
 - Windows riceve subito ciò che si copia in NOVA OS. NOVA OS legge gli appunti di Windows solo quando ci si incolla qualcosa.
 - Le password copiate da RustyVault non escono.
-- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
+- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Se si ferma prima, alla copia successiva ne parte un altro, e un messaggio lo dice. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
 
 La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --ignored`: usa gli appunti veri, e alla fine rimette il testo che c'era.
 
@@ -352,6 +352,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `motore-isolato` | Il [motore di NOVA Browser](../browser/motore.md) non raggiunge file, rete e dispositivi, e i suoi guasti non fermano il programma |
 | `motore` | Servo disegna pagine e risponde a clic, testo e rotellina. Richiede il pacchetto di `cargo nova engine --test`: `cargo nova scenarios` lo esegue solo se è pronto |
 | `browser` | [NOVA Browser](../browser/nova-browser.md) con Servo: pagine, moduli, siti esclusi, dita e ingrandimento. Richiede lo stesso pacchetto |
+| `browser-video` | NOVA Browser riproduce un film consegnato a tratti dalla pagina e un video, con immagini e suono. Richiede lo stesso pacchetto |
 | `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
 | `browser-cronologia` | NOVA Browser con pagine da ricordare: si cercano, restano cifrate dopo la chiusura, si eliminano, e un altro utente non le vede |
 | `browser-memoria` | NOVA Browser su un computer senza memoria sufficiente: non si apre, e lo spiega |

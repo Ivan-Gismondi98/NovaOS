@@ -22,7 +22,8 @@ use crate::{Error, external, suspension, volume};
 /// Tempo concesso al sistema per mostrare l'effetto di un'azione.
 pub(crate) const LIMIT: Duration = Duration::from_secs(10);
 /// Tempo concesso a un lavoro che dipende dal disco e dalla velocità del computer.
-const WORK_LIMIT: Duration = Duration::from_secs(120);
+/// In emulazione il motore del browser impiega circa 115 secondi a prepararsi la prima volta.
+const WORK_LIMIT: Duration = Duration::from_secs(180);
 /// Un programma di altri, che in emulazione prepara da sé come disegnare.
 const CHANGE_LIMIT: Duration = Duration::from_secs(180);
 /// Un messaggio può arrivare solo dopo un riavvio.
