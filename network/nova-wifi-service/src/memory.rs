@@ -1,7 +1,8 @@
 //! Reti conservate tra i segreti dell'utente, e scelta di quella a cui tornare da soli.
 //!
 //! Ogni segreto ha per nome quello della rete, in esadecimale perché può non essere testo, e contiene un byte di
-//! caratteristiche, l'indirizzo con cui il computer si presenta a quella rete e la password. Le reti aperte non si conservano: chiunque può imitarne una.
+//! caratteristiche, l'indirizzo riservato a quella rete e la password. Le reti aperte non si conservano: chiunque può
+//! imitarne una.
 
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -9,7 +10,7 @@ use std::time::Duration;
 
 use nova_secrets_client::{Error, Refusal, Request, Secrets};
 use nova_wifi::{Address, Choice, Credentials, Network, Passphrase, Security, Ssid};
-use nova_wifi_protocol::MAX_PASSPHRASE;
+use nova_wifi_protocol::{Failure, MAX_PASSPHRASE};
 use zeroize::Zeroizing;
 
 use crate::service::new_address;
@@ -19,6 +20,8 @@ const IS_HIDDEN: u8 = 1;
 const NEEDS_WPA3: u8 = 2;
 /// Manca nelle reti conservate prima che ognuna avesse il proprio indirizzo.
 const HAS_ADDRESS: u8 = 4;
+/// L'utente ha scelto di presentarsi con l'indirizzo della scheda. L'altro resta, se cambia idea.
+const USES_CARD: u8 = 8;
 /// Tra una ricerca automatica e l'altra, e prima di sostituire una scelta dell'utente non riuscita.
 const PAUSE: Duration = Duration::from_secs(30);
 
@@ -60,14 +63,52 @@ fn decode(name: &str) -> Option<Ssid> {
     Ssid::new(&bytes.collect::<Option<Vec<u8>>>()?)
 }
 
-/// Caratteristiche, indirizzo e password di un segreto.
-fn split(value: &[u8]) -> Option<(u8, Option<Address>, &[u8])> {
-    let (&flags, rest) = value.split_first()?;
-    if flags & HAS_ADDRESS == 0 {
-        return Some((flags, None, rest));
+/// Una rete conservata.
+pub(crate) struct Record {
+    is_hidden: bool,
+    needs_wpa3: bool,
+    /// Indirizzo riservato a questa rete.
+    own: Option<Address>,
+    pub(crate) uses_card: bool,
+    passphrase: Zeroizing<String>,
+}
+
+impl Record {
+    fn read(value: &[u8]) -> Option<Self> {
+        let (&flags, mut rest) = value.split_first()?;
+        let mut own = None;
+        if flags & HAS_ADDRESS != 0 {
+            let (address, passphrase) = rest.split_first_chunk()?;
+            own = Some(Address(*address));
+            rest = passphrase;
+        }
+        Some(Self {
+            is_hidden: flags & IS_HIDDEN != 0,
+            needs_wpa3: flags & NEEDS_WPA3 != 0,
+            own,
+            uses_card: flags & USES_CARD != 0,
+            passphrase: Zeroizing::new(str::from_utf8(rest).ok()?.into()),
+        })
     }
-    let (address, passphrase) = rest.split_first_chunk()?;
-    Some((flags, Some(Address(*address)), passphrase))
+
+    fn write(&self) -> Zeroizing<Vec<u8>> {
+        let flag = |is_set, flag| if is_set { flag } else { 0 };
+        let mut value = Zeroizing::new(Vec::with_capacity(7 + MAX_PASSPHRASE));
+        value.push(
+            flag(self.is_hidden, IS_HIDDEN)
+                | flag(self.needs_wpa3, NEEDS_WPA3)
+                | flag(self.own.is_some(), HAS_ADDRESS)
+                | flag(self.uses_card, USES_CARD),
+        );
+        value.extend(self.own.iter().flat_map(|address| address.0));
+        value.extend_from_slice(self.passphrase.as_bytes());
+        value
+    }
+
+    /// Indirizzo con cui il computer si presenta. `card` è quello della scheda, se si conosce.
+    pub(crate) fn address(&self, card: Option<Address>) -> Option<Address> {
+        if self.uses_card { card } else { self.own }
+    }
 }
 
 impl Memory {
@@ -94,39 +135,70 @@ impl Memory {
         Ok(list)
     }
 
-    pub(crate) fn load(&self, ssid: &Ssid) -> Option<Choice> {
+    pub(crate) fn record(&self, ssid: &Ssid) -> Option<Record> {
         let value = self.secrets.get(&encode(ssid), TIMEOUT).ok()?;
-        let (flags, address, text) = split(&value)?;
-        let text = str::from_utf8(text).ok()?;
-        let passphrase = Passphrase::new(text, ssid)?;
-        let choice = Choice {
-            ssid: ssid.clone(),
-            address: address.or_else(new_address)?,
-            credentials: Credentials::Passphrase(passphrase),
-            is_hidden: flags & IS_HIDDEN != 0,
-            needs_wpa3: flags & NEEDS_WPA3 != 0,
-        };
-        if address.is_none() {
-            self.save(&choice, text);
+        Record::read(&value)
+    }
+
+    pub(crate) fn load(&self, ssid: &Ssid, card: Address) -> Option<Choice> {
+        let mut record = self.record(ssid)?;
+        let passphrase = Passphrase::new(&record.passphrase, ssid)?;
+        if record.address(Some(card)).is_none() {
+            record.own = new_address();
+            self.put(ssid, &record);
         }
-        Some(choice)
+        Some(Choice {
+            ssid: ssid.clone(),
+            address: record.address(Some(card))?,
+            credentials: Credentials::Passphrase(passphrase),
+            is_hidden: record.is_hidden,
+            needs_wpa3: record.needs_wpa3,
+        })
     }
 
-    /// Indirizzo con cui il computer si è già presentato alla rete.
-    pub(crate) fn address(&self, ssid: &Ssid) -> Option<Address> {
-        let value = self.secrets.get(&encode(ssid), TIMEOUT).ok()?;
-        split(&value)?.1
+    /// Conserva la rete, che ha appena accettato la password. Resta la scelta dell'indirizzo già fatta.
+    pub(crate) fn save(&self, choice: &Choice, fresh: Fresh) {
+        let known = self.record(&choice.ssid);
+        let (own, uses_card) = match known {
+            Some(known) if known.uses_card => (known.own, true),
+            _ => (Some(choice.address), false),
+        };
+        let record = Record {
+            is_hidden: choice.is_hidden,
+            needs_wpa3: choice.needs_wpa3,
+            own,
+            uses_card,
+            passphrase: fresh.passphrase,
+        };
+        self.put(&choice.ssid, &record);
     }
 
-    /// Conserva la rete, che ha appena accettato la password. Se non c'è più posto dimentica la più vecchia.
-    pub(crate) fn save(&self, choice: &Choice, passphrase: &str) {
-        let mut value = Zeroizing::new(Vec::with_capacity(7 + MAX_PASSPHRASE));
-        let hidden = if choice.is_hidden { IS_HIDDEN } else { 0 };
-        let wpa3 = if choice.needs_wpa3 { NEEDS_WPA3 } else { 0 };
-        value.push(hidden | wpa3 | HAS_ADDRESS);
-        value.extend_from_slice(&choice.address.0);
-        value.extend_from_slice(passphrase.as_bytes());
-        let name = encode(&choice.ssid);
+    /// Cambia l'indirizzo con cui il computer si presenta a una rete conservata, e lo restituisce. `None` se è già
+    /// quello.
+    pub(crate) fn choose_address(
+        &self,
+        ssid: &Ssid,
+        is_card: bool,
+        card: Option<Address>,
+    ) -> Result<Option<Address>, Failure> {
+        let mut record = self.record(ssid).ok_or(Failure::NotSaved)?;
+        if record.uses_card == is_card {
+            return Ok(None);
+        }
+        record.uses_card = is_card;
+        if !is_card && record.own.is_none() {
+            record.own = new_address();
+        }
+        if !self.put(ssid, &record) {
+            return Err(Failure::NotSaved);
+        }
+        Ok(record.address(card))
+    }
+
+    /// Se non c'è più posto dimentica la rete più vecchia. Falso se non è riuscito.
+    fn put(&self, ssid: &Ssid, record: &Record) -> bool {
+        let value = record.write();
+        let name = encode(ssid);
         let put = || {
             let request = Request::Put {
                 name: &name,
@@ -143,9 +215,10 @@ impl Memory {
                 .perform(&Request::Remove(&oldest), TIMEOUT)
                 .and_then(|()| put());
         }
-        if let Err(error) = result {
+        if let Err(error) = &result {
             println!("Rete Wi-Fi non conservata: {error:?}");
         }
+        result.is_ok()
     }
 
     pub(crate) fn forget(&self, ssid: &Ssid) -> Result<(), Error> {
@@ -192,7 +265,7 @@ impl Memory {
     }
 
     /// Dopo una ricerca: la rete conservata con il segnale più forte, oppure una nascosta da chiamare.
-    pub(crate) fn choose(&mut self, networks: &[Network]) -> Option<Choice> {
+    pub(crate) fn choose(&mut self, networks: &[Network], card: Address) -> Option<Choice> {
         if !std::mem::take(&mut self.is_choosing) {
             return None;
         }
@@ -203,9 +276,9 @@ impl Memory {
         let near = networks.iter().filter(is_safe);
         let mut near = near.filter_map(|network| network.ssid.as_ref());
         if let Some(ssid) = near.find(|ssid| saved.contains(ssid)) {
-            return self.load(ssid);
+            return self.load(ssid, card);
         }
-        let hidden = saved.iter().filter_map(|ssid| self.load(ssid));
+        let hidden = saved.iter().filter_map(|ssid| self.load(ssid, card));
         let mut hidden: Vec<_> = hidden.filter(|choice| choice.is_hidden).collect();
         if hidden.is_empty() {
             return None;
