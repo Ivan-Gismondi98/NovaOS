@@ -49,6 +49,8 @@ pub struct Service {
     trial: Option<Ssid>,
     /// Ricerche già esaminate per scegliere una rete.
     searches: u32,
+    /// Ricerche già concluse quando è stato scelto l'indirizzo per la prossima.
+    visits: u32,
     /// Restano messaggi da leggere: il loro segnale è già consumato.
     has_more: bool,
     /// Quando chiedere una radio e l'attesa successiva, se manca.
@@ -83,6 +85,7 @@ impl nova_service::Service for Service {
             fresh: None,
             trial: None,
             searches: 0,
+            visits: 0,
             has_more: false,
             retry: (nova_rt::now(), FIRST_RETRY),
         };
@@ -275,7 +278,7 @@ impl Service {
         let wireless = wireless.ok_or(Failure::NoRadio)?;
         match question {
             Question::Search => {
-                search(wireless, now);
+                wireless.search(now);
                 Ok(Answer::Done)
             }
             Question::GetNetwork(index) => {
@@ -321,7 +324,7 @@ impl Service {
                     is_hidden,
                     needs_wpa3: false,
                 };
-                connect(wireless, choice, now);
+                wireless.connect(choice, now);
                 self.trial = None;
                 self.chooser = Some(user.into());
                 Ok(Answer::Done)
@@ -332,7 +335,7 @@ impl Service {
                 let choice = memory.load(&ssid).ok_or(Failure::NotSaved)?;
                 memory.chosen(&ssid, now);
                 self.fresh = None;
-                connect(wireless, choice, now);
+                wireless.connect(choice, now);
                 self.trial = None;
                 self.chooser = Some(user.into());
                 Ok(Answer::Done)
@@ -389,6 +392,14 @@ impl Service {
         };
         self.has_more = received == BATCH;
         wireless.tick(now, random);
+        let (visits, _) = wireless.searches();
+        if visits != self.visits
+            && let Some(address) = new_address()
+        {
+            // Due ricerche non devono dire di venire dallo stesso computer.
+            wireless.set_visitor(address);
+            self.visits = visits;
+        }
         // La radio cambia canale e indirizzo solo dopo aver trasmesso ciò che era per quello di prima.
         if !radio.tune(wireless.channel()) || !radio.set_address(wireless.address().0) {
             return false;
@@ -445,12 +456,12 @@ impl Service {
             if let Some(choice) = memory.choose(wireless.networks()) {
                 self.trial = Some(choice.ssid.clone());
                 self.chooser = Some(user.clone());
-                connect(wireless, choice, now);
+                wireless.connect(choice, now);
                 return;
             }
         }
         if memory.must_search(now) {
-            search(wireless, now);
+            wireless.search(now);
         }
     }
 
@@ -491,22 +502,6 @@ pub(crate) fn new_address() -> Option<Address> {
     let mut bytes = [0; 6];
     nova_rt::random(&mut bytes).ok()?;
     Some(Address::local(bytes))
-}
-
-/// Come [`Wireless::connect`], con un nuovo indirizzo per la ricerca che precede il collegamento.
-fn connect(wireless: &mut Wireless, choice: Choice, now: Duration) {
-    if let Some(address) = new_address() {
-        wireless.set_visitor(address);
-    }
-    wireless.connect(choice, now);
-}
-
-/// Cerca le reti con un indirizzo mai usato prima, così due ricerche non dicono di venire dallo stesso computer.
-fn search(wireless: &mut Wireless, now: Duration) {
-    if let Some(address) = new_address() {
-        wireless.set_visitor(address);
-    }
-    wireless.search(now);
 }
 
 fn phase(phase: RadioPhase) -> Phase {
