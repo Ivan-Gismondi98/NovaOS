@@ -7,7 +7,7 @@ use std::{env, fs, process};
 
 use nova_browser::{Browser, KEY, Safe, no_speakers, start_local};
 use nova_browser_network::{Local, Reason};
-use nova_net_simulator::sites::{ANCIENT, FAKE, HOME, NAMES, Sites, TRACKER};
+use nova_net_simulator::sites::{ANCIENT, BANK, FAKE, HOME, NAMES, SHOP, Sites, TRACKER};
 use nova_net_simulator::tls::{AUTHORITY, REFUSED};
 
 use crate::Outcome;
@@ -45,6 +45,10 @@ pub(crate) fn start_sites() -> Outcome {
         for (port, address) in [(80, sites.plain), (443, sites.encrypted)] {
             local.servers.insert((name.into(), port), address);
         }
+    }
+    for name in [SHOP, BANK] {
+        let keys = nova_net_simulator::sites::keys(name).unwrap_or_default();
+        local.keys.insert(name.into(), keys);
     }
     let sites = Some(sites);
     let result = INTERNET.set(Internet { local, sites });

@@ -16,6 +16,55 @@ const USE: u32 = 1;
 const ASK: u32 = 2;
 const ADDRESSES: u32 = 3;
 const STATE: u32 = 4;
+const ASK_KEYS: u32 = 5;
+const KEYS: u32 = 6;
+
+/// Che cosa si vuole sapere di un nome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    Addresses,
+    /// Le chiavi con cui il sito fa nascondere il proprio nome: [`Keys`].
+    Keys,
+}
+
+/// Le chiavi che un sito pubblica per far nascondere il proprio nome, come le legge `nova_tls::HiddenName`. Senza nulla se
+/// non ne pubblica.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Keys {
+    data: [u8; Self::MAX],
+    length: u8,
+}
+
+impl Keys {
+    /// Con il numero della domanda e l'esito riempiono un messaggio. Bastano: di solito sono una settantina di byte.
+    pub const MAX: usize = MAX_LENGTH - 3;
+    pub const NONE: Self = Self {
+        data: [0; Self::MAX],
+        length: 0,
+    };
+
+    /// `None` se sono troppo lunghe.
+    #[must_use]
+    pub fn new(keys: &[u8]) -> Option<Self> {
+        let mut data = [0; Self::MAX];
+        data.get_mut(..keys.len())?.copy_from_slice(keys);
+        Some(Self {
+            data,
+            length: keys.len() as u8,
+        })
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[u8] {
+        &self.data[..self.length.into()]
+    }
+}
+
+impl core::fmt::Debug for Keys {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.as_slice().fmt(formatter)
+    }
+}
 
 /// Come va la traduzione dei nomi.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,8 +107,8 @@ impl State {
 pub enum Order<'a> {
     /// Il server scelto e il nome del suo certificato. `None` se nessuno: non se ne contatta uno.
     Use(Option<(IpAddr, &'a str)>),
-    /// Numero di una domanda, e nome da tradurre.
-    Ask(u16, &'a str),
+    /// Numero di una domanda, nome e che cosa se ne vuole sapere.
+    Ask(u16, &'a str, Wanted),
 }
 
 impl<'a> Order<'a> {
@@ -72,10 +121,15 @@ impl<'a> Order<'a> {
                 let name = str::from_utf8(name).ok()?;
                 (!name.is_empty()).then_some(Self::Use(Some((decode_ip(*address), name))))
             }
-            ASK => {
+            ASK | ASK_KEYS => {
                 let (id, name) = data.split_first_chunk::<2>()?;
                 let name = str::from_utf8(name).ok()?;
-                (!name.is_empty()).then_some(Self::Ask(u16::from_le_bytes(*id), name))
+                let wanted = if kind == ASK {
+                    Wanted::Addresses
+                } else {
+                    Wanted::Keys
+                };
+                (!name.is_empty()).then_some(Self::Ask(u16::from_le_bytes(*id), name, wanted))
             }
             _ => None,
         }
@@ -94,21 +148,25 @@ impl<'a> Order<'a> {
         Some(match self {
             Self::Use(None) => (USE, 0),
             Self::Use(Some((address, name))) => (USE, write(&encode_ip(*address), name)?),
-            Self::Ask(id, name) => (ASK, write(&id.to_le_bytes(), name)?),
+            Self::Ask(id, name, wanted) => {
+                let kind = match wanted {
+                    Wanted::Addresses => ASK,
+                    Wanted::Keys => ASK_KEYS,
+                };
+                (kind, write(&id.to_le_bytes(), name)?)
+            }
         })
     }
 }
 
 const _: () = assert!(2 + MAX_NAME <= MAX_LENGTH && 2 + 16 * MAX_ADDRESSES <= MAX_LENGTH);
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "vive solo il tempo di essere scritta o letta"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// Numero della domanda e indirizzi del nome. `None` se non ne ha, o se il server non ha risposto.
     Addresses(u16, Option<Addresses>),
+    /// Numero della domanda e chiavi del sito. `None` se non si è potuto sapere: non vuol dire che non ne abbia.
+    Keys(u16, Option<Keys>),
     State(State),
 }
 
@@ -124,6 +182,14 @@ impl Answer {
                     Some(Addresses::decode(addresses)?)
                 };
                 Some(Self::Addresses(id, addresses))
+            }
+            (KEYS, &[low, high, is_known, ref keys @ ..]) => {
+                let keys = match (is_known, keys) {
+                    (0, []) => None,
+                    (1, keys) => Some(Keys::new(keys)?),
+                    _ => return None,
+                };
+                Some(Self::Keys(u16::from_le_bytes([low, high]), keys))
             }
             (STATE, &[state]) => State::decode(state).map(Self::State),
             _ => None,
@@ -142,6 +208,13 @@ impl Answer {
                     *slot = encode_ip(*address);
                 }
                 (ADDRESSES, 2 + count * 16)
+            }
+            Self::Keys(id, keys) => {
+                buffer[..2].copy_from_slice(&id.to_le_bytes());
+                buffer[2] = keys.is_some().into();
+                let keys = keys.as_ref().map_or(&[][..], Keys::as_slice);
+                buffer[3..3 + keys.len()].copy_from_slice(keys);
+                (KEYS, 3 + keys.len())
             }
             Self::State(state) => {
                 buffer[0] = *state as u8;
@@ -165,7 +238,8 @@ mod tests {
         for order in [
             Order::Use(None),
             Order::Use(Some((address, "nomi.esempio.it"))),
-            Order::Ask(0xfffe, long),
+            Order::Ask(0xfffe, long, Wanted::Addresses),
+            Order::Ask(7, "esempio.it", Wanted::Keys),
         ] {
             let mut buffer = [0; MAX_LENGTH];
             let (kind, length) = order.encode(&mut buffer).unwrap();
@@ -182,6 +256,9 @@ mod tests {
                 Addresses::new([address, [0xfd00, 0, 0, 0, 0, 0, 0, 1].into()]),
             ),
             Answer::State(State::Certificate),
+            Answer::Keys(4, None),
+            Answer::Keys(5, Some(Keys::NONE)),
+            Answer::Keys(6, Keys::new(&[1; Keys::MAX])),
         ] {
             let mut buffer = [0; MAX_LENGTH];
             let (kind, length) = answer.encode(&mut buffer);
@@ -198,6 +275,12 @@ mod tests {
     }
 
     #[test]
+    fn long_keys_are_refused() {
+        assert_eq!(Keys::new(&[]), Some(Keys::NONE));
+        assert_eq!(Keys::new(&[1; Keys::MAX + 1]), None);
+    }
+
+    #[test]
     fn wrong_messages_are_refused() {
         for (kind, data) in [
             (0, &[][..]),
@@ -206,6 +289,7 @@ mod tests {
             (ASK, &[1]),
             (ASK, &[1, 0]),
             (ASK, &[1, 0, 0xff]),
+            (ASK_KEYS, &[1, 0]),
         ] {
             assert_eq!(Order::decode(kind, data), None, "{kind} {data:?}");
         }
@@ -213,6 +297,9 @@ mod tests {
             (ADDRESSES, &[1][..]),
             (ADDRESSES, &[1, 0, 0]),
             (STATE, &[7]),
+            (KEYS, &[1, 0]),
+            (KEYS, &[1, 0, 0, 9]),
+            (KEYS, &[1, 0, 2]),
             (STATE, &[]),
             (USE, &[]),
         ] {

@@ -356,6 +356,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `browser-video` | NOVA Browser riproduce un film consegnato a tratti dalla pagina e un video, con immagini e suono. Richiede lo stesso pacchetto |
 | `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
 | `browser-cronologia` | NOVA Browser con pagine da ricordare: si cercano, restano cifrate dopo la chiusura, si eliminano, e un altro utente non le vede |
+| `browser-nome-nascosto` | NOVA Browser [nasconde il nome](../network/connessioni-cifrate.md#nome-del-sito-nascosto) dei siti che lo permettono: la rete simulata lo cerca in ogni pacchetto |
 | `browser-memoria` | NOVA Browser su un computer senza memoria sufficiente: non si apre, e lo spiega |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
 | `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |

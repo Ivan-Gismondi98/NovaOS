@@ -6,7 +6,7 @@ use nova_net_protocol::{MAX_LENGTH, PROTOCOL, Request, reply};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Message};
 
-pub use nova_net_protocol::names::{Answer, Order, State, TRANSLATOR};
+pub use nova_net_protocol::names::{Answer, Order, State, TRANSLATOR, Wanted};
 
 use crate::{Error, Network, refusal};
 

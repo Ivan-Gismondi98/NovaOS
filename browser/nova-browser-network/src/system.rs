@@ -127,6 +127,19 @@ impl System for Internet {
         }
     }
 
+    fn find_keys(&mut self, host: &str) -> Result<Lookup, Reason> {
+        self.ask(|network| network.find_keys(host))
+    }
+
+    fn keys(&mut self, lookup: &mut Lookup) -> Option<Result<Vec<u8>, Reason>> {
+        match lookup.wait_keys(Some(Duration::ZERO)) {
+            Err(Error::TimedOut) => None,
+            Ok(keys) => Some(Ok(keys.as_slice().to_vec())),
+            // Il nome esiste: chi traduce i nomi non ha risposto a questa domanda.
+            Err(_) => Some(Err(self.check().err().unwrap_or(Reason::Silent))),
+        }
+    }
+
     fn connect(&mut self, address: SocketAddr) -> Result<Line, Reason> {
         let (mut connection, news) = self.ask(|network| network.begin(address))?;
         // Le richieste sono piccole, e la pagina le attende tutte.

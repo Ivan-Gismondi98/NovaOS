@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
+use std::mem;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -18,8 +19,18 @@ pub struct Local {
     pub proxy: Option<SocketAddr>,
     /// Perché ora non si può usare: il cavo è staccato, o manca il permesso.
     pub obstacle: Obstacle,
+    /// Chiavi che i siti pubblicano per far nascondere il proprio nome.
+    pub keys: HashMap<String, Vec<u8>>,
+    /// Un nome di cui si trova l'indirizzo ma non si sa se abbia chiavi.
+    pub silent: Option<String>,
     /// Nomi tradotti finora. Ognuno ha un indirizzo inventato, tra quelli riservati agli esempi.
     names: Vec<String>,
+}
+
+/// Ciò che si cerca di un nome, già trovato.
+pub enum Lookup {
+    Address(IpAddr),
+    Keys(Vec<u8>),
 }
 
 /// Una connessione, muta finché la rete non si può usare.
@@ -84,7 +95,7 @@ impl Local {
 }
 
 impl System for Local {
-    type Lookup = IpAddr;
+    type Lookup = Lookup;
     type Channel = Line;
 
     fn waker(&self) -> Box<dyn Fn() + Send> {
@@ -95,7 +106,7 @@ impl System for Local {
         look(&self.obstacle)
     }
 
-    fn resolve(&mut self, host: &str) -> Result<IpAddr, Reason> {
+    fn resolve(&mut self, host: &str) -> Result<Lookup, Reason> {
         self.check()?;
         let is_known = self.servers.keys().any(|(name, _)| name == host);
         if !is_known && self.proxy.is_none() {
@@ -103,18 +114,39 @@ impl System for Local {
         }
         // Un nome che nelle prove indica un dispositivo di casa.
         if host == "casa.prova" {
-            return Ok(Ipv4Addr::new(192, 168, 1, 1).into());
+            return Ok(Lookup::Address(Ipv4Addr::new(192, 168, 1, 1).into()));
         }
         let known = self.names.iter().position(|name| name == host);
         let index = known.unwrap_or_else(|| {
             self.names.push(host.to_owned());
             self.names.len() - 1
         });
-        Ok(Ipv4Addr::new(203, 0, 113, index as u8).into())
+        let address = Ipv4Addr::new(203, 0, 113, index as u8);
+        Ok(Lookup::Address(address.into()))
     }
 
-    fn addresses(&mut self, lookup: &mut IpAddr) -> Option<Result<Vec<IpAddr>, Reason>> {
-        Some(Ok(vec![*lookup]))
+    fn addresses(&mut self, lookup: &mut Lookup) -> Option<Result<Vec<IpAddr>, Reason>> {
+        Some(match lookup {
+            Lookup::Address(address) => Ok(vec![*address]),
+            Lookup::Keys(_) => Err(Reason::Unknown),
+        })
+    }
+
+    fn find_keys(&mut self, host: &str) -> Result<Lookup, Reason> {
+        self.check()?;
+        if self.silent.as_deref() == Some(host) {
+            return Err(Reason::Silent);
+        }
+        Ok(Lookup::Keys(
+            self.keys.get(host).cloned().unwrap_or_default(),
+        ))
+    }
+
+    fn keys(&mut self, lookup: &mut Lookup) -> Option<Result<Vec<u8>, Reason>> {
+        Some(match lookup {
+            Lookup::Keys(keys) => Ok(mem::take(keys)),
+            Lookup::Address(_) => Err(Reason::Unknown),
+        })
     }
 
     fn connect(&mut self, address: SocketAddr) -> Result<Line, Reason> {
@@ -147,7 +179,7 @@ impl System for Local {
         let _ = line.stream.shutdown(std::net::Shutdown::Write);
     }
 
-    fn wait(&mut self, _: &[&IpAddr], _: &[&Line], timeout: Option<Duration>) {
+    fn wait(&mut self, _: &[&Lookup], _: &[&Line], timeout: Option<Duration>) {
         let pause = Duration::from_millis(2);
         thread::sleep(timeout.map_or(pause, |timeout| timeout.min(pause)));
     }
