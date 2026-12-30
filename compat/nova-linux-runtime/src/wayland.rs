@@ -11,6 +11,7 @@ use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::arch::x86_64::__cpuid;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
@@ -27,7 +28,7 @@ use crate::shared::MemoryFile;
 use crate::sockets::Waited;
 
 /// Con cui i programmi trovano la presa. La cartella esiste sempre, e la possono usare anche per altro.
-pub(crate) const VARIABLES: [&str; 4] = [
+const VARIABLES: [&str; 4] = [
     "XDG_RUNTIME_DIR=/tmp",
     "WAYLAND_DISPLAY=wayland-0",
     // Senza, le librerie Qt cercano X11.
@@ -35,6 +36,18 @@ pub(crate) const VARIABLES: [&str; 4] = [
     // OpenGL non c'è: chi lo cerca prima di accettare un componente che disegna con il processore può rinunciare.
     "WGPU_BACKEND=vulkan",
 ];
+/// L'emulazione di QEMU sbaglia una lettura AVX2 di Mesa (`vpgatherdd`): sfumature inventate, e programmi interrotti.
+/// Su un processore vero, anche in una macchina virtuale con KVM, non serve.
+const EMULATED: &str = "GALLIUM_OVERRIDE_CPU_CAPS=sse4.1";
+
+pub(crate) fn variables() -> impl Iterator<Item = Vec<u8>> {
+    // La firma di chi esegue la macchina virtuale: «TCGTCGTCGTCG».
+    let signature =
+        __cpuid(1).ecx >> 31 == 1 && __cpuid(0x4000_0000).ebx == u32::from_le_bytes(*b"TCGT");
+    (VARIABLES.into_iter().chain(signature.then_some(EMULATED)))
+        .map(|text| text.as_bytes().to_vec())
+}
+
 /// La presa, che non è un file vero.
 pub(crate) const SOCKET: &[u8] = b"/tmp/wayland-0";
 const NOW: Option<Duration> = Some(Duration::ZERO);

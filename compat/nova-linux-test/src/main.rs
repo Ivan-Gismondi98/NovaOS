@@ -7,6 +7,7 @@ mod drawing;
 mod files;
 mod locks;
 mod network;
+mod news;
 mod processes;
 mod pulse;
 mod shared;
@@ -76,6 +77,7 @@ fn main() -> ExitCode {
             files::check().unwrap();
             processes::check().unwrap();
             shared::check().unwrap();
+            news::check().unwrap();
             locks::check().unwrap();
             check_errors();
             println!("Programma Linux provato");
@@ -88,6 +90,10 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
         },
+        Some("notizie") => {
+            news::check().unwrap();
+            ExitCode::SUCCESS
+        }
         Some("figlio") => processes::act(&arguments[2..]).unwrap(),
         Some("thread") => {
             threads::check().unwrap();

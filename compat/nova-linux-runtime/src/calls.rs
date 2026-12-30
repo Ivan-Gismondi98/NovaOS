@@ -18,7 +18,7 @@ use core::time::Duration;
 
 use nova_linux_abi::{
     Access, DIALOGS_PATH, Dialog, Errno, FileKind, FileRecord, PAGE, ProcessRecord, WakeRule,
-    encode, name, number, own_path, system_file,
+    encode, memory_map, name, number, own_path, system_file,
 };
 use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
@@ -1095,34 +1095,26 @@ impl Linux {
         match call {
             number::READ => self.read(first, second, third),
             number::WRITE => self.write(first, second, third),
-            number::READV => self.first_part(second, third, |linux, address, length| {
+            number::READV => self.every_part(first, second, third, |linux, address, length, _| {
                 linux.read(first, address, length)
             }),
-            number::WRITEV => self.first_part(second, third, |linux, address, length| {
+            number::WRITEV => self.every_part(first, second, third, |linux, address, length, _| {
                 linux.write(first, address, length)
             }),
             number::PREAD64 => self.read_at(first, second, third, fourth),
             number::PWRITE64 => self.write_at(first, second, third, fourth),
             // Chi le usa sa fare a meno delle opzioni.
             number::PREADV2 | number::PWRITEV2 if sixth != 0 => Err(Errno::NotSupported),
-            number::PREADV2 if fourth == NO_POSITION => {
-                self.first_part(second, third, |linux, address, length| {
-                    linux.read(first, address, length)
-                })
-            }
-            number::PWRITEV2 if fourth == NO_POSITION => {
-                self.first_part(second, third, |linux, address, length| {
-                    linux.write(first, address, length)
-                })
-            }
+            number::PREADV2 if fourth == NO_POSITION => self.answer(number::READV, arguments),
+            number::PWRITEV2 if fourth == NO_POSITION => self.answer(number::WRITEV, arguments),
             number::PREADV | number::PREADV2 => {
-                self.first_part(second, third, |linux, address, length| {
-                    linux.read_at(first, address, length, fourth)
+                self.every_part(first, second, third, |linux, address, length, done| {
+                    linux.read_at(first, address, length, fourth.wrapping_add(done))
                 })
             }
             number::PWRITEV | number::PWRITEV2 => {
-                self.first_part(second, third, |linux, address, length| {
-                    linux.write_at(first, address, length, fourth)
+                self.every_part(first, second, third, |linux, address, length, done| {
+                    linux.write_at(first, address, length, fourth.wrapping_add(done))
                 })
             }
             number::LSEEK => self.files.seek(first, second.cast_signed(), third),
@@ -1324,6 +1316,13 @@ impl Linux {
                 self.wait_for_events(first, second, third, timeout)
             }
             number::EVENTFD => self.create_counter(first, 0),
+            number::TIMERFD_CREATE => self.create_timer(first, second),
+            number::TIMERFD_SETTIME => self.change_timer([first, second, third, fourth]),
+            number::TIMERFD_GETTIME => self.read_timer(first, second),
+            number::INOTIFY_INIT => self.files.create_watcher(0),
+            number::INOTIFY_INIT1 => self.files.create_watcher(first),
+            number::INOTIFY_ADD_WATCH => self.add_watch(first, second, third),
+            number::INOTIFY_RM_WATCH => self.remove_watch(first, second),
             number::EVENTFD2 => self.create_counter(first, second),
             number::IOCTL => self.control_device(first, second, third),
             number::FCNTL => self.control(first, second, third),
@@ -1470,6 +1469,9 @@ impl Linux {
         if let Source::Terminal(terminal) = &open.source {
             let terminal = Rc::clone(terminal);
             return self.read_terminal(&terminal, open, address, length, waits);
+        }
+        if let Source::Watcher(_) = &open.source {
+            self.files.look();
         }
         let target = self.memory.write(address, length)?;
         match self.files.read(file, target) {
@@ -1636,6 +1638,42 @@ impl Linux {
         Ok(0)
     }
 
+    /// Esegue l'operazione su ogni parte di un elenco, con i byte già trasferiti. Un file non fa mai attendere, e molti
+    /// programmi contano sul trasferimento completo. Per il resto vale [`Self::first_part`].
+    fn every_part(
+        &mut self,
+        file: u64,
+        list: u64,
+        count: u64,
+        mut operation: impl FnMut(&mut Self, u64, u64, u64) -> Result<u64, Errno>,
+    ) -> Result<u64, Errno> {
+        let source = &self.files.get(file)?.source;
+        if !matches!(source, Source::File { .. } | Source::Memory(..)) || count > MAX_PARTS {
+            return self.first_part(list, count, |linux, address, length| {
+                operation(linux, address, length, 0)
+            });
+        }
+        let mut done = 0;
+        for index in 0..count {
+            let part = self.memory.read_words(list.wrapping_add(index * 16));
+            let moved = part.and_then(|[address, length]| match length {
+                0 => Ok((0, 0)),
+                _ => Ok((operation(self, address, length, done)?, length)),
+            });
+            match moved {
+                Ok((moved, length)) => {
+                    done += moved;
+                    if moved < length {
+                        break;
+                    }
+                }
+                Err(_) if done > 0 => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(done)
+    }
+
     /// Percorso assoluto dal testo del programma. `base` è la cartella da cui parte, se è relativo.
     fn path(&self, base: u64, address: u64) -> Result<Vec<u8>, Errno> {
         let path = self.files.resolve(base, &self.memory.read_path(address)?)?;
@@ -1646,6 +1684,9 @@ impl Linux {
     fn system_file(&self, path: &[u8]) -> Result<Option<Vec<u8>>, Errno> {
         if !path.starts_with(b"/proc/") && !path.starts_with(b"/sys/") {
             return Ok(None);
+        }
+        if path == b"/proc/self/maps" {
+            return Ok(Some(memory_map(self.memory.areas.all()).into_bytes()));
         }
         let usage = nova_rt::process::own_usage().map_err(|_| Errno::Io)?;
         let areas = self.memory.areas.all().iter();
@@ -1835,6 +1876,11 @@ impl Linux {
             AVAILABLE if let Source::Link(link) = &open.source => {
                 let target = self.memory.write(value, 4)?;
                 target.copy_from_slice(&(link.available() as u32).to_le_bytes());
+                Ok(0)
+            }
+            AVAILABLE if let Source::Watcher(watcher) = &open.source => {
+                let target = self.memory.write(value, 4)?;
+                target.copy_from_slice(&(watcher.available() as u32).to_le_bytes());
                 Ok(0)
             }
             SET_NO_WAIT => {

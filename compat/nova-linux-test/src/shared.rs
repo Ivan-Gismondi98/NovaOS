@@ -4,10 +4,11 @@ use std::ffi::{c_int, c_long, c_void};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-use std::{env, process, ptr};
+use std::{env, fs, process, ptr};
 
 use crate::processes::{fork, wait_for};
 use crate::window::{Message, Part, recvmsg, sendmsg};
@@ -27,6 +28,8 @@ const NO_SIGNAL: c_int = 0x4000;
 
 const TRY_AGAIN: i32 = 11;
 const PIPE: i32 = 32;
+const REFUSED: i32 = 111;
+const NOT_FOUND: i32 = 2;
 
 unsafe extern "C" {
     fn socketpair(family: c_int, kind: c_int, protocol: c_int, files: *mut c_int) -> c_int;
@@ -42,14 +45,14 @@ unsafe extern "C" {
         value: *mut c_void,
         size: *mut u32,
     ) -> c_int;
-    fn poll(list: *mut Poll, count: usize, timeout: c_int) -> c_int;
+    pub(crate) fn poll(list: *mut Poll, count: usize, timeout: c_int) -> c_int;
 }
 
 #[repr(C)]
-struct Poll {
-    file: c_int,
-    wanted: i16,
-    ready: i16,
+pub(crate) struct Poll {
+    pub(crate) file: c_int,
+    pub(crate) wanted: i16,
+    pub(crate) ready: i16,
 }
 
 struct Socket(OwnedFd);
@@ -184,12 +187,16 @@ pub(crate) fn check() -> io::Result<()> {
     check_files()?;
     check_inherited()?;
     check_waits()?;
+    check_names()?;
     println!("Programmi che collaborano provati");
     Ok(())
 }
 
-/// Un nuovo programma che ha ricevuto un file all'avvio.
+/// Un nuovo programma che ha ricevuto un file all'avvio, o il nome di una presa.
 pub(crate) fn act(file: &str) -> io::Result<ExitCode> {
+    if file.starts_with('/') {
+        return reply_to(file).map(|()| ExitCode::SUCCESS);
+    }
     // SAFETY: chi ha avviato questo programma glielo ha lasciato apposta.
     let mut file = unsafe { File::from_raw_fd(file.parse().unwrap()) };
     let mut text = String::new();
@@ -374,6 +381,70 @@ fn check_inherited() -> io::Result<()> {
     file.seek(SeekFrom::Start(0))?;
     file.read_to_string(&mut text)?;
     assert_eq!(text, "copia, poi copia");
+    Ok(())
+}
+
+/// Si collega a una presa e completa ciò che riceve.
+fn reply_to(name: &str) -> io::Result<()> {
+    let mut stream = UnixStream::connect(name)?;
+    let mut question = [0; 7];
+    stream.read_exact(&mut question)?;
+    stream.write_all(&question)?;
+    stream.write_all(b" risposta")
+}
+
+/// Un processo raggiunge con il suo nome la presa di chi lo ha avviato.
+fn check_names() -> io::Result<()> {
+    let name = env::current_dir()?.join(format!("presa-{}", process::id()));
+    let listener = UnixListener::bind(&name)?;
+    let ask = |mut stream: UnixStream| {
+        stream.write_all(b"domanda")?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer)?;
+        assert_eq!(answer, "domanda risposta");
+        io::Result::Ok(())
+    };
+
+    listener.set_nonblocking(true)?;
+    assert_eq!(code(listener.accept()), TRY_AGAIN);
+    // SAFETY: come sopra.
+    let child = unsafe { fork() };
+    if child == 0 {
+        reply_to(name.to_str().unwrap()).unwrap();
+        process::exit(0);
+    }
+    let mut list = Poll {
+        file: listener.as_raw_fd(),
+        wanted: 1,
+        ready: 0,
+    };
+    // SAFETY: `list` ha un solo elemento.
+    count(unsafe { poll(&raw mut list, 1, 30_000) } as isize)?;
+    assert_eq!(list.ready, 1);
+    ask(listener.accept()?.0)?;
+    assert_eq!(wait_for(child), 0);
+
+    // Due collegamenti insieme, mentre l'altro programma si avvia.
+    listener.set_nonblocking(false)?;
+    let start = || {
+        Command::new(env::current_exe()?)
+            .arg("comune")
+            .arg(&name)
+            .spawn()
+    };
+    let mut children = [start()?, start()?];
+    let first = listener.accept()?.0;
+    let second = listener.accept()?.0;
+    ask(second)?;
+    ask(first)?;
+    for child in &mut children {
+        assert!(child.wait()?.success());
+    }
+
+    drop(listener);
+    assert_eq!(code(UnixStream::connect(&name)), REFUSED);
+    fs::remove_file(&name)?;
+    assert_eq!(code(UnixStream::connect(&name)), NOT_FOUND);
     Ok(())
 }
 

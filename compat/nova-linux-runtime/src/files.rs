@@ -1,7 +1,7 @@
 //! File aperti: quelli delle cartelle concesse, i flussi e i pochi dispositivi che i programmi si aspettano.
 
 use alloc::format;
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, OnceCell, RefCell};
@@ -36,6 +36,8 @@ use crate::sockets::{Socket, Waited};
 use crate::sound::Sound;
 use crate::sound::pcm::{Device, Pcm};
 use crate::threads::{Event, Pause};
+use crate::timers::Timer;
+use crate::watches::Watcher;
 use crate::wayland::Windowed;
 
 /// Memoria per i contenuti dei file, per ogni cartella concessa.
@@ -87,7 +89,10 @@ pub(crate) enum Source {
     /// Capo di una coppia di prese collegate.
     Link(Link),
     Socket(Socket),
-    /// Presa verso altri programmi di questo computer. Si collega solo a quella delle finestre.
+    /// Presa con un nome, da cui escono i collegamenti di chi la raggiunge.
+    Door(Link),
+    /// Presa verso altri programmi di questo computer. Quando il programma le dà un nome o la collega a un'altra della
+    /// stessa applicazione, [`Files::replace`] mette al suo posto [`Self::Door`] o [`Self::Link`].
     Local(OnceCell<Local>),
     /// Memoria senza nome, e posizione.
     Memory(Rc<MemoryFile>, Cell<u64>),
@@ -100,6 +105,10 @@ pub(crate) enum Source {
     Shared(Rc<Mapping>),
     /// Creato da `epoll_create`.
     Poll(Poll),
+    /// Creato da `timerfd_create`.
+    Timer(Timer),
+    /// Creato da `inotify_init`.
+    Watcher(Rc<Watcher>),
     /// Numero creato da `eventfd`, e vero se ogni lettura ne toglie solo uno.
     Counter(Cell<u64>, bool),
     File {
@@ -171,6 +180,17 @@ pub(crate) struct Files {
     has_polls: bool,
     /// Il programma ha bloccato almeno un file.
     has_locks: bool,
+    names: Vec<Name>,
+    watchers: Vec<Weak<Watcher>>,
+}
+
+/// Presa a cui ci si collega con un nome, di questo processo o di uno che lo ha avviato.
+struct Name {
+    /// Un percorso, o i byte dopo uno zero se la presa non ha un file.
+    path: Vec<u8>,
+    sender: Sender,
+    /// Processo che l'ha offerta.
+    owner: u64,
 }
 
 fn convert(error: files::Error) -> Errno {
@@ -299,6 +319,8 @@ impl Files {
             used: Cell::new(false),
             has_polls: false,
             has_locks: false,
+            names: Vec::new(),
+            watchers: Vec::new(),
         })
     }
 
@@ -713,9 +735,12 @@ impl Files {
             Source::Reader(_)
             | Source::Writer(_)
             | Source::Local(_)
+            | Source::Door(_)
             | Source::Link(_)
             | Source::Socket(_)
             | Source::Poll(_)
+            | Source::Timer(_)
+            | Source::Watcher(_)
             | Source::Counter(..) => {
                 // Distingue flussi diversi, per esempio in chi confronta ingresso e uscita.
                 let node = Rc::as_ptr(&open).addr() as u64;
@@ -756,6 +781,7 @@ impl Files {
             }),
             // I file che li accompagnano si perdono, come su Linux.
             Source::Link(link) => link.receive(target, false).map(|received| received.length),
+            Source::Door(_) => Err(Errno::NotConnected),
             Source::Writer(_) => Err(Errno::BadFile),
             // Se ne occupa `Linux::read_terminal`.
             Source::Terminal(_) => Err(Errno::Io),
@@ -777,6 +803,8 @@ impl Files {
                 Ok(count)
             }
             Source::Poll(_) => Err(Errno::Invalid),
+            Source::Timer(timer) => timer.read(target),
+            Source::Watcher(watcher) => watcher.read(target),
             Source::Counter(value, is_single) => {
                 let target = target.first_chunk_mut::<8>().ok_or(Errno::Invalid)?;
                 let taken = match value.get() {
@@ -846,6 +874,7 @@ impl Files {
             Source::Reader(reader) => is_ready(INPUT, &reader.0),
             Source::Writer(writer) => is_ready(OUTPUT, &writer.0),
             Source::Link(link) => link.events(wanted),
+            Source::Door(link) => link.events(INPUT),
             Source::Terminal(terminal) => {
                 is_ready(INPUT, &terminal.ready.0) | is_ready(OUTPUT, &terminal.output.0)
             }
@@ -863,6 +892,8 @@ impl Files {
             },
             Source::Poll(poll) if poll.collect(self, 1, true).is_empty() => 0,
             Source::Poll(_) => INPUT,
+            Source::Timer(timer) => timer.events(),
+            Source::Watcher(watcher) => watcher.events(),
             Source::Counter(value, _) => match value.get() {
                 0 => OUTPUT,
                 count if count == u64::MAX - 1 => INPUT,
@@ -877,11 +908,15 @@ impl Files {
     pub(crate) fn pause(list: Vec<(Rc<Open>, u16)>, deadline: Option<Duration>) -> Pause {
         /// Un'attesa può contenerne altre, ma non sé stessa senza fine.
         const DEPTH: usize = 4;
+        fn limit(deadline: &mut Option<Duration>, time: Option<Duration>) {
+            *deadline = [*deadline, time].into_iter().flatten().min();
+        }
         fn expand(
             list: Vec<(Rc<Open>, u16)>,
             depth: usize,
             files: &mut Vec<(Rc<Open>, u16)>,
             others: &mut Vec<Waited>,
+            deadline: &mut Option<Duration>,
         ) {
             for (open, wanted) in list {
                 match &open.source {
@@ -894,14 +929,16 @@ impl Files {
                     Source::Sound(sound) => sound.waited(others),
                     Source::Pcm(pcm) => pcm.waited(others),
                     Source::Poll(poll) if depth > 0 => {
-                        expand(poll.waited(), depth - 1, files, others);
+                        expand(poll.waited(), depth - 1, files, others, deadline);
                     }
+                    Source::Timer(timer) => limit(deadline, timer.next()),
+                    Source::Watcher(watcher) => limit(deadline, watcher.next()),
                     _ => files.push((open, wanted)),
                 }
             }
         }
-        let (mut files, mut others) = (Vec::new(), Vec::new());
-        expand(list, DEPTH, &mut files, &mut others);
+        let (mut files, mut others, mut deadline) = (Vec::new(), Vec::new(), deadline);
+        expand(list, DEPTH, &mut files, &mut others, &mut deadline);
         Pause::new(Event::Files(files, others), deadline)
     }
 
@@ -965,6 +1002,61 @@ impl Files {
         self.insert(open, options & flags::CLOSE_ON_EXEC != 0, 0)
     }
 
+    /// Mette un'altra presa al posto di `open`, in ogni descrittore che la indica.
+    fn replace(&mut self, open: &Rc<Open>, source: Source) {
+        let new = Open::unnamed(source, open.flags());
+        for slot in self.table.iter_mut().flatten() {
+            if Rc::ptr_eq(&slot.open, open) {
+                slot.open = Rc::clone(&new);
+            }
+        }
+    }
+
+    /// Dà un nome a una presa. Lo conoscono questo processo e quelli che avvierà.
+    pub(crate) fn offer(
+        &mut self,
+        open: &Rc<Open>,
+        path: Vec<u8>,
+        owner: u64,
+    ) -> Result<(), Errno> {
+        let (link, sender) = link::door(owner)?;
+        self.names.retain(|name| name.path != path);
+        self.names.push(Name {
+            path,
+            sender,
+            owner,
+        });
+        self.replace(open, Source::Door(link));
+        Ok(())
+    }
+
+    /// Collega una presa a quella che ha un nome. Nessuna risposta se chi l'aveva offerta non c'è più.
+    pub(crate) fn reach(&mut self, open: &Rc<Open>, path: &[u8], number: u64) -> Result<(), Errno> {
+        let name = self.names.iter().find(|name| name.path == path);
+        let name = name.ok_or(Errno::Refused)?;
+        let [mut near, far] = link::pair(LinkKind::Stream, number)?;
+        let far = Open::unnamed(Source::Link(far), flags::READ_WRITE);
+        link::knock(&name.sender, far.export(0, false)?, number)?;
+        near.peer = name.owner;
+        self.replace(open, Source::Link(near));
+        Ok(())
+    }
+
+    /// Accetta chi si è collegato a una presa con un nome.
+    pub(crate) fn accept_link(&mut self, open: &Open, options: u64) -> Result<u64, Errno> {
+        let Source::Door(link) = &open.source else {
+            return Err(Errno::Invalid);
+        };
+        self.count(open, 0);
+        let received = link.receive(&mut [0], false)?;
+        let file = received.files.into_iter().next().ok_or(Errno::Io)?;
+        let new = self.import(file).flatten().ok_or(Errno::Io)?;
+        if options & flags::NO_WAIT != 0 {
+            new.set_flags(new.flags() | flags::NO_WAIT);
+        }
+        self.insert(new, options & flags::CLOSE_ON_EXEC != 0, 0)
+    }
+
     /// Aggiunge un file ricevuto da una presa.
     pub(crate) fn accept_file(&mut self, open: Rc<Open>, closes: bool) -> Result<u64, Errno> {
         self.insert(open, closes, 0)
@@ -1005,6 +1097,7 @@ impl Files {
             Source::Writer(_) => open.try_write(source),
             // Il mittente lo aggiunge `Linux::write_file`.
             Source::Link(_) => Err(Errno::Io),
+            Source::Door(_) => Err(Errno::NotConnected),
             Source::Terminal(terminal) => {
                 let result = terminal.output.try_write(source);
                 result.map_err(|error| match error {
@@ -1019,7 +1112,8 @@ impl Files {
             Source::Socket(socket) => socket.send(self.network()?, source, None, &self.changed),
             // Se ne occupa `Linux::write_file`, che conosce la memoria del programma.
             Source::Local(_) | Source::Memory(..) => Err(Errno::Io),
-            Source::Poll(_) => Err(Errno::Invalid),
+            Source::Poll(_) | Source::Timer(_) => Err(Errno::Invalid),
+            Source::Watcher(_) => Err(Errno::BadFile),
             Source::Counter(value, _) => {
                 let added = u64::from_le_bytes(*source.first_chunk().ok_or(Errno::Invalid)?);
                 if added == u64::MAX {
@@ -1235,6 +1329,35 @@ impl Files {
         outcome.map(|()| result)
     }
 
+    /// Nome, tipo e numero di ciò che c'è in una cartella.
+    pub(crate) fn names(
+        &mut self,
+        path: &[u8],
+    ) -> Result<impl Iterator<Item = (Vec<u8>, FileKind, u64)> + use<>, Errno> {
+        let entries = self.entries(path)?.into_iter();
+        // I primi due sono la cartella stessa e quella che la contiene.
+        Ok(entries
+            .skip(2)
+            .map(|entry| (entry.name, entry.kind, entry.node)))
+    }
+
+    /// Aggiunge un file con le notizie su altri, che osserva da solo.
+    pub(crate) fn create_watcher(&mut self, options: u64) -> Result<u64, Errno> {
+        let watcher = Rc::new(Watcher::default());
+        self.watchers.push(Rc::downgrade(&watcher));
+        self.add(Source::Watcher(watcher), options)
+    }
+
+    /// Confronta i file osservati, se è ora. Va chiamata prima di leggere le notizie o di attenderle.
+    pub(crate) fn look(&mut self) {
+        for index in (0..self.watchers.len()).rev() {
+            match self.watchers[index].upgrade() {
+                Some(watcher) => watcher.look(self),
+                None => drop(self.watchers.swap_remove(index)),
+            }
+        }
+    }
+
     pub(crate) fn set_length(&mut self, file: u64, length: u64) -> Result<(), Errno> {
         let (folder, number) = self.positioned(file).map_err(|_| Errno::Invalid)?;
         let result = self.folders[folder].set_length(number, length);
@@ -1406,6 +1529,16 @@ impl Files {
                 Err(error) => return Err(error),
             }
         }
+        for name in &self.names {
+            let words = [0, 0, name.owner, 0, carried::NAME, 0];
+            let mut data: Vec<u8> = words.into_iter().flat_map(u64::to_le_bytes).collect();
+            data.extend_from_slice(&name.path);
+            let sender = name.sender.try_clone().map_err(|_| Errno::TooManyFiles)?;
+            result.push(Carried {
+                data,
+                handles: vec![sender.0],
+            });
+        }
         Ok(result)
     }
 
@@ -1420,7 +1553,16 @@ impl Files {
             self.close(number).ok()?;
         }
         for file in files {
-            let [number, _, _, closes, ..] = description(&file.data)?.0;
+            let ([number, _, owner, closes, kind, _], path) = description(&file.data)?;
+            if kind == carried::NAME {
+                let path = path.to_vec();
+                self.names.push(Name {
+                    path,
+                    sender: Sender(file.handles.into_iter().next()?),
+                    owner,
+                });
+                continue;
+            }
             let number = usize::try_from(number)
                 .ok()
                 .filter(|number| *number < MAX_FILES)?;
@@ -1450,12 +1592,15 @@ impl Files {
             }
             carried::READER => Source::Reader(Reader(handles.next()?)),
             carried::WRITER => Source::Writer(Writer(handles.next()?)),
-            carried::LINK => {
+            carried::LINK | carried::DOOR => {
                 let (taker, sender) = (Taker(handles.next()?), Sender(handles.next()?));
-                let kind = LinkKind::from_number(extra & 0xff)?;
-                let link = Link::new(taker, sender, kind, value);
+                let link_kind = LinkKind::from_number(extra & 0xff)?;
+                let link = Link::new(taker, sender, link_kind, value);
                 link.set_state(extra >> 8);
-                Source::Link(link)
+                match kind {
+                    carried::DOOR => Source::Door(link),
+                    _ => Source::Link(link),
+                }
             }
             carried::MEMORY => {
                 let pages = SharedPages(handles.next()?);
@@ -1502,6 +1647,9 @@ mod carried {
     pub(super) const LINK: u64 = 3;
     pub(super) const MEMORY: u64 = 4;
     pub(super) const COUNTER: u64 = 5;
+    pub(super) const DOOR: u64 = 6;
+    /// Non è un file: vedere [`super::Name`].
+    pub(super) const NAME: u64 = 7;
 }
 
 /// Divide ciò che scrive [`Open::export`]: descrittore, opzioni, posizione, chiusura con un nuovo programma, tipo e altro
@@ -1532,11 +1680,15 @@ impl Open {
                 handles.push(writer.try_clone().map_err(failed)?.0);
                 (carried::WRITER, 0, 0)
             }
-            Source::Link(link) => {
+            Source::Link(link) | Source::Door(link) => {
                 handles.push(link.taker.try_clone().map_err(failed)?.0);
                 handles.push(link.sender.try_clone().map_err(failed)?.0);
                 let extra = link.kind as u64 | link.state() << 8;
-                (carried::LINK, link.peer, extra)
+                let kind = match &self.source {
+                    Source::Door(_) => carried::DOOR,
+                    _ => carried::LINK,
+                };
+                (kind, link.peer, extra)
             }
             Source::Memory(file, position) => {
                 handles.push(file.pages().try_clone().map_err(failed)?.0);
@@ -1545,9 +1697,12 @@ impl Open {
             Source::Counter(value, is_single) => {
                 (carried::COUNTER, value.get(), (*is_single).into())
             }
-            Source::Socket(_) | Source::Local(_) | Source::Shared(_) | Source::Poll(_) => {
-                return Err(Errno::NotSupported);
-            }
+            Source::Socket(_)
+            | Source::Local(_)
+            | Source::Shared(_)
+            | Source::Poll(_)
+            | Source::Timer(_)
+            | Source::Watcher(_) => return Err(Errno::NotSupported),
             Source::File { position, .. } => (carried::PATH, position.get(), 0),
             _ => (carried::PATH, 0, 0),
         };
@@ -1614,6 +1769,7 @@ impl Open {
     pub(crate) fn handles(&self, wanted: u16) -> [Option<&Handle>; 2] {
         let single = match &self.source {
             Source::Link(link) => return link.handles(wanted),
+            Source::Door(link) => return link.handles(wanted & INPUT),
             Source::Terminal(terminal) => {
                 return [
                     (wanted & INPUT != 0).then_some(&terminal.ready.0),
@@ -1635,7 +1791,7 @@ impl Open {
     pub(crate) fn is_socket(&self) -> bool {
         matches!(
             self.source,
-            Source::Link(_) | Source::Socket(_) | Source::Local(_)
+            Source::Link(_) | Source::Socket(_) | Source::Local(_) | Source::Door(_)
         )
     }
 

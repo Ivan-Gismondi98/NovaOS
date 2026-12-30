@@ -100,7 +100,7 @@ const TERMINAL_DESCRIPTION: &str = "Comandi e programmi da usare con la tastiera
 /// Programma per Linux che apre una propria finestra.
 pub(crate) const WINDOWS: &str = "finestre";
 /// Le applicazioni vere di ArtCraft, al cui posto qui si apre Appunti.
-pub(crate) const CRAFTS: [(&str, &str); 19] = [
+pub(crate) const CRAFTS: [(&str, &str); 20] = [
     ("wordcraft", "WordCraft"),
     ("gridcraft", "GridCraft"),
     ("deckcraft", "DeckCraft"),
@@ -120,6 +120,7 @@ pub(crate) const CRAFTS: [(&str, &str); 19] = [
     ("stencilcraft", "StencilCraft"),
     ("craft-anything", "Craft Anything"),
     ("notepadrr", "NotepadRR"),
+    ("rscode", "RSCode"),
 ];
 /// Claude Code vero, al cui posto qui si apre una shell finta.
 pub(crate) const CLAUDE_CODE: &str = "claude-code";
@@ -1065,7 +1066,9 @@ impl Session {
             }
             nova_file_choice::Request::Save(_) => nova_file_chooser::SAVE_TITLE,
             // Solo dei programmi per Linux, che qui non si eseguono.
-            nova_file_choice::Request::OpenPath(_) | nova_file_choice::Request::SavePath(_) => {
+            nova_file_choice::Request::OpenPath(_)
+            | nova_file_choice::Request::SavePath(_)
+            | nova_file_choice::Request::FolderPath => {
                 return Err("percorso di un file non previsto".into());
             }
         };
@@ -2735,7 +2738,7 @@ impl Session {
         let mut favorites = self.state.applications().favorites().iter();
         let minutes = if self.is_natural_voice {
             NATURAL_VOICE_MINUTES
-        } else if favorites.any(|name| name == BROWSER) {
+        } else if favorites.any(|name| [BROWSER, "rscode"].contains(&name.as_str())) {
             MANY_MINUTES
         } else {
             MINUTES

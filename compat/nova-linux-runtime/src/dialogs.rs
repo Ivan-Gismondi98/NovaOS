@@ -60,10 +60,14 @@ pub(crate) fn open(channel: Channel, dialog: &Dialog) -> Result<Pending, CallErr
             Pending::path_to_open(channel, &wanted.unwrap_or_else(Wanted::any))
         }
         Dialog::Save(name) => Pending::path_to_save(channel, name),
+        Dialog::Folder => Pending::path_of_folder(channel),
     }
 }
 
-/// Un file dei documenti, come lo vede il programma.
+/// Un file o una cartella dei documenti, come li vede il programma.
 pub(crate) fn place(path: &str) -> Vec<u8> {
+    if path == "." {
+        return DOCUMENTS.to_vec();
+    }
     [DOCUMENTS, b"/", path.as_bytes()].concat()
 }

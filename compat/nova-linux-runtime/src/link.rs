@@ -3,6 +3,7 @@
 //! Ogni verso è una coda di pacchetti del kernel: conserva i confini tra i messaggi e porta con sé i file aperti. Accanto
 //! ai byte viaggia una nota con chi li ha inviati e con ciò che serve per riaprire ogni file dall'altra parte.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::time::Duration;
@@ -80,6 +81,54 @@ pub(crate) fn pair(kind: LinkKind, peer: u64) -> Result<[Link; 2], Errno> {
     ])
 }
 
+/// Il punto da cui una presa con un nome riceve chi si collega, e ciò che serve per raggiungerlo.
+pub(crate) fn door(number: u64) -> Result<(Link, Sender), Errno> {
+    let failed = |_| Errno::TooManyFiles;
+    let (taker, sender) = queue::create().map_err(failed)?;
+    let copy = sender.try_clone().map_err(failed)?;
+    Ok((Link::new(taker, sender, LinkKind::Packets, number), copy))
+}
+
+/// Si presenta a chi ha dato un nome alla propria presa, e gli consegna l'altra parte del collegamento.
+pub(crate) fn knock(sender: &Sender, file: Carried, number: u64) -> Result<(), Errno> {
+    let result = send_record(sender, &[0], vec![file], number, 0);
+    result.map_err(|error| match error {
+        Errno::Pipe => Errno::Refused,
+        error => error,
+    })
+}
+
+/// Invia un pacchetto con la sua nota.
+fn send_record(
+    sender: &Sender,
+    source: &[u8],
+    files: Vec<Carried>,
+    number: u64,
+    options: u32,
+) -> Result<(), Errno> {
+    let mut note = Vec::new();
+    note.extend((number as u32).to_le_bytes());
+    note.extend(options.to_le_bytes());
+    let mut handles = Vec::new();
+    for file in files {
+        for count in [file.data.len(), file.handles.len()] {
+            note.extend((count as u32).to_le_bytes());
+        }
+        note.extend(file.data);
+        handles.extend(file.handles.into_iter().map(Some));
+    }
+    if note.len() > MAX_NOTE || handles.len() > MAX_RECORD_HANDLES {
+        return Err(Errno::Invalid);
+    }
+    let result = sender.try_send(source, &note, &mut handles);
+    result.map_err(|error| match error {
+        CallError::Busy => Errno::TryAgain,
+        CallError::Closed => Errno::Pipe,
+        CallError::Memory | CallError::Limit => Errno::NoMemory,
+        _ => Errno::Io,
+    })
+}
+
 impl Link {
     pub(crate) fn new(taker: Taker, sender: Sender, kind: LinkKind, peer: u64) -> Self {
         Self {
@@ -132,27 +181,7 @@ impl Link {
         number: u64,
         options: u32,
     ) -> Result<(), Errno> {
-        let mut note = Vec::new();
-        note.extend((number as u32).to_le_bytes());
-        note.extend(options.to_le_bytes());
-        let mut handles = Vec::new();
-        for file in files {
-            for count in [file.data.len(), file.handles.len()] {
-                note.extend((count as u32).to_le_bytes());
-            }
-            note.extend(file.data);
-            handles.extend(file.handles.into_iter().map(Some));
-        }
-        if note.len() > MAX_NOTE || handles.len() > MAX_RECORD_HANDLES {
-            return Err(Errno::Invalid);
-        }
-        let result = self.sender.try_send(source, &note, &mut handles);
-        result.map_err(|error| match error {
-            CallError::Busy => Errno::TryAgain,
-            CallError::Closed => Errno::Pipe,
-            CallError::Memory | CallError::Limit => Errno::NoMemory,
-            _ => Errno::Io,
-        })
+        send_record(&self.sender, source, files, number, options)
     }
 
     /// Riceve un messaggio, o ciò che c'è di un flusso. Niente alla fine. Con `peeks` resta tutto dov'è, e i file non si
@@ -170,7 +199,7 @@ impl Link {
         let mut short = [0; HEAD];
         match self.take(target, &mut short, 0, reading) {
             Err(CallError::Size) => {
-                let mut note = alloc::vec![0; MAX_NOTE];
+                let mut note = vec![0; MAX_NOTE];
                 self.take(target, &mut note, MAX_RECORD_HANDLES, reading)
             }
             result => result,

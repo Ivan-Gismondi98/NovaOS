@@ -54,8 +54,7 @@ impl Filter {
 pub(crate) struct Wish {
     /// Percorso con cui riceverà la risposta.
     pub(crate) path: String,
-    /// `None` se NOVA OS non può mostrarlo.
-    pub(crate) dialog: Option<Dialog>,
+    pub(crate) dialog: Dialog,
     pub(crate) filters: Filters,
 }
 
@@ -135,13 +134,13 @@ impl Wish {
         for (kind, pattern) in filters.iter().flat_map(|filter| &filter.patterns) {
             endings.add(if *kind == GLOB { pattern } else { "" });
         }
-        let dialog = (!wants_folder).then(|| {
-            if saves {
-                endings.save(name)
-            } else {
-                endings.open()
-            }
-        });
+        let dialog = if wants_folder {
+            Dialog::Folder
+        } else if saves {
+            endings.save(name)
+        } else {
+            endings.open()
+        };
         Some(Self {
             path,
             dialog,

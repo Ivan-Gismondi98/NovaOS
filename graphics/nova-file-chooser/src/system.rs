@@ -8,13 +8,14 @@ use nova_file_choice::{Asker, Offer, Request};
 use nova_rt::ipc::Handle;
 use nova_ui::Options;
 
-use crate::{MINIMUM, Owner, SAVE_TITLE, SIZE, TITLE};
+use crate::{FOLDER_TITLE, MINIMUM, Owner, SAVE_TITLE, SIZE, TITLE};
 
 pub fn options(request: &Request) -> Result<Options<'static>, &'static str> {
     let size = |(width, height)| Size::new(width, height);
     Ok(Options {
         title: match request {
             Request::Open(_) | Request::OpenParts(_) | Request::OpenPath(_) => TITLE,
+            Request::FolderPath => FOLDER_TITLE,
             Request::Save(_) | Request::SavePath(_) => SAVE_TITLE,
         },
         size: size(SIZE).ok_or("dimensioni non valide")?,
