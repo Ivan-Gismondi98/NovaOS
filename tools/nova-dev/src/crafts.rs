@@ -1,4 +1,4 @@
-//! Pacchetti delle applicazioni di ArtCraft, di NotepadRR e di RSCode: il programma ufficiale per Linux, non modificato,
+//! Pacchetti delle applicazioni di ArtCraft, di NotepadRR, di RSCode, di VSCodium e di Brave: il programma ufficiale per Linux, non modificato,
 //! e le librerie di Ubuntu con cui disegna senza scheda grafica. Non fanno parte del sistema: chi le vuole le installa.
 //!
 //! Versioni e impronte sono fissate qui. Le prove sono in docs/apps/artcraft.md,
@@ -36,9 +36,11 @@ enum Origin {
     RSCode,
     /// Un archivio con il programma, il motore di Chromium e i loro file.
     VSCodium,
+    /// Un pacchetto per Ubuntu, con il motore di Chromium.
+    Brave,
 }
 
-pub(crate) const CRAFTS: [Craft; 21] = [
+pub(crate) const CRAFTS: [Craft; 22] = [
     Craft {
         name: "wordcraft",
         title: "WordCraft",
@@ -229,6 +231,15 @@ pub(crate) const CRAFTS: [Craft; 21] = [
         memory: 4096,
         origin: Origin::VSCodium,
     },
+    Craft {
+        name: "brave",
+        title: "Brave",
+        description: "Naviga in Internet bloccando annunci e tracciatori",
+        version: "1.101.68",
+        sha256: "b42cd44a50005c4bae9779ce6376051336722da3de0672fb5260d9c472a0cb25",
+        memory: 4096,
+        origin: Origin::Brave,
+    },
 ];
 
 /// Posizioni in [`CRAFTS`].
@@ -240,6 +251,7 @@ pub(crate) const SOUNDCRAFT: usize = 14;
 pub(crate) const NOTEPADRR: usize = 18;
 pub(crate) const RSCODE: usize = 19;
 pub(crate) const VSCODIUM: usize = 20;
+pub(crate) const BRAVE: usize = 21;
 
 const SOURCE: &str = "https://github.com/storytold";
 const NOTEPADRR_SOURCE: &str = "https://github.com/0xymg/notepadrr/releases/download/v1.0.3";
@@ -271,6 +283,54 @@ const VSCODIUM_START: &str = "#!/bin/sh\n\
     exec /applicazione/codium --disable-gpu --disable-gpu-shader-disk-cache \
     --ozone-platform=wayland --js-flags=--jitless --force-disable-user-env \
     --user-data-dir=/dati/codium --extensions-dir=/dati/codium-estensioni \"$@\"\n";
+const BRAVE_SOURCE: &str = "https://github.com/brave/brave-browser/releases/download";
+/// Come [`VSCODIUM_UNUSED`], e ciò che serve solo a installarlo e aggiornarlo su Linux.
+const BRAVE_UNUSED: [&str; 8] = [
+    "brave-browser",
+    "chrome-sandbox",
+    "chrome_crashpad_handler",
+    "chrome-management-service",
+    "libqt5_shim.so",
+    "libqt6_shim.so",
+    "apparmor.d",
+    "cron",
+];
+/// Come [`VSCODIUM_START`], compreso il recinto. La versione è uscita il 22 dicembre 2026: dopo trenta giorni una pagina
+/// avvisa a ogni avvio che ne serve una nuova. La cartella dei file scaricati avrebbe un nome inglese.
+const BRAVE_START: &str = "#!/bin/sh\n\
+    if [ \"$(date +%s)\" -gt $((1797897600 + 30 * 86400)) ]; then\n\
+    set -- file:///applicazione/versione-vecchia.html \"$@\"\n\
+    fi\n\
+    export LANGUAGE=it\n\
+    settings=\"${XDG_CONFIG_HOME:-$HOME/.config}\"\n\
+    mkdir -p \"$settings\"\n\
+    echo 'XDG_DOWNLOAD_DIR=\"$HOME/Scaricati\"' > \"$settings/user-dirs.dirs\"\n\
+    exec /applicazione/brave --disable-gpu --disable-gpu-shader-disk-cache \
+    --ozone-platform=wayland --js-flags=--jitless --password-store=basic \
+    --no-first-run --no-default-browser-check --disable-breakpad \
+    --user-data-dir=/dati/brave \"$@\"\n";
+/// Le password aspettano la cassaforte dei segreti di NOVA OS. Nessun dato sull'uso, nulla resta aperto senza finestre, e
+/// non si scaricano da soli modelli di molti gigabyte.
+const BRAVE_POLICY: &str = r#"{
+  "PasswordManagerEnabled": false,
+  "MetricsReportingEnabled": false,
+  "BraveP3AEnabled": false,
+  "BraveStatsPingEnabled": false,
+  "BackgroundModeEnabled": false,
+  "GenAILocalFoundationalModelSettings": 1
+}
+"#;
+const BRAVE_IS_OLD: &str = r#"<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>Brave va aggiornato</title>
+<style>body { font: 18px sans-serif; max-width: 36em; margin: 4em auto; padding: 0 1em }</style>
+<h1>Questa versione di Brave ha più di 30 giorni</h1>
+<p>I browser correggono difetti di sicurezza quasi ogni settimana. Finché non installi una versione nuova, evita i siti
+che non conosci e quelli in cui entri con un account.</p>
+<p>NOVA Browser si aggiorna invece insieme al sistema.</p>
+</html>
+"#;
 /// I processi con cui WebKit mostra le pagine, che RSCode usa per le anteprime.
 const PAGES: &str = "usr/lib/x86_64-linux-gnu/webkit2gtk-4.1";
 /// Ciò che GTK cerca per le proprie finestre: come riconoscere un'immagine, e le impostazioni con i loro valori. Senza si
@@ -362,10 +422,15 @@ impl Craft {
             Origin::NotepadRR => "Yunus Melih Gözütok",
             Origin::RSCode => "Artur Rok",
             Origin::VSCodium => "VSCodium",
+            Origin::Brave => "Brave Software",
         };
         // Le altre applicazioni suonano, ma non registrano.
         let microphone = match *name {
             "soundcraft" => "permesso = microfono: Registrare voce e strumenti\n",
+            _ => "",
+        };
+        let network = match self.origin {
+            Origin::Brave => "permesso = rete: Aprire i siti\n",
             _ => "",
         };
         format!(
@@ -373,7 +438,7 @@ impl Craft {
              descrizione = {description}\nambiente = linux\nfinestre = sì\nmemoria = {memory}\n\
              permesso = documenti: Aprire i tuoi file\n\
              permesso = modifica-documenti: Salvare i tuoi file\n\
-             permesso = appunti: Incollare ciò che hai copiato\n{microphone}"
+             permesso = appunti: Incollare ciò che hai copiato\n{microphone}{network}"
         )
     }
 
@@ -415,7 +480,7 @@ impl Craft {
                 ("webkit2gtk-4.1/WebKitWebProcess", "libwebkit2gtk-4.1-0"),
                 FONTS_NEEDED,
             ],
-            Origin::VSCodium => &[
+            Origin::VSCodium | Origin::Brave => &[
                 ("libgtk-3.so.0", "libgtk-3-0t64"),
                 ("libnss3.so", "libnss3"),
                 ("libxkbfile.so.1", "libxkbfile1"),
@@ -450,6 +515,21 @@ impl Craft {
                     .arg(&folder),
             )?;
             return Ok(folder.join("usr"));
+        }
+        if self.origin == Origin::Brave {
+            let title = format!("brave-browser_{version}_amd64.deb");
+            let archive = output.join(&title);
+            let url = format!("{BRAVE_SOURCE}/v{version}/{title}");
+            fetch(&url, &archive, self.sha256)?;
+            let folder = output.join("originali").join(format!("{name}-{version}"));
+            fs::create_dir_all(&folder)?;
+            image::execute(
+                Command::new("dpkg-deb")
+                    .arg("--extract")
+                    .arg(archive)
+                    .arg(&folder),
+            )?;
+            return Ok(folder.join("opt/brave.com/brave"));
         }
         if self.origin == Origin::RSCode {
             let folder = output.join("originali").join(format!("{name}-{version}"));
@@ -538,6 +618,8 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     let program = folder.join(nova_app_manifest::PROGRAM);
     let is_rscode = craft.origin == Origin::RSCode;
     let is_vscodium = craft.origin == Origin::VSCodium;
+    let is_brave = craft.origin == Origin::Brave;
+    let has_chromium = is_vscodium || is_brave;
     let mut sources: Vec<PathBuf> = LOADED.map(linux::library).into();
     if is_rscode {
         fs::copy(original.join(name), &program)?;
@@ -555,7 +637,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             fs::copy(&from, pages.join(file))?;
             sources.push(from);
         }
-    } else if is_vscodium {
+    } else if has_chromium {
         image::execute(
             Command::new("cp")
                 .arg("--recursive")
@@ -563,7 +645,12 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
                 .arg(original.join("."))
                 .arg(&folder),
         )?;
-        for name in VSCODIUM_UNUSED {
+        let unused = if is_brave {
+            &BRAVE_UNUSED[..]
+        } else {
+            &VSCODIUM_UNUSED
+        };
+        for name in unused {
             let path = folder.join(name);
             if path.is_dir() {
                 fs::remove_dir_all(path)?;
@@ -571,8 +658,35 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
                 fs::remove_file(path)?;
             }
         }
-        fs::write(&program, VSCODIUM_START)?;
-        linux::copy_shell_with_tools(&system)?;
+        if is_brave {
+            fs::write(folder.join("versione-vecchia.html"), BRAVE_IS_OLD)?;
+            let policies = system.join("etc/brave/policies/managed");
+            fs::create_dir_all(&policies)?;
+            fs::write(policies.join("nova.json"), BRAVE_POLICY)?;
+            fs::write(&program, BRAVE_START)?;
+            // Bastano a chi lo avvia.
+            for (tool, target) in [
+                ("dash", "bin/sh"),
+                ("date", "usr/bin/date"),
+                ("mkdir", "usr/bin/mkdir"),
+            ] {
+                let (source, target) = (Path::new("/usr/bin").join(tool), system.join(target));
+                fs::create_dir_all(target.parent().unwrap_or(&system))?;
+                fs::copy(&source, target)?;
+                sources.push(source);
+            }
+            // Senza, i nomi dei file con lettere accentate non si possono usare.
+            let locales = system.join("usr/lib/locale");
+            fs::create_dir_all(&locales)?;
+            image::execute(
+                Command::new("cp")
+                    .args(["--recursive", "/usr/lib/locale/C.utf8"])
+                    .arg(locales),
+            )?;
+        } else {
+            fs::write(&program, VSCODIUM_START)?;
+            linux::copy_shell_with_tools(&system)?;
+        }
         sources.push(original.join(name));
         sources.extend(VSCODIUM_LOADED.map(linux::library));
     } else {
@@ -590,7 +704,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             )?;
         }
     }
-    if !is_vscodium {
+    if !has_chromium {
         sources.push(program);
     }
     linux::copy_libraries(&sources, &system)?;
@@ -598,7 +712,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     for library in LOADED {
         fs::copy(linux::library(library), libraries.join(library))?;
     }
-    if is_vscodium {
+    if has_chromium {
         for library in VSCODIUM_LOADED {
             fs::copy(linux::library(library), libraries.join(library))?;
         }
@@ -611,7 +725,9 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             fs::copy(from, to)?;
         }
         // Resta accanto al programma, che lo cerca lì.
-        fs::remove_file(libraries.join("libffmpeg.so"))?;
+        if is_vscodium {
+            fs::remove_file(libraries.join("libffmpeg.so"))?;
+        }
     }
     // Chi suona usa le descrizioni di ALSA.
     let has_sound = libraries.join("libasound.so.2").exists();
@@ -628,7 +744,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
                 .arg(fonts)
                 .arg(system.join("usr/share/fonts")),
         )?;
-        if is_vscodium {
+        if has_chromium {
             let folder = system.join("etc/fonts");
             fs::create_dir_all(&folder)?;
             fs::write(folder.join("fonts.conf"), FONT_SETTINGS)?;
@@ -669,6 +785,11 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             )?;
         }
         conditions
+    } else if is_brave {
+        let conditions = output.join("originali").join(format!("{name}-condizioni"));
+        fs::create_dir_all(&conditions)?;
+        fs::copy(original.join("LICENSE"), conditions.join("LICENSE.txt"))?;
+        conditions
     } else {
         original.join("share/doc").join(name)
     };
@@ -680,11 +801,11 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             (needs_fonts, format!("/{FONTS}/DejaVuSans.ttf")),
             // Il file che si copia nasce durante l'installazione da questi, e non appartiene a nessun pacchetto.
             (
-                is_vscodium,
+                has_chromium,
                 String::from("/usr/share/mime/packages/freedesktop.org.xml"),
             ),
             (
-                is_vscodium,
+                has_chromium,
                 String::from(
                     "/usr/share/glib-2.0/schemas/org.gtk.Settings.FileChooser.gschema.xml",
                 ),

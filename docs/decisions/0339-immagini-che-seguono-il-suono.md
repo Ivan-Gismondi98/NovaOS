@@ -1,4 +1,4 @@
-# 0338 — Le immagini di un film seguono il suono poco per volta
+# 0339 — Le immagini di un film seguono il suono poco per volta
 
 - **Stato:** Da rivedere: correzione di un difetto segnalato dal responsabile del progetto
 - **Data:** 30 dicembre 2026

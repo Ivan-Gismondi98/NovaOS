@@ -398,8 +398,15 @@ fn check_shared_memory() -> io::Result<()> {
         let null = ptr::null_mut();
         Pages::map(null, LENGTH, READ | WRITE, SHARED, file.as_raw_fd(), 0)
     };
+    // Chromium consegna così agli altri processi una memoria che leggono soltanto.
+    let reader = File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
     let mut pages = show(&file)?;
     pages.content()[..3].copy_from_slice(b"uno");
+    assert!(show(&reader).is_err() && (&reader).write(b"no").is_err());
+    let place = reader.as_raw_fd();
+    let mut seen = Pages::map(ptr::null_mut(), PAGE, READ, SHARED, place, 0)?;
+    assert_eq!(&seen.content()[..3], b"uno");
+    drop((seen, reader));
     pages.content()[LENGTH - 1] = 9;
     pages.protect(0..PAGE, 0)?;
     drop(pages);
