@@ -17,6 +17,7 @@ use nova_installer::{Area, Source};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_vfs::{FileSystem, Kind, Name, Position};
 
+use crate::architecture::Architecture;
 use crate::scenario::{Devices, Medium};
 use crate::{Error, disk, external, image, installed, volume};
 
@@ -143,7 +144,7 @@ pub(crate) fn create(
     programs: &[(&str, PathBuf)],
     devices: Devices,
 ) -> Result<(), Error> {
-    let [system, data] = volume::separate_contents(directory, programs)?;
+    let [system, data] = volume::separate_contents(directory, programs, Architecture::X86_64)?;
     let system_volume = directory.join(SYSTEM_VOLUME);
     volume::format_sealed(&system, &system_volume, SIZES.system * SECTOR as u64)?;
     let boot = directory.join("avvio.img");

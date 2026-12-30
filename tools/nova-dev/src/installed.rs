@@ -12,6 +12,7 @@ use nova_install_plan::{EFI_SYSTEM, SYSTEM_BOOT};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
 use nova_system_image::Announcement;
 
+use crate::architecture::Architecture;
 use crate::desktop::Script;
 use crate::scenario::Second;
 use crate::{Error, disk, image, repository, volume};
@@ -108,10 +109,16 @@ pub(crate) fn create(
     finish: impl Fn(&Path) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let [system, data] = match second {
-        Second::Chosen => volume::separate_desktop(directory, programs, Script::Updates)?,
-        Second::Announced => volume::separate_desktop(directory, programs, Script::Search)?,
-        Second::Unused => volume::separate_desktop(directory, programs, Script::Protected)?,
-        _ => volume::separate_contents(directory, programs)?,
+        Second::Chosen => {
+            volume::separate_desktop(directory, programs, Script::Updates, Architecture::X86_64)?
+        }
+        Second::Announced => {
+            volume::separate_desktop(directory, programs, Script::Search, Architecture::X86_64)?
+        }
+        Second::Unused => {
+            volume::separate_desktop(directory, programs, Script::Protected, Architecture::X86_64)?
+        }
+        _ => volume::separate_contents(directory, programs, Architecture::X86_64)?,
     };
     let format = |index: usize, content: &Path| {
         volume::format(content, &file(directory, index), LAYOUT[index].1 * MIB)

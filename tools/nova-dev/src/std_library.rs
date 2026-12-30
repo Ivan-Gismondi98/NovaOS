@@ -11,9 +11,9 @@ use std::process::{Command, Stdio};
 
 use nova_sdk::project::copy_folder;
 
+use crate::architecture::Architecture;
 use crate::{Error, cargo, image, volume};
 
-const TARGET: &str = "x86_64-unknown-nova";
 /// Programmi che la usano: cartella, nome dell'eseguibile e del file sul disco di prova.
 /// Comandi per i file della shell.
 const COMMANDS_DIRECTORY: &str = "terminal/nova-commands";
@@ -176,6 +176,8 @@ const SERVICES: [(&str, &str); 6] = [
     ("services/nova-network-time", NETWORK_TIME),
     ("network/nova-encrypted-names", ENCRYPTED_NAMES),
 ];
+/// Il supporto di installazione e la voce naturale esistono solo per questa architettura.
+const MEDIUM: Architecture = Architecture::X86_64;
 const NETWORK_TIME: &str = "nova-network-time";
 const ENCRYPTED_NAMES: &str = "nova-encrypted-names";
 const WIFI: &str = "nova-wifi-service";
@@ -190,48 +192,48 @@ pub(crate) const NATURAL_VOICE_PROCESSOR: &str = "-Ctarget-cpu=x86-64-v3";
 pub(crate) const VOICE_DIRECTORY: &str = "voice/nova-voice";
 
 /// Il servizio grafico, compilato da [`programs`].
-pub(crate) fn graphics_server() -> PathBuf {
-    service(GRAPHICS_SERVER)
+pub(crate) fn graphics_server(architecture: Architecture) -> PathBuf {
+    service(architecture, GRAPHICS_SERVER)
 }
 
 /// La voce del lettore dello schermo, compilata da [`programs`].
-pub(crate) fn voice() -> PathBuf {
-    service(VOICE)
+pub(crate) fn voice(architecture: Architecture) -> PathBuf {
+    service(architecture, VOICE)
 }
 
 /// Il servizio della VPN, compilato da [`programs`].
-pub(crate) fn vpn() -> PathBuf {
-    service(VPN)
+pub(crate) fn vpn(architecture: Architecture) -> PathBuf {
+    service(architecture, VPN)
 }
 
 /// Il servizio Wi-Fi, compilato da [`programs`].
-pub(crate) fn wifi() -> PathBuf {
-    service(WIFI)
+pub(crate) fn wifi(architecture: Architecture) -> PathBuf {
+    service(architecture, WIFI)
 }
 
 /// Il servizio che chiede l'ora alla rete, compilato da [`programs`].
-pub(crate) fn network_time() -> PathBuf {
-    service(NETWORK_TIME)
+pub(crate) fn network_time(architecture: Architecture) -> PathBuf {
+    service(architecture, NETWORK_TIME)
 }
 
 /// Il servizio che traduce i nomi con un server cifrato, compilato da [`programs`].
-pub(crate) fn encrypted_names() -> PathBuf {
-    service(ENCRYPTED_NAMES)
+pub(crate) fn encrypted_names(architecture: Architecture) -> PathBuf {
+    service(architecture, ENCRYPTED_NAMES)
 }
 
-fn service(name: &str) -> PathBuf {
+fn service(architecture: Architecture, name: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     root.join("target/nova/programmi")
-        .join(TARGET)
+        .join(architecture.application_target())
         .join("release")
         .join(name)
 }
 
 /// Compila la libreria, se qualcosa è cambiato, e i programmi. Ne restituisce nomi e percorsi.
-pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
+pub(crate) fn programs(architecture: Architecture) -> Result<Vec<(&'static str, PathBuf)>, Error> {
     let root = root()?;
     let output = root.join("target/nova/programmi");
-    let mut compile = compiler(&root, &output)?;
+    let mut compile = compiler(&root, &output, architecture)?;
     // Uno alla volta: quelli di terze parti hanno versioni bloccate e opzioni proprie.
     let mut programs = Vec::from(PROGRAMS.map(|(directory, _, _)| directory));
     programs.dedup();
@@ -239,7 +241,9 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
     for directory in programs.into_iter().chain(services) {
         image::execute(compile.current_dir(root.join(directory)))?;
     }
-    let directory = output.join(TARGET).join("release");
+    let directory = output
+        .join(architecture.application_target())
+        .join("release");
     Ok(PROGRAMS
         .map(|(_, executable, name)| (name, directory.join(executable)))
         .into())
@@ -251,25 +255,28 @@ pub(crate) fn medium_voice() -> Result<PathBuf, Error> {
     let data = root.join("target/nova/dati-voce");
     let path = data.to_str().ok_or("percorso non valido")?;
     volume::voice_example("dati", &[path])?;
-    let mut compile = compiler(&root, &root.join("target/nova/programmi"))?;
+    let mut compile = compiler(&root, &root.join("target/nova/programmi"), MEDIUM)?;
     compile
         .args(["--features", "supporto", "--bin", MEDIUM_VOICE])
         .env("NOVA_VOCE", &data)
         .current_dir(root.join(VOICE_DIRECTORY));
     image::execute(&mut compile)?;
-    Ok(service(MEDIUM_VOICE))
+    Ok(service(MEDIUM, MEDIUM_VOICE))
 }
 
 /// Compila la voce naturale, con una cartella propria perché usa istruzioni che gli altri programmi non possono usare.
 pub(crate) fn natural_voice() -> Result<PathBuf, Error> {
     let root = root()?;
     let output = root.join("target/nova/voce-naturale");
-    let mut compile = compiler_with(&root, &output, &[NATURAL_VOICE_PROCESSOR])?;
+    let mut compile = compiler_with(&root, &output, MEDIUM, &[NATURAL_VOICE_PROCESSOR])?;
     compile
         .args(["--bin", NATURAL_VOICE])
         .current_dir(root.join(NATURAL_VOICE_DIRECTORY));
     image::execute(&mut compile)?;
-    Ok(output.join(TARGET).join("release").join(NATURAL_VOICE))
+    Ok(output
+        .join(MEDIUM.application_target())
+        .join("release")
+        .join(NATURAL_VOICE))
 }
 
 fn root() -> Result<PathBuf, Error> {
@@ -278,13 +285,19 @@ fn root() -> Result<PathBuf, Error> {
 }
 
 /// `cargo build` per NOVA OS, da eseguire nella cartella di un programma.
-fn compiler(root: &Path, output: &Path) -> Result<Command, Error> {
-    compiler_with(root, output, &[])
+fn compiler(root: &Path, output: &Path, architecture: Architecture) -> Result<Command, Error> {
+    compiler_with(root, output, architecture, &[])
 }
 
 /// Come [`compiler`], con altre opzioni per i soli programmi di NOVA OS.
-fn compiler_with(root: &Path, output: &Path, options: &[&str]) -> Result<Command, Error> {
-    let sysroot = library(root)?;
+fn compiler_with(
+    root: &Path,
+    output: &Path,
+    architecture: Architecture,
+    options: &[&str],
+) -> Result<Command, Error> {
+    let target = architecture.application_target();
+    let sysroot = library(root, architecture)?;
     // Un elenco vuoto di funzioni ammesse tiene i programmi sul Rust stabile.
     let flags = [
         cargo::without_local_paths()?.join(" "),
@@ -300,11 +313,11 @@ fn compiler_with(root: &Path, output: &Path, options: &[&str]) -> Result<Command
     // Riguardano solo i programmi, non ciò che Cargo esegue durante la compilazione.
     let name = format!(
         "CARGO_TARGET_{}_RUSTFLAGS",
-        TARGET.to_uppercase().replace('-', "_")
+        target.to_uppercase().replace('-', "_")
     );
     let mut command = cargo_for_nova(root);
     command
-        .args(["build", "--release", "--locked", "--target", TARGET])
+        .args(["build", "--release", "--locked", "--target", target])
         .arg("--target-dir")
         .arg(output)
         .env(&name, flags.join(" "));
@@ -323,10 +336,14 @@ fn cargo_for_nova(root: &Path) -> Command {
 }
 
 /// Cartella da indicare al compilatore con `--sysroot`.
-pub(crate) fn library(root: &Path) -> Result<PathBuf, Error> {
-    let output = root.join("target/nova/std");
+pub(crate) fn library(root: &Path, architecture: Architecture) -> Result<PathBuf, Error> {
+    let target = architecture.application_target();
+    let output = root.join("target/nova").join(match architecture {
+        Architecture::X86_64 => "std",
+        Architecture::Arm64 => "std-arm64",
+    });
     let source = output.join("library");
-    prepare(root, &output, &source)?;
+    prepare(root, &output, &source, target)?;
 
     let messages = cargo_for_nova(root)
         .current_dir(&source)
@@ -339,7 +356,7 @@ pub(crate) fn library(root: &Path) -> Result<PathBuf, Error> {
         ])
         .args([
             "--target",
-            TARGET,
+            target,
             "--message-format",
             "json-render-diagnostics",
         ])
@@ -362,11 +379,15 @@ pub(crate) fn library(root: &Path) -> Result<PathBuf, Error> {
     if !messages.status.success() {
         return Err(format!("libreria standard non compilata ({})", messages.status).into());
     }
-    assemble(&output, &rlibs(&String::from_utf8(messages.stdout)?))
+    assemble(
+        &output,
+        &rlibs(&String::from_utf8(messages.stdout)?),
+        target,
+    )
 }
 
 /// Crea la copia modificata dei sorgenti, se manca o se è cambiato ciò da cui deriva.
-fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
+fn prepare(root: &Path, output: &Path, source: &Path, target: &str) -> Result<(), Error> {
     let changes = root.join("third_party/rust-std");
     let rustc = |argument: &str| -> Result<String, Error> {
         let output = Command::new("rustc").arg(argument).output()?;
@@ -376,7 +397,7 @@ fn prepare(root: &Path, output: &Path, source: &Path) -> Result<(), Error> {
     hasher.write(rustc("-vV")?.as_bytes());
     hash_directory(&changes, &mut hasher)?;
     // Cargo non si accorge se cambia: le librerie già compilate resterebbero quelle di prima.
-    let target = root.join("userland").join(format!("{TARGET}.json"));
+    let target = root.join("userland").join(format!("{target}.json"));
     hasher.write(&fs::read(target)?);
     let expected = format!("{:016x}", hasher.finish());
     let stamp = output.join("versione");
@@ -428,7 +449,7 @@ fn rlibs(messages: &str) -> Vec<PathBuf> {
 
 /// Riunisce le librerie nella disposizione attesa dal compilatore. Il nome della cartella dipende dal
 /// contenuto, così i programmi si ricompilano quando la libreria cambia.
-fn assemble(output: &Path, libraries: &[PathBuf]) -> Result<PathBuf, Error> {
+fn assemble(output: &Path, libraries: &[PathBuf], target: &str) -> Result<PathBuf, Error> {
     if libraries.is_empty() {
         return Err("Cargo non ha indicato le librerie compilate".into());
     }
@@ -441,7 +462,7 @@ fn assemble(output: &Path, libraries: &[PathBuf]) -> Result<PathBuf, Error> {
     if complete.is_file() {
         return Ok(sysroot);
     }
-    let directory = sysroot.join("lib/rustlib").join(TARGET).join("lib");
+    let directory = sysroot.join("lib/rustlib").join(target).join("lib");
     fs::create_dir_all(&directory)?;
     for library in libraries {
         let name = library.file_name().ok_or("libreria senza nome")?;
