@@ -1,0 +1,19 @@
+[package]
+name = "misura4k"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+nova-compositor = { path = "../novaos-prove/graphics/nova-compositor" }
+nova-desktop = { path = "../novaos-prove/graphics/nova-desktop" }
+nova-display-protocol = { path = "../novaos-prove/display/nova-display-protocol" }
+nova-preferences = { path = "../novaos-prove/services/nova-preferences" }
+nova-renderer = { path = "../novaos-prove/graphics/nova-renderer" }
+nova-ui = { path = "../novaos-prove/graphics/nova-ui" }
+nova-window-manager = { path = "../novaos-prove/graphics/nova-window-manager" }
+
+[workspace]
+
+[patch.crates-io]
+argon2 = { path = "../novaos-prove/third_party/argon2" }

@@ -1,0 +1,4 @@
+#!/bin/bash
+a=()
+for x in "$@"; do a+=("${x/accel=tcg/accel=kvm,kernel-irqchip=split}"); done
+exec qemu-system-x86_64 "${a[@]}"

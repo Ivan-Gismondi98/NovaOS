@@ -1,0 +1,11 @@
+#!/bin/bash
+# Come qemu-kvm-prova, ma sostituisce ogni -cpu con NOVA_PROVA_CPU.
+: "${NOVA_PROVA_CPU:?NOVA_PROVA_CPU non impostata}"
+a=()
+salta=0
+for x in "$@"; do
+  if [ "$salta" = 1 ]; then salta=0; continue; fi
+  if [ "$x" = -cpu ]; then salta=1; continue; fi
+  a+=("${x/accel=tcg/accel=kvm,kernel-irqchip=split}")
+done
+exec qemu-system-x86_64 "${a[@]}" -cpu "$NOVA_PROVA_CPU"

@@ -1,0 +1,131 @@
+diff --git a/browser/nova-browser/examples/siti.rs b/browser/nova-browser/examples/siti.rs
+index d5cc116f..ef8ed7a7 100644
+--- a/browser/nova-browser/examples/siti.rs
++++ b/browser/nova-browser/examples/siti.rs
+@@ -123,6 +123,8 @@ fn main() {
+ 
+ /// Apre siti veri e ne conserva le immagini. L'esito lo giudica chi le guarda.
+ fn look(test: &mut Test, addresses: &[String]) {
++    test.window.resize(1908, 962, 100);
++    test.rest(50);
+     for (index, address) in addresses.iter().enumerate() {
+         test.window.visit(address);
+         let begin = Instant::now();
+@@ -131,7 +133,7 @@ fn look(test: &mut Test, addresses: &[String]) {
+             test.rest(10);
+         }
+         // Molte pagine mostrano il resto poco dopo.
+-        test.rest(500);
++        test.rest(1200);
+         println!(
+             "{address}: {:?} in {:?}",
+             test.window.browser.title(),
+diff --git a/browser/nova-browser/pagine/disegno.html b/browser/nova-browser/pagine/disegno.html
+index 8396e326..eadbdc15 100644
+--- a/browser/nova-browser/pagine/disegno.html
++++ b/browser/nova-browser/pagine/disegno.html
+@@ -1,20 +1,12 @@
+-<!doctype html>
+-<html lang="it">
+-<head>
+-<meta charset="utf-8">
+-<title>Disegno</title>
+-<link rel="stylesheet" href="stile.css">
+-</head>
+-<body>
+-<header>
+-<h1>Disegno</h1>
+-<p>Tieni premuto e muovi il puntatore.</p>
+-<nav><a href="testo.html">Testo e colori</a> <a href="moduli.html">Moduli</a></nav>
+-</header>
+-<main>
+-<canvas id="foglio"></canvas>
+-<button id="cancella">Cancella</button>
+-</main>
+-<script src="disegno.js"></script>
+-</body>
+-</html>
++<!doctype html><title>Griglia</title><script>let q=0,t0=performance.now();function f(){q++;const n=performance.now();if(n-t0>2000){document.title="fps "+(q*1000/(n-t0)).toFixed(1);q=0;t0=n}requestAnimationFrame(f)}setTimeout(()=>{t0=performance.now();f()},500)</script><style>
++body{margin:0;background:#eee}#g{position:relative;height:3000px}
++button{position:absolute;width:90px;height:40px;transition:background .2s}
++button:hover{background:orange}
++header{position:sticky;top:0;height:40px;background:#036;z-index:5}
++@keyframes cade{from{transform:translateY(-20px) rotate(0)}to{transform:translateY(900px) rotate(360deg)}}
++.n{position:fixed;top:0;width:16px;height:16px;background:#8af;pointer-events:none;animation:cade 6s linear infinite;z-index:9}
++</style><header>testata</header><div id=g></div><script>
++const g=document.getElementById('g');for(let r=0;r<60;r++)for(let c=0;c<38;c++){const b=document.createElement('button');b.style.left=c*100+'px';b.style.top=r*50+'px';b.textContent=r+'.'+c;g.append(b)}
++for(let i=0;i<30;i++){const n=document.createElement('div');n.className='n';n.style.left=(i*3.3)+'%';n.style.animationDelay=-i*.2+'s';document.body.append(n)}
++let k=0;addEventListener('click',e=>{document.title=(++k)+' '+(e.target.textContent.length<8?e.target.textContent:'fuori')+' '+e.clientX+','+e.clientY+' '+innerWidth+'x'+innerHeight})
++</script>
+diff --git a/browser/nova-browser/src/browser.rs b/browser/nova-browser/src/browser.rs
+index df20d247..21fba6cc 100644
+--- a/browser/nova-browser/src/browser.rs
++++ b/browser/nova-browser/src/browser.rs
+@@ -1173,6 +1173,10 @@ impl Browser {
+             Event::Loading => self.tab.is_loading = !self.tab.is_stopped,
+             Event::Loaded if self.tab.waiting.is_none() => {
+                 self.tab.is_loading = false;
++                if let Some((start, reply, first, count)) = &self.tab.timing {
++                    let host = self.tab.page.address.split('/').nth(2).unwrap_or("");
++                    println!("Misura pagina: {host}, risposta {reply:?}, prima immagine {first:?}, completa {:?}, {count} immagini", start.elapsed());
++                }
+                 self.tab.is_stopped &= self.tab.visit.is_some();
+                 self.tab.opened = None;
+             }
+diff --git a/kernel/nova-kernel/src/time.rs b/kernel/nova-kernel/src/time.rs
+index f392bfea..a82bbb71 100644
+--- a/kernel/nova-kernel/src/time.rs
++++ b/kernel/nova-kernel/src/time.rs
+@@ -116,7 +116,20 @@ pub(crate) fn init(tables: &AcpiTables<'_>, date: Option<Duration>) {
+         Err(error) => panic!("timer del processore: {error:?}"),
+     };
+ 
++    let mask = (1u64 << bits) - 1;
++    let (first, begin) = (u64::from(counter.read()), nova_hal::cycles());
++    let elapsed = loop {
++        let passed = u64::from(counter.read()).wrapping_sub(first) & mask;
++        if passed >= frequency / 20 {
++            break passed;
++        }
++    };
++    let cycles = nova_hal::cycles() - begin;
++    let speed = cycles * frequency / elapsed;
++    println!("Misura orologio: TSC a {} kHz", speed / 1000);
+     let clock = Clock::new(bits, frequency, u64::from(counter.read()));
++    FAST_BASE.store(nova_hal::cycles(), Ordering::Relaxed);
++    FAST_SCALE.store((1_000_000_000 << 32) / speed, Ordering::Relaxed);
+     TIMER_FREQUENCY.store(timer_frequency, Ordering::Relaxed);
+     LONGEST_WAIT.store(clock.period() / 4, Ordering::Relaxed);
+     TIME.lock().source = Some(Source { counter, clock });
+@@ -191,8 +204,21 @@ pub(crate) fn resume(before: Option<u64>) {
+     println!("Sospensione durata {asleep} secondi");
+ }
+ 
++// Solo per la misura: contatore del processore, senza blocco.
++static FAST_BASE: AtomicU64 = AtomicU64::new(0);
++static FAST_SCALE: AtomicU64 = AtomicU64::new(0);
++
++fn fast() -> Option<u64> {
++    let scale = FAST_SCALE.load(Ordering::Relaxed);
++    let elapsed = nova_hal::cycles().saturating_sub(FAST_BASE.load(Ordering::Relaxed));
++    (scale != 0).then(|| ((u128::from(elapsed) * u128::from(scale)) >> 32) as u64)
++}
++
+ impl Time {
+     fn now(&mut self) -> u64 {
++        if let Some(now) = fast() {
++            return now;
++        }
+         match &mut self.source {
+             Some(source) => source.clock.update(u64::from(source.counter.read())),
+             None => panic!("orologio non ancora avviato"),
+@@ -299,6 +325,9 @@ fn on_interrupt(interrupt: Interrupt) {
+ }
+ 
+ pub(crate) fn now_nanos() -> u64 {
++    if let Some(now) = fast() {
++        return now;
++    }
+     TIME.lock().now()
+ }
+ 

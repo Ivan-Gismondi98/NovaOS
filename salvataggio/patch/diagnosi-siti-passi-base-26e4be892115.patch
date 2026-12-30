@@ -1,0 +1,73 @@
+diff --git a/browser/nova-browser/examples/siti.rs b/browser/nova-browser/examples/siti.rs
+index c2cd36872..cef77850b 100644
+--- a/browser/nova-browser/examples/siti.rs
++++ b/browser/nova-browser/examples/siti.rs
+@@ -243,6 +243,68 @@ fn look(test: &mut Test, addresses: &[String]) {
+         );
+         test.save(&format!("sito-{index}"));
+     }
++    let Ok(steps) = env::var("NOVA_PASSI") else { return };
++    let start = Instant::now();
++    for (number, line) in fs::read_to_string(steps).unwrap().lines().enumerate() {
++        let words: Vec<&str> = line.split_whitespace().collect();
++        let n = |place: usize| words[place].parse::<f32>().unwrap();
++        println!("PASSO {number} a {:.0} s: {line}", start.elapsed().as_secs_f32());
++        match words[0] {
++            "misura" => test.window.resize(n(1) as u32, n(2) as u32, 100),
++            "clic" => test.window.click_at(n(1), n(2)),
++            "muovi" => test.window.move_to(n(1), n(2)),
++            "apri" => test.window.visit(words[1]),
++            "aspetta" => {
++                let begin = Instant::now();
++                while begin.elapsed().as_secs_f32() < n(1) { test.rest(5); }
++            }
++            "avvia" => {
++                let before = sound(test);
++                test.rest(250);
++                if sound(test) - before < 0.5 {
++                    println!("FERMO: premo sul video");
++                    test.window.click_at(n(1), n(2));
++                }
++            }
++            "conta" => {
++                use std::hash::{DefaultHasher, Hash, Hasher};
++                let (begin, before) = (Instant::now(), sound(test));
++                let (mut last, mut changes, mut reads, mut worst, mut since) = (0, 0, 0, 0.0_f32, Instant::now());
++                while begin.elapsed().as_secs_f32() < n(5) {
++                    test.window.settle();
++                    test.window.view.invalidate();
++                    test.window.view.draw(&test.window.browser).unwrap();
++                    let width = test.window.size.0 as usize;
++                    let frame = test.window.view.image().unwrap().frame();
++                    let pixels = frame.as_chunks::<4>().0;
++                    let mut hash = DefaultHasher::new();
++                    for y in (n(2) as usize..n(4) as usize).step_by(16) {
++                        pixels[y * width + n(1) as usize..y * width + n(3) as usize].hash(&mut hash);
++                    }
++                    reads += 1;
++                    let own = hash.finish();
++                    if own != last {
++                        last = own;
++                        changes += 1;
++                        worst = worst.max(since.elapsed().as_secs_f32());
++                        since = Instant::now();
++                    }
++                    thread::sleep(Duration::from_millis(3));
++                }
++                let time = begin.elapsed().as_secs_f64();
++                worst = worst.max(since.elapsed().as_secs_f32());
++                println!("CONTA immagini diverse {:.1}/s, letture {:.0}/s, attesa massima {:.0} ms, suono {:.2} s in {time:.2}", f64::from(changes) / time, f64::from(reads) / time, worst * 1000.0, sound(test) - before);
++            }
++            _ => panic!("{line}"),
++        }
++        println!("SUONO {number}: {:.2}", sound(test));
++        test.save(&format!("sito-p{number:02}"));
++    }
++}
++
++fn sound(test: &Test) -> f64 {
++    let tapes = test.tapes.lock().unwrap();
++    tapes.iter().map(|tape| tape.lock().unwrap().heard()).sum()
+ }
+ 
+ /// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito. Poi uno rimasto

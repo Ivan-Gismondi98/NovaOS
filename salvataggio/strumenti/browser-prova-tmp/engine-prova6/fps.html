@@ -1,0 +1,12 @@
+<!doctype html><title>Griglia</title><script>let q=0,t0=performance.now();function f(){q++;const n=performance.now();if(n-t0>2000){document.title="fps "+(q*1000/(n-t0)).toFixed(1);q=0;t0=n}requestAnimationFrame(f)}setTimeout(()=>{t0=performance.now();f()},500)</script><style>
+body{margin:0;background:#eee}#g{position:relative;height:3000px}
+button{position:absolute;width:90px;height:40px;transition:background .2s}
+button:hover{background:orange}
+header{position:sticky;top:0;height:40px;background:#036;z-index:5}
+@keyframes cade{from{transform:translateY(-20px) rotate(0)}to{transform:translateY(900px) rotate(360deg)}}
+.n{position:fixed;top:0;width:16px;height:16px;background:#8af;pointer-events:none;animation:cade 6s linear infinite;z-index:9}
+</style><header>testata</header><div id=g></div><script>
+const g=document.getElementById('g');for(let r=0;r<60;r++)for(let c=0;c<38;c++){const b=document.createElement('button');b.style.left=c*100+'px';b.style.top=r*50+'px';b.textContent=r+'.'+c;g.append(b)}
+for(let i=0;i<30;i++){const n=document.createElement('div');n.className='n';n.style.left=(i*3.3)+'%';n.style.animationDelay=-i*.2+'s';document.body.append(n)}
+let k=0;addEventListener('click',e=>{document.title=(++k)+' '+(e.target.textContent.length<8?e.target.textContent:'fuori')+' '+e.clientX+','+e.clientY+' '+innerWidth+'x'+innerHeight})
+</script>

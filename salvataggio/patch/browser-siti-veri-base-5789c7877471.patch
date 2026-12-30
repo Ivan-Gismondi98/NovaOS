@@ -1,0 +1,152 @@
+diff --git a/graphics/nova-desktop-test/examples/scrivania/main.rs b/graphics/nova-desktop-test/examples/scrivania/main.rs
+index db73442d6..90078d869 100644
+--- a/graphics/nova-desktop-test/examples/scrivania/main.rs
++++ b/graphics/nova-desktop-test/examples/scrivania/main.rs
+@@ -1211,6 +1211,27 @@ fn open_site(session: &mut Session, address: &str, text: &str, name: &str) -> Ou
+ 
+ /// I siti di `network/nova-net-simulator`, `sites.rs`: gli stessi provati da `browser/nova-browser`, `examples/siti.rs`.
+ fn mario_visits(session: &mut Session) -> Outcome {
++    if let Ok(list) = std::env::var("NOVA_SITI") {
++        session.look("vuota")?;
++        session.click(Part::Dock, "NOVA Browser")?;
++        session.look("domanda")?;
++        session.read_question();
++        session.click(Part::Menu, "Consenti sempre")?;
++        session.browse("Pronto.")?;
++        session.look("inizio")?;
++        for (index, address) in list.split('|').enumerate() {
++            session.line(&format!("fotografa prima-{index}"));
++            visit(session, address)?;
++            for part in 1..=2 {
++                session.line("riposa 10");
++                session.line(&format!("fotografa sito-{index}-{part}"));
++            }
++        }
++        if std::env::var("NOVA_COMANDI").is_ok() { session.line("interattivo"); }
++        session.click(Part::Bar, session.name)?;
++        session.line("riposa 3");
++        return session.click(Part::Menu, "Esci");
++    }
+     session.look("vuota")?;
+     session.click(Part::Dock, "NOVA Browser")?;
+     session.look("domanda")?;
+@@ -1306,6 +1327,11 @@ fn mario_troubles(session: &mut Session) -> Outcome {
+ /// Un altro utente non trova ciò che i siti hanno salvato per mario.
+ fn anna_visits(session: &mut Session) -> Outcome {
+     session.look("vuota")?;
++    if std::env::var("NOVA_SITI").is_ok() {
++        session.click(Part::Bar, session.name)?;
++        session.look("utente")?;
++        return session.click(Part::Menu, "Spegni");
++    }
+     session.touch(Part::Dock, "NOVA Browser")?;
+     session.look("domanda")?;
+     session.read_question();
+diff --git a/graphics/nova-desktop-test/examples/scrivania/session.rs b/graphics/nova-desktop-test/examples/scrivania/session.rs
+index 5ed07c858..9d7476a51 100644
+--- a/graphics/nova-desktop-test/examples/scrivania/session.rs
++++ b/graphics/nova-desktop-test/examples/scrivania/session.rs
+@@ -58,7 +58,7 @@ const REFRESH: u32 = 75_000;
+ /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
+ const START: u64 = DATE / 60 + 9 * 60 + 30;
+ /// Mezzanotte UTC del 26 dicembre 2026.
+-const DATE: u64 = 1_798_243_200;
++const DATE: u64 = 1_798_502_400;
+ /// Con il fuso orario iniziale.
+ const SHOWN: &str = "10:30";
+ const MINUTES: u64 = 6;
+diff --git a/tools/nova-dev/src/desktop.rs b/tools/nova-dev/src/desktop.rs
+index 86e4a9ec9..a3a3fa4d3 100644
+--- a/tools/nova-dev/src/desktop.rs
++++ b/tools/nova-dev/src/desktop.rs
+@@ -15,7 +15,7 @@ use crate::windows::SCREEN;
+ use crate::{Error, components, engine, hotplug, linux, network, usb, volume};
+ 
+ /// L'ora parte dall'accensione, così la barra è prevedibile.
+-pub(crate) const CLOCK: &str = "base=2026-12-26T09:30:00,clock=vm";
++pub(crate) const CLOCK: &str = "base=2026-12-29T09:30:00,clock=vm";
+ 
+ /// Più del suono più lungo tra quelli di accesso e quelli ascoltati.
+ const SOUND: Duration = Duration::from_secs(3);
+@@ -416,6 +416,7 @@ pub(crate) fn check_browser_sites(directory: &Path, log: &Path, end: Instant) ->
+ 
+ /// Dopo la prova: i siti devono aver visto ciò che hanno visto preparando le immagini attese.
+ pub(crate) fn check_visits(directory: &Path) -> Result<(), Error> {
++    if std::env::var("NOVA_SITI").is_ok() { return Ok(()); }
+     let expected = fs::read_to_string(expected(directory).join("visite.txt"))?;
+     network::check_sites(directory, &expected)
+ }
+@@ -548,6 +549,20 @@ fn run(
+             Ok(())
+         }
+         // Nessuno usa il computer.
++        ["interattivo"] => {
++            let path = std::env::var("NOVA_COMANDI")?;
++            loop {
++                for line in fs::read_to_string(&path)?.lines() {
++                    if line == "fine" { return Ok(()); }
++                    if run(user, expected, line, clock).is_err() { eprintln!("COMANDO NON RIUSCITO"); }
++                }
++                eprintln!("COMANDI ESEGUITI");
++            }
++        }
++        ["fotografa", name] => {
++            let photo = user.photo()?;
++            save(&photo, &user.output(name))
++        }
+         ["riposa", seconds] => {
+             thread::sleep(Duration::from_secs(seconds.parse()?));
+             Ok(())
+diff --git a/tools/nova-dev/src/engine.rs b/tools/nova-dev/src/engine.rs
+index fb85942df..7b13835a6 100644
+--- a/tools/nova-dev/src/engine.rs
++++ b/tools/nova-dev/src/engine.rs
+@@ -155,6 +155,16 @@ pub(crate) fn create(path: Option<&Path>) -> Result<(), Error> {
+     if path.is_some() && key.public() == volume::system_key().public() {
+         return Err("la chiave di prova non può firmare un pacchetto da pubblicare".into());
+     }
++    if std::env::var("NOVA_RISIGILLA").is_ok() {
++        let folder = output().join(NAME);
++        let programs = std_library::programs()?;
++        fs::copy(volume::find(&programs, NAME)?, folder.join(nova_app_manifest::PROGRAM))?;
++        fs::write(folder.join(nova_app_manifest::FILE), manifest()?)?;
++        let _ = fs::remove_file(folder.join(nova_app_manifest::SEAL));
++        package::seal(&folder, &key)?;
++        println!("Sigillo rifatto");
++        return Ok(());
++    }
+     let root = progress::root();
+     let output = output();
+     let build = output.join("compilazione");
+diff --git a/tools/nova-dev/src/network.rs b/tools/nova-dev/src/network.rs
+index fffc0709f..65aebd7da 100644
+--- a/tools/nova-dev/src/network.rs
++++ b/tools/nova-dev/src/network.rs
+@@ -73,7 +73,13 @@ pub(crate) fn start_repository(directory: &Path) -> io::Result<()> {
+ pub(crate) fn start_sites(directory: &Path) -> io::Result<()> {
+     let sites = Sites::start()?;
+     let seen = sites.seen.clone();
+-    let mut router = Router::with_internet(ROUTER, Arc::new(move |_, port| sites.dial(port)));
++    let mut router = Router::with_internet(ROUTER, Arc::new(move |name: &str, port| {
++        if name.ends_with(".prova") { return sites.dial(port); }
++        // Siti veri, direttamente.
++        let done = std::net::TcpStream::connect((name, port));
++        eprintln!("SITO {name} {}", if done.is_ok() { "ok" } else { "NO" });
++        done
++    }));
+     router.has_v6 = false;
+     serve_then(directory, router, move |_| Some(seen.all()))
+ }
+diff --git a/tools/nova-dev/src/vm.rs b/tools/nova-dev/src/vm.rs
+index c96ff097c..2980c5e64 100644
+--- a/tools/nova-dev/src/vm.rs
++++ b/tools/nova-dev/src/vm.rs
+@@ -716,7 +716,7 @@ fn qemu_args(
+         Some(
+             Devices::Engine { is_real: true }
+             | Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserFaults),
+-        ) => "2048",
++        ) => "4096",
+         // Chi lo usa tiene aperte più applicazioni di una prova. La voce naturale richiede molta memoria: vedere
+         // `pagine-facoltative` in `voice/nova-voice/servizio.txt`.
+         Some(Devices::Desktop(Script::Real | Script::NaturalVoice | Script::SlowVoice)) => "4096",

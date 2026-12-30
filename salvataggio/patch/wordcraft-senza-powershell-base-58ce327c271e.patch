@@ -1,0 +1,13 @@
+diff --git a/tools/nova-dev/src/host_text.rs b/tools/nova-dev/src/host_text.rs
+index d6a1be5e..c752a3e3 100644
+--- a/tools/nova-dev/src/host_text.rs
++++ b/tools/nova-dev/src/host_text.rs
+@@ -18,7 +18,7 @@ use crate::Error;
+ use crate::check::POLL_INTERVAL;
+ use crate::vm::option_value;
+ 
+-const POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
++const POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/non-usato";
+ /// Legge un comando per riga e risponde con una riga. Il testo passa in base64, così non dipende dalla codifica della
+ /// console. Il numero di Windows cambia a ogni copia, e dice se c'è qualcosa che NOVA OS non conosce.
+ const PROGRAM: &str = r#"

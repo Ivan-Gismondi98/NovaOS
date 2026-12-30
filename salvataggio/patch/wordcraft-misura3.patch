@@ -1,0 +1,153 @@
+diff --git a/graphics/nova-desktop-test/examples/scrivania/main.rs b/graphics/nova-desktop-test/examples/scrivania/main.rs
+index ec8278d6..060237ab 100644
+--- a/graphics/nova-desktop-test/examples/scrivania/main.rs
++++ b/graphics/nova-desktop-test/examples/scrivania/main.rs
+@@ -1668,8 +1668,15 @@ fn mario_claude_code(session: &mut Session) -> Outcome {
+ 
+ fn mario_wordcraft(session: &mut Session) -> Outcome {
+     session.look("vuota")?;
+-    session.click(Part::Dock, "WordCraft")?;
++    session.line("punta 990 1037");
++    session.line("premi");
++    session.line("rilascia");
+     session.line("cambia aperta 200000");
++    session.line("tasti meta_l up");
++    session.line("cambia massima 1000");
++    session.line("tasti ctrl n");
++    session.line("cambia vuoto 1000");
++    session.line("lettere 30 100");
+     // «Blank document».
+     session.point_at(320, 260)?;
+     session.line("premi");
+diff --git a/graphics/nova-desktop-test/examples/scrivania/session.rs b/graphics/nova-desktop-test/examples/scrivania/session.rs
+index 41945419..cc11fdfa 100644
+--- a/graphics/nova-desktop-test/examples/scrivania/session.rs
++++ b/graphics/nova-desktop-test/examples/scrivania/session.rs
+@@ -53,7 +53,7 @@ use crate::store::{self, Shop};
+ use crate::terminal::Shell as Tools;
+ use crate::vault::{self, Safe};
+ 
+-const SCREEN: (u32, u32) = (1280, 800);
++const SCREEN: (u32, u32) = (1920, 1080);
+ /// Millesimi di immagine al secondo, come dichiara la scheda di QEMU.
+ const REFRESH: u32 = 75_000;
+ /// Ora in cui la macchina virtuale si accende, e minuti che la prova può durare.
+diff --git a/tools/nova-dev/src/desktop.rs b/tools/nova-dev/src/desktop.rs
+index 1477de63..929eb334 100644
+--- a/tools/nova-dev/src/desktop.rs
++++ b/tools/nova-dev/src/desktop.rs
+@@ -638,6 +638,7 @@ fn run(
+             user.wait_patiently(message)
+         }
+         // Un programma di altri disegna a modo suo: conta che lo schermo cambi, e poi resti fermo.
++        ["lettere", count, gap] => user.measure_letters(count.parse()?, gap.parse()?),
+         ["cambia", name, points] => user.see_change(name, points.parse()?),
+         // Mentre la scrivania non c'è manca anche la barra.
+         ["guarda-senza-barra", name] => see(user, expected, name, None),
+@@ -706,6 +707,13 @@ fn see(
+     name: &str,
+     clock: Option<&Clock>,
+ ) -> Result<(), Error> {
++    if std::env::var_os("NOVA_MISURA").is_some() {
++        thread::sleep(Duration::from_secs(3));
++        let found = user.photo()?;
++        save(&found, &user.output(name))?;
++        user.remember(found);
++        return Ok(());
++    }
+     let picture = read(&expected.join(format!("{name}.bgrx")))?;
+     let pictures: Vec<Pixels> = match clock {
+         Some(clock) => {
+diff --git a/tools/nova-dev/src/interaction.rs b/tools/nova-dev/src/interaction.rs
+index a91f20ab..a657c0ae 100644
+--- a/tools/nova-dev/src/interaction.rs
++++ b/tools/nova-dev/src/interaction.rs
+@@ -247,6 +247,33 @@ impl<'a> User<'a> {
+         }
+     }
+ 
++    /// Solo per la misura: scrive lettere a intervalli regolari e conserva ciò che si vede nel frattempo.
++    pub(crate) fn measure_letters(&mut self, count: u32, gap: u64) -> Result<(), Error> {
++        let folder = PathBuf::from(std::env::var("NOVA_MISURA")?);
++        let gap = Duration::from_millis(gap);
++        let mut photos = vec![(0, self.photo()?)];
++        let mut keys = Vec::new();
++        let start = Instant::now();
++        let end = gap * count + Duration::from_secs(4);
++        while start.elapsed() < end {
++            if keys.len() < count as usize && start.elapsed() >= gap * keys.len() as u32 {
++                keys.push(start.elapsed().as_micros());
++                send(&mut self.qmp, &[key("m", true)])?;
++                send(&mut self.qmp, &[key("m", false)])?;
++            }
++            let time = start.elapsed().as_micros();
++            let photo = self.photo()?;
++            if photos.last().is_none_or(|(_, last)| *last != photo) {
++                photos.push((time, photo));
++            }
++        }
++        fs::write(folder.join("tasti.txt"), format!("{keys:?}"))?;
++        for (time, photo) in &photos {
++            save(photo, &folder.join(format!("{time:09}.ppm")))?;
++        }
++        Err("misura finita".into())
++    }
++
+     /// Attende che gli schermi siano spenti: QEMU non mostra più l'immagine del sistema.
+     pub(crate) fn see_dark(&mut self) -> Result<(), Error> {
+         let end = self.limit();
+diff --git a/tools/nova-dev/src/vm.rs b/tools/nova-dev/src/vm.rs
+index 4e8b8189..d4817c9c 100644
+--- a/tools/nova-dev/src/vm.rs
++++ b/tools/nova-dev/src/vm.rs
+@@ -1428,7 +1428,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
+             add(
+                 "-device",
+                 format!(
+-                    "virtio-gpu-pci,{isolated},bus=port9,id={card},max_outputs={screens},xres=1280,yres=800"
++                    "virtio-gpu-pci,{isolated},bus=port9,id={card},max_outputs={screens},xres=1920,yres=1080"
+                 ),
+             );
+         }
+diff --git a/tools/nova-dev/src/volume.rs b/tools/nova-dev/src/volume.rs
+index c3c01132..7ac7eecd 100644
+--- a/tools/nova-dev/src/volume.rs
++++ b/tools/nova-dev/src/volume.rs
+@@ -2694,7 +2694,11 @@ const DAMAGED_PREFERENCES: &str = "versione = 1\ntema-chiaro = pu";
+ pub(crate) fn check_wordcraft(directory: &Path) -> Result<(), Error> {
+     let volume = extract(directory)?;
+     let document = directory.join("Nova.docx");
+-    let content = read_file(&volume, "/utenti/1000/documenti/Nova.docx")?;
++    let content = read_file(&volume, "/utenti/1000/documenti/NovaNova.docx")?;
++    if let Ok(folder) = std::env::var("NOVA_GUASTO") {
++        fs::write(Path::new(&folder).join("Nova.docx"), &content)?;
++        fs::copy(&volume, Path::new(&folder).join("volume.img"))?;
++    }
+     fs::write(&document, content)?;
+     let text = crafts::find("wordcraft")?.read_text(&document)?;
+     if text.trim() != "NovaNova" {
+diff --git a/tools/nova-dev/src/windows.rs b/tools/nova-dev/src/windows.rs
+index dc8ac981..465b3f10 100644
+--- a/tools/nova-dev/src/windows.rs
++++ b/tools/nova-dev/src/windows.rs
+@@ -12,7 +12,7 @@ use crate::qmp::{self, Qmp};
+ use crate::screen::{Screenshot, Size, compare, save, screenshot};
+ use crate::{Error, volume};
+ 
+-pub(crate) const SCREEN: Size = (1280, 800);
++pub(crate) const SCREEN: Size = (1920, 1080);
+ /// Messaggi e immagini attese.
+ const STEPS: [(&str, &str); 6] = [
+     ("Due finestre mostrate", "due"),
+diff --git a/userland/nova-launcher/src/launch.rs b/userland/nova-launcher/src/launch.rs
+index 4333b4cb..e09583ea 100644
+--- a/userland/nova-launcher/src/launch.rs
++++ b/userland/nova-launcher/src/launch.rs
+@@ -261,6 +261,7 @@ fn linux_command(application: &Application, private: &Path) -> io::Result<Comman
+         .env("HOME", "/dati")
+         .env("PATH", "/usr/bin:/bin")
+         .env("LANG", "C.UTF-8")
++        .env("WAYLAND_DEBUG", "1")
+         .current_dir("/dati")
+         .share_memory(LINUX_MEMORY)
+         // Lo stesso percorso che ha qui: il traduttore si riavvia per ogni programma avviato da questo.

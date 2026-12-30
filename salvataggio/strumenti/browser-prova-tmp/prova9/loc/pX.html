@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><title>prova</title><style>body{margin:20px;font:16px sans-serif}div{height:60px}svg{vertical-align:middle}</style><body><script>
+const N="http://www.w3.org/2000/svg",P='<path d="M2 2h16v16H2z"/>';
+const V={
+"1 innerHTML con xmlns":d=>d.innerHTML='<svg width=40 height=40 viewBox="0 0 20 20" xmlns="'+N+'">'+P+'</svg>',
+"2 createElementNS senza xmlns":d=>{const s=document.createElementNS(N,"svg");s.setAttribute("width",40);s.setAttribute("height",41);s.setAttribute("viewBox","0 0 20 20");s.innerHTML=P;d.append(s)},
+"3 createElementNS + setAttribute xmlns":d=>{const s=document.createElementNS(N,"svg");s.setAttribute("xmlns",N);s.setAttribute("width",40);s.setAttribute("height",42);s.setAttribute("viewBox","0 0 20 20");s.innerHTML=P;d.append(s)},
+"4 innerHTML poi setAttribute xmlns":d=>{d.innerHTML='<svg width=40 height=43 viewBox="0 0 20 20">'+P+'</svg>';d.firstChild.setAttribute("xmlns",N)},
+"5 template clonato con xmlns":d=>{const t=document.createElement("template");t.innerHTML='<svg width=40 height=44 viewBox="0 0 20 20" xmlns="'+N+'">'+P+'</svg>';d.append(document.importNode(t.content,true))},
+"6 attributi copiati con setAttribute":d=>{const t=document.createElement("template");t.innerHTML='<svg width=40 height=45 viewBox="0 0 20 20" xmlns="'+N+'">'+P+'</svg>';const s=document.createElementNS(N,"svg");for(const a of t.content.firstChild.attributes)s.setAttribute(a.name,a.value);s.innerHTML=P;d.append(s)},
+"7 commento con doppio trattino":d=>{const s=document.createElementNS(N,"svg");s.setAttribute("width",40);s.setAttribute("height",46);s.setAttribute("viewBox","0 0 20 20");s.innerHTML=P;s.append(document.createComment("a--b"));d.append(s)},
+"8 path con xmlns":d=>{d.innerHTML='<svg width=40 height=47 viewBox="0 0 20 20"></svg>';const p=document.createElementNS(N,"path");p.setAttribute("xmlns",N);p.setAttribute("d","M2 2h16v16H2z");d.firstChild.append(p)}};
+for(const k in V){const r=document.createElement("div");const d=document.createElement("span");r.append(d," "+k);document.body.append(r);V[k](d)}
+</script>
