@@ -1,6 +1,6 @@
 # Wi-Fi
 
-**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). C'è anche il driver di una [scheda vera](#scheda-realtek), **mai ancora provato su un computer**. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md), [0312](../decisions/0312-reti-wifi-e-password.md), [0316](../decisions/0316-driver-realtek-rtl8821ce.md) e [0333](../decisions/0333-indirizzo-diverso-per-ogni-rete.md).
+**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). C'è anche il driver di una [scheda vera](#scheda-realtek), **mai ancora provato su un computer**. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md), [0312](../decisions/0312-reti-wifi-e-password.md), [0316](../decisions/0316-driver-realtek-rtl8821ce.md), [0333](../decisions/0333-indirizzo-diverso-per-ogni-rete.md) e [0353](../decisions/0353-wifi-802-11n.md).
 
 ## Reti ammesse
 
@@ -25,13 +25,28 @@ Un router impostato su «WPA/WPA2 misto» di solito usa TKIP per i messaggi dire
 
 Il servizio di rete usa il cavo quando è collegato, altrimenti il Wi-Fi. Nel passaggio l'indirizzo cambia e le connessioni aperte si chiudono.
 
+## Velocità
+
+| Velocità | Quando |
+|---|---|
+| 802.11a e g, fino a 54 Mbit/s | Sempre |
+| 802.11n su canali da 20 MHz, fino a 65 Mbit/s per flusso, o 72 con la pausa breve | Se la offrono sia la rete sia il driver della scheda. Oggi solo la scheda simulata |
+
+Con 802.11n la rete invia i messaggi a gruppi e ripete solo quelli persi, che arrivano quindi dopo i successivi. Il servizio:
+
+- accetta i gruppi che la rete propone, fino a 64 messaggi per ognuna delle otto priorità;
+- decifra ogni messaggio, poi lo rimette in ordine;
+- attende un messaggio mancante per un decimo di secondo, poi prosegue.
+
+La velocità in trasmissione la sceglie la scheda con il suo driver, che non la comunica al servizio.
+
 ## Scheda Realtek
 
 `drivers/nova-wireless-driver` usa la **Realtek RTL8821CE** (`10ec:c821`), comune nei portatili economici dal 2017 in poi. Registri, code e radio sono in `drivers/nova-realtek-wifi`, che si prova anche su Linux.
 
 - **Programma della scheda:** lo scrive Realtek e non è nel repository. `cargo nova usb` e `cargo nova desktop` lo scaricano, ne controllano l'impronta e lo mettono nel driver. Le immagini delle prove non lo contengono.
 - **Canali:** da 1 a 13, da 36 a 64 e da 100 a 140. Da 52 in su, dove ci sono anche i radar, trasmette solo se negli ultimi 30 secondi ha sentito un punto di accesso.
-- **Velocità:** da 6 a 54 Mbit/s, secondo la forza del segnale.
+- **Velocità:** da 6 a 54 Mbit/s, secondo la forza del segnale. 802.11n resta spento finché il driver non è provato su una scheda vera.
 - **Se non parte:** con i [messaggi sullo schermo](../boot/avvio-da-chiavetta.md#se-il-computer-non-parte) compare «Wi-Fi Realtek pronto», oppure «Driver interrotto» con il motivo.
 
 Mancano: velocità più alte, correzione con la temperatura, risparmio energetico, Bluetooth e le schede Realtek simili.
@@ -92,14 +107,14 @@ scan.receive(&message, reception);          // ogni messaggio ricevuto durante l
 let network = &scan.networks()[0];          // dal segnale più forte
 
 let passphrase = Passphrase::new("…", &ssid)?;
-let mut station = Station::new(address);
+let mut station = Station::new(address, None);          // solo le velocità di base
 station.connect(network, &ssid, &Credentials::Passphrase(passphrase), random, now)?;
 ```
 
 Nessuna delle tre usa la radio o legge l'orologio. Chi usa `Station`:
 
 - trasmette ciò che restituisce `transmit`, dopo ogni altra chiamata;
-- consegna a `receive` ogni messaggio ricevuto, senza la somma di controllo finale, e ne ottiene pacchetti Ethernet;
+- consegna a `receive` ogni messaggio ricevuto, senza la somma di controllo finale, e ne ottiene pacchetti Ethernet. Gli altri che un messaggio sblocca si leggono con `packet`, anche dopo `tick`;
 - chiama `tick` almeno dieci volte al secondo;
 - fornisce 32 byte casuali diversi per ogni collegamento.
 
@@ -120,7 +135,8 @@ Una rete WPA2 non dice che la password è sbagliata: lo si deduce quando smette 
 - **Falsa chiusura:** con WPA3, e con WPA2 se la rete lo permette, una chiusura non cifrata non vale. Il computer chiede alla rete se è vera: se risponde si continua, altrimenti dopo un secondo il collegamento si chiude.
 - **Annunci alterati:** la protezione annunciata si confronta con quella firmata durante l'accordo sulle chiavi. Se è diversa, il collegamento si chiude.
 - **Messaggi ripetuti:** ogni numero vale una volta. Una richiesta ripetuta non rimette in uso le stesse chiavi, come sfruttava l'attacco KRACK del 2017.
-- **Messaggi divisi o raggruppati:** rifiutati. Sono la base degli attacchi FragAttacks del 2021.
+- **Messaggi divisi in parti, o con più pacchetti:** rifiutati, anche se cifrati. Sono la base degli attacchi FragAttacks del 2021.
+- **Gruppi di messaggi:** il numero che ne dà l'ordine non è autenticato. Il servizio mette in fila solo messaggi già decifrati, e quando escono controlla il numero della cifratura, separato per ogni priorità: uno ripetuto non passa neanche con un ordine diverso.
 - **Chiave comune:** chi è nella stessa rete la conosce. Con quella si accettano solo messaggi diretti a tutti, mai a un solo computer.
 
 ## Limiti attuali
@@ -129,7 +145,9 @@ Una rete WPA2 non dice che la password è sbagliata: lo si deduce quando smette 
 - WPA3 usa la sola curva P-256, quella che ogni router deve avere. La libreria che la calcola, `p256`, non è mai stata esaminata da esperti indipendenti.
 - Con una chiave di 64 cifre esadecimali al posto della password si usa WPA2: WPA3 richiede la password.
 - La cifratura usa il processore, non la scheda.
-- Solo le velocità di base, fino a 54 Mbit/s, e nessuna priorità.
+- 802.11n funziona solo con la scheda simulata, su canali da 20 MHz. Mancano i canali da 40 MHz, 802.11ac e successivi.
+- NOVA OS riceve gruppi di messaggi ma non ne propone per ciò che trasmette, e dà a tutto la stessa priorità.
+- Con WPA2, se la rete non protegge i messaggi di controllo, un estraneo può proporre un accordo falso sui gruppi: può rallentare il collegamento, non leggere o ripetere dati.
 - Se la rete rinnova la chiave principale, il collegamento si chiude e va ripetuto. Quella comune invece si rinnova.
 - Se la rete cambia canale il collegamento si interrompe finché una ricerca non la ritrova.
 - Prima dell'accesso di un utente il Wi-Fi non è collegato.
@@ -144,15 +162,16 @@ Su Linux, con `cargo test -p nova-wifi`:
 
 - password, chiavi e cifratura confrontate con i valori pubblicati nella norma 802.11, allegato J, anche per lo scambio di WPA3;
 - un router simulato, che usa le librerie di cifratura senza passare dal codice della libreria, per collegamento, dati e casi di errore o attacco descritti sopra;
+- 802.11n: richiesta solo se la offrono entrambi, gruppi in disordine, messaggi persi, ripetuti con un altro ordine, alterati, divisi in parti o con più pacchetti, accordi falsi;
 - ricerca su tutti i canali, scelta tra più router con lo stesso nome, ritorno alla rete, indirizzo diverso per ogni rete;
-- [dati alterati](../development/prove-con-dati-alterati.md): `wifi-reti`, `wifi-collegamento` e `wifi-wpa3`.
+- [dati alterati](../development/prove-con-dati-alterati.md): `wifi-reti`, `wifi-collegamento`, `wifi-wpa3` e `wifi-gruppi`.
 
 In QEMU, scenario `wifi`, con un router in un'altra macchina virtuale, su cui girano Linux 6.8 e `hostapd` 2.10:
 
 - ricerca di cinque reti: una WPA2, una aperta, due WPA3, che usano la password in modi diversi, e una nascosta;
 - password sbagliata, password per la rete aperta e rete assente: rifiutate con il motivo giusto;
 - collegamento, indirizzo assegnato dal router e connessione TCP, che continua durante un'altra ricerca;
-- un milione di byte in andata e ritorno;
+- un milione di byte in andata e ritorno, che il router invia con [802.11n](#prova-di-80211n);
 - router spento per tre secondi: il computer si ricollega da solo e la stessa connessione riprende;
 - cavo collegato e poi scollegato: si passa dal cavo e si torna al Wi-Fi, rimasto collegato;
 - rete lasciata: il router non si raggiunge più;
@@ -170,3 +189,20 @@ Nello scenario `impostazioni-wifi`, con lo stesso router e confrontando ogni pun
 `cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, se si sente l'indirizzo del costruttore con una rete per cui non è stato scelto o se il computer non verifica le false chiusure. Nello scenario `wifi` controlla anche che ogni rete veda un indirizzo diverso, lo stesso anche dopo un nuovo accesso, e che le ricerche ne usino altri. La scheda simulata, come una vera, sente solo i messaggi per l'indirizzo scelto.
 
 In questi due scenari la scheda è una Ethernet di QEMU che trasporta messaggi Wi-Fi: non prova radio, distanza, disturbi e velocità. Nessuna scheda e nessun router veri sono stati ancora usati. La prima volta la prova scarica circa 150 MB di [pacchetti di Ubuntu](../../LICENSES/README.md#router-per-la-prova-del-wi-fi).
+
+### Prova di 802.11n
+
+Nello scenario `wifi` Linux dice con quale velocità trasmette ogni messaggio, e `cargo nova` ritarda di proposito uno dei messaggi a gruppi ogni venti circa. La prova fallisce se NOVA OS non accetta i gruppi, se meno di 500 messaggi di dati usano una velocità oltre 54 Mbit/s o se il router deve ripetere i dati in ritardo. Risultati del 30 dicembre 2026:
+
+| Prova | Messaggi a 65 Mbit/s (MCS 7) | A gruppi | In ritardo | Dati ripetuti da TCP |
+|---|---:|---:|---:|---:|
+| Com'è ora | 1011 | 938 | 46 | 0 |
+| Scheda senza 802.11n, per confronto | 0 | 0 | 0 | 0 |
+| Senza rimettere in ordine, per confronto | 922 | 849 | 42 | 36 |
+
+**Che cosa non dimostra:**
+
+- **La velocità reale.** I messaggi viaggiano su un cavo simulato: 65 Mbit/s è la velocità che Linux dichiara e userebbe in aria. In emulazione i dati passano a una velocità che cambia da una prova all'altra, da 5 a 11 Mbit/s, e che con la scheda senza 802.11n è stata di 6,9: non è una misura della radio.
+- **La scelta della velocità.** La fissa la prova, con il comando che userebbe chi configura il router. Da solo Linux resta quasi sempre alla più lenta, 6,5 Mbit/s, perché la sua radio simulata non gli dice se i gruppi sono arrivati. La usa però solo se NOVA OS ha dichiarato di riceverla, come mostra la seconda riga.
+- **La trasmissione da NOVA OS.** La scheda simulata non ha una velocità in uscita.
+- **I gruppi in aria.** Linux li concorda e numera i messaggi, ma la sua radio simulata li consegna uno alla volta. Separarli spetta comunque alla scheda.

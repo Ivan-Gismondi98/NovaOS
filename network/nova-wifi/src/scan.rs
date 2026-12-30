@@ -5,6 +5,7 @@ use crate::elements::{
     RSN_EXTENSION, SSID, Security, Ssid, push, security,
 };
 use crate::frame::{Address, Frame, MANAGEMENT, management};
+use crate::high_rates;
 
 /// Quante reti si ricordano: chi attacca può annunciarne senza fine.
 pub const MAX_NETWORKS: usize = 128;
@@ -35,6 +36,8 @@ pub struct Network {
     pub channel: u8,
     pub signal: i8,
     pub security: Security,
+    /// Ammette le velocità di 802.11n.
+    pub(crate) has_high_rates: bool,
     pub(crate) offer: Offer,
     pub(crate) rsn: Vec<u8>,
     /// Altre caratteristiche della sicurezza, se annunciate.
@@ -69,6 +72,7 @@ impl Network {
             channel,
             signal: reception.signal,
             security,
+            has_high_rates: high_rates::are_offered(elements),
             offer,
             rsn: Elements(elements).find(RSN).unwrap_or_default().to_vec(),
             extension: Elements(elements).find(RSN_EXTENSION).map(<[u8]>::to_vec),

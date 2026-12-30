@@ -11,11 +11,14 @@ pub(crate) const START: &str = "nova:inizio";
 /// Le impostazioni, nemmeno.
 pub(crate) const SETTINGS: &str = "nova:impostazioni";
 
+pub(crate) const HISTORY: &str = "nova:cronologia";
+
 /// Che cosa aprire.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Start,
     Settings,
+    History,
     /// Una pagina del browser, un sito o una ricerca, con l'indirizzo per il motore.
     Page(String),
 }
@@ -29,6 +32,9 @@ pub(crate) fn parse(text: &str, search: &str) -> Target {
     }
     if text == SETTINGS {
         return Target::Settings;
+    }
+    if text == HISTORY {
+        return Target::History;
     }
     if let Some(name) = text.strip_prefix(OWN) {
         return Target::Page(format!("{SITE}{name}"));
@@ -165,6 +171,7 @@ mod tests {
         for (text, expected) in [
             ("", Target::Start),
             (" nova:inizio ", Target::Start),
+            ("nova:cronologia", Target::History),
             (
                 "nova:prova/moduli.html",
                 Target::Page(format!("{SITE}moduli.html")),

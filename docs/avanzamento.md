@@ -180,7 +180,8 @@ Peso 4, conclusa.
 - QEMU, `wifi`: Wi-Fi con WPA2, con una scheda simulata e un router Linux
 - QEMU, `wifi`: Wi-Fi con WPA3, con una scheda simulata e un router Linux
 - da fare: driver per la scheda Wi-Fi Realtek RTL8821CE, scritto e provato solo su Linux con una scheda simulata
-- da fare: velocità Wi-Fi oltre 54 Mbit/s
+- QEMU, `wifi`: 802.11n in ricezione, con gruppi di messaggi rimessi in ordine e il router Linux a 65 Mbit/s, con una scheda simulata
+- da fare: velocità Wi-Fi oltre 54 Mbit/s con una scheda vera, anche in trasmissione
 - QEMU, `impostazioni-wifi`: reti Wi-Fi nelle Impostazioni e nei Controlli rapidi, con le password conservate
 - da fare: Bluetooth
 - QEMU, `vpn`: collegamento WireGuard in un programma separato, con il traffico fermo se la VPN cade
@@ -429,7 +430,7 @@ Peso 8, in corso.
 - QEMU, `browser`: testo cercato in una pagina
 - QEMU, `browser`: pagine ingrandite e rimpicciolite
 - QEMU, `browser-siti`: file scaricati dai siti e salvati dove vuole l'utente
-- da fare: cronologia conservata
+- QEMU, `browser-cronologia`: cronologia conservata e cifrata, con ricerca ed eliminazione per pagina, sito o periodo
 - da fare: Web Shield
 - da fare: siti reali provati
 - QEMU, `rustyvault`: RustyVault, con archivio cifrato, password principale, chiave di recupero e blocco automatico
@@ -442,7 +443,7 @@ Peso 8, in corso.
 Peso 6, non iniziata.
 
 - da fare: NOVA Intelligence Core e Context Engine
-- da fare: AI locale
+- QEMU, `intelligenza`: AI locale
 - da fare: assistente
 - da fare: consigli su risorse e sicurezza
 - da fare: permessi e riservatezza dell'AI

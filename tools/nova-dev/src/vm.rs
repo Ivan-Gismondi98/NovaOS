@@ -321,6 +321,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Updates) => Some(desktop::check_updates),
         Devices::Desktop(Script::Search) => Some(desktop::check_search),
         Devices::Desktop(Script::Packages) => Some(desktop::check_packages),
+        Devices::Desktop(Script::Intelligence) => Some(desktop::check_intelligence),
         Devices::Desktop(Script::Files) => Some(desktop::check_files),
         Devices::Desktop(Script::Copies) => Some(desktop::check_copies),
         Devices::Desktop(Script::Cards) => Some(desktop::check_cards),
@@ -337,6 +338,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
+        Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
@@ -531,6 +533,7 @@ pub(crate) fn boot(
             volume::check_download(&work_dir.0)?;
             volume::check_engine_programs(&work_dir.0)?;
         }
+        Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
@@ -886,7 +889,11 @@ fn qemu_args(
         Some(
             Devices::Engine { is_real: true }
             | Devices::Desktop(
-                Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::Tools,
+                Script::Browser
+                | Script::BrowserSites
+                | Script::BrowserFaults
+                | Script::BrowserHistory
+                | Script::Tools,
             ),
         ) => "2048",
         // La voce naturale richiede molta memoria: vedere `pagine-facoltative` in `voice/nova-voice/servizio.txt`.

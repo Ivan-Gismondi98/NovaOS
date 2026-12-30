@@ -17,8 +17,8 @@ use nova_sdk::project::copy_folder;
 use crate::desktop::Script;
 use crate::std_library;
 use crate::{
-    Error, cargo, claude_code, crafts, disk, engine, image, known_cards, linux, local_store,
-    natural_voice, package, refresh, repository, sdk,
+    Error, cargo, claude_code, crafts, disk, engine, image, intelligence, known_cards, linux,
+    local_store, natural_voice, package, refresh, repository, sdk,
 };
 
 const MIB: u64 = 1 << 20;
@@ -153,6 +153,18 @@ pub(crate) fn format(content: &Path, volume: &Path, size: u64) -> Result<(), Err
     )
 }
 
+/// Come [`format`], in una parte di un disco già creato: `first` e `size` sono in byte.
+pub(crate) fn format_part(content: &Path, disk: &Path, first: u64, size: u64) -> Result<(), Error> {
+    image::execute(
+        Command::new("mkfs.ext4")
+            .args(["-q", "-F", "-b", "4096", "-E", &format!("offset={first}")])
+            .arg("-d")
+            .arg(content)
+            .arg(disk)
+            .arg((size / 4096).to_string()),
+    )
+}
+
 /// Come [`format`], con le impronte che servono a controllare il contenuto. Vedere `image::seal`.
 pub(crate) fn format_sealed(content: &Path, volume: &Path, size: u64) -> Result<(), Error> {
     let length = nova_sealed_volume::content_length(size)
@@ -187,7 +199,12 @@ pub(crate) fn separate_real(
 ) -> Result<[PathBuf; 2], Error> {
     let programs = prepare_real(directory, programs)?;
     let [system, data] = separate(directory, &programs)?;
-    for folder in ["programmi/sistema", "programmi/compatibilita", "voce"] {
+    for folder in [
+        "programmi/sistema",
+        "programmi/compatibilita",
+        "programmi/intelligenza",
+        "voce",
+    ] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
     Ok([system, data])
@@ -310,7 +327,10 @@ fn install_browser(
     programs: &[(&str, PathBuf)],
     script: Script,
 ) -> Result<(), Error> {
-    let is_real = !matches!(script, Script::BrowserFaults | Script::BrowserMemory);
+    let is_real = !matches!(
+        script,
+        Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+    );
     let folder = content_path(directory)
         .join("programmi/applicazioni")
         .join(engine::NAME);
@@ -359,6 +379,25 @@ pub(crate) fn check_browser(directory: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// La cronologia di mario c'è ancora, e nulla sul disco dice quali pagine contiene. Anna non ne ha.
+pub(crate) fn check_history(directory: &Path) -> Result<(), Error> {
+    let volume = extract(directory)?;
+    let folder = |user| format!("/utenti/{user}/applicazioni/standard/nova-browser");
+    let history = read_file(&volume, &format!("{}/cronologia", folder(1000)))?;
+    if history.is_empty() {
+        return Err("la cronologia di mario non è stata conservata".into());
+    }
+    let choices = read_file(&volume, &format!("{}/scelte.txt", folder(1000)))?;
+    for data in [&history, &choices] {
+        for page in ["ricette", "Dolci", "nova.invalid"] {
+            if data.windows(page.len()).any(|part| part == page.as_bytes()) {
+                return Err(format!("«{page}» si legge sul disco").into());
+            }
+        }
+    }
+    expect_file(&volume, &format!("{}/cronologia", folder(1001)), b"")
 }
 
 /// NOVA Browser deve aver conservato i programmi con cui il motore disegna, e cifrati: chiusi, non dicono nulla di sé.
@@ -1600,7 +1639,11 @@ fn prepare_desktop<'a>(
             let favorites = "preferita = rustyshot\npreferita = appunti\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
-        Script::Browser | Script::BrowserSites | Script::BrowserFaults | Script::BrowserMemory => {
+        Script::Browser
+        | Script::BrowserSites
+        | Script::BrowserFaults
+        | Script::BrowserHistory
+        | Script::BrowserMemory => {
             let is_real = matches!(script, Script::Browser | Script::BrowserSites);
             install_browser(directory, programs, script)?;
             if script == Script::BrowserSites {
@@ -1736,6 +1779,12 @@ fn prepare_desktop<'a>(
         Script::Vpn => {
             install_documents(&content, &[VPN])?;
             install_chooser(&content, programs)?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
+        Script::Intelligence => {
+            install_documents(&content, &[])?;
+            intelligence::add(&content, find(programs, "intelligenza")?)?;
+            intelligence::install_trial(&content)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
         Script::Updates | Script::Search | Script::Cards => {
@@ -1941,6 +1990,7 @@ fn prepare_real<'a>(
     add_services(directory)?;
     add_voice(&content)?;
     natural_voice::add(&content, None)?;
+    intelligence::add(&content, find(programs, "intelligenza")?)?;
     let content = [
         ("accesso", "accesso-di-sistema"),
         ("scrivania", "scrivania-di-sistema"),
