@@ -23,7 +23,7 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     name: "casuale",
     version: [0, 1, 0],
     framework: FRAMEWORK,
-    architectures: architecture::X86_64,
+    architectures: architecture::X86_64 | architecture::AARCH64,
     devices: matches([Match::Model {
         vendor: VENDOR,
         device: FIRST_DEVICE + kind::RANDOM,

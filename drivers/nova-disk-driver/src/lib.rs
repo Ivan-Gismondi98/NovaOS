@@ -25,7 +25,7 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     name: "disco",
     version: [0, 2, 0],
     framework: FRAMEWORK,
-    architectures: architecture::X86_64,
+    architectures: architecture::X86_64 | architecture::AARCH64,
     devices: matches([
         Match::Model {
             vendor: VENDOR,

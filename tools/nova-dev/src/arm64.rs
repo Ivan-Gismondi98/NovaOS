@@ -1,7 +1,7 @@
 //! Prove del kernel per ARM64, sulla macchina `virt` di QEMU con firmware UEFI.
 //!
-//! Il kernel è lo stesso di x86-64, compilato per un altro processore. I driver e il programma iniziale non sono ancora
-//! disponibili: questi scenari usano solo il programma di prova e il gestore dei servizi.
+//! Il kernel è lo stesso di x86-64, compilato per un altro processore. Il programma iniziale non è ancora
+//! disponibile: questi scenari provano le singole parti del sistema.
 
 use std::env;
 use std::ffi::OsString;
@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Error;
-use crate::scenario::{Devices, Processor, Scenario};
+use crate::scenario::{Processor, Scenario};
 use crate::vm::option_value;
 
 /// Inizio del nome degli scenari. Il kernel riceve il resto, uguale a quello della stessa prova su x86-64.
@@ -40,7 +40,7 @@ pub(crate) fn is_available() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-/// Opzioni di QEMU per avviare `image`.
+/// Opzioni di QEMU per avviare `image`, senza i dispositivi della prova.
 pub(crate) fn qemu_args(
     code: &Path,
     vars: &Path,
@@ -98,19 +98,6 @@ pub(crate) fn qemu_args(
         ),
     );
     add("-device", "virtio-blk-pci,drive=esp".into());
-    if scenario.devices == Devices::Direct {
-        // Come su x86-64: un dispositivo che si può ripristinare e uno, collegato al primo bus, che non si può.
-        add(
-            "-device",
-            "pcie-root-port,id=port0,chassis=1,hotplug=off".into(),
-        );
-        for bus in ["port0", "pcie.0"] {
-            add(
-                "-device",
-                format!("virtio-rng-pci,disable-legacy=on,bus={bus}"),
-            );
-        }
-    }
     args.extend(["-nodefaults", "-no-reboot"].map(OsString::from));
     Ok(args)
 }
@@ -118,7 +105,7 @@ pub(crate) fn qemu_args(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{ALL, Program};
+    use crate::scenario::{ALL, Devices, Program};
 
     #[test]
     fn arm64_scenarios_have_the_prefix_and_supported_devices() {
@@ -130,8 +117,12 @@ mod tests {
                 "{}",
                 scenario.name
             );
-            let is_supported = matches!(scenario.devices, Devices::None | Devices::Direct);
-            assert!(!is_arm64 || is_supported, "{}", scenario.name);
+            // La macchina `virt` non ha i dispositivi integrati dei PC.
+            assert!(
+                !is_arm64 || !matches!(scenario.devices, Devices::Ps2 | Devices::Nodes),
+                "{}",
+                scenario.name
+            );
         }
     }
 
