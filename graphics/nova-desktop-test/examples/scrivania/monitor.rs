@@ -10,12 +10,17 @@ use rusty_monitor::{Computer, MemoryLevel, Program, Reading, Usage};
 /// Pagine da 4 KiB di quasi mille MB: il testo più largo.
 const PAGES: u64 = 240_000;
 
+/// Punti di due cifre in più.
+const WIDER: f32 = 32.0;
+
 #[derive(Default)]
 struct World {
     time: Duration,
     /// Numero, identificativo e nome.
     running: Vec<(u32, String, String)>,
     stopped: Vec<u32>,
+    /// Identificativo dell'applicazione che lavora senza sosta. Le altre sono ferme.
+    busy: Option<&'static str>,
 }
 
 /// Le applicazioni aperte, come le dice il gestore delle applicazioni.
@@ -25,6 +30,10 @@ pub(crate) struct Measures(Rc<RefCell<World>>);
 impl Measures {
     pub(crate) fn set_running(&self, running: Vec<(u32, String, String)>) {
         self.0.borrow_mut().running = running;
+    }
+
+    pub(crate) fn set_busy(&self, name: &'static str) {
+        self.0.borrow_mut().busy = Some(name);
     }
 
     /// Applicazioni che l'utente ha fermato.
@@ -38,8 +47,8 @@ impl Computer for Measures {
         let mut world = self.0.borrow_mut();
         world.time += Duration::from_secs(1);
         let usage = Usage {
-            // Tutti e due i processori, sempre.
-            processor: world.time.as_nanos() as u64 * 2,
+            // Uno dei due processori.
+            processor: world.time.as_nanos() as u64,
             pages: PAGES,
             limit: PAGES,
             processors: 2,
@@ -48,7 +57,14 @@ impl Computer for Measures {
             id: *id,
             name: name.clone(),
             title: title.clone(),
-            usage,
+            usage: Usage {
+                processor: if world.busy == Some(name.as_str()) {
+                    usage.processor
+                } else {
+                    0
+                },
+                ..usage
+            },
         });
         Reading {
             time: world.time,
@@ -71,7 +87,16 @@ pub(crate) fn measured(node: &SemanticNode) -> Option<Rect> {
     match node.role {
         Role::Image => Some(bounds),
         Role::Heading | Role::Text => {
-            let is_measure = node.name.ends_with('%') || node.name.contains("B di ");
+            if node.name.ends_with('%') {
+                // Finisce al bordo destro, e quella vera può essere più lunga.
+                return Some(Rect::new(
+                    bounds.x - WIDER,
+                    bounds.y,
+                    bounds.width + WIDER,
+                    bounds.height,
+                ));
+            }
+            let is_measure = node.name.contains("B di ") || node.name.contains("% del computer");
             is_measure.then_some(bounds)
         }
         Role::ListItem => {

@@ -4,13 +4,14 @@ use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use nova_advisor::{About, Advice, Resources};
 use nova_ui::core::{Action, Layer, WidgetId};
 use nova_ui::theme::ResolvedTheme;
 use nova_ui::{Application, fold};
 
 use crate::chart::SAMPLES;
 use crate::reading::{Computer, Owner, Reading, Row, Summary};
-use crate::view::{CANCEL, CONFIRM, LIST, ORDER, ROW, STOP};
+use crate::view::{ADVICE, CANCEL, CONFIRM, LIST, ORDER, ROW, SHOW, STOP};
 
 pub const TITLE: &str = "RustyMonitor";
 /// Dimensioni iniziali e minime della finestra, in punti.
@@ -44,6 +45,10 @@ pub struct Monitor {
     /// Dalla misura più vecchia.
     pub(crate) processor: VecDeque<f32>,
     pub(crate) memory: VecDeque<f32>,
+    history: Resources,
+    pub(crate) advice: Vec<Advice>,
+    /// I consigli si vedono al posto dell'elenco.
+    pub(crate) is_advising: bool,
     pub(crate) order: Order,
     pub(crate) selected: Option<Owner>,
     /// Applicazione che l'utente potrebbe voler fermare.
@@ -62,6 +67,9 @@ impl Monitor {
             last,
             processor: VecDeque::new(),
             memory: VecDeque::new(),
+            history: Resources::default(),
+            advice: Vec::new(),
+            is_advising: false,
             order: Order::Name,
             selected: None,
             question: None,
@@ -89,6 +97,8 @@ impl Monitor {
     }
 
     fn remember(&mut self) {
+        self.history.add(self.summary.sample(self.last.time));
+        self.advice = self.history.advice();
         let memory = self.summary.memory;
         let memory = memory.map(|(used, total)| used as f32 / total.max(1) as f32);
         for (list, value) in [
@@ -139,7 +149,20 @@ impl Monitor {
         });
     }
 
+    /// Torna all'elenco, con l'applicazione di cui parla un consiglio.
+    fn show_subject(&mut self, index: usize) {
+        if let Some(About::Application(id)) = self.advice.get(index).map(|advice| advice.about) {
+            self.selected = Some(Owner::Application(id));
+            self.message = None;
+            self.is_advising = false;
+            self.scroll = 0.0;
+        }
+    }
+
     fn activate(&mut self, id: WidgetId) {
+        if let Some(index) = (0..self.advice.len()).find(|index| id == SHOW.item(*index as u32)) {
+            return self.show_subject(index);
+        }
         let count = self.summary.rows.len();
         if let Some(row) = (0..count).find(|index| id == ROW.item(*index as u32)) {
             self.selected = Some(self.summary.rows[row].owner);
@@ -152,6 +175,10 @@ impl Monitor {
             self.sort();
         } else {
             match id {
+                ADVICE => {
+                    self.is_advising = !self.is_advising;
+                    self.scroll = 0.0;
+                }
                 STOP => {
                     let chosen = self.stoppable();
                     self.question = chosen.map(|(id, title)| (id, title.to_owned()));

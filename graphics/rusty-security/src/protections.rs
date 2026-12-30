@@ -11,6 +11,17 @@ pub struct Facts {
     pub secure_boot: Option<bool>,
 }
 
+impl Facts {
+    /// Ciò che serve a chi dà i consigli.
+    pub(crate) fn protections(&self) -> nova_advisor::Protections {
+        nova_advisor::Protections {
+            has_firewall: self.firewall.is_some(),
+            ready: self.versions.and_then(|versions| versions.ready),
+            failed: self.versions.and_then(|versions| versions.failed),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Firewall {
     /// Blocchi scelti da un amministratore, oltre a quelli che valgono sempre.

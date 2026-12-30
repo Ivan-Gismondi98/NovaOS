@@ -1622,6 +1622,7 @@ fn prepare_desktop<'a>(
                 | Script::Packages
                 | Script::Permissions
                 | Script::Shell
+                | Script::Advice
                 | Script::SharedClipboard
                 | Script::ClipboardHistory
         );
@@ -1733,6 +1734,13 @@ fn prepare_desktop<'a>(
         Script::Monitor => {
             install_system(&content, programs, "rustymonitor", MONITOR)?;
             let favorites = "preferita = rustymonitor\npreferita = appunti\n";
+            (&[(1001, DEEP_BLUE)][..], favorites)
+        }
+        Script::Advice => {
+            install_system(&content, programs, "rustymonitor", MONITOR)?;
+            install_terminal(&content, programs)?;
+            install_documents(&content, &[])?;
+            let favorites = "preferita = rustyterminal\npreferita = rustymonitor\n";
             (&[(1001, DEEP_BLUE)][..], favorites)
         }
         Script::Shot | Script::FullMemory => {

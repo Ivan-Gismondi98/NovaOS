@@ -249,6 +249,32 @@ fn the_memory_left_to_applications_is_told_in_words() {
 }
 
 #[test]
+fn advice_leads_to_the_application() {
+    let mut window = Window::new();
+    window.click(Role::Button, "Consigli");
+    assert!(window.has_text("Niente da segnalare."));
+    assert!(window.rows().is_empty());
+    let mut work = 10;
+    for _ in 0..40 {
+        window.after(|reading| {
+            work += 1900;
+            reading.programs[0].usage = usage(work, 1000);
+        });
+    }
+    assert!(window.has_text("«Ricette» lavora senza sosta"));
+    window.click(Role::Button, "Torna all'elenco");
+    window.click(Role::Button, "Consigli: 1");
+    window.click(Role::Button, "Mostra l'applicazione");
+    window.click(Role::Button, "Ferma…");
+    assert!(window.has_text("Fermare «Ricette»?"));
+    window.click(Role::Button, "Ferma");
+    assert_eq!(window.computer.0.borrow().stopped, [1]);
+    window.after(|reading| drop(reading.programs.remove(0)));
+    window.click(Role::Button, "Consigli");
+    assert!(window.has_text("Niente da segnalare."));
+}
+
+#[test]
 fn a_question_disappears_with_its_application() {
     let mut window = Window::new();
     window.click(Role::ListItem, "Ricette");
@@ -275,6 +301,12 @@ fn large_text_fits_in_the_smallest_window() {
         .unwrap();
     let noon = nova_ui::theme::MinuteOfDay::new(12, 0).unwrap();
     window.send(EventKind::Styled(preferences.at(noon, false).unwrap().1));
+    window.resize(480, 400);
+    window.after(|reading| reading.level = Some(MemoryLevel::AlmostFull));
+    window.click(Role::Button, "Consigli: 1");
+    window.resize(480, 900);
+    window.click(Role::Button, "Torna all'elenco");
+    window.after(|reading| reading.level = Some(MemoryLevel::Normal));
     window.resize(480, 400);
     window.click(Role::ListItem, "Ricette");
     window.resize(480, 900);

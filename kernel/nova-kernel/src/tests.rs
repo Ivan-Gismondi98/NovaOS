@@ -228,6 +228,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "suoni-spenti"
         | "rustyfiles"
         | "monitor"
+        | "consigli"
         | "schermata"
         | "memoria-piena"
         | "rustydisks"

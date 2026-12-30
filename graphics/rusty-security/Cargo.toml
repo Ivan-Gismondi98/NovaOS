@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-advisor = { path = "../../intelligence/nova-advisor" }
 nova-audit-log = { path = "../../services/nova-audit-log" }
 nova-ui = { path = "../nova-ui" }
 nova-update-protocol = { path = "../../services/nova-update-protocol" }

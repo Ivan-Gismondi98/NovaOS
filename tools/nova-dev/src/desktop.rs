@@ -64,6 +64,8 @@ pub(crate) enum Script {
     Files,
     /// Processore e memoria di ogni applicazione, e una da fermare.
     Monitor,
+    /// Un'applicazione lavora senza sosta.
+    Advice,
     /// Immagini dello schermo, salvate o scartate.
     Shot,
     /// Applicazioni aperte finché la memoria sta per finire.
@@ -192,6 +194,7 @@ impl Script {
             Self::Cards => "impostazioni-schede",
             Self::Files => "rustyfiles",
             Self::Monitor => "monitor",
+            Self::Advice => "consigli",
             Self::Shot => "schermata",
             Self::FullMemory => "memoria-piena",
             Self::Browser => "browser",
@@ -334,6 +337,10 @@ pub(crate) fn check_files(directory: &Path, log: &Path, end: Instant) -> Result<
 
 pub(crate) fn check_monitor(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
     check(Script::Monitor, directory, log, end)
+}
+
+pub(crate) fn check_advice(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    check(Script::Advice, directory, log, end)
 }
 
 pub(crate) fn check_shot(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {

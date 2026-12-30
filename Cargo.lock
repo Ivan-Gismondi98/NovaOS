@@ -848,6 +848,10 @@ name = "nova-acpi"
 version = "0.0.0"
 
 [[package]]
+name = "nova-advisor"
+version = "0.0.0"
+
+[[package]]
 name = "nova-ahci"
 version = "0.0.0"
 dependencies = [
