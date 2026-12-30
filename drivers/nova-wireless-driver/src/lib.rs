@@ -121,6 +121,8 @@ impl Driver for WirelessCard {
             (DESCRIBE, []) => {
                 let description = Description {
                     address: self.card.address(),
+                    // Il driver non usa ancora 802.11n, e non è mai stato provato su una scheda vera.
+                    high_rates: None,
                     channels: &CHANNELS,
                 };
                 match description.encode(buffer) {

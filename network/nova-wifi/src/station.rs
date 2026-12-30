@@ -10,11 +10,13 @@ use crate::elements::{
     Agreement, BASIC_RATES, EXTENDED_RATES, Elements, MORE_RATES, RATES, SSID, Ssid, push, request,
 };
 use crate::frame::{
-    Address, DATA, FROM_NETWORK, Frame, KEY_MESSAGES, MANAGEMENT, MAX_ETHERNET, TO_NETWORK,
-    decapsulate, encapsulate, ethernet, header, management,
+    Address, DATA, FROM_NETWORK, Frame, HAS_PRIORITY, KEY_MESSAGES, MANAGEMENT, MAX_ETHERNET,
+    TO_NETWORK, decapsulate, encapsulate, ethernet, header, management,
 };
 use crate::handshake::{GroupKey, Handshake, Step};
+use crate::high_rates::{self, HighRates};
 use crate::keys::{Credentials, expand_sha256};
+use crate::reorder::{Arrived, LARGEST_WINDOW, Reorder};
 use crate::sae::{COMMITMENT, CONFIRMATION, Exchange, GROUP, Password};
 use crate::scan::{Network, Reception};
 
@@ -48,6 +50,18 @@ const MAX_TOKEN: usize = 254;
 const QUERY: u8 = 8;
 const ASKS: u8 = 0;
 const ANSWERS: u8 = 1;
+/// Accordo per ricevere messaggi a gruppi: la rete lo chiede, il computer risponde, la rete lo chiude.
+const GROUPS: u8 = 3;
+const PROPOSES: u8 = 0;
+const REPLIES: u8 = 1;
+const ENDS: u8 = 2;
+/// Nell'accordo: il gruppo si conferma subito. Un altro bit permetterebbe più pacchetti in un messaggio, e resta spento.
+const IS_IMMEDIATE: u16 = 0x0002;
+/// Chiude l'accordo chi trasmette.
+const BY_SENDER: u16 = 0x0800;
+const DECLINED: u16 = 37;
+/// Priorità per cui si accettano gruppi. Le altre servono solo a chi riserva la banda in anticipo.
+const PRIORITIES: usize = 8;
 const QUERY_INTERVAL: Duration = Duration::from_millis(200);
 const QUERY_TIME: Duration = Duration::from_secs(1);
 
@@ -70,6 +84,8 @@ const ATTEMPTS: u32 = 4;
 const KEYS_TIME: Duration = Duration::from_secs(5);
 /// Gli annunci arrivano dieci volte al secondo.
 const SILENCE: Duration = Duration::from_secs(10);
+/// Dati di un messaggio che contiene un pacchetto solo, anche cifrati.
+const MAX_BODY: usize = MAX_ETHERNET + 32;
 /// Messaggi pronti e non ancora trasmessi.
 const MAX_WAITING: usize = 64;
 
@@ -121,9 +137,13 @@ pub enum Refused {
 /// `tick` va chiamato almeno dieci volte al secondo.
 pub struct Station {
     own: Address,
+    /// Ciò che la scheda sa usare di 802.11n, se lo sa usare.
+    high_rates: Option<HighRates>,
     state: State,
     link: Option<Link>,
     waiting: VecDeque<Vec<u8>>,
+    /// Pacchetti Ethernet pronti per chi usa la rete.
+    packets: VecDeque<Vec<u8>>,
     number: u16,
 }
 
@@ -150,6 +170,12 @@ struct Link {
     /// Per i messaggi di controllo a più destinatari: la chiave attuale e la precedente.
     verifiers: [Option<Verifier>; 2],
     query: Option<Query>,
+    /// Velocità chieste alla rete, se le annuncia.
+    high_rates: Option<HighRates>,
+    /// La rete le ha accettate: ogni messaggio di dati ha una priorità.
+    has_high_rates: bool,
+    /// Gruppi concordati, per priorità.
+    aggregates: [Option<Reorder>; PRIORITIES],
 }
 
 /// Domanda in corso: qualcuno, che può non essere la rete, ha detto che il collegamento è chiuso.
@@ -161,14 +187,16 @@ struct Query {
 }
 
 impl Station {
-    /// `own` è l'indirizzo della scheda.
+    /// `own` è l'indirizzo della scheda; `high_rates` ciò che sa usare di 802.11n. Senza, si usano le velocità di base.
     #[must_use]
-    pub fn new(own: Address) -> Self {
+    pub fn new(own: Address, high_rates: Option<HighRates>) -> Self {
         Self {
             own,
+            high_rates,
             state: State::Idle,
             link: None,
             waiting: VecDeque::new(),
+            packets: VecDeque::new(),
             number: 0,
         }
     }
@@ -285,6 +313,9 @@ impl Station {
             groups: [const { None }; 4],
             verifiers: [None, None],
             query: None,
+            high_rates: self.high_rates.filter(|_| network.has_high_rates),
+            has_high_rates: false,
+            aggregates: [const { None }; PRIORITIES],
         });
         self.tick(now);
         Ok(())
@@ -336,7 +367,10 @@ impl Station {
             State::Connected if now >= link.last_heard + SILENCE => {
                 self.close(LEAVING, State::Failed(Failure::Silence));
             }
-            State::Connected => self.ask(now),
+            State::Connected => {
+                self.expire(now);
+                self.ask(now);
+            }
             _ => {}
         }
     }
@@ -356,23 +390,27 @@ impl Station {
         }
     }
 
-    /// Un messaggio ricevuto dalla radio. Restituisce il pacchetto Ethernet che contiene, se è per
-    /// questo computer e la rete lo ha protetto come concordato.
+    /// Un messaggio ricevuto dalla radio. Restituisce il primo pacchetto Ethernet pronto, tra quelli che erano per questo
+    /// computer e che la rete ha protetto come concordato. Un messaggio può sbloccarne altri arrivati prima: si leggono
+    /// con [`Self::packet`].
     pub fn receive(&mut self, bytes: &[u8], now: Duration) -> Option<Vec<u8>> {
-        let frame = Frame::parse(bytes)?;
-        let link = self.link.as_mut()?;
-        let is_for_us = frame.receiver == self.own || frame.receiver.is_group();
-        if frame.transmitter != link.access_point || !is_for_us {
-            return None;
-        }
-        match frame.kind() {
-            MANAGEMENT => {
-                self.control(&frame, now);
-                None
+        if let (Some(frame), Some(link)) = (Frame::parse(bytes), &self.link) {
+            let is_for_us = frame.receiver == self.own || frame.receiver.is_group();
+            if frame.transmitter == link.access_point && is_for_us {
+                match frame.kind() {
+                    MANAGEMENT => self.control(&frame, now),
+                    DATA => self.data(&frame, now),
+                    _ => {}
+                }
             }
-            DATA => self.data(&frame, now),
-            _ => None,
         }
+        self.packet()
+    }
+
+    /// Prossimo pacchetto Ethernet arrivato. Va chiamata finché ne restituisce, dopo [`Self::receive`] e
+    /// [`Self::tick`].
+    pub fn packet(&mut self) -> Option<Vec<u8>> {
+        self.packets.pop_front()
     }
 
     /// Prepara un pacchetto Ethernet per la rete.
@@ -409,11 +447,14 @@ impl Station {
     ) -> Option<()> {
         let number = self.next_number();
         let link = self.link.as_mut()?;
-        let mut bytes = header(
-            DATA << 2 | TO_NETWORK,
-            [link.access_point, self.own, to],
-            number,
-        );
+        let addresses = [link.access_point, self.own, to];
+        let mut bytes = if link.has_high_rates {
+            // La priorità è sempre quella normale, zero.
+            let control = DATA << 2 | TO_NETWORK | HAS_PRIORITY;
+            [&header(control, addresses, number)[..], &[0, 0]].concat()
+        } else {
+            header(DATA << 2 | TO_NETWORK, addresses, number)
+        };
         let body = encapsulate(kind, payload);
         if encrypts && link.handshake.is_some() {
             bytes = link.sender.as_mut()?.seal(bytes, &body)?;
@@ -611,6 +652,8 @@ impl Station {
                 if status != 0 {
                     return self.close(LEAVING, State::Failed(Failure::Rejected(status)));
                 }
+                link.has_high_rates =
+                    link.high_rates.is_some() && high_rates::are_offered(&frame.body[6..]);
                 link.last_heard = now;
                 link.deadline = now + KEYS_TIME;
                 self.state = if link.handshake.is_some() {
@@ -631,6 +674,11 @@ impl Station {
                 } else {
                     Failure::Closed(reason)
                 }));
+            }
+            (ACTION, State::Connected) if frame.body.first() == Some(&GROUPS) => {
+                if !frame.receiver.is_group() {
+                    self.negotiate(&frame.body[1..], now);
+                }
             }
             (ACTION, State::Connected) => {
                 let Some(&[QUERY, kind, first, second]) = frame.body.first_chunk() else {
@@ -659,8 +707,66 @@ impl Station {
         }
     }
 
-    fn data(&mut self, frame: &Frame<'_>, now: Duration) -> Option<Vec<u8>> {
-        let link = self.link.as_mut()?;
+    /// L'accordo per ricevere messaggi a gruppi, con una priorità. Lo propone e lo chiude solo la rete.
+    fn negotiate(&mut self, body: &[u8], now: Duration) {
+        let Some(link) = &mut self.link else {
+            return;
+        };
+        let mut ready = Vec::new();
+        match *body {
+            [PROPOSES, token, p0, p1, _, _, s0, s1, ..] if self.waiting.len() < MAX_WAITING => {
+                let wanted = u16::from_le_bytes([p0, p1]);
+                let priority = usize::from(wanted >> 2 & 0xf);
+                let size = match wanted >> 6 {
+                    0 => LARGEST_WINDOW,
+                    size => size.min(LARGEST_WINDOW),
+                };
+                // Una scheda che non ha chiesto le velocità alte non conferma i gruppi.
+                let place = link.aggregates.get_mut(priority);
+                let place = place.filter(|_| link.has_high_rates && wanted & IS_IMMEDIATE != 0);
+                let status = if place.is_some() { 0 } else { DECLINED };
+                if let Some(place) = place
+                    // Una domanda ripetuta non cambia un accordo già in uso.
+                    && place.as_ref().is_none_or(|current| current.token != token)
+                {
+                    if let Some(current) = place {
+                        current.finish(&mut ready);
+                    }
+                    let first = u16::from_le_bytes([s0, s1]) >> 4;
+                    *place = Some(Reorder::new(token, first, size));
+                }
+                let accepted = wanted & 0x3c | IS_IMMEDIATE | size << 6;
+                let ([s0, s1], [p0, p1]) = (status.to_le_bytes(), accepted.to_le_bytes());
+                self.send_control(ACTION, &[GROUPS, REPLIES, token, s0, s1, p0, p1, 0, 0]);
+            }
+            [ENDS, p0, p1, ..] => {
+                let which = u16::from_le_bytes([p0, p1]);
+                let place = link.aggregates.get_mut(usize::from(which >> 12));
+                let place = place.filter(|_| which & BY_SENDER != 0);
+                if let Some(mut current) = place.and_then(Option::take) {
+                    current.finish(&mut ready);
+                }
+            }
+            _ => {}
+        }
+        self.deliver(ready, now);
+    }
+
+    /// Smette di attendere i messaggi dei gruppi che la rete non ripete più.
+    fn expire(&mut self, now: Duration) {
+        let mut ready = Vec::new();
+        if let Some(link) = &mut self.link {
+            for groups in link.aggregates.iter_mut().flatten() {
+                groups.expire(now, &mut ready);
+            }
+        }
+        self.deliver(ready, now);
+    }
+
+    fn data(&mut self, frame: &Frame<'_>, now: Duration) {
+        let Some(link) = &mut self.link else {
+            return;
+        };
         // I tipi oltre il primo non hanno contenuto; con la priorità si aggiunge il bit 8.
         let is_plain_data = frame.subtype() & 7 == 0;
         let is_ours = frame.third == self.own;
@@ -668,41 +774,95 @@ impl Station {
             || !is_plain_data
             || frame.control & (TO_NETWORK | FROM_NETWORK) != FROM_NETWORK
             || frame.is_aggregate()
+            || frame.body.len() > MAX_BODY
             || is_ours
         {
-            return None;
+            return;
         }
+        let is_group = frame.receiver.is_group();
         let was_encrypted = frame.is_protected();
-        let opened;
-        let body = if was_encrypted {
-            let index = key_index(frame.body)?;
+        let opened = if !was_encrypted {
+            Some((None, frame.body.to_vec()))
+        } else {
             // A ciascuna chiave solo i propri messaggi: chi conosce quella di gruppo non può
             // scrivere a un solo computer.
-            let receiver = if frame.receiver.is_group() {
-                link.groups[index].as_mut()?
-            } else {
-                link.receiver.as_mut().filter(|_| index == 0)?
-            };
-            opened = receiver.open(frame)?;
-            link.last_heard = now;
-            &opened[..]
-        } else {
-            frame.body
-        };
-        let (kind, payload) = decapsulate(body)?;
-        if kind == KEY_MESSAGES {
-            let is_for_one = !frame.receiver.is_group();
-            if is_for_one && frame.third == link.access_point {
-                self.agree(payload, was_encrypted, now);
+            match key_index(frame.body) {
+                Some(index) if is_group => link.groups[index]
+                    .as_mut()
+                    .and_then(|receiver| receiver.open(frame))
+                    .map(|body| (None, body)),
+                Some(0) => link
+                    .receiver
+                    .as_ref()
+                    .and_then(|receiver| receiver.read(frame))
+                    .map(|(number, body)| (Some(number), body)),
+                _ => None,
             }
-            return None;
+        };
+        let Some((number, body)) = opened else {
+            return;
+        };
+        if was_encrypted {
+            link.last_heard = now;
         }
-        let is_allowed = was_encrypted || link.handshake.is_none();
+        // In una rete protetta un messaggio in chiaro può essere di chiunque: non deve occupare il posto di un altro.
+        let is_in_line = was_encrypted || link.handshake.is_none();
+        let arrived = Arrived {
+            number,
+            priority: frame.priority(),
+            receiver: frame.receiver,
+            source: frame.third,
+            was_encrypted,
+            body,
+        };
+        let mut ready = Vec::new();
+        let groups = link.aggregates.get_mut(arrived.priority);
+        match groups.and_then(Option::as_mut) {
+            Some(groups) if is_in_line && !is_group && frame.quality.is_some() => {
+                groups.insert(frame.sequence >> 4, arrived, now, &mut ready);
+            }
+            _ => ready.push(arrived),
+        }
+        self.deliver(ready, now);
+    }
+
+    /// Usa i messaggi, nell'ordine in cui la rete li ha inviati.
+    fn deliver(&mut self, ready: Vec<Arrived>, now: Duration) {
+        for arrived in ready {
+            // Un messaggio delle chiavi può aver chiuso il collegamento.
+            let Some(link) = &mut self.link else {
+                return;
+            };
+            if let Some(number) = arrived.number {
+                let mut receiver = link.receiver.as_mut();
+                let is_new = |it: &mut &mut Receiver| it.accept(arrived.priority, number);
+                if !receiver.as_mut().is_some_and(is_new) {
+                    continue;
+                }
+            }
+            self.use_message(&arrived, now);
+        }
+    }
+
+    fn use_message(&mut self, arrived: &Arrived, now: Duration) {
+        let (Some(link), Some((kind, payload))) = (&mut self.link, decapsulate(&arrived.body))
+        else {
+            return;
+        };
+        if kind == KEY_MESSAGES {
+            let is_for_one = !arrived.receiver.is_group();
+            if is_for_one && arrived.source == link.access_point {
+                self.agree(payload, arrived.was_encrypted, now);
+            }
+            return;
+        }
+        let is_allowed = arrived.was_encrypted || link.handshake.is_none();
         if self.state != State::Connected || !is_allowed {
-            return None;
+            return;
         }
         link.last_heard = now;
-        ethernet(frame.receiver, frame.third, kind, payload)
+        let packet = ethernet(arrived.receiver, arrived.source, kind, payload);
+        self.packets.extend(packet);
     }
 
     /// Un messaggio delle chiavi. La risposta parte cifrata solo se lo era la domanda: una rete che
@@ -795,6 +955,9 @@ impl Station {
         push(&mut bytes, SSID, link.ssid.as_bytes());
         push(&mut bytes, RATES, &BASIC_RATES);
         push(&mut bytes, MORE_RATES, &EXTENDED_RATES);
+        if let Some(high_rates) = link.high_rates {
+            high_rates.ask(&mut bytes);
+        }
         if let Some(handshake) = &link.handshake {
             bytes.extend(&handshake.request);
         }

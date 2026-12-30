@@ -28,6 +28,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | Bersaglio | Che cosa legge |
 |---|---|
 | `partizioni`, `fat`, `exfat`, `ntfs` | Tabelle delle partizioni e dischi esterni |
+| `volume-cifrato` | Intestazione di un [disco cifrato](../storage/volumi-cifrati.md) |
 | `fat-scrittura`, `exfat-scrittura` | Dischi esterni, modificandoli |
 | `ext4-lettura`, `ext4-scrittura` | Dischi del sistema, anche modificandoli |
 | `ext4-riparazione` | Dischi del sistema danneggiati, da controllare e correggere |
@@ -37,6 +38,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | `certificati`, `firme` | Certificati e firme di chi si presenta con TLS |
 | `vpn-configurazione`, `vpn-messaggi`, `vpn-pacchetti` | File di configurazione di una VPN, messaggi di chi si finge il server, pacchetti che arrivano dalla VPN mentre nessuno deve uscirne |
 | `wifi-reti`, `wifi-collegamento`, `wifi-wpa3` | Messaggi radio, durante la ricerca delle reti e mentre ci si collega con WPA2 o WPA3 |
+| `wifi-gruppi` | Accordi e messaggi a gruppi di 802.11n, in disordine, in una rete aperta |
 | `hid`, `usb`, `disco-e-schermo` | Descrizioni e risposte di dispositivi USB, dischi e schermi |
 | `acpi`, `pci` | Tabelle del firmware e registri delle schede |
 | `manifesto`, `pacchetto`, `indice` | Applicazioni e archivi |

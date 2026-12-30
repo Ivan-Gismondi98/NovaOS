@@ -989,6 +989,11 @@ impl<B: BlockIo> Jbd2Dev<B> {
         Ok(())
     }
 
+    /// Blocks of the installed journal, in logical order.
+    pub(crate) fn journal_mapping(&self) -> &[AbsoluteBN] {
+        &self.journal_blocks
+    }
+
     /// Returns whether this journal records an error from a previous mount.
     pub(crate) fn has_recorded_journal_error(&self) -> bool {
         self.system

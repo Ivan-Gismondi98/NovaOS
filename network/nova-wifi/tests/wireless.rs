@@ -114,7 +114,7 @@ impl World {
         Self {
             now: Duration::ZERO,
             points,
-            computer: Wireless::new(VISITOR, &[1, 6, 11]).unwrap(),
+            computer: Wireless::new(VISITOR, &[1, 6, 11], None).unwrap(),
             packets: Vec::new(),
             seen: BTreeSet::new(),
         }
@@ -413,5 +413,5 @@ fn chosen_addresses_are_local_and_of_one_card() {
 
 #[test]
 fn a_radio_without_channels_is_refused() {
-    assert!(Wireless::new(OWN, &[]).is_none());
+    assert!(Wireless::new(OWN, &[], None).is_none());
 }
