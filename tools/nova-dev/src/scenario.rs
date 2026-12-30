@@ -365,6 +365,8 @@ pub(crate) enum Processor {
     Old,
     /// Con tutte le protezioni che QEMU sa simulare.
     Modern,
+    /// Come [`Self::Modern`], senza AVX2: QEMU 8.2 ne sbaglia una lettura, `vpgatherdd`, con cui Chromium si interrompe.
+    WithoutAvx2,
     /// Come [`Self::Modern`], ma si dichiara Intel e non garantisce di resistere agli attacchi: il
     /// kernel deve attivare le difese e vietare AVX. È uno Skylake.
     ExposedIntel,
@@ -386,6 +388,7 @@ impl Processor {
             Self::Basic => None,
             Self::Old => Some("core2duo"),
             Self::Modern => Some("max"),
+            Self::WithoutAvx2 => Some("max,avx2=off"),
             Self::ExposedIntel => Some(
                 "max,vendor=GenuineIntel,family=6,model=94,x-force-features=on,\
                  spec-ctrl=on,stibp=on,md-clear=on",
@@ -3867,6 +3870,20 @@ pub(crate) const ALL: &[Scenario] = &[
             "Spegnimento del computer",
         ],
         ..opened_craft(crafts::VSCODIUM)
+    },
+    Scenario {
+        name: "brave",
+        description: "Brave, il programma ufficiale per Linux: la sua pagina sulla protezione, un sito e uno scaricamento; serve prima `cargo nova craft brave --test`",
+        messages: &[
+            "Scrivania di mario",
+            // I processi che mostrano le pagine hanno la protezione accesa.
+            "Processo chiuso nel recinto",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+        processor: Processor::WithoutAvx2,
+        ..opened_craft(crafts::BRAVE)
     },
     Scenario {
         name: "claude-code",

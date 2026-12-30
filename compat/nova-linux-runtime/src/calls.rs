@@ -1343,9 +1343,11 @@ impl Linux {
             | number::LREMOVEXATTR => self.record(HERE, first, 0).and(Err(Errno::NotSupported)),
             number::UMASK => Ok(0o022),
             // I dischi di NOVA OS non hanno collegamenti, come quelli FAT su Linux: chi li crea copia o rinomina.
+            // Fanno eccezione quelli di [`Files::link`].
             number::LINK => self.record(HERE, first, 0).and(Err(Errno::Permission)),
             number::LINKAT => self.record(first, second, 0).and(Err(Errno::Permission)),
-            number::SYMLINK | number::SYMLINKAT => Err(Errno::Permission),
+            number::SYMLINK => self.link(first, HERE, second),
+            number::SYMLINKAT => self.link(first, second, third),
             number::STATFS => {
                 self.record(HERE, first, 0)?;
                 let path = self.path(HERE, first)?;
@@ -1411,7 +1413,7 @@ impl Linux {
                 result.map(|()| 0)
             }
             number::FTRUNCATE => {
-                if let Source::Memory(file, _) = &self.files.get(first)?.source {
+                if let Some((file, _)) = self.files.get(first)?.memory_to_write()? {
                     return file.set_length(second).map(|()| 0);
                 }
                 self.files.set_length(first, second).map(|()| 0)
@@ -1661,17 +1663,14 @@ impl Linux {
         let open = self.files.get(file)?;
         // Prima di trasferire qualcosa.
         let data = self.memory.read(address, length)?;
-        match &open.source {
-            Source::Memory(file, position) => {
-                let count = file.write(position.get(), data)? as u64;
-                position.set(position.get() + count);
-                return Ok(count);
-            }
-            Source::Local(_) => {
-                let data = data.to_vec();
-                return self.send_local(&open, &data, Vec::new());
-            }
-            _ => {}
+        if let Some((file, position)) = open.memory_to_write()? {
+            let count = file.write(position.get(), data)? as u64;
+            position.set(position.get() + count);
+            return Ok(count);
+        }
+        if let Source::Local(_) = &open.source {
+            let data = data.to_vec();
+            return self.send_local(&open, &data, Vec::new());
         }
         let mut done = self.thread.progress.done;
         loop {
@@ -1728,7 +1727,7 @@ impl Linux {
     /// Riserva spazio. Solo un file in memoria sa farlo.
     fn reserve(&mut self, file: u64, mode: u64, start: u64, length: u64) -> Result<u64, Errno> {
         let open = self.files.get(file)?;
-        let Source::Memory(file, _) = &open.source else {
+        let Some((file, _)) = open.memory_to_write()? else {
             return Err(Errno::NotSupported);
         };
         if mode != 0 {
@@ -1765,7 +1764,7 @@ impl Linux {
         position: u64,
     ) -> Result<u64, Errno> {
         let source = self.memory.read(address, length)?;
-        if let Source::Memory(file, _) = &self.files.get(file)?.source {
+        if let Some((file, _)) = self.files.get(file)?.memory_to_write()? {
             return file.write(position, source).map(|count| count as u64);
         }
         let count = self.files.write_at(file, position, source)?;
@@ -1956,6 +1955,12 @@ impl Linux {
         Ok(length)
     }
 
+    fn link(&mut self, target: u64, base: u64, address: u64) -> Result<u64, Errno> {
+        let target = self.memory.read_path(target)?;
+        let path = self.path(base, address)?;
+        self.files.link(target, path).map(|()| 0)
+    }
+
     fn create_directory(&mut self, base: u64, address: u64) -> Result<u64, Errno> {
         let path = self.path(base, address)?;
         self.files.create_directory(&path).map(|()| 0)
@@ -1997,13 +2002,19 @@ impl Linux {
             return Ok(start);
         }
         let is_shared = options & SHARING != PRIVATE;
-        if let Source::Memory(memory, _) = &self.files.get(file)?.source
+        let open = self.files.get(file)?;
+        let is_read_only = open.flags() & files::flags::ACCESS == files::flags::READ_ONLY;
+        if let Source::Memory(memory, _) = &open.source
             && is_shared
         {
+            if is_read_only && protection & WRITE != 0 {
+                return Err(Errno::Access);
+            }
             let arguments = [address, length, protection, options];
             return self.memory.show(memory, position, arguments);
         }
-        if is_shared && protection & WRITE != 0 {
+        // Chi può scrivere nel file si aspetta di vedere ciò che cambia. SQLite allora lo legge senza la memoria.
+        if is_shared && (protection & WRITE != 0 || !is_read_only) {
             return Err(Errno::NoDevice);
         }
         if access.is_writable_code() {
