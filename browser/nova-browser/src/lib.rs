@@ -13,6 +13,7 @@ mod cookies;
 mod downloads;
 mod engine;
 mod find;
+mod history;
 mod keys;
 mod pages;
 mod programs;
@@ -27,15 +28,19 @@ pub use engine::start;
 #[cfg(target_os = "linux")]
 pub use engine::start_local;
 pub use find::{FIND, FIND_CLOSE, FIND_NEXT, FIND_PREVIOUS};
+pub use history::{
+    FORGET_PERIOD, FORGET_VISIT, FORGET_VISITS, HISTORY_LIST, HISTORY_SEARCH, KEEP_HISTORY, PERIOD,
+    VISIT,
+};
 pub use safe::{KEY, Random, Safe};
 pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
     SMALLER, TRACE,
 };
 pub use view::{
-    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, FAVORITE, FORWARD, LISTED,
-    MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR, START_LIST, TAB,
-    UNFAVORITE, ZOOM,
+    ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, FAVORITE, FORWARD, HISTORY,
+    LISTED, MUTE, NEW_TAB, PAGE, REFUSE, RELOAD, REOPEN, RETRY, RETURN, SETTINGS, STAR, START_LIST,
+    TAB, UNFAVORITE, ZOOM,
 };
 
 pub const TITLE: &str = "NOVA Browser";

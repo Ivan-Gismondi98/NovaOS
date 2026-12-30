@@ -74,6 +74,8 @@ pub(crate) enum Script {
     BrowserSites,
     /// NOVA Browser con un motore che si comporta male.
     BrowserFaults,
+    /// NOVA Browser con lo stesso motore, che apre alcune pagine da ricordare.
+    BrowserHistory,
     /// NOVA Browser su un computer senza memoria per il motore.
     BrowserMemory,
     /// Un programma per Linux con una finestra propria.
@@ -189,6 +191,7 @@ impl Script {
             Self::Browser => "browser",
             Self::BrowserSites => "browser-siti",
             Self::BrowserFaults => "browser-guasti",
+            Self::BrowserHistory => "browser-cronologia",
             Self::BrowserMemory => "browser-memoria",
             Self::LinuxWindows => "linux-finestre",
             Self::Craft(index) => crafts::CRAFTS[index].name,
@@ -253,7 +256,7 @@ pub(crate) fn prepare(directory: &Path, script: Script) -> Result<(), Error> {
             let (motor, fonts) = engine::reference(&directory.join("caratteri.xml"))?;
             volume::reference_browser(&arguments, &motor, Some(&fonts))
         }
-        Script::BrowserFaults => {
+        Script::BrowserFaults | Script::BrowserHistory => {
             volume::reference_browser(&arguments, &linux::fake_engine()?, None)
         }
         _ => volume::reference_desktop(&arguments),
@@ -571,6 +574,14 @@ pub(crate) fn check_browser_faults(
     end: Instant,
 ) -> Result<(), Error> {
     check(Script::BrowserFaults, directory, log, end)
+}
+
+pub(crate) fn check_browser_history(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+) -> Result<(), Error> {
+    check(Script::BrowserHistory, directory, log, end)
 }
 
 pub(crate) fn check_browser_memory(

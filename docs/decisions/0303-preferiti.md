@@ -26,4 +26,4 @@ Le pagine non sanno di essere tra i preferiti.
 - Un preferito dice che un sito è stato visitato, e resta dopo la chiusura della finestra. Lo sceglie sempre l'utente.
 - Un indirizzo può contenere un codice segreto messo dal sito dopo `?`. Si conserva com'è: toglierlo aprirebbe un'altra pagina.
 - Mancano cartelle, ordine a scelta, modifica del nome e importazione da altri browser.
-- La cronologia conservata è un'altra decisione, perché registra tutto senza che lo si chieda.
+- La cronologia conservata è [un'altra decisione](0352-cronologia-del-browser.md), perché registra tutto senza che lo si chieda.
