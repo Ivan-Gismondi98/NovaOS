@@ -14,6 +14,7 @@ mod film;
 mod find;
 mod fonts;
 mod input;
+mod language;
 mod media;
 mod network;
 mod output;
@@ -548,6 +549,7 @@ fn prepare_page(cx: &mut JSContext, global: HandleObject) {
 
 /// Ciò che si aggiunge anche ai programmi in secondo piano.
 fn prepare_worker(cx: &mut JSContext, global: HandleObject) {
+    language::define(cx);
     if !nova_wasm::define(cx, global, script::nova::is_wasm_allowed) {
         eprintln!("WebAssembly non disponibile in una pagina");
     }

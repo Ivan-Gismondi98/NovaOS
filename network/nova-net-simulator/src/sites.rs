@@ -485,6 +485,7 @@ fn respond(request: &Request) -> Response {
             file("text/javascript", include_bytes!("../siti/calcolo.js"))
         }
         (SHOP, _, "/calcolo.wasm") => file("application/wasm", SUM),
+        (SHOP, _, "/lingua") => page("", include_str!("../siti/lingua.html")),
         (SHOP, _, "/fuso") => page("", include_str!("../siti/fuso.html")),
         (SHOP, _, "/pezzi") => page("", include_str!("../siti/pezzi.html")),
         (SHOP, _, "/pezzi-piccolo.webm") => film("video/webm", SMALL, request),
