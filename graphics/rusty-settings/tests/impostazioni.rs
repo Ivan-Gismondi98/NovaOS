@@ -3722,7 +3722,7 @@ fn the_user_decides_what_can_be_read_and_remembered() {
     assert!(!window.has("Che cosa può leggere"));
     window.click(Role::Switch, ENABLE);
     assert!(window.has("Che cosa può leggere") && !window.has("Domande ricordate"));
-    let mut ask = |window: &mut Window, number, question: &str| {
+    let ask = |window: &mut Window, number, question: &str| {
         window.click(Role::TextField, "Domanda");
         window.write(question);
         window.enter();
