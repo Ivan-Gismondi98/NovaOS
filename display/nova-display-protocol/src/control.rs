@@ -34,11 +34,16 @@ pub const STYLE: u32 = 5;
 /// `Gestures`, in `services/nova-preferences`. La risposta è come quella di [`STYLE`].
 pub const GESTURES: u32 = 6;
 /// Richiesta al servizio, solo da chi avvia il sistema, senza dati: mostra le finestre di chi usa il computer. Handle
-/// facoltativo: un evento che il servizio segnala quando l'utente blocca lo schermo. Senza, non può bloccarlo. La
-/// risposta è [`reply::STYLED`].
+/// facoltativi: [`LOCK_NEWS`] e [`MACHINE`]. La risposta è [`reply::STYLED`].
 ///
 /// Il servizio parte con lo schermo bloccato, così dopo un'interruzione decide chi avvia il sistema.
 pub const OPEN: u32 = 7;
+/// Posto, tra gli handle di [`OPEN`], dell'evento che il servizio segnala quando l'utente blocca lo schermo. Senza, non può
+/// bloccarlo.
+pub const LOCK_NEWS: usize = 0;
+/// Posto, tra gli handle di [`OPEN`], dell'intero computer, con il solo diritto di indicargli l'applicazione che l'utente
+/// sta usando. Vale fino a [`LOCK`].
+pub const MACHINE: usize = 1;
 /// Richiesta al servizio, solo da chi avvia il sistema, senza dati: blocca lo schermo. Risponde come [`OPEN`].
 pub const LOCK: u32 = 8;
 /// Richiesta al servizio: la memoria della sessione sta finendo, i programmi liberino ciò che possono preparare di nuovo.
@@ -221,7 +226,8 @@ impl Program {
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
-    /// Mostrare finestre, con [`crate::PROTOCOL`]. Per le applicazioni.
+    /// Mostrare finestre, con [`crate::PROTOCOL`]. Per le applicazioni. Handle facoltativo: il processo dell'applicazione,
+    /// senza alcun diritto su di esso, per sapere quale l'utente sta usando.
     Windows(Program),
     /// Creare altri canali, con questo protocollo. Per la sessione di un utente.
     Control,

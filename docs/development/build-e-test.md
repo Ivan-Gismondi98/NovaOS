@@ -202,6 +202,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `utente`, `utente-codice` | Il kernel non può leggere né eseguire pagine utente, con un processore simulato completo |
 | `tempo` | Orologio, timer, lavoro rinviato e interrupt in attesa |
 | `thread` | Creazione e fine dei thread, attese, suddivisione del tempo tra le classi |
+| `computer` | Le dodici prove del menu della [chiavetta](../boot/avvio-da-chiavetta.md#prove-del-computer), una dopo l'altra, con due processori AMD |
 | `processo` | Programmi con memoria propria: avvio, fine, limite di memoria, chiusura forzata |
 | `isolamento` | Programmi ostili: ogni tentativo viene fermato e il resto continua |
 | `difese`, `difese-thread`, `difese-messaggi`; gli stessi con `difese-amd` | [Difese dall'esecuzione speculativa](../kernel/esecuzione-speculativa.md) con processori Intel e AMD esposti: contenuto delle tabelle dei programmi, poi isolamento, thread e messaggi. QEMU avvisa che non simula alcuni comandi: è previsto |
@@ -372,6 +373,8 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `arm64-memoria`, `arm64-liberata`, `arm64-guardia`, `arm64-mappa-codice`, `arm64-mappa-dati`, `arm64-utente`, `arm64-utente-codice` | Come sopra, per le tabelle di pagina e le protezioni |
 | `arm64-tempo`, `arm64-thread`, `arm64-processori` | Come sopra, con timer, due e quattro processori |
 | `arm64-virtualizzazione` | Come `arm64-processori`, con il kernel al livello di eccezione 2 |
+| `arm64-processo`, `arm64-isolamento`, `arm64-messaggi`, `arm64-thread-programmi`, `arm64-condivisa`, `arm64-quote`, `arm64-servizi` | Come gli scenari senza prefisso, con [programmi](../kernel/arm64.md#programmi) compilati per ARM64 |
+| `arm64-difese`, `arm64-difese-thread` | Come sopra, con un processore esposto a Meltdown |
 | `arm64-spegnimento-diretto` | Il kernel ferma gli altri processori e spegne la macchina attraverso il firmware |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
 
@@ -383,7 +386,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 
 ### Scenari ARM64
 
-Gli scenari `arm64-*` avviano lo stesso kernel, compilato per ARM64, sulla macchina `virt` di QEMU con un processore Cortex-A76 emulato. Servono i pacchetti `qemu-system-arm` e `qemu-efi-aarch64`.
+Gli scenari `arm64-*` avviano lo stesso kernel, compilato per ARM64, sulla macchina `virt` di QEMU con un processore emulato, di solito un Cortex-A76. Servono i pacchetti `qemu-system-arm` e `qemu-efi-aarch64`.
 
 ```sh
 cargo nova run --scenario arm64-avvio

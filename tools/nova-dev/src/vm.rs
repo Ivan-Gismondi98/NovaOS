@@ -248,7 +248,12 @@ pub(crate) fn boot(
             }
         }
         Devices::Portable { .. } => {
-            portable::prepare(&work_dir.0, image, portable::MIN_GIB)?;
+            portable::prepare(
+                &work_dir.0,
+                image,
+                portable::MIN_GIB,
+                portable::Content::System,
+            )?;
             portable::enlarge(&work_dir.0)?;
         }
         Devices::Applications => {

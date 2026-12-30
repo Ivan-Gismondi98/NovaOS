@@ -5,6 +5,7 @@
 //! `missing.rs`: usarlo ferma il kernel con un messaggio.
 
 mod context;
+mod defenses;
 mod exceptions;
 mod firmware;
 mod interrupts;
@@ -13,11 +14,17 @@ mod paging;
 mod processors;
 mod serial;
 mod startup;
+mod user;
+mod vectors;
 
 use core::arch::asm;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 pub use context::{Context, switch_context};
+pub use defenses::{
+    enable_defenses, entry_pages, forget_predictions, forget_returns, has_separate_tables,
+    speculation_control, use_entry_space,
+};
 pub use exceptions::{Exception, provoke};
 pub use firmware::{power_off, restart, set_firmware_calls};
 pub use interrupts::{
@@ -25,11 +32,8 @@ pub use interrupts::{
     interrupt_controller, measure_timer, set_timer, wait_for_interrupt,
 };
 pub use missing::{
-    FAST_CALL, KeyboardController, MISSING, PciPorts, Position, Redirection, SystemCall,
-    VectorState, WIDE_VECTORS, board_date, copy_shared, device_message, enable_defenses,
-    entry_pages, forget_predictions, forget_returns, has_separate_tables, has_wide_vectors,
-    is_virtual_machine, leave_processor, leave_user, protected_entry, resume_processor, run_user,
-    set_thread_pointer, set_user_handlers, set_user_stack, sleep, speculation_control,
+    KeyboardController, MISSING, PciPorts, board_date, device_message, is_virtual_machine,
+    leave_processor, protected_entry, resume_processor, sleep,
 };
 pub use paging::{AddressSpace, activate_space, enable_protections};
 pub use processors::{
@@ -39,6 +43,11 @@ pub use processors::{
 pub(crate) use processors::{is_controller, serve_requests};
 pub use serial::{SerialPort, board_pages, board_seconds};
 pub use startup::{STARTS_IN_LOW_MEMORY, reset_processor, start_processor, write_startup_page};
+pub use user::{
+    FAST_CALL, Position, Redirection, SystemCall, copy_shared, leave_user, publish_code, run_user,
+    set_thread_pointer, set_user_handlers, set_user_stack,
+};
+pub use vectors::{VectorState, WIDE_VECTORS, has_wide_vectors};
 
 use crate::{CpuInfo, Outcome};
 

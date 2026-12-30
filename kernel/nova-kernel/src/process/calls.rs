@@ -270,6 +270,20 @@ pub(super) fn handle(call: SystemCall) -> u64 {
             }
             Ok(0)
         }
+        Call::SetFocus => {
+            match process.object(first, Rights::FOCUS)? {
+                Object::Machine => {}
+                _ => return Err(CallError::Handle),
+            }
+            if second == 0 {
+                threads::set_focus(None);
+                return Ok(0);
+            }
+            match process.object(second, Rights::NONE)? {
+                Object::Process(process) => Ok(process.set_focus().into()),
+                _ => Err(CallError::Handle),
+            }
+        }
         Call::Suspend => {
             match process.object(first, Rights::WRITE)? {
                 Object::Machine => {}
