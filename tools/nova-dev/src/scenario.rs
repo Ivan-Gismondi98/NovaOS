@@ -2974,7 +2974,11 @@ pub(crate) const ALL: &[Scenario] = &[
         processor: Processor::Modern,
         processors: 3,
         exit_code: KERNEL_SUCCESS,
-        messages: &["Thread provati", KERNEL_FINISHED],
+        messages: &[
+            "Il disco non ferma gli altri thread",
+            "Thread provati",
+            KERNEL_FINISHED,
+        ],
     },
     Scenario {
         name: "grafica",

@@ -668,7 +668,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
-- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux. Siti veri e un computer vero sono da provare.
+- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux, ma la scrittura non si ferma più mentre altri programmi usano il disco. Siti veri e video si aprono in QEMU su un computer Windows; un computer fisico è da provare.
 
 ![Brave in NOVA OS: la sua pagina interna indica quali protezioni sono attive](docs/design/prototipo/nova-os-brave.jpg)
 

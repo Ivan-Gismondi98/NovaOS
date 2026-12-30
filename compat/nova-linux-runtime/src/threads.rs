@@ -16,6 +16,7 @@ use nova_linux_signals::bit;
 use nova_rt::ipc::{self, Handle, SHORT_WAIT, wait};
 use nova_rt::thread;
 
+use crate::disk::{Expected, Turn};
 use crate::files::Open;
 use crate::sockets::Waited;
 
@@ -33,6 +34,8 @@ pub(crate) struct ThreadState {
     /// Base di `fs`, con cui il programma raggiunge i dati del thread.
     pub(crate) data: u64,
     pub(crate) progress: Progress,
+    /// Ciò che la chiamata in corso ha già chiesto al servizio dei file.
+    pub(crate) turn: Turn,
     /// Il programma riprende da un punto qualsiasi, dove usa anche i registri che una chiamata può cambiare.
     pub(crate) is_exact: bool,
     /// Scadenza già indicata al kernel, vedere `Linux::arm`.
@@ -151,6 +154,8 @@ pub(crate) enum Event {
     Shared(u64, u32, Arc<AtomicU32>),
     /// La fine di un nuovo processo rappresentato da un altro thread.
     Join(u32),
+    /// Una risposta del servizio dei file. Come su Linux, un segnale non la interrompe.
+    Disk(Expected),
 }
 
 pub(crate) struct Pause {
@@ -223,6 +228,10 @@ impl Pause {
                 if thread::wait(word, *value, rest).is_ok() {
                     flag.store(WOKEN, Ordering::Release);
                 }
+            }
+            Event::Disk(expected) => {
+                let channel = expected.channel.iter().map(|channel| &channel.0);
+                self.wait_all(channel.chain([&expected.waker.0]));
             }
             Event::Join(seen) => drop(thread::wait(&JOINS, *seen, rest)),
         }

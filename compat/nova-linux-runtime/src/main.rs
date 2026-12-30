@@ -14,6 +14,7 @@ mod calls;
 mod clocks;
 mod consoles;
 mod dialogs;
+mod disk;
 mod files;
 mod link;
 mod load;
