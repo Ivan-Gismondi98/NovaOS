@@ -342,6 +342,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
+        Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
@@ -536,6 +537,7 @@ pub(crate) fn boot(
             volume::check_download(&work_dir.0)?;
             volume::check_engine_programs(&work_dir.0)?;
         }
+        Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::BrowserVideo) => sound::check_video(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
@@ -896,6 +898,7 @@ fn qemu_args(
                 | Script::BrowserSites
                 | Script::BrowserVideo
                 | Script::BrowserFaults
+                | Script::BrowserHistory
                 | Script::Tools,
             ),
         ) => "2048",

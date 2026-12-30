@@ -34,6 +34,14 @@ pub(crate) const PROGRAMS: Kind = Kind {
     most: MAX_PROGRAMS,
 };
 
+/// Byte della cronologia.
+pub(crate) const MAX_HISTORY: usize = 2 << 20;
+pub(crate) const HISTORY: Kind = Kind {
+    name: "cronologia",
+    context: b"nova-browser cronologia 1",
+    most: MAX_HISTORY,
+};
+
 /// Riempie di byte casuali.
 pub type Random = Box<dyn FnMut(&mut [u8]) -> io::Result<()>>;
 
