@@ -69,6 +69,8 @@ impl Area {
 enum Step {
     /// Il dispositivo sta ricevendo il proprio indirizzo.
     Address { end: Duration },
+    /// I canali sono fermi, ma il controller potrebbe non averlo ancora visto.
+    Stop { start: Duration },
     /// I canali non sono più negli elenchi, ma il controller potrebbe usarli ancora.
     Release { start: Duration },
 }
@@ -321,16 +323,21 @@ impl<H: Host> Engine<H> {
                 if !self.is_known(slot) {
                     return self.complete(address, slot, false);
                 }
-                for index in 0..MAX_CHANNELS {
-                    if self.belongs(index, slot) {
-                        self.host.remove(self.channels, index);
+                let mut must_wait = false;
+                for channel in self.channels.iter().flatten() {
+                    if channel.slot == slot {
+                        must_wait |= self.host.stop(&channel.queue);
                     }
                 }
-                self.host.release();
+                let step = if must_wait {
+                    Step::Stop { start: now }
+                } else {
+                    self.remove_channels(slot, now)
+                };
                 self.pending = Some(Pending {
                     work: address,
                     slot,
-                    step: Step::Release { start: now },
+                    step,
                 });
                 return;
             }
@@ -374,6 +381,12 @@ impl<H: Host> Engine<H> {
                     self.complete(work, slot, false);
                 }
             }
+            Step::Stop { start } => {
+                if now.saturating_sub(start) >= FRAME_END {
+                    let step = self.remove_channels(slot, now);
+                    self.pending = Some(Pending { work, slot, step });
+                }
+            }
             Step::Release { start } => {
                 let elapsed = now.saturating_sub(start);
                 let is_released = self.host.is_released() || elapsed >= RELEASE_TIMEOUT;
@@ -391,6 +404,17 @@ impl<H: Host> Engine<H> {
                 self.complete(work, slot, true);
             }
         }
+    }
+
+    /// Toglie dagli elenchi i canali di un dispositivo.
+    fn remove_channels(&mut self, slot: u8, now: Duration) -> Step {
+        for index in 0..MAX_CHANNELS {
+            if self.belongs(index, slot) {
+                self.host.remove(self.channels, index);
+            }
+        }
+        self.host.release();
+        Step::Release { start: now }
     }
 
     fn is_known(&self, slot: u8) -> bool {

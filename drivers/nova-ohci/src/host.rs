@@ -106,6 +106,12 @@ impl Host for Ohci {
         set_next_of(&anchor, queue.address);
     }
 
+    /// Una coda saltata conclude anche il pacchetto in corso: toglierla subito lo lascerebbe in sospeso.
+    fn stop(&self, queue: &OhciQueue) -> bool {
+        queue.skip();
+        true
+    }
+
     fn remove(&self, channels: &[Option<Channel<OhciQueue>>], index: usize) {
         let Some(removed) = channels.get(index).and_then(Option::as_ref) else {
             return;

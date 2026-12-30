@@ -44,6 +44,10 @@ pub trait Host {
 
     /// Aggiunge una coda appena creata. `interval` è l'esponente di 2 in unità di 125 microsecondi.
     fn insert(&self, queue: &Self::Queue, transfer: Transfer, interval: u32);
+    /// Ferma una coda prima di toglierla. Vero se il controller se ne accorge solo dal millisecondo successivo.
+    fn stop(&self, _queue: &Self::Queue) -> bool {
+        false
+    }
     /// Toglie la coda in questa posizione. Il controller può usarla ancora per poco.
     fn remove(&self, channels: &[Option<Channel<Self::Queue>>], index: usize);
     /// Chiede di dimenticare le code tolte.

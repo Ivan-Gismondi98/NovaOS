@@ -5,6 +5,7 @@ extern crate std;
 use core::ptr::NonNull;
 use core::time::Duration;
 use std::boxed::Box;
+use std::collections::HashSet;
 use std::vec;
 use std::vec::Vec;
 
@@ -74,6 +75,8 @@ struct Machine {
     done: u32,
     /// Elenchi letti in questo millisecondo.
     is_paused: bool,
+    /// Code con un pacchetto senza risposta.
+    waiting: HashSet<usize>,
 }
 
 impl Machine {
@@ -108,6 +111,7 @@ impl Machine {
             packets: Vec::new(),
             done: 0,
             is_paused: false,
+            waiting: HashSet::new(),
         }
     }
 
@@ -171,6 +175,7 @@ impl Machine {
         let device: u32 = memory.read(start);
         for _ in 0..30 {
             let (tail, head): (u32, u32) = (memory.read(start + 4), memory.read(start + 8));
+            self.waiting.remove(&start);
             if device & 1 << 14 != 0 || head & 1 != 0 || head & !0xf == tail & !0xf {
                 return false;
             }
@@ -211,6 +216,7 @@ impl Machine {
                     // Ciò che è già passato resta scritto nel trasferimento.
                     Answer::Wait => {
                         assert_eq!(done, 0, "la prova non prevede attese a metà");
+                        self.waiting.insert(start);
                         return true;
                     }
                     Answer::Stall => break 4,
@@ -521,7 +527,9 @@ fn listens_and_forgets_a_device() {
     );
     // SAFETY: come sopra.
     unsafe { listened.push(Work::transfer(BUFFER, 8)) };
-    is_done(&machine.command(Command::DisableSlot { slot: 1 }, &mut |_| Answer::Silence));
+    is_done(&machine.command(Command::DisableSlot { slot: 1 }, &mut |_| Answer::Wait));
+    // La coda si ferma prima di toglierla, altrimenti il pacchetto resta in sospeso.
+    assert!(machine.waiting.is_empty(), "pacchetto in sospeso");
     assert!(machine.is_paused, "elenchi letti mentre si toglieva");
     for frame in 0..32 {
         machine.run(frame, &mut |packet| panic!("ancora in uso: {packet:?}"));

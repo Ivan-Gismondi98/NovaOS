@@ -52,6 +52,13 @@ impl OhciQueue {
         set_next_of(&self.memory, next);
     }
 
+    /// Il controller non la esegue più.
+    pub(crate) fn skip(&self) {
+        let value: u32 = self.memory.read(DEVICE);
+        self.memory.write(DEVICE, value | SKIP);
+        fence(Ordering::SeqCst);
+    }
+
     fn part_address(&self, part: usize) -> u32 {
         self.address + (SIZE * (part + 1)) as u32
     }

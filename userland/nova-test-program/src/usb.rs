@@ -127,30 +127,35 @@ pub(crate) fn use_usb_disks(handle: u64) {
     let _ = nova_rt::log("Errori della chiavetta provati");
     keep_apart(&session, &disk);
     let _ = nova_rt::log("Chiavetta da rallentare");
-    use_keyboard_meanwhile(&mut reader, &disk);
-
-    disk.expect(Request::Flush, reply::DONE);
-    // Senza client il disco torna disponibile.
-    drop(disk);
-    let disk = loop {
-        if let Some(disk) = finder.take() {
-            break Disk::new(disk);
-        }
-        nova_rt::yield_now();
-    };
-    disk.expect_content(WRITTEN, REWRITTEN);
-    let _ = nova_rt::log("Chiavetta da togliere");
-    // Qualunque richiesta sia in corso, il canale si chiude.
-    loop {
-        disk.begin(Request::Read(transfer(&(0..64), 0)));
-        match disk.channel.receive(&mut [], LIMIT) {
-            Ok(received) if matches!(received.kind, reply::DONE | reply::FAILED) => {}
-            Err(CallError::Closed) => break,
-            _ => panic!("risposta errata"),
-        }
-        let closed = disk.channel.receive(&mut [], NOW).err();
-        if closed == Some(CallError::Closed) {
-            break;
+    // Un controller OHCI, che si riconosce dall'interfaccia, in QEMU esegue un solo pacchetto alla volta.
+    if ok(controller.read_configuration(8)) >> 8 & 0xff == 0x10 {
+        give_up_disk(&mut reader, &disk);
+        let _ = nova_rt::log("Chiavetta da togliere");
+    } else {
+        use_keyboard_meanwhile(&mut reader, &disk);
+        disk.expect(Request::Flush, reply::DONE);
+        // Senza client il disco torna disponibile.
+        drop(disk);
+        let disk = loop {
+            if let Some(disk) = finder.take() {
+                break Disk::new(disk);
+            }
+            nova_rt::yield_now();
+        };
+        disk.expect_content(WRITTEN, REWRITTEN);
+        let _ = nova_rt::log("Chiavetta da togliere");
+        // Qualunque richiesta sia in corso, il canale si chiude.
+        loop {
+            disk.begin(Request::Read(transfer(&(0..64), 0)));
+            match disk.channel.receive(&mut [], LIMIT) {
+                Ok(received) if matches!(received.kind, reply::DONE | reply::FAILED) => {}
+                Err(CallError::Closed) => break,
+                _ => panic!("risposta errata"),
+            }
+            let closed = disk.channel.receive(&mut [], NOW).err();
+            if closed == Some(CallError::Closed) {
+                break;
+            }
         }
     }
     let _ = nova_rt::log("Chiavetta tolta");
@@ -194,8 +199,8 @@ fn keep_apart(session: &Session, disk: &Disk) {
     }
 }
 
-/// Mentre il disco è fermo la tastiera funziona, e la richiesta poi riesce.
-fn use_keyboard_meanwhile(reader: &mut Reader, disk: &Disk) {
+/// Legge finché il disco smette di rispondere.
+fn wait_stop(reader: &mut Reader, disk: &Disk) {
     reader.expect(&[key(B, true)]);
     reader.expect(&[key(B, false)]);
     let read = Request::Read(transfer(&(0..64), 0));
@@ -209,6 +214,26 @@ fn use_keyboard_meanwhile(reader: &mut Reader, disk: &Disk) {
         }
     }
     let _ = nova_rt::log("Chiavetta ferma");
+}
+
+/// Il driver rinuncia al disco fermo, e la tastiera torna a funzionare.
+fn give_up_disk(reader: &mut Reader, disk: &Disk) {
+    wait_stop(reader, disk);
+    reader.expect(&[key(A, true)]);
+    reader.expect(&[key(A, false)]);
+    let _ = nova_rt::log("Tastiera provata con la chiavetta ferma");
+    loop {
+        match disk.channel.receive(&mut [], LIMIT) {
+            Ok(received) if received.kind == reply::FAILED => {}
+            Err(CallError::Closed) => break,
+            _ => panic!("risposta errata"),
+        }
+    }
+}
+
+/// Mentre il disco è fermo la tastiera funziona, e la richiesta poi riesce.
+fn use_keyboard_meanwhile(reader: &mut Reader, disk: &Disk) {
+    wait_stop(reader, disk);
     reader.expect(&[key(A, true)]);
     reader.expect(&[key(A, false)]);
     let answer = disk.channel.receive(&mut [], NOW).err();
