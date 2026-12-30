@@ -15,4 +15,4 @@ mod view;
 pub use chooser::{Chooser, Owner};
 #[cfg(target_os = "nova")]
 pub use system::{Client, options};
-pub use view::{MINIMUM, SAVE_TITLE, SIZE, TITLE};
+pub use view::{FOLDER_TITLE, MINIMUM, SAVE_TITLE, SIZE, TITLE};

@@ -7,8 +7,10 @@ mod drawing;
 mod files;
 mod locks;
 mod network;
+mod news;
 mod processes;
 mod pulse;
+mod shared;
 mod signals;
 mod sound;
 mod threads;
@@ -74,9 +76,22 @@ fn main() -> ExitCode {
             check_memory();
             files::check().unwrap();
             processes::check().unwrap();
+            shared::check().unwrap();
+            news::check().unwrap();
             locks::check().unwrap();
             check_errors();
             println!("Programma Linux provato");
+            ExitCode::SUCCESS
+        }
+        Some("comune") => match arguments.get(2) {
+            Some(file) => shared::act(file).unwrap(),
+            None => {
+                shared::check().unwrap();
+                ExitCode::SUCCESS
+            }
+        },
+        Some("notizie") => {
+            news::check().unwrap();
             ExitCode::SUCCESS
         }
         Some("figlio") => processes::act(&arguments[2..]).unwrap(),

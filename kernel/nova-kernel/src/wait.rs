@@ -77,8 +77,8 @@ impl AddressWaiters {
         result
     }
 
-    /// Risveglia al massimo `limit` thread in attesa all'indirizzo.
-    pub(crate) fn wake(&self, address: u64, limit: usize) {
+    /// Risveglia al massimo `limit` thread in attesa all'indirizzo, e ne restituisce il numero.
+    pub(crate) fn wake(&self, address: u64, limit: usize) -> usize {
         // Il programma può aver cambiato il valore con una scrittura che questo processore non ha ancora reso
         // visibile agli altri.
         fence(Ordering::SeqCst);
@@ -100,6 +100,7 @@ impl AddressWaiters {
                 }
             }
         }
+        limit - left
     }
 }
 

@@ -27,6 +27,8 @@ pub(crate) const OPEN_PATH: u32 = 9;
 pub(crate) const SAVE_PATH: u32 = 10;
 /// L'utente ha scelto. Dati: il percorso dalla cartella dei documenti.
 pub(crate) const PATH: u32 = 11;
+/// Come [`OPEN_PATH`], per una cartella dei documenti. Nessun dato.
+pub(crate) const FOLDER_PATH: u32 = 12;
 /// Byte di una parte, al massimo.
 pub const PART: usize = 1 << 20;
 /// Byte di un messaggio: un nome ne occupa al massimo 255, che diventano il triplo se non è in UTF-8.

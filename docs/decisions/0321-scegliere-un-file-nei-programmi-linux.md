@@ -40,7 +40,7 @@ Il componente che disegna, Mesa, ingrandisce un file in memoria di 4 KB alla vol
 
 ## Limiti
 
-- Non si sceglie una cartella, e si apre un file alla volta anche se il programma ne accetta di più.
+- Una cartella si sceglie dalla [decisione 0326](0326-file-osservati-sveglie-e-prese.md) in poi. Si apre un file alla volta anche se il programma ne accetta di più.
 - I messaggi e le domande che un programma affida a `zenity` non si mostrano.
 - Per sostituire un file esistente si usa «salva» dopo averlo aperto, non «salva con nome».
 

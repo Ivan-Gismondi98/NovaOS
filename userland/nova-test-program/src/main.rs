@@ -21,6 +21,7 @@ mod network;
 mod pipes;
 mod placed;
 mod programs;
+mod queues;
 mod random_calls;
 mod screen;
 mod services;
@@ -119,6 +120,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::Handles => succeed(ipc::use_handles),
         Behavior::Channels => succeed(ipc::use_channels),
         Behavior::Pipes => succeed(pipes::use_pipes),
+        Behavior::Queues => succeed(queues::use_queues),
         Behavior::LeaveObjects => succeed(ipc::leave_objects),
         Behavior::Serve => succeed(|| ipc::serve(handle)),
         Behavior::Request => succeed(|| ipc::request(handle, argument)),

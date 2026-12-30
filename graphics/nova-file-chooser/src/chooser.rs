@@ -66,6 +66,8 @@ pub struct Chooser {
     asker: Box<dyn Owner>,
     /// L'applicazione può già usare i documenti, e vuole sapere solo quale file.
     pub(crate) wants_path: bool,
+    /// Vuole una cartella: si sceglie quella aperta.
+    pub(crate) wants_folder: bool,
     /// L'applicazione riceve il file a parti.
     is_in_parts: bool,
     /// File da consegnare a parti.
@@ -99,6 +101,7 @@ impl Chooser {
     ) -> Self {
         let is_in_parts = matches!(request, Request::OpenParts(_));
         let wants_path = request.wants_path();
+        let wants_folder = matches!(request, Request::FolderPath);
         // Un file da creare: lo scrive l'applicazione.
         let request = match request {
             Request::SavePath(name) => Request::Save(Chosen {
@@ -111,7 +114,7 @@ impl Chooser {
             Request::Open(wanted) | Request::OpenParts(wanted) | Request::OpenPath(wanted) => {
                 (Some(wanted), None)
             }
-            Request::SavePath(_) => (None, None),
+            Request::SavePath(_) | Request::FolderPath => (None, None),
             Request::Save(file) => {
                 // Lo propone l'applicazione: uno che non va bene lascia il campo vuoto.
                 let proposed = Some(file.name).filter(|name| check_name(name).is_ok());
@@ -139,6 +142,7 @@ impl Chooser {
             draft,
             asker,
             wants_path,
+            wants_folder,
             is_in_parts,
             offered: None,
             items: Vec::new(),
@@ -218,7 +222,8 @@ impl Chooser {
     /// Mostra solo ciò che l'applicazione accetta, e le cartelle.
     fn show(&mut self, mut items: Vec<Item>) {
         let all = items.len();
-        items.retain(|item| item.is_folder || self.wanted.accepts(&item.name));
+        items
+            .retain(|item| item.is_folder || !self.wants_folder && self.wanted.accepts(&item.name));
         self.hidden = all - items.len();
         self.items = items;
     }
@@ -249,6 +254,9 @@ impl Chooser {
     }
 
     fn send(&mut self) {
+        if self.wants_folder {
+            self.chosen = Some(self.folder.clone());
+        }
         let Some(path) = &self.chosen else {
             return;
         };
@@ -279,6 +287,11 @@ impl Chooser {
 
     fn give_path(&mut self, path: &Path) -> Result<(), String> {
         let path = path.strip_prefix(&self.root).unwrap_or(path);
+        let path = if path == Path::new("") {
+            Path::new(".")
+        } else {
+            path
+        };
         self.asker.give_path(&path.to_string_lossy())
     }
 

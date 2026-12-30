@@ -12,9 +12,7 @@ use nova_rt::memory::SharedMemory;
 use nova_rt::pipe::{Reader, Writer};
 
 use crate::files::Source;
-
-/// Descrizione di un file aperto, vedere `Files::inheritance`, con l'eventuale capo di un flusso.
-pub(crate) type Inherited = (Vec<u8>, Option<Handle>);
+use crate::link::Carried;
 
 pub(crate) struct Environment {
     pub(crate) arguments: Vec<Vec<u8>>,
@@ -22,10 +20,10 @@ pub(crate) struct Environment {
     /// Percorso assoluto e canale.
     pub(crate) folders: Vec<(Vec<u8>, Channel)>,
     pub(crate) directory: Vec<u8>,
-    /// File aperti da un altro programma per Linux, con il loro numero.
-    pub(crate) inherited: Vec<Inherited>,
+    /// File aperti da un altro programma per Linux, vedere `Files::inheritance`.
+    pub(crate) inherited: Vec<Carried>,
     /// Stato del programma, se questo processo è la copia di un altro. Vedere `Linux::fork`.
-    pub(crate) state: Vec<u8>,
+    pub(crate) state: Vec<u64>,
     /// Servizio di rete, se il programma può usarlo.
     pub(crate) network: Option<Network>,
     /// Servizio audio, se il computer lo ha.
@@ -82,9 +80,19 @@ impl Environment {
                 Kind::Error => streams[2] = Source::Writer(Writer(handle?)),
                 Kind::End => return Some(environment),
                 Kind::Directory => environment.directory = data,
-                Kind::State => environment.state = data,
+                Kind::State => {
+                    let words = data.as_chunks().0.iter();
+                    environment.state = words.map(|word| u64::from_le_bytes(*word)).collect();
+                }
                 Kind::Signals => environment.signals.push(handle?),
-                Kind::File => environment.inherited.push((data, handle)),
+                // Senza una descrizione è un altro handle dello stesso file.
+                Kind::File if data.is_empty() => {
+                    (environment.inherited.last_mut()?.handles).push(handle?);
+                }
+                Kind::File => environment.inherited.push(Carried {
+                    data,
+                    handles: handle.into_iter().collect(),
+                }),
                 Kind::Service if data == SERVICE.as_bytes() => {
                     environment.network = Some(Network(Channel(handle?)));
                 }

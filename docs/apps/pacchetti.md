@@ -117,7 +117,7 @@ I testi non li usano ancora: è la seconda tappa della [decisione 0252](../decis
 
 - Tutto si controlla prima dell'uso: prima la firma, poi ogni file mentre si legge.
 - Un pacchetto non contiene comandi da eseguire durante l'installazione, collegamenti o percorsi che escono dalla cartella.
-- Al massimo 4096 file e 16 GiB.
+- Al massimo 16.384 file e 16 GiB.
 
 **La firma dimostra chi ha prodotto il pacchetto e che nessuno lo ha alterato. Non dimostra che l'applicazione sia affidabile.**
 
