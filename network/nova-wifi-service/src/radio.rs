@@ -9,7 +9,7 @@ use nova_radio::{
 };
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle, Message, Received};
-use nova_wifi::Reception;
+use nova_wifi::{HighRates, Reception};
 
 /// Il driver risponde subito. Se si blocca viene sostituito.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(3));
@@ -23,6 +23,7 @@ pub(crate) struct Radio {
     port: Port,
     pub(crate) address: [u8; 6],
     pub(crate) channels: Vec<u8>,
+    pub(crate) high_rates: Option<HighRates>,
     tuned: Option<u8>,
     own: Option<[u8; 6]>,
 }
@@ -47,6 +48,11 @@ impl Radio {
         Some(Self {
             address: description.address,
             channels: description.channels.into(),
+            high_rates: description.high_rates.map(|it| HighRates {
+                streams: it.streams,
+                has_short_interval: it.has_short_interval,
+                aggregation: it.aggregation,
+            }),
             channel,
             port,
             tuned: None,

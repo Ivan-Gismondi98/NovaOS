@@ -27,6 +27,7 @@ nova-exfat-image = { path = "../../tools/nova-exfat-image" }
 nova-ntfs = { path = "../../storage/nova-ntfs" }
 nova-ntfs-image = { path = "../../tools/nova-ntfs-image" }
 nova-ext4-check = { path = "../../storage/nova-ext4-check" }
+nova-encrypted-volume = { path = "../../storage/nova-encrypted-volume" }
 nova-fat = { path = "../../storage/nova-fat" }
 nova-file-protocol = { path = "../../storage/nova-file-protocol" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
@@ -68,6 +69,7 @@ nova-usb-storage = { path = "../../drivers/nova-usb-storage" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-volumes = { path = "../../storage/nova-volumes" }
 rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+sha2 = { version = "0.11.3", default-features = false }
 
 [lints]
 workspace = true

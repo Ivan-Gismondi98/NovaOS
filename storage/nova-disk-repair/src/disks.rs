@@ -10,7 +10,6 @@ use std::time::Duration;
 use nova_block_client::RemoteDisk;
 use nova_external_disks::{Error, ExternalDisks, Id, Refusal, State, Volume};
 use nova_rt::ipc::Channel;
-use nova_vfs::{Disk, DiskError};
 
 use crate::Places;
 use crate::protocol::{Destination, Failure, Target};
@@ -75,7 +74,7 @@ impl System {
         Ok(None)
     }
 
-    fn take_volume(&mut self, volume: &Volume) -> Result<Partition, Failure> {
+    fn take_volume(&mut self, volume: &Volume) -> Result<RemoteDisk, Failure> {
         let repair = self.disks.repair(volume).map_err(convert)?;
         let disk = RemoteDisk::new(repair.partition).map_err(|_| Failure::Disk)?;
         self.taken = Some(Taken {
@@ -83,7 +82,7 @@ impl System {
             id: volume.id,
             _end: repair.end,
         });
-        Ok(Partition(disk))
+        Ok(disk)
     }
 }
 
@@ -91,21 +90,21 @@ fn convert(error: Error) -> Failure {
     match error {
         Error::Refused(Refusal::Missing) => Failure::Missing,
         Error::Refused(Refusal::Busy | Refusal::Limit) => Failure::Busy,
-        Error::Refused(Refusal::Unsupported) => Failure::Unsupported,
+        Error::Refused(Refusal::Unsupported | Refusal::Locked) => Failure::Unsupported,
         Error::Refused(Refusal::Request) => Failure::Request,
         Error::Refused(Refusal::Failed | Refusal::Table) | Error::Unavailable => Failure::Disk,
     }
 }
 
 impl Places for System {
-    type Disk = Partition;
+    type Disk = RemoteDisk;
 
-    fn take(&mut self, target: &Target) -> Result<Partition, Failure> {
+    fn take(&mut self, target: &Target) -> Result<RemoteDisk, Failure> {
         let volume = self.find(target)?;
         self.take_volume(&volume)
     }
 
-    fn extend(&mut self, disk: Partition, sectors: u64) -> Result<Partition, Failure> {
+    fn extend(&mut self, disk: RemoteDisk, sectors: u64) -> Result<RemoteDisk, Failure> {
         let id = self.taken.take().ok_or(Failure::Request)?.id;
         drop(disk);
         let end = nova_rt::now() + RELEASE_TIMEOUT;
@@ -170,34 +169,5 @@ impl Places for System {
 
     fn reports(&self) -> PathBuf {
         DOCUMENTS.into()
-    }
-}
-
-/// Partizione da riparare.
-pub struct Partition(RemoteDisk);
-
-impl Disk for Partition {
-    fn sectors(&self) -> u64 {
-        self.0.description().sectors
-    }
-
-    fn is_read_only(&self) -> bool {
-        self.0.description().read_only
-    }
-
-    fn block(&self) -> u32 {
-        self.0.description().block
-    }
-
-    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), DiskError> {
-        self.0.read(sector, target).map_err(|_| DiskError)
-    }
-
-    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), DiskError> {
-        self.0.write(sector, source).map_err(|_| DiskError)
-    }
-
-    fn flush(&mut self) -> Result<(), DiskError> {
-        self.0.flush().map_err(|_| DiskError)
     }
 }

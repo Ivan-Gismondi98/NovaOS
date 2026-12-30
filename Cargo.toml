@@ -177,6 +177,7 @@ members = [
     "storage/nova-backup-control",
     "storage/nova-disk-format",
     "storage/nova-disk-repair",
+    "storage/nova-encrypted-volume",
     "storage/nova-volume-name",
     "storage/nova-ext4-check",
     "storage/nova-external-disks",
@@ -209,6 +210,7 @@ members = [
     "userland/nova-packages-test",
     "userland/nova-getrandom",
     "userland/nova-permissions-test",
+    "userland/nova-processor-aes",
     "userland/nova-program",
     "userland/nova-rt",
     "userland/nova-rescue-test",
@@ -310,6 +312,15 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.nova-file-server]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.nova-encrypted-volume]
+opt-level = 3
+
+[profile.dev.package.nova-processor-aes]
 opt-level = 3
 
 [profile.dev.package.nova-sealed-volume]

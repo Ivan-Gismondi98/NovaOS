@@ -1,0 +1,17 @@
+[package]
+name = "nova-processor-aes"
+description = "AES-256 con le istruzioni del processore, per i programmi compilati senza registri vettoriali"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+zeroize = { version = "1.9.2", default-features = false }
+
+[dev-dependencies]
+aes = { version = "0.9.4", default-features = false }
+
+[lints]
+workspace = true

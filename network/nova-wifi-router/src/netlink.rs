@@ -12,7 +12,16 @@ const GET_FAMILY: u8 = 3;
 const FAMILY_ID: u16 = 1;
 const FAMILY_NAME: u16 = 2;
 const IS_REQUEST: u16 = 1;
+const WANTS_ANSWER: u16 = 4;
+const IS_NESTED: u16 = 0x8000;
 const HEADER: usize = 20;
+
+/// Comando e campi di `nl80211`, con cui Linux configura il Wi-Fi.
+const SET_SENDING_RATES: u8 = 57;
+const INTERFACE: u16 = 3;
+const SENDING_RATES: u16 = 90;
+const BAND_2_4: u16 = 0;
+const HIGH_RATES: u16 = 2;
 
 /// Comandi e campi di `mac80211_hwsim`.
 const REGISTER: u8 = 1;
@@ -27,6 +36,10 @@ const SIGNAL: u16 = 6;
 const RATES: u16 = 7;
 const COOKIE: u16 = 8;
 const FREQUENCY: u16 = 19;
+const RATE_FLAGS: u16 = 21;
+/// La velocità è una di 802.11n, e la pausa tra i simboli è quella breve.
+const IS_HIGH: u16 = 1 << 3;
+const IS_SHORT: u16 = 1 << 7;
 /// L'altra parte ha confermato il messaggio.
 const IS_CONFIRMED: u32 = 4;
 
@@ -78,9 +91,89 @@ fn fields(mut data: &[u8]) -> Vec<(u16, &[u8])> {
     list
 }
 
+/// Un canale verso una famiglia di messaggi, e il suo numero.
+fn connect(name: &[u8]) -> io::Result<(File, u16)> {
+    // SAFETY: la chiamata non usa memoria di questo programma.
+    let socket = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::NETLINK_GENERIC,
+        )
+    };
+    let socket = check(socket.into())? as i32;
+    // SAFETY: il descrittore è appena stato creato e nessun altro lo usa.
+    let mut socket = unsafe { File::from_raw_fd(socket) };
+    let mut question = Vec::new();
+    field(&mut question, FAMILY_NAME, name);
+    write(&mut socket, CONTROL, IS_REQUEST, GET_FAMILY, &question)?;
+    let mut buffer = vec![0; 1 << 16];
+    let length = socket.read(&mut buffer)?;
+    let family = fields(buffer.get(HEADER..length).unwrap_or_default())
+        .into_iter()
+        .find_map(|(kind, content)| (kind == FAMILY_ID).then_some(content));
+    let family = family.and_then(|content| content.try_into().ok());
+    let family = u16::from_ne_bytes(family.ok_or(io::ErrorKind::NotFound)?);
+    Ok((socket, family))
+}
+
+fn write(
+    socket: &mut File,
+    family: u16,
+    flags: u16,
+    command: u8,
+    content: &[u8],
+) -> io::Result<()> {
+    let mut message = Vec::new();
+    message.extend((HEADER as u32 + content.len() as u32).to_ne_bytes());
+    message.extend(family.to_ne_bytes());
+    message.extend(flags.to_ne_bytes());
+    message.extend([0; 8]);
+    message.extend([command, 1, 0, 0]);
+    message.extend(content);
+    socket.write_all(&message)
+}
+
+/// Fissa una velocità di 802.11n per ciò che un'interfaccia trasmette, come `iw set bitrates`. Linux la usa solo verso chi
+/// ha dichiarato di saperla ricevere: agli altri continua a inviare con quelle di base.
+///
+/// Da solo Linux proverebbe le velocità e ne misurerebbe l'esito, ma dei messaggi a gruppi `mac80211_hwsim` non lo
+/// riferisce: resterebbe alla più lenta.
+pub(crate) fn fix_rate(interface: &str, rate: u8) -> io::Result<()> {
+    let (mut socket, family) = connect(b"nl80211\0")?;
+    let index = std::fs::read_to_string(format!("/sys/class/net/{interface}/ifindex"))?;
+    let index: u32 = index.trim().parse().map_err(io::Error::other)?;
+    let mut rates = Vec::new();
+    field(&mut rates, HIGH_RATES, &[rate]);
+    let mut band = Vec::new();
+    field(&mut band, BAND_2_4 | IS_NESTED, &rates);
+    let mut content = Vec::new();
+    field(&mut content, INTERFACE, &index.to_ne_bytes());
+    field(&mut content, SENDING_RATES | IS_NESTED, &band);
+    write(
+        &mut socket,
+        family,
+        IS_REQUEST | WANTS_ANSWER,
+        SET_SENDING_RATES,
+        &content,
+    )?;
+    // Dopo l'intestazione c'è l'esito: zero, o un errore con il segno meno.
+    let mut answer = [0; 1 << 12];
+    let length = socket.read(&mut answer)?;
+    match answer[..length].get(16..20) {
+        Some(&[a, b, c, d]) => match i32::from_ne_bytes([a, b, c, d]) {
+            0 => Ok(()),
+            error => Err(io::Error::from_raw_os_error(-error)),
+        },
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
 /// Un messaggio trasmesso dal router.
 pub(crate) struct Sent {
     pub(crate) channel: u8,
+    /// Velocità di 802.11n scelta da Linux e pausa breve, se ne ha usata una.
+    pub(crate) rate: Option<(u8, bool)>,
     pub(crate) frame: Vec<u8>,
 }
 
@@ -95,33 +188,13 @@ pub(crate) struct Air {
 
 impl Air {
     pub(crate) fn open() -> io::Result<Self> {
-        // SAFETY: la chiamata non usa memoria di questo programma.
-        let socket = unsafe {
-            libc::socket(
-                libc::AF_NETLINK,
-                libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-                libc::NETLINK_GENERIC,
-            )
-        };
-        let socket = check(socket.into())? as i32;
-        // SAFETY: il descrittore è appena stato creato e nessun altro lo usa.
-        let socket = unsafe { File::from_raw_fd(socket) };
+        let (socket, family) = connect(b"MAC80211_HWSIM\0")?;
         let mut air = Self {
             socket,
-            family: CONTROL,
+            family,
             radio: None,
             channel: 0,
         };
-        let mut question = Vec::new();
-        field(&mut question, FAMILY_NAME, b"MAC80211_HWSIM\0");
-        air.write(GET_FAMILY, &question)?;
-        let mut buffer = vec![0; 1 << 16];
-        let length = air.socket.read(&mut buffer)?;
-        let family = fields(buffer.get(HEADER..length).unwrap_or_default())
-            .into_iter()
-            .find_map(|(kind, content)| (kind == FAMILY_ID).then_some(content));
-        let family = family.and_then(|content| content.try_into().ok());
-        air.family = u16::from_ne_bytes(family.ok_or(io::ErrorKind::NotFound)?);
         air.write(REGISTER, &[])?;
         Ok(air)
     }
@@ -131,14 +204,7 @@ impl Air {
     }
 
     fn write(&mut self, command: u8, content: &[u8]) -> io::Result<()> {
-        let mut message = Vec::new();
-        message.extend((HEADER as u32 + content.len() as u32).to_ne_bytes());
-        message.extend(self.family.to_ne_bytes());
-        message.extend(IS_REQUEST.to_ne_bytes());
-        message.extend([0; 8]);
-        message.extend([command, 1, 0, 0]);
-        message.extend(content);
-        self.socket.write_all(&message)
+        write(&mut self.socket, self.family, IS_REQUEST, command, content)
     }
 
     /// Attende un messaggio del router e gli conferma che è arrivato. `None` se era altro.
@@ -165,6 +231,12 @@ impl Air {
         let (Some(flags), Some(frequency)) = (number(FLAGS), number(FREQUENCY)) else {
             return Ok(None);
         };
+        // Per ogni tentativo un numero e due byte di indicazioni. Conta il primo.
+        let rate = find(RATE_FLAGS).and_then(<[u8]>::first_chunk);
+        let rate = rate.and_then(|&[index, low, high]| {
+            let flags = u16::from_ne_bytes([low, high]);
+            (flags & IS_HIGH != 0).then_some((index, flags & IS_SHORT != 0))
+        });
         let mut rates = rates.to_vec();
         // Trasmesso una volta sola, alla prima velocità.
         if let Some(count) = rates.get_mut(1) {
@@ -181,6 +253,7 @@ impl Air {
         self.write(DELIVERED, &answer)?;
         Ok(Some(Sent {
             channel: self.channel,
+            rate,
             frame: frame.to_vec(),
         }))
     }

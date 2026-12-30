@@ -85,15 +85,17 @@ impl Receiver {
 
     /// Dati di un messaggio autentico e nuovo.
     pub(crate) fn open(&mut self, frame: &Frame<'_>) -> Option<Vec<u8>> {
+        let (number, data) = self.read(frame)?;
+        self.accept(place(frame), number).then_some(data)
+    }
+
+    /// Numero e dati di un messaggio autentico. Prima di usarlo va accettato con [`Self::accept`], quando tutti quelli
+    /// inviati prima sono arrivati: qui si scarta solo ciò che è già certamente vecchio.
+    pub(crate) fn read(&self, frame: &Frame<'_>) -> Option<(u64, Vec<u8>)> {
         let ([n0, n1, _, _, n2, n3, n4, n5], rest) = frame.body.split_first_chunk::<PREFIX>()?;
         let (data, code) = rest.split_last_chunk::<CODE>()?;
         let number = u64::from_be_bytes([0, 0, *n5, *n4, *n3, *n2, *n1, *n0]);
-        let last = &mut self.last[if frame.kind() == MANAGEMENT {
-            16
-        } else {
-            usize::from(frame.quality.unwrap_or(0) & 0xf)
-        }];
-        if number <= *last {
+        if number <= self.last[place(frame)] {
             return None;
         }
         let mut data = data.to_vec();
@@ -105,8 +107,25 @@ impl Receiver {
                 code.into(),
             )
             .ok()?;
-        *last = number;
-        Some(data)
+        Some((number, data))
+    }
+
+    /// Vero se il numero è nuovo per quella priorità. Da qui in poi non lo è più.
+    pub(crate) fn accept(&mut self, priority: usize, number: u64) -> bool {
+        let is_new = number > self.last[priority];
+        if is_new {
+            self.last[priority] = number;
+        }
+        is_new
+    }
+}
+
+/// Posto dell'ultimo numero visto, in [`Receiver`].
+fn place(frame: &Frame<'_>) -> usize {
+    if frame.kind() == MANAGEMENT {
+        16
+    } else {
+        frame.priority()
     }
 }
 
