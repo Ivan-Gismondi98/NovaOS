@@ -49,6 +49,7 @@ use crate::shell;
 
 /// Indirizzi con cui il computer si presenta a una rete: uno solo per lei, e quello della scheda.
 const OWN_ADDRESS: [u8; 6] = [0x02, 0x4e, 0x4f, 0x56, 0x41, 0x01];
+pub(crate) const OWN_ADDRESS_TEXT: &str = "Indirizzo 02:4E:4F:56:41:01";
 const CARD_ADDRESS: [u8; 6] = [0x52, 0x54, 0x00, 0x4e, 0x4f, 0x56];
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 

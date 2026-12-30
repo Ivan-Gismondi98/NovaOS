@@ -213,6 +213,11 @@ impl Air {
         if only_searched < 5 {
             return Err("ricerche con lo stesso indirizzo".into());
         }
+        self.check_shown()
+    }
+
+    /// L'indirizzo della scheda si vede solo nella rete per cui la prova lo sceglie.
+    fn check_shown(&self) -> Result<(), Error> {
         let mut shown = self.shown.iter().map(|router| self.routers.get(router));
         if shown.len() != 1
             || shown.next().flatten().map(Vec::as_slice) != Some(CARD_NETWORK.as_bytes())
@@ -295,13 +300,11 @@ pub(crate) fn start(
 }
 
 impl Router {
-    /// Controlla che in aria nulla di segreto sia passato in chiaro, e che l'indirizzo della scheda non si sia visto.
+    /// Controlla che in aria nulla di segreto sia passato in chiaro, e che l'indirizzo della scheda si sia visto
+    /// solo dove l'utente lo ha scelto.
     pub(crate) fn check_page(&self) -> Result<(), Error> {
         self.check_air()?;
-        if !lock(&self.air).shown.is_empty() {
-            return Err("indirizzo della scheda trasmesso".into());
-        }
-        Ok(())
+        lock(&self.air).check_shown()
     }
 
     fn check_air(&self) -> Result<(), Error> {
