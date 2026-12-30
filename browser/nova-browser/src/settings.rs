@@ -1,4 +1,4 @@
-//! Impostazioni del browser: motore di ricerca, dati dei siti e notifiche.
+//! Impostazioni del browser: motore di ricerca, dati dei siti, notifiche e Web Shield.
 
 use nova_engine_client::Site;
 use nova_ui::core::{Align, ButtonStyle, Length, Node, TextRole, WidgetId};
@@ -6,6 +6,7 @@ use nova_ui::theme::base;
 
 use crate::browser::{Browser, plain};
 use crate::choices::{SEARCHES, next_zoom};
+use crate::shield;
 
 pub const SETTINGS_LIST: WidgetId = WidgetId::new("browser.impostazioni.elenco");
 pub const SEARCH: WidgetId = WidgetId::new("browser.ricerca");
@@ -32,6 +33,7 @@ pub(crate) fn show(browser: &Browser, width: f32, scale: f32) -> Node {
         show_traces(browser),
         show_notifications(browser),
         show_zoom(browser),
+        shield::show_settings(browser),
     ]
     .concat();
     let column = Node::column(nodes)

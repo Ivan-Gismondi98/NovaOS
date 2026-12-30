@@ -29,7 +29,7 @@ use comune::Outcome;
 use nova_desktop::{End, Part};
 use nova_desktop_test::{DRAFT, FAULT, FAULTS};
 use nova_display_protocol::Shortcut;
-use nova_net_simulator::sites::{ANCIENT, HOME as HOUSE};
+use nova_net_simulator::sites::{ANCIENT, FAKE, HOME as HOUSE};
 use nova_net_simulator::tls::REFUSED;
 use nova_preferences::Applications;
 use nova_ui::core::Role;
@@ -1432,6 +1432,7 @@ fn mario_visits(session: &mut Session) -> Outcome {
     for name in REFUSED {
         open_site(session, name, "La connessione non è sicura", name)?;
     }
+    mario_shield(session)?;
     mario_file(session)?;
     mario_troubles(session)?;
     mario_choices(session)?;
@@ -1517,6 +1518,27 @@ fn mario_tabs(session: &mut Session) -> Outcome {
     session.control(W)?;
     session.browse("Ciao anna - ")?;
     session.look("una-scheda")
+}
+
+/// Un sito che conta i visitatori di un altro non lo sa, finché mario non lo permette; un nome quasi uguale a uno conosciuto
+/// si ferma prima di aprirlo.
+fn mario_shield(session: &mut Session) -> Outcome {
+    open_site(
+        session,
+        "http://negozio.prova/seguito",
+        "Nessuno ti segue - ",
+        "non-seguito",
+    )?;
+    session.click_in(Role::Button, "Web Shield: 2 richieste fermate")?;
+    session.browse("Proteggi su negozio.prova")?;
+    session.look("scudo")?;
+    session.click_in(Role::Switch, "Proteggi su negozio.prova")?;
+    session.browse("Ti hanno seguito - ")?;
+    session.look("seguito")?;
+    open_site(session, FAKE, "non è «negozio.prova»", "inganno")?;
+    session.click_in(Role::Button, "Torna indietro")?;
+    session.browse("Ti hanno seguito - ")?;
+    session.look("inganno-evitato")
 }
 
 /// Un file dato da un sito: la pagina resta, e mario sceglie dove salvarlo. Un altro non lo vuole.

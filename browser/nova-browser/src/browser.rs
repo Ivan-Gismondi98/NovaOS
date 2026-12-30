@@ -1,6 +1,6 @@
 //! Stato della finestra, e ciò che passa tra l'utente e il motore.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io;
 use std::mem;
 use std::path::PathBuf;
@@ -20,6 +20,7 @@ use nova_ui::{
     Application, Button as Pushed, ClipboardRequest, Cursor, Message, PageEvent, ScreenInfo,
     Shortcut, TransparencyCost,
 };
+use nova_web_shield::Suspicion;
 
 use crate::address::{
     HISTORY as HISTORY_ADDRESS, SETTINGS as SETTINGS_ADDRESS, Target, is_possible, lasting, parse,
@@ -40,6 +41,10 @@ use crate::safe::Safe;
 use crate::settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
     SMALLER, TRACE,
+};
+use crate::shield::{
+    Blocked, KIND, KIND_COUNT, MODE, MODE_COUNT, OPEN_ANYWAY, PLAIN_PASSWORD, PROTECT, SHIELD,
+    Shield,
 };
 use crate::view::{
     ADDRESS, ANSWER, BACK, CANCEL, CHOICE, CLEAR, CLOSE_TAB, CONFIRM, DIALOG, FAVORITE, FORWARD,
@@ -114,6 +119,8 @@ pub(crate) enum Notice {
     Missing(String),
     /// Una pagina di un sito non è arrivata.
     Lost(String, Cause),
+    /// Il nome di un sito può ingannare, e la sua pagina è stata fermata.
+    Suspect(String, Suspicion),
     /// Il motore non c'è più, o non è partito.
     Broken(&'static str),
     /// Il motore c'è, ma la pagina si è interrotta.
@@ -126,7 +133,7 @@ impl Notice {
         match self {
             Self::Broken(_) | Self::Crashed => REOPEN,
             Self::Lost(..) => RETRY,
-            Self::Missing(_) => RETURN,
+            Self::Missing(_) | Self::Suspect(..) => RETURN,
         }
     }
 }
@@ -207,6 +214,9 @@ pub(crate) struct Tab {
     /// Scheda con la pagina che ha aperto questa.
     opener: Option<u32>,
     find: Option<Find>,
+    pub(crate) blocked: Blocked,
+    /// L'utente sa già che in questa pagina una password si può leggere.
+    is_warned: bool,
 }
 
 impl Tab {
@@ -234,6 +244,8 @@ impl Tab {
             is_drawn: false,
             opener: None,
             find: None,
+            blocked: Blocked::default(),
+            is_warned: false,
         }
     }
 
@@ -249,7 +261,9 @@ impl Tab {
             Shown::Start => "Nuova scheda".into(),
             Shown::Settings => "Impostazioni".into(),
             Shown::History => "Cronologia".into(),
-            Shown::Notice(Notice::Missing(address) | Notice::Lost(address, _)) => shown(address),
+            Shown::Notice(
+                Notice::Missing(address) | Notice::Lost(address, _) | Notice::Suspect(address, _),
+            ) => shown(address),
             _ if self.waiting.is_none() && !self.page.title.is_empty() => self.page.title.clone(),
             _ if address.is_empty() => "Nuova pagina".into(),
             _ => shown(address),
@@ -318,6 +332,8 @@ pub struct Browser {
     pub(crate) start_scroll: f32,
     notifications: VecDeque<Message>,
     pub(crate) downloads: Downloads,
+    /// Si vede che cosa Web Shield ha fatto per la pagina.
+    pub(crate) is_shield_open: bool,
 }
 
 /// Un punto della pagina, che può essere fuori da essa.
@@ -385,6 +401,67 @@ impl Browser {
             start_scroll: 0.0,
             notifications: VecDeque::new(),
             downloads: Downloads::default(),
+            is_shield_open: false,
+        }
+    }
+
+    pub(crate) fn shield(&self) -> &Shield {
+        &self.choices.shield
+    }
+
+    /// Il server della pagina che si vede, se è di un sito.
+    pub(crate) fn shown_host(&self) -> Option<String> {
+        let address = &self.tab.page.address;
+        if self.tab.shown != Shown::Page
+            || self.tab.waiting.is_some()
+            || address.starts_with(pages::SITE)
+        {
+            return None;
+        }
+        server(address).map(|(server, _)| server.host)
+    }
+
+    /// Dopo un cambiamento di Web Shield, che vale per le richieste successive.
+    fn keep_shield(&mut self) {
+        let result = self.choices.save();
+        self.keep(result);
+        self.send(self.choices.shield.command());
+    }
+
+    fn switch_protection(&mut self) {
+        if let Some(host) = self.shown_host() {
+            self.choices.shield.switch(&host);
+            self.keep_shield();
+            self.is_shield_open = false;
+            if self.tab.is_loading {
+                self.reload();
+            }
+            self.reload();
+        }
+    }
+
+    /// Che cosa c'è di strano nel nome di un sito, sapendo quali l'utente ha già visitato o messo tra i preferiti.
+    fn suspicion(&self, address: &str) -> Option<Suspicion> {
+        if address.starts_with(pages::SITE) {
+            return None;
+        }
+        let (host, _) = server(address)?;
+        let mut known = BTreeSet::new();
+        self.history.collect_hosts(&mut known);
+        for favorite in self.choices.favorites() {
+            known.extend(server(&favorite.address).map(|(server, _)| server.host));
+        }
+        self.choices.shield.suspect(&host.host, &known)
+    }
+
+    /// Ferma la pagina di un sito dal nome sospetto, a cui porta un collegamento. Il motore può aver già cominciato a
+    /// chiederla.
+    fn stop_suspect(&mut self, address: &str) {
+        if let Some(suspicion) = self.suspicion(address) {
+            self.tab.is_stopped = true;
+            self.tab.is_loading = false;
+            self.stop_again();
+            self.show(Shown::Notice(Notice::Suspect(address.into(), suspicion)));
         }
     }
 
@@ -556,6 +633,7 @@ impl Browser {
             return;
         }
         self.release_keys();
+        self.is_shield_open = false;
         self.send(Command::Leave);
         // Tornando qui il motore manda un'immagine nuova.
         self.tab.page.picture = None;
@@ -692,7 +770,9 @@ impl Browser {
             Shown::Start => String::new(),
             Shown::Settings => SETTINGS_ADDRESS.into(),
             Shown::History => HISTORY_ADDRESS.into(),
-            Shown::Notice(Notice::Missing(address) | Notice::Lost(address, _)) => shown(address),
+            Shown::Notice(
+                Notice::Missing(address) | Notice::Lost(address, _) | Notice::Suspect(address, _),
+            ) => shown(address),
             _ => shown(
                 self.tab
                     .waiting
@@ -725,6 +805,7 @@ impl Browser {
 
     fn show(&mut self, shown: Shown) {
         self.tab.is_editing = false;
+        self.is_shield_open = false;
         if matches!(shown, Shown::Notice(_)) {
             if !matches!(self.tab.shown, Shown::Notice(_)) {
                 self.tab.before = mem::replace(&mut self.tab.shown, shown);
@@ -752,6 +833,9 @@ impl Browser {
     }
 
     fn open_page(&mut self, address: String) {
+        if let Some(suspicion) = self.suspicion(&address) {
+            return self.show(Shown::Notice(Notice::Suspect(address, suspicion)));
+        }
         self.forget_questions();
         self.tab.is_loading = true;
         self.tab.visit = None;
@@ -798,7 +882,8 @@ impl Browser {
 
     fn leave_notice(&mut self) {
         // Per il motore quella non arrivata è comunque una pagina, e prima ce n'è un'altra.
-        if let Shown::Notice(Notice::Lost(address, _)) = &self.tab.shown
+        if let Shown::Notice(Notice::Lost(address, _) | Notice::Suspect(address, _)) =
+            &self.tab.shown
             && *address == self.tab.page.address
             && self.tab.page.has_back
         {
@@ -809,7 +894,8 @@ impl Browser {
             self.tab.is_loading = true;
             return self.show(Shown::Page);
         }
-        if let Shown::Notice(Notice::Lost(address, _)) = &self.tab.shown
+        if let Shown::Notice(Notice::Lost(address, _) | Notice::Suspect(address, _)) =
+            &self.tab.shown
             && *address == self.tab.page.address
         {
             self.tab.before = Shown::Start;
@@ -906,6 +992,7 @@ impl Browser {
                 | Command::Sites
                 | Command::Forget(..)
                 | Command::Trust(_)
+                | Command::Shield { .. }
                 | Command::Restore(_)
                 | Command::Programs(_)
                 | Command::Finish
@@ -1100,7 +1187,9 @@ impl Browser {
                 // Il motore ha fatto la sua parte: ora si attende il sito.
                 self.tab.opened = None;
                 self.tab.visit = Some((address.clone(), Instant::now()));
+                (self.tab.blocked, self.tab.is_warned) = (Blocked::default(), false);
                 self.stop_again();
+                self.stop_suspect(&address);
                 let unclaimed = self.unclaimed.take();
                 if unclaimed
                     .is_some_and(|(missed, start)| missed == address && start.elapsed() < UNCLAIMED)
@@ -1117,6 +1206,15 @@ impl Browser {
                 }
             }
             Event::Opened(tab) => self.add_tab(tab)?,
+            Event::Blocked(host) => self.tab.blocked.add(&host),
+            Event::Password => {
+                if self.is_visible()
+                    && self.safety() == Safety::Plain
+                    && !mem::replace(&mut self.tab.is_warned, true)
+                {
+                    self.remark = Some(PLAIN_PASSWORD);
+                }
+            }
             Event::Sites(sites) => self.sites = sites,
             Event::Programs(part) => self.programs.receive(&part, self.cookies.safe()),
             Event::Cookies { lasting, passing } => {
@@ -1162,6 +1260,7 @@ impl Browser {
                 for group in self.cookies.groups().collect::<Vec<_>>() {
                     self.send(Command::Restore(group));
                 }
+                self.send(self.choices.shield.command());
                 let trusted = self.choices.trusted();
                 if !trusted.is_empty() {
                     self.send(Command::Trust(trusted));
@@ -1232,6 +1331,10 @@ impl Browser {
                 let current = server(&address).map(|(server, _)| server);
                 self.failures
                     .retain(|server, _| Some(server) == current.as_ref());
+                // Una pagina tornata dalla memoria del motore non fa altre richieste.
+                if address != self.tab.page.address && self.tab.arrived.is_none() {
+                    (self.tab.blocked, self.tab.is_warned) = (Blocked::default(), false);
+                }
                 self.tab.page.address = address;
                 self.tab.page.has_back = has_back;
                 self.tab.page.has_forward = has_forward;
@@ -1400,7 +1503,13 @@ impl Browser {
     /// Aggiunge alla cronologia la pagina arrivata in questa scheda, o ne aggiorna il titolo.
     fn remember(&mut self) {
         let Page { address, title, .. } = &self.tab.page;
-        if !self.choices.keeps_history() || self.tab.waiting.is_some() || address.is_empty() {
+        // Un sito dal nome sospetto non diventa conosciuto finché l'utente non lo apre.
+        let is_suspect = matches!(self.tab.shown, Shown::Notice(Notice::Suspect(..)));
+        if !self.choices.keeps_history()
+            || self.tab.waiting.is_some()
+            || address.is_empty()
+            || is_suspect
+        {
             return;
         }
         if self.tab.remembered.as_ref() == Some(address) {
@@ -1562,6 +1671,14 @@ impl Browser {
                 copies: false,
             };
             self.forget(Some(self.sites[index].name.clone()), traces);
+        } else if let Some(index) = place(MODE, MODE_COUNT) {
+            self.choices.shield.set_mode(index);
+            self.keep_shield();
+        } else if let Some(index) = place(KIND, KIND_COUNT) {
+            self.choices.shield.switch_kind(index);
+            self.keep_shield();
+        } else if self.choices.shield.forget(id) {
+            self.keep_shield();
         } else {
             let sites = self.choices.notifications();
             let count = sites.len();
@@ -1933,6 +2050,21 @@ impl Application for Browser {
                     self.open_page(address.clone());
                 }
             }
+            Action::Activate(OPEN_ANYWAY) => {
+                if let Shown::Notice(Notice::Suspect(address, _)) = &self.tab.shown {
+                    let address = address.clone();
+                    if let Some((server, _)) = server(&address) {
+                        self.choices.shield.trust(&server.host);
+                        let result = self.choices.save();
+                        self.keep(result);
+                    }
+                    // Che la pagina fermata non sia arrivata non dice nulla di quella nuova.
+                    self.unclaimed = None;
+                    self.open_page(address);
+                }
+            }
+            Action::Activate(SHIELD) => self.is_shield_open = true,
+            Action::Activate(PROTECT) => self.switch_protection(),
             Action::Activate(CLEAR) => self.clear(),
             Action::Activate(SETTINGS) => self.open_settings(),
             Action::Activate(HISTORY) => self.open_history(),
@@ -1948,6 +2080,9 @@ impl Application for Browser {
                 if self.remark.take().is_some() {
                 } else if self.downloads.asked().is_some() {
                     self.stop_download();
+                    self.focus(PAGE);
+                } else if self.question().is_none() && self.is_shield_open {
+                    self.is_shield_open = false;
                     self.focus(PAGE);
                 } else {
                     self.reply(Answer::Dismiss);

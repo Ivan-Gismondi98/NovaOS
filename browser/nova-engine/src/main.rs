@@ -43,6 +43,7 @@ use net::nova;
 use nova_engine_protocol::{
     Button, Command, Event, FIRST_TAB, Fault, MAX_HOST, MAX_SITES, MEMORY, Site, Traces, receive,
 };
+use nova_web_shield::Rules;
 use servo::{
     EventLoopWaker, Preferences, Servo, ServoBuilder, StorageType, UserContentManager, UserScript,
     WebView, WebViewBuilder,
@@ -487,6 +488,12 @@ impl Tabs {
             Command::Sites => self.shared.send(&self.sites()),
             Command::Forget(site, traces) => self.forget(site.as_deref(), traces),
             Command::Trust(sites) => self.trust(sites),
+            Command::Shield { kinds, allowed } => {
+                *self.shared.rules.borrow_mut() = Rules {
+                    kinds,
+                    allowed: allowed.into_iter().collect(),
+                };
+            }
             Command::Restore(cookies) => nova::restore_cookies(&cookies),
             Command::Show(tab) => self.show(tab),
             Command::Close(tab) => self.close(tab),

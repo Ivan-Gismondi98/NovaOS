@@ -19,6 +19,7 @@ mod pages;
 mod programs;
 mod safe;
 mod settings;
+mod shield;
 mod sound;
 mod view;
 
@@ -38,6 +39,7 @@ pub use settings::{
     ASK_AGAIN, FORGET, FORGET_SITE, KEEP_COOKIES, LARGER, NOTIFICATIONS, SEARCH, SETTINGS_LIST,
     SMALLER, TRACE,
 };
+pub use shield::{DISTRUST, KIND, MODE, OPEN_ANYWAY, PROTECT, PROTECT_AGAIN, SHIELD};
 #[cfg(target_os = "nova")]
 pub use sound::speakers;
 pub use sound::{Horn, Open, Period, SOUND_PERIOD, no_speakers};
