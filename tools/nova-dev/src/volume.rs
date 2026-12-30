@@ -153,6 +153,18 @@ pub(crate) fn format(content: &Path, volume: &Path, size: u64) -> Result<(), Err
     )
 }
 
+/// Come [`format`], in una parte di un disco già creato: `first` e `size` sono in byte.
+pub(crate) fn format_part(content: &Path, disk: &Path, first: u64, size: u64) -> Result<(), Error> {
+    image::execute(
+        Command::new("mkfs.ext4")
+            .args(["-q", "-F", "-b", "4096", "-E", &format!("offset={first}")])
+            .arg("-d")
+            .arg(content)
+            .arg(disk)
+            .arg((size / 4096).to_string()),
+    )
+}
+
 /// Come [`format`], con le impronte che servono a controllare il contenuto. Vedere `image::seal`.
 pub(crate) fn format_sealed(content: &Path, volume: &Path, size: u64) -> Result<(), Error> {
     let length = nova_sealed_volume::content_length(size)
