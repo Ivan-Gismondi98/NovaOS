@@ -4,6 +4,7 @@
 //! nulla di segreto passi in chiaro. Da una parte la scheda simulata da `drivers/nova-simulated-radio`, dall'altra la
 //! porta seriale di `network/nova-wifi-router`. Nessun contatto con la rete del computer.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -90,6 +91,8 @@ const SECRETS: [&[u8]; 4] = [
 ];
 /// Seconda scheda del computer, con il cavo. Il suo unico indirizzo utile lo offre QEMU.
 pub(crate) const CARD: &str = "scheda-cavo";
+/// Indirizzo dato dal costruttore alla scheda Wi-Fi simulata, che nessuno deve sentire.
+pub(crate) const FACTORY: [u8; 6] = [0x52, 0x54, 0, 0x4e, 0x4f, 0x56];
 /// Per quanto resta collegato il cavo quando NOVA OS lo chiede.
 const CABLE_TIME: Duration = Duration::from_secs(4);
 /// Canale delle reti del router.
@@ -125,6 +128,9 @@ struct Air {
     goodbyes: u64,
     questions: u64,
     leaks: Vec<String>,
+    /// Indirizzi con cui NOVA OS è entrato in ogni rete, e con cui ha cercato quelle vicine.
+    joined: BTreeMap<Vec<u8>, BTreeSet<[u8; 6]>>,
+    searched: BTreeSet<[u8; 6]>,
 }
 
 impl Air {
@@ -139,10 +145,60 @@ impl Air {
         {
             self.link = Some([*computer, *router]);
         }
+        if sender == 1
+            && let Some((header, body)) = frame.split_first_chunk::<24>()
+            && let Some(&own) = header[10..].first_chunk()
+        {
+            match header[0] {
+                // Prima del nome, che qui è sempre la prima voce, ci sono quattro byte.
+                0 => {
+                    let length = body.get(5).copied().unwrap_or_default();
+                    let name = body.get(6..6 + usize::from(length)).unwrap_or_default();
+                    self.joined.entry(name.into()).or_default().insert(own);
+                }
+                0x40 => {
+                    self.searched.insert(own);
+                }
+                _ => {}
+            }
+            if own[0] & 2 == 0 || own == FACTORY {
+                let text = format!("{REPORT}indirizzo del costruttore trasmesso");
+                self.leaks.push(text);
+            }
+        }
         if let Some(secret) = SECRETS.iter().find(|secret| contains(frame, secret)) {
             let secret = String::from_utf8_lossy(secret);
             self.leaks.push(format!("{REPORT}in chiaro \"{secret}\""));
         }
+    }
+}
+
+impl Air {
+    /// Ogni rete deve vedere un computer diverso, e sempre lo stesso.
+    fn check_addresses(&self) -> Result<(), Error> {
+        let mut all = BTreeSet::new();
+        let mut total = 0;
+        for (name, addresses) in &self.joined {
+            let name = String::from_utf8_lossy(name);
+            println!("{REPORT}{name}: {} indirizzi", addresses.len());
+            // Una password sbagliata non si conserva, e neanche l'indirizzo. Con WPA3 la rete la rifiuta prima che il
+            // computer chieda di entrare.
+            let expected = if name == "NOVA prova" { 2 } else { 1 };
+            if addresses.len() != expected {
+                return Err(format!("{name}: indirizzi {addresses:02x?}").into());
+            }
+            total += addresses.len();
+            all.extend(addresses);
+        }
+        if self.joined.len() != 4 || all.len() != total {
+            return Err(format!("indirizzi in comune: {:02x?}", self.joined).into());
+        }
+        let only_searched = self.searched.difference(&all).count();
+        println!("{REPORT}{only_searched} indirizzi usati solo per cercare");
+        if only_searched < 5 {
+            return Err("ricerche con lo stesso indirizzo".into());
+        }
+        Ok(())
     }
 }
 
@@ -242,6 +298,7 @@ impl Router {
     pub(crate) fn check(&self) -> Result<(), Error> {
         self.check_page()?;
         let air = lock(&self.air);
+        air.check_addresses()?;
         // Se i dati non fossero passati da qui il controllo non varrebbe nulla.
         if air.encrypted < 1000 {
             return Err("troppo pochi messaggi cifrati".into());
@@ -546,8 +603,24 @@ mod tests {
         air.note(1, &[]);
         assert_eq!((air.counts, air.encrypted), ([1, 2], 1));
         assert!(air.leaks.is_empty());
-        let frame = [&[0x08, 0x01][..], b"...testo che nessuno deve leggere..."].concat();
+        let from = |address: [u8; 6]| {
+            let mut frame = [0; 24];
+            frame[0] = 0x08;
+            frame[10..16].copy_from_slice(&address);
+            frame
+        };
+        air.note(1, &from([2, 1, 1, 1, 1, 1]));
+        assert!(air.leaks.is_empty());
+        let frame = [
+            &from([2, 1, 1, 1, 1, 1])[..],
+            b"testo che nessuno deve leggere",
+        ]
+        .concat();
         air.note(1, &frame);
         assert_eq!(air.leaks.len(), 1);
+        for address in [FACTORY, [0, 1, 1, 1, 1, 1]] {
+            air.note(1, &from(address));
+        }
+        assert_eq!(air.leaks.len(), 3);
     }
 }

@@ -206,6 +206,17 @@ fn a_card_starts_with_the_whole_program() {
 }
 
 #[test]
+fn a_card_answers_to_another_address() {
+    let mut bus = simulated(2);
+    let mut card = start(&mut bus).unwrap();
+    let other = [2, 9, 8, 7, 6, 5];
+    card.set_address(other);
+    assert_eq!(card.address(), OWN);
+    let address: Vec<u8> = (0x610..0x616).map(|offset| bus.read8(offset)).collect();
+    assert_eq!(address, other);
+}
+
+#[test]
 fn every_variant_reaches_every_channel() {
     for variant in [0, 2, 4, 6] {
         let mut card = started(variant);

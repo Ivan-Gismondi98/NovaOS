@@ -43,6 +43,8 @@ mod port {
     pub(super) const CHANGES: u32 = CONNECTION_CHANGED | 1 << 3 | 1 << 5;
     pub(super) const RESET: u32 = 1 << 8;
     pub(super) const POWER: u32 = 1 << 12;
+    /// La porta è di un controller per i soli dispositivi lenti (`Port Owner`). Torna a questo quando si scollega.
+    pub(super) const PASSED: u32 = 1 << 13;
 }
 
 /// Registri di un controller compatibile.
@@ -189,6 +191,16 @@ impl Controller {
 
     pub(crate) fn finish_port_reset(&self, port: u8) {
         self.change_port(port, port::RESET, 0);
+    }
+
+    /// Dopo un ripristino si attivano solo i dispositivi veloci: gli altri passano al controller per i dispositivi lenti,
+    /// se ce n'è uno.
+    pub(crate) fn pass_slow_device(&self, port: u8) {
+        let has_companions = self.registers.read::<u32>(STRUCTURE) >> 12 & 0xf != 0;
+        let state = self.port(port);
+        if has_companions && state.is_connected && !state.is_enabled {
+            self.change_port(port, 0, port::PASSED);
+        }
     }
 
     pub fn acknowledge_port(&self, port: u8) {

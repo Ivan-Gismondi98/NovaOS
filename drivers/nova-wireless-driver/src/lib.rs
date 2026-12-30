@@ -11,7 +11,9 @@ use nova_driver::{Driver, Error, MAX_MESSAGE, Reply, Request};
 use nova_driver_manifest::{FRAMEWORK, Manifest, Match, architecture, matches};
 use nova_ethernet::{Broken, SLOTS};
 use nova_ethernet_port::Port;
-use nova_radio::{DESCRIBE, Description, Envelope, OPEN, PROTOCOL, TUNE, reply};
+use nova_radio::{
+    DESCRIBE, Description, Envelope, OPEN, PROTOCOL, SET_ADDRESS, TUNE, is_card, reply,
+};
 use nova_realtek_wifi::{
     CHANNELS, Card, DEVICE, Failure, Firmware, Interrupts, MAX_RECEIVED, MEMORY, REGISTERS, VENDOR,
 };
@@ -139,6 +141,16 @@ impl Driver for WirelessCard {
                 self.card.tune(channel);
                 Reply::new(reply::TUNED)
             }
+            (SET_ADDRESS, data)
+                if self.is_used_by(request.client)
+                    && let Ok(address) = data.try_into()
+                    && is_card(address) =>
+            {
+                self.receive()?;
+                self.send()?;
+                self.card.set_address(address);
+                Reply::new(reply::MOVED)
+            }
             _ => Reply::new(reply::REFUSED),
         })
     }
@@ -198,6 +210,7 @@ impl WirelessCard {
         }
         // La vecchia porta libera la sua memoria prima che ne serva altra.
         self.client = None;
+        self.card.set_address(self.card.address());
         match Port::create() {
             Ok((port, handles)) => {
                 self.client = Some(Client { number, port });

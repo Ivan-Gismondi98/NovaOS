@@ -11,6 +11,7 @@ use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::process::Program;
 use nova_rt::{CallError, Rights};
+use nova_sealed_volume::Seal;
 use nova_supervision::system::{
     BOOT_PARTITION, DEVICE, MACHINE, MAX_OPTIONS, OPTIONS, PROGRAM, PROTOCOL, SECURE_BOOT, START,
 };
@@ -58,6 +59,8 @@ pub struct Resources {
     /// Volume da cui leggere i programmi. Lo sceglie la configurazione di avvio: un altro disco
     /// collegato al computer non può sostituirlo.
     pub volume: Option<Guid>,
+    /// Come controllare il volume del sistema. Sta nella configurazione di avvio, che Secure Boot protegge.
+    pub seal: Option<Seal>,
     /// Partizione da cui viene il kernel.
     pub boot: Option<Guid>,
     /// Vero se il firmware impone Secure Boot, falso se non lo fa. Assente se non si sa.
@@ -76,6 +79,7 @@ impl Resources {
             devices: RefCell::default(),
             received: Cell::new(0),
             volume: None,
+            seal: None,
             boot: None,
             secure_boot: None,
             machine: None,
@@ -89,9 +93,12 @@ impl Resources {
             match (received.protocol, received.kind, handle) {
                 (PROTOCOL, OPTIONS, None) => {
                     let options = str::from_utf8(data).map_err(|_| Error::Reply)?;
-                    let mut options = options.split_ascii_whitespace();
-                    let volume = options.find_map(|option| option.strip_prefix("volume="));
-                    resources.volume = volume.and_then(Guid::parse);
+                    let find = |name| {
+                        let mut options = options.split_ascii_whitespace();
+                        options.find_map(|option| option.strip_prefix(name))
+                    };
+                    resources.volume = find("volume=").and_then(Guid::parse);
+                    resources.seal = find("sistema=").and_then(Seal::parse);
                 }
                 (PROTOCOL, BOOT_PARTITION, None) => {
                     let id = data.try_into().map_err(|_| Error::Reply)?;

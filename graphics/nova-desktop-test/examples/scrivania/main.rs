@@ -3491,6 +3491,10 @@ fn anna_time(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("impostazioni")?;
+    // Con il testo grande l'elenco non sta nella finestra.
+    session.point_in(Role::NavigationItem, "VPN")?;
+    session.wheel(2)?;
+    session.look("elenco")?;
     session.click_in(Role::NavigationItem, "Data e ora")?;
     session.look("data-e-ora")?;
     session.click(Part::Bar, session.name)?;

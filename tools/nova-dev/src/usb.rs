@@ -36,6 +36,11 @@ pub(crate) fn old_controller() -> String {
     format!("usb-ehci,id={CONTROLLER}")
 }
 
+/// Controller USB 1.1, che riconosce solo i dispositivi lenti.
+pub(crate) fn oldest_controller() -> String {
+    format!("pci-ohci,id={CONTROLLER},num-ports=4")
+}
+
 /// Dispositivo presente all'avvio.
 pub(crate) fn attached((name, kind): (&str, &str)) -> String {
     format!("{kind},id={name},bus={CONTROLLER}.0")
@@ -192,7 +197,13 @@ pub(crate) fn check_sound(directory: &Path, log: &Path, end: Instant) -> Result<
 }
 
 pub(crate) fn check_disks(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
-    replace_disk(directory, log, end, true)
+    replace_disk(directory, log, end, (true, 1))
+}
+
+/// Come [`check_disks`], con un controller OHCI. Il driver rinuncia al disco dopo 20 secondi, e per annullare la lettura
+/// QEMU ne attende la fine: qui i suoi 32 KiB durano circa 33 secondi.
+pub(crate) fn check_slow_disks(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    replace_disk(directory, log, end, (true, 1000))
 }
 
 /// Come [`check_disks`], ma la seconda chiavetta è collegata al controller: il concentratore di QEMU non è veloce.
@@ -201,17 +212,23 @@ pub(crate) fn check_disks_directly(
     log: &Path,
     end: Instant,
 ) -> Result<(), Error> {
-    replace_disk(directory, log, end, false)
+    replace_disk(directory, log, end, (false, 1))
 }
 
-fn replace_disk(directory: &Path, log: &Path, end: Instant, has_hub: bool) -> Result<(), Error> {
+/// `speed` è in byte al secondo.
+fn replace_disk(
+    directory: &Path,
+    log: &Path,
+    end: Instant,
+    (has_hub, speed): (bool, u32),
+) -> Result<(), Error> {
     let wait = |message: &str| wait_for(log, message, end);
     wait("Chiavetta da rallentare")?;
     // Il driver riconosce un dispositivo alla volta: un tasto premuto prima del ripristino della tastiera si perde.
     wait("0627:0001, tastiera")?;
     let mut qmp = Qmp::connect(&qmp::path(directory))?;
     let disk = "/machine/peripheral/chiavetta/chiavetta.0/legacy[0]";
-    disk::set_speed(&mut qmp, disk, 1)?;
+    disk::set_speed(&mut qmp, disk, speed)?;
     for is_pressed in [true, false] {
         send(&mut qmp, &[key("b", is_pressed)])?;
     }

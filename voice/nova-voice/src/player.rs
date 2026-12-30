@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use nova_audio_client::{Audio, CHANNELS, Error, PERIOD, Playback, SERVICE, SILENCE};
+use nova_audio_client::{Audio, CHANNELS, Error, PERIOD, Playback, Role, SERVICE, SILENCE};
 use nova_rt::ipc::Handle;
 use nova_service::Manager;
 
@@ -85,7 +85,12 @@ impl Player {
         for _ in 0..2 {
             let audio = match self.audio.take() {
                 Some(audio) => audio,
-                None => Audio(manager.connect(SERVICE).ok()??),
+                None => {
+                    let audio = Audio(manager.connect(SERVICE).ok()??);
+                    // Abbassa i suoni di sistema. Se non riesce, la voce parla lo stesso.
+                    let _ = audio.set_role(Role::Voice);
+                    audio
+                }
             };
             match audio.play() {
                 Ok(playback) => {

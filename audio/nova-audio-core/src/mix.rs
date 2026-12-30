@@ -8,7 +8,7 @@ use crate::effects::{Equalizer, Limiter, Wide};
 
 /// Moltiplicatore di un suono, tra 0 e 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gain(u32);
+pub struct Gain(pub(crate) u32);
 
 /// Valore che corrisponde a 1.
 pub(crate) const ONE: u32 = 1 << 16;

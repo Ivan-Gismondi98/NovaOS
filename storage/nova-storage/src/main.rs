@@ -11,18 +11,22 @@
 extern crate alloc;
 
 mod disk;
+mod keeper;
 
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
+use core::mem;
 use core::time::Duration;
 
-use disk::Partition;
+use disk::{Direct, Partition};
+use keeper::Keeper;
 use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Label, Seed};
 use nova_fat::FatFileSystem;
 use nova_file_protocol::{Access, Error, MAX_LENGTH, PROTOCOL, Reply, Request, owner};
+use nova_file_server::saved::Stage;
 use nova_file_server::{Client, Memory, Outcome, Server};
 use nova_filesystem::Ext4FileSystem;
 use nova_ntfs::NtfsFileSystem;
@@ -30,6 +34,7 @@ use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait_with};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_WAIT, log_format};
+use nova_sealed_volume::Seal;
 use nova_vfs::{Error as FileError, FileSystem};
 
 #[global_allocator]
@@ -40,8 +45,10 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 const IDLE: Duration = Duration::from_secs(1);
 /// ...o comunque dopo questo tempo dalla prima.
 const LONGEST: Duration = Duration::from_secs(5);
-/// Uno degli oggetti di un'attesa è il canale del proprietario.
-const MAX_CLIENTS: usize = MAX_WAIT - 1;
+/// Il servizio può avere 1024 handle, e ne usa due per ogni client: il canale e la memoria condivisa.
+pub(crate) const MAX_CLIENTS: usize = 500;
+// Uno degli oggetti di un'attesa è il canale del proprietario.
+const _: () = assert!(MAX_CLIENTS < MAX_WAIT);
 
 /// Codici di uscita.
 const NOT_MOUNTED: u32 = 1;
@@ -64,27 +71,32 @@ unsafe extern "C" fn _start() -> ! {
     naked_asm!("call {start}", "ud2", start = sym start)
 }
 
-extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
+/// Il primo argomento serve alle prove: se non è zero il servizio s'interrompe dopo aver eseguito quel numero di richieste,
+/// senza rispondere all'ultima.
+extern "C" fn start(requests: u64, _: u64, owner: u64) -> ! {
     let Some(owner) = Handle::from_raw(owner).map(Channel) else {
         panic!("canale del proprietario assente");
     };
-    let files = match mount(&owner) {
-        Ok(files) => files,
+    let (files, keeper) = match mount(&owner) {
+        Ok(mounted) => mounted,
         Err(error) => {
             let _ = log_format(format_args!("Filesystem non utilizzabile: {error:?}"));
             let _ = tell(&owner, owner::FAILED, error.to_byte());
             nova_rt::exit(NOT_MOUNTED)
         }
     };
+    if let Some(keeper) = &keeper {
+        keeper.interrupt_after(requests);
+    }
     let mut is_changed = false;
     let result = match files {
         Files::Ext4(files) => {
-            serve(&owner, *files, &mut is_changed).and_then(Ext4FileSystem::unmount)
+            serve(&owner, *files, keeper, &mut is_changed).and_then(Ext4FileSystem::unmount)
         }
         Files::Fat(files) => {
-            serve(&owner, *files, &mut is_changed).and_then(FatFileSystem::unmount)
+            serve(&owner, *files, keeper, &mut is_changed).and_then(FatFileSystem::unmount)
         }
-        Files::Ntfs(files) => serve(&owner, *files, &mut is_changed).map(drop),
+        Files::Ntfs(files) => serve(&owner, *files, keeper, &mut is_changed).map(drop),
         Files::Prepared => Ok(()),
     };
     match result {
@@ -108,21 +120,27 @@ fn now() -> u64 {
 /// Byte di una richiesta di creare un volume, senza il nome.
 const NEW: usize = 1 + size_of::<Seed>();
 
-fn mount(owner: &Channel) -> Result<Files, Error> {
+fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
     let mut data = [0; NEW + Label::MAX_LENGTH];
     let received = owner.receive(&mut data, None);
     let received = received.map_err(|_| Error::Request)?;
-    let (owner::PROTOCOL, kind, [Some(disk), ..]) =
+    let (owner::PROTOCOL, kind, [Some(disk), board, clients, None]) =
         (received.protocol, received.kind, received.handles)
     else {
         return Err(Error::Request);
     };
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
-    let mut disk = Partition(disk);
+    let content = &data[..received.length];
+    let keeper = board.and_then(|board| Keeper::new(board, clients, owner));
+    let mut disk = match kind {
+        owner::MOUNT if !content.is_empty() => {
+            Partition::sealed(disk, &Seal::decode(content).ok_or(Error::Request)?)?
+        }
+        _ => Partition::Plain(Direct(disk)),
+    };
     let is_new = matches!(kind, owner::PREPARE | owner::FORMAT);
     let files = if is_new {
-        let data = &data[..received.length];
-        let (new, label) = data.split_first_chunk::<NEW>().ok_or(Error::Request)?;
+        let (new, label) = content.split_first_chunk::<NEW>().ok_or(Error::Request)?;
         let [format, seed @ ..] = new;
         let label = Label::decode(label).ok_or(Error::Request)?;
         let format = Format::from_byte(*format).ok_or(Error::Request)?;
@@ -132,7 +150,7 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
             nova_disk_format::format(disk, format, &label, seed, now)?;
         }
         Files::Prepared
-    } else if (kind, received.length) != (owner::MOUNT, 0) {
+    } else if kind != owner::MOUNT {
         return Err(Error::Request);
     } else if nova_filesystem::is_present(&mut disk)? {
         Files::Ext4(Box::new(Ext4FileSystem::mount(disk, now)?))
@@ -148,7 +166,7 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
         Files::Prepared => false,
     };
     tell(owner, owner::READY, is_read_only.into()).map_err(|_| Error::Request)?;
-    Ok(files)
+    Ok((files, keeper))
 }
 
 fn tell(owner: &Channel, kind: u32, value: u8) -> Result<(), CallError> {
@@ -161,7 +179,7 @@ fn tell(owner: &Channel, kind: u32, value: u8) -> Result<(), CallError> {
     owner.send(&mut message, None)
 }
 
-struct ClientMemory(Mapping);
+pub(crate) struct ClientMemory(pub(crate) Mapping);
 
 impl Memory for ClientMemory {
     fn length(&self) -> usize {
@@ -181,27 +199,40 @@ impl Memory for ClientMemory {
     }
 }
 
-struct Connection {
-    channel: Channel,
-    client: Client,
-    memory: Option<ClientMemory>,
+pub(crate) struct Connection {
+    pub(crate) channel: Channel,
+    pub(crate) client: Client,
+    pub(crate) memory: Option<ClientMemory>,
+    /// Posto nella memoria del [`Keeper`].
+    pub(crate) place: usize,
 }
 
 impl Connection {
-    fn new(channel: Channel, client: Client) -> Self {
+    /// `others` sono quelle già presenti, meno di [`MAX_CLIENTS`].
+    fn new(channel: Channel, client: Client, others: &[Self]) -> Self {
+        let is_free = |place: &usize| others.iter().all(|other| other.place != *place);
         Self {
             channel,
             client,
             memory: None,
+            place: (0..MAX_CLIENTS).find(is_free).unwrap_or(MAX_CLIENTS),
         }
     }
 }
 
 /// Lavora finché il proprietario non chiude il canale, poi restituisce il filesystem. `is_changed` dice se alla fine
 /// c'erano modifiche non ancora permanenti.
-fn serve<F: FileSystem>(owner: &Channel, files: F, is_changed: &mut bool) -> Result<F, FileError> {
+fn serve<F: FileSystem>(
+    owner: &Channel,
+    files: F,
+    keeper: Option<Keeper>,
+    is_changed: &mut bool,
+) -> Result<F, FileError> {
     let mut server = Server::new(files);
     let mut connections: Vec<Connection> = Vec::with_capacity(MAX_CLIENTS);
+    if let Some(keeper) = &keeper {
+        keeper.restore(&mut server, &mut connections);
+    }
     let mut buffer = [0; MAX_LENGTH];
     let mut numbers = vec![0; MAX_WAIT];
     // Momento della prima modifica non ancora permanente.
@@ -218,15 +249,26 @@ fn serve<F: FileSystem>(owner: &Channel, files: F, is_changed: &mut bool) -> Res
         };
         if ready == Err(CallError::TimedOut) || timeout == NOW {
             *is_changed = server.is_changed();
-            server.sync()?;
+            if let Err(error) = server.sync() {
+                // I client passano al prossimo servizio: qui non vanno chiusi.
+                keeper::hand_over();
+                mem::forget(connections);
+                return Err(error);
+            }
             changed = None;
+            if let Some(keeper) = &keeper {
+                keeper.save_all(&server, &connections);
+            }
         }
 
         match owner.receive(&mut buffer, NOW) {
             Ok(received) => {
-                if let Some(connection) = accept(&mut server, received, &buffer)
-                    && connections.len() < MAX_CLIENTS
+                if connections.len() < MAX_CLIENTS
+                    && let Some(connection) = accept(&mut server, received, &buffer, &connections)
                 {
+                    if let Some(keeper) = &keeper {
+                        keeper.add(&connection, &server);
+                    }
                     connections.push(connection);
                 }
             }
@@ -243,18 +285,35 @@ fn serve<F: FileSystem>(owner: &Channel, files: F, is_changed: &mut bool) -> Res
         let mut index = 0;
         while index < connections.len() {
             let has_room = connections.len() < MAX_CLIENTS;
-            match answer(&mut server, &mut connections[index], &mut buffer, has_room) {
-                Answer::Continue(new) => {
-                    connections.extend(new);
+            let connection = &mut connections[index];
+            match answer(
+                &mut server,
+                connection,
+                keeper.as_ref(),
+                &mut buffer,
+                has_room,
+            ) {
+                Answer::Continue(None) => index += 1,
+                Answer::Continue(Some((channel, client))) => {
+                    let connection = Connection::new(channel, client, &connections);
+                    if let Some(keeper) = &keeper {
+                        keeper.add(&connection, &server);
+                    }
+                    connections.push(connection);
                     index += 1;
                 }
                 Answer::Leave => {
                     let connection = connections.remove(index);
+                    if let Some(keeper) = &keeper {
+                        keeper.remove(connection.place);
+                    }
                     server.disconnect(connection.client);
                 }
             }
             if server.has_failed() {
                 *is_changed = true;
+                keeper::hand_over();
+                mem::forget(connections);
                 return Err(FileError::Device);
             }
         }
@@ -269,6 +328,7 @@ fn accept<F: FileSystem>(
     server: &mut Server<F>,
     received: Received,
     buffer: &[u8],
+    others: &[Connection],
 ) -> Option<Connection> {
     let (owner::PROTOCOL, owner::CLIENT, [Some(channel), ..]) =
         (received.protocol, received.kind, received.handles)
@@ -277,12 +337,12 @@ fn accept<F: FileSystem>(
     };
     let (access, path) = buffer[..received.length].split_first()?;
     let client = server.connect(path, Access::from_byte(*access)?).ok()?;
-    Some(Connection::new(Channel(channel), client))
+    Some(Connection::new(Channel(channel), client, others))
 }
 
 enum Answer {
     /// Il client resta, e può averne aggiunto un altro.
-    Continue(Option<Connection>),
+    Continue(Option<(Channel, Client)>),
     /// Il client ha chiuso il canale o non segue il protocollo.
     Leave,
 }
@@ -290,6 +350,7 @@ enum Answer {
 fn answer<F: FileSystem>(
     server: &mut Server<F>,
     connection: &mut Connection,
+    keeper: Option<&Keeper>,
     buffer: &mut [u8; MAX_LENGTH],
     has_room: bool,
 ) -> Answer {
@@ -299,15 +360,36 @@ fn answer<F: FileSystem>(
         _ => return Answer::Leave,
     };
     let request = Request::decode(received.kind, &buffer[..received.length]);
+    let place = connection.place;
+    let mut opens_or_closes = false;
+    let mut is_change = false;
+    if let Some(keeper) = keeper {
+        keeper.board.set_stage(place, Stage::Busy);
+        is_change = request.as_ref().is_some_and(nova_file_server::is_change);
+        opens_or_closes = matches!(
+            request,
+            Some(Request::Open { .. } | Request::Close { .. } | Request::Lock { .. })
+        );
+        if is_change {
+            keeper.board.begin_change();
+        }
+    }
     let mut new = None;
     let mut handle = None;
     let reply = match request {
         None => Reply::Error(Error::Request),
         Some(Request::Attach) => {
             let [memory, ..] = received.handles;
+            let memory = memory.map(SharedMemory);
             // Prima si rinuncia a quella vecchia, che potrebbe essere la stessa.
             connection.memory = None;
-            connection.memory = memory.and_then(attach);
+            connection.memory = memory.and_then(|memory| {
+                let mapped = attach(&memory)?;
+                if let Some(keeper) = keeper {
+                    keeper.set_memory(place, Some(memory.0));
+                }
+                Some(mapped)
+            });
             match connection.memory {
                 Some(_) => Reply::Done,
                 None => Reply::Error(Error::Request),
@@ -321,7 +403,7 @@ fn answer<F: FileSystem>(
                 Outcome::Reply(reply) => reply,
                 Outcome::Shared(client) => match Channel::pair() {
                     Ok([near, far]) => {
-                        new = Some(Connection::new(near, client));
+                        new = Some((near, client));
                         handle = Some(far.0);
                         Reply::Shared
                     }
@@ -333,24 +415,41 @@ fn answer<F: FileSystem>(
             }
         }
     };
-    if send(&connection.channel, &reply, handle).is_err() {
-        if let Some(connection) = new {
-            server.disconnect(connection.client);
+    if let Some(keeper) = keeper {
+        keeper.count_request();
+        if is_change || server.is_changed() {
+            keeper.board.save_server(server);
+        }
+        if opens_or_closes {
+            keeper.board.save_client(place, &connection.client, server);
+        }
+        keeper.board.set_stage(place, Stage::Answering);
+    }
+    let sent = send(&connection.channel, &reply, handle);
+    if let Some(keeper) = keeper {
+        keeper.board.set_stage(place, Stage::Idle);
+    }
+    if sent.is_err() {
+        if let Some((_, client)) = new {
+            server.disconnect(client);
         }
         return Answer::Leave;
     }
     Answer::Continue(new)
 }
 
-fn attach(handle: Handle) -> Option<ClientMemory> {
-    let memory = SharedMemory(handle);
+pub(crate) fn attach(memory: &SharedMemory) -> Option<ClientMemory> {
     // Per scrivere un file basta poter leggere la memoria.
     let mapping = memory.map(true).or_else(|_| memory.map(false));
     mapping.ok().map(ClientMemory)
 }
 
 /// Non attende: chi non legge le risposte non deve fermare gli altri.
-fn send(channel: &Channel, reply: &Reply, handle: Option<Handle>) -> Result<(), CallError> {
+pub(crate) fn send(
+    channel: &Channel,
+    reply: &Reply,
+    handle: Option<Handle>,
+) -> Result<(), CallError> {
     let mut data = [0; MAX_LENGTH];
     let (kind, length) = reply.encode(&mut data);
     let mut message = Message {

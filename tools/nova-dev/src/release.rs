@@ -80,7 +80,9 @@ fn build(version: [u32; 3], key: &SecretKey) -> Result<Vec<u8>, Error> {
     let work = boot_image.with_extension("versione");
     portable::recreate(&work)?;
     let (system, _) = portable::system_volume(&work, &key.public())?;
-    let parts = [fs::read(&boot_image)?, fs::read(system)?];
+    let boot = work.join("avvio.img");
+    image::seal(&boot_image, &system, &boot)?;
+    let parts = [fs::read(boot)?, fs::read(system)?];
     fs::remove_dir_all(&work)?;
     nova_system_image::build(version, [&parts[0], &parts[1]], key)
         .map_err(|error| format!("immagine non creata: {error:?}").into())

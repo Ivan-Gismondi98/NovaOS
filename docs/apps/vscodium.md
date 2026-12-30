@@ -17,7 +17,7 @@ cargo nova craft codium --test
 cargo nova run --scenario codium
 ```
 
-Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/codium.nova`, circa 890 MB. Oltre al programma contiene GTK, i caratteri DejaVu, e per il terminale interno bash, git, Python e altri strumenti di Ubuntu.
+Il primo comando scarica l'archivio ufficiale da GitHub, ne controlla l'impronta e crea `target/nova/artcraft/codium.nova`, circa 890 MB. Oltre al programma contiene GTK, i caratteri DejaVu, e per il terminale interno bash, git, Python e altri strumenti di Ubuntu. Oltre ai pacchetti di Ubuntu elencati per le [applicazioni di ArtCraft](artcraft.md#preparare-il-pacchetto) servono `libgtk-3-0t64`, `libnss3`, `libxkbfile1` e `fonts-dejavu-core`.
 
 In NOVA OS aperto con `cargo nova desktop` si trova in [RustyStore](rustystore.md#applicazioni-preparate-su-questo-computer), se il pacchetto è pronto.
 
