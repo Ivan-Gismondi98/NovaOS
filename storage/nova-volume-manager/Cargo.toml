@@ -17,8 +17,10 @@ nova-block = { path = "../../drivers/nova-block" }
 nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-format = { path = "../nova-disk-format" }
 nova-file-protocol = { path = "../nova-file-protocol" }
+nova-file-server = { path = "../nova-file-server" }
 nova-partition = { path = "../nova-partition" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-sealed-volume = { path = "../nova-sealed-volume" }
 nova-volume-name = { path = "../nova-volume-name" }
 nova-volumes = { path = "../nova-volumes" }
 
