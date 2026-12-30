@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use nova_app_manifest::{FILE, MAX_LENGTH, Manifest, PROGRAM, Platform, ROOT, SEAL};
+use nova_app_manifest::{FILE, Kind, MAX_LENGTH, Manifest, PROGRAM, Platform, ROOT, SEAL};
 use nova_package::{Fingerprint, MAX_HEAD, Package};
 use nova_permissions::Profile;
 
@@ -45,7 +45,7 @@ pub enum OpenError {
     Name,
     File(io::Error),
     Manifest(nova_app_manifest::Error),
-    /// Il manifesto ha un identificativo diverso dal nome della cartella.
+    /// Il manifesto ha un identificativo diverso dal nome della cartella, o un altro tipo.
     Mismatch,
     /// La firma manca, oppure manifesto o programma sono diversi da quelli firmati.
     Signature,
@@ -88,6 +88,21 @@ impl Application {
     /// altri file si controllano soltanto durante l'installazione.
     pub fn installed(name: &str) -> Result<Self, OpenError> {
         Self::signed(name, Path::new(INSTALLED))
+    }
+
+    /// Modello linguistico installato, dopo aver controllato la firma dell'elenco dei file. Chi li legge controlla se
+    /// sono rovinati.
+    pub fn model(name: &str) -> Result<(Self, Package), OpenError> {
+        Self::model_in(name, Path::new(INSTALLED))
+    }
+
+    fn model_in(name: &str, parent: &Path) -> Result<(Self, Package), OpenError> {
+        let application = Self::open(name, parent, Profile::Restricted)?;
+        if application.manifest.kind != Kind::Model {
+            return Err(OpenError::Mismatch);
+        }
+        let package = application.verify()?;
+        Ok((application, package))
     }
 
     fn signed(name: &str, parent: &Path) -> Result<Self, OpenError> {

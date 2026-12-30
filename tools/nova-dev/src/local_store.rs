@@ -9,7 +9,7 @@ use std::{env, fs, io};
 
 use nova_package::SecretKey;
 
-use crate::{Error, claude_code, crafts, repository, vm};
+use crate::{Error, claude_code, crafts, intelligence, repository, vm};
 
 const NAME: &str = "Questo computer";
 /// Lo stesso indirizzo della rete di prova di QEMU.
@@ -82,7 +82,10 @@ pub(crate) fn prepare(directory: &Path) -> Result<Vec<String>, Error> {
         }
     }
     let mut names = Vec::new();
-    let mut own: Vec<PathBuf> = crafts::packages().chain(claude_code::package()).collect();
+    let mut own: Vec<PathBuf> = crafts::packages()
+        .chain(claude_code::package())
+        .chain(intelligence::package())
+        .collect();
     if let Some(shared) = shared() {
         own = packages(own, &shared)?;
     }

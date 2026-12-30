@@ -71,7 +71,7 @@ Alla fine della sessione la scrivania torna ai valori iniziali, così chi arriva
 
 Se il file è rovinato valgono i valori iniziali. L'originale diventa `<numero>.alterato` e nel [registro delle operazioni](registro-delle-operazioni.md) compare `preferenze-alterate`. Le preferenze dell'ospite restano in memoria e spariscono con la sessione.
 
-La riga `energia` contiene il [profilo di sistema](../kernel/thread.md#profili-di-sistema): `equilibrato`, `prestazioni` o `efficienza`. Il programma iniziale lo comunica al kernel, e alla fine della sessione torna a quello equilibrato. Se la riga manca vale `equilibrato`.
+La riga `energia` contiene il [profilo di sistema](../kernel/thread.md#profili-di-sistema): `equilibrato`, `prestazioni`, `efficienza`, `giochi`, `creativita` o `sviluppo`. Il programma iniziale lo comunica al kernel, e alla fine della sessione torna a quello equilibrato. Se la riga manca vale `equilibrato`.
 
 ### Applicazioni preferite e recenti
 

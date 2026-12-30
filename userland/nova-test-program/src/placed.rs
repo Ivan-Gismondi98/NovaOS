@@ -1,44 +1,37 @@
 //! Prove della memoria a indirizzi scelti e delle istruzioni `syscall`, con cui un programma ne esegue uno di
-//! un altro sistema.
+//! un altro sistema: quelle dipendono dal processore e stanno in `arch`.
 
-use core::arch::naked_asm;
-use core::cell::UnsafeCell;
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
 
-use nova_rt::ipc::{Event, wait};
+use nova_rt::ipc::wait;
 use nova_rt::pipe;
-use nova_rt::placed::{
-    SharedPages, interrupt_on, interrupted, place, protect, redirect_calls, remove,
-};
+use nova_rt::placed::{SharedPages, place, protect, remove};
 use nova_rt::process::Outcome;
 use nova_rt::thread::{self, Thread};
 use nova_rt::{CallError, MAX_SHARED_PAGES, PLACED_END, PLACED_START, PlacedAccess, Rights};
 
 use crate::PAGE;
+use crate::arch::calls::{self, ANSWER, CODE};
 use crate::ipc::{expect, ok};
 
 /// Dove iniziano molti programmi per Linux.
-const ADDRESS: usize = 0x40_0000;
-/// Funzione che mette 39 in `rax`, esegue `syscall` e ritorna.
-const CODE: [u8; 10] = [0x48, 0xc7, 0xc0, 39, 0, 0, 0, 0x0f, 0x05, 0xc3];
+pub(crate) const ADDRESS: usize = 0x40_0000;
 const NONE: PlacedAccess = PlacedAccess {
     read: false,
     write: false,
     execute: false,
 };
 const READ: PlacedAccess = PlacedAccess { read: true, ..NONE };
-const WRITE: PlacedAccess = PlacedAccess {
+pub(crate) const WRITE: PlacedAccess = PlacedAccess {
     write: true,
     ..READ
 };
-const EXECUTE: PlacedAccess = PlacedAccess {
+pub(crate) const EXECUTE: PlacedAccess = PlacedAccess {
     execute: true,
     ..READ
 };
-const STACK: usize = 16 * 1024;
-
 /// Uso della memoria da cui un programma non deve tornare.
 pub(crate) const REACH_HIDDEN: u64 = 1;
 pub(crate) const WRITE_CODE: u64 = 2;
@@ -50,165 +43,14 @@ pub(crate) const CHECK_COPY: u64 = 6;
 /// Da avviare con l'handle di questo programma.
 pub(crate) const COPY: u64 = 7;
 
-#[repr(align(16))]
-struct Stack(UnsafeCell<[u8; STACK]>);
-
-// SAFETY: lo usa solo `receive`, da un thread alla volta, mai tramite riferimenti.
-unsafe impl Sync for Stack {}
-
-static CALL_STACK: Stack = Stack(UnsafeCell::new([0; STACK]));
-
-/// Riceve le istruzioni `syscall`: registri e stack tornano quelli di prima, tranne `rax`.
-#[unsafe(naked)]
-unsafe extern "C" fn receive() {
-    naked_asm!(
-        "push r11",
-        "push rcx",
-        "push rdi",
-        "push rsi",
-        "push rdx",
-        "push r10",
-        "push r8",
-        "push r9",
-        "mov rsi, rdi",
-        "mov rdi, rax",
-        "mov rdx, r11",
-        "call {answer}",
-        "pop r9",
-        "pop r8",
-        "pop r10",
-        "pop rdx",
-        "pop rsi",
-        "pop rdi",
-        "pop rcx",
-        "pop rsp",
-        "jmp rcx",
-        answer = sym answer,
-    )
-}
-
-/// Riceve le interruzioni: tutti i registri tornano quelli di prima.
-#[unsafe(naked)]
-unsafe extern "C" fn receive_interruption() {
-    naked_asm!(
-        "sub rsp, 16",
-        "push rax",
-        "push rcx",
-        "push rdx",
-        "push rsi",
-        "push rdi",
-        "push r8",
-        "push r9",
-        "push r10",
-        "push r11",
-        "lea rdi, [rsp + 72]",
-        "sub rsp, 8",
-        "call {answer}",
-        "add rsp, 8",
-        "pop r11",
-        "pop r10",
-        "pop r9",
-        "pop r8",
-        "pop rdi",
-        "pop rsi",
-        "pop rdx",
-        "pop rcx",
-        "pop rax",
-        "popfq",
-        "pop rsp",
-        // Oltre ai byte sotto lo stack che il programma può usare senza spostarlo.
-        "ret 128",
-        answer = sym answer_interruption,
-    )
-}
-
-/// Interruzioni ricevute. [`LOOP`] prosegue finché resta zero.
-static INTERRUPTIONS: AtomicU64 = AtomicU64::new(0);
-
-/// Sullo stack di prima lascia l'indirizzo da cui riprendere.
-extern "C" fn answer_interruption(target: &mut [u64; 2]) {
-    let position = interrupted();
-    let code = ADDRESS as u64..ADDRESS as u64 + LOOP.len() as u64;
-    assert!(code.contains(&position.instruction), "istruzione errata");
-    let stack = position.stack - 136;
-    // SAFETY: lo stack del programma interrotto prosegue sotto i byte che può usare senza spostarlo.
-    unsafe {
-        core::ptr::with_exposed_provenance_mut::<u64>(stack as usize).write(position.instruction)
-    };
-    *target = [position.flags, stack];
-    INTERRUPTIONS.fetch_add(1, Ordering::Release);
-}
-
-/// Funzione che attende un valore all'indirizzo in `rdi` senza chiamare il sistema, poi restituisce la somma di
-/// due registri che nessuna funzione conserva:
-/// `mov ecx, 40`, `mov r11d, 2`, `cmp qword ptr [rdi], 0`, `je` indietro, `lea rax, [rcx + r11]`, `ret`.
-const LOOP: [u8; 22] = [
-    0xb9, 40, 0, 0, 0, 0x41, 0xbb, 2, 0, 0, 0, 0x48, 0x83, 0x3f, 0, 0x74, 0xfa, 0x4a, 0x8d, 0x04,
-    0x19, 0xc3,
-];
-
-/// Interruzioni di un programma che calcola senza chiamare il sistema.
-fn check_interruptions() {
-    write_code(LOOP);
-    // SAFETY: nessun riferimento indica questa memoria.
-    ok(unsafe { protect(ADDRESS, PAGE, EXECUTE) });
-    // SAFETY: la funzione conserva i registri; lo stack serve solo a lei e a `receive`, mai insieme.
-    let interrupt = |events, deadline| unsafe {
-        interrupt_on(receive_interruption as *const () as usize, events, deadline)
-    };
-    let run = || {
-        INTERRUPTIONS.store(0, Ordering::Release);
-        run_code(INTERRUPTIONS.as_ptr().addr() as u64)
-    };
-    let events = [ok(Event::new()), ok(Event::new())];
-    for event in &events {
-        ok(interrupt([Some(&events[0]), Some(&events[1])], None));
-        // Già segnalato: arriva appena il programma parte.
-        ok(event.signal());
-        assert!(run() == 42, "registri persi");
-        // L'interruzione lo ha consumato.
-        expect(wait(&[&event.0], Some(Duration::ZERO)), CallError::TimedOut);
-    }
-    // Una scadenza, e la fine di chi segnala mentre il programma calcola già.
-    let deadline = nova_rt::now() + Duration::from_millis(20);
-    ok(interrupt([None, None], Some(deadline)));
-    assert!(run() == 42, "registri persi");
-    assert!(nova_rt::now() >= deadline, "interruzione in anticipo");
-    assert!(
-        INTERRUPTIONS.load(Ordering::Acquire) == 1,
-        "scadenza ripetuta"
-    );
-    // Fuori da quella memoria nessuna interruzione.
-    ok(interrupt([Some(&events[0]), None], None));
-    ok(events[0].signal());
-    let end = nova_rt::now() + Duration::from_millis(20);
-    while nova_rt::now() < end {}
-    assert!(
-        INTERRUPTIONS.load(Ordering::Acquire) == 1,
-        "interrotto altrove"
-    );
-    // SAFETY: con un indirizzo nullo non riceve più nulla.
-    ok(unsafe { interrupt_on(0, [None, None], None) });
-    // SAFETY: nessuno esegue questa memoria.
-    ok(unsafe { protect(ADDRESS, PAGE, WRITE) });
-}
-
-extern "C" fn answer(number: u64, argument: u64, stack: u64) -> u64 {
-    let here = (&raw const argument).addr();
-    let range = CALL_STACK.0.get().addr();
-    assert!((range..range + STACK).contains(&here), "stack errato");
-    assert!(stack != 0 && stack as usize != here, "stack precedente");
-    number * 1000 + argument
-}
-
 /// La memoria deve essere scrivibile.
-fn write_code<const LENGTH: usize>(code: [u8; LENGTH]) {
+pub(crate) fn write_code<const LENGTH: usize>(code: [u8; LENGTH]) {
     let target = core::ptr::with_exposed_provenance_mut::<[u8; LENGTH]>(ADDRESS);
     // SAFETY: nessun altro usa questa memoria. Se non è scrivibile il processo termina.
     unsafe { target.write_volatile(code) };
 }
 
-fn run_code(argument: u64) -> u64 {
+pub(crate) fn run_code(argument: u64) -> u64 {
     let code = core::ptr::with_exposed_provenance::<()>(ADDRESS);
     // SAFETY: l'indirizzo contiene `CODE`, una funzione che rispetta questa convenzione. Se la memoria non è
     // eseguibile il processo termina, come si aspetta la prova.
@@ -432,13 +274,11 @@ fn refuse_common(pages: &SharedPages) {
 
 /// Un contenuto definitivo si può eseguire, e nessuno lo può più cambiare.
 fn check_sealed() {
-    /// Funzione che restituisce 42.
-    const ANSWER: [u8; 6] = [0xb8, 42, 0, 0, 0, 0xc3];
     let first = COMMON + 64 * PAGE;
     let second = first + 4 * PAGE;
     let pages = ok(SharedPages::new());
     ok(pages.place(0, first, 2 * PAGE, WRITE));
-    let target = core::ptr::with_exposed_provenance_mut::<[u8; 6]>(first);
+    let target = core::ptr::with_exposed_provenance_mut::<[u8; ANSWER.len()]>(first);
     // SAFETY: la memoria esiste e la usa solo questa funzione.
     unsafe { target.write_volatile(ANSWER) };
     expect(pages.seal(), CallError::Busy);
@@ -618,21 +458,7 @@ pub(crate) fn use_placed(misuse: u64) {
     reserve(8);
 
     ok(change(EXECUTE));
-    let end = CALL_STACK.0.get().addr() + STACK;
-    // SAFETY: `receive` rispetta le regole della chiamata e lo stack serve solo a lei.
-    let redirect = |entry, stack| unsafe { redirect_calls(entry, stack) };
-    ok(redirect(receive as *const () as usize, end));
-    for argument in 0..1000 {
-        assert!(run_code(argument) == 39_000 + argument, "risultato errato");
-    }
-    expect(redirect(1 << 47, end), CallError::Address);
-    expect(redirect(1, usize::MAX), CallError::Address);
-    ok(change(WRITE));
-    check_interruptions();
-    write_code(CODE);
-    ok(change(EXECUTE));
-    // Un tentativo errato non cambia nulla.
-    assert!(run_code(7) == 39_007, "destinazione persa");
+    calls::check(&change);
 
     // Il contenuto sopravvive ai cambi di permessi.
     ok(change(NONE));

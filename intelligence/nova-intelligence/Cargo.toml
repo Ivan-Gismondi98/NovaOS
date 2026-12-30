@@ -1,0 +1,25 @@
+[package]
+name = "nova-intelligence"
+description = "Servizio dell'intelligenza artificiale locale: scelte dell'utente e avvio del modello"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nova-intelligence"
+test = false
+bench = false
+
+[dependencies]
+nova-intelligence-protocol = { path = "../nova-intelligence-protocol" }
+
+# Le usa solo il programma vero: su Linux si provano le regole.
+[target.'cfg(target_os = "nova")'.dependencies]
+nova-launcher = { path = "../../userland/nova-launcher" }
+nova-package = { path = "../../applications/nova-package" }
+nova-rt = { path = "../../userland/nova-rt" }
+
+[lints]
+workspace = true

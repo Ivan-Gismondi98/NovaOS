@@ -66,6 +66,19 @@ Dove non servono, le tabelle dei processi contengono tutto il kernel come prima,
 
 Doppio errore, interrupt non mascherabile ed errore hardware possono arrivare in ogni istante, anche a metà di questi passaggi: usano `enter_after_fault`, che non riprende mai l'esecuzione.
 
+## ARM64
+
+Le regole sono le stesse, i comandi no. Il kernel legge ciò che dichiarano processore e firmware, poi usa gli stessi elenchi di Linux. La scelta è in `kernel/nova-hal/src/aarch64/speculation.rs`, l'ingresso in `exceptions.rs`.
+
+| Attacco | Difesa | Quando è attiva |
+|---|---|---|
+| Meltdown | Durante i programmi, del kernel restano solo una pagina di codice e una con le radici delle tabelle | Sempre, tranne sui processori che dichiarano `CSV3` o noti come sicuri |
+| Spectre 2, tra programmi e verso il kernel | Il firmware scarta le previsioni al cambio di programma | Processori senza `CSV2`, se il firmware ha la procedura |
+| Spectre-BHB | Cronologia cancellata a ogni ingresso, con `CLRBHB`, una sequenza di salti o il firmware | Processori esposti secondo gli elenchi |
+| Speculative Store Bypass | Spento all'avvio di ogni programma (`SSBS`), che però può riattivarlo per sé | Processori che hanno il comando |
+
+`salti NON PROTETTI` e `cronologia NON PROTETTA` indicano che il firmware non offre la procedura: in QEMU succede con i processori più vecchi. La riga di avvio descrive il primo processore; ognuno riceve comunque le proprie difese. Le tabelle sono separate per tutti se anche uno solo è esposto.
+
 ## Regole per chi modifica il kernel
 
 - Un indice scelto da un programma va controllato e poi passato a `nova_speculation::confine`. Se non è un indice, dopo il controllo serve `nova_speculation::barrier`.
@@ -116,4 +129,6 @@ I valori servono per i confronti, non come tempi assoluti: il kernel è compilat
 
 - Intel, [CPUID Enumeration and Architectural MSRs](https://intel.com/content/www/us/en/develop/articles/software-security-guidance/technical-documentation/cpuid-enumeration-and-architectural-msrs.html) e [Branch History Injection](https://intel.com/content/www/us/en/developer/topic-technology/software-security-guidance/technical-documentation/branch-history-injection.html)
 - AMD, [Indirect Branch Control Extension](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/white-papers/111006-architecture-guidelines-update-amd64-technology-indirect-branch-control-extension.pdf), [Software Techniques for Managing Speculation](https://www.amd.com/content/dam/amd/en/documents/resources/software-techniques-for-managing-speculation.pdf) e [Transient Scheduler Attacks](https://www.amd.com/content/dam/amd/en/documents/resources/bulletin/technical-guidance-for-mitigating-transient-scheduler-attacks.pdf)
+- ARM, [Cache Speculation Side-channels](https://developer.arm.com/documentation/102816/latest/) e [Spectre-BHB](https://developer.arm.com/documentation/102898/latest/)
+- Linux, [scelta delle difese per ARM64](https://github.com/torvalds/linux/blob/master/arch/arm64/kernel/proton-pack.c)
 - Linux, [Gather Data Sampling](https://docs.kernel.org/admin-guide/hw-vuln/gather_data_sampling.html), [Speculative Return Stack Overflow](https://docs.kernel.org/7.2/admin-guide/hw-vuln/srso.html) e [Indirect Target Selection](https://docs.kernel.org/7.2/admin-guide/hw-vuln/indirect-target-selection.html)

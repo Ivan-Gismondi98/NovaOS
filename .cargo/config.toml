@@ -11,11 +11,13 @@ rustflags = [
     "--cfg", "curve25519_dalek_backend=\"serial\"",
 ]
 
-# Il kernel per ARM64: rilocabile, come è già predefinito per x86-64. Il target senza virgola mobile impedisce al
+# Kernel e programmi per ARM64: rilocabili, come è già predefinito per x86-64. La libreria di base ha indirizzi anche nei
+# dati costanti: li corregge chi carica il file, prima di proteggerli. Il target senza virgola mobile impedisce al
 # compilatore di usare i registri vettoriali.
 [target.aarch64-unknown-none-softfloat]
 rustflags = [
     "-C", "relocation-model=pic",
+    "-C", "link-args=-pie --no-dynamic-linker -znotext",
     "--cfg", "chacha20_backend=\"soft\"",
     "--cfg", "poly1305_backend=\"soft\"",
     "--cfg", "sha2_backend=\"soft\"",

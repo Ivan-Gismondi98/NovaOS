@@ -4,6 +4,7 @@ mod suspend;
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -25,7 +26,7 @@ use crate::object::{self, Account, Capability, Object, Program};
 use crate::process::{self, Launch, Process};
 use crate::sync::{Mutex, Semaphore};
 use crate::threads::{self, Handle};
-use crate::{boot_data, boot_screen, entry, heap, isolation, panic, power, system, time};
+use crate::{boot_data, boot_screen, console, entry, heap, isolation, panic, power, system, time};
 
 #[path = "../../../userland/nova-test-program/src/behavior.rs"]
 mod behavior;
@@ -47,10 +48,21 @@ pub(crate) fn requested<'a>(info: &BootInfo<'a>) -> Option<&'a str> {
     }
 }
 
+/// Prova che la chiavetta di `cargo nova usb` offre nel menu. Uguale a `computer`, ma l'esito resta sullo schermo: la
+/// porta che chiude QEMU, in un computer vero, potrebbe appartenere a un dispositivo.
+const REAL_COMPUTER: &str = "computer-vero";
+
+/// Una prova del kernel, che va in panic se non riesce.
+type Check = fn(&BootInfo<'_>);
+
 /// Esegue la prova e chiude QEMU con il suo esito.
 pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
     if name == "schermo-blocco" {
         stop_on_screen();
+    }
+    if name == REAL_COMPUTER {
+        check_computer(info);
+        nova_hal::halt()
     }
     panic::exit_emulator_on_panic();
     match name {
@@ -86,8 +98,13 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "spegnimento-diretto" => power::off(),
         "sospensione" => suspend::check(info),
         "thread" => check_threads(),
+        "computer" => check_computer(info),
         // La seconda esiste solo su ARM64.
-        "processori" | "virtualizzazione" => check_processors(),
+        "processori" | "virtualizzazione" => {
+            let processors = nova_hal::online_processors();
+            assert!(processors == 4, "processori attivi: {processors}");
+            check_processors();
+        }
         "topologia" => check_topology(),
         "processo" => check_processes(info),
         "isolamento" => check_isolation(info),
@@ -201,6 +218,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "impostazioni-aggiornamenti"
         | "impostazioni-ricerca"
         | "impostazioni-applicazioni"
+        | "intelligenza"
         | "impostazioni-copie"
         | "impostazioni-suoni"
         | "scelta-file"
@@ -296,6 +314,51 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
     }
     println!("NOVA OS: prova completata");
     nova_hal::exit_emulator(Outcome::Success)
+}
+
+/// Le prove che non richiedono dispositivi simulati, una dopo l'altra: valgono su qualsiasi computer.
+fn check_computer(info: &BootInfo<'_>) {
+    let checks: [(&str, Check); 12] = [
+        // Per prima: le altre lasciano pagine occupate qua e là, e un'immagine 4K ha bisogno di 32 MiB continui.
+        ("condivisa", check_shared_memory),
+        ("memoria", |_| check_memory()),
+        ("tempo", |_| check_time()),
+        ("thread", |_| check_threads()),
+        ("processori", |_| check_processors()),
+        ("processo", check_processes),
+        ("isolamento", check_isolation),
+        ("difese", |info| {
+            check_defenses(info, nova_hal::has_separate_tables(), check_program_threads);
+        }),
+        ("messaggi", check_messages),
+        ("servizi", check_services),
+        ("quote", check_quotas),
+        ("profili", check_profiles),
+    ];
+    let show = |title: &str, text: &str| {
+        console::with_output(|| boot_screen::show_page(title, text));
+    };
+    let mut report = format!(
+        "Processore: {}\nProcessori in uso: {}\nMemoria libera: {} MiB\n\n",
+        nova_hal::cpu_info(),
+        nova_hal::online_processors(),
+        (memory::free_frames() as u64 * PAGE_SIZE) >> 20
+    );
+    for (index, (name, check)) in checks.iter().enumerate() {
+        let title = format!("Prova {} di {}: {name}", index + 1, checks.len());
+        println!("{title}");
+        show(&title, &report);
+        let start = time::now();
+        check(info);
+        let duration = (time::now() - start).as_millis();
+        report.push_str(&format!("Riuscita: {name}, {duration} ms\n"));
+    }
+    show(
+        "Prove riuscite. Fotografa questa schermata, poi spegni tenendo premuto il pulsante di accensione.",
+        &report,
+    );
+    println!("{report}");
+    println!("Prove del computer riuscite: {}", checks.len());
 }
 
 fn expect_exception(fault: Fault) {
@@ -624,8 +687,9 @@ fn check_disabled_interrupts() {
     let before = time::interrupts();
     let start = time::now();
     while time::now() - start < Duration::from_millis(5) {}
+    // Il conto comprende gli altri processori, che nel frattempo li gestiscono.
     assert!(
-        time::interrupts() == before,
+        nova_hal::online_processors() > 1 || time::interrupts() == before,
         "interrupt gestito mentre erano disabilitati"
     );
     drop(guard);
@@ -644,7 +708,6 @@ fn sleep(milliseconds: u64) {
 
 /// Fa lavorare insieme tutti i processori su heap, pagine e dati protetti da un blocco.
 fn check_processors() {
-    const EXPECTED: usize = 4;
     const ROUNDS: usize = 300;
     static COUNTER: Lock<usize> = Lock::new(0);
 
@@ -670,12 +733,8 @@ fn check_processors() {
         }
     }
 
-    assert!(
-        nova_hal::online_processors() == EXPECTED,
-        "processori attivi: {}",
-        nova_hal::online_processors()
-    );
-    let handles: Vec<_> = (0..EXPECTED)
+    let processors = nova_hal::online_processors();
+    let handles: Vec<_> = (0..processors)
         .map(|index| {
             spawn(Class::Interactive, Affinity::only(index), move || {
                 work(index)
@@ -684,11 +743,11 @@ fn check_processors() {
         .collect();
     handles.into_iter().for_each(Handle::join);
     assert!(
-        *COUNTER.lock() == EXPECTED * ROUNDS * 20,
+        *COUNTER.lock() == processors * ROUNDS * 20,
         "incrementi persi: {}",
         *COUNTER.lock()
     );
-    println!("Processori provati: {EXPECTED}");
+    println!("Processori provati: {processors}");
 }
 
 /// Otto processori in quattro core e due CPU: quattro thread devono avere un core ciascuno.
@@ -845,7 +904,12 @@ fn check_thread_limits() {
         handles.into_iter().for_each(Handle::join);
     }
     assert!(ended.load(Ordering::Relaxed) == 2000, "thread persi");
-    let after = settled();
+    let mut after = settled();
+    let started = time::now();
+    // Con pochi processori liberi il recupero può richiedere più tempo: le pagine perse davvero non tornano mai.
+    while before.saturating_sub(after) >= 200 && time::now() - started < Duration::from_secs(5) {
+        after = settled();
+    }
     // Lo heap può essere cresciuto, gli stack no.
     assert!(
         before.saturating_sub(after) < 200,
@@ -1135,6 +1199,62 @@ fn check_processes(info: &BootInfo<'_>) {
     println!("Fine forzata provata");
 }
 
+/// Numeri degli errori di un programma, definiti dal processore.
+#[cfg(target_arch = "x86_64")]
+mod error {
+    use super::Behavior;
+
+    /// Istruzione non valida.
+    pub(super) const INVALID: u8 = 6;
+    const PRIVILEGED: u8 = 13;
+    /// Memoria assente o vietata: letta o scritta, ed eseguita.
+    pub(super) const MEMORY: u8 = 14;
+    pub(super) const EXECUTION: u8 = 14;
+    pub(super) const ANY: u8 = u8::MAX;
+
+    pub(super) const INSTRUCTIONS: [(Behavior, u8); 12] = [
+        (Behavior::Halt, PRIVILEGED),
+        (Behavior::DisableInterrupts, PRIVILEGED),
+        (Behavior::ReadPort, PRIVILEGED),
+        (Behavior::ReadControlRegister, PRIVILEGED),
+        (Behavior::ReadModelRegister, PRIVILEGED),
+        (Behavior::FastCall, INVALID),
+        (Behavior::RaiseTimer, PRIVILEGED),
+        (Behavior::RaiseDoubleFault, PRIVILEGED),
+        (Behavior::Breakpoint, PRIVILEGED),
+        (Behavior::SingleStep, 1),
+        (Behavior::CalculationError, 16),
+        (Behavior::ExtendedRegisters, INVALID),
+    ];
+}
+
+/// Come sopra, per ARM64.
+#[cfg(target_arch = "aarch64")]
+mod error {
+    use super::Behavior;
+
+    pub(super) const INVALID: u8 = 0x00;
+    const REGISTER: u8 = 0x18;
+    pub(super) const MEMORY: u8 = 0x24;
+    pub(super) const EXECUTION: u8 = 0x20;
+    pub(super) const ANY: u8 = u8::MAX;
+
+    pub(super) const INSTRUCTIONS: [(Behavior, u8); 11] = [
+        (Behavior::Halt, 0x01),
+        (Behavior::DisableInterrupts, REGISTER),
+        (Behavior::ReadPort, REGISTER),
+        (Behavior::ReadControlRegister, INVALID),
+        (Behavior::ReadModelRegister, REGISTER),
+        (Behavior::FastCall, 0x15),
+        (Behavior::RaiseTimer, REGISTER),
+        (Behavior::RaiseDoubleFault, INVALID),
+        (Behavior::Breakpoint, 0x3c),
+        (Behavior::SingleStep, INVALID),
+        // Un processore con SVE la riconosce e la vieta, uno senza la trova non valida.
+        (Behavior::ExtendedRegisters, ANY),
+    ];
+}
+
 fn check_isolation(info: &BootInfo<'_>) {
     let program = module(info, "programma");
     let free = settled_free_frames(program);
@@ -1168,56 +1288,40 @@ fn check_isolation(info: &BootInfo<'_>) {
         }
         sleep(1);
     };
-    // Numeri delle eccezioni, definiti dal processore.
-    const DB: u8 = 1;
-    const UD: u8 = 6;
-    const GP: u8 = 13;
-    const PF: u8 = 14;
-    const MF: u8 = 16;
-    const ANY: u8 = u8::MAX;
     for (behavior, argument, error) in [
-        (Behavior::ReadAddress, private, PF),
-        (Behavior::WriteAddress, private, PF),
-        (Behavior::ReadAddress, kernel_code, PF),
-        (Behavior::ReadAddress, kernel_data, PF),
-        (Behavior::ReadAddress, direct_map, PF),
-        (Behavior::WriteAddress, direct_map, PF),
-        (Behavior::ExecuteAddress, kernel_code, PF),
-        (Behavior::ReadAddress, 0, PF),
-        // I processori segnalano #GP; QEMU 8.2 senza KVM, per un suo errore, #PF.
-        (Behavior::ReadAddress, 1 << 47, ANY),
-        (Behavior::WriteCode, 0, PF),
-        (Behavior::WriteConstant, 0, PF),
-        (Behavior::ExecuteStack, 0, PF),
-        (Behavior::ExecuteMapped, 0, PF),
-        (Behavior::ReadUnmapped, 0, PF),
-        (Behavior::OverflowStack, 0, PF),
-        (Behavior::Halt, 0, GP),
-        (Behavior::DisableInterrupts, 0, GP),
-        (Behavior::ReadPort, 0, GP),
-        (Behavior::ReadControlRegister, 0, GP),
-        (Behavior::ReadModelRegister, 0, GP),
-        (Behavior::FastCall, 0, UD),
-        (Behavior::RaiseTimer, 0, GP),
-        (Behavior::RaiseDoubleFault, 0, GP),
-        (Behavior::Breakpoint, 0, GP),
-        (Behavior::SingleStep, 0, DB),
-        (Behavior::LeaveUserMemory, 0, ANY),
-        (Behavior::CalculationError, 0, MF),
-        (Behavior::ExtendedRegisters, 0, UD),
-    ] {
+        (Behavior::ReadAddress, private, error::MEMORY),
+        (Behavior::WriteAddress, private, error::MEMORY),
+        (Behavior::ReadAddress, kernel_code, error::MEMORY),
+        (Behavior::ReadAddress, kernel_data, error::MEMORY),
+        (Behavior::ReadAddress, direct_map, error::MEMORY),
+        (Behavior::WriteAddress, direct_map, error::MEMORY),
+        (Behavior::ExecuteAddress, kernel_code, error::EXECUTION),
+        (Behavior::ReadAddress, 0, error::MEMORY),
+        // I processori x86-64 segnalano #GP; QEMU 8.2 senza KVM, per un suo errore, #PF.
+        (Behavior::ReadAddress, 1 << 47, error::ANY),
+        (Behavior::WriteCode, 0, error::MEMORY),
+        (Behavior::WriteConstant, 0, error::MEMORY),
+        (Behavior::ExecuteStack, 0, error::EXECUTION),
+        (Behavior::ExecuteMapped, 0, error::EXECUTION),
+        (Behavior::ReadUnmapped, 0, error::MEMORY),
+        (Behavior::OverflowStack, 0, error::MEMORY),
+        (Behavior::LeaveUserMemory, 0, error::ANY),
+    ]
+    .into_iter()
+    .chain(error::INSTRUCTIONS.map(|(behavior, error)| (behavior, 0, error)))
+    {
         let outcome = start(program, behavior, argument).wait();
         assert!(
-            error == ANY && matches!(outcome, ProgramOutcome::Failed(_))
+            error == error::ANY && matches!(outcome, ProgramOutcome::Failed(_))
                 || outcome == ProgramOutcome::Failed(error),
             "{behavior:?} ({argument:#x}): {outcome:?}, atteso {error:#x}"
         );
     }
     let outcome = start(program, Behavior::WideRegisters, 0).wait();
-    let is_stopped = outcome == ProgramOutcome::Failed(UD);
+    let is_stopped = outcome == ProgramOutcome::Failed(error::INVALID);
     assert!(
         is_stopped != nova_hal::has_wide_vectors(),
-        "istruzioni AVX: {outcome:?}"
+        "registri vettoriali estesi: {outcome:?}"
     );
     let outcome = start(program, Behavior::Panic, 0).wait();
     assert!(outcome == ProgramOutcome::Exited(101), "Panic: {outcome:?}");
@@ -1266,8 +1370,14 @@ fn check_separate_tables(info: &BootInfo<'_>) {
         .chain(nova_hal::entry_pages())
         .collect();
     expected.sort_by_key(|(address, _)| *address);
-    // Una pagina per ogni processore, più la tabella delle eccezioni.
-    assert!(nova_hal::entry_pages().count() == nova_hal::online_processors() + 1);
+    let pages = if cfg!(target_arch = "aarch64") {
+        // Le radici delle tabelle, uguali per tutti i processori.
+        1
+    } else {
+        // Una pagina per ogni processore, più la tabella delle eccezioni.
+        nova_hal::online_processors() + 1
+    };
+    assert!(nova_hal::entry_pages().count() == pages);
 
     let process = start(module(info, "programma"), Behavior::Wait, 0);
     let pages = process.kernel_pages();
@@ -1302,6 +1412,10 @@ fn check_separate_tables(info: &BootInfo<'_>) {
 /// Ogni processore deve avere nel proprio registro il valore scelto. L'emulazione di QEMU ignora le
 /// scritture: allora si può solo segnalarlo.
 fn check_speculation_control() {
+    if cfg!(target_arch = "aarch64") {
+        // Le difese non dipendono da un registro.
+        return;
+    }
     let ignored = Arc::new(AtomicUsize::new(0));
     let processors = nova_hal::online_processors();
     for index in 0..processors {
@@ -1411,7 +1525,7 @@ fn check_program_threads(info: &BootInfo<'_>) {
                 0 => outcome == ProgramOutcome::Exited(7),
                 4 => outcome == ProgramOutcome::Exited(0),
                 NOTHING => outcome == ProgramOutcome::Stopped,
-                _ => outcome == ProgramOutcome::Failed(14),
+                _ => outcome == ProgramOutcome::Failed(error::MEMORY),
             };
             assert!(is_expected, "fine {manner}: {outcome:?}");
         }
@@ -1552,7 +1666,7 @@ fn check_shared_memory(info: &BootInfo<'_>) {
     for fault in [0, 1] {
         let outcome = start(program, Behavior::MisuseShared, fault).wait();
         assert!(
-            outcome == ProgramOutcome::Failed(14),
+            outcome == ProgramOutcome::Failed(error::MEMORY),
             "uso vietato {fault}: {outcome:?}"
         );
     }
@@ -1771,7 +1885,106 @@ fn check_profiles(info: &BootInfo<'_>) {
     // Il limite è più alto, ma un ritardo del computer ospite conta come tempo usato: basta che nessuno resti fermo.
     assert!((40..=140).contains(&contended), "secondo piano fermo");
     assert!(first > 800, "applicazioni rallentate");
+    check_application_profiles(file);
     println!("Profili provati");
+}
+
+/// Come le applicazioni si dividono il tempo conteso, tutte ordinarie: ogni profilo cambia una cosa sola, e con gli altri
+/// quella resta uguale.
+fn check_application_profiles(file: &'static [u8]) {
+    const PROGRAMS: u64 = 8;
+    let program = Program::from_boot(file);
+    let whole = |processes: &[&Arc<Process>]| -> Vec<u64> {
+        let time = |process: &Arc<Process>| process.usage().map_or(0, |usage| usage.processor);
+        processes.iter().map(|process| time(process)).collect()
+    };
+    // Millesimi del tempo di tutte, mentre se lo contendono.
+    let measure = |time: &dyn Fn() -> Vec<u64>| -> Vec<u64> {
+        sleep(200);
+        let before = time();
+        sleep(3000);
+        let used: Vec<_> = time().iter().zip(before).map(|(a, b)| a - b).collect();
+        let all: u64 = used.iter().sum();
+        used.iter().map(|time| time * 1000 / all).collect()
+    };
+    let near = |share: u64, expected: u64| share.abs_diff(expected) <= expected / 5;
+    for profile in [
+        Profile::Balanced,
+        Profile::Gaming,
+        Profile::Creative,
+        Profile::Development,
+        Profile::Balanced,
+    ] {
+        threads::set_profile(profile);
+
+        // Un gioco e un altro programma, con gli stessi thread. La finestra in uso passa poi al secondo.
+        let threads = nova_hal::online_processors() as u64;
+        let pair = [(); 2].map(|()| spin(file, threads, Class::Interactive, UNLIMITED));
+        assert!(pair[0].set_focus(), "applicazione non riconosciuta");
+        let first = measure(&|| whole(&[&pair[0], &pair[1]]));
+        assert!(pair[1].set_focus(), "applicazione non riconosciuta");
+        let second = measure(&|| whole(&[&pair[0], &pair[1]]));
+        let favored = if profile == Profile::Gaming { 800 } else { 500 };
+        println!(
+            "{profile:?}: l'applicazione in uso riceve {} millesimi, poi l'altra {}",
+            first[0], second[1]
+        );
+        assert!(
+            near(first[0], favored) && near(second[1], favored),
+            "applicazione in uso"
+        );
+        assert!(first[1] > 100 && second[0] > 100, "applicazione ferma");
+        threads::set_focus(None);
+        pair.iter().for_each(|process| end(process));
+
+        // Un rendering con quattro thread, e altre con uno solo.
+        let mut all = Vec::from([spin(file, 4, Class::Interactive, UNLIMITED)]);
+        all.extend((0..threads).map(|_| spin(file, 1, Class::Interactive, UNLIMITED)));
+        let shares = measure(&|| whole(&all.iter().collect::<Vec<_>>()));
+        let equal = 1000 / (threads + 1);
+        let render = if profile == Profile::Creative {
+            4000 / (threads + 4)
+        } else {
+            equal
+        };
+        println!("{profile:?}: un'applicazione con quattro thread, poi con uno: {shares:?}");
+        assert!(near(shares[0], render), "applicazione con più thread");
+        assert!(
+            shares[1..].iter().all(|share| *share > 100),
+            "applicazione ferma"
+        );
+        all.iter().for_each(|process| end(process));
+
+        // Un ambiente di sviluppo con un thread proprio, e i programmi che ha avviato.
+        let [near_end, far] = endpoints();
+        let editor = Setup {
+            capability: Some(capability(Object::Endpoint(far))),
+            pages: 40 * PROCESS_PAGES,
+            limits: Some(UNLIMITED),
+            ..Setup::new(file, Behavior::SpinWithPrograms, PROGRAMS)
+        }
+        .start();
+        send_program(&near_end, &program, 0, &[]);
+        let shares = measure(&|| {
+            let own = editor.processor_time();
+            Vec::from([own, whole(&[&editor])[0].saturating_sub(own)])
+        });
+        println!("{profile:?}: un'applicazione, e i programmi che ha avviato: {shares:?}");
+        // Senza il profilo le spetta un nono.
+        let expected = if profile == Profile::Development {
+            400..=600
+        } else {
+            80..=200
+        };
+        assert!(
+            expected.contains(&shares[0]),
+            "applicazione con altri programmi"
+        );
+        assert!(shares[1] > 400, "programmi avviati fermi");
+        send(&near_end, 0, &[], []);
+        expect_success(&editor, "applicazione con altri programmi");
+    }
+    expect_no_objects();
 }
 
 /// Un programma che ne avvia altri senza fine si ferma al proprio limite, e gli altri lavorano.
@@ -2342,7 +2555,7 @@ fn check_devices(info: &BootInfo<'_>) {
 
     let outcome = start(&device, Behavior::ReachInterruptTable, 0).wait();
     assert!(
-        outcome == ProgramOutcome::Failed(14),
+        outcome == ProgramOutcome::Failed(error::MEMORY),
         "tabella degli interrupt: {outcome:?}"
     );
     for round in 0..4 {

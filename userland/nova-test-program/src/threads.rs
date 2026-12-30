@@ -1,6 +1,5 @@
 //! Prove con più thread nello stesso processo.
 
-use core::arch::asm;
 use core::hint::spin_loop;
 use core::mem::ManuallyDrop;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -10,6 +9,7 @@ use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::thread::{self, Thread};
 use nova_rt::{Call, CallError};
 
+use crate::arch::thread_value;
 use crate::ipc::{expect, ok, raw};
 use crate::{NOT_STOPPED, PAGE, map, read, write};
 
@@ -67,13 +67,6 @@ impl Mutex {
 static MUTEX: Mutex = Mutex(AtomicU32::new(0));
 static TOTAL: AtomicU64 = AtomicU64::new(0);
 static LOCALS: [AtomicUsize; COUNT] = [const { AtomicUsize::new(0) }; COUNT];
-
-fn thread_value() -> usize {
-    let value: usize;
-    // SAFETY: legge il dato indicato da `set_pointer`.
-    unsafe { asm!("mov {}, fs:[0]", out(reg) value, options(nostack, readonly)) };
-    value
-}
 
 extern "C" fn count(index: usize) -> ! {
     LOCALS[index].store(index + 100, Ordering::Relaxed);
@@ -391,17 +384,23 @@ pub(crate) fn end(manner: u64) -> ! {
     sleep_forever(0)
 }
 
+extern "C" fn work(_: usize) -> ! {
+    loop {
+        spin_loop();
+    }
+}
+
 /// Occupa il processore con il numero di thread indicato, senza fine.
 pub(crate) fn spin(count: u64) -> ! {
-    extern "C" fn work(_: usize) -> ! {
-        loop {
-            spin_loop();
-        }
-    }
     for _ in 1..count {
         start(work, 0);
     }
     work(0)
+}
+
+/// Occupa il processore con un altro thread, finché il programma non finisce.
+pub(crate) fn start_work() {
+    start(work, 0);
 }
 
 /// Avvia thread che attendono la fine del programma, finché il kernel lo consente, e li conta.

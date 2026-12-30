@@ -140,10 +140,30 @@ impl Control {
         self.receive_share(TIMEOUT)?
     }
 
+    /// Come [`Self::share`], per un'applicazione di cui si conosce il processo. L'handle deve permettere solo di essere
+    /// inviato.
+    pub fn share_application(
+        &self,
+        program: Program,
+        process: Option<Handle>,
+    ) -> Result<Channel, Error> {
+        self.request_access(Access::Windows(program), process, TIMEOUT)?;
+        self.receive_share(TIMEOUT)?
+    }
+
     /// Prima metà di [`Self::share`], per chi intanto deve attendere anche altro.
     pub fn request_share(
         &self,
         access: Access,
+        timeout: Option<Duration>,
+    ) -> Result<(), CallError> {
+        self.request_access(access, None, timeout)
+    }
+
+    fn request_access(
+        &self,
+        access: Access,
+        process: Option<Handle>,
         timeout: Option<Duration>,
     ) -> Result<(), CallError> {
         let mut data = [0; control::MAX_LENGTH];
@@ -152,7 +172,7 @@ impl Control {
             protocol: control::PROTOCOL,
             kind,
             data: &data[..length],
-            ..Message::default()
+            handles: [process, None, None, None],
         };
         self.0.send(&mut message, timeout)
     }
@@ -189,6 +209,7 @@ impl Control {
         &self,
         is_locked: bool,
         news: Option<Handle>,
+        machine: Option<Handle>,
         timeout: Option<Duration>,
     ) -> Result<(), CallError> {
         let mut message = Message {
@@ -198,7 +219,7 @@ impl Control {
             } else {
                 control::OPEN
             },
-            handles: [news, None, None, None],
+            handles: [news, machine, None, None],
             ..Message::default()
         };
         self.0.send(&mut message, timeout)

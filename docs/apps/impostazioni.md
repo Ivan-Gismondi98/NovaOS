@@ -19,6 +19,7 @@ Si aprono dal launcher, dal menu dell'utente o con Sistema+I. Ogni scelta vale s
 | [Tastiera](../design/NOVA_INTERACTION_SETTINGS.md#scorciatoie) | Disposizione dei tasti, tra dodici, e scorciatoie delle operazioni del sistema |
 | Suoni | Volume e silenzio di tutto il computer e dei suoni di sistema, altoparlanti e microfono da usare, profilo, ogni evento con un interruttore, l'ascolto e un proprio file al posto del suono |
 | Applicazioni e permessi | Per ogni applicazione installata, la versione, i permessi che chiede, il motivo e un interruttore. Un amministratore [ne installa e ne rimuove](#installare-applicazioni) |
+| [Intelligenza artificiale](../ai/ai-locale.md) | Accensione, modello da usare e una domanda di prova |
 | [Rete](#rete) | Stato e indirizzi, rete pubblica o privata, applicazioni bloccate |
 | [Wi-Fi](#wi-fi) | Rete in uso, reti vicine, reti conservate |
 | Account | Nome e tipo di utente, cambio della propria password; per un amministratore, gli altri utenti |
@@ -30,7 +31,7 @@ Aspetto, Scrivania, Schermi ed energia, Interazione e gesti, Tastiera, Suoni e D
 
 Risoluzione e frequenza sono quelle indicate dallo schermo e non si possono ancora cambiare. La pagina si aggiorna da sola quando si collega o si scollega uno schermo.
 
-![Pagina Schermi ed energia delle Impostazioni in NOVA Deep Blue: tra Equilibrato, Prestazioni ed Efficienza è scelto Efficienza, con la spiegazione di che cosa cambia](../design/prototipo/nova-os-profili-di-sistema.jpg)
+![Pagina Schermi ed energia delle Impostazioni in NOVA Deep Blue: tra sei profili di sistema è scelto Giochi, con la spiegazione di che cosa cambia](../design/prototipo/nova-os-profili-di-sistema.jpg)
 
 *Schermata reale in QEMU.*
 
@@ -183,7 +184,7 @@ Su Linux: ogni scelta salvata una volta sola, ritorno ai valori iniziali di una 
 
 In QEMU, scenario `impostazioni`, con la vera sessione e la vera applicazione, confrontando ogni punto dello schermo con l'immagine attesa:
 
-- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, sceglie il profilo di sistema Efficienza, concede un permesso e ne nega un altro, crea un utente e ne elimina uno, cerca una pagina, copia un testo e lo incolla nel launcher;
+- `mario`, con il mouse: passa da NOVA Pure a NOVA Deep Blue, sceglie un colore, sposta il dock, prova i profili di sistema Giochi, Creatività e Sviluppo e sceglie Efficienza, concede un permesso e ne nega un altro, crea un utente e ne elimina uno, cerca una pagina, copia un testo e lo incolla nel launcher;
 - `anna`, da NOVA Cosmic con la trasparenza accesa: apre le Impostazioni e cambia pagina con la tastiera, porta il dock in basso, sceglie il profilo Prestazioni, sbaglia la password e poi la cambia;
 - la scelta Auto di `mario` parte da una misura; i tempi mostrati sono l'unica parte dello schermo che non si confronta;
 - dopo lo spegnimento, sul disco ci sono le scelte di ciascuno e, nel registro, i due tentativi di `anna`.

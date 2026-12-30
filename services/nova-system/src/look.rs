@@ -116,6 +116,9 @@ impl Look {
             Energy::Balanced => Profile::Balanced,
             Energy::Performance => Profile::Performance,
             Energy::Efficiency => Profile::Efficiency,
+            Energy::Gaming => Profile::Gaming,
+            Energy::Creative => Profile::Creative,
+            Energy::Development => Profile::Development,
         };
         if let Err(error) = base.set_profile(profile) {
             log!("Profilo di sistema non cambiato: {error:?}");

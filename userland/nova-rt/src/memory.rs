@@ -1,11 +1,11 @@
 //! Memoria condivisa tra programmi e con i dispositivi.
 
-use core::arch::asm;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use nova_abi::{Call, CallError};
 
+use crate::arch::copy;
 use crate::ipc::{Handle, simple};
 use crate::{call, unmap};
 
@@ -130,29 +130,6 @@ impl Mapping {
         let target = self.start.as_ptr().wrapping_add(offset);
         // SAFETY: come in `read`; la memoria è scrivibile.
         unsafe { copy(source.as_ptr(), target, source.len()) };
-    }
-}
-
-/// Copia memoria che un altro processo può modificare nello stesso momento: il risultato è allora un miscuglio
-/// dei due contenuti.
-///
-/// # Safety
-///
-/// `source` deve essere leggibile e `target` scrivibile per `length` byte, senza sovrapporsi.
-unsafe fn copy(source: *const u8, target: *mut u8, length: usize) {
-    // SAFETY: garantito da chi chiama. Per il compilatore è un'operazione unica e opaca, quindi una modifica
-    // contemporanea non rende indefinito il comportamento del programma.
-    unsafe {
-        asm!(
-            "rep movsq",
-            "mov ecx, {rest:e}",
-            "rep movsb",
-            rest = in(reg) length % 8,
-            inout("rcx") length / 8 => _,
-            inout("rsi") source => _,
-            inout("rdi") target => _,
-            options(nostack, preserves_flags)
-        );
     }
 }
 

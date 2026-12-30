@@ -4,6 +4,7 @@ use nova_audio_protocol::Device;
 use nova_backup_control::{CopyId, Item, Request as BackupRequest, State as BackupState};
 use nova_clock_protocol::network::State as NetworkTime;
 use nova_file_choice::{Chosen, Wanted};
+use nova_intelligence_protocol::{Reply as IntelligenceReply, Request as IntelligenceRequest};
 use nova_package_protocol::Application;
 use nova_permissions::Resource;
 use nova_preferences::{Gestures, Preferences};
@@ -187,6 +188,9 @@ pub trait Services {
 
     /// Rimuove un'applicazione, dopo una risposta positiva a [`Question::Administer`].
     fn remove_package(&mut self, name: &str) -> Result<(), PackageError>;
+
+    /// Chiede qualcosa all'intelligenza artificiale locale, che risponde subito. Assente se il servizio non c'è.
+    fn intelligence(&mut self, request: &IntelligenceRequest) -> Option<IntelligenceReply>;
 
     /// Le schede che si possono togliere a computer acceso, e quelle ricordate. Assenti se la sessione non le può usare.
     fn cards(&mut self) -> Option<CardList>;
