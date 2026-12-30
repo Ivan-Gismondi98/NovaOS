@@ -165,6 +165,9 @@ struct Processor {
 
 pub struct Scheduler<const THREADS: usize, const PROCESSORS: usize> {
     threads: [Option<Thread>; THREADS],
+    /// Posti da esaminare: dopo l'ultimo occupato non c'è nulla. Così il massimo può essere alto senza rallentare le
+    /// scelte.
+    count: usize,
     processors: [Processor; PROCESSORS],
     /// Ogni gruppo ha almeno un thread, al suo interno o in un gruppo interno.
     groups: Groups<THREADS>,
@@ -194,6 +197,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         assert!(PROCESSORS <= 64, "troppi processori");
         Self {
             threads: [None; THREADS],
+            count: 0,
             processors: [Processor {
                 online: false,
                 place: Place {
@@ -253,7 +257,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     /// Chi lavora in secondo piano e ha atteso per il limite non recupera tutto insieme: lo pagherebbero gli altri.
     fn forgive_background(&mut self) {
         let lowest = self.floor.saturating_sub(WAKE_CREDIT);
-        for thread in self.threads.iter_mut().flatten() {
+        for thread in self.threads[..self.count].iter_mut().flatten() {
             if thread.class.is_in_background() {
                 thread.virtual_time = thread.virtual_time.max(lowest);
             }
@@ -293,6 +297,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
             last_processor: 0,
             used: 0,
         });
+        self.count = self.count.max(slot + 1);
         Ok(ThreadId { slot, generation })
     }
 
@@ -304,13 +309,15 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         if let Some(thread) = self.threads[id.slot].take() {
             self.groups.release(thread.group);
         }
+        let last = self.living().iter().rposition(Option::is_some);
+        self.count = last.map_or(0, |last| last + 1);
         true
     }
 
     /// Un thread terminato da rimuovere.
     #[must_use]
     pub fn ended(&self) -> Option<ThreadId> {
-        self.threads.iter().enumerate().find_map(|(slot, thread)| {
+        self.living().iter().enumerate().find_map(|(slot, thread)| {
             thread
                 .filter(|thread| thread.state == State::Ended)
                 .map(|thread| ThreadId {
@@ -432,7 +439,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
 
         let busy = self.busy();
         let ready = || {
-            self.threads
+            self.living()
                 .iter()
                 .enumerate()
                 .filter_map(|(slot, thread)| Some((slot, thread.as_ref()?)))
@@ -467,7 +474,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     /// senza lavoro, poi quelli che eseguono un thread meno urgente.
     #[must_use]
     pub fn processor_to_notify(&self) -> Option<usize> {
-        self.threads
+        self.living()
             .iter()
             .flatten()
             .filter(|thread| self.can_run(thread))
@@ -615,7 +622,7 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
     /// Il riferimento segue il thread più indietro tra quelli pronti o in esecuzione.
     fn raise_floor(&mut self) {
         let lowest = self
-            .threads
+            .living()
             .iter()
             .flatten()
             .filter(|thread| {
@@ -627,6 +634,10 @@ impl<const THREADS: usize, const PROCESSORS: usize> Scheduler<THREADS, PROCESSOR
         if let Some(lowest) = lowest {
             self.floor = self.floor.max(lowest);
         }
+    }
+
+    fn living(&self) -> &[Option<Thread>] {
+        &self.threads[..self.count]
     }
 
     fn take_turn(&mut self) -> u64 {

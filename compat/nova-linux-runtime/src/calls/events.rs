@@ -1,5 +1,7 @@
 //! Attese su più file: `poll`, `select`, `epoll` ed `eventfd`.
 
+use alloc::rc::Rc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::time::Duration;
@@ -176,7 +178,7 @@ impl Linux {
             time => nova_rt::now().checked_add(time),
         };
         timer.set(next, interval);
-        self.files.changed.set(true);
+        self.files.moved.borrow_mut().push(Rc::as_ptr(&open));
         Ok(0)
     }
 
@@ -189,7 +191,7 @@ impl Linux {
         let path = self.files.resolve(HERE, &path)?;
         let number = watcher.add(&mut self.files, path, options)?;
         // Chi attende deve sapere quando guardare.
-        self.files.changed.set(true);
+        self.files.moved.borrow_mut().push(Rc::as_ptr(&open));
         Ok(number)
     }
 
@@ -199,7 +201,7 @@ impl Linux {
             return Err(Errno::Invalid);
         };
         watcher.remove(number)?;
-        self.files.changed.set(true);
+        self.files.moved.borrow_mut().push(Rc::as_ptr(&open));
         Ok(0)
     }
 
@@ -235,7 +237,7 @@ impl Linux {
         };
         poll.change(file, &open, &change)?;
         // Chi sta attendendo deve considerare il nuovo elenco.
-        self.files.changed.set(true);
+        self.files.moved.borrow_mut().push(Rc::as_ptr(&holder));
         Ok(0)
     }
 
@@ -260,7 +262,7 @@ impl Linux {
         self.files.look();
         let ready = poll.collect(&self.files, limit as usize, false);
         if ready.is_empty() && !is_past(deadline) {
-            self.pause = Some(Files::pause(poll.waited(), deadline));
+            self.pause = Some(Files::pause(vec![(Rc::clone(&open), INPUT)], deadline));
             return Ok(0);
         }
         let mut data = Vec::new();

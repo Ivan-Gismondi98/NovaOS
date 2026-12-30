@@ -29,6 +29,10 @@ I byte mostrati arrivano da programmi non affidabili. `Screen` accetta qualunque
 
 Un programma non può leggere il titolo né gli appunti: la risposta arriverebbe come se l'avesse scritta l'utente. Il titolo lo sceglie il programma, quindi non va presentato come un'informazione del sistema.
 
+## Terminali creati da un programma
+
+Un editor come VSCodium crea un terminale con `/dev/ptmx` e vi avvia una shell, di solito con `forkpty`. Lo segue un processo a parte, con le stesse regole di RustyTerminal. Il processo avviato entra nel terminale quando lo chiede con `TIOCSCTTY`, e da allora lo vede come `/dev/tty`. I motivi sono nella [decisione 0328](../decisions/0328-terminali-creati-dai-programmi-linux.md).
+
 ## Segnali e gruppi
 
 I tasti e Ctrl+C raggiungono solo il gruppo in primo piano, scelto dalla shell. Un programma in secondo piano che legge viene sospeso, come su Linux. Alla chiusura tutti ricevono `SIGHUP`.
@@ -39,7 +43,7 @@ Ogni programma avviato da un altro si presenta al terminale, che ne assegna il n
 
 - Un terminale serve i programmi avviati dal primo, fino a 48 insieme.
 - Un programma in secondo piano può sempre scrivere: `TOSTOP` non ha effetto.
-- `setsid` non stacca un programma dal terminale.
+- `setsid` da solo non stacca un programma dal terminale: serve che poi ne prenda un altro.
 - Mancano velocità della linea e controllo del modem, che qui non hanno un significato.
 - Allargando la finestra le righe andate a capo non si ricompongono.
 - Mancano immagini, collegamenti e colore della sottolineatura.
@@ -49,4 +53,5 @@ Ogni programma avviato da un altro si presenta al terminale, che ne assegna il n
 
 - `cargo test --package nova-terminal`: 1500 sequenze casuali di tasti, scritture, letture e impostazioni, confrontate con quelle registrate da un terminale di Linux. `scripts/registra-terminale.py` ne registra altre.
 - `cargo test --package nova-terminal-screen`: sequenze, stili, caratteri larghi, dimensione, tasti; flussi a caso, anche divisi in ogni punto. Durante lo sviluppo 60.000 flussi a caso sono stati confrontati con `alacritty_terminal` 0.26: le differenze rimaste sono casi in cui si segue `xterm`, o suoi difetti.
+- `cargo nova run --scenario linux`: due terminali creati da un programma, con la stessa prova che riesce su Linux.
 - `cargo nova run --scenario linux-terminale`: correzione della riga nella shell e nel terminale, dimensione, Ctrl+C, Ctrl+Z, `fg`, `jobs`, Ctrl+D, `less`, `nano`, fine della shell e chiusura della finestra.

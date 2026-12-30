@@ -12,7 +12,7 @@ use std::{env, fs, process, ptr};
 
 use crate::processes::{fork, wait_for};
 use crate::window::{Message, Part, recvmsg, sendmsg};
-use crate::{PAGE, Pages, READ, WRITE, code, done, memfd_create, syscall};
+use crate::{EXECUTE, PAGE, Pages, READ, WRITE, code, done, memfd_create, syscall};
 
 const SHARED: c_int = 1;
 const SHARED_ANONYMOUS: c_int = 0x21;
@@ -182,6 +182,7 @@ impl Socket {
 }
 
 pub(crate) fn check() -> io::Result<()> {
+    check_fixed()?;
     check_stream()?;
     check_messages()?;
     check_files()?;
@@ -496,5 +497,35 @@ fn check_waits() -> io::Result<()> {
     assert_eq!(wait_while(turn, TURNS, limit), TIMED_OUT);
     assert!(start.elapsed() >= Duration::from_millis(250));
     assert_eq!(wait_while(turn, 0, None), TRY_AGAIN);
+    Ok(())
+}
+
+/// Un file che nessuno può modificare: chi ne cambia una parte in memoria cambia solo la propria copia.
+fn check_fixed() -> io::Result<()> {
+    let file = File::open("/proc/self/exe")?;
+    let length = file.metadata()?.len() as usize / PAGE * PAGE;
+    let mut content = vec![0; length];
+    (&file).read_exact(&mut content)?;
+    let map = |protection| Pages::map(ptr::null_mut(), length, protection, 2, file.as_raw_fd(), 0);
+    let mut changed = map(READ | EXECUTE)?;
+    let mut other = map(READ)?;
+    changed.protect(0..length, READ)?;
+    assert!(*changed.content() == content && *other.content() == content);
+
+    changed.protect(2 * PAGE..4 * PAGE, READ | WRITE)?;
+    changed.content()[3 * PAGE] ^= 0xff;
+    // SAFETY: il processo nuovo controlla la propria memoria e termina.
+    let child = unsafe { fork() };
+    let mut expected = content.clone();
+    expected[3 * PAGE] ^= 0xff;
+    if child == 0 {
+        changed.protect(4 * PAGE..5 * PAGE, READ | WRITE).unwrap();
+        changed.content()[4 * PAGE] ^= 0xff;
+        expected[4 * PAGE] ^= 0xff;
+        let is_right = *changed.content() == expected && *other.content() == content;
+        process::exit(if is_right { 8 } else { 1 });
+    }
+    assert_eq!(wait_for(child), 8);
+    assert!(*changed.content() == expected && *other.content() == content);
     Ok(())
 }
