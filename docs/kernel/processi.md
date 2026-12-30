@@ -57,13 +57,13 @@ Con un limite di thread o di tempo il processo apre un [gruppo](thread.md#gruppi
 
 ## Programmi
 
-`nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Lo script del linker è in `userland/nova-rt/x86_64.ld`. I programmi caricati dal loader si leggono dove si trovano: copiarli esauriva lo heap del kernel, che è di 64 MiB.
+`nova-elf` accetta programmi ELF a 64 bit, collegati staticamente e caricabili a qualsiasi indirizzo. Rifiuta segmenti insieme scrivibili ed eseguibili, sovrapposti o oltre 64 MiB. Devono essere per lo stesso processore del kernel. Lo script del linker è in `userland/nova-rt/x86_64.ld`. I programmi caricati dal loader si leggono dove si trovano: copiarli esauriva lo heap del kernel, che è di 64 MiB.
 
 Un processo può creare un programma dal contenuto di un file, fino a 8 MiB, con `CreateProgram`. Il kernel ne fa una copia e la controlla prima di accettarla. Da lì in poi si avvia come ogni altro: vedere [Gestore dei servizi](../services/gestore-dei-servizi.md).
 
 ## Chiamate al kernel
 
-Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: numeri ed errori sono in `kernel/nova-abi`, i programmi usano le funzioni di `userland/nova-rt`.
+Un programma chiama il kernel con `int 0x80`, su [ARM64](arm64.md#programmi) con `svc #0x80`. **L'interfaccia è provvisoria**: numeri ed errori sono in `kernel/nova-abi`, i programmi usano le funzioni di `userland/nova-rt`.
 
 | Chiamata | Effetto |
 |---|---|

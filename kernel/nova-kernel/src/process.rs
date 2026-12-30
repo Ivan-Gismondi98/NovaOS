@@ -138,6 +138,9 @@ pub(crate) fn load(
         let value = base.wrapping_add(addend);
         space.load(base + target, &value.to_le_bytes())?;
     }
+    for segment in program.segments().filter(|segment| segment.execute) {
+        space.publish(base + segment.address, segment.size);
+    }
     // Sotto lo stack non c'è nulla di mappato: esaurirlo provoca un errore.
     let stack_pages = match stack_pages {
         0 => DEFAULT_STACK_PAGES,

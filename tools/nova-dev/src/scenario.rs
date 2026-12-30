@@ -372,12 +372,14 @@ pub(crate) enum Processor {
     ExposedIntel,
     /// Come sopra, AMD con architettura Zen 3.
     ExposedAmd,
+    /// Solo per ARM64: un A64FX, che non dichiara di resistere ad alcun attacco.
+    ExposedArm,
 }
 
 impl Processor {
     /// Indica se la prova richiede un processore preciso, che quello reale potrebbe non essere.
     pub(crate) fn is_specific(self) -> bool {
-        matches!(self, Self::Old | Self::ExposedIntel | Self::ExposedAmd)
+        !matches!(self, Self::Basic | Self::Modern)
     }
 
     /// Valore dell'opzione `-cpu` di QEMU in emulazione. L'emulazione non conosce i comandi contro l'esecuzione
@@ -385,7 +387,7 @@ impl Processor {
     /// registri.
     pub(crate) fn model(self) -> Option<&'static str> {
         match self {
-            Self::Basic => None,
+            Self::Basic | Self::ExposedArm => None,
             Self::Old => Some("core2duo"),
             Self::Modern => Some("max"),
             Self::WithoutAvx2 => Some("max,avx2=off"),
@@ -4658,7 +4660,7 @@ pub(crate) const ALL: &[Scenario] = &[
             MEMORY_READY,
             "dati non eseguibili, PXN attivo, PAN attivo",
             "Interrupt attivi",
-            "Avvio incompleto su ARM64: mancano programmi e driver",
+            "Avvio incompleto su ARM64: mancano driver e programma iniziale",
             KERNEL_FINISHED,
         ],
     ),
@@ -4868,6 +4870,155 @@ pub(crate) const ALL: &[Scenario] = &[
         KERNEL_FAILURE,
         &["[PANIC]", "esecuzione all'indirizzo", "accesso vietato"],
     ),
+    Scenario {
+        programs: true,
+        processors: 4,
+        ..arm64(
+            "arm64-processo",
+            "ARM64: programmi con memoria propria, avviati e fermati",
+            KERNEL_SUCCESS,
+            &[
+                "Esecuzione speculativa: tabelle separate non necessarie, salti protetti dal \
+                 processore, cronologia cancellata",
+                "Programma avviato",
+                "Processi provati: 200",
+                "Fine forzata provata",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processors: 2,
+        ..arm64(
+            "arm64-isolamento",
+            "ARM64: programmi ostili fermati senza danni al resto",
+            KERNEL_SUCCESS,
+            &[
+                "PXN attivo, PAN attivo",
+                "Chiamate provate",
+                "Registri vettoriali provati",
+                "Isolamento provato",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processor: Processor::ExposedArm,
+        processors: 4,
+        ..arm64(
+            "arm64-difese",
+            "ARM64: difese dall'esecuzione speculativa con un processore esposto",
+            KERNEL_SUCCESS,
+            &[
+                "Esecuzione speculativa: tabelle separate attive, salti NON PROTETTI, cronologia NON \
+                 PROTETTA",
+                "Pagine del kernel nei programmi: ",
+                "Registri dei programmi cancellati",
+                "Isolamento provato",
+                "Difese provate",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processor: Processor::ExposedArm,
+        processors: 4,
+        ..arm64(
+            "arm64-difese-thread",
+            "ARM64: come arm64-difese, con più thread nello stesso programma",
+            KERNEL_SUCCESS,
+            &[
+                "Fine di programmi con più thread provata",
+                "Difese provate",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processor: Processor::Old,
+        processors: 4,
+        ..arm64(
+            "arm64-messaggi",
+            "ARM64: handle, eventi e messaggi tra programmi, con un processore meno recente",
+            KERNEL_SUCCESS,
+            &[
+                "Processore: ARM, Cortex-A72",
+                "PXN attivo, PAN assente",
+                "Esecuzione speculativa: tabelle separate non necessarie, salti NON PROTETTI, \
+                 cronologia cancellata",
+                "Handle e canali provati",
+                "Richieste provate: 1200",
+                "Servizi interrotti provati",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processor: Processor::Modern,
+        processors: 4,
+        ..arm64(
+            "arm64-thread-programmi",
+            "ARM64: più thread nello stesso programma, con le estensioni di virtualizzazione",
+            KERNEL_SUCCESS,
+            &[
+                "Thread coordinati",
+                "Thread di un programma provati",
+                "Fine di programmi con più thread provata",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processors: 4,
+        ..arm64(
+            "arm64-condivisa",
+            "ARM64: memoria condivisa tra programmi",
+            KERNEL_SUCCESS,
+            &[
+                "Memoria condivisa provata",
+                "Immagine 4K condivisa",
+                "Usi vietati provati",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processors: 2,
+        ..arm64(
+            "arm64-quote",
+            "ARM64: limiti di thread e di tempo di programmi che ne avviano altri",
+            KERNEL_SUCCESS,
+            &[
+                "Limite di tempo provato",
+                "Tempo diviso tra i gruppi",
+                "Limite di thread provato",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
+    Scenario {
+        programs: true,
+        processors: 4,
+        ..arm64(
+            "arm64-servizi",
+            "ARM64: servizi avviati, collegati e riavviati dal loro gestore",
+            KERNEL_SUCCESS,
+            &[
+                "Avvio da un programma provato",
+                "Servizi collegati e riavviati",
+                "Servizi difettosi abbandonati",
+                "Gestore dei servizi provato",
+                KERNEL_FINISHED,
+            ],
+        )
+    },
 ];
 
 pub(crate) fn find(name: &str) -> Option<&'static Scenario> {

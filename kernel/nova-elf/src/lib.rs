@@ -1,7 +1,7 @@
 //! Lettura dei programmi in formato ELF.
 //!
-//! Accetta solo ciò che serve a NOVA OS: programmi a 64 bit per x86-64, collegati staticamente e
-//! caricabili a qualsiasi indirizzo. Il file può essere ostile, quindi ogni valore si controlla
+//! Accetta solo ciò che serve a NOVA OS: programmi a 64 bit per l'architettura per cui è
+//! compilato, collegati staticamente e caricabili a qualsiasi indirizzo. Il file può essere ostile, quindi ogni valore si controlla
 //! prima dell'uso; nulla viene eseguito o copiato qui.
 
 #![no_std]
@@ -55,6 +55,18 @@ pub struct Program<'a> {
     base: u64,
 }
 
+/// Numero dell'architettura e della correzione che somma l'indirizzo di caricamento.
+const MACHINE: u16 = if cfg!(target_arch = "aarch64") {
+    183
+} else {
+    62
+};
+const RELATIVE: u64 = if cfg!(target_arch = "aarch64") {
+    1027
+} else {
+    8
+};
+
 const PROGRAM_HEADER: usize = 56;
 const RELOCATION: usize = 24;
 
@@ -68,14 +80,13 @@ impl<'a> Program<'a> {
     pub fn parse_linked_at(file: &'a [u8], base: u64) -> Result<Self, ElfError> {
         const IDENT: &[u8] = b"\x7fELF\x02\x01\x01";
         const POSITION_INDEPENDENT: u16 = 3;
-        const X86_64: u16 = 62;
         const LOAD: u32 = 1;
         const DYNAMIC: u32 = 2;
         const INTERPRETER: u32 = 3;
 
         if !file.starts_with(IDENT)
             || read_u16(file, 16)? != POSITION_INDEPENDENT
-            || read_u16(file, 18)? != X86_64
+            || read_u16(file, 18)? != MACHINE
             || usize::from(read_u16(file, 54)?) != PROGRAM_HEADER
         {
             return Err(ElfError::Format);
@@ -216,7 +227,6 @@ impl<'a> Program<'a> {
     }
 
     fn check_relocation(&self, relocation: &[u8]) -> Result<(), ElfError> {
-        const RELATIVE: u64 = 8;
         let target = read_u64(relocation, 0)?.wrapping_sub(self.base);
         let inside = self.segments().any(|segment| {
             let range = range(segment);

@@ -302,10 +302,10 @@ impl Builder {
                 write_image(&image, IMAGE_BYTES, &[(&program, BOOT_FILE)])?;
             }
             Program::Arm64Kernel => {
-                let kernel = self
-                    .target_dir
-                    .join(arm64::TARGET)
-                    .join("debug/nova-kernel");
+                let programs = self.target_dir.join(arm64::TARGET).join("debug");
+                let kernel = programs.join("nova-kernel");
+                let program = programs.join("nova-test-program");
+                let manager = programs.join("nova-service-manager");
                 let loader = limine::arm64_program(&self.output_dir)?;
                 let config = image.with_extension("conf");
                 fs::write(&config, limine::config(&loader_config(scenario), None))?;
@@ -318,6 +318,10 @@ impl Builder {
                 if scenario.optional_data {
                     fs::write(&module, MODULE)?;
                     files.push((&module, MODULE_FILE));
+                }
+                if scenario.programs {
+                    files.push((&program, PROGRAM_FILE));
+                    files.push((&manager, MANAGER_FILE));
                 }
                 write_smaller(&image, INSTALLED_BYTES, &files)?;
             }

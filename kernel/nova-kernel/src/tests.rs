@@ -902,7 +902,12 @@ fn check_thread_limits() {
         handles.into_iter().for_each(Handle::join);
     }
     assert!(ended.load(Ordering::Relaxed) == 2000, "thread persi");
-    let after = settled();
+    let mut after = settled();
+    let started = time::now();
+    // Con pochi processori liberi il recupero può richiedere più tempo: le pagine perse davvero non tornano mai.
+    while before.saturating_sub(after) >= 200 && time::now() - started < Duration::from_secs(5) {
+        after = settled();
+    }
     // Lo heap può essere cresciuto, gli stack no.
     assert!(
         before.saturating_sub(after) < 200,
@@ -1192,6 +1197,62 @@ fn check_processes(info: &BootInfo<'_>) {
     println!("Fine forzata provata");
 }
 
+/// Numeri degli errori di un programma, definiti dal processore.
+#[cfg(target_arch = "x86_64")]
+mod error {
+    use super::Behavior;
+
+    /// Istruzione non valida.
+    pub(super) const INVALID: u8 = 6;
+    const PRIVILEGED: u8 = 13;
+    /// Memoria assente o vietata: letta o scritta, ed eseguita.
+    pub(super) const MEMORY: u8 = 14;
+    pub(super) const EXECUTION: u8 = 14;
+    pub(super) const ANY: u8 = u8::MAX;
+
+    pub(super) const INSTRUCTIONS: [(Behavior, u8); 12] = [
+        (Behavior::Halt, PRIVILEGED),
+        (Behavior::DisableInterrupts, PRIVILEGED),
+        (Behavior::ReadPort, PRIVILEGED),
+        (Behavior::ReadControlRegister, PRIVILEGED),
+        (Behavior::ReadModelRegister, PRIVILEGED),
+        (Behavior::FastCall, INVALID),
+        (Behavior::RaiseTimer, PRIVILEGED),
+        (Behavior::RaiseDoubleFault, PRIVILEGED),
+        (Behavior::Breakpoint, PRIVILEGED),
+        (Behavior::SingleStep, 1),
+        (Behavior::CalculationError, 16),
+        (Behavior::ExtendedRegisters, INVALID),
+    ];
+}
+
+/// Come sopra, per ARM64.
+#[cfg(target_arch = "aarch64")]
+mod error {
+    use super::Behavior;
+
+    pub(super) const INVALID: u8 = 0x00;
+    const REGISTER: u8 = 0x18;
+    pub(super) const MEMORY: u8 = 0x24;
+    pub(super) const EXECUTION: u8 = 0x20;
+    pub(super) const ANY: u8 = u8::MAX;
+
+    pub(super) const INSTRUCTIONS: [(Behavior, u8); 11] = [
+        (Behavior::Halt, 0x01),
+        (Behavior::DisableInterrupts, REGISTER),
+        (Behavior::ReadPort, REGISTER),
+        (Behavior::ReadControlRegister, INVALID),
+        (Behavior::ReadModelRegister, REGISTER),
+        (Behavior::FastCall, 0x15),
+        (Behavior::RaiseTimer, REGISTER),
+        (Behavior::RaiseDoubleFault, INVALID),
+        (Behavior::Breakpoint, 0x3c),
+        (Behavior::SingleStep, INVALID),
+        // Un processore con SVE la riconosce e la vieta, uno senza la trova non valida.
+        (Behavior::ExtendedRegisters, ANY),
+    ];
+}
+
 fn check_isolation(info: &BootInfo<'_>) {
     let program = module(info, "programma");
     let free = settled_free_frames(program);
@@ -1225,56 +1286,40 @@ fn check_isolation(info: &BootInfo<'_>) {
         }
         sleep(1);
     };
-    // Numeri delle eccezioni, definiti dal processore.
-    const DB: u8 = 1;
-    const UD: u8 = 6;
-    const GP: u8 = 13;
-    const PF: u8 = 14;
-    const MF: u8 = 16;
-    const ANY: u8 = u8::MAX;
     for (behavior, argument, error) in [
-        (Behavior::ReadAddress, private, PF),
-        (Behavior::WriteAddress, private, PF),
-        (Behavior::ReadAddress, kernel_code, PF),
-        (Behavior::ReadAddress, kernel_data, PF),
-        (Behavior::ReadAddress, direct_map, PF),
-        (Behavior::WriteAddress, direct_map, PF),
-        (Behavior::ExecuteAddress, kernel_code, PF),
-        (Behavior::ReadAddress, 0, PF),
-        // I processori segnalano #GP; QEMU 8.2 senza KVM, per un suo errore, #PF.
-        (Behavior::ReadAddress, 1 << 47, ANY),
-        (Behavior::WriteCode, 0, PF),
-        (Behavior::WriteConstant, 0, PF),
-        (Behavior::ExecuteStack, 0, PF),
-        (Behavior::ExecuteMapped, 0, PF),
-        (Behavior::ReadUnmapped, 0, PF),
-        (Behavior::OverflowStack, 0, PF),
-        (Behavior::Halt, 0, GP),
-        (Behavior::DisableInterrupts, 0, GP),
-        (Behavior::ReadPort, 0, GP),
-        (Behavior::ReadControlRegister, 0, GP),
-        (Behavior::ReadModelRegister, 0, GP),
-        (Behavior::FastCall, 0, UD),
-        (Behavior::RaiseTimer, 0, GP),
-        (Behavior::RaiseDoubleFault, 0, GP),
-        (Behavior::Breakpoint, 0, GP),
-        (Behavior::SingleStep, 0, DB),
-        (Behavior::LeaveUserMemory, 0, ANY),
-        (Behavior::CalculationError, 0, MF),
-        (Behavior::ExtendedRegisters, 0, UD),
-    ] {
+        (Behavior::ReadAddress, private, error::MEMORY),
+        (Behavior::WriteAddress, private, error::MEMORY),
+        (Behavior::ReadAddress, kernel_code, error::MEMORY),
+        (Behavior::ReadAddress, kernel_data, error::MEMORY),
+        (Behavior::ReadAddress, direct_map, error::MEMORY),
+        (Behavior::WriteAddress, direct_map, error::MEMORY),
+        (Behavior::ExecuteAddress, kernel_code, error::EXECUTION),
+        (Behavior::ReadAddress, 0, error::MEMORY),
+        // I processori x86-64 segnalano #GP; QEMU 8.2 senza KVM, per un suo errore, #PF.
+        (Behavior::ReadAddress, 1 << 47, error::ANY),
+        (Behavior::WriteCode, 0, error::MEMORY),
+        (Behavior::WriteConstant, 0, error::MEMORY),
+        (Behavior::ExecuteStack, 0, error::EXECUTION),
+        (Behavior::ExecuteMapped, 0, error::EXECUTION),
+        (Behavior::ReadUnmapped, 0, error::MEMORY),
+        (Behavior::OverflowStack, 0, error::MEMORY),
+        (Behavior::LeaveUserMemory, 0, error::ANY),
+    ]
+    .into_iter()
+    .chain(error::INSTRUCTIONS.map(|(behavior, error)| (behavior, 0, error)))
+    {
         let outcome = start(program, behavior, argument).wait();
         assert!(
-            error == ANY && matches!(outcome, ProgramOutcome::Failed(_))
+            error == error::ANY && matches!(outcome, ProgramOutcome::Failed(_))
                 || outcome == ProgramOutcome::Failed(error),
             "{behavior:?} ({argument:#x}): {outcome:?}, atteso {error:#x}"
         );
     }
     let outcome = start(program, Behavior::WideRegisters, 0).wait();
-    let is_stopped = outcome == ProgramOutcome::Failed(UD);
+    let is_stopped = outcome == ProgramOutcome::Failed(error::INVALID);
     assert!(
         is_stopped != nova_hal::has_wide_vectors(),
-        "istruzioni AVX: {outcome:?}"
+        "registri vettoriali estesi: {outcome:?}"
     );
     let outcome = start(program, Behavior::Panic, 0).wait();
     assert!(outcome == ProgramOutcome::Exited(101), "Panic: {outcome:?}");
@@ -1323,8 +1368,14 @@ fn check_separate_tables(info: &BootInfo<'_>) {
         .chain(nova_hal::entry_pages())
         .collect();
     expected.sort_by_key(|(address, _)| *address);
-    // Una pagina per ogni processore, più la tabella delle eccezioni.
-    assert!(nova_hal::entry_pages().count() == nova_hal::online_processors() + 1);
+    let pages = if cfg!(target_arch = "aarch64") {
+        // Le radici delle tabelle, uguali per tutti i processori.
+        1
+    } else {
+        // Una pagina per ogni processore, più la tabella delle eccezioni.
+        nova_hal::online_processors() + 1
+    };
+    assert!(nova_hal::entry_pages().count() == pages);
 
     let process = start(module(info, "programma"), Behavior::Wait, 0);
     let pages = process.kernel_pages();
@@ -1359,6 +1410,10 @@ fn check_separate_tables(info: &BootInfo<'_>) {
 /// Ogni processore deve avere nel proprio registro il valore scelto. L'emulazione di QEMU ignora le
 /// scritture: allora si può solo segnalarlo.
 fn check_speculation_control() {
+    if cfg!(target_arch = "aarch64") {
+        // Le difese non dipendono da un registro.
+        return;
+    }
     let ignored = Arc::new(AtomicUsize::new(0));
     let processors = nova_hal::online_processors();
     for index in 0..processors {
@@ -1468,7 +1523,7 @@ fn check_program_threads(info: &BootInfo<'_>) {
                 0 => outcome == ProgramOutcome::Exited(7),
                 4 => outcome == ProgramOutcome::Exited(0),
                 NOTHING => outcome == ProgramOutcome::Stopped,
-                _ => outcome == ProgramOutcome::Failed(14),
+                _ => outcome == ProgramOutcome::Failed(error::MEMORY),
             };
             assert!(is_expected, "fine {manner}: {outcome:?}");
         }
@@ -1609,7 +1664,7 @@ fn check_shared_memory(info: &BootInfo<'_>) {
     for fault in [0, 1] {
         let outcome = start(program, Behavior::MisuseShared, fault).wait();
         assert!(
-            outcome == ProgramOutcome::Failed(14),
+            outcome == ProgramOutcome::Failed(error::MEMORY),
             "uso vietato {fault}: {outcome:?}"
         );
     }
@@ -2399,7 +2454,7 @@ fn check_devices(info: &BootInfo<'_>) {
 
     let outcome = start(&device, Behavior::ReachInterruptTable, 0).wait();
     assert!(
-        outcome == ProgramOutcome::Failed(14),
+        outcome == ProgramOutcome::Failed(error::MEMORY),
         "tabella degli interrupt: {outcome:?}"
     );
     for round in 0..4 {

@@ -1,4 +1,4 @@
-/* Disposizione in memoria dei programmi per x86-64.
+/* Disposizione in memoria dei programmi, uguale per x86-64 e ARM64.
 
    Il kernel accetta solo segmenti allineati alle pagine e mai scrivibili ed eseguibili insieme. Gli
    indirizzi partono da zero perché sceglie lui dove caricare il programma. */
