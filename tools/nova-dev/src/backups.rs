@@ -3,7 +3,6 @@
 //! Il programma che li usa è userland/nova-backup-test, `automatic.rs`: i due file vanno cambiati insieme.
 
 use std::fs::{self, File};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -18,8 +17,9 @@ use crate::qmp::{self, Qmp};
 use crate::usb::{plug, unplug};
 use crate::volume;
 
-/// Dimensioni delle partizioni.
-const SIZES: [u64; 2] = [64 << 20, 12 << 20];
+/// Dimensioni delle partizioni. La prima è quella di un vero disco per le copie: da 128 GiB in su il registro delle
+/// modifiche di Linux è lungo 1 GiB, e per aprirlo il servizio dei file ha poca memoria.
+const SIZES: [u64; 2] = [140 << 30, 12 << 20];
 /// Primo byte delle partizioni.
 const FIRST: u64 = 1 << 20;
 pub(crate) const COUNT: u32 = SIZES.len() as u32;
@@ -35,16 +35,14 @@ pub(crate) fn create(directory: &Path) -> Result<(), Error> {
     let content = directory.join("esterno");
     fs::create_dir_all(&content)?;
     fs::write(content.join("foto.txt"), "di qualcun altro\n")?;
-    let volume = directory.join("esterno.img");
     for (index, size) in (0..).zip(SIZES) {
-        volume::format(&content, &volume, size)?;
         let disk = path(directory, index);
-        let file = File::create(&disk)?;
-        file.set_len(FIRST + size)?;
-        file.write_all_at(&fs::read(&volume)?, FIRST)?;
+        // I file occupano solo ciò che contengono.
+        File::create(&disk)?.set_len(FIRST + size)?;
+        volume::format_part(&content, &disk, FIRST, size)?;
         write_table(&disk, LINUX, FIRST, size)?;
-        fs::copy(&disk, original(directory, index))?;
     }
+    fs::copy(path(directory, 1), original(directory, 1))?;
     Ok(())
 }
 
@@ -80,8 +78,9 @@ fn check_others(extracted: &Path) -> Result<(), Error> {
 
 /// I file del disco delle copie.
 fn extract(directory: &Path) -> Result<PathBuf, Error> {
-    let volume = directory.join("copie.img");
-    fs::write(&volume, &fs::read(path(directory, 0))?[FIRST as usize..])?;
+    let mut volume = path(directory, 0).into_os_string();
+    volume.push(format!("?offset={FIRST}"));
+    let volume = PathBuf::from(volume);
     volume::check_filesystem(&volume)?;
     let extracted = directory.join("estratti");
     fs::create_dir_all(&extracted)?;

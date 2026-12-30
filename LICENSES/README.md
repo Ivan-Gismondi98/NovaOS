@@ -115,6 +115,17 @@ Sorgenti del componente `rust-src` della toolchain, compilati per i programmi di
 | `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes | Collegato |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes | Collegato |
 
+### Volumi cifrati
+
+`nova-encrypted-volume` usa le librerie di RustCrypto già elencate, più quelle qui sotto. Verificato il 30 dicembre 2026.
+
+| Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso |
+|---|---|---|---|---|
+| `itoa` | 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa | Collegato |
+| `memchr` | 2.8.4 | Unlicense OR MIT | https://github.com/BurntSushi/memchr | Collegato |
+| `serde_json` | 1.0.158 | MIT OR Apache-2.0 | https://github.com/serde-rs/json | Collegato |
+| `zmij` | 1.0.23 | MIT | https://github.com/dtolnay/zmij | Collegato |
+
 ### Scheda Wi-Fi Realtek
 
 | Componente | Versione | Licenza (SPDX) | Fonte ufficiale | Uso | Modifiche locali | Verificato il |

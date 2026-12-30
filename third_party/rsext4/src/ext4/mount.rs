@@ -1,4 +1,5 @@
 use super::{mkfs::read_superblock, *};
+use crate::extents_tree::ExtentTree;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MountOptions {
@@ -231,6 +232,32 @@ impl Ext4FileSystem {
         journal_inode: &mut Ext4Inode,
     ) -> Ext4Result<Vec<AbsoluteBN>> {
         let journal_block_count = journal_inode.size().div_ceil(self.block_size() as u64);
+        if journal_inode.uses_extents() {
+            // A map of every block would need several times the memory of the
+            // list, for a journal that is usually a few long runs.
+            let count = usize::try_from(journal_block_count).map_err(|_| Ext4Error::corrupted())?;
+            let runs = ExtentTree::with_filesystem(journal_inode, self, journal_inode_num)
+                .initialized_runs_in_range(block_dev, 0, u32::MAX)?;
+            let mut journal_blocks = Vec::new();
+            for run in runs {
+                let missing = count - journal_blocks.len();
+                if missing == 0 {
+                    break;
+                }
+                if run.logical_start as usize != journal_blocks.len() {
+                    return Err(Ext4Error::corrupted().with_operation("journal:mapping_order"));
+                }
+                let length = missing.min(run.len as usize);
+                journal_blocks.reserve_exact(length);
+                for offset in 0..length as u32 {
+                    journal_blocks.push(run.physical_start.checked_add(offset)?);
+                }
+            }
+            if journal_blocks.len() != count {
+                return Err(Ext4Error::corrupted().with_operation("journal:mapping_length"));
+            }
+            return Ok(journal_blocks);
+        }
         let journal_block_map =
             resolve_inode_blocks(self, block_dev, journal_inode_num, journal_inode)?;
         let mut journal_blocks = Vec::new();
@@ -606,7 +633,7 @@ impl Ext4FileSystem {
                     // first data block and hand the loaded journal superblock to
                     // `Jbd2Dev`.
                     let (expected_journal_ino, journal_blocks) = journal_mapping
-                        .as_ref()
+                        .take()
                         .ok_or_else(|| Ext4Error::corrupted().with_operation("journal:mapping"))?;
                     let journal_first_block = journal_blocks
                         .first()
@@ -622,7 +649,7 @@ impl Ext4FileSystem {
 
                     let j_sb = JournalSuperBlock::decode_checked(&journal_data)?;
 
-                    block_dev.set_journal_superblock_with_mapping(j_sb, journal_blocks.clone())?;
+                    block_dev.set_journal_superblock_with_mapping(j_sb, journal_blocks)?;
 
                     if needs_recovery && options.replay_journal {
                         observer.event(Event::Journal(JournalEvent::ReplayRequested));
@@ -666,8 +693,8 @@ impl Ext4FileSystem {
                         let recovered_journal_blocks =
                             fs.protect_journal_blocks(block_dev, recovered_journal_ino)?;
                         validate_recovered_journal_mapping(
-                            *expected_journal_ino,
-                            journal_blocks,
+                            expected_journal_ino,
+                            block_dev.journal_mapping(),
                             recovered_journal_ino,
                             &recovered_journal_blocks,
                         )?;

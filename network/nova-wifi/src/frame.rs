@@ -14,6 +14,8 @@ const MORE_FRAGMENTS: u16 = 0x0400;
 pub(crate) const PROTECTED: u16 = 0x4000;
 const HAS_HT_CONTROL: u16 = 0x8000;
 const FRAGMENT: u16 = 0x000f;
+/// Dati con la priorità, che segue l'intestazione.
+pub(crate) const HAS_PRIORITY: u16 = 0x0080;
 
 /// Lunghezza dell'intestazione con tre indirizzi e senza priorità.
 pub(crate) const HEADER: usize = 24;
@@ -92,7 +94,7 @@ impl<'a> Frame<'a> {
             return None;
         }
         let mut quality = None;
-        if control >> 2 & 3 == DATA && control & 0x80 != 0 {
+        if control >> 2 & 3 == DATA && control & HAS_PRIORITY != 0 {
             let (value, rest) = body.split_first_chunk()?;
             quality = Some(u16::from_le_bytes(*value));
             body = rest;
@@ -118,6 +120,11 @@ impl<'a> Frame<'a> {
 
     pub(crate) fn is_protected(&self) -> bool {
         self.control & PROTECTED != 0
+    }
+
+    /// Priorità dei dati, da 0 a 15.
+    pub(crate) fn priority(&self) -> usize {
+        usize::from(self.quality.unwrap_or(0) & 0xf)
     }
 
     /// Più pacchetti in un solo messaggio. Il bit non è autenticato, quindi non ci si può fidare.
