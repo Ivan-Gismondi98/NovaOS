@@ -12,6 +12,7 @@ use crate::address::shown;
 use crate::browser::{Asked, Browser, Cause, Notice, Safety, Shown, plain};
 use crate::downloads;
 use crate::find;
+use crate::history;
 use crate::pages;
 use crate::settings;
 
@@ -43,6 +44,7 @@ pub const CHOICE: WidgetId = WidgetId::new("browser.voce");
 pub const TAB: WidgetId = WidgetId::new("browser.scheda");
 pub const CLOSE_TAB: WidgetId = WidgetId::new("browser.chiudi-scheda");
 pub const SETTINGS: WidgetId = WidgetId::new("browser.impostazioni");
+pub const HISTORY: WidgetId = WidgetId::new("browser.cronologia");
 /// Nega le notifiche a un sito.
 /// Aggiunge la pagina ai preferiti, o la toglie.
 pub const STAR: WidgetId = WidgetId::new("browser.stella");
@@ -87,6 +89,7 @@ pub(crate) fn layers(
     let content = match &browser.tab.shown {
         Shown::Start => show_start(browser, width, scale),
         Shown::Settings => settings::show(browser, width, scale),
+        Shown::History => history::show(browser, width, scale),
         Shown::Page => Node::page(
             PAGE,
             match browser.tab.page.title.as_str() {
@@ -295,7 +298,11 @@ fn show_start(browser: &Browser, width: f32, scale: f32) -> Node {
         vec![
             Node::text("Pagine di prova, senza rete", TextRole::Caption),
             Node::column(pages.collect::<Vec<_>>()).width(Length::Fill),
-            Node::button(CLEAR, "Cancella i dati dei siti", ButtonStyle::Secondary),
+            Node::row([
+                Node::button(HISTORY, "Cronologia", ButtonStyle::Secondary),
+                Node::button(CLEAR, "Cancella i dati dei siti", ButtonStyle::Secondary),
+            ])
+            .gap(base::SPACE_2),
             Node::text(state, TextRole::Caption),
         ],
     ]

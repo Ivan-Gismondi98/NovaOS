@@ -431,7 +431,7 @@ Peso 8, in corso.
 - QEMU, `browser-siti`: file scaricati dai siti e salvati dove vuole l'utente
 - QEMU, `browser-video`: audio e video nei formati liberi
 - QEMU, `browser-video`: film consegnati a tratti dalla pagina, come fa YouTube
-- da fare: cronologia conservata
+- QEMU, `browser-cronologia`: cronologia conservata e cifrata, con ricerca ed eliminazione per pagina, sito o periodo
 - da fare: Web Shield
 - da fare: siti reali provati
 - QEMU, `rustyvault`: RustyVault, con archivio cifrato, password principale, chiave di recupero e blocco automatico
