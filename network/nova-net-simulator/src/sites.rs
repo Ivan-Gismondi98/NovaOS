@@ -21,6 +21,11 @@ pub const SHOP: &str = "negozio.prova";
 pub const BANK: &str = "banca.prova";
 /// Chi mette le proprie immagini nelle pagine degli altri.
 pub const ADS: &str = "annunci.prova";
+/// Conta chi visita i siti degli altri. È nell'elenco di Web Shield, `browser/nova-web-shield`. Non ha un certificato: si usa
+/// in chiaro.
+pub const TRACKER: &str = "tracce.prova";
+/// Un nome quasi uguale a [`SHOP`], di qualcun altro.
+pub const FAKE: &str = "neg0zio.prova";
 /// Conosce solo TLS 1.2.
 pub const OLD: &str = "vecchio.prova";
 /// Conosce solo cifrature che nessuno dovrebbe più usare.
@@ -131,7 +136,7 @@ impl Sites {
     /// Il nome è di un sito, anche se il suo certificato non va accettato.
     #[must_use]
     pub fn has(name: &str) -> bool {
-        NAMES.contains(&name) || REFUSED.contains(&name) || name == ANCIENT
+        NAMES.contains(&name) || REFUSED.contains(&name) || [ANCIENT, TRACKER, FAKE].contains(&name)
     }
 
     /// Si collega al server di un nome, qualunque sia, come vuole [`crate::Router::with_internet`].
@@ -517,6 +522,14 @@ fn respond(request: &Request) -> Response {
         },
         (SHOP, _, "/curioso") => page("Curioso", include_str!("../siti/curioso.html")),
         (SHOP, _, "/annunci") => page("Annunci", include_str!("../siti/annunci.html")),
+        (SHOP, _, "/seguito") => page("Seguito", include_str!("../siti/seguito.html")),
+        (SHOP, _, "/inganno") => page(
+            "Inganno",
+            "<p><a href=http://neg0zio.prova/>Vai al negozio</a></p>",
+        ),
+        (FAKE, _, "/") => page("Falso", "<p>Scrivi qui la tua password.</p>"),
+        (TRACKER, _, "/conta.js") => file("text/javascript", b""),
+        (TRACKER, _, "/punto.png") => file("image/png", include_bytes!("../siti/logo.png")),
         (SHOP, _, "/router") => page("Router", include_str!("../siti/router.html")),
         (SHOP, _, "/icone") => page("Icone", include_str!("../siti/icone.html")),
         (SHOP, _, "/affollata") => page("Affollata", include_str!("../siti/affollata.html")),

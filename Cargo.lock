@@ -2985,6 +2985,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-web-shield"
+version = "0.0.0"
+
+[[package]]
 name = "nova-wifi"
 version = "0.0.0"
 dependencies = [

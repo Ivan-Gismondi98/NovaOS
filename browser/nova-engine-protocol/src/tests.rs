@@ -46,6 +46,10 @@ fn commands() -> Vec<Command> {
             },
         ),
         Command::Trust(vec!["a".repeat(MAX_HOST); MAX_SITES]),
+        Command::Shield {
+            kinds: MAX_KINDS,
+            allowed: vec!["nova.test".into()],
+        },
         Command::Programs(vec![1; MAX_PART]),
         Command::Programs(Vec::new()),
         Command::Restore("è\n".repeat(MAX_COOKIES / 3)),
@@ -178,6 +182,8 @@ fn events() -> Vec<Event> {
         Event::Programs(Vec::new()),
         Event::Sound(3, vec![1; MAX_PART]),
         Event::Hush(3),
+        Event::Blocked("a".repeat(MAX_HOST)),
+        Event::Password,
         Event::Cookies {
             lasting: "a".repeat(MAX_COOKIES),
             passing: "b".repeat(MAX_COOKIES),

@@ -51,6 +51,22 @@ I preferiti sono nella pagina iniziale, che è anche quella di ogni nuova scheda
 
 Ctrl+H mostra le pagine visitate negli ultimi 30 giorni, dalla più recente. Si cercano per titolo o indirizzo, e un clic le riapre. Accanto a ognuna, la croce elimina quella visita e il cestino tutte quelle allo stesso sito; in fondo si elimina un periodo, o tutto. La cronologia è cifrata sul disco e gli altri utenti non la vedono. Con «Ricorda le pagine che visito» si spegne, e ciò che c'era si elimina. Scelte e limiti: [decisione 0352](../decisions/0352-cronologia-del-browser.md).
 
+### Web Shield
+
+![Web Shield dice quante richieste ha fermato, e un sito con un nome quasi uguale a un altro](../design/prototipo/nova-os-web-shield.jpg)
+
+*Schermate reali in QEMU, affiancate. I siti sono di prova.*
+
+Lo scudo accanto all'indirizzo dice quante richieste ad altri siti ha fermato la pagina, e a chi erano dirette. Da lì si spegne per il sito che si vede, se una parte manca: la pagina si ricarica. Nelle impostazioni si sceglie la modalità:
+
+- **Equilibrata**, quella iniziale: pubblicità e statistiche di altri siti.
+- **Severa:** anche social network e servizi che caricano programmi di altri. Alcune pagine possono perdere qualche parte.
+- **Personalizzata:** un interruttore per genere.
+
+Il browser avvisa anche se il nome di un sito somiglia a quello di uno che conosci o di un'azienda molto imitata, se una pagina non cifrata chiede una password, e se un file è un programma o finge di non esserlo. Un nome sospetto si può aprire comunque, e la scelta resta.
+
+**Non riconosce ogni tracciatore né ogni truffa.** Decide tutto il computer: nessun indirizzo si invia. Scelte e limiti: [decisione 0370](../decisions/0370-web-shield.md).
+
 ### Scaricare un file
 
 ![Un sito dà un file, e la finestra di sistema chiede dove salvarlo](../design/prototipo/nova-os-browser-file.jpg)
@@ -111,7 +127,7 @@ Ogni avviso dice che cosa è successo e permette di riprovare o tornare indietro
 
 ## Che cosa può fare il programma
 
-Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche, i preferiti, i cookie e la cronologia. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
+Il browser chiede di usare la rete e dichiara che può mostrare notifiche. Non vede i documenti: conserva soltanto, in una cartella sua, il motore di ricerca e i siti accettati o rifiutati per le notifiche, le scelte di Web Shield, i preferiti, i cookie e la cronologia. Il motore ha ancora meno: i file del proprio pacchetto e una cartella temporanea. **La rete non l'ha**: chiede ogni connessione al browser, che la apre, la cifra e controlla con chi parla. Un motore ingannato da una pagina non può quindi raggiungere la rete di casa, né far passare per sicuro un sito che non lo è.
 
 - Un sito non legge i dati di un altro, a meno che quello lo permetta.
 - Se i [nomi cifrati](../network/servizio-di-rete.md#nomi-cifrati) sono accesi e il sito lo permette, chi gestisce la rete [non ne legge il nome](../network/connessioni-cifrate.md#nome-del-sito-nascosto). Vede ancora l'indirizzo del server.
@@ -147,6 +163,7 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Accesso con un modulo, che un altro utente non trova e che finisce con la finestra | Scenario `browser-siti` |
 | Sette certificati sbagliati e un sito con sole cifrature vecchie: non si aprono, e al sito non arriva alcuna richiesta | Scenario `browser-siti` |
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
+| Tracciatore che non riceve nulla, finché l'utente non spegne lo scudo; nome quasi uguale a un altro | Scenario `browser-siti`, esempio `siti` |
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
 | Un film che la pagina consegna a tratti: attende, riprende e cambia qualità. Poi un video con quattro colori e quattro note: le immagini si vedono, e il suono esce dalla scheda audio senza pause | Scenario `browser-video` |
@@ -285,7 +302,7 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
 - Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano una finestra che non ricordi nulla e la stampa.
-- Non si scaricano i file preparati da una pagina con JavaScript, né quelli oltre i 64 MB. Nulla controlla se un file è dannoso.
+- Non si scaricano i file preparati da una pagina con JavaScript, né quelli oltre i 64 MB. Nulla controlla se un file è dannoso: l'avviso sui programmi guarda solo il nome.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.
 - Il sito che chiede le notifiche da un riquadro dentro a un'altra pagina usa il permesso di quella pagina.

@@ -505,3 +505,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0356](0356-pagine-gia-usate.md) | Le pagine già usate si riassegnano per prime | Da rivedere |
 | [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
 | [0360](0360-nome-del-sito-nascosto.md) | Nome del sito nascosto a chi osserva la rete, se il sito lo permette | Da rivedere |
+| [0370](0370-web-shield.md) | Web Shield: tracciatori fermati dal motore, avvisi su nomi, password e file ingannevoli | Da rivedere |

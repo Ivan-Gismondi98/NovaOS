@@ -5,8 +5,8 @@ use std::io::{self, Read, Write};
 use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
     MAX_CHOICES, MAX_CLIPBOARD, MAX_COOKIES, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST,
-    MAX_LENGTH, MAX_PART, MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply,
-    Request, SCALES, SOUND_FRAME, Site, Size, Step, Traces, WINDOW, ZOOMS,
+    MAX_KINDS, MAX_LENGTH, MAX_PART, MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question,
+    Reply, Request, SCALES, SOUND_FRAME, Site, Size, Step, Traces, WINDOW, ZOOMS,
 };
 
 const HEAD: usize = 5;
@@ -618,6 +618,16 @@ impl Message for Command {
                 }
                 30
             }
+            Self::Shield { kinds, allowed } => {
+                writer
+                    .0
+                    .push(Some(*kinds).filter(|kinds| *kinds <= MAX_KINDS)?);
+                writer.sites(allowed.len())?;
+                for site in allowed {
+                    writer.bytes(site.as_bytes(), MAX_HOST)?;
+                }
+                38
+            }
             Self::Restore(cookies) => {
                 writer.bytes(cookies.as_bytes(), MAX_COOKIES)?;
                 34
@@ -707,6 +717,15 @@ impl Message for Command {
             35 => Self::Programs(reader.bytes(MAX_PART)?),
             36 => Self::Finish,
             37 => Self::Heard(reader.long()?, reader.huge()?),
+            38 => {
+                let kinds = reader.byte().filter(|kinds| *kinds <= MAX_KINDS)?;
+                let count = reader.sites()?;
+                let allowed = (0..count).map(|_| reader.text(MAX_HOST));
+                Self::Shield {
+                    kinds,
+                    allowed: allowed.collect::<Option<_>>()?,
+                }
+            }
             _ => return None,
         })
     }
@@ -865,6 +884,11 @@ impl Message for Event {
                 writer.long(*sound);
                 30
             }
+            Self::Blocked(host) => {
+                writer.bytes(host.as_bytes(), MAX_HOST)?;
+                31
+            }
+            Self::Password => 32,
         })
     }
 
@@ -950,6 +974,8 @@ impl Message for Event {
                 )
             }
             30 => Self::Hush(reader.long()?),
+            31 => Self::Blocked(reader.text(MAX_HOST)?),
+            32 => Self::Password,
             _ => return None,
         })
     }

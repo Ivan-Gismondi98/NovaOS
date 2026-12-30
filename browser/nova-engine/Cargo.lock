@@ -4000,6 +4000,7 @@ dependencies = [
  "nova-engine-protocol",
  "nova-media",
  "nova-wasm",
+ "nova-web-shield",
  "servo",
  "servo-base",
  "servo-malloc-size-of",
@@ -4033,6 +4034,10 @@ dependencies = [
  "wasmi",
  "wat",
 ]
+
+[[package]]
+name = "nova-web-shield"
+version = "0.0.0"
 
 [[package]]
 name = "num-bigint"

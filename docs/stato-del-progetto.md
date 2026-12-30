@@ -4,7 +4,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 
 ## In breve
 
-- **37,6% fatto.** Su 359 voci, 8 sono complete, 283 funzionano solo in QEMU e valgono metà, 68 sono da fare.
+- **37,7% fatto.** Su 361 voci, 8 sono complete, 285 funzionano solo in QEMU e valgono metà, 68 sono da fare.
 - **Mai provato su un computer fisico.** È il limite più importante: senza quella prova l'avanzamento non può superare circa il 44%.
 - **Nessuna versione pubblicata.** Mancano licenza e chiave definitiva.
 
@@ -18,7 +18,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 5 | Thread, processi e scheduler | 50% |
 | 6 | Comunicazione e servizi isolati | 50% |
 | 7 | Driver e dispositivi virtuali | 42% |
-| 8 | Archiviazione e filesystem | 46% |
+| 8 | Archiviazione e filesystem | 44% |
 | 9 | Servizi di base, identità e sicurezza | 43% |
 | 10 | Rete | 36% |
 | 11 | Audio | 42% |
@@ -27,7 +27,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 14 | Pacchetti e aggiornamenti | 39% |
 | 14B | Compatibilità con Linux | 37% |
 | 15 | Installazione, riparazione e copie | 43% |
-| 16 | Browser e password | 38% |
+| 16 | Browser e password | 40% |
 | 17 | AI facoltativa | 5% |
 | 18 | ARM64 | 22% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
@@ -43,7 +43,7 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Sistema | Kernel, processi isolati, driver e servizi separati che ripartono da soli, più processori |
 | Desktop | Barra, dock, launcher, notifiche, tre temi, ricerca, più schermi, gesti, lettore dello schermo in italiano |
 | Applicazioni | RustyFiles, RustyDisks, RustyMonitor, RustySecurity, RustyVault, RustyPhotos, RustyShot, RustyTerminal, RustyStore, Impostazioni |
-| Browser | NOVA Browser: schede, preferiti, cronologia cifrata, scaricamenti, cookie, audio e video nei formati liberi, WebAssembly. Provato anche con siti veri, in una macchina virtuale con virtualizzazione |
+| Browser | NOVA Browser: schede, preferiti, cronologia cifrata, Web Shield contro tracciatori e nomi ingannevoli, scaricamenti, cookie, audio e video nei formati liberi, WebAssembly. Provato anche con siti veri, in una macchina virtuale con virtualizzazione |
 | Programmi per Linux | VSCodium, Claude Code, ArtCraft e Brave, in un recinto |
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
@@ -83,7 +83,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 |---|---|---:|
 | Contesto dell'AI e permessi, assistente, automazioni, consigli, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
 | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux, sospensione | 18 | 0,31 ciascuna |
-| Un motore per ogni sito, Web Shield, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
+| Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
 | Network Performance Engine | 10 | 0,12 |
 | Servizi per sviluppatori | 14 | 0,11 |
@@ -94,7 +94,7 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 
 ### Serve un computer fisico
 
-- **Prova su un primo computer:** 0,76 punti, la voce singola che vale di più. Poi le 283 voci provate solo in QEMU, che insieme valgono circa 34 punti.
+- **Prova su un primo computer:** 0,76 punti, la voce singola che vale di più. Poi le 285 voci provate solo in QEMU, che insieme valgono circa 34 punti.
 - Schede grafiche con accelerazione, touchpad, Bluetooth, batteria, Thunderbolt, schede di rete, Wi-Fi e audio vere.
 - Misure di prestazioni ed energia, elenco dei modelli compatibili.
 

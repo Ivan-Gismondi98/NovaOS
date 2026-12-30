@@ -1413,6 +1413,7 @@ dependencies = [
  "nova-rt",
  "nova-secrets-client",
  "nova-ui",
+ "nova-web-shield",
  "zeroize",
 ]
 
@@ -2385,6 +2386,10 @@ version = "0.0.0"
 
 [[package]]
 name = "nova-wallpaper"
+version = "0.0.0"
+
+[[package]]
+name = "nova-web-shield"
 version = "0.0.0"
 
 [[package]]

@@ -162,7 +162,9 @@ impl<M: Motor> Browser<M> {
             | Event::Link(..)
             | Event::Sound(..)
             | Event::Hush(_)
-            | Event::Found(..) => {}
+            | Event::Found(..)
+            | Event::Blocked(_)
+            | Event::Password => {}
         }
         true
     }

@@ -26,7 +26,7 @@ pub(crate) struct Resources {
     pending: HashMap<u32, Pending>,
 }
 
-fn refuse(load: WebResourceLoad) {
+pub(crate) fn refuse(load: WebResourceLoad) {
     let address = load.request.url.clone().into_url();
     let is_page = load.request.is_for_main_frame;
     let response = WebResourceResponse::new(address);
