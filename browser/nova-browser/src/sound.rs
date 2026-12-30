@@ -15,9 +15,9 @@ use std::time::Duration;
 use nova_engine_client::{Replies, SOUND_FRAME, SOUND_RATE};
 
 /// Istanti che si riproducono insieme.
-pub const PERIOD: usize = SOUND_RATE as usize / 200;
+pub const SOUND_PERIOD: usize = SOUND_RATE as usize / 200;
 /// Istanti di un periodo, sinistra e destra.
-pub type Period = [[i16; 2]; PERIOD];
+pub type Period = [[i16; 2]; SOUND_PERIOD];
 
 /// Suoni insieme. Gli altri non si sentono.
 const MAX_SOUNDS: usize = 16;
@@ -126,7 +126,7 @@ struct Playing {
 
 impl Playing {
     fn run(&mut self, horn: &mut dyn Horn) {
-        const LENGTH: usize = PERIOD * SOUND_FRAME;
+        const LENGTH: usize = SOUND_PERIOD * SOUND_FRAME;
         // Giri senza niente di nuovo.
         let mut quiet = 0;
         loop {
@@ -155,12 +155,12 @@ impl Playing {
                     return;
                 }
                 used += LENGTH;
-                self.given += PERIOD as u64;
+                self.given += SOUND_PERIOD as u64;
                 inside += 1;
             }
             self.data.drain(..used);
             // Il silenzio aggiunto sta alla fine: finché non esce non conta.
-            let out = self.given - u64::from(inside) * PERIOD as u64;
+            let out = self.given - u64::from(inside) * SOUND_PERIOD as u64;
             let heard = out.min(self.given - self.silent);
             if heard > self.told {
                 self.told = heard;
@@ -173,7 +173,7 @@ impl Playing {
 }
 
 fn period(data: &[u8]) -> Period {
-    let mut period = [[0; 2]; PERIOD];
+    let mut period = [[0; 2]; SOUND_PERIOD];
     for (frame, bytes) in period.iter_mut().zip(data.as_chunks::<SOUND_FRAME>().0) {
         let [a, b, c, d] = *bytes;
         *frame = [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])];
@@ -187,7 +187,7 @@ fn period(data: &[u8]) -> Period {
 pub fn speakers(audio: Option<nova_audio_client::Audio>) -> Open {
     use nova_audio_client::{Audio, PERIOD as OWN, Playback};
 
-    const { assert!(PERIOD == OWN) };
+    const { assert!(SOUND_PERIOD == OWN) };
 
     struct Port(Playback);
 
