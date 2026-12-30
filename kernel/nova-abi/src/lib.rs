@@ -3,8 +3,9 @@
 //! **Interfaccia provvisoria:** può cambiare in ogni versione. I programmi usano la libreria
 //! `nova-rt`, mai direttamente questi numeri.
 //!
-//! Una chiamata passa il numero in `rax` e fino a tre argomenti in `rdi`, `rsi`, `rdx`, poi usa
-//! l'interrupt [`VECTOR`]. Il risultato torna in `rax`; gli altri registri non cambiano.
+//! Su x86-64 una chiamata passa il numero in `rax` e fino a tre argomenti in `rdi`, `rsi`, `rdx`, poi usa
+//! l'interrupt [`VECTOR`]. Il risultato torna in `rax`. Su ARM64 il numero va in `x8` e gli argomenti in `x0`, `x1`,
+//! `x2`, l'istruzione è `svc` con [`VECTOR`] e il risultato torna in `x0`. Gli altri registri non cambiano.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -259,6 +260,11 @@ pub enum Call {
     /// propri indirizzi resta. L'errore è [`CallError::Busy`], e non cambia nulla, se ha l'handle dell'uso di un
     /// dispositivo. Senza argomenti.
     Confine = 59,
+    /// Indica l'applicazione che l'utente sta usando, al posto della precedente: conta con [`Profile::Gaming`]. Un processo
+    /// che non ha limiti propri fa parte di chi lo ha avviato, e vale come nessuna applicazione; così uno già finito.
+    /// Restituisce uno se da allora un'applicazione è in uso, altrimenti zero. Argomenti: handle dell'intero computer, con il diritto [`Rights::FOCUS`], e handle del processo con qualunque
+    /// diritto, oppure zero per nessuna.
+    SetFocus = 60,
 }
 
 /// Argomento di [`Call::PlacePages`].
@@ -498,6 +504,7 @@ impl Call {
             Self::PlacePages,
             Self::SealPages,
             Self::Confine,
+            Self::SetFocus,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -568,6 +575,7 @@ impl Call {
             | Self::WritePort
             | Self::CorrectDate
             | Self::SetProfile
+            | Self::SetFocus
             | Self::Suspend => false,
         }
     }
@@ -690,10 +698,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..60 {
+        for number in 0..61 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(60), None);
+        assert_eq!(Call::from_number(61), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

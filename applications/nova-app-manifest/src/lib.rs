@@ -87,6 +87,8 @@ pub enum Kind {
     Application,
     /// Caratteri per ogni applicazione, senza programmi.
     Fonts,
+    /// Modello linguistico per l'intelligenza artificiale locale, senza programmi.
+    Model,
 }
 
 /// Sistema per cui è scritta l'applicazione.
@@ -121,8 +123,8 @@ pub enum Error {
     Missing(&'static str),
     /// Questa chiave non può stare con un'altra.
     Conflict(&'static str),
-    /// Un pacchetto di caratteri chiede ciò che serve solo a un programma.
-    Fonts,
+    /// Un pacchetto senza programmi chiede ciò che serve solo a un programma.
+    Data,
     /// Il testo è troppo lungo.
     Length,
 }
@@ -181,8 +183,12 @@ impl Manifest {
                     system.replace(value).is_some()
                 }
                 "tipo" => {
-                    let value = (value == "caratteri").then_some(Kind::Fonts);
-                    kind.replace(value.ok_or(error)?).is_some()
+                    let value = match value {
+                        "caratteri" => Kind::Fonts,
+                        "modello" => Kind::Model,
+                        _ => return Err(error),
+                    };
+                    kind.replace(value).is_some()
                 }
                 "ambiente" => {
                     let value = (value == "linux").then_some(Platform::Linux);
@@ -242,14 +248,14 @@ impl Manifest {
         if memory.is_some() && (terminal.is_none() || platform.is_none()) {
             return Err(Error::Conflict("memoria"));
         }
-        // I caratteri non si avviano: ciò che riguarda un programma sarebbe un errore.
-        if kind == Some(Kind::Fonts)
+        // Caratteri e modelli non si avviano: ciò che riguarda un programma sarebbe un errore.
+        if kind.is_some()
             && (platform.is_some()
                 || engine.is_some()
                 || !requirements.is_empty()
                 || !permissions.is_empty())
         {
-            return Err(Error::Fonts);
+            return Err(Error::Data);
         }
         Ok(Self {
             name: name.ok_or(Error::Missing("identificativo"))?,
@@ -378,12 +384,15 @@ mod tests {
             "permesso = rete: Aggiornarsi",
         ] {
             let text = format!("{text}{more}\n");
-            assert_eq!(Manifest::parse(&text), Err(Error::Fonts), "{more}");
+            assert_eq!(Manifest::parse(&text), Err(Error::Data), "{more}");
         }
         for wrong in ["tipo = applicazione", "tipo ="] {
             let text = format!("{BASE}{wrong}\n");
             assert_eq!(Manifest::parse(&text), Err(Error::Line(5)), "{wrong}");
         }
+        let model = Manifest::parse(&format!("{BASE}tipo = modello\n")).unwrap();
+        assert_eq!(model.kind, Kind::Model);
+        assert!(!model.has_window());
         let repeated = format!("{text}tipo = caratteri\n");
         assert_eq!(Manifest::parse(&repeated), Err(Error::Repeated(6)));
     }

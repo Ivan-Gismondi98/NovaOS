@@ -46,7 +46,8 @@ impl Priority {
 }
 
 /// Profilo di sistema: quanto spazio ha il lavoro in secondo piano, cioè quello avviato con [`Priority::Background`] o
-/// [`Priority::Idle`]. Non cambia i programmi ordinari né quelli con una scadenza.
+/// [`Priority::Idle`], oppure come le applicazioni si dividono il tempo conteso. Nessun programma resta fermo, e quelli
+/// con una scadenza non cambiano mai. Un'applicazione è un processo con dei [`Limits`], insieme ai suoi discendenti.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u64)]
 pub enum Profile {
@@ -56,10 +57,23 @@ pub enum Profile {
     Performance = 1,
     /// Il secondo piano usa al massimo un quarto dei processori, anche se sono liberi.
     Efficiency = 2,
+    /// L'applicazione in uso, indicata con [`crate::Call::SetFocus`], riceve quattro volte il tempo di un'altra.
+    Gaming = 3,
+    /// Un'applicazione riceve tempo per ogni thread che lavora, fino a quattro volte quello di una che ne usa uno.
+    Creative = 4,
+    /// Un thread dell'applicazione riceve otto volte il tempo di uno dei programmi che ha avviato.
+    Development = 5,
 }
 
 impl Profile {
-    pub const ALL: [Self; 3] = [Self::Balanced, Self::Performance, Self::Efficiency];
+    pub const ALL: [Self; 6] = [
+        Self::Balanced,
+        Self::Performance,
+        Self::Efficiency,
+        Self::Gaming,
+        Self::Creative,
+        Self::Development,
+    ];
 
     #[must_use]
     pub fn from_number(number: u64) -> Option<Self> {
@@ -252,7 +266,7 @@ mod tests {
         for profile in Profile::ALL {
             assert_eq!(Profile::from_number(profile as u64), Some(profile));
         }
-        assert_eq!(Profile::from_number(3), None);
+        assert_eq!(Profile::from_number(6), None);
         assert_eq!(Profile::from_number(u64::MAX), None);
     }
 

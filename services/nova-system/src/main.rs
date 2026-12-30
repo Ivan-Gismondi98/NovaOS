@@ -312,7 +312,7 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     )?;
     let limit = pages.saturating_sub(SESSION_PAGES);
     let clock = resources.machine.as_ref().map(|machine| {
-        let rights = Rights::WRITE | Rights::TRANSFER | Rights::DUPLICATE;
+        let rights = Rights::WRITE | Rights::FOCUS | Rights::TRANSFER | Rights::DUPLICATE;
         machine.duplicate(rights)
     });
     let base = Base {

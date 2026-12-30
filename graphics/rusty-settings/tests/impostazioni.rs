@@ -6,10 +6,11 @@
 )]
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
+use std::io;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nova_app_manifest::{Kind, Manifest, Platform, Version};
 use nova_audio_protocol::{AUTOMATIC, Device, Use};
@@ -26,6 +27,13 @@ use nova_display_protocol::{
     TransparencyCost,
 };
 use nova_file_choice::{Chosen, Wanted};
+use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News};
+use nova_intelligence_protocol::engine::{
+    Ending, Question as ModelQuestion, Reason, Reply as ModelReply,
+};
+use nova_intelligence_protocol::{
+    Failure as ModelFailure, Model, Reply as IntelligenceReply, Request as IntelligenceRequest,
+};
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
 use nova_net_protocol::names::State as NamesState;
@@ -128,6 +136,8 @@ struct World {
     package_error: Option<PackageError>,
     package_installation: Option<Installation<PackageError>>,
     removed: Vec<String>,
+    /// Assente se il servizio dell'intelligenza artificiale non risponde.
+    assistant: Option<Assistant<Computer>>,
     /// Secondi dal 1970, con la correzione.
     date: u64,
     /// Assente se il servizio dell'orologio non risponde.
@@ -145,6 +155,56 @@ struct World {
     kept: u32,
     /// Motivo con cui rifiutano ogni richiesta.
     fault: Option<&'static str>,
+}
+
+/// Il computer visto dal servizio dell'intelligenza artificiale, con un modello che dice ciò che vuole la prova.
+#[derive(Clone, Default)]
+struct Computer(Rc<RefCell<Models>>);
+
+#[derive(Default)]
+struct Models {
+    installed: Vec<Model>,
+    news: VecDeque<News>,
+    is_running: bool,
+}
+
+struct Program(Computer);
+
+impl nova_intelligence::System for Computer {
+    type Engine = Program;
+
+    fn models(&mut self) -> Vec<Model> {
+        self.0.borrow().installed.clone()
+    }
+
+    fn choice(&mut self) -> IntelligenceChoice {
+        IntelligenceChoice::default()
+    }
+
+    fn keep(&mut self, _choice: &IntelligenceChoice) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn start(&mut self, _model: &Model) -> Result<Program, ModelFailure> {
+        self.0.borrow_mut().is_running = true;
+        Ok(Program(self.clone()))
+    }
+}
+
+impl Engine for Program {
+    fn ask(&mut self, _question: &ModelQuestion) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn news(&mut self) -> Option<News> {
+        self.0.0.borrow_mut().news.pop_front()
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        self.0.0.borrow_mut().is_running = false;
+    }
 }
 
 #[derive(Clone, Default)]
@@ -565,6 +625,12 @@ impl Services for Fake {
 
     fn installation(&mut self) -> Installation {
         self.0.borrow().installation.unwrap()
+    }
+
+    fn intelligence(&mut self, request: &IntelligenceRequest) -> Option<IntelligenceReply> {
+        let mut world = self.0.borrow_mut();
+        let assistant = world.assistant.as_mut()?;
+        Some(assistant.answer(request.clone(), Instant::now()))
     }
 
     fn search(&mut self) -> Option<SearchState> {
@@ -3519,4 +3585,131 @@ fn without_the_backup_service_the_page_says_so() {
     window.click(Role::NavigationItem, "Copie di sicurezza");
     assert!(window.has("Il servizio delle copie non risponde"));
     assert!(!window.has("Copia adesso"));
+}
+
+fn model(name: &str, title: &str) -> Model {
+    Model {
+        name: name.into(),
+        title: title.into(),
+        size: 1 << 30,
+    }
+}
+
+/// Pagina "Intelligenza artificiale", con questi modelli installati.
+fn thinking(installed: Vec<Model>) -> (Window, Computer) {
+    let computer = Computer::default();
+    computer.0.borrow_mut().installed = installed;
+    let mut window = Window::new(World {
+        assistant: Some(Assistant::new(computer.clone(), Instant::now())),
+        ..World::default()
+    });
+    window.click(Role::NavigationItem, "Intelligenza artificiale");
+    (window, computer)
+}
+
+fn say(window: &mut Window, computer: &Computer, replies: &[ModelReply]) {
+    let news = replies.iter().cloned().map(News::Reply);
+    computer.0.borrow_mut().news.extend(news);
+    std::thread::sleep(window.settings.pause().unwrap());
+    window.settings.work();
+    window.view.invalidate();
+}
+
+const ENABLE: &str = "Intelligenza artificiale su questo computer";
+
+#[test]
+fn a_question_is_answered_on_this_computer() {
+    let (mut window, computer) =
+        thinking(vec![model("grande", "Grande"), model("piccolo", "Piccolo")]);
+    assert!(!window.has("Prova con una domanda"));
+    window.click(Role::Radio, "Piccolo, 1,0 GB");
+    window.click(Role::Switch, ENABLE);
+    assert!(window.node(Role::Button, "Chiedi").disabled);
+    window.click(Role::TextField, "Domanda");
+    window.write("Chi sei?");
+    // Fin qui non è partito nulla.
+    assert!(!computer.0.borrow().is_running && window.settings.pause().is_none());
+    window.enter();
+    assert!(window.has("Hai chiesto: Chi sei?"));
+    assert!(window.has("Preparo il modello. La prima volta serve qualche secondo."));
+    let part = |text: &str| ModelReply::Part(1, text.into());
+    say(
+        &mut window,
+        &computer,
+        &[ModelReply::Ready, part("Sono il ")],
+    );
+    assert!(window.has("Sta rispondendo."));
+    let end = ModelReply::End(1, Ending::Complete);
+    say(&mut window, &computer, &[part("modello.\n\nPiccolo."), end]);
+    for text in [
+        "Sono il modello.",
+        "Piccolo.",
+        "Può contenere errori: controlla ciò che conta.",
+    ] {
+        assert!(window.has(text), "{text}");
+    }
+
+    window.click(Role::Switch, ENABLE);
+    assert!(!computer.0.borrow().is_running);
+    assert!(!window.has("Prova con una domanda") && !window.has("Sono il modello."));
+    assert!(window.settings.pause().is_none());
+}
+
+#[test]
+fn an_answer_can_be_stopped_and_a_failure_is_explained() {
+    let (mut window, computer) = thinking(vec![model("piccolo", "Piccolo")]);
+    window.click(Role::Radio, "Piccolo, 1,0 GB");
+    window.click(Role::Switch, ENABLE);
+    let ask = |window: &mut Window| {
+        window.click(Role::TextField, "Domanda");
+        window.write("Chi sei?");
+        window.click(Role::Button, "Chiedi");
+    };
+    ask(&mut window);
+    window.click(Role::Button, "Ferma");
+    assert!(window.has("Hai fermato la risposta."));
+    ask(&mut window);
+    say(
+        &mut window,
+        &computer,
+        &[ModelReply::Refused(Reason::Memory)],
+    );
+    assert!(window.has(
+        "La memoria libera non basta a questo modello. Chiudi qualche applicazione, o scegli un modello più piccolo."
+    ));
+    // Rimosso mentre la pagina era aperta.
+    computer.0.borrow_mut().installed.clear();
+    window.click(Role::NavigationItem, "Aspetto");
+    window.click(Role::NavigationItem, "Intelligenza artificiale");
+    assert!(!window.has("Prova con una domanda"));
+}
+
+#[test]
+fn without_models_the_page_says_where_they_come_from() {
+    let (mut window, _) = thinking(Vec::new());
+    assert!(window.has(
+        "Non ci sono modelli installati. Un amministratore ne può installare uno da RustyStore o da un file."
+    ));
+    window.click(Role::Button, "Installa o rimuovi");
+    assert_eq!(window.settings.page(), Page::Applications);
+
+    let mut window = Window::new(World::default());
+    window.click(Role::NavigationItem, "Intelligenza artificiale");
+    assert!(window.has(
+        "L'intelligenza artificiale non è disponibile. Chiudi e riapri le Impostazioni per riprovare."
+    ));
+}
+
+#[test]
+fn a_model_is_not_presented_as_an_application() {
+    let mut window = managing_applications(rusty_settings::Role::Administrator);
+    let file = package("Qwen", "1.0.0", OWNER, "tipo = modello\n");
+    choose_package(&mut window, Ok(Some(file)));
+    assert!(window.has("Modello") && !window.has("Non chiede permessi."));
+    unlock(&mut window, Ok(()));
+    window.click(Role::Button, "Installa");
+    advance_package(&mut window, Installation::Ended(Ok(())));
+    assert!(window.has(
+        "Il modello «Qwen» 1.0.0 è installato. Si usa dalla pagina «Intelligenza artificiale»."
+    ));
 }

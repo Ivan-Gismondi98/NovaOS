@@ -5,7 +5,6 @@
 
 #![no_std]
 
-use core::arch::asm;
 use core::fmt;
 #[cfg(target_os = "none")]
 use core::panic::PanicInfo;
@@ -13,6 +12,9 @@ use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
+#[cfg_attr(target_arch = "aarch64", path = "aarch64.rs")]
+#[cfg_attr(target_arch = "x86_64", path = "x86_64.rs")]
+mod arch;
 pub mod device;
 pub mod heap;
 pub mod ipc;
@@ -40,19 +42,8 @@ const PANIC_EXIT_CODE: u32 = 101;
 /// La chiamata non deve togliere memoria ancora in uso, come può fare [`Call::Unmap`], né scrivere
 /// in memoria del programma che altri stanno usando, come può fare [`Call::Receive`].
 pub unsafe fn call(number: u64, arguments: [u64; 3]) -> Result<u64, CallError> {
-    let result: u64;
-    // SAFETY: il kernel conserva tutti i registri tranne rax e usa soltanto la memoria indicata.
-    // Per il resto garantisce chi chiama.
-    unsafe {
-        asm!(
-            "int {vector}",
-            vector = const nova_abi::VECTOR,
-            inlateout("rax") number => result,
-            in("rdi") arguments[0],
-            in("rsi") arguments[1],
-            in("rdx") arguments[2],
-        );
-    }
+    // SAFETY: garantito da chi chiama.
+    let result = unsafe { arch::call(number, arguments) };
     nova_abi::decode(result)
 }
 
@@ -151,6 +142,18 @@ pub fn set_profile(machine: &ipc::Handle, profile: process::Profile) -> Result<(
     unsafe { call(Call::SetProfile as u64, arguments) }.map(drop)
 }
 
+/// Indica l'applicazione che l'utente sta usando, o nessuna: conta con il profilo [`process::Profile::Gaming`]. Falso se il
+/// processo è finito, o se fa parte di un'altra applicazione perché non ha limiti propri. Serve l'handle dell'intero computer con il diritto [`Rights::FOCUS`]; quello dell'applicazione può non averne.
+pub fn set_focus(
+    machine: &ipc::Handle,
+    application: Option<&ipc::Handle>,
+) -> Result<bool, CallError> {
+    let application = application.map_or(0, ipc::Handle::raw);
+    // SAFETY: la chiamata non usa memoria.
+    unsafe { call(Call::SetFocus as u64, [machine.raw(), application, 0]) }
+        .map(|is_set| is_set != 0)
+}
+
 /// Vero se il computer prevede la sospensione. Serve l'handle dell'intero computer con il diritto [`Rights::WRITE`].
 pub fn can_suspend(machine: &ipc::Handle) -> Result<bool, CallError> {
     // SAFETY: la chiamata non usa memoria.
@@ -171,13 +174,12 @@ pub fn suspend(machine: &ipc::Handle) -> Result<(), CallError> {
 /// Riempie `target` con numeri casuali, adatti anche alla sicurezza: quelli del processore o, se non ne offre, quelli
 /// raccolti dal kernel. L'errore è [`CallError::Unavailable`] se nessuno dei due ne ha.
 pub fn random(target: &mut [u8]) -> Result<(), CallError> {
-    const GENERATOR: u32 = 1 << 30;
-    if core::arch::x86_64::__cpuid(1).ecx & GENERATOR == 0 {
+    if !arch::has_random() {
         return kernel_random(target);
     }
     for part in target.chunks_mut(8) {
         // Il generatore può non averne di pronti, ma solo per pochi tentativi.
-        let value = (0..32).find_map(|_| processor_random());
+        let value = (0..32).find_map(|_| arch::random());
         let value = value.ok_or(CallError::Unavailable)?;
         part.copy_from_slice(&value.to_ne_bytes()[..part.len()]);
     }
@@ -195,16 +197,6 @@ fn kernel_random(target: &mut [u8]) -> Result<(), CallError> {
         unsafe { call(Call::Random as u64, arguments) }?;
     }
     Ok(())
-}
-
-fn processor_random() -> Option<u64> {
-    let value: u64;
-    let ready: u8;
-    // SAFETY: `random` ha controllato che l'istruzione esista. Non usa memoria.
-    unsafe {
-        asm!("rdrand {}", "setc {}", out(reg) value, out(reg_byte) ready, options(nomem, nostack));
-    }
-    (ready != 0).then_some(value)
 }
 
 /// Chiede memoria azzerata. `length` è in byte, multiplo di 4096.
