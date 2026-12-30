@@ -19,7 +19,7 @@ const SHARED_ANONYMOUS: c_int = 0x21;
 
 const STREAM: c_int = 1;
 const MESSAGES: c_int = 2;
-const PACKETS: c_int = 5;
+pub(crate) const PACKETS: c_int = 5;
 
 const PEEK: c_int = 2;
 const TRUNCATED: c_int = 0x20;
@@ -55,14 +55,14 @@ pub(crate) struct Poll {
     pub(crate) ready: i16,
 }
 
-struct Socket(OwnedFd);
+pub(crate) struct Socket(OwnedFd);
 
 fn count(result: isize) -> io::Result<usize> {
     usize::try_from(result).map_err(|_| io::Error::last_os_error())
 }
 
 impl Socket {
-    fn pair(kind: c_int) -> io::Result<[Self; 2]> {
+    pub(crate) fn pair(kind: c_int) -> io::Result<[Self; 2]> {
         let mut files = [0; 2];
         // SAFETY: scrive due numeri, di file che non sono di nessun altro.
         done(unsafe { socketpair(1, kind, 0, files.as_mut_ptr()) })?;
@@ -87,7 +87,7 @@ impl Socket {
     }
 
     /// Al massimo `limit` byte.
-    fn receive(&self, limit: usize, flags: c_int) -> io::Result<Vec<u8>> {
+    pub(crate) fn receive(&self, limit: usize, flags: c_int) -> io::Result<Vec<u8>> {
         let mut data = vec![0; limit];
         // SAFETY: scrive solo in `data`.
         let length = count(unsafe { recv(self.number(), data.as_mut_ptr().cast(), limit, flags) })?;
@@ -95,7 +95,7 @@ impl Socket {
         Ok(data)
     }
 
-    fn send_files(&self, data: &[u8], files: &[RawFd]) -> io::Result<usize> {
+    pub(crate) fn send_files(&self, data: &[u8], files: &[RawFd]) -> io::Result<usize> {
         let mut control = [0_u64; 8];
         control[0] = 16 + 4 * files.len() as u64;
         control[1] = 1 << 32 | 1;
@@ -120,7 +120,7 @@ impl Socket {
     }
 
     /// Byte, file, mittente e opzioni. I byte vanno in due parti.
-    fn receive_files(&self) -> io::Result<(Vec<u8>, Vec<File>, u32, c_int)> {
+    pub(crate) fn receive_files(&self) -> io::Result<(Vec<u8>, Vec<File>, u32, c_int)> {
         let mut data = [0; 16];
         let (first, second) = data.split_at_mut(3);
         let mut parts = [first, second].map(|part| Part {
@@ -162,7 +162,7 @@ impl Socket {
         ))
     }
 
-    fn set(&self, name: c_int, value: &[u64]) -> io::Result<()> {
+    pub(crate) fn set(&self, name: c_int, value: &[u64]) -> io::Result<()> {
         let size = size_of_val(value) as u32;
         // SAFETY: legge solo `value`.
         done(unsafe { setsockopt(self.number(), 1, name, value.as_ptr().cast(), size) })
@@ -284,7 +284,7 @@ fn memory(length: usize) -> io::Result<File> {
     Ok(file)
 }
 
-fn show(file: &File, position: usize, length: usize) -> io::Result<Pages> {
+pub(crate) fn show(file: &File, position: usize, length: usize) -> io::Result<Pages> {
     let number = file.as_raw_fd();
     Pages::map(
         ptr::null_mut(),

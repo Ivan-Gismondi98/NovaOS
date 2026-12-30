@@ -2514,6 +2514,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Memoria provata",
             "File provati",
             "Terminale provato",
+            "Processo senza permessi provato",
             // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",
@@ -3857,6 +3858,14 @@ pub(crate) const ALL: &[Scenario] = &[
     Scenario {
         name: "codium",
         description: "VSCodium, il programma ufficiale per Linux: apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno; serve prima `cargo nova craft codium --test`",
+        messages: &[
+            "Scrivania di mario",
+            // I processi che mostrano l'editor hanno la protezione accesa.
+            "Processo chiuso nel recinto",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
         ..opened_craft(crafts::VSCODIUM)
     },
     Scenario {

@@ -246,7 +246,7 @@ impl Linux {
         let number = self.or_own(number);
         match self.processes.terminal() {
             Some(terminal) => terminal.group(number).map_err(convert),
-            None => Ok(self.processes.number),
+            None => Ok(self.shown(self.processes.number)),
         }
     }
 
@@ -263,7 +263,7 @@ impl Linux {
     pub(super) fn session(&self) -> u64 {
         match self.processes.terminal() {
             Some(_) => FIRST,
-            None => self.processes.number,
+            None => self.shown(self.processes.number),
         }
     }
 

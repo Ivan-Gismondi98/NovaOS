@@ -7,14 +7,15 @@
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::cell::{Cell, UnsafeCell};
+use core::cell::{Cell, OnceCell, UnsafeCell};
 use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 
 use nova_linux_abi::{Access, Areas, Errno, PAGE, round_up};
+use nova_rt::ipc::Handle;
 use nova_rt::placed::{SharedPages, remove};
-use nova_rt::{MAX_SHARED_PAGES, PLACED_END, PlacedAccess};
+use nova_rt::{CallError, MAX_SHARED_PAGES, PLACED_END, PlacedAccess, Rights};
 
 use crate::memory::{Memory, READ, READ_WRITE, encode, outside, overlap};
 use crate::threads::Lock;
@@ -59,7 +60,7 @@ fn close(window: &Range<u64>) {
 }
 
 /// Mette in una finestra le prime `size` byte di `pages`.
-fn open(pages: &SharedPages, size: u64) -> Result<Range<u64>, Errno> {
+fn open(pages: &SharedPages, size: u64, writes: bool) -> Result<Range<u64>, Errno> {
     let new = WINDOWS.with(|areas| {
         let start = areas.find_free(size).map_err(|_| Errno::NoMemory)?;
         areas.insert(start..start + size, READ_WRITE);
@@ -67,7 +68,7 @@ fn open(pages: &SharedPages, size: u64) -> Result<Range<u64>, Errno> {
     })?;
     let access = PlacedAccess {
         read: true,
-        write: true,
+        write: writes,
         execute: false,
     };
     let result = pages.place(0, new.start as usize, size as usize, access);
@@ -115,6 +116,8 @@ pub(crate) struct MemoryFile {
     pages: SharedPages,
     /// Parte che il traduttore può raggiungere, dalla prima pagina in poi.
     window: Cell<(u64, u64)>,
+    /// Lo ha dato un altro processo, che lo può cambiare: questo no, neanche senza il traduttore.
+    is_read_only: bool,
 }
 
 impl Drop for MemoryFile {
@@ -127,24 +130,30 @@ impl Drop for MemoryFile {
 impl MemoryFile {
     pub(crate) fn new() -> Result<Rc<Self>, Errno> {
         let pages = SharedPages::new().map_err(|_| Errno::NoMemory)?;
-        Ok(Rc::new(Self::from_pages(pages)))
+        Ok(Rc::new(Self::from_pages(pages, false)))
     }
 
-    pub(crate) fn from_pages(pages: SharedPages) -> Self {
+    pub(crate) fn from_pages(pages: SharedPages, is_read_only: bool) -> Self {
         Self {
             pages,
             window: Cell::new((0, 0)),
+            is_read_only,
         }
+    }
+
+    /// Un handle per un altro processo, che può solo leggere se lo chiede `is_read_only` o se vale già per questo.
+    pub(crate) fn share(&self, is_read_only: bool) -> Result<Handle, CallError> {
+        let mut rights = Rights::READ | Rights::TRANSFER | Rights::DUPLICATE;
+        if !is_read_only && !self.is_read_only {
+            rights = rights | Rights::WRITE;
+        }
+        self.pages.0.duplicate(rights)
     }
 
     pub(crate) fn with_content(content: &[u8]) -> Result<Rc<Self>, Errno> {
         let file = Self::new()?;
         file.write(0, content)?;
         Ok(file)
-    }
-
-    pub(crate) fn pages(&self) -> &SharedPages {
-        &self.pages
     }
 
     /// Inizio della finestra, che comprende almeno i primi `end` byte del contenuto.
@@ -161,7 +170,7 @@ impl MemoryFile {
         let size = needed
             .max(SMALLEST_WINDOW)
             .max((2 * (last - start)).min(LONGEST + PAGE));
-        let new = open(&self.pages, size)?;
+        let new = open(&self.pages, size, !self.is_read_only)?;
         self.window.set((new.start, new.end));
         discard(&(start..last));
         Ok(new.start)
@@ -189,6 +198,9 @@ impl MemoryFile {
 
     /// Ciò che si aggiunge vale zero.
     pub(crate) fn set_length(&self, length: u64) -> Result<(), Errno> {
+        if self.is_read_only {
+            return Err(Errno::Invalid);
+        }
         if length > i64::MAX as u64 {
             return Err(Errno::Invalid);
         }
@@ -231,6 +243,9 @@ impl MemoryFile {
 
     /// Scrive `source` e allunga il file se serve.
     pub(crate) fn write(&self, position: u64, source: &[u8]) -> Result<usize, Errno> {
+        if self.is_read_only {
+            return Err(Errno::BadFile);
+        }
         let end = position.checked_add(source.len() as u64);
         let end = end.filter(|end| *end <= LONGEST).ok_or(Errno::TooLarge)?;
         if !source.is_empty() {
@@ -256,7 +271,7 @@ impl Fixed {
         let size = round_up(length).filter(|size| (1..=LONGEST).contains(size));
         let size = size.ok_or(Errno::TooLarge)?;
         let pages = SharedPages::new().map_err(|_| Errno::NoMemory)?;
-        let window = open(&pages, size)?;
+        let window = open(&pages, size, true)?;
         let start = ptr::with_exposed_provenance_mut(window.start as usize);
         // SAFETY: la finestra è appena nata, tutta scrivibile, e la conosce solo questa funzione.
         let result = read(unsafe { slice::from_raw_parts_mut(start, length as usize) });
@@ -264,6 +279,58 @@ impl Fixed {
         result?;
         pages.seal().map_err(|_| Errno::NoMemory)?;
         Ok(Self(pages))
+    }
+}
+
+/// Un file che questo processo non può riaprire, perché non vede cartelle: chi glielo ha dato, o lui stesso prima di
+/// rinunciarvi, ne ha messo da parte il contenuto. Si può solo leggere.
+pub(crate) struct Content {
+    /// Niente per un file vuoto.
+    fixed: Option<Rc<Fixed>>,
+    pub(crate) length: u64,
+    window: OnceCell<Range<u64>>,
+}
+
+impl Drop for Content {
+    fn drop(&mut self) {
+        if let Some(window) = self.window.get() {
+            discard(window);
+        }
+    }
+}
+
+impl Content {
+    pub(crate) fn new(fixed: Option<Rc<Fixed>>, length: u64) -> Self {
+        Self {
+            fixed,
+            length,
+            window: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn fixed(&self) -> Option<&Rc<Fixed>> {
+        self.fixed.as_ref()
+    }
+
+    pub(crate) fn read(&self, position: u64, target: &mut [u8]) -> Result<usize, Errno> {
+        let count = self.length.saturating_sub(position);
+        let count = count.min(target.len() as u64) as usize;
+        let Some(fixed) = self.fixed.as_ref().filter(|_| count > 0) else {
+            return Ok(0);
+        };
+        let window = match self.window.get() {
+            Some(window) => window,
+            None => {
+                let size = round_up(self.length).ok_or(Errno::TooLarge)?;
+                let window = open(&fixed.0, size, false)?;
+                self.window.get_or_init(|| window)
+            }
+        };
+        let source = ptr::with_exposed_provenance::<u8>((window.start + position) as usize);
+        // SAFETY: la parte sta nella finestra, che dura quanto questo valore. Se chi ha dato il contenuto ha mentito e lo sta
+        // cambiando, si leggono byte qualsiasi, come da ogni memoria in comune.
+        unsafe { ptr::copy_nonoverlapping(source, target.as_mut_ptr(), count) };
+        Ok(count)
     }
 }
 
@@ -298,7 +365,7 @@ impl Memory {
         [address, length, protection, flags]: [u64; 4],
     ) -> Result<u64, Errno> {
         let access = Access::from_protection(protection).ok_or(Errno::Invalid)?;
-        if access.execute {
+        if access.execute || access.write && file.is_read_only {
             return Err(Errno::Access);
         }
         if !position.is_multiple_of(PAGE) {

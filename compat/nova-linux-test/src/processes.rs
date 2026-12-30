@@ -190,11 +190,12 @@ fn check_pair() -> io::Result<()> {
     Ok(())
 }
 
+#[track_caller]
 pub(crate) fn wait_for(process: c_int) -> c_int {
     let mut status = 0;
     // SAFETY: scrive solo l'esito.
     let result = unsafe { waitpid(process, &raw mut status, 0) };
-    assert_eq!(result, process);
+    assert_eq!(result, process, "{}", io::Error::last_os_error());
     ExitStatus::from_raw(status).code().unwrap_or(-1)
 }
 
