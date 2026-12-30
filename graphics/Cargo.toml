@@ -44,4 +44,6 @@ argon2 = { path = "../third_party/argon2" }
 # Solo per le prove di NOVA Browser, con la rete simulata.
 gotatun-crypto = { path = "../third_party/gotatun-crypto" }
 gotatun-noise = { path = "../third_party/gotatun-noise" }
+# Solo per le prove di RustyDisks.
+rsext4 = { path = "../third_party/rsext4" }
 smoltcp = { path = "../third_party/smoltcp" }

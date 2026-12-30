@@ -23,6 +23,9 @@ pub const MINIMUM: (u32, u32) = (480, 400);
 
 /// Tra uno sguardo e l'altro mentre si scarica.
 const FOLLOW: Duration = Duration::from_millis(200);
+/// Installazioni in corso nello stesso momento. Le altre attendono. Il servizio dei pacchetti ha un posto in più, per le
+/// Impostazioni.
+const MAX_RUNNING: usize = 4;
 /// Byte di un campo.
 const MAX_FIELD: usize = 256;
 
@@ -51,10 +54,11 @@ pub enum Failure {
     Unavailable,
 }
 
+/// Novità su un'installazione.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Installation {
-    /// Pacchetto in corso, dal primo, e i suoi byte già arrivati.
-    Running(usize, u64),
+pub enum Event {
+    /// Risposta a [`Services::authorize`].
+    Authorized(Result<(), Failure>),
     /// In caso di errore, quanti pacchetti sono già installati.
     Ended(Result<(), (usize, Failure)>),
 }
@@ -77,13 +81,23 @@ pub trait Services {
     /// Un elenco arrivato, o la spiegazione per l'utente.
     fn fetched(&mut self) -> Option<(u32, Result<Index, String>)>;
 
-    /// Comincia a installare i pacchetti, nell'ordine.
-    fn install(&mut self, password: &str, jobs: Vec<Job>);
+    /// Se per installare serve la password. Un amministratore può farne a meno, dalle Impostazioni.
+    fn asks_password(&mut self) -> bool;
 
-    fn installation(&mut self) -> Installation;
+    /// Chiede il permesso di installare, con la password se serve. `id` torna con ogni [`Event`].
+    fn authorize(&mut self, id: u32, password: Option<&str>);
 
-    /// Ferma l'installazione prima del prossimo pezzo.
-    fn stop(&mut self);
+    /// Comincia a installare i pacchetti, nell'ordine. Usa il permesso di questa installazione o quello di una appena
+    /// finita. Falso se non ce n'è uno.
+    fn install(&mut self, id: u32, jobs: Vec<Job>) -> bool;
+
+    fn event(&mut self) -> Option<(u32, Event)>;
+
+    /// Pacchetto a cui è arrivata un'installazione, dal primo, e i suoi byte già arrivati.
+    fn progress(&self, id: u32) -> (usize, u64);
+
+    /// Ferma un'installazione prima del prossimo pezzo.
+    fn stop(&mut self, id: u32);
 }
 
 #[derive(Debug)]
@@ -111,7 +125,39 @@ pub(crate) enum Screen {
     /// Tutti gli aggiornamenti.
     Updates,
     Archives,
-    Working,
+}
+
+/// Qualcosa che l'utente ha chiesto di installare, con ciò che gli serve.
+#[derive(Debug)]
+pub(crate) struct Task {
+    pub(crate) id: u32,
+    pub(crate) title: String,
+    pub(crate) jobs: Vec<Job>,
+    pub(crate) is_running: bool,
+    /// Pacchetto a cui si è arrivati, e i suoi byte.
+    pub(crate) progress: (usize, u64),
+}
+
+impl Task {
+    fn includes(&self, name: &str) -> bool {
+        let mut jobs = self.jobs.iter();
+        jobs.any(|job| job.entry.manifest.name == name)
+    }
+
+    /// Serve lo stesso pacchetto a entrambe.
+    fn overlaps(&self, other: &Self) -> bool {
+        let mut jobs = self.jobs.iter();
+        jobs.any(|job| other.includes(&job.entry.manifest.name))
+    }
+
+    /// Byte arrivati e da scaricare in tutto.
+    pub(crate) fn bytes(&self) -> (u64, u64) {
+        let length = |jobs: &[Job]| jobs.iter().map(|job| job.entry.length).sum::<u64>();
+        let (current, received) = self.progress;
+        let total = length(&self.jobs);
+        let before = length(&self.jobs[..current.min(self.jobs.len())]);
+        ((before + received).min(total), total)
+    }
 }
 
 /// Rapporto tra un'applicazione offerta e ciò che è installato.
@@ -141,14 +187,16 @@ pub struct Store {
     pub(crate) installed: Option<Vec<Installed>>,
     pub(crate) is_administrator: bool,
     pub(crate) screen: Screen,
-    /// Dove tornare dopo un'installazione non riuscita.
-    previous: Screen,
     /// Archivio da aggiungere, se il suo elenco è valido.
     pub(crate) adding: Option<(u32, Archive)>,
     last_id: u32,
-    /// Pacchetti dell'installazione in corso, quello a cui si è arrivati e i suoi byte.
-    pub(crate) jobs: Vec<Job>,
-    pub(crate) progress: (usize, u64),
+    pub(crate) asks_password: bool,
+    /// Attende il permesso, chiesto da questa schermata.
+    pub(crate) asking: Option<(Task, Screen)>,
+    /// Installazioni in corso e in attesa, nell'ordine in cui sono state chieste.
+    pub(crate) tasks: Vec<Task>,
+    /// Com'è finita ognuna, finché l'utente non l'ha letto nella schermata iniziale.
+    pub(crate) results: Vec<String>,
     pub(crate) search: TextEdit,
     pub(crate) address: TextEdit,
     pub(crate) key: TextEdit,
@@ -170,11 +218,12 @@ impl Store {
             services,
             sources: Vec::new(),
             screen: Screen::Home,
-            previous: Screen::Home,
             adding: None,
             last_id: 0,
-            jobs: Vec::new(),
-            progress: (0, 0),
+            asks_password: true,
+            asking: None,
+            tasks: Vec::new(),
+            results: Vec::new(),
             search: TextEdit::default(),
             address: TextEdit::default(),
             key: TextEdit::default(),
@@ -272,10 +321,13 @@ impl Store {
     pub(crate) fn updates(&self) -> Vec<Offer<'_>> {
         let mut updates: Vec<Offer<'_>> = Vec::new();
         for offer in self.offers() {
-            if !matches!(offer.status, Status::Update(_)) || self.plan(&offer).is_err() {
+            let manifest = &offer.entry.manifest;
+            if !matches!(offer.status, Status::Update(_))
+                || self.task(&manifest.name).is_some()
+                || self.plan(&offer).is_err()
+            {
                 continue;
             }
-            let manifest = &offer.entry.manifest;
             let mut same = updates.iter_mut();
             match same.find(|known| known.entry.manifest.name == manifest.name) {
                 Some(known) if known.entry.manifest.version < manifest.version => *known = offer,
@@ -308,7 +360,19 @@ impl Store {
         Ok(wanted)
     }
 
+    /// L'installazione che comprende questa applicazione.
+    pub(crate) fn task(&self, name: &str) -> Option<&Task> {
+        self.tasks.iter().find(|task| task.includes(name))
+    }
+
     fn show(&mut self, screen: Screen) {
+        if self.screen == Screen::Home && screen != Screen::Home {
+            self.results.clear();
+        }
+        if self.is_administrator && matches!(screen, Screen::Details { .. } | Screen::Updates) {
+            // Può essere cambiato nelle Impostazioni.
+            self.asks_password = self.services.asks_password();
+        }
         self.screen = screen;
         self.password = TextEdit::secret();
         self.error = None;
@@ -320,51 +384,132 @@ impl Store {
         let Ok(jobs) = self.wanted() else {
             return;
         };
-        if jobs.is_empty() || !self.is_administrator {
+        if jobs.is_empty() || !self.is_administrator || self.asking.is_some() {
             return;
         }
         let password = self.password.text().to_owned();
-        if password.is_empty() {
+        if self.asks_password && password.is_empty() {
             self.error = Some((PASSWORD, "Scrivi la tua password".into()));
             return;
         }
-        self.jobs.clone_from(&jobs);
-        self.progress = (0, 0);
-        self.services.install(&password, jobs);
-        self.previous = self.screen.clone();
-        self.show(Screen::Working);
+        let title = match (&self.screen, jobs.as_slice()) {
+            (Screen::Details { source, name }, _) => {
+                let offer = self.offer(*source, name);
+                offer.map_or(String::new(), |offer| offer.entry.manifest.title.clone())
+            }
+            (_, [job]) => job.entry.manifest.title.clone(),
+            _ => "Aggiornamenti".into(),
+        };
+        let task = Task {
+            id: self.next_id(),
+            title,
+            jobs,
+            is_running: false,
+            progress: (0, 0),
+        };
+        self.error = None;
+        self.message = None;
+        let password = self.asks_password.then_some(password.as_str());
+        self.services.authorize(task.id, password);
+        self.asking = Some((task, self.screen.clone()));
     }
 
-    fn end(&mut self, result: Result<(), (usize, Failure)>) {
-        self.installed = self.services.installed();
-        let jobs = std::mem::take(&mut self.jobs);
-        let (count, failure) = match result {
-            Ok(()) => (jobs.len(), None),
-            Err((count, failure)) => (count, Some(failure)),
-        };
-        // Per una password errata non serve ricominciare da capo.
-        let back = if failure.is_none() {
-            Screen::Home
-        } else {
-            std::mem::replace(&mut self.previous, Screen::Home)
-        };
-        self.show(back);
-        let done = text::done(&jobs[..count.min(jobs.len())]);
-        let Some(failure) = failure else {
-            self.message = done;
+    fn authorized(&mut self, id: u32, result: Result<(), Failure>) {
+        let Some((task, screen)) = self.asking.take_if(|(task, _)| task.id == id) else {
             return;
         };
-        let title = jobs.get(count).map(|job| job.entry.manifest.title.as_str());
-        let problem = text::explain(&failure, title.unwrap_or_default());
-        if matches!(failure, Failure::Password | Failure::Blocked(_)) {
-            self.error = Some((PASSWORD, problem));
-            self.message = done;
+        let is_here = self.screen == screen;
+        let Err(failure) = result else {
+            self.tasks.push(task);
+            if is_here {
+                self.show(Screen::Home);
+            }
+            self.start();
+            return;
+        };
+        let problem = text::explain(&failure, &task.title);
+        if !is_here {
+            self.results.push(problem);
+        } else if matches!(failure, Failure::Password | Failure::Blocked(_)) {
+            self.password = TextEdit::secret();
+            self.error = Some((
+                PASSWORD,
+                if self.asks_password {
+                    problem
+                } else {
+                    // Nel frattempo è cambiata la scelta nelle Impostazioni.
+                    "Serve la tua password".into()
+                },
+            ));
+            self.asks_password = true;
         } else {
-            self.message = Some(match done {
-                Some(done) => format!("{done} {problem}"),
-                None => problem,
-            });
+            self.message = Some(problem);
         }
+    }
+
+    /// Comincia ciò che può cominciare. Chi ha bisogno di un pacchetto già in arrivo attende che sia installato.
+    fn start(&mut self) {
+        for index in 0..self.tasks.len() {
+            let running = self.tasks.iter().filter(|task| task.is_running).count();
+            if running >= MAX_RUNNING {
+                break;
+            }
+            let (before, rest) = self.tasks.split_at(index);
+            let task = &rest[0];
+            if task.is_running || before.iter().any(|other| other.overlaps(task)) {
+                continue;
+            }
+            // Può averne installati un'altra.
+            let installed = self.installed();
+            let is_missing = |job: &Job| {
+                let manifest = &job.entry.manifest;
+                !installed.iter().any(|known| {
+                    known.name == manifest.name
+                        && known.version >= manifest.version
+                        && known.key == Some(job.entry.key)
+                })
+            };
+            let jobs: Vec<_> = task
+                .jobs
+                .iter()
+                .filter(|job| is_missing(job))
+                .cloned()
+                .collect();
+            let id = task.id;
+            if self.services.install(id, jobs.clone()) {
+                let task = &mut self.tasks[index];
+                task.jobs = jobs;
+                task.is_running = true;
+            }
+        }
+        if self.tasks.iter().all(|task| !task.is_running) {
+            // Nessuna finirà lasciando il suo permesso alle altre.
+            for task in std::mem::take(&mut self.tasks) {
+                let failure = Failure::Refused(Refusal::Denied);
+                self.results.push(text::explain(&failure, &task.title));
+            }
+        }
+    }
+
+    fn end(&mut self, id: u32, result: Result<(), (usize, Failure)>) {
+        let mut tasks = self.tasks.iter();
+        let Some(index) = tasks.position(|task| task.id == id) else {
+            return;
+        };
+        let task = self.tasks.remove(index);
+        self.installed = self.services.installed();
+        let (count, problem) = match &result {
+            Ok(()) => (task.jobs.len(), None),
+            Err((count, failure)) => {
+                let job = task.jobs.get(*count);
+                let title = job.map_or(&task.title, |job| &job.entry.manifest.title);
+                (*count, Some(text::explain(failure, title)))
+            }
+        };
+        let done = text::done(&task.jobs[..count.min(task.jobs.len())]);
+        let texts: Vec<_> = done.into_iter().chain(problem).collect();
+        self.results.push(texts.join(" "));
+        self.start();
     }
 
     fn add(&mut self) {
@@ -474,15 +619,13 @@ impl Store {
     }
 
     fn activate(&mut self, id: WidgetId) {
-        match (id, &self.screen) {
-            (STOP, Screen::Working) => self.services.stop(),
-            (_, Screen::Working) => {}
-            (BACK, _) => self.show(Screen::Home),
-            (ARCHIVES, _) => self.show(Screen::Archives),
-            (UPDATE_ALL, _) => self.show(Screen::Updates),
-            (RELOAD, _) => self.reload(),
-            (CONFIRM, _) => self.install(),
-            (ADD, _) => self.add(),
+        match id {
+            BACK => self.show(Screen::Home),
+            ARCHIVES => self.show(Screen::Archives),
+            UPDATE_ALL => self.show(Screen::Updates),
+            RELOAD => self.reload(),
+            CONFIRM => self.install(),
+            ADD => self.add(),
             _ => self.choose(id),
         }
     }
@@ -499,6 +642,15 @@ impl Store {
         if let Some(offer) = self.offer_at(id) {
             let (source, name) = (offer.source.id, offer.entry.manifest.name.clone());
             return self.show(Screen::Details { source, name });
+        }
+        let mut tasks = self.tasks.iter();
+        if let Some(index) = tasks.position(|task| id == STOP.item(task.id)) {
+            if self.tasks[index].is_running {
+                self.services.stop(self.tasks[index].id);
+            } else {
+                self.tasks.remove(index);
+            }
+            return;
         }
         let mut sources = self.sources.iter();
         if let Some(index) = sources.position(|source| id == FORGET.item(source.id)) {
@@ -567,7 +719,8 @@ impl Application for Store {
 
     fn pause(&self) -> Option<Duration> {
         let is_loading = |source: &Source| matches!(source.contents, Contents::Loading);
-        let is_waiting = self.screen == Screen::Working
+        let is_waiting = self.asking.is_some()
+            || !self.tasks.is_empty()
             || self.adding.is_some()
             || self.sources.iter().any(is_loading);
         is_waiting.then_some(FOLLOW)
@@ -579,17 +732,17 @@ impl Application for Store {
             self.receive(id, result);
             is_changed = true;
         }
-        if self.screen == Screen::Working {
-            match self.services.installation() {
-                Installation::Running(job, bytes) => {
-                    is_changed |= self.progress != (job, bytes);
-                    self.progress = (job, bytes);
-                }
-                Installation::Ended(result) => {
-                    self.end(result);
-                    is_changed = true;
-                }
+        while let Some((id, event)) = self.services.event() {
+            match event {
+                Event::Authorized(result) => self.authorized(id, result),
+                Event::Ended(result) => self.end(id, result),
             }
+            is_changed = true;
+        }
+        for task in self.tasks.iter_mut().filter(|task| task.is_running) {
+            let progress = self.services.progress(task.id);
+            is_changed |= task.progress != progress;
+            task.progress = progress;
         }
         is_changed
     }

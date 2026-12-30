@@ -99,6 +99,9 @@ pub trait Services {
     /// Chi usa il computer.
     fn user(&mut self) -> Result<User, String>;
 
+    /// Se chi usa il computer deve riscrivere la password per installare da RustyStore.
+    fn asks_password(&mut self) -> bool;
+
     /// Invia una richiesta alla volta: la risposta arriva con [`Self::answer`].
     fn ask(&mut self, question: &Question<'_>);
 

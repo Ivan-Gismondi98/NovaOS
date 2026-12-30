@@ -894,6 +894,14 @@ pub(crate) fn repository_path(directory: &Path) -> PathBuf {
     directory.join("archivio")
 }
 
+/// File delle applicazioni grandi di [`create_repository`].
+const MANY: usize = 300;
+
+/// Quattro kibibyte: così in ogni pezzo scaricato ci sono decine di file, come in un'applicazione vera.
+fn large_file(name: &str, file: usize) -> String {
+    format!("{name} {file:0>4096}")
+}
+
 /// Come [`create_identity`], con un'applicazione installata e un archivio che ne ha una versione successiva.
 pub(crate) fn create_repository(
     directory: &Path,
@@ -925,6 +933,18 @@ pub(crate) fn create_repository(
         let folder = directory.join("pacchetti").join(&file);
         write(&folder, name, version, rest)?;
         package::write(&folder, &owner, &archive.join(format!("{file}.nova")))?;
+    }
+    // Abbastanza file perché gli scaricamenti si alternino.
+    for number in 1..=3 {
+        let name = format!("grande-{number}");
+        let folder = directory.join("pacchetti").join(&name);
+        write(&folder, &name, "1.0.0", "")?;
+        for file in 0..MANY {
+            let part = folder.join(format!("risorse/{}", file / 40));
+            fs::create_dir_all(&part)?;
+            fs::write(part.join(format!("{file}.txt")), large_file(&name, file))?;
+        }
+        package::write(&folder, &owner, &archive.join(format!("{name}.nova")))?;
     }
     let manager = SecretKey::new(&[3; 32]);
     repository::write(&archive, "Prova", 1, &manager)?;
@@ -2980,6 +3000,7 @@ pub(crate) fn check_suspension(directory: &Path) -> Result<(), Error> {
 pub(crate) fn check_identity(directory: &Path) -> Result<(), Error> {
     let volume = extract(directory)?;
     for (path, expected) in [
+        ("/identita/senza-password.txt", "1000\n"),
         ("/utenti/1000/personale.txt", "mario"),
         ("/utenti/1001/personale.txt", "anna"),
         ("/utenti/ospite/personale.txt", ""),
@@ -3009,6 +3030,8 @@ pub(crate) fn check_identity(directory: &Path) -> Result<(), Error> {
     for (operation, count) in [
         ("identita account-creato mario riuscita", 1),
         ("identita account-creato anna riuscita", 1),
+        ("identita installa-senza-password mario riuscita", 2),
+        ("identita password-per-installare mario riuscita", 1),
         ("identita account-creato sconosciuto vietata", 4),
         ("identita account-eliminato mario fallita", 1),
         ("identita account-eliminato temporaneo riuscita", 1),
@@ -3205,7 +3228,7 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
         &format!("{folder}/.editori"),
         publishers.as_bytes(),
     )?;
-    for path in ["editor", ".nuova", ".vecchia"] {
+    for path in ["editor", ".nuova", ".nuova-0", ".nuova-1", ".vecchia"] {
         expect_file(&volume, &format!("{folder}/{path}/applicazione.txt"), b"")?;
     }
     expect_file(&volume, &format!("{folder}/.scambio"), b"")?;
@@ -3220,14 +3243,22 @@ pub(crate) fn check_packages(directory: &Path) -> Result<(), Error> {
         "amministrazione sconosciuto vietata",
         "amministrazione mario riuscita",
         "amministrazione sconosciuto vietata",
+        "amministrazione mario riuscita",
         "applicazione-installata motore riuscita",
         "applicazione-installata editor riuscita",
         "editore-diverso editor vietata",
         "applicazione-installata editor vietata",
         "applicazione-installata editor riuscita",
+        "applicazione-installata editor fallita",
         "applicazione-installata editor riuscita",
         "editore-cambiato editor riuscita",
         "editore-diverso editor vietata",
+        "amministrazione mario riuscita",
+        "amministrazione sconosciuto vietata",
+        "amministrazione mario riuscita",
+        "amministrazione sconosciuto vietata",
+        "amministrazione mario riuscita",
+        "amministrazione sconosciuto vietata",
         "applicazione-rimossa motore fallita",
         "applicazione-rimossa editor riuscita",
         "applicazione-rimossa sconosciuto fallita",
@@ -3402,6 +3433,13 @@ pub(crate) fn check_repository(directory: &Path) -> Result<(), Error> {
     ] {
         let path = format!("/programmi/applicazioni/{name}/programma");
         expect_file(&volume, &path, version.as_bytes())?;
+    }
+    for name in ["grande-1", "grande-2", "grande-3"] {
+        for file in [0, MANY / 2, MANY - 1] {
+            let folder = format!("/programmi/applicazioni/{name}/risorse/{}", file / 40);
+            let content = large_file(name, file);
+            expect_file(&volume, &format!("{folder}/{file}.txt"), content.as_bytes())?;
+        }
     }
     Ok(())
 }

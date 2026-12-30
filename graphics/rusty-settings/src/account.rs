@@ -64,6 +64,8 @@ pub enum Question<'a> {
     Delete {
         name: &'a str,
     },
+    /// Se chiedere la password a chi usa le Impostazioni prima di installare da RustyStore.
+    SetAsksPassword(bool),
 }
 
 /// Perché una richiesta non è riuscita.
@@ -94,6 +96,8 @@ pub enum Refusal {
 pub(crate) enum Awaited {
     Password,
     Administration,
+    /// Il permesso di cambiare se la password serve per installare.
+    AsksPassword(bool),
     /// Il permesso di cambiare ciò che vale per tutto il computer.
     Unlock,
     /// Con il testo da mostrare se la modifica riesce.
@@ -106,6 +110,8 @@ pub(crate) const WEAK: &str = "Servono almeno 8 caratteri, diversi dal nome uten
 pub(crate) struct Account {
     /// Assente se il servizio non risponde, o finché la pagina non è stata aperta.
     pub(crate) user: Option<User>,
+    /// Per installare da RustyStore.
+    pub(crate) asks_password: bool,
     old: TextEdit,
     new: TextEdit,
     again: TextEdit,
@@ -127,6 +133,7 @@ impl Account {
     pub(crate) fn new() -> Self {
         Self {
             user: None,
+            asks_password: true,
             old: TextEdit::secret(),
             new: TextEdit::secret(),
             again: TextEdit::secret(),
@@ -172,6 +179,7 @@ impl Account {
     fn clear(&mut self) {
         *self = Self {
             user: self.user.take(),
+            asks_password: self.asks_password,
             focus: self.focus,
             blocked_until: self.blocked_until,
             ..Self::new()
@@ -239,7 +247,11 @@ impl Settings {
         self.account.clear();
         self.account.user = None;
         match self.services.user() {
-            Ok(user) => self.account.user = Some(user),
+            Ok(user) => {
+                self.account.asks_password =
+                    user.role != Role::Administrator || self.services.asks_password();
+                self.account.user = Some(user);
+            }
             Err(problem) => self.problem = Some(problem),
         }
     }
@@ -296,6 +308,7 @@ impl Settings {
             },
         ]));
         if user.role == Role::Administrator {
+            nodes.push(self.show_installation_password());
             nodes.extend(self.show_users(theme, width));
         }
         nodes
@@ -392,6 +405,7 @@ impl Settings {
             };
             match self.account.awaited.take() {
                 Some(Awaited::Administration) => self.administered(answer),
+                Some(Awaited::AsksPassword(asks)) => self.may_set_password(answer, asks),
                 Some(Awaited::Unlock) => self.unlocked(answer),
                 Some(Awaited::Change(done)) => self.users_changed(answer, done),
                 Some(Awaited::Password) | None => self.account.answered(answer),

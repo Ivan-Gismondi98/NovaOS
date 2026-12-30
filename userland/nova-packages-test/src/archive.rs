@@ -1,15 +1,24 @@
 //! Una sessione che scarica applicazioni e aggiornamenti dall'archivio preparato da `tools/nova-dev`,
 //! `volume.rs`.
 
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use nova_identity_client::Identity;
 use nova_package::PublicKey;
 use nova_package_client::Packages;
 use nova_repository::Entry;
 use nova_repository_client::{Address, Error, InstallError, download, index, install, installed};
 
+use crate::session::administer;
+
 /// `source` contiene l'indirizzo dell'archivio e la chiave di chi lo gestisce.
-pub(crate) fn run(source: &str, packages: &Packages, administrator: &Packages) {
+pub(crate) fn run(
+    source: &str,
+    identity: &Identity,
+    packages: &Packages,
+    administrator: &Packages,
+) {
     let (address, key) = source.trim().split_once(' ').unwrap();
     let address = Address::parse(address).unwrap();
     let key = PublicKey::parse(key).unwrap();
@@ -59,6 +68,27 @@ pub(crate) fn run(source: &str, packages: &Packages, administrator: &Packages) {
         assert_eq!(received, entry.length);
         println!("Scaricata e installata: {}", entry.manifest.name);
     }
+    // Applicazioni con centinaia di file, due insieme e poi un'altra.
+    let large = |name: &str| {
+        let plan = index.plan(&installed(packages).unwrap(), name).unwrap();
+        assert_eq!(names(&plan), [name]);
+        plan[0].clone()
+    };
+    let other = administer(identity, packages);
+    let (first, third) = (large("grande-1"), large("grande-3"));
+    thread::scope(|scope| {
+        let entry = large("grande-2");
+        let (address, other) = (&address, &other);
+        scope.spawn(move || {
+            let installer = other.installer(None).unwrap();
+            install(address, &entry, other, &installer, |_| true).unwrap();
+        });
+        install(address, &first, administrator, &installer, |_| true).unwrap();
+    });
+    println!("Due applicazioni grandi installate insieme");
+    install(&address, &third, administrator, &installer, |_| true).unwrap();
+    println!("Un'altra applicazione grande installata");
+
     let known = installed(packages).unwrap();
     assert!(index.updates(&known).is_empty());
     assert!(index.plan(&known, "disegno").unwrap().is_empty());
