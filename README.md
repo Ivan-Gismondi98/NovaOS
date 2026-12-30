@@ -146,6 +146,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
 - Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate. Su quelle FAT ed exFAT i programmi del sistema possono anche scrivere, e lo fanno in un ordine che protegge gli altri file se la chiavetta viene tolta a metà. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Prepara da capo un disco esterno vuoto o danneggiato: exFAT per scambiare file, ext4 per le copie di sicurezza. Se il disco viene sostituito prima della conferma, non lo tocca.
+- Se il servizio che usa il disco si interrompe, riparte da solo e le applicazioni ritrovano i file aperti. Si perde solo ciò che non era ancora salvato.
 - Divide un disco esterno in più volumi, per esempio uno per i file e uno per le copie di sicurezza, senza toccare quelli che restano. Lo usano per ora solo le prove.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.

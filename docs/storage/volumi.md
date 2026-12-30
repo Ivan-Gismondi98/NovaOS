@@ -33,7 +33,7 @@ Un volume si riconosce dall'identificatore della partizione, quindi resta lo ste
 | Pronto | Nessuno lo usa |
 | In uso | Il servizio è attivo |
 | In chiusura | Sta salvando le modifiche |
-| Interrotto | Il servizio si è fermato da solo: riparte alla prossima richiesta, dopo una breve attesa |
+| Interrotto | Il servizio si è fermato da solo: riparte dopo una breve attesa e [ritrova i file aperti](servizio-dei-file.md#se-il-servizio-si-interrompe). Su un disco esterno riparte alla prossima richiesta |
 | Non riuscito | Filesystem non utilizzabile, oppure cinque interruzioni ravvicinate. Si riprova ricollegando il disco |
 | Non previsto | Tipo di partizione sconosciuto, o identificatore già usato da un'altra |
 | Assente | Il disco non c'è. Torna pronto quando viene ricollegato |
@@ -64,6 +64,7 @@ In QEMU, scenario `volumi`:
 - permessi per cartella, cartelle assenti, partizione senza filesystem, richieste errate;
 - chiusura con client collegati e riapertura;
 - disco che scompare durante l'uso e poi torna;
+- servizio che si interrompe con dei file aperti, e applicazione che continua a usarli;
 - servizio che si interrompe sempre;
 - al termine Linux controlla filesystem e contenuti.
 
