@@ -5,12 +5,15 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::convert::Infallible;
 
+use nova_encrypted_volume::{Cost, Header};
 use nova_exfat_image::{Blocks, Item, Options};
 use nova_fat::FatFileSystem;
 use nova_filesystem::Ext4FileSystem;
 use nova_ntfs::NtfsFileSystem;
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size, crc32};
 use nova_vfs::{Disk, DiskError, FileSystem, Kind, Name, Node, Position};
+
+use sha2::{Digest, Sha256};
 
 use super::Target;
 
@@ -19,6 +22,12 @@ pub(super) const TARGETS: &[Target] = &[
         name: "partizioni",
         seeds: || vec![partitions(1), partitions(8)],
         run: read_partitions,
+        is_fixed: true,
+    },
+    Target {
+        name: "volume-cifrato",
+        seeds: || encrypted().into_iter().collect(),
+        run: read_encrypted,
         is_fixed: true,
     },
     Target {
@@ -690,4 +699,50 @@ fn modify(volume: &mut impl FileSystem) -> Result<(), nova_vfs::Error> {
         }
     }
     volume.sync()
+}
+
+/// Posto della somma di controllo di un'intestazione, e suo spazio.
+const CHECKSUM: std::ops::Range<usize> = 448..512;
+/// Lunghezza di ognuna delle due copie.
+const HEADER: usize = 16 << 10;
+
+/// Le due copie dell'intestazione, una dopo l'altra. Le chiavi sono dati casuali: modificarle non insegna nulla.
+fn encrypted() -> Option<Vec<u8>> {
+    let mut memory = Memory::new(&(1_u32 << 16).to_le_bytes(), false);
+    let mut disk = &mut memory;
+    let cost = Cost {
+        memory: 64,
+        passes: 1,
+    };
+    let secrets = [&b"frase"[..], b"recupero"];
+    nova_encrypted_volume::format(&mut disk, &secrets, cost, |data| {
+        data.fill(5);
+        Ok(())
+    })
+    .ok()?;
+    let mut data = vec![0; 2 * HEADER];
+    disk.read(0, &mut data).ok()?;
+    Some(data)
+}
+
+fn read_encrypted(data: &[u8]) {
+    let mut copies = data.to_vec();
+    copies.resize(2 * HEADER, 0);
+    let mut memory = Memory::new(&(1_u32 << 16).to_le_bytes(), false);
+    let mut disk = &mut memory;
+    for (copy, sector) in copies.chunks_mut(HEADER).zip([0, HEADER / SECTOR]) {
+        copy[CHECKSUM].fill(0);
+        let sum = Sha256::digest(&*copy);
+        copy[CHECKSUM][..sum.len()].copy_from_slice(&sum);
+        let _ = disk.write(sector as u64, copy);
+    }
+    if let Ok(mut header) = Header::read(&mut disk) {
+        let was_repaired = header.repair(&mut disk, |data| {
+            data.fill(6);
+            Ok(())
+        });
+        assert!(was_repaired.is_ok() && !header.needs_repair());
+        let again = Header::read(&mut disk);
+        assert!(again.is_ok_and(|header| !header.needs_repair()));
+    }
 }
