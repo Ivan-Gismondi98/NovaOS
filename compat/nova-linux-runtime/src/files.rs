@@ -16,8 +16,8 @@ use nova_linux_abi::{
 };
 use nova_net_client::{self as network, Network};
 use nova_program::files::{
-    self, Access, Bytes, FileError, Folder, Info, Kind, Lock, Options, Position, Refusal, Scope,
-    Space, entries,
+    self, Access, Bytes, FileError, Folder as Served, Info, Kind, Lock, Options, Position, Refusal,
+    Scope, Space, entries,
 };
 use nova_rt::ipc::{Channel, Handle, wait};
 use nova_rt::memory::Mapping;
@@ -30,6 +30,7 @@ use nova_terminal_client::Terminal;
 use crate::calls::USER;
 use crate::consoles::Master;
 use crate::dialogs::DOCUMENTS;
+use crate::disk::{Client, Turn};
 use crate::link::{self, Carried, Link, LinkKind};
 use crate::local::Local;
 use crate::polls::Poll;
@@ -43,7 +44,6 @@ use crate::watches::Watcher;
 use crate::wayland::Windowed;
 
 /// Memoria per i contenuti dei file, per ogni cartella concessa.
-const TRANSFER: usize = 256 * 1024;
 /// Descrittori di un programma.
 pub(crate) const MAX_FILES: usize = 1024;
 
@@ -181,9 +181,13 @@ pub(crate) struct Services {
     pub(crate) shared: Option<Rc<Mapping>>,
 }
 
+type Folder = Served<Client>;
+
 pub(crate) struct Files {
     pub(crate) paths: Paths,
     folders: Vec<Folder>,
+    /// Passi della chiamata in corso, in comune con le cartelle.
+    pub(crate) turn: Rc<RefCell<Turn>>,
     table: Vec<Option<Descriptor>>,
     /// Percorso del programma in esecuzione.
     program: Vec<u8>,
@@ -345,8 +349,10 @@ impl Files {
     ) -> Result<Self, Errno> {
         let mut names = Vec::new();
         let mut clients = Vec::new();
+        let turn = Rc::<RefCell<Turn>>::default();
         for (name, channel) in folders {
-            clients.push(Folder::new(channel, TRANSFER).map_err(convert)?);
+            let client = Client::new(channel, Rc::clone(&turn)).map_err(convert)?;
+            clients.push(Folder::with_line(client));
             names.push(name);
         }
         let table = streams.map(|source| {
@@ -375,6 +381,7 @@ impl Files {
         Ok(Self {
             paths: Paths::new(names, current),
             folders: clients,
+            turn,
             table: table.into(),
             program: Vec::new(),
             services,
@@ -444,8 +451,8 @@ impl Files {
         }
     }
 
-    /// Rinuncia a un riferimento. Dopo l'ultimo chiude il file.
-    fn release(&mut self, open: Rc<Open>) {
+    /// Rinuncia a un riferimento. Dopo l'ultimo chiude il file. Lo restituisce se la chiamata deve attendere e poi riprovare.
+    fn release(&mut self, open: Rc<Open>) -> Option<Rc<Open>> {
         // Chiudere un descrittore qualsiasi di un file ne libera tutti i blocchi del processo, come su Linux.
         if let Source::File { folder, number, .. } = open.source
             && self.has_locks
@@ -453,17 +460,22 @@ impl Files {
         {
             let _ = folder.lock(number, Lock::Free, ALL_BYTES, Scope::Client);
         }
+        if let Source::File { folder, number, .. } = open.source
+            && Rc::strong_count(&open) == 1
+            && let Some(folder) = self.folders.get_mut(folder)
+        {
+            // Un errore non cambia nulla per il programma: il descrittore non esiste più.
+            let _ = folder.close(number);
+        }
+        if self.turn.borrow().is_waiting() {
+            return Some(open);
+        }
         match Rc::into_inner(open).map(|open| open.source) {
-            Some(Source::File { folder, number, .. }) => {
-                // Un errore non cambia nulla per il programma: il descrittore non esiste più.
-                if let Some(folder) = self.folders.get_mut(folder) {
-                    let _ = folder.close(number);
-                }
-            }
             Some(Source::Sound(sound)) => sound.finish(),
             Some(Source::Pcm(pcm)) => pcm.finish(),
             _ => {}
         }
+        None
     }
 
     /// Il programma sta per finire: attende il suono non ancora uscito.
@@ -478,10 +490,19 @@ impl Files {
     }
 
     pub(crate) fn close(&mut self, file: u64) -> Result<(), Errno> {
-        self.slot(file)?;
-        // `slot` ha controllato il numero.
-        if let Some(slot) = self.table[index(file)].take() {
-            self.release(slot.open);
+        // Se la chiamata si ripete il numero è già libero, e forse di un altro file.
+        let closing = self.turn.borrow_mut().closing.take();
+        let open = match closing {
+            Some(open) => Some(open),
+            None => {
+                self.slot(file)?;
+                // `slot` ha controllato il numero.
+                self.table[index(file)].take().map(|slot| slot.open)
+            }
+        };
+        if let Some(open) = open {
+            let closing = self.release(open);
+            self.turn.borrow_mut().closing = closing;
         }
         Ok(())
     }
@@ -965,11 +986,38 @@ impl Files {
                 number,
                 position,
             } => {
-                let count = self.read_file(*folder, *number, position.get(), target)?;
-                position.set(position.get() + count as u64);
-                Ok(count)
+                let start = self.advance(position, target.len());
+                let result = self.read_file(*folder, *number, start, target);
+                self.settle(position, start, target.len(), result)
             }
         }
+    }
+
+    /// Posizione da cui comincia un trasferimento. Chi usa lo stesso file nel frattempo parte da dove questo finirà.
+    fn advance(&self, position: &Cell<u64>, length: usize) -> u64 {
+        self.turn.borrow_mut().remember(|| {
+            let start = position.get();
+            position.set(start + length as u64);
+            start
+        })
+    }
+
+    /// Corregge la posizione se il trasferimento è finito prima.
+    fn settle(
+        &self,
+        position: &Cell<u64>,
+        start: u64,
+        length: usize,
+        result: Result<usize, Errno>,
+    ) -> Result<usize, Errno> {
+        let count = *result.as_ref().unwrap_or(&0);
+        if count < length
+            && !self.turn.borrow().is_waiting()
+            && position.get() == start + length as u64
+        {
+            position.set(start + count as u64);
+        }
+        result
     }
 
     /// Legge finché c'è contenuto: il servizio limita ogni trasferimento.
@@ -1380,13 +1428,15 @@ impl Files {
                 number,
                 position,
             } => {
-                let count = self.write_file(*folder, *number, position.get(), source)?;
-                position.set(if open.flags.get() & flags::APPEND == 0 {
-                    position.get() + count as u64
-                } else {
-                    let info = self.folders[*folder].info(*number);
-                    info.map_err(convert)?.length
-                });
+                if open.flags.get() & flags::APPEND == 0 {
+                    let start = self.advance(position, source.len());
+                    let result = self.write_file(*folder, *number, start, source);
+                    return self.settle(position, start, source.len(), result);
+                }
+                let start = self.advance(position, 0);
+                let count = self.write_file(*folder, *number, start, source)?;
+                let info = self.folders[*folder].info(*number);
+                position.set(info.map_err(convert)?.length);
                 Ok(count)
             }
         }

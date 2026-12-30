@@ -8,7 +8,7 @@
 
 ## Stato
 
-La versione 1.101.68 in QEMU si apre in italiano, mostra un sito di prova, scarica un file nei Documenti e riproduce un film con il suono. La sua pagina `brave://sandbox` conferma che le pagine sono isolate. Un sito che presenta un certificato falso è rifiutato. Su un computer vero, e con siti veri, non è ancora stato provato.
+La versione 1.101.68 in QEMU si apre in italiano, mostra un sito di prova, scarica un file nei Documenti e riproduce un film con il suono. La sua pagina `brave://sandbox` conferma che le pagine sono isolate. Un sito che presenta un certificato falso è rifiutato. In QEMU su un computer Windows, con KVM, il 30 dicembre 2026 ha aperto siti veri e riprodotto video di quattro minuti. Su un computer fisico non è ancora stato provato.
 
 ## Preparare il pacchetto
 
@@ -52,6 +52,7 @@ I browser correggono difetti di sicurezza quasi ogni settimana, e questo pacchet
 
 ## Limiti attuali
 
+- Mentre un altro programma usa molto il disco, una lettera può impiegare più del solito a comparire: in QEMU senza KVM 0,4 secondi invece di 0,15, [prima erano più di cinque](../decisions/0361-attese-del-disco-nei-programmi-linux.md).
 - Non sono stati provati: accesso a un account, videochiamate, stampa, estensioni e film protetti.
 - La sua barra ha un proprio pulsante per chiudere, oltre a quelli della finestra.
 - Le notifiche dei siti non arrivano a NOVA OS.

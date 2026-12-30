@@ -29,7 +29,7 @@ A che punto è NOVA OS, che cosa resta da fare e come riprendere il lavoro da un
 | 15 | Installazione, riparazione e copie | 43% |
 | 16 | Browser e password | 40% |
 | 17 | AI facoltativa | 5% |
-| 18 | ARM64 | 22% |
+| 18 | ARM64 | 27% |
 | 19 | Qualità, sicurezza e distribuzione | 31% |
 
 Il 50% di una fase vuol dire che tutto funziona in QEMU e niente è ancora stato provato su un computer vero.
@@ -48,8 +48,8 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 | Rete | Cavo, VPN WireGuard, firewall, nomi cifrati. Il Wi-Fi funziona con una scheda simulata |
 | Dischi | ext4, exFAT, NTFS, riparazione, copie di sicurezza, dati cifrati a scelta durante l'installazione, con una frase all'accensione |
 | Installazione | Su disco con UEFI, chiavetta avviabile, aggiornamenti con ritorno alla versione precedente |
-| AI | Un modello locale risponde a una domanda, senza rete. Spenta finché non la si accende |
-| ARM64 | Processori, memoria, programmi isolati, interrupt e driver dei dispositivi |
+| AI | Un modello locale risponde a una domanda, senza rete, e legge solo ciò che l'utente permette. Spenta finché non la si accende |
+| ARM64 | Sistema completo con desktop e applicazioni, driver, isolamento dei dispositivi |
 
 ## Lavoro non ancora in `main`
 
@@ -57,14 +57,13 @@ Ogni punto è verificato da uno scenario in QEMU, salvo dove indicato.
 |---|---|---|
 | `claude/consigli-regole-fisse` | Consigli su risorse e sicurezza, senza modello | Scritta; prove in QEMU in corso |
 | `claude/project-thread-5surkn` | Browser: nome del sito nascosto all'inizio delle connessioni | Provato su Linux; mancano la prova in QEMU e i documenti |
-| `claude/project-thread-vy2cal` | AI: meno memoria, permessi per misure, documenti e domande ricordate | Prova in QEMU in corso |
-| `claude/arm64-tappe-4-6` | ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux | Scritte; si riallineano a `main` una alla volta |
+| `claude/arm64-tappe-4-6` | ARM64: programmi per Linux | Scritti; si riallineano a `main`. Il resto del ramo è già unito |
 
 Gli altri rami `claude/…` contengono lavoro già unito o prove superate.
 
 ## Difetti e limiti aperti
 
-- **Brave:** ciò che si scrive può comparire con molto ritardo. A computer tranquillo bastano 15-55 millisecondi; mentre un altro programma scrive molto sul disco le prime lettere arrivano dopo 2-3 secondi. Il sospetto, non ancora dimostrato, è che Brave attenda il servizio dei file, che serve una richiesta alla volta. JavaScript senza compilazione veloce non sembra la causa. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
+- **Brave:** le lettere comparivano con ritardo quando altri programmi usavano il disco. [Corretto](decisions/0361-attese-del-disco-nei-programmi-linux.md) e misurato in QEMU senza KVM: da 5,2 a 0,4 secondi. Va riprovato su un computer Windows con KVM. Inoltre: prima apertura lenta di un sito pesante, circa 10 secondi; niente notifiche dei siti; non si aggiorna da solo.
 - **NOVA Browser, film:** in finestra da 6 a 24 immagini al secondo nei primi 80 secondi, con attese fino a 0,4 secondi. Senza finestra 30 stabili. La correzione della memoria (#379) va ancora provata con la finestra. Durante un film la memoria di QEMU cresce di circa 25 MB al minuto.
 - **NOVA Browser, ricerca:** di rado, circa una prova su cinque in emulazione, una ricerca scritta subito dopo «Torna indietro» da un sito non raggiunto non parte. Causa non trovata.
 - **NOVA Browser, funzioni assenti:** WebGL e IndexedDB, che mancano in Servo.
@@ -82,8 +81,8 @@ I punti sono quelli che una voce aggiunge al totale quando funziona in QEMU. Pro
 
 | Voce | Fase | Punti |
 |---|---|---:|
-| Contesto dell'AI e permessi, assistente, automazioni, consigli, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
-| ARM64: sistema completo, isolamento dei dispositivi, programmi per Linux, sospensione | 18 | 0,31 ciascuna |
+| Assistente, automazioni, consigli, strumenti per sviluppatori, AI nel cloud | 17 | 0,46 ciascuna |
+| ARM64: programmi per Linux, applicazioni per più processori, installazione, sospensione | 18 | 0,31 ciascuna |
 | Un motore per ogni sito, siti veri provati, password di RustyVault nel browser | 16 | 0,26 ciascuna |
 | Installazione senza UEFI | 15 | 0,13 |
 | Nome del sito nascosto, Network Performance Engine | 10 | 0,12 ciascuna |

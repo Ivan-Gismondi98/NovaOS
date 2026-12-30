@@ -4,7 +4,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch), [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch), [`rsext4-0008`](patches/rsext4-0008-memoria-delle-eliminazioni.patch), [`rsext4-0009`](patches/rsext4-0009-memoria-delle-modifiche.patch), [`rsext4-0010`](patches/rsext4-0010-mappa-degli-inode.patch), [`rsext4-0011`](patches/rsext4-0011-memoria-dell-apertura.patch) e [`rsext4-0012`](patches/rsext4-0012-crc-su-arm64.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch), [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch), [`rsext4-0008`](patches/rsext4-0008-memoria-delle-eliminazioni.patch), [`rsext4-0009`](patches/rsext4-0009-memoria-delle-modifiche.patch), [`rsext4-0010`](patches/rsext4-0010-mappa-degli-inode.patch), [`rsext4-0011`](patches/rsext4-0011-memoria-dell-apertura.patch), [`rsext4-0012`](patches/rsext4-0012-crc-su-arm64.patch) e [`rsext4-0013`](patches/rsext4-0013-blocchi-liberati-insieme.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `brush-core` | 0.6.0 | [crates.io](https://crates.io/crates/brush-core/0.6.0), MIT | [`brush-core-0001`](patches/brush-core-0001-nova-os.patch), [`-0002`](patches/brush-core-0002-uso-dal-vivo.patch), [`-0003`](patches/brush-core-0003-applicazioni.patch); tolti esempi e prove |
 | `brush-builtins` | 0.3.0 | [crates.io](https://crates.io/crates/brush-builtins/0.3.0), MIT | [`brush-builtins-0001`](patches/brush-builtins-0001-nova-os.patch); tolte le prove |
@@ -88,6 +88,12 @@ La modifica costruisce un solo elenco, a partire dai pochi tratti di blocchi vic
 Su ARM64 la libreria legge un registro del processore per sapere se può calcolare le somme di controllo con istruzioni apposite. Un programma non può leggerlo: Linux simula la lettura, NOVA OS ferma il programma.
 
 La modifica legge il registro solo su Linux. Altrove usa il calcolo ordinario, più lento e con lo stesso risultato. Senza, lo scenario `arm64-file` fallisce.
+
+## `rsext4-0013`: blocchi liberati insieme
+
+Per ogni blocco di un file accorciato o eliminato la libreria controllava e ricalcolava la somma di controllo di tutta la mappa del suo gruppo, 4 KiB alla volta. Con un file da 500 MB erano 128.000 blocchi, quindi circa un gigabyte da sommare. In QEMU senza KVM il servizio dei file restava fermo per dieci secondi, e con lui ogni programma che lo stava usando.
+
+La modifica libera insieme i blocchi vicini dello stesso gruppo, con un solo controllo e una sola somma. Su Linux svuotare quel file passa da 146 a 1,6 millisecondi. La prova `a_file_across_groups_gives_back_its_space` di `storage/nova-filesystem` controlla con `e2fsck` un file che attraversa più gruppi. Non è stato controllato se gli autori abbiano già corretto il difetto.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 

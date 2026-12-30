@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
 
-Su 363 voci, 8 sono complete, 287 funzionano solo in QEMU e 68 sono da fare.
+Su 363 voci, 8 sono complete, 289 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -54,7 +54,7 @@ Su 363 voci, 8 sono complete, 287 funzionano solo in QEMU e 68 sono da fare.
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
-| 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
+| 17 | AI facoltativa | `█░░░░░░░░░` 16% | 0 | 3 | 6 | 6 | non iniziata |
 | 18 | ARM64 | `██░░░░░░░░` 27% | 0 | 6 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
@@ -668,7 +668,7 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
-- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux. Siti veri e un computer vero sono da provare.
+- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux, ma la scrittura non si ferma più mentre altri programmi usano il disco. Siti veri e video si aprono in QEMU su un computer Windows; un computer fisico è da provare.
 
 ![Brave in NOVA OS: la sua pagina interna indica quali protezioni sono attive](docs/design/prototipo/nova-os-brave.jpg)
 
@@ -822,7 +822,9 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 ### Intelligenza artificiale, facoltativa
 
 - Resta spenta finché l'utente non la accende nelle Impostazioni. Da spenta non occupa memoria, e NOVA OS funziona allo stesso modo.
-- Un modello linguistico installato come un'applicazione risponde a una domanda **sul computer, senza rete**. Domande e risposte non si conservano.
+- Un modello linguistico installato come un'applicazione risponde a una domanda **sul computer, senza rete**.
+- L'utente decide che cosa può leggere, una cosa alla volta e per un'ora, un giorno o finché non lo toglie: stato del computer, documenti, domande precedenti. All'inizio è tutto vietato. Sotto ogni risposta si vede che cosa è stato letto.
+- Le domande si ricordano solo con il permesso, e si cancellano quando si vuole. Le password di RustyVault restano sempre escluse.
 - Il programma che esegue il modello rinuncia a file, rete e avvio di altri programmi prima della prima risposta. Poi controlla che ogni tentativo fallisca, altrimenti non risponde.
 - Quando si spegne, la memoria torna libera. Lo fa anche da solo, dopo due minuti senza domande.
 
@@ -830,7 +832,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 
 *Schermata reale in QEMU, senza rete. Risponde Qwen3 1.7B, un modello vero usato per lo sviluppo.*
 
-**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,5 a 3,1 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Non ricorda le domande precedenti e serve un processore con AVX2.
+**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,3 a 2,5 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Di un documento legge solo l'inizio, e solo se è testo semplice. Serve un processore con AVX2.
 
 **Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md)
 <!-- fine area: intelligenza -->

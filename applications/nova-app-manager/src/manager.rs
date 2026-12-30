@@ -22,7 +22,7 @@ use nova_permissions_client::{
     Error as PermissionError, Permissions, Refusal as PermissionRefusal, Request as Permission,
     Resource,
 };
-use nova_rt::ipc::{Channel, Handle, Message, wait};
+use nova_rt::ipc::{Channel, Handle, Message, wait_with};
 use nova_rt::{CallError, Rights, process};
 use nova_session_door::Suspension;
 use nova_supervision::session::is_deliberate;
@@ -94,10 +94,10 @@ const SPARE_PART: u64 = 8;
 const MAX_SERVICES: usize = 7;
 // Si attendono insieme, per ognuna, la sua fine e il suo ingresso, più la scrivania con i suoi canali, i sei delle
 // impostazioni, i due di RustyFiles e di RustySecurity, quello di RustyMonitor, di RustyDisks e di RustyStore. La finestra per
-// scegliere un file ne aggiunge tre, l'avviso della memoria uno.
+// scegliere un file ne aggiunge tre, l'avviso della memoria uno, l'intelligenza artificiale uno.
 const _: () = assert!(
-    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 13 + 3 + 1
-        <= nova_rt::ipc::SHORT_WAIT
+    2 * MAX_RUNNING + 3 + MAX_SERVICES - WITHOUT_DESKTOP.len() + 13 + 3 + 1 + 1
+        <= nova_rt::MAX_WAIT
 );
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const NOW: Option<Duration> = Some(Duration::ZERO);
@@ -134,6 +134,7 @@ enum Asker {
     Files,
     Security,
     Terminal,
+    Intelligence,
 }
 
 impl Asker {
@@ -143,6 +144,7 @@ impl Asker {
     /// se il firmware impone Secure Boot.
     /// La shell può chiedere alla scrivania di aprire un'applicazione, ma non RustyShot, che vedrebbe lo schermo senza che
     /// l'utente l'abbia scelto: uno script potrebbe usarlo di nascosto.
+    /// L'intelligenza artificiale può soltanto misurare.
     fn can_ask(self, request: &Request<'_>) -> bool {
         match self {
             Self::Settings => matches!(
@@ -168,6 +170,13 @@ impl Asker {
                 matches!(request, Request::Launch(DISKS) | Request::ShowPicture(_))
             }
             Self::Security => matches!(request, Request::GetNetwork | Request::GetSecureBoot),
+            Self::Intelligence => matches!(
+                request,
+                Request::GetRunning(_)
+                    | Request::GetUsage(_)
+                    | Request::GetMachineUsage
+                    | Request::GetMemoryLevel
+            ),
             Self::Terminal => matches!(request, Request::Open(name) if *name != SHOT),
         }
     }
@@ -199,8 +208,9 @@ struct Manager {
     last_id: u32,
     /// Servizi che riparano un disco. Ognuno finisce da sé dopo la propria finestra.
     repairs: Vec<Child>,
-    /// Servizi dell'intelligenza artificiale, uno per ogni volta che si aprono le impostazioni. Come sopra.
-    assistants: Vec<Child>,
+    /// Servizi dell'intelligenza artificiale, uno per ogni volta che si aprono le impostazioni, con il canale delle loro
+    /// richieste. Come sopra.
+    assistants: Vec<(Child, Option<Channel>)>,
     pressure: Pressure,
     /// Da comunicare alla scrivania.
     ended: VecDeque<Ended>,
@@ -395,6 +405,8 @@ impl Manager {
             .iter()
             .filter_map(|running| running.requests.as_ref());
         handles.extend(requests.map(|(_, channel)| &channel.0));
+        let assistants = self.assistants.iter();
+        handles.extend(assistants.filter_map(|(_, channel)| Some(&channel.as_ref()?.0)));
         handles.extend(self.relays.iter().flat_map(Relay::handles));
         handles.extend(self.pressure.handle());
         let limit = [limit, self.pressure.alert_delay()]
@@ -406,7 +418,7 @@ impl Manager {
             std::thread::sleep(timeout.unwrap_or_default());
             return Ok(());
         }
-        match wait(&handles, timeout) {
+        match wait_with(&mut vec![0; handles.len()], &handles, timeout) {
             Ok(_) | Err(CallError::TimedOut) => Ok(()),
             Err(error) => Err(io::Error::other(format!("attesa fallita: {error:?}"))),
         }
@@ -578,6 +590,19 @@ impl Manager {
                 }
             });
             self.running[index].requests = is_open.then_some((asker, channel));
+        }
+        for index in 0..self.assistants.len() {
+            let Some(channel) = self.assistants[index].1.take() else {
+                continue;
+            };
+            let is_open = answer(&channel, |request| {
+                if Asker::Intelligence.can_ask(&request) {
+                    self.execute(request)
+                } else {
+                    Err(Refusal::Forbidden)
+                }
+            });
+            self.assistants[index].1 = is_open.then_some(channel);
         }
     }
 
@@ -966,13 +991,14 @@ impl Manager {
     /// Avvia il servizio dell'intelligenza artificiale e ne restituisce il canale. Senza, le impostazioni lo dicono.
     fn start_intelligence(&mut self) -> Option<(&'static str, Channel)> {
         let assistants = &mut self.assistants;
-        assistants.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
-        let started = nova_intelligence::start(&Path::new(HOME).join("intelligenza"));
-        let (child, intelligence) = started
+        assistants.retain_mut(|(child, _)| matches!(child.try_wait(), Ok(None)));
+        let data = Path::new(HOME).join("intelligenza");
+        let started = nova_intelligence::start(&data, Path::new(DOCUMENTS))
             .inspect_err(|error| eprintln!("Intelligenza artificiale non avviata: {error}"))
             .ok()?;
-        self.assistants.push(child);
-        Some((nova_intelligence_protocol::SERVICE, intelligence.0))
+        self.assistants
+            .push((started.child, Some(started.requests)));
+        Some((nova_intelligence_protocol::SERVICE, started.intelligence.0))
     }
 
     /// Le schede si possono autorizzare soltanto dalle impostazioni; la scrivania avvisa.

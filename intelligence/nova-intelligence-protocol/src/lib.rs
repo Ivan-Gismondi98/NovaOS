@@ -10,13 +10,15 @@ pub mod engine;
 
 pub const SERVICE: &str = "intelligenza";
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4941_0001;
+pub const PROTOCOL: u32 = 0x4941_0002;
 /// Byte di un messaggio.
 pub const MAX_LENGTH: usize = 1024;
 /// Byte di una domanda.
 pub const MAX_QUESTION: usize = 1000;
 /// Modelli elencati, al massimo.
 pub const MAX_MODELS: usize = 32;
+/// Domande ricordate, al massimo. Le più vecchie lasciano il posto alle nuove.
+pub const MAX_MEMORIES: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -36,6 +38,98 @@ pub enum Request {
     Answer(u32),
     /// Interrompe la risposta. Ciò che è già arrivato resta.
     Stop,
+    /// Che cosa ha permesso l'utente. Risposta: [`Reply::Access`].
+    Access(Source),
+    /// Permette di leggere, o revoca. Una revoca ferma la risposta che ne usa i dati.
+    Allow(Source, Grant),
+    /// Che cosa ha letto per l'ultima domanda, una voce per riga. Risposta: [`Reply::Text`].
+    Read,
+    /// Una domanda ricordata, da zero, dalla più vecchia. Risposta: [`Reply::Memory`].
+    Memory(u8),
+    /// Cancella una domanda ricordata.
+    Forget(u8),
+    /// Le cancella tutte.
+    ForgetAll,
+}
+
+/// Ciò che può accompagnare una domanda, se l'utente lo permette. Le password di RustyVault non ne fanno parte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Source {
+    /// Processori, memoria e applicazioni aperte.
+    Computer,
+    /// Nomi dei documenti, e il testo di quello nominato nella domanda.
+    Documents,
+    /// Domande e risposte precedenti. Solo con questo permesso si ricordano.
+    History,
+}
+
+impl Source {
+    pub const ALL: [Self; 3] = [Self::Computer, Self::Documents, Self::History];
+
+    /// Nome per l'utente.
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Computer => "Stato del computer",
+            Self::Documents => "Documenti",
+            Self::History => "Domande precedenti",
+        }
+    }
+
+    fn from_byte(byte: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| *source as u8 == byte)
+    }
+}
+
+/// Per quanto vale un permesso.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Grant {
+    #[default]
+    Never,
+    Hour,
+    Day,
+    /// Finché l'utente non lo revoca.
+    Always,
+}
+
+impl Grant {
+    pub const ALL: [Self; 4] = [Self::Never, Self::Hour, Self::Day, Self::Always];
+
+    fn from_byte(byte: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|grant| *grant as u8 == byte)
+    }
+}
+
+/// Un permesso in vigore.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Access {
+    pub grant: Grant,
+    /// Minuti che restano, arrotondati per eccesso. Zero se non scade.
+    pub minutes: u32,
+}
+
+/// Una domanda ricordata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Memory {
+    pub question: String,
+    pub answer: String,
+}
+
+impl Memory {
+    pub const MAX_QUESTION: usize = 300;
+    pub const MAX_ANSWER: usize = 600;
+
+    /// Conserva solo l'inizio di testi molto lunghi.
+    #[must_use]
+    pub fn new(question: &str, answer: &str) -> Self {
+        let start = |text: &str, limit| text[..text.floor_char_boundary(limit)].to_owned();
+        Self {
+            question: start(question, Self::MAX_QUESTION),
+            answer: start(answer, Self::MAX_ANSWER),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +207,10 @@ pub struct State {
     pub length: u32,
     /// Assente se non c'è una risposta, o se non è finita.
     pub ending: Option<Ending>,
+    /// Quante cose ha letto per l'ultima domanda.
+    pub read: u8,
+    /// Quante domande ricorda.
+    pub memories: u8,
 }
 
 /// Modello installato.
@@ -134,6 +232,8 @@ pub enum Reply {
     Model(Model),
     Text(String),
     Failed(Failure),
+    Access(Access),
+    Memory(Memory),
 }
 
 impl Request {
@@ -149,6 +249,12 @@ impl Request {
             Self::Ask(text) => (6, text.as_bytes().to_vec()),
             Self::Answer(start) => (7, start.to_le_bytes().to_vec()),
             Self::Stop => (8, Vec::new()),
+            Self::Access(source) => (9, vec![*source as u8]),
+            Self::Allow(source, grant) => (10, vec![*source as u8, *grant as u8]),
+            Self::Read => (11, Vec::new()),
+            Self::Memory(index) => (12, vec![*index]),
+            Self::Forget(index) => (13, vec![*index]),
+            Self::ForgetAll => (14, Vec::new()),
         }
     }
 
@@ -164,6 +270,14 @@ impl Request {
             (6, question) if question.len() <= MAX_QUESTION => Self::Ask(text(question)?),
             (7, start) => Self::Answer(u32::from_le_bytes(start.try_into().ok()?)),
             (8, []) => Self::Stop,
+            (9, [source]) => Self::Access(Source::from_byte(*source)?),
+            (10, [source, grant]) => {
+                Self::Allow(Source::from_byte(*source)?, Grant::from_byte(*grant)?)
+            }
+            (11, []) => Self::Read,
+            (12, [index]) => Self::Memory(*index),
+            (13, [index]) => Self::Forget(*index),
+            (14, []) => Self::ForgetAll,
             _ => return None,
         })
     }
@@ -189,6 +303,17 @@ impl Reply {
                 (5, text.as_bytes()[..end].to_vec())
             }
             Self::Failed(failure) => (6, vec![*failure as u8]),
+            Self::Access(access) => {
+                let mut data = vec![access.grant as u8];
+                data.extend(access.minutes.to_le_bytes());
+                (7, data)
+            }
+            Self::Memory(memory) => {
+                let mut data = (memory.question.len() as u16).to_le_bytes().to_vec();
+                data.extend(memory.question.as_bytes());
+                data.extend(memory.answer.as_bytes());
+                (8, data)
+            }
         }
     }
 
@@ -211,6 +336,19 @@ impl Reply {
             }
             (5, content) => Self::Text(text(content)?),
             (6, [failure]) => Self::Failed(Failure::from_byte(*failure)?),
+            (7, [grant, minutes @ ..]) => Self::Access(Access {
+                grant: Grant::from_byte(*grant)?,
+                minutes: u32::from_le_bytes(minutes.try_into().ok()?),
+            }),
+            (8, data) => {
+                let (length, rest) = data.split_first_chunk()?;
+                let (question, answer) =
+                    rest.split_at_checked(u16::from_le_bytes(*length).into())?;
+                Self::Memory(Memory {
+                    question: text(question)?,
+                    answer: text(answer)?,
+                })
+            }
             _ => return None,
         })
     }
@@ -237,12 +375,14 @@ impl State {
             self.is_loaded.into(),
             ending,
             failure,
+            self.read,
+            self.memories,
         ];
         data.extend(self.length.to_le_bytes());
         data
     }
 
-    fn decode(data: &[u8; 10]) -> Option<Self> {
+    fn decode(data: &[u8; 12]) -> Option<Self> {
         let [
             is_enabled,
             chosen,
@@ -250,6 +390,8 @@ impl State {
             is_loaded,
             ending,
             failure,
+            read,
+            memories,
             length @ ..,
         ] = *data;
         Some(Self {
@@ -271,6 +413,8 @@ impl State {
                 (FAILED, failure) => Some(Ending::Failed(Failure::from_byte(failure)?)),
                 _ => return None,
             },
+            read,
+            memories,
         })
     }
 }
@@ -302,6 +446,12 @@ mod tests {
             Request::Ask("Perché?".into()),
             Request::Answer(70_000),
             Request::Stop,
+            Request::Access(Source::Documents),
+            Request::Allow(Source::History, Grant::Day),
+            Request::Read,
+            Request::Memory(3),
+            Request::Forget(0),
+            Request::ForgetAll,
         ] {
             let (kind, data) = request.encode();
             assert_eq!(Request::decode(kind, &data), Some(request));
@@ -314,6 +464,9 @@ mod tests {
             (5, &[0xff]),
             (6, &[b'a'; MAX_QUESTION + 1]),
             (7, &[0; 3]),
+            (9, &[3]),
+            (10, &[0, 4]),
+            (10, &[0]),
         ] {
             assert_eq!(Request::decode(kind, data), None, "{kind}");
         }
@@ -330,6 +483,11 @@ mod tests {
                 size: 5 << 30,
             }),
             Reply::Text("Così.".into()),
+            Reply::Access(Access {
+                grant: Grant::Hour,
+                minutes: 60,
+            }),
+            Reply::Memory(Memory::new(&"è".repeat(900), &"ù".repeat(900))),
         ];
         replies.extend(Failure::ALL.map(Reply::Failed));
         let mut endings = vec![
@@ -347,6 +505,8 @@ mod tests {
                 is_loaded: true,
                 length: 70_000,
                 ending,
+                read: 2,
+                memories: 20,
             })
         }));
         replies.push(Reply::State(State::default()));
@@ -355,9 +515,11 @@ mod tests {
             assert!(data.len() <= MAX_LENGTH);
             assert_eq!(Reply::decode(kind, &data), Some(reply));
         }
-        assert_eq!(Reply::decode(2, &[0; 9]), None);
+        assert_eq!(Reply::decode(2, &[0; 11]), None);
         assert_eq!(Reply::decode(4, &[0, 0, 0, 0, 0, 0, 0, 0, 9, b'a']), None);
         assert_eq!(Reply::decode(6, &[99]), None);
+        assert_eq!(Reply::decode(7, &[9, 0, 0, 0, 0]), None);
+        assert_eq!(Reply::decode(8, &[9, 0, b'a']), None);
     }
 
     #[test]

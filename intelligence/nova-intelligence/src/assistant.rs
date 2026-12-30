@@ -3,17 +3,24 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use nova_intelligence_protocol::engine::{self, Question, Reason};
+use nova_intelligence_protocol::engine::{self, MAX_CONTEXT, Question, Reason};
 use nova_intelligence_protocol::{
-    Ending, Failure, MAX_MODELS, Model, Phase, Reply, Request, State,
+    Ending, Failure, Grant, MAX_MEMORIES, MAX_MODELS, Memory, Model, Phase, Reply, Request, Source,
+    State,
 };
 
-use crate::Choice;
+use crate::{Choice, Permits};
 
 /// Dopo questo tempo senza domande il modello lascia la memoria.
 pub const IDLE: Duration = Duration::from_secs(120);
 
-/// Il computer, o le sue veci nelle prove.
+/// Domande ricordate che accompagnano quella nuova.
+const RECENT: usize = 3;
+/// Byte di ciascuna, tra domanda e risposta.
+const MAX_RECENT: usize = 300;
+
+/// Il computer, o le sue veci nelle prove. Ciò che riguarda l'utente si legge solo con il suo permesso: lo controlla
+/// [`Assistant`].
 pub trait System {
     type Engine: Engine;
 
@@ -26,6 +33,32 @@ pub trait System {
 
     /// Avvia il programma che carica questo modello, senza attenderlo.
     fn start(&mut self, model: &Model) -> Result<Self::Engine, Failure>;
+
+    /// Secondi dal 1970.
+    fn clock(&mut self) -> u64;
+
+    fn permits(&mut self) -> Permits;
+
+    fn keep_permits(&mut self, permits: &Permits) -> io::Result<()>;
+
+    fn memories(&mut self) -> Vec<Memory>;
+
+    /// Senza domande non deve restarne traccia.
+    fn keep_memories(&mut self, memories: &[Memory]) -> io::Result<()>;
+
+    /// Misura il computer, per poi dire che cosa è cambiato.
+    fn watch(&mut self);
+
+    /// Ciò che serve a rispondere, tranne [`Source::History`].
+    fn read(&mut self, source: Source, question: &str) -> Option<Passage>;
+}
+
+/// Ciò che si è letto da una fonte.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Passage {
+    /// Che cosa, per l'utente.
+    pub title: String,
+    pub text: String,
 }
 
 /// Programma che esegue un modello. Quando si elimina il programma finisce, e la sua memoria torna libera.
@@ -57,6 +90,11 @@ pub struct Assistant<S: System> {
     ending: Option<Ending>,
     /// Quando il modello ha finito di servire.
     idle: Instant,
+    permits: Permits,
+    memories: Vec<Memory>,
+    /// L'ultima domanda, e ciò che si è letto per rispondere.
+    question: String,
+    read: Vec<(Source, String)>,
 }
 
 impl<S: System> Assistant<S> {
@@ -64,6 +102,8 @@ impl<S: System> Assistant<S> {
         Self {
             models: system.models(),
             choice: system.choice(),
+            permits: system.permits(),
+            memories: system.memories(),
             system,
             engine: None,
             phase: Phase::Idle,
@@ -72,6 +112,8 @@ impl<S: System> Assistant<S> {
             answer: String::new(),
             ending: None,
             idle: now,
+            question: String::new(),
+            read: Vec::new(),
         }
     }
 
@@ -102,12 +144,32 @@ impl<S: System> Assistant<S> {
             Request::Choose(name) => self.choose(name),
             Request::Ask(text) => self.ask(text, now),
             Request::Stop => self.stop(),
+            Request::Access(source) => {
+                let clock = self.system.clock();
+                return Reply::Access(self.permits.access(source, clock));
+            }
+            Request::Allow(source, grant) => self.allow(source, grant),
+            Request::Read => {
+                let titles: Vec<_> = self.read.iter().map(|(_, title)| title.as_str()).collect();
+                return Reply::Text(titles.join("\n"));
+            }
+            Request::Memory(index) => {
+                let memory = self.memories.get(usize::from(index));
+                return memory.map_or(Reply::Failed(Failure::Request), |memory| {
+                    Reply::Memory(memory.clone())
+                });
+            }
+            Request::Forget(index) => self.forget(Some(index.into())),
+            Request::ForgetAll => self.forget(None),
         };
         result.map_or_else(Reply::Failed, |()| Reply::Done)
     }
 
     /// Legge ciò che ha scritto il modello, e lo chiude se non serve più.
     pub fn work(&mut self, now: Instant) {
+        if self.choice.is_enabled && self.is_allowed(Source::Computer) {
+            self.system.watch();
+        }
         while let Some(news) = self.engine.as_mut().and_then(Engine::news) {
             self.receive(news, now);
         }
@@ -125,6 +187,8 @@ impl<S: System> Assistant<S> {
             is_loaded: self.engine.is_some(),
             length: self.answer.len() as u32,
             ending: self.ending,
+            read: self.read.len() as u8,
+            memories: self.memories.len() as u8,
         }
     }
 
@@ -165,6 +229,7 @@ impl<S: System> Assistant<S> {
             self.interrupt();
             self.answer.clear();
             self.ending = None;
+            self.read.clear();
         }
         self.system.keep(&choice).map_err(|_| Failure::Storage)?;
         if choice.model != self.choice.model {
@@ -172,6 +237,108 @@ impl<S: System> Assistant<S> {
         }
         self.choice = choice;
         Ok(())
+    }
+
+    fn is_allowed(&mut self, source: Source) -> bool {
+        let clock = self.system.clock();
+        self.permits.allows(source, clock)
+    }
+
+    fn allow(&mut self, source: Source, grant: Grant) -> Result<(), Failure> {
+        let clock = self.system.clock();
+        let mut permits = self.permits.clone();
+        permits.set(source, grant, clock);
+        // Chi revoca vuole che si fermi, anche se il disco è pieno.
+        if grant == Grant::Never {
+            self.permits = permits.clone();
+            self.stop_using(source)?;
+        }
+        self.system
+            .keep_permits(&permits)
+            .map_err(|_| Failure::Storage)?;
+        self.permits = permits;
+        Ok(())
+    }
+
+    /// Ferma la risposta in corso, se usa questi dati.
+    fn stop_using(&mut self, source: Source) -> Result<(), Failure> {
+        if self.read.iter().any(|(read, _)| *read == source) {
+            return self.stop();
+        }
+        Ok(())
+    }
+
+    /// Cancella una domanda ricordata, o tutte.
+    fn forget(&mut self, index: Option<usize>) -> Result<(), Failure> {
+        let mut memories = self.memories.clone();
+        match index {
+            Some(index) if index < memories.len() => drop(memories.remove(index)),
+            Some(_) => return Err(Failure::Request),
+            None => memories.clear(),
+        }
+        self.stop_using(Source::History)?;
+        self.system
+            .keep_memories(&memories)
+            .map_err(|_| Failure::Storage)?;
+        self.memories = memories;
+        Ok(())
+    }
+
+    /// Ricorda l'ultima domanda. Se non si può conservare, è come se non fosse stata fatta.
+    fn remember(&mut self) {
+        if self.answer.trim().is_empty() || !self.is_allowed(Source::History) {
+            return;
+        }
+        let mut memories = self.memories.clone();
+        memories.push(Memory::new(&self.question, self.answer.trim()));
+        let old = memories.len().saturating_sub(MAX_MEMORIES);
+        memories.drain(..old);
+        if self.system.keep_memories(&memories).is_ok() {
+            self.memories = memories;
+        }
+    }
+
+    /// Legge ciò che l'utente permette, e solo quello.
+    fn gather(&mut self, question: &str) -> String {
+        let mut context = String::new();
+        self.read.clear();
+        for source in Source::ALL {
+            if !self.is_allowed(source) {
+                continue;
+            }
+            let passage = match source {
+                Source::History => self.recall(),
+                _ => self.system.read(source, question),
+            };
+            let Some(Passage { title, text }) = passage else {
+                continue;
+            };
+            let more = format!("{}:\n{}\n", source.title(), text.trim_end());
+            // Una fonte che non ci sta per intero non si dichiara come letta.
+            if context.len() + more.len() > MAX_CONTEXT {
+                continue;
+            }
+            context += &more;
+            self.read.push((source, title));
+        }
+        context
+    }
+
+    /// Le ultime domande ricordate, dalla più vecchia.
+    fn recall(&self) -> Option<Passage> {
+        let start = self.memories.len().saturating_sub(RECENT);
+        let recent = &self.memories[start..];
+        let text: String = recent
+            .iter()
+            .map(|memory| {
+                let text = format!("- «{}» Risposta: «{}»", memory.question, memory.answer);
+                format!("{}\n", &text[..text.floor_char_boundary(MAX_RECENT)])
+            })
+            .collect();
+        (!recent.is_empty()).then(|| Passage {
+            title: Source::History.title().into(),
+            text,
+        })
     }
 
     fn ask(&mut self, text: String, now: Instant) -> Result<(), Failure> {
@@ -185,22 +352,23 @@ impl<S: System> Assistant<S> {
             return Err(Failure::Busy);
         }
         let model = self.chosen().ok_or(Failure::Missing)?;
-        let engine = match &mut self.engine {
-            Some(engine) => engine,
-            engine => {
-                self.is_ready = false;
-                engine.insert(self.system.start(&self.models[model])?)
-            }
-        };
+        if self.engine.is_none() {
+            self.is_ready = false;
+            self.engine = Some(self.system.start(&self.models[model])?);
+        }
         self.answer.clear();
         self.ending = None;
         self.number += 1;
         self.idle = now;
+        self.question.clone_from(&text);
+        let context = self.gather(&text);
         let question = Question {
             number: self.number,
             text,
+            context,
         };
-        if engine.ask(&question).is_err() {
+        let engine = self.engine.as_mut();
+        if engine.is_none_or(|engine| engine.ask(&question).is_err()) {
             self.close();
             return Err(Failure::Interrupted);
         }
@@ -222,6 +390,7 @@ impl<S: System> Assistant<S> {
                 let nothing = Question {
                     number,
                     text: String::new(),
+                    context: String::new(),
                 };
                 let engine = self.engine.as_mut();
                 if engine.is_none_or(|engine| engine.ask(&nothing).is_err()) {
@@ -270,6 +439,9 @@ impl<S: System> Assistant<S> {
             }
             News::Reply(Reply::End(number, ending)) if is_waiting && number == self.number => {
                 self.idle = now;
+                if ending == engine::Ending::Complete {
+                    self.remember();
+                }
                 self.end(match ending {
                     engine::Ending::Complete => Ending::Complete,
                     engine::Ending::Cut => Ending::Cut,
@@ -314,6 +486,12 @@ mod tests {
         running: usize,
         started: usize,
         asked: Vec<Question>,
+        clock: u64,
+        permits: Permits,
+        memories: Vec<Memory>,
+        /// Ciò che si è letto davvero.
+        read: Vec<Source>,
+        watched: usize,
         news: VecDeque<News>,
     }
 
@@ -369,6 +547,48 @@ mod tests {
             computer.running += 1;
             computer.started += 1;
             Ok(Program(self.clone()))
+        }
+
+        fn clock(&mut self) -> u64 {
+            self.0.borrow().clock
+        }
+
+        fn permits(&mut self) -> Permits {
+            self.0.borrow().permits.clone()
+        }
+
+        fn keep_permits(&mut self, permits: &Permits) -> io::Result<()> {
+            let mut computer = self.0.borrow_mut();
+            if computer.is_full {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            computer.permits = permits.clone();
+            Ok(())
+        }
+
+        fn memories(&mut self) -> Vec<Memory> {
+            self.0.borrow().memories.clone()
+        }
+
+        fn keep_memories(&mut self, memories: &[Memory]) -> io::Result<()> {
+            let mut computer = self.0.borrow_mut();
+            if computer.is_full {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            computer.memories = memories.to_vec();
+            Ok(())
+        }
+
+        fn watch(&mut self) {
+            self.0.borrow_mut().watched += 1;
+        }
+
+        fn read(&mut self, source: Source, _question: &str) -> Option<Passage> {
+            self.0.borrow_mut().read.push(source);
+            Some(Passage {
+                title: format!("Titolo di {source:?}"),
+                text: format!("Dati di {source:?}"),
+            })
         }
     }
 
@@ -558,6 +778,126 @@ mod tests {
         test.computer.part(2, "vecchio");
         test.computer.part(4, "nuovo");
         assert_eq!(test.ask(Request::Answer(0)), Reply::Text("nuovo".into()));
+    }
+
+    /// Fa una domanda, a cui il modello risponde subito.
+    fn answered(test: &mut Test, question: &str, answer: &str) -> Question {
+        assert_eq!(test.question(question), Reply::Done);
+        let asked = test.computer.0.borrow().asked.last().cloned().unwrap();
+        test.computer.send(engine::Reply::Ready);
+        test.computer.part(asked.number, answer);
+        test.computer
+            .send(engine::Reply::End(asked.number, engine::Ending::Complete));
+        test.state();
+        asked
+    }
+
+    fn allow(test: &mut Test, source: Source, grant: Grant) {
+        assert_eq!(test.ask(Request::Allow(source, grant)), Reply::Done);
+    }
+
+    #[test]
+    fn nothing_is_read_without_permission() {
+        let mut test = Test::ready();
+        assert_eq!(answered(&mut test, "Che tempo fa?", "Bello.").context, "");
+        assert!(test.computer.0.borrow().read.is_empty());
+        assert_eq!(test.computer.0.borrow().watched, 0);
+        assert_eq!((test.state().read, test.state().memories), (0, 0));
+
+        allow(&mut test, Source::Documents, Grant::Hour);
+        let asked = answered(&mut test, "Leggi", "Fatto.");
+        assert_eq!(asked.context, "Documenti:\nDati di Documents\n");
+        assert_eq!(test.computer.0.borrow().read, [Source::Documents]);
+        assert_eq!(
+            test.ask(Request::Read),
+            Reply::Text("Titolo di Documents".into())
+        );
+        // Un permesso scaduto vale come uno mai dato.
+        test.computer.0.borrow_mut().clock = 3600;
+        assert_eq!(answered(&mut test, "Leggi", "Fatto.").context, "");
+        assert_eq!(test.computer.0.borrow().read.len(), 1);
+        assert_eq!(test.ask(Request::Read), Reply::Text(String::new()));
+
+        allow(&mut test, Source::Computer, Grant::Always);
+        test.state();
+        assert!(test.computer.0.borrow().watched > 0);
+        // I permessi restano anche la prossima volta.
+        let mut again = Assistant::new(test.computer.clone(), test.now);
+        assert!(again.is_allowed(Source::Computer) && !again.is_allowed(Source::Documents));
+    }
+
+    #[test]
+    fn a_revoked_permission_stops_the_answer_that_uses_it() {
+        let mut test = Test::ready();
+        allow(&mut test, Source::Documents, Grant::Always);
+        test.question("Leggi");
+        test.computer.send(engine::Reply::Ready);
+        test.computer.part(1, "Nel documento");
+        // Un altro permesso non c'entra.
+        allow(&mut test, Source::Computer, Grant::Never);
+        assert_eq!(test.state().phase, Phase::Answering);
+        test.computer.0.borrow_mut().is_full = true;
+        let revoke = Request::Allow(Source::Documents, Grant::Never);
+        assert_eq!(test.ask(revoke), Reply::Failed(Failure::Storage));
+        assert_eq!(test.state().ending, Some(Ending::Stopped));
+        // Anche se la scelta non si è conservata, adesso non si legge più.
+        assert_eq!(test.question("Leggi"), Reply::Done);
+        assert_eq!(test.state().read, 0);
+        // Ma un permesso nuovo che non si conserva non vale.
+        let allow = Request::Allow(Source::Computer, Grant::Always);
+        assert_eq!(test.ask(allow), Reply::Failed(Failure::Storage));
+        assert!(!test.assistant.is_allowed(Source::Computer));
+    }
+
+    #[test]
+    fn questions_are_remembered_only_with_permission() {
+        let mut test = Test::ready();
+        answered(&mut test, "Prima?", "Uno.");
+        assert!(test.computer.0.borrow().memories.is_empty());
+        allow(&mut test, Source::History, Grant::Always);
+        assert_eq!(answered(&mut test, "Seconda?", "Due.").context, "");
+        let asked = answered(&mut test, "Terza?", "Tre.");
+        assert_eq!(
+            asked.context,
+            "Domande precedenti:\n- «Seconda?» Risposta: «Due.»\n"
+        );
+        assert_eq!(
+            test.ask(Request::Memory(1)),
+            Reply::Memory(Memory::new("Terza?", "Tre."))
+        );
+        assert_eq!(
+            test.ask(Request::Memory(2)),
+            Reply::Failed(Failure::Request)
+        );
+        assert_eq!(test.ask(Request::Forget(0)), Reply::Done);
+        assert_eq!(test.state().memories, 1);
+
+        // Cancellare ferma anche la risposta che ne tiene conto.
+        test.question("Quarta?");
+        assert_eq!(test.ask(Request::ForgetAll), Reply::Done);
+        assert_eq!(test.state().ending, Some(Ending::Stopped));
+        assert!(test.computer.0.borrow().memories.is_empty());
+        for number in 0..=MAX_MEMORIES {
+            answered(&mut test, &format!("{number}?"), "Sì.");
+        }
+        assert_eq!(test.state().memories, MAX_MEMORIES as u8);
+        assert_eq!(
+            test.ask(Request::Memory(0)),
+            Reply::Memory(Memory::new("1?", "Sì."))
+        );
+    }
+
+    #[test]
+    fn the_context_never_exceeds_what_the_model_receives() {
+        let mut test = Test::ready();
+        for source in Source::ALL {
+            allow(&mut test, source, Grant::Always);
+        }
+        for _ in 0..RECENT {
+            let asked = answered(&mut test, &"è".repeat(400), &"ù".repeat(2000));
+            assert!(asked.context.len() <= MAX_CONTEXT);
+        }
+        assert_eq!(test.state().read, 3);
     }
 
     #[test]

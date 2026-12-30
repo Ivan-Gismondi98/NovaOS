@@ -1,11 +1,17 @@
 //! Accesso a una cartella tramite il servizio dei file.
 
-use nova_file_protocol::{MAX_LENGTH, PROTOCOL, Reply, Request, Transfer};
+use core::time::Duration;
+
+use nova_file_protocol::{MAX_LENGTH, PROTOCOL, Transfer};
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, Rights};
 
-pub use nova_file_protocol::{Access, Bytes, Error as Refusal, Lock, Options, Scope, entries};
+/// Byte più lunghi di una richiesta, senza la memoria condivisa.
+pub use nova_file_protocol::MAX_LENGTH as MAX_REQUEST;
+pub use nova_file_protocol::{
+    Access, Bytes, Error as Refusal, Lock, Options, Reply, Request, Scope, entries,
+};
 pub use nova_vfs::{Error as FileError, Info, Kind, Position, Space};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,60 +30,134 @@ impl From<CallError> for Error {
     }
 }
 
-/// Cartella concessa a questo programma. I percorsi partono da qui, senza `/` iniziale.
-///
-/// Gestisce una richiesta alla volta.
+/// Come una cartella parla con il servizio dei file.
+pub trait Line {
+    /// Byte che una sola richiesta può trasferire.
+    fn room(&self) -> usize;
+
+    /// Invia una richiesta e ne restituisce la risposta. `source` arriva al servizio insieme alla richiesta, e in `target`
+    /// finiscono i byte che il servizio ha trasferito. Nella richiesta la posizione nella memoria condivisa è zero: la
+    /// sceglie chi la realizza.
+    fn exchange(
+        &mut self,
+        request: Request<'_>,
+        source: &[u8],
+        target: &mut [u8],
+    ) -> Result<(Reply, Option<Handle>), Error>;
+}
+
+/// Attende ogni risposta, una alla volta.
 #[derive(Debug)]
-pub struct Folder {
+pub struct Direct {
     channel: Channel,
     memory: Mapping,
 }
 
-impl Folder {
-    /// `length` è la memoria per i contenuti, multipla di 4096: limita i byte di ogni trasferimento.
-    pub fn new(channel: Channel, length: usize) -> Result<Self, Error> {
-        let shared = SharedMemory::new(length)?;
-        let rights = Rights::READ | Rights::WRITE | Rights::TRANSFER;
-        let copy = shared.0.duplicate(rights)?;
-        let mut folder = Self {
-            channel,
-            memory: shared.map(true)?,
-        };
-        match folder.exchange(Request::Attach, Some(copy))? {
-            (Reply::Done, _) => Ok(folder),
-            _ => Err(Error::Reply),
-        }
+/// Cartella concessa a questo programma. I percorsi partono da qui, senza `/` iniziale.
+#[derive(Debug)]
+pub struct Folder<L = Direct> {
+    line: L,
+}
+
+/// Invia una richiesta senza attendere la risposta.
+pub fn send(channel: &Channel, request: Request<'_>, handle: Option<Handle>) -> Result<(), Error> {
+    let mut data = [0; MAX_LENGTH];
+    let Some((kind, length)) = request.encode(&mut data) else {
+        // Percorso troppo lungo.
+        return Err(Error::Refused(Refusal::File(FileError::Invalid)));
+    };
+    let mut message = Message {
+        protocol: PROTOCOL,
+        kind,
+        data: &data[..length],
+        handles: [handle, None, None, None],
+    };
+    Ok(channel.send(&mut message, None)?)
+}
+
+/// Riceve la prossima risposta. Un errore del canale è [`Error::Call`], anche se è finito `timeout`.
+pub fn receive(
+    channel: &Channel,
+    timeout: Option<Duration>,
+) -> Result<(Reply, Option<Handle>), Error> {
+    let mut data = [0; MAX_LENGTH];
+    let received = channel.receive(&mut data, timeout)?;
+    let [handle, ..] = received.handles;
+    let reply = Reply::decode(received.kind, &data[..received.length]);
+    match reply.filter(|_| received.protocol == PROTOCOL) {
+        Some(Reply::Error(refusal)) => Err(Error::Refused(refusal)),
+        Some(reply) => Ok((reply, handle)),
+        None => Err(Error::Reply),
+    }
+}
+
+/// Byte che una risposta dice di aver messo nella memoria condivisa.
+#[must_use]
+pub fn transferred(reply: &Reply) -> usize {
+    match reply {
+        Reply::Count(length) | Reply::Listed { length, .. } => *length as usize,
+        _ => 0,
+    }
+}
+
+/// Crea la memoria per i contenuti e la consegna al servizio. `length` è multipla di 4096.
+pub fn attach(channel: &Channel, length: usize) -> Result<Mapping, Error> {
+    let shared = SharedMemory::new(length)?;
+    let rights = Rights::READ | Rights::WRITE | Rights::TRANSFER;
+    let copy = shared.0.duplicate(rights)?;
+    let memory = shared.map(true)?;
+    send(channel, Request::Attach, Some(copy))?;
+    match receive(channel, None)? {
+        (Reply::Done, _) => Ok(memory),
+        _ => Err(Error::Reply),
+    }
+}
+
+impl Line for Direct {
+    fn room(&self) -> usize {
+        self.memory.length()
     }
 
     fn exchange(
         &mut self,
         request: Request<'_>,
-        handle: Option<Handle>,
+        source: &[u8],
+        target: &mut [u8],
     ) -> Result<(Reply, Option<Handle>), Error> {
-        let mut data = [0; MAX_LENGTH];
-        let Some((kind, length)) = request.encode(&mut data) else {
-            // Percorso troppo lungo.
-            return Err(Error::Refused(Refusal::File(FileError::Invalid)));
-        };
-        let mut message = Message {
-            protocol: PROTOCOL,
-            kind,
-            data: &data[..length],
-            handles: [handle, None, None, None],
-        };
-        self.channel.send(&mut message, None)?;
-        let received = self.channel.receive(&mut data, None)?;
-        let [handle, ..] = received.handles;
-        let reply = Reply::decode(received.kind, &data[..received.length]);
-        match reply.filter(|_| received.protocol == PROTOCOL) {
-            Some(Reply::Error(refusal)) => Err(Error::Refused(refusal)),
-            Some(reply) => Ok((reply, handle)),
-            None => Err(Error::Reply),
+        self.memory.write(0, source);
+        send(&self.channel, request, None)?;
+        let (reply, handle) = receive(&self.channel, None)?;
+        if !target.is_empty() {
+            let target = target.get_mut(..transferred(&reply)).ok_or(Error::Reply)?;
+            self.memory.read(0, target);
         }
+        Ok((reply, handle))
+    }
+}
+
+impl Folder {
+    /// `length` è la memoria per i contenuti, multipla di 4096: limita i byte di ogni trasferimento.
+    pub fn new(channel: Channel, length: usize) -> Result<Self, Error> {
+        let memory = attach(&channel, length)?;
+        Ok(Self::with_line(Direct { channel, memory }))
+    }
+}
+
+impl<L: Line> Folder<L> {
+    pub const fn with_line(line: L) -> Self {
+        Self { line }
+    }
+
+    pub const fn line(&self) -> &L {
+        &self.line
+    }
+
+    fn exchange(&mut self, request: Request<'_>) -> Result<(Reply, Option<Handle>), Error> {
+        self.line.exchange(request, &[], &mut [])
     }
 
     fn perform(&mut self, request: Request<'_>) -> Result<(), Error> {
-        match self.exchange(request, None)? {
+        match self.exchange(request)? {
             (Reply::Done, _) => Ok(()),
             _ => Err(Error::Reply),
         }
@@ -85,7 +165,7 @@ impl Folder {
 
     /// Restituisce il numero del file aperto, da chiudere con [`Self::close`].
     pub fn open(&mut self, options: Options, path: &[u8]) -> Result<(u32, Info), Error> {
-        match self.exchange(Request::Open { options, path }, None)? {
+        match self.exchange(Request::Open { options, path })? {
             (Reply::Opened { file, info }, _) => Ok((file, info)),
             _ => Err(Error::Reply),
         }
@@ -97,29 +177,33 @@ impl Folder {
 
     /// Legge fino a riempire `target` o la memoria condivisa. Zero indica la fine del file.
     pub fn read(&mut self, file: u32, position: u64, target: &mut [u8]) -> Result<usize, Error> {
-        let length = target.len().min(self.memory.length());
+        let length = target.len().min(self.line.room());
         let request = Request::Read(transfer(file, position, length));
-        let count = self.count(request, length)?;
-        self.memory.read(0, &mut target[..count]);
-        Ok(count)
+        self.count(request, &[], &mut target[..length], length)
     }
 
     /// Scrive ciò che trova posto nella memoria condivisa e ne restituisce la lunghezza.
     pub fn write(&mut self, file: u32, position: u64, source: &[u8]) -> Result<usize, Error> {
-        let length = source.len().min(self.memory.length());
-        self.memory.write(0, &source[..length]);
-        self.count(Request::Write(transfer(file, position, length)), length)
+        let length = source.len().min(self.line.room());
+        let request = Request::Write(transfer(file, position, length));
+        self.count(request, &source[..length], &mut [], length)
     }
 
-    fn count(&mut self, request: Request<'_>, limit: usize) -> Result<usize, Error> {
-        match self.exchange(request, None)? {
+    fn count(
+        &mut self,
+        request: Request<'_>,
+        source: &[u8],
+        target: &mut [u8],
+        limit: usize,
+    ) -> Result<usize, Error> {
+        match self.line.exchange(request, source, target)? {
             (Reply::Count(count), _) if count as usize <= limit => Ok(count as usize),
             _ => Err(Error::Reply),
         }
     }
 
     pub fn info(&mut self, file: u32) -> Result<Info, Error> {
-        match self.exchange(Request::Info { file }, None)? {
+        match self.exchange(Request::Info { file })? {
             (Reply::Info(info), _) => Ok(info),
             _ => Err(Error::Reply),
         }
@@ -167,14 +251,14 @@ impl Folder {
         position: &mut Position,
         target: &mut [u8],
     ) -> Result<usize, Error> {
-        let limit = target.len().min(self.memory.length());
+        let limit = target.len().min(self.line.room());
         let request = Request::List {
             file,
             position: *position,
             offset: 0,
             length: limit as u32,
         };
-        match self.exchange(request, None)? {
+        match (self.line).exchange(request, &[], &mut target[..limit])? {
             (
                 Reply::Listed {
                     position: next,
@@ -183,9 +267,7 @@ impl Folder {
                 _,
             ) if length as usize <= limit => {
                 *position = next;
-                let length = length as usize;
-                self.memory.read(0, &mut target[..length]);
-                Ok(length)
+                Ok(length as usize)
             }
             _ => Err(Error::Reply),
         }
@@ -210,7 +292,7 @@ impl Folder {
 
     /// Spazio del disco che contiene la cartella.
     pub fn space(&mut self) -> Result<Space, Error> {
-        match self.exchange(Request::Space, None)? {
+        match self.exchange(Request::Space)? {
             (Reply::Space(space), _) => Ok(space),
             _ => Err(Error::Reply),
         }
@@ -271,7 +353,7 @@ impl Folder {
 
     /// Canale per una cartella interna, con diritti uguali o minori, da passare a un altro programma.
     pub fn share(&mut self, access: Access, path: &[u8]) -> Result<Channel, Error> {
-        match self.exchange(Request::Share { access, path }, None)? {
+        match self.exchange(Request::Share { access, path })? {
             (Reply::Shared, Some(handle)) => Ok(Channel(handle)),
             _ => Err(Error::Reply),
         }

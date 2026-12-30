@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::disk::{Memory, Random, Volume, check, linux_format, name, now};
+use crate::disk::{Memory, Random, Volume, check, check_recovery, linux_format, name, now};
 use nova_vfs::{Error, FileSystem, Kind, Node, Position};
 
 const LENGTH: usize = 16 << 20;
@@ -22,6 +22,18 @@ fn add_file(volume: &mut Volume, directory: Node, file: &str, data: &[u8]) -> Re
     let node = volume.create(directory, name(file), Kind::File)?.node;
     volume.write(node, 0, data)?;
     Ok(node)
+}
+
+/// A pezzi, come fa il servizio dei file.
+fn add_large(volume: &mut Volume, file: &str, data: &[u8]) -> Node {
+    let root = volume.root();
+    let node = add_file(volume, root, file, &[]).unwrap();
+    for (index, part) in data.chunks(256 << 10).enumerate() {
+        volume
+            .write(node, index as u64 * (256 << 10), part)
+            .unwrap();
+    }
+    node
 }
 
 fn content(volume: &mut Volume, node: Node) -> Vec<u8> {
@@ -176,6 +188,39 @@ fn a_full_disk_stays_usable() {
     assert_eq!(content(&mut volume, first), [7; 70_000]);
     volume.unmount().unwrap();
     check(&disk.0.data.borrow());
+}
+
+/// Un file che occupa più gruppi di blocchi si accorcia, si svuota e si elimina senza perdere spazio.
+#[test]
+fn a_file_across_groups_gives_back_its_space() {
+    const LARGE: usize = 9 << 20;
+    const KEPT: usize = 700_001;
+    let data: Vec<u8> = (0..LARGE).map(|index| (index / 1000) as u8).collect();
+    for steps in [&[KEPT, 0][..], &[KEPT], &[0], &[]] {
+        let disk = Memory::new(linux_format(LENGTH));
+        let mut volume = disk.mount();
+        let root = volume.root();
+        volume.sync().unwrap();
+        let free = volume.space().free;
+        let node = add_large(&mut volume, "grande", &data);
+        volume.sync().unwrap();
+        assert!(volume.space().free <= free - LARGE as u64);
+        for length in steps {
+            volume.set_length(node, *length as u64).unwrap();
+            assert!(content(&mut volume, node) == data[..*length]);
+            volume.sync().unwrap();
+            check_recovery(&disk.0.data.borrow());
+        }
+        let removed = volume.remove(root, name("grande")).unwrap().unwrap();
+        volume.release(removed).unwrap();
+        volume.sync().unwrap();
+        assert_eq!(volume.space().free, free);
+        // Lo spazio si può riusare tutto.
+        let node = add_large(&mut volume, "altro", &data);
+        assert!(content(&mut volume, node) == data);
+        volume.unmount().unwrap();
+        check(&disk.0.data.borrow());
+    }
 }
 
 /// Come una copia su un disco troppo piccolo: ogni file che non ci sta viene tolto.
