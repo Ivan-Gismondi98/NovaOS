@@ -44,6 +44,8 @@ pub(crate) enum Part {
     Selector,
     State,
     Boot(Slot),
+    /// Servizi e programmi del sistema.
+    System(Slot),
     Data,
 }
 
@@ -54,6 +56,8 @@ impl Part {
             Self::State => STATE,
             Self::Boot(Slot::A) => SYSTEMS[0][0],
             Self::Boot(Slot::B) => SYSTEMS[1][0],
+            Self::System(Slot::A) => SYSTEMS[0][1],
+            Self::System(Slot::B) => SYSTEMS[1][1],
             Self::Data => DATA,
         }
     }
@@ -86,16 +90,22 @@ fn id(index: usize) -> Guid {
     Guid::new(LAYOUT[index].2)
 }
 
+/// Volume preparato da [`create`] per una partizione.
+pub(crate) fn part_file(directory: &Path, part: Part) -> PathBuf {
+    file(directory, part.index())
+}
+
 fn file(directory: &Path, index: usize) -> PathBuf {
     directory.join(format!("partizione{index}.img"))
 }
 
-/// Prepara il disco: la prima versione funziona, la seconda dipende da `second`.
+/// Prepara il disco: la prima versione funziona, la seconda dipende da `second`. `finish` completa i volumi di avvio.
 pub(crate) fn create(
     directory: &Path,
     boot_image: &Path,
     programs: &[(&str, PathBuf)],
     second: Second,
+    finish: impl Fn(&Path) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let [system, data] = match second {
         Second::Chosen => volume::separate_desktop(directory, programs, Script::Updates)?,
@@ -105,6 +115,12 @@ pub(crate) fn create(
     };
     let format = |index: usize, content: &Path| {
         volume::format(content, &file(directory, index), LAYOUT[index].1 * MIB)
+    };
+    let prepare = |[boot, volume]: [usize; 2]| {
+        let [boot, system_volume] = [boot, volume].map(|index| file(directory, index));
+        volume::format_sealed(&system, &system_volume, LAYOUT[volume].1 * MIB)?;
+        image::seal(boot_image, &system_volume, &boot)?;
+        finish(&boot)
     };
     let version_file = system.join("programmi/versione.txt");
     if matches!(second, Second::Downloaded | Second::Published) {
@@ -132,7 +148,7 @@ pub(crate) fn create(
         let key = volume::system_key().public();
         fs::write(&source, format!("http://{server}/archivio {key}\n"))?;
     }
-    format(SYSTEMS[0][1], &system)?;
+    prepare(SYSTEMS[0])?;
     match second {
         Second::Works
         | Second::Signed
@@ -144,12 +160,10 @@ pub(crate) fn create(
         Second::Broken => fs::remove_dir_all(system.join("servizi/identita"))?,
         Second::Downloaded | Second::Published => fs::write(&version_file, "1.1.0")?,
     }
-    format(SYSTEMS[1][1], &system)?;
+    prepare(SYSTEMS[1])?;
     if second.is_installed() {
-        let parts = [
-            fs::read(boot_image)?,
-            fs::read(file(directory, SYSTEMS[1][1]))?,
-        ];
+        let [boot, volume] = SYSTEMS[1].map(|index| fs::read(file(directory, index)));
+        let parts = [boot?, volume?];
         let image = nova_system_image::build(SECOND, [&parts[0], &parts[1]], &volume::system_key())
             .map_err(|error| format!("immagine non creata: {error:?}"))?;
         // Le finestre mostrano quanto è grande: serve alle immagini attese.
@@ -215,8 +229,7 @@ pub(crate) fn create(
         Ok(())
     };
     copy(SELECTOR, &image::selector_path(boot_image))?;
-    copy(SYSTEMS[0][0], boot_image)?;
-    for index in [SYSTEMS[0][1], DATA] {
+    for index in [SYSTEMS[0][0], SYSTEMS[0][1], DATA] {
         copy(index, &file(directory, index))?;
     }
     if second.is_installed() {
@@ -228,14 +241,12 @@ pub(crate) fn create(
             }
         }
     } else {
-        copy(SYSTEMS[1][0], boot_image)?;
         if second == Second::Damaged {
-            let volume = file(directory, SYSTEMS[1][0]);
-            fs::copy(boot_image, &volume)?;
-            image::damage_kernel(&volume)?;
-            copy(SYSTEMS[1][0], &volume)?;
+            image::damage_kernel(&file(directory, SYSTEMS[1][0]))?;
         }
-        copy(SYSTEMS[1][1], &file(directory, SYSTEMS[1][1]))?;
+        for index in SYSTEMS[1] {
+            copy(index, &file(directory, index))?;
+        }
     }
 
     for (sector, data) in copies {

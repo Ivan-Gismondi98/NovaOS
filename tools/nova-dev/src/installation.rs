@@ -93,9 +93,10 @@ pub(crate) struct Release {
 }
 
 impl Release {
-    /// `system_volume` è il volume con il contenuto della cartella del sistema.
+    /// `boot_image` è il volume di avvio già legato, con `image::seal`, a `system_volume`. Lo segue quello del programma
+    /// di scelta.
     pub(crate) fn build(
-        boot_image: &Path,
+        (boot_image, selector): (&Path, &Path),
         system_volume: &Path,
         data: &Path,
     ) -> Result<Self, Error> {
@@ -108,7 +109,7 @@ impl Release {
             .map_err(|error| format!("immagine non valida: {error:?}"))?;
         let content = head.split_off(length);
         Ok(Self {
-            selector: fs::read(image::selector_path(boot_image))?,
+            selector: fs::read(selector)?,
             head,
             content,
             folders: folders(data)?,
@@ -144,8 +145,10 @@ pub(crate) fn create(
 ) -> Result<(), Error> {
     let [system, data] = volume::separate_contents(directory, programs)?;
     let system_volume = directory.join(SYSTEM_VOLUME);
-    volume::format(&system, &system_volume, SIZES.system * SECTOR as u64)?;
-    let release = Release::build(boot_image, &system_volume, &data)?;
+    volume::format_sealed(&system, &system_volume, SIZES.system * SECTOR as u64)?;
+    let boot = directory.join("avvio.img");
+    image::seal(boot_image, &system_volume, &boot)?;
+    let release = Release::build((&boot, &image::selector_path(boot_image)), &system_volume, &data)?;
     if devices.has_medium() {
         let system = [&release.head[..], &release.content].concat();
         let content = nova_install_medium::build(

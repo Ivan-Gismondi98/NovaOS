@@ -271,7 +271,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `supporto` | Il [supporto](../boot/supporto.md) installa NOVA OS su un disco vuoto, da cui il computer riparte |
 | `recupero` | Il supporto ripara un disco che non si avvia più, da cui il computer riparte |
 | `versione-nuova`, `versione-errata`, `versione-danneggiata`, `versione-fallita` | Avvio di prova di una nuova [versione del sistema](../boot/versioni-del-sistema.md), con conferma o ritorno alla precedente |
-| `avvio-protetto` | [Avvio protetto](../boot/versioni-del-sistema.md#avvio-protetto): otto dischi alterati rifiutati con Secure Boot, poi quello intatto che si avvia fino in fondo |
+| `avvio-protetto` | [Avvio protetto](../boot/versioni-del-sistema.md#avvio-protetto): dieci dischi alterati rifiutati con Secure Boot, due per il volume del sistema, poi quello intatto che si avvia fino in fondo |
 | `aggiornamento` | Installazione di una nuova versione firmata, riavvio e conferma |
 | `aggiornamento-rete` | Ricerca, scaricamento e installazione di una nuova versione, riavvio e conferma |
 | `grafica` | Interfaccia disegnata nei tre temi dal [prototipo](../../graphics/README.md): ogni schermata deve coincidere con quella di Linux e resta in `target/nova/nova-grafica/` |

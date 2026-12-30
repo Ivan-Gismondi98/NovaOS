@@ -35,6 +35,7 @@ use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_volumes::external::Losses;
+use nova_sealed_volume::Seal;
 use nova_volumes::{
     ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSE_CARD, CLOSED, Catalog,
     DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN,
@@ -89,6 +90,8 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
 enum Task {
     Mount {
         can_change: bool,
+        /// Impronte con cui controllare il volume.
+        seal: Option<Seal>,
     },
     /// Cancellare il disco e crearvi un volume vuoto.
     Prepare(Format, Label, Seed),
@@ -126,7 +129,13 @@ impl Service {
         let process = program.start_with(&launch, Some(far.0))?;
         let mut data = [0; NEW + Label::MAX_LENGTH];
         let (kind, length) = match task {
-            Task::Mount { .. } => (owner::MOUNT, 0),
+            Task::Mount { seal: None, .. } => (owner::MOUNT, 0),
+            Task::Mount {
+                seal: Some(seal), ..
+            } => {
+                data[..Seal::LENGTH].copy_from_slice(&seal.encode());
+                (owner::MOUNT, Seal::LENGTH)
+            }
             Task::Prepare(format, label, seed) | Task::Format(format, label, seed) => {
                 data[0] = format as u8;
                 data[1..NEW].copy_from_slice(&seed);
@@ -151,7 +160,13 @@ impl Service {
         Ok(Self {
             process,
             owner: Some(near),
-            can_change: matches!(task, Task::Mount { can_change: true }),
+            can_change: matches!(
+                task,
+                Task::Mount {
+                    can_change: true,
+                    ..
+                }
+            ),
             announce: false,
         })
     }
@@ -553,7 +568,8 @@ impl Manager {
                 slot.disk.share(first, sectors)
             };
             let partition = partition.map_err(|_| Refusal::Busy)?;
-            let service = Service::start(program, partition, Task::Mount { can_change })
+            let seal = entry.seal;
+            let service = Service::start(program, partition, Task::Mount { can_change, seal })
                 .map_err(|_| Refusal::Limit)?;
             entry.start(service, now);
         }
@@ -569,12 +585,19 @@ impl Manager {
     }
 
     fn protect(&mut self, data: &[u8]) -> Result<(), Refusal> {
-        let id: &Id = data.try_into().map_err(|_| Refusal::Request)?;
+        let (id, seal) = data
+            .split_first_chunk::<{ size_of::<Id>() }>()
+            .ok_or(Refusal::Request)?;
+        let seal = match seal {
+            [] => None,
+            seal => Some(Seal::decode(seal).ok_or(Refusal::Request)?),
+        };
         let entry = self.catalog.find(id).ok_or(Refusal::Missing)?;
         if matches!(entry.phase, Phase::Active { .. }) {
             return Err(Refusal::Busy);
         }
         entry.is_protected = true;
+        entry.seal = seal;
         Ok(())
     }
 

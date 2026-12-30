@@ -475,3 +475,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0322](0322-portale-per-scegliere-un-file.md) | Il portale di Linux per scegliere un file | Da rivedere |
 | [0323](0323-programmi-che-collaborano.md) | Programmi che collaborano: messaggi con file, memoria e attese in comune | Da rivedere |
 | [0326](0326-file-osservati-sveglie-e-prese.md) | File osservati, sveglie, prese con un nome e scelta di una cartella per i programmi Linux | Da rivedere |
+| [0331](0331-volume-del-sistema-controllato.md) | Volume del sistema controllato mentre si legge, con impronte legate alla configurazione di avvio | Da rivedere |

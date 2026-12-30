@@ -153,6 +153,17 @@ pub(crate) fn format(content: &Path, volume: &Path, size: u64) -> Result<(), Err
     )
 }
 
+/// Come [`format`], con le impronte che servono a controllare il contenuto. Vedere `image::seal`.
+pub(crate) fn format_sealed(content: &Path, volume: &Path, size: u64) -> Result<(), Error> {
+    let length = nova_sealed_volume::content_length(size)
+        .ok_or_else(|| format!("un volume di {size} byte non si può controllare"))?;
+    format(content, volume, length)?;
+    let mut data = fs::read(volume)?;
+    data.resize(size as usize, 0);
+    nova_sealed_volume::seal(&mut data).ok_or("impronte del volume non calcolate")?;
+    Ok(fs::write(volume, data)?)
+}
+
 pub(crate) fn check_filesystem(volume: &Path) -> Result<(), Error> {
     image::execute(Command::new("e2fsck").arg("-fn").arg(volume))
 }

@@ -90,7 +90,9 @@ pub(crate) fn recreate(directory: &Path) -> Result<(), Error> {
 /// `work` è una cartella vuota, da eliminare alla fine.
 pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) -> Result<(), Error> {
     let (system_volume, data) = system_volume(work, &volume::system_key().public())?;
-    let release = Release::build(boot_image, &system_volume, &data)?;
+    let boot = work.join("avvio.img");
+    image::seal(boot_image, &system_volume, &boot)?;
+    let release = Release::build((&boot, &image::selector_path(boot_image)), &system_volume, &data)?;
 
     let sector = SECTOR as u64;
     let mut disk = create_empty(output, gib * GIB / sector)?;
@@ -122,7 +124,7 @@ pub(crate) fn system_volume(work: &Path, key: &PublicKey) -> Result<(PathBuf, Pa
     // Il filesystem ha bisogno di spazio anche per sé.
     let content = size(&system)?;
     let volume_size = (content + content / 8 + MARGIN).next_multiple_of(MIB);
-    volume::format(&system, &volume, volume_size)?;
+    volume::format_sealed(&system, &volume, volume_size)?;
     Ok((volume, data))
 }
 

@@ -303,7 +303,13 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         let note = if *is_trial { ", in prova" } else { "" };
         log!("Versione del sistema: {major}.{minor}.{patch}{note}");
     }
-    let volumes = Volumes::start(resources, disk.share_all()?, system_volume, data_volume)?;
+    let volumes = Volumes::start(
+        resources,
+        disk.share_all()?,
+        system_volume,
+        data_volume,
+        resources.seal,
+    )?;
     let limit = pages.saturating_sub(SESSION_PAGES);
     let clock = resources.machine.as_ref().map(|machine| {
         let rights = Rights::WRITE | Rights::TRANSFER | Rights::DUPLICATE;

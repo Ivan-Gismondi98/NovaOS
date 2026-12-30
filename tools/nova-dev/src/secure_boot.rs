@@ -29,6 +29,10 @@ const DENIED: &str = "Access Denied";
 const KERNEL_STARTED: &str = "kernel avviato";
 const SELECTOR_STARTED: &str = "NOVA OS: avvio della versione";
 
+/// Messaggi di `nova-system`.
+const TRIAL_STARTED: &str = "Versione del sistema: 1.1.0, in prova";
+const CONFIRMED: &str = "Versione confermata";
+
 const LOADER_FILE: &str = "::/nova/avvio.efi";
 const SELECTOR_FILE: &str = "::/EFI/BOOT/BOOTX64.EFI";
 const CONFIG_FILE: &str = "::/nova/limine.conf";
@@ -220,6 +224,14 @@ fn alter(signer: &Signer, volume: &Path, path: &str) -> Result<(), Error> {
     write(volume, &file, path)
 }
 
+/// Posizione nel volume della seconda pagina di un file: la prima, con l'intestazione, può essere uguale ad altre.
+fn find_page(volume: &[u8], file: &[u8]) -> Option<usize> {
+    const PAGE: usize = 4096;
+    let page = file.as_chunks::<PAGE>().0.get(1)?;
+    let mut pages = volume.as_chunks::<PAGE>().0.iter();
+    Some(pages.position(|found| found == page)? * PAGE)
+}
+
 /// Un disco che il computer deve rifiutare, in tutto o in parte.
 struct Refusal {
     name: &'static str,
@@ -262,14 +274,16 @@ impl Protected {
             kvm: options.kvm,
             debugger: None,
         };
-        let signed = directory.join("firmata.img");
-        fs::copy(boot_image, &signed)?;
-        signer.protect(&signed, |text| text)?;
+        let source = directory.join("avvio.img");
+        fs::copy(boot_image, &source)?;
         let unsigned = image::selector_path(boot_image);
-        // Il nome che `installed::create` cerca accanto a `signed`.
-        let selector = image::selector_path(&signed);
+        // Il nome che `installed::create` cerca accanto a `source`.
+        let selector = image::selector_path(&source);
         signer.sign_selector(KEYS[2], &unsigned, &selector)?;
-        installed::create(directory, &signed, programs, second)?;
+        installed::create(directory, &source, programs, second, |volume| {
+            signer.protect(volume, |text| text)
+        })?;
+        let signed = installed::part_file(directory, Part::Boot(Slot::B));
         Ok(Self {
             options,
             signer,
@@ -312,7 +326,10 @@ pub(crate) fn prepare(
         fs::copy(source, &target)?;
         Ok(target)
     };
-    let plain_config = copy(boot_image, "senza-impronta.img")?;
+    let system = Part::System(Slot::B);
+    let system_volume = installed::part_file(directory, system);
+    let plain_config = directory.join("senza-impronta.img");
+    image::seal(boot_image, &system_volume, &plain_config)?;
     // Come se chi prepara la versione avesse dimenticato l'impronta del kernel.
     signer.protect(&plain_config, |text| {
         let lines = text.lines().map(|line| match line.split_once('#') {
@@ -327,6 +344,18 @@ pub(crate) fn prepare(
     let altered = |source: &Path, name: &str, path: &str| -> Result<PathBuf, Error> {
         let target = copy(source, name)?;
         alter(&signer, &target, path)?;
+        Ok(target)
+    };
+    // Un byte del programma di un servizio, e uno dell'elenco delle impronte.
+    let service = fs::read(directory.join("sistema/servizi/identita/programma"))?;
+    let content = fs::read(&system_volume)?;
+    let place = find_page(&content, &service).ok_or("programma assente dal volume")?;
+    let list = nova_sealed_volume::content_length(content.len() as u64);
+    let changed = |name: &str, position: usize| -> Result<PathBuf, Error> {
+        let mut content = content.clone();
+        *content.get_mut(position).ok_or("posizione errata")? ^= 1;
+        let target = directory.join(name);
+        fs::write(&target, content)?;
         Ok(target)
     };
     let second = Part::Boot(Slot::B);
@@ -397,6 +426,21 @@ pub(crate) fn prepare(
                 "has no",
             ],
             forbidden: KERNEL_STARTED,
+        },
+        // Da qui in poi controlla NOVA OS, quando legge.
+        Refusal {
+            name: "programma di un servizio alterato",
+            part: system,
+            volume: changed("programma.img", place)?,
+            expected: &[TRIAL_STARTED, "Volume del sistema alterato: blocco"],
+            forbidden: CONFIRMED,
+        },
+        Refusal {
+            name: "impronte del volume alterate",
+            part: system,
+            volume: changed("impronte.img", list.ok_or("volume errato")? as usize)?,
+            expected: &[TRIAL_STARTED, "Volume del sistema alterato: elenco delle impronte"],
+            forbidden: CONFIRMED,
         },
     ];
     let before = [

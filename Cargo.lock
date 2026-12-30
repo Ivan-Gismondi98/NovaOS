@@ -1121,6 +1121,7 @@ dependencies = [
  "nova-recovery",
  "nova-repository",
  "nova-sdk",
+ "nova-sealed-volume",
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
@@ -2239,6 +2240,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sealed-volume"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+ "sha2",
+]
+
+[[package]]
 name = "nova-secrets"
 version = "0.0.0"
 dependencies = [
@@ -2427,6 +2436,7 @@ dependencies = [
  "nova-input-client",
  "nova-partition",
  "nova-rt",
+ "nova-sealed-volume",
  "nova-supervision",
 ]
 
@@ -2446,6 +2456,7 @@ dependencies = [
  "nova-filesystem",
  "nova-ntfs",
  "nova-rt",
+ "nova-sealed-volume",
  "nova-vfs",
 ]
 
@@ -2489,6 +2500,7 @@ dependencies = [
  "nova-rt",
  "nova-sata-driver",
  "nova-screen-driver",
+ "nova-sealed-volume",
  "nova-secrets-client",
  "nova-service-declaration",
  "nova-session-door",
@@ -2785,6 +2797,7 @@ dependencies = [
  "nova-file-protocol",
  "nova-partition",
  "nova-rt",
+ "nova-sealed-volume",
  "nova-volume-name",
  "nova-volumes",
 ]
@@ -2807,6 +2820,7 @@ version = "0.0.0"
 dependencies = [
  "nova-file-protocol",
  "nova-partition",
+ "nova-sealed-volume",
  "nova-supervision",
 ]
 

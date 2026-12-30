@@ -157,9 +157,9 @@ pub(crate) fn boot(
         Devices::Desktop(script) => {
             let programs = std_library::programs()?;
             if script == Script::Updates {
-                installed::create(&work_dir.0, image, &programs, Second::Chosen)?;
+                installed::create(&work_dir.0, image, &programs, Second::Chosen, |_| Ok(()))?;
             } else if script == Script::Search {
-                installed::create(&work_dir.0, image, &programs, Second::Announced)?;
+                installed::create(&work_dir.0, image, &programs, Second::Announced, |_| Ok(()))?;
             } else if script == Script::Protected {
                 protected = Some(secure_boot::create(options, &work_dir.0, image, &programs)?);
             } else {
@@ -229,7 +229,7 @@ pub(crate) fn boot(
         }
         Devices::Slots(second) => {
             let programs = std_library::programs()?;
-            installed::create(&work_dir.0, image, &programs, second)?;
+            installed::create(&work_dir.0, image, &programs, second, |_| Ok(()))?;
         }
         Devices::Installed(_) | Devices::Repaired | Devices::Blank(_) | Devices::Damaged(_) => {
             let programs = std_library::programs()?;

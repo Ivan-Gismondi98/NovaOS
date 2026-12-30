@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::time::Duration;
 
-use disk::Partition;
+use disk::{Direct, Partition};
 use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Label, Seed};
 use nova_fat::FatFileSystem;
@@ -30,6 +30,7 @@ use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Handle, Message, Received, wait_with};
 use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_WAIT, log_format};
+use nova_sealed_volume::Seal;
 use nova_vfs::{Error as FileError, FileSystem};
 
 #[global_allocator]
@@ -118,11 +119,16 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
         return Err(Error::Request);
     };
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
-    let mut disk = Partition(disk);
+    let content = &data[..received.length];
+    let mut disk = match kind {
+        owner::MOUNT if !content.is_empty() => {
+            Partition::sealed(disk, &Seal::decode(content).ok_or(Error::Request)?)?
+        }
+        _ => Partition::Plain(Direct(disk)),
+    };
     let is_new = matches!(kind, owner::PREPARE | owner::FORMAT);
     let files = if is_new {
-        let data = &data[..received.length];
-        let (new, label) = data.split_first_chunk::<NEW>().ok_or(Error::Request)?;
+        let (new, label) = content.split_first_chunk::<NEW>().ok_or(Error::Request)?;
         let [format, seed @ ..] = new;
         let label = Label::decode(label).ok_or(Error::Request)?;
         let format = Format::from_byte(*format).ok_or(Error::Request)?;
@@ -132,7 +138,7 @@ fn mount(owner: &Channel) -> Result<Files, Error> {
             nova_disk_format::format(disk, format, &label, seed, now)?;
         }
         Files::Prepared
-    } else if (kind, received.length) != (owner::MOUNT, 0) {
+    } else if kind != owner::MOUNT {
         return Err(Error::Request);
     } else if nova_filesystem::is_present(&mut disk)? {
         Files::Ext4(Box::new(Ext4FileSystem::mount(disk, now)?))

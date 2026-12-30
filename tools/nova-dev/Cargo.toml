@@ -31,6 +31,7 @@ nova-install-medium = { path = "../../boot/nova-install-medium" }
 nova-installer = { path = "../../boot/nova-installer" }
 nova-recovery = { path = "../../boot/nova-recovery" }
 nova-install-plan = { path = "../../boot/nova-install-plan" }
+nova-sealed-volume = { path = "../../storage/nova-sealed-volume" }
 nova-sdk = { path = "../nova-sdk" }
 nova-supervision = { path = "../../services/nova-supervision" }
 nova-system-image = { path = "../../boot/nova-system-image" }
