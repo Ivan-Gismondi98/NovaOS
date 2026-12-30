@@ -35,7 +35,6 @@ use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::memory::SharedMemory;
 use nova_rt::process::{Launch, Outcome, Process, Program};
-use nova_rt::queue::{self, Sender, Taker};
 use nova_rt::{CallError, MAX_WAIT, Rights};
 use nova_sealed_volume::Seal;
 use nova_volumes::external::Losses;
@@ -119,32 +118,25 @@ struct Service {
     kept: Option<Kept>,
 }
 
-/// Memoria e coda in cui un servizio annota i propri client, vedere `owner::MOUNT`.
+/// Memoria in cui un servizio annota i propri client, e quelli che lascia al successivo: vedere `owner::MOUNT`.
 struct Kept {
     board: SharedMemory,
-    taker: Taker,
-    sender: Sender,
+    clients: Option<Handle>,
 }
 
 impl Kept {
     fn new() -> Result<Self, CallError> {
-        let (taker, sender) = queue::create()?;
         let board = SharedMemory::new(saved::length(MAX_WAIT))?;
         Ok(Self {
             board,
-            taker,
-            sender,
+            clients: None,
         })
     }
 
-    /// Altri handle, per il servizio.
-    fn share(&self) -> Result<[Handle; 3], CallError> {
+    /// Handle per il servizio.
+    fn share(&mut self) -> Result<[Option<Handle>; 2], CallError> {
         let rights = Rights::READ | Rights::WRITE | Rights::TRANSFER;
-        Ok([
-            self.board.0.duplicate(rights)?,
-            self.taker.try_clone()?.0,
-            self.sender.try_clone()?.0,
-        ])
+        Ok([Some(self.board.0.duplicate(rights)?), self.clients.take()])
     }
 }
 
@@ -160,7 +152,7 @@ impl Service {
         (program, arguments): &(Program, [u64; 2]),
         disk: Channel,
         task: Task,
-        kept: Option<Kept>,
+        mut kept: Option<Kept>,
     ) -> Result<Self, CallError> {
         let [near, far] = Channel::pair()?;
         let launch = Launch {
@@ -193,13 +185,13 @@ impl Service {
                 (kind, NEW + label.len())
             }
         };
-        let shared = kept.as_ref().map(Kept::share).transpose()?;
-        let [board, taker, sender] = shared.map_or([None, None, None], |shared| shared.map(Some));
+        let shared = kept.as_mut().map(Kept::share).transpose()?;
+        let [board, clients] = shared.unwrap_or_default();
         let mut message = Message {
             protocol: owner::PROTOCOL,
             kind,
             data: &data[..length],
-            handles: [Some(disk.0), board, taker, sender],
+            handles: [Some(disk.0), board, clients, None],
         };
         near.send(&mut message, NOW)?;
         Ok(Self {
@@ -234,6 +226,18 @@ impl Service {
         };
         service.send(&mut message, NOW)?;
         Ok(near.0)
+    }
+
+    /// Client che il servizio ha lasciato al successivo prima di finire.
+    fn left_clients(&self) -> Option<Handle> {
+        let owner = self.owner.as_ref()?;
+        loop {
+            let received = owner.receive(&mut [0], NOW).ok()?;
+            if (received.protocol, received.kind) == (owner::PROTOCOL, owner::CLIENTS) {
+                let [clients, ..] = received.handles;
+                return clients;
+            }
+        }
     }
 
     /// Esito, se il servizio è finito.
@@ -510,8 +514,9 @@ impl Manager {
             let state = entry.describe().state;
             // Se non può ripartire i canali dei client si chiudono.
             if matches!(entry.phase, Phase::Paused(_))
-                && let Some(kept) = service.kept.take()
+                && let Some(mut kept) = service.kept.take()
             {
+                kept.clients = service.left_clients();
                 self.waiting.push(Waiting {
                     volume: id,
                     can_change: service.can_change,

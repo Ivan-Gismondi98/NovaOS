@@ -122,17 +122,14 @@ fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
     let mut data = [0; NEW + Label::MAX_LENGTH];
     let received = owner.receive(&mut data, None);
     let received = received.map_err(|_| Error::Request)?;
-    let (owner::PROTOCOL, kind, [Some(disk), board, taker, sender]) =
+    let (owner::PROTOCOL, kind, [Some(disk), board, clients, None]) =
         (received.protocol, received.kind, received.handles)
     else {
         return Err(Error::Request);
     };
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let content = &data[..received.length];
-    let keeper = match (board, taker, sender) {
-        (Some(board), Some(taker), Some(sender)) => Keeper::new(board, taker, sender),
-        _ => None,
-    };
+    let keeper = board.and_then(|board| Keeper::new(board, clients, owner));
     let mut disk = match kind {
         owner::MOUNT if !content.is_empty() => {
             Partition::sealed(disk, &Seal::decode(content).ok_or(Error::Request)?)?
