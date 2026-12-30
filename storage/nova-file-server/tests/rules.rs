@@ -8,7 +8,7 @@ use std::rc::Rc;
 use nova_file_protocol::{
     Access, Bytes, Error, Lock, Options, Reply, Request, Scope, Transfer, entries,
 };
-use nova_file_server::{Client, MAX_LOCKS, MAX_OPEN, Memory, Outcome, Server};
+use nova_file_server::{ASSURED, Client, MAX_ALL, MAX_LOCKS, MAX_OPEN, Memory, Outcome, Server};
 use nova_filesystem::{Disk, DiskError, Ext4FileSystem, SECTOR};
 use nova_vfs::{Error as FileError, FileSystem, Kind, Position};
 
@@ -535,6 +535,36 @@ fn open_files_have_a_limit() {
     assert_eq!(other.try_open(Options::READ, "altro"), NOT_FOUND);
     user.succeed(Request::Close { file: files[5] });
     assert_eq!(user.open(Options::READ, "file"), files[5]);
+}
+
+#[test]
+fn many_clients_share_a_larger_limit() {
+    let (server, _, mut user) = start();
+    user.open(CREATE, "file");
+    let mut users: Vec<_> = (0..MAX_ALL / MAX_OPEN)
+        .map(|_| User::new(&server))
+        .collect();
+    let mut total = 1;
+    for user in &mut users {
+        while total < MAX_ALL
+            && matches!(user.try_open(Options::READ, "file"), Reply::Opened { .. })
+        {
+            total += 1;
+        }
+    }
+    assert_eq!(total, MAX_ALL);
+    // Chi ne ha pochi può ancora aprirne.
+    for _ in 1..ASSURED {
+        user.open(Options::READ, "file");
+    }
+    assert_eq!(
+        user.try_open(Options::READ, "file"),
+        Reply::Error(Error::Limit)
+    );
+    server
+        .borrow_mut()
+        .disconnect(users.pop().expect("client").client);
+    user.open(Options::READ, "file");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Thread
 
-Le scelte e i motivi sono nella [decisione 0008](../decisions/0008-thread-e-scheduler.md).
+Le scelte e i motivi sono nella [decisione 0008](../decisions/0008-thread-e-scheduler.md). I thread possono essere 1024 in tutto il computer, vedere la [decisione 0330](../decisions/0330-programmi-con-molti-thread.md).
 
 ## Stati
 

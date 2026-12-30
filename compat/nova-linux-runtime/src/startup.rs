@@ -10,9 +10,12 @@ use nova_program::startup::{Kind, MAX_LENGTH, receive};
 use nova_rt::ipc::{Channel, Handle};
 use nova_rt::memory::SharedMemory;
 use nova_rt::pipe::{Reader, Writer};
+use nova_rt::process::Program;
 
+use crate::consoles;
 use crate::files::Source;
 use crate::link::Carried;
+use crate::processes::TRANSLATOR;
 
 pub(crate) struct Environment {
     pub(crate) arguments: Vec<Vec<u8>>,
@@ -36,6 +39,10 @@ pub(crate) struct Environment {
     pub(crate) shared: Option<SharedMemory>,
     /// Finestra con cui l'utente sceglie un file, se questo processo deve solo attenderla. Vedere `dialogs`.
     pub(crate) chooser: Option<Channel>,
+    /// Terminale di cui questo processo deve solo occuparsi. Vedere `consoles`.
+    pub(crate) console: Option<Channel>,
+    /// Il programma da eseguire nei processi che questo avvierà.
+    pub(crate) translator: Option<Program>,
     /// Vedere `Link::receive`.
     pub(crate) signals: Vec<Handle>,
     /// Ingresso, uscita ed errori.
@@ -59,6 +66,8 @@ impl Environment {
             terminal: None,
             shared: None,
             chooser: None,
+            console: None,
+            translator: None,
             streams: [const { Source::Null }; 3],
         };
         let mut buffer = [0; MAX_LENGTH];
@@ -110,6 +119,12 @@ impl Environment {
                 }
                 Kind::Service if data == nova_file_choice::SERVICE.as_bytes() => {
                     environment.chooser = Some(Channel(handle?));
+                }
+                Kind::Service if data == consoles::SERVICE.as_bytes() => {
+                    environment.console = Some(Channel(handle?));
+                }
+                Kind::Service if data == TRANSLATOR.as_bytes() => {
+                    environment.translator = Some(Program(handle?));
                 }
                 // Il programma non saprebbe usare gli altri servizi di NOVA OS.
                 Kind::Part | Kind::Service => {}

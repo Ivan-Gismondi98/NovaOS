@@ -155,6 +155,11 @@ impl Screen {
         events
     }
 
+    /// Quando [`Self::events`] può cambiare senza un avviso.
+    pub(crate) fn next(&self) -> Option<Duration> {
+        self.0.borrow().server.next_time()
+    }
+
     pub(crate) fn waited(&self, waited: &mut Vec<Waited>) {
         waited.push(Waited::Display(Rc::clone(&self.0.borrow().display)));
     }
@@ -167,7 +172,7 @@ impl State {
 
     /// Elabora gli eventi già arrivati. `changed` diventa vero se altri thread potrebbero attenderli.
     fn update(&mut self, changed: &Cell<bool>) {
-        if self.move_texts() {
+        if self.move_texts() | self.server.advance(nova_rt::now()) {
             changed.set(true);
         }
         while let Some((window, event)) = self.postponed.pop_front() {

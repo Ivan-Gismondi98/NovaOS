@@ -30,14 +30,14 @@ Il traduttore verifica comunque ogni indirizzo ricevuto: uno sbagliato diventa l
 
 | Gruppo | Chiamate | Limiti |
 |---|---|---|
-| File aperti | `open`, `openat`, `creat`, `close`, `close_range`, `read`, `readv`, `pread64`, `preadv`, `preadv2`, `write`, `writev`, `pwrite64`, `pwritev`, `pwritev2`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 64 file aperti insieme per cartella concessa. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. Un elenco di parti si trasferisce per intero solo con i file; altrove passa la prima, e il programma ripete la chiamata. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
+| File aperti | `open`, `openat`, `creat`, `close`, `close_range`, `read`, `readv`, `pread64`, `preadv`, `preadv2`, `write`, `writev`, `pwrite64`, `pwritev`, `pwritev2`, `lseek`, `truncate`, `ftruncate`, `fallocate`, `fsync`, `fdatasync`, `sync`, `dup`, `dup2`, `dup3`, `pipe`, `pipe2`, `poll`, `ppoll`, `select`, `pselect6`, `fcntl`, `flock`, `ioctl` | 1024 file aperti insieme. [Blocchi](../decisions/0233-blocchi-sui-file.md) con `fcntl` e `flock`: un'attesa circolare non si riconosce, e `flock` su un file ricevuto da un altro programma dà `ENOLCK`. Un elenco di parti si trasferisce per intero solo con i file; altrove passa la prima, e il programma ripete la chiamata. `fallocate` vale solo per la memoria senza nome, altrimenti dà `EOPNOTSUPP`: le librerie C occupano lo spazio scrivendo. `ioctl` vale solo per le prese, il [terminale](terminale.md) e il [suono](#suono) |
 | Attese su molti file | `epoll_create`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `epoll_pwait`, `epoll_pwait2`, `eventfd`, `eventfd2`, `timerfd_create`, `timerfd_settime`, `timerfd_gettime`, `inotify_init`, `inotify_init1`, `inotify_add_watch`, `inotify_rm_watch` | Con `EPOLLET` un evento già comunicato può ripetersi. Ogni scrittura in un `eventfd` è una novità, anche senza letture. Per `inotify` vedere [File osservati](#file-osservati) |
 | Prese | `socket`, `socketpair`, `connect`, `bind`, `listen`, `accept`, `accept4`, `sendto`, `sendmsg`, `sendmmsg`, `recvfrom`, `recvmsg`, `shutdown`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt` | TCP e UDP, vedere [Rete](#rete). Tra programmi dello stesso computer solo flussi, coppie già collegate e prese con un nome della stessa applicazione, vedere [Programmi che collaborano](#programmi-che-collaborano), e la presa delle [finestre](#finestre) |
 | Cartelle | `stat`, `lstat`, `fstat`, `newfstatat`, `statx`, `access`, `faccessat`, `faccessat2`, `getdents64`, `getcwd`, `chdir`, `fchdir`, `mkdir`, `mkdirat`, `rmdir`, `unlink`, `unlinkat`, `rename`, `renameat`, `renameat2`, `readlink`, `readlinkat`, `link`, `linkat`, `symlink`, `symlinkat`, `statfs`, `fstatfs` | I dischi non hanno collegamenti: crearne uno dà `EPERM`. `statfs` indica lo spazio del disco |
 | Permessi e date | `chmod`, `fchmod`, `fchmodat`, `umask`, `utimensat`, `fadvise64` | Accettate senza effetto |
 | Attributi dei file | `listxattr`, `getxattr`, `setxattr`, `removexattr` e le varianti con `l` e `f` | L'elenco è sempre vuoto, il resto dà `EOPNOTSUPP`, come su un disco che non li conosce |
 | Memoria | `mmap`, `munmap`, `mprotect`, `mremap`, `madvise`, `brk`, `memfd_create` | Di un file di una cartella si ottiene una copia: le modifiche condivise danno `ENODEV`. La memoria di `memfd_create`, e quella condivisa senza file, è la stessa in tutti i processi che la ricevono. Mai scrivibile ed eseguibile insieme: l'errore è `EACCES` |
-| Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio |
+| Tempo | `clock_gettime`, `clock_getres`, `gettimeofday`, `time`, `nanosleep`, `clock_nanosleep` | Data, tempo dall'avvio. Vedere [Ora](#ora) |
 | Processo | `exit`, `exit_group`, `getpid`, `gettid`, `getppid`, `getuid`, `getgid`, `geteuid`, `getegid`, `getresuid`, `getresgid`, `arch_prctl`, `prctl`, `set_tid_address`, `set_robust_list`, `sched_yield`, `sched_getaffinity`, `sysinfo`, `getrusage`, `uname`, `getrlimit`, `prlimit64`, `getrandom` | Numeri fittizi per processo e utente. La memoria del computer è quella che il programma può usare, o 128 MiB liberi se non ha un limite. `getrusage` non distingue il tempo del sistema e risponde zero per il solo thread e per i programmi avviati |
 | Altri programmi | `fork`, `vfork`, `clone` con gli stessi effetti, `execve`, `wait4`, `setsid`, `getsid`, `setpgid`, `getpgid`, `getpgrp` | Gli script indicano nella prima riga il programma che li legge. `clone3` e `pidfd_open` danno `ENOSYS`: le librerie C usano le chiamate precedenti |
 | Thread | `clone` con memoria, file e segnali in comune, `futex` per attese, risvegli, anche con una modifica, spostamenti e gruppi | Nessun blocco con priorità ereditata. `execve` riesce solo con un thread, o dopo `vfork` |
@@ -51,6 +51,12 @@ Differenze da ricordare:
 - i file messi in memoria si copiano per intero, anche se poi se ne usa poco;
 - lo stack è di 1 MiB e non cresce;
 - un accesso vietato termina sempre il programma.
+
+## Ora
+
+Un programma può chiedere l'ora migliaia di volte al secondo. Come Linux, il traduttore gli dà una piccola libreria, il vDSO, che la libreria C trova da sola: contiene `clock_gettime`, `gettimeofday` e `time`, e chiede l'ora al kernel senza passare dalla traduzione e senza attendere gli altri thread. La costruisce [`clock.rs`](../../compat/nova-linux-abi/src/clock.rs). Un programma che non la usa ottiene le stesse risposte dalle chiamate ordinarie.
+
+La libreria occupa due pagine: una di codice e una, che il programma può solo leggere, con gli indirizzi delle funzioni vere. Un processo creato con `fork` riceve la copia e vi scrive i propri.
 
 ## Segnali
 
@@ -74,6 +80,8 @@ I processi di una stessa applicazione possono dividersi il lavoro, come fanno RS
 - `SO_PEERCRED` e `SO_PASSCRED` dicono quale processo invia.
 - Un `futex` in memoria condivisa vale tra processi diversi.
 - Nessuno può raggiungere un processo di un'altra applicazione: servono file aperti ricevuti da chi li ha già.
+- Il traduttore da avviare in ogni nuovo processo passa da un processo all'altro. Il kernel ne tiene una copia per applicazione: una per processo finirebbe lo [spazio per i programmi](../kernel/messaggi.md).
+- Programma, librerie e altri file grandi del pacchetto stanno in memoria una volta sola, anche se li usano più processi: vedere la decisione [0327](../decisions/0327-codice-in-comune-tra-i-processi.md).
 
 ## Copia di un processo
 
@@ -99,7 +107,7 @@ Un programma usa la rete solo se chi lo avvia gli consegna un canale verso il [s
 
 Limiti:
 
-- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 191 in tutto: con una ventina di processi insieme `fork` può rispondere `EMFILE`;
+- ogni processo usa un canale per ogni cartella concessa, e il servizio dei file ne serve 511 in tutto: con una cinquantina di processi insieme `fork` può rispondere `EMFILE`;
 - una presa con un nome vale solo per i flussi; chi è stato avviato prima di `bind`, chi ha avviato il processo e le altre applicazioni trovano il file, ma la connessione è rifiutata;
 - prese di rete ed `epoll` appartengono a un solo processo: quelli avviati e le copie create con `fork` non li ricevono. Di un `eventfd` ricevono una copia, che poi cambia da sola;
 - la porta locale scelta con `bind` prima di `connect` si ignora;
@@ -108,7 +116,7 @@ Limiti:
 
 ## File
 
-Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, [`/dev/dsp`](#suono), se c'è il servizio audio, `/dev/null`, `/dev/zero`, `/dev/nova/memoria`, se chi avvia il programma gli consegna una memoria condivisa, `/dev/random` e `/dev/urandom`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
+Il programma vede solo le cartelle ricevute, nei percorsi scelti da chi lo avvia; la radice elenca queste e nient'altro. Esistono in più `/dev/tty`, se c'è un terminale, `/dev/ptmx` per [crearne uno](terminale.md#terminali-creati-da-un-programma), [`/dev/dsp`](#suono), se c'è il servizio audio, `/dev/null`, `/dev/zero`, `/dev/nova/memoria`, se chi avvia il programma gli consegna una memoria condivisa, `/dev/random` e `/dev/urandom`. Ogni file sembra leggibile, modificabile ed eseguibile: decide poi il servizio dei file.
 
 Di sé stesso, e di nessun altro, un programma trova:
 
@@ -185,7 +193,7 @@ Limiti:
 - un menu non può uscire dalla finestra: si sposta o si accorcia;
 - le finestre appartengono al processo che si è collegato, non a quelli che avvia;
 - se il servizio grafico si interrompe, il programma perde la connessione;
-- la forma del puntatore è una di quelle di NOVA OS.
+- la forma del puntatore è una di quelle di NOVA OS. Chi ne anima uno proprio riceve lo stesso il ritmo di uno schermo.
 
 ## Prove
 

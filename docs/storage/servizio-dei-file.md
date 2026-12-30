@@ -34,8 +34,9 @@ Un file eliminato resta utilizzabile per chi lo ha già aperto e libera lo spazi
 
 | Risorsa | Limite |
 |---|---|
-| File aperti per canale | 64 |
-| Canali serviti insieme | 191 |
+| File aperti per canale | 1024, quanti ne può avere un programma per Linux |
+| File aperti da tutti insieme | 8192. Chi ne ha meno di 64 può aprirne comunque |
+| Canali serviti insieme | 511 |
 | Blocchi per canale | 128 |
 | Percorso | 960 byte |
 | Memoria condivisa | Una per canale, fino a 4 MiB |

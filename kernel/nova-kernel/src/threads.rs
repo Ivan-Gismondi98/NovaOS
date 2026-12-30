@@ -19,7 +19,7 @@ use crate::process::Process;
 use crate::sync::Semaphore;
 use crate::time;
 
-pub(crate) const MAX_THREADS: usize = 256;
+pub(crate) const MAX_THREADS: usize = 1024;
 pub(crate) const STACK_SIZE: u64 = 64 * 1024;
 
 /// Che cosa interrompe il programma di un thread, vedere `Call::InterruptProgram`.

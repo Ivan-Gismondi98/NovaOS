@@ -64,7 +64,7 @@ permesso = documenti: Aprire i tuoi file
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
 | `terminale` | `sì` se l'applicazione si usa da riga di comando: si apre in [RustyTerminal](rustyterminal.md). Vale solo con `ambiente = linux` |
 | `finestre` | `sì` se l'applicazione apre [finestre proprie](../compat/programmi-linux.md#finestre). Vale solo con `ambiente = linux`, e mai insieme a `terminale` |
-| `memoria` | MiB che un'applicazione con `finestre = sì` o `terminale = sì` può usare, da 128 a 2048. Vale solo con `ambiente = linux`. Senza, 128. Se non sono liberi l'applicazione non si apre. RustyStore e le Impostazioni li mostrano prima di installare |
+| `memoria` | MiB che un'applicazione con `finestre = sì` o `terminale = sì` può usare, da 128 a 4096. Vale solo con `ambiente = linux`. Senza, 128. Se non sono liberi l'applicazione non si apre. RustyStore e le Impostazioni li mostrano prima di installare |
 | `motore` | `sì` se l'applicazione disegna pagine web con un [motore isolato](../browser/nova-browser.md#che-cosa-può-fare-il-programma), nella cartella `motore` del pacchetto. Non vale con `ambiente = linux` |
 | `permesso` | Risorsa richiesta e motivo, vedere [Permessi](../services/permessi.md). Si può ripetere |
 

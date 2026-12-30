@@ -7,8 +7,9 @@ use core::ops::Range;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::{ptr, slice};
 
+use crate::clocks;
 use crate::shared::{PROGRAM_END, View};
-use nova_linux_abi::{Access, Action, Area, Areas, Errno, MAX_PATH, PAGE, round_up};
+use nova_linux_abi::{Access, Action, Area, Areas, Errno, MAX_PATH, PAGE, clock_library, round_up};
 use nova_rt::placed::{place, protect, remove};
 use nova_rt::{PLACED_START, PlacedAccess};
 
@@ -25,12 +26,19 @@ pub(crate) const READ_WRITE: Access = Access {
     execute: false,
 };
 
+pub(crate) const READ: Access = Access {
+    write: false,
+    ..READ_WRITE
+};
+
 pub(crate) struct Memory {
     pub(crate) areas: Areas,
     /// Memoria che cresce con `brk`, subito dopo il programma.
     heap: Range<u64>,
     /// Parti in cui vede un file in memoria. Le altre sono solo di questo processo.
     pub(crate) views: Vec<View>,
+    /// Prima delle due pagine della libreria che legge l'ora, vedere [`Self::add_clock`].
+    clock: u64,
 }
 
 pub(crate) fn encode(access: Access) -> PlacedAccess {
@@ -71,6 +79,7 @@ impl Memory {
             areas: Areas::new(PLACED_START..end),
             heap: 0..0,
             views: Vec::new(),
+            clock: 0,
         }
     }
 
@@ -78,9 +87,15 @@ impl Memory {
     pub(crate) fn to_words(&self) -> Vec<u64> {
         let limits = self.areas.limits();
         let count = self.views.len() as u64;
-        let mut words = vec![limits.end, self.heap.start, self.heap.end, count];
+        let mut words = vec![
+            limits.end,
+            self.heap.start,
+            self.heap.end,
+            self.clock,
+            count,
+        ];
         for view in &self.views {
-            words.extend([view.range.start, view.range.end]);
+            words.extend([view.range.start, view.range.end | u64::from(view.is_fixed)]);
         }
         for area in self.areas.all() {
             let access = area.access.protection() | u64::from(area.is_present) << 3;
@@ -90,7 +105,7 @@ impl Memory {
     }
 
     pub(crate) fn from_words(words: &[u64]) -> Option<Self> {
-        let (&[end, heap_start, heap_end, count], rest) = words.split_first_chunk()?;
+        let (&[end, heap_start, heap_end, clock, count], rest) = words.split_first_chunk()?;
         let count = usize::try_from(count).ok()?.checked_mul(2)?;
         let (views, areas) = rest.split_at_checked(count)?;
         let views = views.as_chunks().0.iter();
@@ -104,11 +119,40 @@ impl Memory {
         Some(Self {
             areas: Areas::from_areas(PLACED_START..end, areas.collect::<Option<_>>()?)?,
             heap: heap_start..heap_end,
+            clock,
             // Continua a vedere ciò che vedeva l'altro.
             views: views
-                .map(|&[start, end]| View::copied(start..end))
+                .map(|&[start, end]| View::copied(start..end & !1, end & 1 != 0))
                 .collect(),
         })
+    }
+
+    /// Aggiunge la libreria che legge l'ora, e ne restituisce l'indirizzo.
+    pub(crate) fn add_clock(&mut self) -> Result<u64, Errno> {
+        let start = self.areas.find_free(2 * PAGE);
+        let start = start.map_err(|_| Errno::NoMemory)?;
+        let code = start..start + PAGE;
+        self.add(code.start..code.end + PAGE, READ_WRITE)?;
+        self.write(start, PAGE)?.copy_from_slice(&clock_library());
+        let access = Access {
+            execute: true,
+            ..READ
+        };
+        self.protect(&code, access)?;
+        self.clock = start;
+        self.connect_clock()?;
+        Ok(start)
+    }
+
+    /// Indica alla libreria le funzioni di questo processo. Quelle di un altro, di cui questo è una copia, sono altrove.
+    pub(crate) fn connect_clock(&mut self) -> Result<(), Errno> {
+        if self.clock == 0 {
+            return Ok(());
+        }
+        let page = self.clock + PAGE..self.clock + 2 * PAGE;
+        self.protect(&page, READ_WRITE)?;
+        self.write_words(page.start, &clocks::addresses())?;
+        self.protect(&page, READ)
     }
 
     pub(crate) fn start_heap(&mut self, address: u64) {
@@ -162,6 +206,9 @@ impl Memory {
     }
 
     pub(crate) fn protect(&mut self, range: &Range<u64>, access: Access) -> Result<(), Errno> {
+        if access.write {
+            self.copy_fixed(range)?;
+        }
         let actions = self.areas.protect(range, access).ok_or(Errno::NoMemory)?;
         self.apply(actions)
     }

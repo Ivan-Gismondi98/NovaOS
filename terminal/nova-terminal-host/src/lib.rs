@@ -74,6 +74,8 @@ pub struct Host {
     is_ready: bool,
     /// Il primo programma la segnala al posto di chi lo ha avviato, che non ne ha bisogno.
     inbox: Event,
+    /// Chi mostra l'uscita è in ritardo: i programmi che scrivono attendono.
+    is_held: bool,
 }
 
 impl Host {
@@ -91,6 +93,7 @@ impl Host {
             ready: pipe::create()?,
             is_ready: false,
             inbox: Event::new()?,
+            is_held: false,
         })
     }
 
@@ -105,6 +108,21 @@ impl Host {
             output: self.writer.try_clone()?,
             token,
         })
+    }
+
+    /// Aggiunge un programma che ha già l'altro capo del canale. Il primo che si dà un numero con
+    /// [`nova_terminal_client::Terminal::reserve`] diventa il gruppo in primo piano.
+    pub fn accept(&mut self, channel: Channel) -> Result<(), CallError> {
+        if self.clients.len() >= MAX_CLIENTS {
+            return Err(CallError::Limit);
+        }
+        self.clients.push(channel);
+        Ok(())
+    }
+
+    /// Se vero, [`Self::serve`] risponde ai programmi ma non prende ciò che scrivono.
+    pub fn hold_output(&mut self, is_held: bool) {
+        self.is_held = is_held;
     }
 
     /// Il primo programma è partito.
@@ -153,7 +171,7 @@ impl Host {
 
     /// Oggetti da attendere. Cambiano dopo ogni [`Self::serve`].
     pub fn handles(&self) -> impl Iterator<Item = &Handle> {
-        let output = (!self.terminal.is_paused()).then_some(&self.output.0);
+        let output = (!self.is_held && !self.terminal.is_paused()).then_some(&self.output.0);
         let first = self.first().map(|member| &member.process().0);
         let clients = self.clients.iter().map(|client| &client.0);
         output.into_iter().chain(first).chain(clients)
@@ -417,7 +435,7 @@ impl Host {
     fn take_output(&mut self) {
         let mut buffer = [0; 1024];
         let mut total = 0;
-        while total < OUTPUT && !self.terminal.is_paused() {
+        while total < OUTPUT && !self.is_held && !self.terminal.is_paused() {
             match self.output.try_read(&mut buffer) {
                 Ok(count) if count > 0 => {
                     self.terminal.write(&buffer[..count]);
