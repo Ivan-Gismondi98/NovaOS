@@ -11,7 +11,7 @@ use std::process::Command;
 use crate::Error;
 use crate::desktop;
 use crate::scenario::{Devices, Processor, Scenario};
-use crate::vm::{memory, option_value};
+use crate::vm::{memory, needs_isolation, option_value};
 
 /// Inizio del nome degli scenari. Il kernel riceve il resto, uguale a quello della stessa prova su x86-64.
 pub(crate) const PREFIX: &str = "arm64-";
@@ -54,13 +54,15 @@ pub(crate) fn qemu_args(
     };
     let mut args = Vec::new();
     let mut add = |name: &str, value: String| args.extend([name.into(), value.into()]);
-    let machine = if scenario.processor == Processor::Modern {
+    let mut machine = String::from("virt,gic-version=3");
+    if scenario.processor == Processor::Modern {
         // Il firmware e il kernel partono al livello di eccezione 2, come su molti computer reali.
-        "virt,gic-version=3,virtualization=on"
-    } else {
-        "virt,gic-version=3"
-    };
-    add("-machine", machine.into());
+        machine.push_str(",virtualization=on");
+    }
+    if needs_isolation(scenario.devices) {
+        machine.push_str(",iommu=smmuv3");
+    }
+    add("-machine", machine);
     add("-accel", "tcg".into());
     let model = match scenario.processor {
         // Senza le protezioni recenti, ma al sicuro da Meltdown.

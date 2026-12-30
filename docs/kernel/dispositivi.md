@@ -82,16 +82,17 @@ Se nemmeno questo è possibile, e il dispositivo ha avuto accesso alla memoria:
 
 ## Isolamento della memoria
 
-Se il computer ha unità Intel VT-d o AMD-Vi adatte, il kernel le attiva all'avvio e lo scrive sulla seriale. Possono essere più di una, ognuna per una parte dei dispositivi. Da quel momento:
+Se il computer ha unità Intel VT-d, AMD-Vi o, su [ARM64](arm64.md), Arm SMMUv3 adatte, il kernel le attiva all'avvio e lo scrive sulla seriale. Possono essere più di una, ognuna per una parte dei dispositivi. Da quel momento:
 
 - un dispositivo raggiunge soltanto la memoria che il suo driver ha ottenuto con `MapDeviceMemory` o collegato con `AttachMemory`;
 - un dispositivo che nessuno usa non raggiunge nulla, tranne la scheda grafica: finché mostra l'immagine del firmware raggiunge le aree che questo le ha riservato, mai la memoria del kernel o dei programmi;
 - un interrupt arriva solo se è stato assegnato, e solo dal dispositivo a cui è stato assegnato;
+- su ARM64 un interrupt è una scrittura in memoria come le altre: ogni dispositivo raggiunge anche la pagina del controller in cui si inviano, e il controller scarta quelli non assegnati a lui;
 - a fine uso l'accesso termina prima che la memoria torni disponibile.
 
 Gli accessi rifiutati compaiono sulla seriale alla fine dell'uso, con dispositivo e indirizzo. Per ora non fermano il driver.
 
-L'isolamento resta spento, e il kernel lo segnala, se le unità mancano, se non controllano tutti i dispositivi o se a una manca una funzione necessaria. Per Intel sono la coda dei comandi e il controllo degli interrupt; per AMD il comando che scarta tutte le copie delle tabelle. In questi casi un driver con il diritto `USE_MEMORY` può far leggere e scrivere al dispositivo tutta la memoria, kernel compreso: va concesso solo a driver fidati.
+L'isolamento resta spento, e il kernel lo segnala, se le unità mancano, se non controllano tutti i dispositivi o se a una manca una funzione necessaria. Per Intel sono la coda dei comandi e il controllo degli interrupt; per AMD il comando che scarta tutte le copie delle tabelle; per Arm le tabelle del primo stadio, la tabella dei dispositivi a due livelli e la lettura attraverso la cache dei processori. In questi casi un driver con il diritto `USE_MEMORY` può far leggere e scrivere al dispositivo tutta la memoria, kernel compreso: va concesso solo a driver fidati.
 
 ## Dove si trova
 
@@ -99,8 +100,8 @@ L'isolamento resta spento, e il kernel lo segnala, se le unità mancano, se non 
 |---|---|
 | `kernel/nova-pci` | Configurazione, regioni, interrupt, ripristino e alloggiamenti, senza `unsafe` |
 | `kernel/nova-kernel`: `device.rs` | Uso esclusivo, interrupt e rilascio. In `device/slots.rs`, dispositivi collegati e tolti |
-| `kernel/nova-iommu` | Formati e tabelle di Intel VT-d e AMD-Vi, senza `unsafe` |
-| `kernel/nova-kernel`: `isolation.rs` | Memoria e interrupt concessi. In `isolation/`, i registri di Intel e AMD |
+| `kernel/nova-iommu` | Formati e tabelle di Intel VT-d, AMD-Vi e Arm SMMUv3, senza `unsafe` |
+| `kernel/nova-kernel`: `isolation.rs` | Memoria e interrupt concessi. In `isolation/`, i registri di Intel, AMD e Arm |
 | `kernel/nova-kernel`: `memory.rs` | Registri e memoria condivisa nei processi |
 | `userland/nova-rt`: `device.rs` | Funzioni per i driver |
 | `drivers/nova-registers` | Lettura e scrittura dei registri e della memoria condivisa |
@@ -136,7 +137,7 @@ In QEMU, scenario `dispositivi`:
 - programma che termina, o viene fermato, con richieste in corso: il successivo trova il dispositivo ripristinato e nessuna pagina manca;
 - dispositivo senza ripristino, che non viene più concesso, o con l'isolamento viene usato da un altro programma.
 
-Lo scenario `iommu` ripete queste prove con l'isolamento attivo, dopo aver controllato che un driver non riesca a far scrivere il dispositivo in una pagina altrui. `iommu-amd` controlla le stesse regole su un dispositivo collegato direttamente: l'unità AMD di QEMU 8.2 non distingue quelli oltre un collegamento tra bus. `iommu-riservata` controlla le aree riservate alla scheda grafica. `iommu` fallisce se si toglie l'unità, se le tabelle consentono pagine in più o se un interrupt risulta di un altro dispositivo.
+Lo scenario `iommu` ripete queste prove con l'isolamento attivo, dopo aver controllato che un driver non riesca a far scrivere il dispositivo in una pagina altrui. `iommu-amd` controlla le stesse regole su un dispositivo collegato direttamente: l'unità AMD di QEMU 8.2 non distingue quelli oltre un collegamento tra bus. `arm64-iommu` ripete quelle di `iommu` con l'unità Arm. `iommu-riservata` controlla le aree riservate alla scheda grafica. `iommu` fallisce se si toglie l'unità, se le tabelle consentono pagine in più o se un interrupt risulta di un altro dispositivo.
 
 Entrambi riescono anche con il kernel ottimizzato e con 1 e 8 processori. `dispositivi` fallisce se si tolgono la protezione della tabella, il ripristino, l'esclusione dei registri dalle copie del kernel o la separazione tra pagine del dispositivo e del processo.
 
