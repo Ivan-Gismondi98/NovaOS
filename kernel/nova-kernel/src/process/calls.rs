@@ -6,6 +6,7 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use nova_abi::{
@@ -50,6 +51,11 @@ pub(super) fn handle(call: SystemCall) -> u64 {
     }
     if number == Call::ExitThread {
         threads::leave_program();
+    }
+    if !number.is_open_to_confined()
+        && threads::with_current_program(|process| process.is_confined.load(Ordering::SeqCst))
+    {
+        return encode(Err(CallError::Rights));
     }
     encode(threads::with_current_program(|process| match number {
         // Già gestite: non possono terminare qui, dove il processo è in uso.
@@ -249,6 +255,7 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         Call::CreatePages => process.create_pages(),
         Call::PlacePages => process.place_pages(first),
         Call::SealPages => process.seal_pages(first),
+        Call::Confine => process.confine(),
         Call::CreateProgram => process.create_program(first, second),
         Call::Date => time::date().ok_or(CallError::Unavailable),
         Call::CorrectDate => match process.object(first, Rights::WRITE)? {
@@ -642,7 +649,31 @@ impl Process {
             drop(handles);
             return Err(CallError::Limit);
         }
+        // Una chiamata iniziata prima del recinto può finire dopo.
+        if self.is_confined.load(Ordering::SeqCst) && !capability.object().is_open_to_confined() {
+            drop(handles);
+            return Err(CallError::Rights);
+        }
         Ok(handles.insert(capability)?)
+    }
+
+    fn confine(&self) -> Result<u64, CallError> {
+        let removed = {
+            let mut handles = self.handles.lock();
+            // I suoi registri resterebbero raggiungibili anche senza l'handle.
+            let uses_a_device = handles
+                .objects()
+                .any(|object| matches!(object, Object::Control(_)));
+            if uses_a_device {
+                return Err(CallError::Busy);
+            }
+            let removed = handles.remove_unless(Object::is_open_to_confined)?;
+            self.is_confined.store(true, Ordering::SeqCst);
+            removed
+        };
+        // Fuori dal blocco: eliminare una capability può risvegliare altri thread.
+        drop(removed);
+        Ok(0)
     }
 
     fn duplicate(&self, handle: u64, rights: u64) -> Result<u64, CallError> {

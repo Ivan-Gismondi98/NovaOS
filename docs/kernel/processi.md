@@ -21,6 +21,7 @@ Scritti prima del codice, come chiede la specifica (cap. 6.7). Ogni invariante h
 | P-11 | Nessun dato del kernel o di altri processi resta nei registri o nelle pagine consegnate | `Registers`; `Normal` per le pagine |
 | P-12 | Un processo ritrova i propri registri vettoriali e non vede quelli di altri; le istruzioni che usano registri non salvati dal kernel sono disabilitate | `KeepVectors`; `ExtendedRegisters`, `WideRegisters` |
 | P-13 | Sui processori esposti a Meltdown, le tabelle di un processo non contengono dati del kernel o di altri | Scenario `difese` |
+| P-14 | Un processo che ha rinunciato ai permessi non li riottiene in alcun modo | `Confined` nello scenario `messaggi` |
 
 ## Memoria
 
@@ -114,6 +115,19 @@ Una pagina non ancora usata è solo prenotata: la tabella ne conserva i permessi
 Con l'opzione `COPY_PLACED` un nuovo processo parte con una copia di quest'area di chi lo avvia. Serve a realizzare `fork`. Vale solo tra processi con `CAN_PLACE`; il programma avviato è quello indicato, e il resto della memoria è il suo. Le pagine restano in comune fino alla prima modifica, e quelle da condividere per sempre. La copia avviene a gruppi di 64 pagine: se nel frattempo altri thread la modificano può contenerne solo una parte.
 
 Senza l'opzione i permessi del codice restano quelli del file, e `syscall` termina il programma come ogni istruzione non valida.
+
+## Rinuncia ai permessi
+
+Con `Confine` un processo si chiude in un recinto, per sempre e con tutti i suoi thread. Serve a chi deve leggere dati non fidati, come una pagina web: prima si prepara, poi rinuncia a ciò che non gli occorre più. Il motivo è nella decisione [0336](../decisions/0336-rinuncia-ai-permessi.md).
+
+| Perde | Conserva |
+|---|---|
+| Canali, quindi file, rete, finestre, audio e ogni altro servizio | Eventi, code e flussi |
+| Avvio e controllo dei programmi | Thread propri |
+| Dispositivi, porte e memoria condivisa per i dispositivi | Memoria propria e [pagine da condividere](memoria-condivisa.md#pagine-da-condividere) |
+| Data, profilo e sospensione del computer | Lettura della data, numeri casuali, registro |
+
+Gli handle esclusi spariscono e le chiamate escluse rispondono `Rights`. Un oggetto escluso non entra neanche attraverso una coda. La memoria già tra gli indirizzi del processo resta dov'è. Chi sta usando un dispositivo riceve `Busy`.
 
 ## Fine di un processo
 

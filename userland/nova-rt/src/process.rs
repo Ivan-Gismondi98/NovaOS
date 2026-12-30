@@ -130,6 +130,13 @@ pub fn watch_memory(event: &Event, pages: RangeInclusive<u64>) -> Result<(), Cal
     unsafe { call(Call::WatchMemory as u64, arguments) }.map(drop)
 }
 
+/// Chiude questo processo in un recinto, senza ritorno: vedere [`Call::Confine`]. Gli [`Handle`] persi restano numeri senza
+/// valore, e chiuderli non ha effetto.
+pub fn confine() -> Result<(), CallError> {
+    // SAFETY: la chiamata non legge né scrive la memoria del programma.
+    unsafe { call(Call::Confine as u64, [0; 3]) }.map(drop)
+}
+
 fn read_usage(handle: u64) -> Result<Usage, CallError> {
     let mut data = [0; Usage::LENGTH];
     let arguments = [handle, data.as_mut_ptr().addr() as u64, 0];
