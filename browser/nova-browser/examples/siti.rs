@@ -25,7 +25,7 @@ use nova_browser::{
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
-use nova_engine_client::FIRST_TAB;
+use nova_engine_client::{FIRST_TAB, OWN_TABS};
 use nova_net_simulator::sites::{
     self, ADS, ANCIENT, BANK, FAKE, HOME, NAMES, OLD, SHOP, Seen, Sites, TRACKER,
 };
@@ -189,6 +189,12 @@ fn main() {
             authority = fs::read(path).unwrap();
         }
     }
+    // Con poca memoria il motore è uno solo, e tutto il resto deve andare allo stesso modo.
+    let most = if env::var_os("NOVA_UN_MOTORE").is_some() {
+        1
+    } else {
+        ENGINES
+    };
     let own = folder.join("dati");
     let _ = fs::remove_dir_all(&own);
     fs::create_dir_all(&own).unwrap();
@@ -208,7 +214,7 @@ fn main() {
                 speakers,
             )
         }));
-        Window::with(browser.with_cookies(safe(&own)).with_engines(ENGINES))
+        Window::with(browser.with_cookies(safe(&own)).with_engines(most))
     };
     let window = open();
     let mut test = Test {
@@ -224,7 +230,9 @@ fn main() {
         check_pieces(&mut test);
         check_controls(&mut test);
         check_big_file(&mut test);
-        check_engines(&mut test, &sites.seen);
+        if most > 1 {
+            check_engines(&mut test, &sites.seen);
+        }
         check(&mut test, &sites.seen);
         check_cookies(&mut test, &sites.seen, open);
         println!("Tutto come previsto");
@@ -715,7 +723,8 @@ fn check_tabs(test: &mut Test, seen: &Seen) {
     for (index, y) in [30.0, 90.0].into_iter().enumerate() {
         test.window.click_at(100.0, top + y);
         title(test, "Aperta");
-        let mut others = FIRST_TAB + 1..FIRST_TAB + 20;
+        // Con un motore solo il numero è quello scelto da lui.
+        let mut others = (FIRST_TAB + 1..FIRST_TAB + 20).chain(OWN_TABS..OWN_TABS + 20);
         let own = others.find(|number| test.window.find(TAB.item(*number)).is_some());
         let own = own.unwrap();
         test.save(&format!("schede-{index}"));
@@ -735,6 +744,7 @@ fn check_tabs(test: &mut Test, seen: &Seen) {
     test.window.click(TAB.item(FIRST_TAB));
     title(test, "Schede");
     test.save("schede");
+    test.open("negozio.prova/seguito", "Nessuno ti segue");
 }
 
 fn check(test: &mut Test, seen: &Seen) {
