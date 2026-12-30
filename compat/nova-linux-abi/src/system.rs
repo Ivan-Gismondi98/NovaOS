@@ -76,6 +76,8 @@ pub fn system_file(path: &[u8], process: &ProcessRecord<'_>) -> Option<String> {
     } = process;
     Some(match path {
         b"/proc/version" => String::from("Linux version 6.1.0-nova (NOVA OS)\n"),
+        // Le cartelle osservate non hanno un limite proprio: è il valore di un Linux recente.
+        b"/proc/sys/fs/inotify/max_user_watches" => String::from("65536\n"),
         b"/proc/self/statm" => format!("{pages} {present} 0 0 0 {pages} 0\n"),
         b"/proc/self/stat" => {
             let name = process.program.rsplit(|byte| *byte == b'/').next()?;

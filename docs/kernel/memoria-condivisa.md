@@ -13,7 +13,7 @@ Due programmi possono usare le stesse pagine e un driver può farle raggiungere 
 | `GetMemoryAddress` | Restituisce l'indirizzo per il dispositivo di un punto della memoria collegata |
 | `DetachMemory` | La toglie al dispositivo |
 
-L'handle passa ad altri con un messaggio. I diritti `READ` e `WRITE` stabiliscono che cosa può farne chi lo riceve; `READ` serve sempre. La memoria non è mai eseguibile.
+L'handle passa ad altri con un messaggio. I diritti `READ` e `WRITE` stabiliscono che cosa può farne chi lo riceve; `READ` serve sempre. Questa memoria non è mai eseguibile.
 
 La memoria esiste finché un handle, un programma o un dispositivo la usa, anche dopo la fine di chi l'ha creata. Le pagine contano nel limite del creatore.
 
@@ -25,6 +25,7 @@ Un processo con l'opzione [`CAN_PLACE`](processi.md#programmi-di-altri-sistemi) 
 |---|---|
 | `CreatePages` | Crea fino a 64 GiB di pagine, nessuna ancora occupata |
 | `PlacePages` | Ne mette una parte a un indirizzo scelto dal programma. Si toglie con `Unmap` e si cambia con `ProtectMemory`, anche solo in parte |
+| `SealPages` | Ne rende definitivo il contenuto: nessuno può più modificarlo, e si può eseguire. Fallisce finché qualcuno potrebbe ancora scriverci. Il motivo è nella [decisione 0327](../decisions/0327-codice-in-comune-tra-i-processi.md) |
 
 Ogni pagina si occupa, azzerata, la prima volta che qualcuno la usa, e conta a chi ha creato la memoria. La copia di un processo continua a usare le stesse pagine. `WaitAddress` e `WakeAddress` lì valgono tra processi diversi, anche se gli indirizzi non coincidono. Le chiamate al kernel accettano questa memoria: i dati si copiano prima di controllarli. Non può raggiungerla nessun dispositivo.
 

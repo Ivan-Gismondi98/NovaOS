@@ -1885,6 +1885,58 @@ fn mario_rscode(session: &mut Session) -> Outcome {
     close_craft(session)
 }
 
+fn mario_codium(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "VSCodium")?;
+    session.line("cambia aperta 200000");
+    session.line("riposa 90");
+    session.line("cambia ferma 0");
+    // «Open Folder…», poi i documenti stessi.
+    session.line("tasti ctrl k");
+    session.line("riposa 2");
+    session.line("tasti ctrl o");
+    session.line("riposa 30");
+    choose_in_craft(session, "cartella", 100_000)?;
+    session.line("riposa 120");
+    session.line("cambia documenti 20000");
+    session.line("tasti ctrl p");
+    session.line("riposa 20");
+    for key in ["l", "e", "t", "t", "e", "r", "a", "dot", "t", "x", "t"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+    session.line("riposa 40");
+    session.line("cambia ricerca 5000");
+    session.line("tasti ret");
+    session.line("riposa 30");
+    session.line("cambia lettera 5000");
+    for key in ["shift n", "o", "v", "a", "spc"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+    session.line("riposa 10");
+    session.line("cambia scritto 500");
+    session.line("tasti ctrl s");
+    session.line("riposa 20");
+    session.line("cambia salvato 0");
+    // La shell nel terminale interno elenca i documenti.
+    session.line("tasti ctrl grave_accent");
+    session.line("riposa 20");
+    // Prima di eseguire programmi chiede se ci si fida della cartella.
+    session.line("cambia fiducia 500000");
+    session.line("riposa 5");
+    session.line("tasti ret");
+    session.line("riposa 90");
+    session.line("cambia terminale 500000");
+    for key in ["l", "s", "ret"] {
+        session.line(&format!("tasti {key}"));
+        session.line("riposa 1");
+    }
+    session.line("riposa 45");
+    session.line("cambia comando 1000");
+    close_craft(session)
+}
+
 fn close_craft(session: &mut Session) -> Outcome {
     session.close_window()?;
     session.line("con-calma");
@@ -4944,6 +4996,10 @@ fn main() -> Outcome {
         Some("rscode") => (
             vec![("mario", "", mario_rscode, End::ShutDown)],
             &["rscode"],
+        ),
+        Some("codium") => (
+            vec![("mario", "", mario_codium, End::ShutDown)],
+            &["codium"],
         ),
         Some(name) if let Some(craft) = CRAFTS[4..].iter().find(|craft| craft.0 == name) => (
             vec![("mario", "", mario_opens_craft, End::ShutDown)],

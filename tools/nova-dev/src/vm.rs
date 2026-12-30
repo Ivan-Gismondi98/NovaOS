@@ -866,6 +866,8 @@ fn qemu_args(
     let real_memory = desktop_memory(host_memory()).to_string();
     let memory = match image.map(|(_, scenario)| scenario.devices) {
         Some(Devices::Desktop(Script::Real)) => real_memory.as_str(),
+        // Ne può usare fino a 4 GB, e il disco si legge attraverso la memoria.
+        Some(Devices::Desktop(Script::Craft(crafts::VSCODIUM))) => "8192",
         // Il motore vero ne occupa fino a 640, e il disco si legge attraverso la memoria. NOVA Browser non si apre se
         // non ce n'è abbastanza, qualunque motore contenga.
         Some(

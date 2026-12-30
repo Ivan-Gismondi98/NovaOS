@@ -111,7 +111,7 @@ Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del 
 | `cargo nova usb` | Crea il file di una [chiavetta avviabile](../boot/avvio-da-chiavetta.md#creare-la-chiavetta) con NOVA OS |
 | `cargo nova vm` | Verifica che QEMU avvii il solo firmware UEFI |
 | `cargo nova engine` | Compila Servo e prepara il [pacchetto](../browser/motore.md#preparare-il-pacchetto) di NOVA Browser |
-| `cargo nova craft` | Prepara il pacchetto di una delle [applicazioni di ArtCraft](../apps/artcraft.md), di [NotepadRR](../apps/notepadrr.md) o di [RSCode](../apps/rscode.md) |
+| `cargo nova craft` | Prepara il pacchetto di una delle [applicazioni di ArtCraft](../apps/artcraft.md), di [NotepadRR](../apps/notepadrr.md), di [RSCode](../apps/rscode.md) o di [VSCodium](../apps/vscodium.md) |
 | `cargo nova claude-code` | Prepara il pacchetto di [Claude Code](../apps/claude-code.md) per questo computer |
 | `cargo nova fuzz` | Cerca errori con [dati alterati](prove-con-dati-alterati.md), su Linux |
 | `cargo nova dependencies` | Controlla [vulnerabilità note, licenze e provenienza](../decisions/0167-controllo-delle-librerie.md) delle librerie esterne. Richiede la rete e `cargo-deny` |
@@ -358,6 +358,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `photocraft`, `vectorcraft`, `filmcraft`, `lightcraft`, `effectcraft`, `anicraft`, `designcraft`, `figcraft`, `texturecraft`, `materialcraft`, `soundcraft`, `cadcraft`, `stencilcraft`, `craft-anything` | Le altre applicazioni ufficiali di ArtCraft si aprono e si chiudono. Serve prima `cargo nova craft <nome> --test`, altrimenti lo scenario è tralasciato |
 | `notepadrr` | Il programma ufficiale [NotepadRR](../apps/notepadrr.md) salva un testo con la finestra di sistema. Serve prima `cargo nova craft notepadrr --test`, altrimenti lo scenario è tralasciato |
 | `rscode` | Il programma ufficiale [RSCode](../apps/rscode.md) apre una cartella, modifica un file e lo salva. Serve prima `cargo nova craft rscode --test`, altrimenti lo scenario è tralasciato |
+| `codium` | Il programma ufficiale [VSCodium](../apps/vscodium.md) apre una cartella, modifica un file, lo salva e avvia una shell nel terminale interno. Dura circa dieci minuti. Serve prima `cargo nova craft codium --test`, altrimenti lo scenario è tralasciato |
 | `claude-code` | Il programma ufficiale [Claude Code](../apps/claude-code.md) si apre in RustyTerminal, riceve del testo e chiede l'accesso. Serve prima `cargo nova claude-code`, altrimenti si tralascia |
 | `linux-finestre` | Un programma per Linux con una [finestra propria](../compat/programmi-linux.md#finestre): testo, appunti, trascinamento, puntatore, tocco, menu, dimensioni e chiusura |
 | `linux-terminale` | `bash`, `less` e `nano` di Ubuntu usati da un terminale: correzione della riga, Ctrl+C, Ctrl+Z, dimensione della finestra |

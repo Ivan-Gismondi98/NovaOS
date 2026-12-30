@@ -28,7 +28,7 @@ use nova_memory::{Budget, FrameAllocator, RangeAllocator, RangeError, bitmap_wor
 use nova_speculation::{barrier, confine};
 
 use crate::device::Control;
-use crate::object::{SharedMemory, SharedPages};
+use crate::object::{ContentWriter, SharedMemory, SharedPages};
 use crate::{boot_screen, entry, heap, processors};
 
 /// La memoria più bassa resta fuori dall'allocatore: alcuni firmware la usano senza dichiararlo e
@@ -461,7 +461,8 @@ struct PlacedPages {
     pages: Arc<SharedPages>,
     /// Pagina che corrisponde all'inizio.
     first: u64,
-    can_write: bool,
+    /// Assente se il programma la può solo leggere, o eseguire.
+    writer: Option<ContentWriter>,
 }
 
 /// Parte di un processo con regole proprie. Le sue pagine, tranne quelle degli stack, appartengono a
@@ -1167,10 +1168,12 @@ impl UserSpace {
     ) -> Result<(), MemoryError> {
         let length = range.end.saturating_sub(range.start);
         self.check_place(range.start, length)?;
+        let writer = can_write.then(|| pages.writer()).flatten();
         let last = first.checked_add(length / PAGE_SIZE);
         if last.is_none_or(|last| last > MAX_SHARED_PAGES)
-            || access.execute
-            || access.write && !can_write
+            || access.write && writer.is_none()
+            // Ciò che si esegue non deve più cambiare, nemmeno per mano di un altro processo.
+            || access.execute && pages.writer().is_some()
         {
             return Err(MemoryError::Map(MapError::Permissions));
         }
@@ -1188,7 +1191,7 @@ impl UserSpace {
             end: range.end,
             pages: Arc::clone(pages),
             first,
-            can_write,
+            writer,
         };
         self.pages_shared.insert(range.start, part);
         Ok(())
@@ -1202,7 +1205,7 @@ impl UserSpace {
         if let Some((start, last)) = self.pages_shared.iter_mut().next_back()
             && last.end == page
             && Arc::ptr_eq(&last.pages, &part.pages)
-            && last.can_write == part.can_write
+            && last.writer.is_some() == part.writer.is_some()
             && last.first + (page - start) / PAGE_SIZE == first
         {
             last.end = end;
@@ -1254,8 +1257,12 @@ impl UserSpace {
         }
         // Nemmeno in anticipo la ricerca deve toccare le tabelle del kernel.
         let address = confine(address as usize, USER_END as usize) as u64;
+        let result = self.commit(address);
+        if matches!(result, Err(MemoryError::OutOfFrames)) {
+            println!("Memoria finita");
+        }
         // Un altro thread può averla occupata dopo l'errore.
-        matches!(self.commit(address), Ok(true)) || self.translate(address).is_some()
+        matches!(result, Ok(true)) || self.translate(address).is_some()
     }
 
     /// Il programma ha cercato di modificare una pagina presente. Vero se ora può e deve riprovare.
@@ -1274,11 +1281,14 @@ impl UserSpace {
         access: PlacedAccess,
     ) -> Result<(), MemoryError> {
         self.check_placed(start, length)?;
-        // Quella condivisa non diventa mai eseguibile, né scrivibile senza il diritto.
+        // Quella condivisa non diventa scrivibile senza il diritto, né eseguibile finché qualcuno la può cambiare.
         if access.execute || access.write {
             let mut parts = self.pages_shared.range(..start + length).rev();
             let mut parts = parts.by_ref().take_while(|(_, part)| part.end > start);
-            if parts.any(|(_, part)| access.execute || !part.can_write) {
+            if parts.any(|(_, part)| {
+                access.write && part.writer.is_none()
+                    || access.execute && part.pages.writer().is_some()
+            }) {
                 return Err(MemoryError::Map(MapError::Permissions));
             }
         }

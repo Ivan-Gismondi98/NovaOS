@@ -1,5 +1,6 @@
 //! File aperti: quelli delle cartelle concesse, i flussi e i pochi dispositivi che i programmi si aspettano.
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::vec;
@@ -27,11 +28,12 @@ use nova_rt::queue::{Sender, Taker};
 use nova_terminal_client::Terminal;
 
 use crate::calls::USER;
+use crate::consoles::Master;
 use crate::dialogs::DOCUMENTS;
 use crate::link::{self, Carried, Link, LinkKind};
 use crate::local::Local;
 use crate::polls::Poll;
-use crate::shared::MemoryFile;
+use crate::shared::{Fixed, MemoryFile};
 use crate::sockets::{Socket, Waited};
 use crate::sound::Sound;
 use crate::sound::pcm::{Device, Pcm};
@@ -76,7 +78,16 @@ pub(crate) const HUNG_UP: u16 = 0x10;
 pub(crate) const ENDED: u16 = 0x2000;
 
 const TERMINAL: &[u8] = b"/dev/tty";
+/// Crea un terminale. Quello di altri programmi si trova con il suo numero in [`CONSOLES`].
+pub(crate) const NEW_CONSOLE: &[u8] = b"/dev/ptmx";
+const CONSOLES: &str = "/dev/pts/";
 const SOUND: &[u8] = b"/dev/dsp";
+/// Cartella dei file che stanno solo in memoria. Qui ogni processo vede i propri: gli altri li ricevono in un messaggio.
+const SHARED_FOLDER: &[u8] = b"/dev/shm/";
+/// Cartelle che descrivono i processi. Qui ognuno trova solo se stesso, e poco altro.
+const PROCESSES: [&[u8]; 3] = [b"/proc", b"/proc/self", OWN_FILES];
+/// Descrittori aperti di questo processo.
+const OWN_FILES: &[u8] = b"/proc/self/fd";
 const EXECUTABLE: &[u8] = b"/proc/self/exe";
 
 pub(crate) enum Source {
@@ -96,7 +107,10 @@ pub(crate) enum Source {
     Local(OnceCell<Local>),
     /// Memoria senza nome, e posizione.
     Memory(Rc<MemoryFile>, Cell<u64>),
+    /// Se il percorso non è [`TERMINAL`], uno creato da questo programma e non ancora suo.
     Terminal(Rc<Terminal>),
+    /// Il lato di chi lo ha creato.
+    Console(Master),
     Sound(Sound),
     Pcm(Pcm),
     /// Descrizione della scheda audio.
@@ -173,16 +187,35 @@ pub(crate) struct Files {
     program: Vec<u8>,
     services: Services,
     terminal: Option<Rc<Terminal>>,
+    /// Terminale in cui questo processo ha già un numero: lo può adottare.
+    membership: Option<(Vec<u8>, u64)>,
+    /// Terminali creati finora.
+    consoles: u64,
     /// Qualcosa che un altro thread può attendere è cambiato senza un avviso del kernel.
     pub(crate) changed: Cell<bool>,
-    /// La chiamata in corso ha letto o scritto un file che un'attesa su più file potrebbe osservare.
-    pub(crate) used: Cell<bool>,
+    /// Come [`Self::changed`], ma solo per chi attende questi file.
+    pub(crate) moved: RefCell<Vec<*const Open>>,
+    /// File che la chiamata in corso ha letto o scritto, e che un'attesa su più file potrebbe osservare.
+    pub(crate) used: RefCell<Vec<*const Open>>,
     has_polls: bool,
     /// Il programma ha bloccato almeno un file.
     has_locks: bool,
     names: Vec<Name>,
     watchers: Vec<Weak<Watcher>>,
+    /// File in [`SHARED_FOLDER`].
+    in_memory: BTreeMap<Vec<u8>, Rc<MemoryFile>>,
+    /// Contenuti che non cambiano, secondo [`FixedKey`].
+    fixed: BTreeMap<FixedKey, Rc<Fixed>>,
+    /// Cartelle concesse in sola lettura, controllate la prima volta che serve.
+    are_fixed: Vec<Option<bool>>,
 }
+
+/// File di una cartella concessa in sola lettura: cartella, numero, lunghezza e ultima modifica.
+type FixedKey = [u64; 4];
+
+/// Per meno non conviene: ogni contenuto passa da un processo all'altro con un proprio handle.
+const SMALLEST_FIXED: u64 = 1 << 20;
+const MAX_FIXED: usize = 64;
 
 /// Presa a cui ci si collega con un nome, di questo processo o di uno che lo ha avviato.
 struct Name {
@@ -315,12 +348,18 @@ impl Files {
             program: Vec::new(),
             services,
             terminal,
+            membership: None,
+            consoles: 0,
             changed: Cell::new(false),
-            used: Cell::new(false),
+            moved: RefCell::default(),
+            used: RefCell::default(),
             has_polls: false,
             has_locks: false,
             names: Vec::new(),
             watchers: Vec::new(),
+            in_memory: BTreeMap::new(),
+            fixed: BTreeMap::new(),
+            are_fixed: Vec::new(),
         })
     }
 
@@ -611,7 +650,9 @@ impl Files {
             entries: RefCell::new(None),
             position: Cell::new(0),
         };
-        let source = if path == TERMINAL {
+        let source = if let Some(terminal) = self.console(&path) {
+            Source::Terminal(terminal?)
+        } else if path == TERMINAL {
             let terminal = self.terminal.as_ref().ok_or(Errno::NoTerminal)?;
             Source::Terminal(Rc::clone(terminal))
         } else if path == SOUND {
@@ -631,9 +672,26 @@ impl Files {
             Source::Shared(Rc::clone(memory))
         } else if let Some(source) = device(&path) {
             source
+        } else if path.starts_with(SHARED_FOLDER) {
+            let file = match self.in_memory.get(&path) {
+                Some(_) if has(flags::CREATE) && has(flags::NEW) => return Err(Errno::Exists),
+                Some(file) => Rc::clone(file),
+                None if has(flags::CREATE) => {
+                    let file = MemoryFile::new()?;
+                    self.in_memory.insert(path.clone(), Rc::clone(&file));
+                    file
+                }
+                None => return Err(Errno::NotFound),
+            };
+            if has(flags::TRUNCATE) && writes {
+                file.set_length(0)?;
+            }
+            Source::Memory(file, Cell::new(0))
         } else {
             match self.paths.find(&path) {
                 Place::Nowhere if has(flags::CREATE) => return Err(Errno::Access),
+                // Chi la apre cerca poi al suo interno, e trova solo ciò che esiste qui.
+                Place::Nowhere if PROCESSES.contains(&&path[..]) && !writes => directory(),
                 Place::Nowhere => return Err(Errno::NotFound),
                 Place::Container if writes => return Err(Errno::IsDirectory),
                 Place::Container => directory(),
@@ -698,6 +756,8 @@ impl Files {
             return self.describe(file);
         }
         let is_device = device(&path).is_some()
+            || path == NEW_CONSOLE
+            || self.console(&path).is_some()
             || path == TERMINAL && self.terminal.is_some()
             || path == SHARED_PATH.as_bytes() && self.services.shared.is_some()
             || (path == SOUND || Device::from_path(&path).is_some())
@@ -705,7 +765,14 @@ impl Files {
         if is_device {
             return Ok(record(FileKind::Characters, 0, 2, 0, 0));
         }
+        if let Some(file) = self.in_memory.get(&path) {
+            return Ok(memory_record(file));
+        }
+        if path == SHARED_FOLDER[..SHARED_FOLDER.len() - 1] {
+            return Ok(container());
+        }
         match self.paths.find(&path) {
+            Place::Nowhere if PROCESSES.contains(&&path[..]) => Ok(container()),
             Place::Nowhere => Err(Errno::NotFound),
             Place::Container => Ok(container()),
             Place::Folder(folder, rest) => {
@@ -724,14 +791,12 @@ impl Files {
             | Source::Zero
             | Source::Random
             | Source::Terminal(_)
+            | Source::Console(_)
             | Source::Sound(_)
             | Source::Pcm(_)
             | Source::SoundCard
             | Source::Shared(_) => Ok(record(FileKind::Characters, 0, 2, 0, 0)),
-            Source::Memory(file, _) => {
-                let node = Rc::as_ptr(file).addr() as u64;
-                Ok(record(FileKind::Regular, 0, node, file.length(), 0))
-            }
+            Source::Memory(file, _) => Ok(memory_record(file)),
             Source::Reader(_)
             | Source::Writer(_)
             | Source::Local(_)
@@ -783,6 +848,12 @@ impl Files {
             Source::Link(link) => link.receive(target, false).map(|received| received.length),
             Source::Door(_) => Err(Errno::NotConnected),
             Source::Writer(_) => Err(Errno::BadFile),
+            Source::Console(master) => match master.shown.try_read(target) {
+                // Come su Linux, quando nessuno lo usa più.
+                Ok(0) => Err(Errno::Io),
+                Err(CallError::Busy) => Err(Errno::TryAgain),
+                result => result.map_err(|_| Errno::Io),
+            },
             // Se ne occupa `Linux::read_terminal`.
             Source::Terminal(_) => Err(Errno::Io),
             Source::Sound(sound) => sound.read(target),
@@ -813,7 +884,7 @@ impl Files {
                     all => all,
                 };
                 value.set(value.get() - taken);
-                self.changed.set(true);
+                self.moved.borrow_mut().push(Rc::as_ptr(&open));
                 *target = taken.to_le_bytes();
                 Ok(8)
             }
@@ -878,6 +949,9 @@ impl Files {
             Source::Terminal(terminal) => {
                 is_ready(INPUT, &terminal.ready.0) | is_ready(OUTPUT, &terminal.output.0)
             }
+            Source::Console(master) => {
+                is_ready(INPUT, &master.shown.0) | is_ready(OUTPUT, &master.keys.0)
+            }
             Source::Sound(sound) => sound.events(),
             Source::Pcm(pcm) => pcm.events(),
             // Nulla cambia mai.
@@ -917,19 +991,24 @@ impl Files {
             files: &mut Vec<(Rc<Open>, u16)>,
             others: &mut Vec<Waited>,
             deadline: &mut Option<Duration>,
+            watched: &mut Vec<*const Open>,
         ) {
             for (open, wanted) in list {
+                watched.push(Rc::as_ptr(&open));
                 match &open.source {
                     Source::Socket(socket) => socket.waited(others),
                     Source::Local(local) => {
                         if let Some(local) = local.get() {
                             local.waited(others);
+                            limit(deadline, local.next());
                         }
                     }
                     Source::Sound(sound) => sound.waited(others),
                     Source::Pcm(pcm) => pcm.waited(others),
                     Source::Poll(poll) if depth > 0 => {
-                        expand(poll.waited(), depth - 1, files, others, deadline);
+                        // Anche quelli di cui il programma sa già: ogni operazione può renderli una novità.
+                        watched.extend(poll.watched());
+                        expand(poll.waited(), depth - 1, files, others, deadline, watched);
                     }
                     Source::Timer(timer) => limit(deadline, timer.next()),
                     Source::Watcher(watcher) => limit(deadline, watcher.next()),
@@ -938,8 +1017,18 @@ impl Files {
             }
         }
         let (mut files, mut others, mut deadline) = (Vec::new(), Vec::new(), deadline);
-        expand(list, DEPTH, &mut files, &mut others, &mut deadline);
-        Pause::new(Event::Files(files, others), deadline)
+        let mut watched = Vec::new();
+        expand(
+            list,
+            DEPTH,
+            &mut files,
+            &mut others,
+            &mut deadline,
+            &mut watched,
+        );
+        let mut pause = Pause::new(Event::Files(files, others), deadline);
+        pause.files = watched;
+        pause
     }
 
     /// Registra una lettura o una scrittura.
@@ -948,7 +1037,7 @@ impl Files {
         count.set(count.get() + 1);
         // Un file è sempre pronto, quindi nessuno ne attende novità.
         if self.has_polls && !matches!(open.source, Source::File { .. } | Source::Memory(..)) {
-            self.used.set(true);
+            self.used.borrow_mut().push(open);
         }
     }
 
@@ -1000,6 +1089,84 @@ impl Files {
         self.has_polls |= matches!(source, Source::Poll(_));
         let open = Open::unnamed(source, flags::READ_WRITE | options & flags::NO_WAIT);
         self.insert(open, options & flags::CLOSE_ON_EXEC != 0, 0)
+    }
+
+    /// Mette tra i file aperti un nuovo terminale, dal lato di chi lo crea.
+    pub(crate) fn add_console(
+        &mut self,
+        terminal: Terminal,
+        (keys, shown): (Writer, Reader),
+        options: u64,
+    ) -> Result<u64, Errno> {
+        let number = self.consoles;
+        self.consoles += 1;
+        let master = Master {
+            number,
+            terminal: Rc::new(terminal),
+            keys,
+            shown,
+            is_locked: Cell::new(true),
+        };
+        let options = options & (flags::NO_WAIT | flags::CLOSE_ON_EXEC);
+        self.add(Source::Console(master), options)
+    }
+
+    /// Il terminale con il percorso indicato, se questo processo ne ha aperto uno dei due lati.
+    fn console(&self, path: &[u8]) -> Option<Result<Rc<Terminal>, Errno>> {
+        let number = path.strip_prefix(CONSOLES.as_bytes())?;
+        let mut open = self.table.iter().flatten().map(|slot| &slot.open);
+        open.find_map(|open| match &open.source {
+            Source::Console(master) if format!("{}", master.number).as_bytes() == number => {
+                Some(if master.is_locked.get() {
+                    Err(Errno::Io)
+                } else {
+                    Ok(Rc::clone(&master.terminal))
+                })
+            }
+            Source::Terminal(terminal) if open.path == path => Some(Ok(Rc::clone(terminal))),
+            _ => None,
+        })
+    }
+
+    /// L'altro lato di un terminale creato da questo processo.
+    pub(crate) fn open_other_side(&mut self, number: u64, options: u64) -> Result<u64, Errno> {
+        self.open(format!("{CONSOLES}{number}").into_bytes(), options)
+    }
+
+    /// Un terminale aperto che non è quello di questo processo, con il suo percorso.
+    pub(crate) fn free_console(&self) -> Option<(Vec<u8>, Rc<Terminal>)> {
+        let mut open = self.table.iter().flatten().map(|slot| &slot.open);
+        open.find_map(|open| match &open.source {
+            Source::Terminal(terminal) if open.path != TERMINAL => {
+                Some((open.path.clone(), Rc::clone(terminal)))
+            }
+            _ => None,
+        })
+    }
+
+    /// Il terminale di `open` diventa quello di questo processo, che ora vi ha il numero restituito. `None` se lo era già.
+    pub(crate) fn adopt(&mut self, open: &Rc<Open>) -> Result<Option<(Rc<Terminal>, u64)>, Errno> {
+        let Source::Terminal(terminal) = &open.source else {
+            return Err(Errno::NotTerminal);
+        };
+        if open.path == TERMINAL {
+            return Ok(None);
+        }
+        let member = self.membership.take_if(|(path, _)| *path == open.path);
+        let (path, number) = member.ok_or(Errno::Permission)?;
+        self.terminal = Some(Rc::clone(terminal));
+        for slot in self.table.iter_mut().flatten() {
+            if matches!(slot.open.source, Source::Terminal(_)) && slot.open.path == path {
+                slot.open = Rc::new(Open {
+                    source: Source::Terminal(Rc::clone(terminal)),
+                    path: TERMINAL.to_vec(),
+                    flags: slot.open.flags.clone(),
+                    operations: Default::default(),
+                    is_inherited: Cell::new(false),
+                });
+            }
+        }
+        Ok(Some((Rc::clone(terminal), number)))
     }
 
     /// Mette un'altra presa al posto di `open`, in ogni descrittore che la indica.
@@ -1105,6 +1272,13 @@ impl Files {
                     _ => Errno::Io,
                 })
             }
+            Source::Console(master) => {
+                let result = master.keys.try_write(source);
+                result.map_err(|error| match error {
+                    CallError::Busy => Errno::TryAgain,
+                    _ => Errno::Io,
+                })
+            }
             Source::Reader(_) | Source::Directory { .. } => Err(Errno::BadFile),
             Source::Sound(sound) => sound.write(source),
             Source::Pcm(pcm) => pcm.write(source),
@@ -1125,7 +1299,7 @@ impl Files {
                 // Con `EPOLLET` ogni aggiunta è una novità, anche se nessuno ha letto le precedenti: così `mio` e `tokio`
                 // risvegliano il proprio thread.
                 self.count(&open, 0);
-                self.changed.set(true);
+                self.moved.borrow_mut().push(Rc::as_ptr(&open));
                 Ok(8)
             }
             Source::File {
@@ -1296,6 +1470,16 @@ impl Files {
             kind: FileKind::Directory,
         };
         let mut result = vec![directory(b".", 1), directory(b"..", 1)];
+        if path == OWN_FILES {
+            let table = self.table.iter().enumerate();
+            let open = table.filter(|(_, slot)| slot.is_some());
+            result.extend(open.map(|(number, _)| Entry {
+                name: format!("{number}").into_bytes(),
+                node: number as u64 + 2,
+                kind: FileKind::Link,
+            }));
+            return Ok(result);
+        }
         let Place::Folder(folder, rest) = self.paths.find(path) else {
             let names = self.paths.children(path);
             result.extend(names.into_iter().map(|name| directory(name, 1)));
@@ -1397,6 +1581,9 @@ impl Files {
     }
 
     pub(crate) fn remove(&mut self, path: &[u8], is_directory: bool) -> Result<(), Errno> {
+        if !is_directory && self.in_memory.remove(path).is_some() {
+            return Ok(());
+        }
         let (folder, rest) = self.place(path)?;
         if rest.is_empty() {
             return Err(Errno::Access);
@@ -1509,8 +1696,23 @@ impl Files {
     ///
     /// `is_copy` se l'altro processo è una copia di questo: allora passano anche quelli che si chiudono con un
     /// nuovo programma.
-    pub(crate) fn inheritance(&self, is_copy: bool) -> Result<Vec<Carried>, Errno> {
+    ///
+    /// `member` è il numero che avrà nel terminale con quel percorso.
+    pub(crate) fn inheritance(
+        &self,
+        is_copy: bool,
+        member: Option<(Vec<u8>, u64)>,
+    ) -> Result<Vec<Carried>, Errno> {
         let mut result = Vec::new();
+        if let Some((path, number)) = member {
+            let words = [number, 0, 0, 0, carried::MEMBER, 0];
+            let mut data: Vec<u8> = words.into_iter().flat_map(u64::to_le_bytes).collect();
+            data.extend_from_slice(&path);
+            result.push(Carried {
+                data,
+                handles: Vec::new(),
+            });
+        }
         for (number, slot) in self.table.iter().enumerate() {
             let Some(Descriptor {
                 open,
@@ -1539,6 +1741,14 @@ impl Files {
                 handles: vec![sender.0],
             });
         }
+        for (key, fixed) in &self.fixed {
+            let words = [0, 0, 0, 0, carried::FIXED, 0].into_iter().chain(*key);
+            let pages = fixed.0.try_clone().map_err(|_| Errno::TooManyFiles)?;
+            result.push(Carried {
+                data: words.flat_map(u64::to_le_bytes).collect(),
+                handles: vec![pages.0],
+            });
+        }
         Ok(result)
     }
 
@@ -1561,6 +1771,19 @@ impl Files {
                     sender: Sender(file.handles.into_iter().next()?),
                     owner,
                 });
+                continue;
+            }
+            if kind == carried::MEMBER {
+                self.membership = Some((path.to_vec(), number));
+                continue;
+            }
+            if kind == carried::FIXED {
+                let mut key = FixedKey::default();
+                for (word, bytes) in key.iter_mut().zip(path.as_chunks().0) {
+                    *word = u64::from_le_bytes(*bytes);
+                }
+                let pages = SharedPages(file.handles.into_iter().next()?);
+                self.fixed.insert(key, Rc::new(Fixed(pages)));
                 continue;
             }
             let number = usize::try_from(number)
@@ -1607,9 +1830,66 @@ impl Files {
                 Source::Memory(Rc::new(MemoryFile::from_pages(pages)), Cell::new(value))
             }
             carried::COUNTER => Source::Counter(Cell::new(value), extra != 0),
+            carried::TERMINAL => {
+                // Lo stesso per ogni descrittore, con un solo collegamento.
+                let terminal = match self.console(path) {
+                    Some(Ok(terminal)) => terminal,
+                    _ => {
+                        let channel = Channel(handles.next()?);
+                        Rc::new(Terminal::connect(channel).ok()?)
+                    }
+                };
+                return Some(Some(Rc::new(Open {
+                    path: path.to_vec(),
+                    ..Rc::into_inner(Open::unnamed(Source::Terminal(terminal), options))?
+                })));
+            }
             _ => return None,
         };
         Some(Some(Open::unnamed(source, options)))
+    }
+
+    /// Il contenuto di un file che non cambia, in comune con gli altri processi. `None` se non conviene o non è possibile:
+    /// allora si copia ciò che serve.
+    pub(crate) fn fixed(&mut self, file: u64) -> Option<Rc<Fixed>> {
+        let Source::File { folder, number, .. } = self.get(file).ok()?.source else {
+            return None;
+        };
+        let info = self.folders[folder].info(number).ok()?;
+        if info.length < SMALLEST_FIXED || !self.is_fixed(folder) {
+            return None;
+        }
+        let key = [folder as u64, info.node.0, info.length, info.modified];
+        if let Some(fixed) = self.fixed.get(&key) {
+            return Some(Rc::clone(fixed));
+        }
+        if self.fixed.len() == MAX_FIXED {
+            return None;
+        }
+        let read = |target: &mut [u8]| match self.read_file(folder, number, 0, target) {
+            Ok(count) if count == target.len() => Ok(()),
+            _ => Err(Errno::Io),
+        };
+        let fixed = Rc::new(Fixed::new(info.length, read).ok()?);
+        self.fixed.insert(key, Rc::clone(&fixed));
+        Some(fixed)
+    }
+
+    /// Nessun programma può modificare la cartella attraverso questo processo.
+    fn is_fixed(&mut self, folder: usize) -> bool {
+        let count = self.folders.len();
+        self.are_fixed.resize(count, None);
+        if let Some(is_fixed) = self.are_fixed[folder] {
+            return is_fixed;
+        }
+        let write = Access {
+            read: false,
+            write: true,
+        };
+        let result = self.folders[folder].share(write, b"").map_err(convert);
+        let is_fixed = matches!(result, Err(Errno::Access));
+        self.are_fixed[folder] = Some(is_fixed);
+        is_fixed
     }
 
     pub(crate) fn read_whole(&mut self, path: &[u8]) -> Result<Vec<u8>, Errno> {
@@ -1650,6 +1930,11 @@ mod carried {
     pub(super) const DOOR: u64 = 6;
     /// Non è un file: vedere [`super::Name`].
     pub(super) const NAME: u64 = 7;
+    /// Nemmeno questo: vedere [`super::Files::fixed`].
+    pub(super) const FIXED: u64 = 8;
+    pub(super) const TERMINAL: u64 = 9;
+    /// Nemmeno questo: vedere [`super::Files::membership`].
+    pub(super) const MEMBER: u64 = 10;
 }
 
 /// Divide ciò che scrive [`Open::export`]: descrittore, opzioni, posizione, chiusura con un nuovo programma, tipo e altro
@@ -1697,9 +1982,14 @@ impl Open {
             Source::Counter(value, is_single) => {
                 (carried::COUNTER, value.get(), (*is_single).into())
             }
+            Source::Terminal(terminal) if self.path != TERMINAL => {
+                handles.push(terminal.share().map_err(|_| Errno::Io)?.0);
+                (carried::TERMINAL, 0, 0)
+            }
             Source::Socket(_)
             | Source::Local(_)
             | Source::Shared(_)
+            | Source::Console(_)
             | Source::Poll(_)
             | Source::Timer(_)
             | Source::Watcher(_) => return Err(Errno::NotSupported),
@@ -1776,6 +2066,12 @@ impl Open {
                     (wanted & OUTPUT != 0).then_some(&terminal.output.0),
                 ];
             }
+            Source::Console(master) => {
+                return [
+                    (wanted & INPUT != 0).then_some(&master.shown.0),
+                    (wanted & OUTPUT != 0).then_some(&master.keys.0),
+                ];
+            }
             Source::Reader(reader) => Some(&reader.0),
             Source::Writer(writer) => Some(&writer.0),
             _ => None,
@@ -1811,6 +2107,11 @@ impl Open {
     }
 }
 
+fn memory_record(file: &Rc<MemoryFile>) -> FileRecord {
+    let node = Rc::as_ptr(file).addr() as u64;
+    record(FileKind::Regular, 0, node, file.length(), 0)
+}
+
 pub(crate) fn record(
     kind: FileKind,
     device: u32,
@@ -1825,10 +2126,11 @@ pub(crate) fn record(
         length,
         modified,
         owner: USER as u32,
+        links: 1,
     }
 }
 
-fn container() -> FileRecord {
+pub(crate) fn container() -> FileRecord {
     record(FileKind::Directory, 0, 1, 0, 0)
 }
 

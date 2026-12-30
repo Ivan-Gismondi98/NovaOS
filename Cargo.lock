@@ -1734,6 +1734,7 @@ dependencies = [
  "nova-program",
  "nova-rt",
  "nova-terminal-client",
+ "nova-terminal-host",
 ]
 
 [[package]]

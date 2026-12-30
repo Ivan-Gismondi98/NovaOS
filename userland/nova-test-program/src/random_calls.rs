@@ -186,6 +186,7 @@ fn kinds(call: Call) -> [Kind; 3] {
         Call::SendRecord => [Of(Class::Sender), Record, Any],
         Call::TakeRecord => [Of(Class::Taker), Record, Any],
         Call::PlacePages => [Pages, Any, Any],
+        Call::SealPages => [Of(Class::Pages), Any, Any],
         Call::CreateProgram => [Program, Length, Any],
         Call::PlaceMemory | Call::ProtectMemory => [Placed, Length, Small],
         Call::RedirectCalls => [Address, Address, Any],
