@@ -20,7 +20,6 @@ mod external;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
 use core::cell::RefCell;
 use core::fmt;
 use core::iter;
@@ -61,12 +60,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo concesso a un driver per consegnare un disco già pronto.
 const TAKE_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
     let Some(owner) = Handle::from_raw(owner).map(Channel) else {

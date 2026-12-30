@@ -1,7 +1,6 @@
 //! Resoconto sullo stato del computer, riscritto a ogni avvio.
 
 use alloc::string::{String, ToString};
-use core::arch::x86_64::__cpuid;
 
 use nova_audit_log::date::Date;
 use nova_diagnostics::{FILE, FOLDER, REPORTED_FAILURE, Report};
@@ -65,8 +64,17 @@ fn remember(base: &Base, failure: u64) -> Result<bool, Problem> {
     Ok(true)
 }
 
-/// Nome commerciale del processore.
+/// Nome commerciale del processore. Su ARM64 un programma non può leggerlo.
+#[cfg(not(target_arch = "x86_64"))]
 fn processor() -> String {
+    "sconosciuto".into()
+}
+
+/// Nome commerciale del processore.
+#[cfg(target_arch = "x86_64")]
+fn processor() -> String {
+    use core::arch::x86_64::__cpuid;
+
     const FIRST: u32 = 0x8000_0002;
     const LAST: u32 = 0x8000_0004;
     if __cpuid(0x8000_0000).eax < LAST {

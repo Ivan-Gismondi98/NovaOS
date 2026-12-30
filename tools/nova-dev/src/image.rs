@@ -323,7 +323,15 @@ impl Builder {
                     files.push((&program, PROGRAM_FILE));
                     files.push((&manager, MANAGER_FILE));
                 }
-                write_smaller(&image, INSTALLED_BYTES, &files)?;
+                let device_programs =
+                    device_programs(scenario).map(|(name, path, _)| (programs.join(name), path));
+                let mut size = INSTALLED_BYTES;
+                if scenario.devices != Devices::None {
+                    let files_to_add = device_programs.iter();
+                    files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
+                    size = IMAGE_BYTES;
+                }
+                write_smaller(&image, size, &files)?;
             }
             Program::Kernel => {
                 let programs = self.target_dir.join("x86_64-unknown-none/debug");
@@ -485,8 +493,7 @@ fn loader_config(scenario: &Scenario) -> String {
     if uses_manager(scenario) {
         config.push_str(MANAGER_MODULE);
     }
-    // I driver non sono ancora disponibili per ARM64.
-    if scenario.devices != Devices::None && scenario.program != Program::Arm64Kernel {
+    if scenario.devices != Devices::None {
         add_modules(&mut config, &device_programs(scenario));
     }
     config

@@ -116,7 +116,7 @@ fn first_thread(raw: &RawBootInfo) {
     };
     if let Some(missing) = nova_hal::MISSING {
         println!(
-            "Avvio incompleto su {}: mancano {missing}",
+            "Avvio incompleto su {}: manca {missing}",
             nova_hal::ARCHITECTURE
         );
     }

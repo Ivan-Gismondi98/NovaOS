@@ -678,7 +678,11 @@ fn start_in(
         command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
     let mut args = match arm64 {
-        Some((image, scenario)) => arm64::qemu_args(&firmware.code, &vars, log, image, scenario)?,
+        Some((image, scenario)) => {
+            let mut args = arm64::qemu_args(&firmware.code, &vars, log, image, scenario)?;
+            args.extend(device_args(scenario.devices, false, directory)?);
+            args
+        }
         None => qemu_args(accelerator, &firmware.code, &vars, log, image)?,
     };
     if let Some(socket) = &options.debugger {
@@ -959,6 +963,7 @@ fn qemu_args(
         }
         args.extend(device_args(
             scenario.devices,
+            true,
             vars.parent().unwrap_or(vars),
         )?);
         args.push("-smp".into());
@@ -1023,10 +1028,15 @@ fn add_usb(
     }
 }
 
-fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Error> {
+/// `has_isolation` è falso se la macchina non ha un'unità che limita gli accessi dei dispositivi.
+fn device_args(
+    devices: Devices,
+    has_isolation: bool,
+    directory: &Path,
+) -> Result<Vec<OsString>, Error> {
     let mut args = Vec::new();
     let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
-    if matches!(
+    let needs_isolation = matches!(
         devices,
         Devices::Isolated
             | Devices::Suspension
@@ -1087,7 +1097,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repaired
             | Devices::Blank(_)
             | Devices::Damaged(_)
-    ) {
+    );
+    if needs_isolation && has_isolation {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
     } else if devices == Devices::IsolatedByAmd {

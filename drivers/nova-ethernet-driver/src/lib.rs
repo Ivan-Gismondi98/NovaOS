@@ -44,7 +44,7 @@ pub const MANIFEST: Manifest<'_> = Manifest {
     name: "rete",
     version: [0, 3, 0],
     framework: FRAMEWORK,
-    architectures: architecture::X86_64,
+    architectures: architecture::X86_64 | architecture::AARCH64,
     devices: matches([
         Match::Model {
             vendor: VENDOR,
