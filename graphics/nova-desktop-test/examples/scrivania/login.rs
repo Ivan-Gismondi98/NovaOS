@@ -59,11 +59,7 @@ impl Accounts for Fake {
                 user.is_some_and(|user| user.1 == phrase)
             }
         };
-        world.answer = Some(if is_right {
-            Ok(())
-        } else {
-            Err(refusal)
-        });
+        world.answer = Some(if is_right { Ok(()) } else { Err(refusal) });
     }
 
     fn answer(&mut self) -> Option<Result<(), Refusal>> {
