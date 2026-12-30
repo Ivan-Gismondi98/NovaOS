@@ -35,8 +35,8 @@ use rusty_settings::Services as _;
 use rusty_settings::{
     BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
     Installation, NearNetwork, PackageError, PackageFile, Page, Permission, Question, Refusal,
-    Role, SavedVpn, SearchChange, SearchError, Sounds, UpdateError, UpdateFile, User, VpnChange,
-    VpnError, Vpns, WRONG_SOUND, Wifi, WifiChange, facts, heard,
+    Role, SavedNetwork, SavedVpn, SearchChange, SearchError, Sounds, UpdateError, UpdateFile, User,
+    VpnChange, VpnError, Vpns, WRONG_SOUND, Wifi, WifiChange, facts, heard,
 };
 use rusty_shot::Places;
 
@@ -47,6 +47,9 @@ use crate::files;
 use crate::session::{BROWSER, STORE, TERMINAL, TOOLS};
 use crate::shell;
 
+/// Indirizzi con cui il computer si presenta a una rete: uno solo per lei, e quello della scheda.
+const OWN_ADDRESS: [u8; 6] = [0x02, 0x4e, 0x4f, 0x56, 0x41, 0x01];
+const CARD_ADDRESS: [u8; 6] = [0x52, 0x54, 0x00, 0x4e, 0x4f, 0x56];
 const CATALOG: &str = include_str!("../../../../assets/audio/catalogo.txt");
 
 /// Password di mario, come in `src/program.rs`.
@@ -1077,13 +1080,25 @@ impl rusty_settings::Services for Services {
                     wifi.failure = Some(WifiFailure::WrongPassphrase);
                     return Ok(());
                 }
-                wifi.saved.push(ssid.into());
+                wifi.saved.push(SavedNetwork {
+                    ssid: ssid.into(),
+                    address: Some(OWN_ADDRESS),
+                    is_card: false,
+                });
                 wifi.ssid = ssid.into();
             }
             WifiChange::ConnectSaved(ssid) => wifi.ssid = ssid.into(),
             WifiChange::Disconnect => wifi.ssid.clear(),
             WifiChange::Forget(ssid) => {
-                wifi.saved.retain(|saved| saved != ssid);
+                wifi.saved.retain(|saved| saved.ssid != ssid);
+                return Ok(());
+            }
+            WifiChange::ChooseAddress { ssid, is_card } => {
+                let mut saved = wifi.saved.iter_mut();
+                let saved = saved.find(|saved| saved.ssid == ssid);
+                let saved = saved.ok_or(WifiFailure::NotSaved)?;
+                saved.is_card = is_card;
+                saved.address = Some(if is_card { CARD_ADDRESS } else { OWN_ADDRESS });
                 return Ok(());
             }
         }
