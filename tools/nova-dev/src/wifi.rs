@@ -603,8 +603,24 @@ mod tests {
         air.note(1, &[]);
         assert_eq!((air.counts, air.encrypted), ([1, 2], 1));
         assert!(air.leaks.is_empty());
-        let frame = [&[0x08, 0x01][..], b"...testo che nessuno deve leggere..."].concat();
+        let from = |address: [u8; 6]| {
+            let mut frame = [0; 24];
+            frame[0] = 0x08;
+            frame[10..16].copy_from_slice(&address);
+            frame
+        };
+        air.note(1, &from([2, 1, 1, 1, 1, 1]));
+        assert!(air.leaks.is_empty());
+        let frame = [
+            &from([2, 1, 1, 1, 1, 1])[..],
+            b"testo che nessuno deve leggere",
+        ]
+        .concat();
         air.note(1, &frame);
         assert_eq!(air.leaks.len(), 1);
+        for address in [FACTORY, [0, 1, 1, 1, 1, 1]] {
+            air.note(1, &from(address));
+        }
+        assert_eq!(air.leaks.len(), 3);
     }
 }
