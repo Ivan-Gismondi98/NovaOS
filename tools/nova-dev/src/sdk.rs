@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use nova_sdk::kit::{self, Kit};
 use nova_sdk::project::{self, TEMPLATES, copy_folder};
 
+use crate::architecture::Architecture;
 use crate::check::wait_for;
 use crate::interaction::User;
 use crate::screen::save;
@@ -39,7 +40,10 @@ pub(crate) fn create(folder: &Path) -> Result<(), Error> {
 }
 
 fn fill(root: &Path, kit: &Kit) -> Result<(), Error> {
-    copy_folder(&std_library::library(root)?, &kit.0.join(kit::SYSROOT))?;
+    copy_folder(
+        &std_library::library(root, Architecture::X86_64)?,
+        &kit.0.join(kit::SYSROOT),
+    )?;
     let targets = kit.0.join(kit::TARGETS);
     fs::create_dir(&targets)?;
     let target = format!("{}.json", kit::TARGET);
@@ -178,7 +182,7 @@ const EXAMPLES: [(&str, &str); 3] = [
 pub(crate) fn create_packages(directory: &Path, output: &Path) -> Result<(), Error> {
     let root = progress::root().canonicalize()?;
     // La cartella ha il nome della libreria standard: se cambia, Cargo non riusa ciò che dipendeva dalla precedente.
-    let library = std_library::library(&root)?;
+    let library = std_library::library(&root, Architecture::X86_64)?;
     let version = library.file_name().ok_or("libreria senza nome")?;
     let shared = root.join("target/nova/kit");
     let folder = shared.join(version);

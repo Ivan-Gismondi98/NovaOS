@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::architecture::Architecture;
 use crate::scenario::{self, Devices, Program, Scenario};
 use crate::{Error, arm64, cargo, firmware, limine, progress, std_library, volume};
 
@@ -302,7 +303,10 @@ impl Builder {
                 write_image(&image, IMAGE_BYTES, &[(&program, BOOT_FILE)])?;
             }
             Program::Arm64Kernel => {
-                let programs = self.target_dir.join(arm64::TARGET).join("debug");
+                let programs = self
+                    .target_dir
+                    .join(Architecture::Arm64.system_target())
+                    .join("debug");
                 let kernel = programs.join("nova-kernel");
                 let program = programs.join("nova-test-program");
                 let manager = programs.join("nova-service-manager");
@@ -321,15 +325,20 @@ impl Builder {
                 }
                 if scenario.programs {
                     files.push((&program, PROGRAM_FILE));
+                }
+                if uses_manager(scenario) {
                     files.push((&manager, MANAGER_FILE));
                 }
-                let device_programs =
-                    device_programs(scenario).map(|(name, path, _)| (programs.join(name), path));
+                let device_programs = device_files(scenario, &programs);
+                let system = programs.join("nova-system");
                 let mut size = INSTALLED_BYTES;
                 if scenario.devices != Devices::None {
                     let files_to_add = device_programs.iter();
                     files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
                     size = IMAGE_BYTES;
+                }
+                if scenario.devices.has_system() {
+                    files.push((&system, SYSTEM_FILE));
                 }
                 write_smaller(&image, size, &files)?;
             }
@@ -384,14 +393,7 @@ impl Builder {
                 if uses_manager(scenario) {
                     files.push((&manager, MANAGER_FILE));
                 }
-                let device_programs = device_programs(scenario).map(|(name, path, _)| {
-                    let faulty = FAULTY_PROGRAMS.iter().find(|(good, _)| *good == name);
-                    let faulty = faulty.filter(|_| scenario.devices.has_faults());
-                    (
-                        programs.join(faulty.map_or(name, |(_, faulty)| faulty)),
-                        path,
-                    )
-                });
+                let device_programs = device_files(scenario, &programs);
                 if scenario.devices != Devices::None {
                     let files_to_add = device_programs.iter();
                     files.extend(files_to_add.map(|(source, path)| (source.as_path(), *path)));
@@ -466,6 +468,16 @@ fn device_programs(scenario: &Scenario) -> [(&'static str, &'static str, &'stati
             "driver-wifi",
         ),
         _ => program,
+    })
+}
+
+/// File dei programmi di [`device_programs`], nella cartella `programs`, e percorsi nell'immagine.
+fn device_files(scenario: &Scenario, programs: &Path) -> [(PathBuf, &'static str); 14] {
+    device_programs(scenario).map(|(name, path, _)| {
+        let faulty = FAULTY_PROGRAMS.iter().find(|(good, _)| *good == name);
+        let faulty = faulty.filter(|_| scenario.devices.has_faults());
+        let name = faulty.map_or(name, |(_, faulty)| faulty);
+        (programs.join(name), path)
     })
 }
 
@@ -555,11 +567,15 @@ fn medium_programs(
         return Ok(programs);
     }
     programs.extend(WINDOW_PROGRAMS.map(find));
-    let mut others = std_library::programs()?.into_iter();
+    let mut others = std_library::programs(Architecture::X86_64)?.into_iter();
     let assistant = others.find(|(name, _)| *name == WINDOW_ASSISTANT);
     let (_, assistant) = assistant.ok_or("assistente non compilato")?;
     programs.push((assistant, ASSISTANT_FILE, MODULE));
-    programs.push((std_library::graphics_server(), GRAPHICS_FILE, GRAPHICS));
+    programs.push((
+        std_library::graphics_server(Architecture::X86_64),
+        GRAPHICS_FILE,
+        GRAPHICS,
+    ));
     programs.push((std_library::medium_voice()?, READER_FILE, READER));
     Ok(programs)
 }

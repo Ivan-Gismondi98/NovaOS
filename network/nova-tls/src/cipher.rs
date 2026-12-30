@@ -32,11 +32,20 @@ pub(crate) fn suites() -> [SupportedCipherSuite; 3] {
         SupportedCipherSuite::Tls13(&AES_128),
         SupportedCipherSuite::Tls13(&CHACHA),
     ];
-    if std::arch::is_x86_feature_detected!("aes") {
+    if has_fast_aes() {
         [aes_256, aes_128, chacha]
     } else {
         [chacha, aes_256, aes_128]
     }
+}
+
+/// Vero se il processore ha istruzioni proprie per AES. Su ARM64 un programma non lo può sapere: solo il kernel legge i
+/// registri che le dichiarano.
+pub(crate) fn has_fast_aes() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return std::arch::is_x86_feature_detected!("aes");
+    #[cfg(not(target_arch = "x86_64"))]
+    false
 }
 
 static CHACHA: Tls13CipherSuite = Tls13CipherSuite {

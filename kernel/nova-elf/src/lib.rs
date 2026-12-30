@@ -53,19 +53,39 @@ pub struct Program<'a> {
     relocations: &'a [u8],
     /// Indirizzo assegnato dal linker all'inizio del programma.
     base: u64,
+    machine: Machine,
 }
 
-/// Numero dell'architettura e della correzione che somma l'indirizzo di caricamento.
-const MACHINE: u16 = if cfg!(target_arch = "aarch64") {
-    183
-} else {
-    62
-};
-const RELATIVE: u64 = if cfg!(target_arch = "aarch64") {
-    1027
-} else {
-    8
-};
+/// Processore a cui è destinato un programma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Machine {
+    X86_64,
+    Arm64,
+}
+
+impl Machine {
+    /// Quello per cui è compilato questo codice.
+    pub const CURRENT: Self = if cfg!(target_arch = "aarch64") {
+        Self::Arm64
+    } else {
+        Self::X86_64
+    };
+
+    const fn number(self) -> u16 {
+        match self {
+            Self::X86_64 => 62,
+            Self::Arm64 => 183,
+        }
+    }
+
+    /// Correzione che somma l'indirizzo di caricamento.
+    const fn relative(self) -> u64 {
+        match self {
+            Self::X86_64 => 8,
+            Self::Arm64 => 1027,
+        }
+    }
+}
 
 const PROGRAM_HEADER: usize = 56;
 const RELOCATION: usize = 24;
@@ -78,6 +98,12 @@ impl<'a> Program<'a> {
     /// Come [`Self::parse`], per un programma che il linker ha collocato da `base` in poi, come il kernel. I
     /// valori restituiti restano relativi al suo inizio.
     pub fn parse_linked_at(file: &'a [u8], base: u64) -> Result<Self, ElfError> {
+        Self::parse_for(file, base, Machine::CURRENT)
+    }
+
+    /// Come [`Self::parse_linked_at`], per un processore che può non essere quello in uso. Serve a chi prepara
+    /// programmi per un altro computer.
+    pub fn parse_for(file: &'a [u8], base: u64, machine: Machine) -> Result<Self, ElfError> {
         const IDENT: &[u8] = b"\x7fELF\x02\x01\x01";
         const POSITION_INDEPENDENT: u16 = 3;
         const LOAD: u32 = 1;
@@ -86,7 +112,7 @@ impl<'a> Program<'a> {
 
         if !file.starts_with(IDENT)
             || read_u16(file, 16)? != POSITION_INDEPENDENT
-            || read_u16(file, 18)? != MACHINE
+            || read_u16(file, 18)? != machine.number()
             || usize::from(read_u16(file, 54)?) != PROGRAM_HEADER
         {
             return Err(ElfError::Format);
@@ -102,6 +128,7 @@ impl<'a> Program<'a> {
             count: 0,
             relocations: &[],
             base,
+            machine,
         };
         let mut dynamic = None;
         for header in headers.as_chunks::<PROGRAM_HEADER>().0 {
@@ -233,7 +260,7 @@ impl<'a> Program<'a> {
             range.contains(&target) && range.end - target >= 8
         });
         // L'indirizzo risultante non è pericoloso in sé: il programma potrebbe calcolarlo da solo.
-        if read_u64(relocation, 8)? != RELATIVE || !inside {
+        if read_u64(relocation, 8)? != self.machine.relative() || !inside {
             return Err(ElfError::Relocation);
         }
         Ok(())
