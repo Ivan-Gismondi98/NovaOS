@@ -49,6 +49,16 @@ pub struct Network {
     pub security: Security,
 }
 
+/// Una rete conservata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub ssid: Vec<u8>,
+    /// Indirizzo con cui il computer si presenta, se è già stato scelto e la scheda c'è.
+    pub address: Option<[u8; 6]>,
+    /// È quello dato dal costruttore alla scheda.
+    pub is_card: bool,
+}
+
 /// Servizio Wi-Fi.
 #[derive(Debug)]
 pub struct Wifi(pub Channel);
@@ -106,11 +116,15 @@ impl Wifi {
         self.perform(&Request::ConnectSaved(ssid))
     }
 
-    /// Nomi delle reti conservate.
-    pub fn saved(&self) -> Result<Vec<Vec<u8>>, Error> {
+    /// Reti conservate, dalla prima.
+    pub fn saved(&self) -> Result<Vec<Saved>, Error> {
         self.list(|index| {
             self.ask(&Request::GetSaved(index), |reply| match reply {
-                Reply::Saved(ssid) => Ok(Some(ssid.into())),
+                Reply::Saved(saved) => Ok(Some(Saved {
+                    ssid: saved.ssid.into(),
+                    address: saved.address,
+                    is_card: saved.is_card,
+                })),
                 Reply::Refused(Failure::NotFound) => Ok(None),
                 other => Err(error(other)),
             })
@@ -120,6 +134,12 @@ impl Wifi {
     /// Elimina una password conservata, e lascia la rete se è in uso.
     pub fn forget(&self, ssid: &[u8]) -> Result<(), Error> {
         self.perform(&Request::Forget(ssid))
+    }
+
+    /// Sceglie se presentarsi a una rete conservata con l'indirizzo della scheda o con uno solo per lei. Se è in uso
+    /// il computer si ricollega.
+    pub fn choose_address(&self, ssid: &[u8], is_card: bool) -> Result<(), Error> {
+        self.perform(&Request::ChooseAddress { ssid, is_card })
     }
 
     /// Lascia la rete. Il servizio non si collega più da solo, finché non se ne sceglie un'altra.

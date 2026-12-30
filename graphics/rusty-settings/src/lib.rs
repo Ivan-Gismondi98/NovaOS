@@ -72,7 +72,7 @@ pub use sounds::{EVENTS, Event, Group};
 pub use system::{System, options};
 pub use updates::{InstallError, Installation, UpdateError, UpdateFile, Version};
 pub use vpn::{SavedVpn, VPN_NAME, VpnChange, VpnError, Vpns};
-pub use wifi::{NearNetwork, Wifi, WifiChange};
+pub use wifi::{NearNetwork, SavedNetwork, Wifi, WifiChange};
 pub use zone::{PLACE, zone_id};
 
 pub const TITLE: &str = "Impostazioni";

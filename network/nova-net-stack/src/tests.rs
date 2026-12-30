@@ -710,7 +710,27 @@ fn a_reconnected_cable_keeps_connections_only_on_the_same_network() {
     }
     assert_eq!(network.computers[0].stack.addresses_v6().count(), 1);
 
+    // Il computer si presenta come un altro: quell'indirizzo non si usa più, neanche se la rete lo darebbe di nuovo.
+    let third = network.connect(ECHO);
+    let fourth = network.connect(ECHO_V6);
+    let stack = &mut network.computers[0].stack;
+    stack.set_card(Address([2, 0, 0, 0, 0, 98]));
+    stack.forget_network(network.now);
+    stack.restart(network.now);
+    assert!(stack.configuration().is_none());
+    network.run(Duration::from_millis(1));
+    assert_eq!(network.computers[0].stack.addresses_v6().count(), 0);
+    network.run(Duration::from_secs(30));
+    let stack = &network.computers[0].stack;
+    assert!(stack.configuration().is_some());
+    assert_eq!(stack.addresses_v6().count(), 1);
+    for connection in [&first, &second, &third, &fourth] {
+        assert_eq!(stack.state(connection), State::Closed);
+    }
+
     // Un'altra rete, che assegna un altro indirizzo e non ha IPv6.
+    let fifth = network.connect(ECHO);
+    let sixth = network.connect(ECHO_V6);
     let new = Ipv4Addr::new(10, 0, 0, 77);
     network.router.inner.forced = Some(new);
     network.router.inner.has_v6 = false;
@@ -719,7 +739,7 @@ fn a_reconnected_cable_keeps_connections_only_on_the_same_network() {
     let stack = &network.computers[0].stack;
     assert_eq!(stack.configuration().unwrap().address, new);
     assert_eq!(stack.addresses_v6().count(), 0);
-    for connection in [&first, &second] {
+    for connection in [&fifth, &sixth] {
         assert_eq!(stack.state(connection), State::Closed);
     }
 

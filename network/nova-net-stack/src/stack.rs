@@ -494,6 +494,13 @@ impl Stack {
         self.interface.restart_link(instant(end));
     }
 
+    /// Da qui il computer si presenta come un altro: gli indirizzi ricevuti prima non valgono più, perché usandoli
+    /// direbbe di essere lo stesso. Le connessioni si chiudono. Poi va chiamato [`Self::restart`].
+    pub fn forget_network(&mut self, now: Duration) {
+        self.configure(None);
+        self.interface.restart_link(instant(now));
+    }
+
     /// Indirizzo della scheda del router IPv4, che permette di riconoscere una rete già vista. `None` finché il
     /// router non risponde.
     #[must_use]
@@ -552,10 +559,15 @@ impl Stack {
                 })
             }
         };
-        self.unconfirmed = None;
         // Una risposta può contenere qualsiasi valore.
-        let configuration = configuration
-            .filter(|new| is_host(new.address, Ipv4Cidr::new(new.address, new.prefix)));
+        self.configure(
+            configuration
+                .filter(|new| is_host(new.address, Ipv4Cidr::new(new.address, new.prefix))),
+        );
+    }
+
+    fn configure(&mut self, configuration: Option<Configuration>) {
+        self.unconfirmed = None;
         if configuration == self.configuration {
             return;
         }

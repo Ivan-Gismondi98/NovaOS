@@ -57,9 +57,9 @@ use crate::installation::{PackageSource, Worker, describe, open_package};
 use crate::{
     BackupContents, CardChange, CardError, CardList, Connection, Entry, FirewallChange, Grant,
     InstallError, Installation, MINIMUM, NearNetwork, PackageError, PackageFile, Page, Permission,
-    Question, Refusal as UserRefusal, Role, SIZE, SavedVpn, SearchChange, SearchError, Services,
-    Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns, WRONG_SOUND, Wifi,
-    WifiChange, facts, heard, list_profiles, read_profile, save_profile,
+    Question, Refusal as UserRefusal, Role, SIZE, SavedNetwork, SavedVpn, SearchChange,
+    SearchError, Services, Sounds, TITLE, UpdateError, UpdateFile, User, VpnChange, VpnError, Vpns,
+    WRONG_SOUND, Wifi, WifiChange, facts, heard, list_profiles, read_profile, save_profile,
 };
 
 const INSTALLED: &str = "/programmi/applicazioni";
@@ -750,6 +750,12 @@ impl Services for System {
             Err(WifiError::Unavailable) => return None,
             saved => saved.unwrap_or_default(),
         };
+        let saved = saved.into_iter().map(|network| SavedNetwork {
+            ssid: network.ssid,
+            address: network.address,
+            is_card: network.is_card,
+        });
+        let saved = saved.collect();
         let found = link.perform(|wifi| Ok((wifi.state()?, wifi.networks()?)));
         match found {
             Ok((state, networks)) => Some(Wifi {
@@ -791,6 +797,7 @@ impl Services for System {
             WifiChange::ConnectSaved(ssid) => wifi.connect_saved(ssid),
             WifiChange::Disconnect => wifi.disconnect(),
             WifiChange::Forget(ssid) => wifi.forget(ssid),
+            WifiChange::ChooseAddress { ssid, is_card } => wifi.choose_address(ssid, is_card),
         });
         result.map_err(|error| match error {
             WifiError::Refused(failure) => failure,

@@ -79,7 +79,7 @@ Chi scrive segnala solo se la fila era vuota, chi legge solo se era piena, o sen
 - Una connessione lasciata dal programma invia i dati rimasti e poi si chiude, entro 60 secondi. Lo stesso accade quando il programma termina.
 - `127.0.0.1` e `::1` collegano i programmi di questo computer, anche senza indirizzo di rete. Attendere lì non richiede il permesso di farsi raggiungere, perché gli altri computer non possono arrivarci.
 - Una connessione o una porta si chiude insieme al `Network` che l'ha aperta.
-- Quando il cavo si ricollega il servizio chiede di nuovo gli indirizzi. Se restano gli stessi le connessioni continuano; quelli non confermati valgono altri 20 secondi.
+- Quando il cavo si ricollega il servizio chiede di nuovo gli indirizzi. Se restano gli stessi le connessioni continuano; quelli non confermati valgono altri 20 secondi. Se passando per il Wi-Fi il computer si presenta con un altro indirizzo della scheda, lascia subito quelli di prima e le connessioni si chiudono.
 - Sono nella rete locale gli indirizzi che non appartengono a Internet e quelli della rete a cui il computer è collegato. Il controllo riguarda l'indirizzo, anche quando il programma ha indicato un nome.
 - Senza `rete-locale` un programma può comunque rispondere a chi, dalla rete locale, lo ha raggiunto. Con UDP vale per gli ultimi 64 indirizzi.
 - Un messaggio UDP che non può partire, o diretto a un dispositivo non permesso, si perde, senza errori. Se il destinatario è nella rete locale e non si trova, gli altri messaggi della stessa porta attendono fino a due secondi.
