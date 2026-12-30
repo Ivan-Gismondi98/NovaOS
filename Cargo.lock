@@ -1250,6 +1250,7 @@ version = "0.0.0"
 dependencies = [
  "nova-registers",
  "nova-usb",
+ "nova-usb-engine",
  "nova-xhci",
 ]
 
@@ -1861,6 +1862,16 @@ name = "nova-nvme"
 version = "0.0.0"
 dependencies = [
  "nova-registers",
+]
+
+[[package]]
+name = "nova-ohci"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
+ "nova-usb-engine",
+ "nova-xhci",
 ]
 
 [[package]]
@@ -2755,6 +2766,7 @@ dependencies = [
  "nova-hid",
  "nova-input",
  "nova-input-server",
+ "nova-ohci",
  "nova-registers",
  "nova-rt",
  "nova-sound",
@@ -2762,7 +2774,17 @@ dependencies = [
  "nova-sound-server",
  "nova-usb",
  "nova-usb-audio",
+ "nova-usb-engine",
  "nova-usb-storage",
+ "nova-xhci",
+]
+
+[[package]]
+name = "nova-usb-engine"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
  "nova-xhci",
 ]
 

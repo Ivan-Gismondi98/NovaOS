@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 347 voci, 8 sono complete, 269 funzionano solo in QEMU e 70 sono da fare.
+Su 348 voci, 8 sono complete, 270 funzionano solo in QEMU e 70 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Su 347 voci, 8 sono complete, 269 funzionano solo in QEMU e 70 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
 | 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
 | 10 | Rete | `███░░░░░░░` 36% | 0 | 16 | 6 | 4 | conclusa |
@@ -135,7 +135,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer Intel precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->

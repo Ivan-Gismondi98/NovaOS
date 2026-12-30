@@ -23,6 +23,7 @@ nova-disk-server = { path = "../nova-disk-server" }
 nova-driver = { path = "../nova-driver" }
 nova-driver-manifest = { path = "../nova-driver-manifest" }
 nova-ehci = { path = "../nova-ehci" }
+nova-ohci = { path = "../nova-ohci" }
 nova-hid = { path = "../nova-hid" }
 nova-input = { path = "../nova-input" }
 nova-input-server = { path = "../nova-input-server" }
@@ -32,6 +33,7 @@ nova-sound = { path = "../nova-sound" }
 nova-sound-port = { path = "../nova-sound-port" }
 nova-sound-server = { path = "../nova-sound-server" }
 nova-usb = { path = "../nova-usb" }
+nova-usb-engine = { path = "../nova-usb-engine" }
 nova-usb-audio = { path = "../nova-usb-audio" }
 nova-usb-storage = { path = "../nova-usb-storage" }
 nova-xhci = { path = "../nova-xhci" }
