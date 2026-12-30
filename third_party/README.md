@@ -4,7 +4,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch), [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch) e [`rsext4-0008`](patches/rsext4-0008-memoria-delle-eliminazioni.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch), [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch), [`rsext4-0008`](patches/rsext4-0008-memoria-delle-eliminazioni.patch), [`rsext4-0009`](patches/rsext4-0009-memoria-delle-modifiche.patch) e [`rsext4-0010`](patches/rsext4-0010-mappa-degli-inode.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `brush-core` | 0.6.0 | [crates.io](https://crates.io/crates/brush-core/0.6.0), MIT | [`brush-core-0001`](patches/brush-core-0001-nova-os.patch), [`-0002`](patches/brush-core-0002-uso-dal-vivo.patch), [`-0003`](patches/brush-core-0003-applicazioni.patch); tolti esempi e prove |
 | `brush-builtins` | 0.3.0 | [crates.io](https://crates.io/crates/brush-builtins/0.3.0), MIT | [`brush-builtins-0001`](patches/brush-builtins-0001-nova-os.patch); tolte le prove |
@@ -64,6 +64,18 @@ La modifica li libera tutti. Senza, la prova `a_file_that_does_not_fit_leaves_no
 Per eliminare un file la libreria elencava in memoria ogni suo blocco: con un file di 640 MB servivano 3 MB. Il servizio dei file finiva la memoria e si fermava, e nessun programma poteva più salvare nulla fino al riavvio.
 
 La modifica elenca le parti contigue invece dei singoli blocchi. Senza, la prova `deleting_a_large_file_needs_little_memory` fallisce.
+
+## `rsext4-0009`: memoria delle modifiche salvate
+
+Dopo un salvataggio la libreria conservava in memoria ogni blocco modificato finché il registro sul disco non era pieno. Il registro cresce con il disco: con 9 GiB, installare un'applicazione da quasi 4000 file esauriva la memoria del servizio dei file. [`rsext4-0005`](#rsext4-0005-memoria-del-registro) scarta le copie superate, ma qui i blocchi sono tutti diversi.
+
+La modifica riporta al loro posto i blocchi più vecchi appena quelli conservati superano 256, cioè 1 MiB, con lo stesso ordine di scritture usato quando il registro è pieno. Aggiunge anche `uncommitted_blocks`, con cui chi usa la libreria sa quanti blocchi attendono il prossimo salvataggio. Senza, la prova `installation` di `storage/nova-filesystem` fallisce.
+
+## `rsext4-0010`: mappa degli inode
+
+Ogni gruppo del disco ha una mappa degli inode occupati, più grande del necessario: i bit oltre l'ultimo inode devono essere a uno. Usando per la prima volta un gruppo la libreria li lasciava a zero. Nessun dato era in pericolo, ma il controllo del disco di Linux lo segnalava come errore.
+
+La modifica li imposta come fa Linux. Senza, la stessa prova fallisce nel controllo con `e2fsck`. Non è stato controllato se gli autori abbiano già corretto i due difetti.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 

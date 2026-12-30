@@ -17,6 +17,8 @@ use nova_permissions::Resources;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::system::{OPEN_SESSION, PROTOCOL, SERVICE};
 
+/// Pacchetti che il servizio accetta insieme: `nova_packages::MAX_INCOMING`.
+const MAX_INCOMING: usize = 5;
 pub(crate) const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const NAME: &str = "mario";
 const PASSWORD: &str = "cavallo batteria graffetta";
@@ -59,6 +61,20 @@ pub(crate) fn authorize(identity: &Identity) -> [u8; 16] {
         panic!("risposta inattesa: {answer:?}");
     };
     ticket.0
+}
+
+/// Canale con cui installare senza riscrivere la password, dopo averlo scelto.
+fn administer_freely(identity: &Identity, packages: &Packages) -> Packages {
+    let request = Ask::Administer { password: PASSWORD };
+    let (_, administration) = identity.ask(&request, TIMEOUT).unwrap();
+    let administration = administration.unwrap();
+    let choice = Ask::SetAsksPassword(false);
+    administration.perform(&choice, TIMEOUT).unwrap();
+    let answer = identity.ask(&Ask::AuthorizeDownload, TIMEOUT).unwrap();
+    let (Login::Ticket(ticket), _) = answer else {
+        panic!("risposta inattesa: {answer:?}");
+    };
+    packages.administer(ticket.0, TIMEOUT).unwrap()
 }
 
 /// Canale con cui modificare le applicazioni.
@@ -139,7 +155,7 @@ pub(crate) fn run() {
     let packages = Packages(service(nova_package_client::SERVICE));
     if let Ok(source) = fs::read_to_string("/programmi/archivio.txt") {
         let administrator = administer(&identity, &packages);
-        return crate::archive::run(&source, &packages, &administrator);
+        return crate::archive::run(&source, &identity, &packages, &administrator);
     }
     assert_eq!(list(&packages), []);
 
@@ -161,8 +177,9 @@ pub(crate) fn run() {
 
     let administrator = administer(&identity, &packages);
     let other = administer(&identity, &packages);
+    let free = administer_freely(&identity, &packages);
     let installer = administrator.installer(TIMEOUT).unwrap();
-    check_refusal(other.installer(TIMEOUT), Refusal::Busy);
+    check_refusal(administrator.installer(TIMEOUT), Refusal::Request);
 
     let install = |name| install(&administrator, &installer, name);
     check_refusal(install("editor-1"), Refusal::Missing("motore".into()));
@@ -178,6 +195,13 @@ pub(crate) fn run() {
     assert_eq!(list(&packages), [editor("1.0.0"), motore.clone()]);
     launch("1.0.0");
     println!("Pacchetti installati");
+
+    // Senza password si installa, ma non si rimuove.
+    check_refusal(free.perform(&uninstall("editor"), TIMEOUT), Refusal::Denied);
+    // Due pacchetti insieme: il primo non si accorge dell'altro.
+    let second = free.installer(TIMEOUT).unwrap();
+    let pending = File::open("editor-1");
+    pending.send(&second).unwrap();
 
     // Nessuno di questi tentativi cambia l'applicazione installata.
     check_refusal(install("editor-alterato"), Refusal::Package);
@@ -199,6 +223,10 @@ pub(crate) fn run() {
     launch("2.0.0");
     let version = update.package.manifest.version;
     check_refusal(install("editor-1"), Refusal::Older(version));
+    // Nel frattempo è arrivata una versione più recente.
+    let commit = Request::Commit(key);
+    check_refusal(free.perform(&commit, TIMEOUT), Refusal::Older(version));
+    free.perform(&Request::Cancel, TIMEOUT).unwrap();
     println!("Applicazione aggiornata");
 
     let proposal = install("editor-3").unwrap();
@@ -209,7 +237,10 @@ pub(crate) fn run() {
     check_refusal(install("editor-vecchia-chiave"), Refusal::Publisher);
     println!("Chiave dell'editore sostituita");
 
-    // Chi chiude il canale a metà lascia il posto agli altri.
+    // I posti sono contati. Chi chiude il canale a metà lascia il suo agli altri.
+    let more = [(); MAX_INCOMING - 2].map(|()| administer(&identity, &packages));
+    let _all = more.each_ref().map(|more| more.installer(TIMEOUT).unwrap());
+    check_refusal(other.installer(TIMEOUT), Refusal::Busy);
     File::open("editor-3").send(&installer).unwrap();
     drop(installer);
     drop(administrator);

@@ -17,6 +17,8 @@ const REPLACE: WidgetId = WidgetId::new("sostituisci-password");
 const PROMOTE: WidgetId = WidgetId::new("cambia-ruolo");
 const DELETE: WidgetId = WidgetId::new("elimina-utente");
 
+const ASKS: WidgetId = WidgetId::new("password-per-installare");
+
 const DIALOG: WidgetId = WidgetId::new("domanda-utente");
 const NAME: WidgetId = WidgetId::new("nome-utente");
 const PASSWORD: WidgetId = WidgetId::new("password-utente");
@@ -32,6 +34,8 @@ enum Purpose {
     Create,
     Replace(String),
     Delete(String),
+    /// Se chiedere la password per installare. Serve la propria.
+    AsksPassword(bool),
 }
 
 /// Domanda aperta. Chiudendola si perde ciò che è stato scritto.
@@ -72,6 +76,25 @@ fn role_name(role: Role) -> &'static str {
 }
 
 impl Settings {
+    pub(crate) fn show_installation_password(&self) -> Node {
+        let account = &self.account;
+        let asks = account.asks_password;
+        group([
+            heading("Installazioni"),
+            Node::switch(
+                ASKS,
+                "Chiedi la password per installare da RustyStore",
+                asks,
+            )
+            .disabled(account.is_busy()),
+            caption(if asks {
+                "Ogni volta che installi o aggiorni un'applicazione riscrivi la tua password."
+            } else {
+                "Dalla tua sessione si installa senza password. Per rimuovere un'applicazione serve ancora."
+            }),
+        ])
+    }
+
     pub(crate) fn show_users(&self, theme: &ResolvedTheme, width: f32) -> Vec<Node> {
         let account = &self.account;
         let scale = theme.text_scale.factor();
@@ -176,6 +199,28 @@ impl Settings {
                 body.extend(account.error(CONFIRM).map(paragraph));
                 (title, body, "Elimina")
             }
+            Purpose::AsksPassword(asks) => {
+                let (title, text, confirm) = if *asks {
+                    (
+                        "Chiedere la password?",
+                        "Servirà a ogni installazione.",
+                        "Chiedi",
+                    )
+                } else {
+                    (
+                        "Installare senza password?",
+                        "Chi trova aperta la tua sessione potrà installare applicazioni per tutti gli utenti. Blocca lo \
+                         schermo quando ti allontani.",
+                        "Non chiedere",
+                    )
+                };
+                let password = field(PASSWORD, "La tua password", &dialog.password);
+                (
+                    title.to_owned(),
+                    vec![paragraph(text.into()), password],
+                    confirm,
+                )
+            }
         };
         let is_question = matches!(dialog.purpose, Purpose::Delete(_));
         let (confirm_style, cancel_style) = if is_question {
@@ -241,10 +286,11 @@ impl Settings {
                     dialog.is_administrator = !dialog.is_administrator;
                 }
             }
-            Action::Activate(id @ (CREATE | REPLACE | DELETE)) => {
+            Action::Activate(id @ (CREATE | REPLACE | DELETE | ASKS)) => {
                 let chosen = account.users.chosen().map(|user| user.name.clone());
                 let purpose = match (id, chosen) {
                     (CREATE, _) => Purpose::Create,
+                    (ASKS, _) => Purpose::AsksPassword(!account.asks_password),
                     (REPLACE, Some(name)) => Purpose::Replace(name),
                     (DELETE, Some(name)) => Purpose::Delete(name),
                     _ => return true,
@@ -323,13 +369,17 @@ impl Settings {
             if password.is_empty() {
                 return self.account.refuse(PASSWORD, "Scrivi la password");
             }
-            if dialog.again.text() != password {
+            if !matches!(purpose, Purpose::AsksPassword(_)) && dialog.again.text() != password {
                 let problem = "Le due password sono diverse";
                 return self.account.refuse(AGAIN, problem);
             }
         }
         let password = password.as_str();
         let (question, done) = match &purpose {
+            Purpose::AsksPassword(asks) => {
+                let question = Question::Administer { password };
+                return self.ask(&question, Awaited::AsksPassword(*asks));
+            }
             Purpose::Create => (
                 Question::Create {
                     name: &name,
@@ -359,12 +409,38 @@ impl Settings {
         }
     }
 
+    /// Risposta alla password scritta per cambiare se serve a ogni installazione.
+    pub(crate) fn may_set_password(&mut self, answer: Result<(), Refusal>, asks: bool) {
+        match answer {
+            Ok(()) => {
+                let done = if asks {
+                    "Ora per installare serve la password."
+                } else {
+                    "Ora installi senza password."
+                };
+                self.ask(
+                    &Question::SetAsksPassword(asks),
+                    Awaited::Change(done.into()),
+                );
+            }
+            Err(refusal) => {
+                if let Some(dialog) = &mut self.account.users.dialog {
+                    dialog.password = TextEdit::secret();
+                }
+                self.account.refuse_password(PASSWORD, refusal);
+            }
+        }
+    }
+
     /// Risposta a una modifica, con il testo da mostrare se è riuscita.
     pub(crate) fn users_changed(&mut self, answer: Result<(), Refusal>, done: String) {
         let account = &mut self.account;
         let Err(refusal) = answer else {
-            account.users.dialog = None;
+            let dialog = account.users.dialog.take();
             account.users.done = Some(done);
+            if let Some(Purpose::AsksPassword(asks)) = dialog.map(|dialog| dialog.purpose) {
+                account.asks_password = asks;
+            }
             self.list_users();
             return;
         };

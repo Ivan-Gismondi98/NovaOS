@@ -1445,7 +1445,7 @@ impl Session {
                             services: self.services.clone(),
                             output: self.output.clone(),
                             arriving: None,
-                            installation: None,
+                            events: std::collections::VecDeque::new(),
                         }))),
                         VAULT => Box::new(Vault::new(
                             Box::new(Safe::new(self.services.clone(), Rc::clone(&self.vault))),
@@ -2225,7 +2225,7 @@ impl Session {
 
     /// Preme Tab finché l'applicazione in uso non mette in evidenza questo componente.
     pub(crate) fn reach(&mut self, role: Role, label: &str) -> Outcome {
-        for _ in 0..12 {
+        for _ in 0..40 {
             let running = self.applications.last_mut().ok_or("nessuna applicazione")?;
             let nodes = running.picture.view.semantics(&*running.app);
             let mut nodes = nodes.iter();
