@@ -1004,6 +1004,7 @@ version = "0.0.0"
 dependencies = [
  "nova-block",
  "nova-rt",
+ "nova-vfs",
 ]
 
 [[package]]
@@ -1117,6 +1118,7 @@ dependencies = [
  "nova-device-access",
  "nova-diagnostics",
  "nova-elf",
+ "nova-encrypted-volume",
  "nova-exfat-image",
  "nova-fat",
  "nova-filesystem",
@@ -1292,6 +1294,7 @@ dependencies = [
  "argon2",
  "base64ct",
  "hmac",
+ "nova-processor-aes",
  "nova-vfs",
  "pbkdf2",
  "serde_json",
@@ -2094,6 +2097,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-processor-aes"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "zeroize",
+]
+
+[[package]]
 name = "nova-program"
 version = "0.0.0"
 dependencies = [
@@ -2508,8 +2519,12 @@ version = "0.0.0"
 name = "nova-storage"
 version = "0.0.0"
 dependencies = [
+ "nova-block",
  "nova-block-client",
  "nova-disk-format",
+ "nova-disk-server",
+ "nova-driver",
+ "nova-encrypted-volume",
  "nova-fat",
  "nova-file-protocol",
  "nova-file-server",
@@ -2518,6 +2533,7 @@ dependencies = [
  "nova-rt",
  "nova-sealed-volume",
  "nova-vfs",
+ "zeroize",
 ]
 
 [[package]]
@@ -2865,6 +2881,7 @@ dependencies = [
  "nova-block",
  "nova-block-client",
  "nova-disk-format",
+ "nova-encrypted-volume",
  "nova-file-protocol",
  "nova-file-server",
  "nova-partition",
@@ -2872,6 +2889,7 @@ dependencies = [
  "nova-sealed-volume",
  "nova-volume-name",
  "nova-volumes",
+ "zeroize",
 ]
 
 [[package]]

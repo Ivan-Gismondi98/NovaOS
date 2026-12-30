@@ -1361,6 +1361,7 @@ version = "0.0.0"
 dependencies = [
  "nova-block",
  "nova-rt",
+ "nova-vfs",
 ]
 
 [[package]]

@@ -22,22 +22,22 @@ use crate::{
 };
 
 const MIB: u64 = 1 << 20;
-const DISK: u64 = 200 * MIB;
+pub(crate) const DISK: u64 = 200 * MIB;
 /// Partizione usata dalla prova.
 pub(crate) const VOLUME: std::ops::Range<u64> = MIB..193 * MIB;
 /// Byte del disco fuori da [`VOLUME`], qualunque sia la sua dimensione.
 pub(crate) const REST: u64 = DISK - (VOLUME.end - VOLUME.start);
 /// Partizione vicina, che non deve cambiare.
-const NEIGHBOR: std::ops::Range<u64> = 193 * MIB..194 * MIB;
+pub(crate) const NEIGHBOR: std::ops::Range<u64> = 193 * MIB..194 * MIB;
 /// Identificatore della partizione, nella forma scritta tra i parametri di avvio.
 pub(crate) const SYSTEM: &str = "00000000-0000-0000-0000-000000000001";
 /// Spazio in più per il motore del browser.
 const ENGINE: u64 = 400 * MIB;
-const PATTERN: u8 = 0xa5;
+pub(crate) const PATTERN: u8 = 0xa5;
 
 // Gli stessi valori sono in userland/nova-test-program, `files.rs`: vanno cambiati insieme.
-const FROM_LINUX: &str = "scritto da Linux\n";
-const FROM_NOVA: &str = "scritto da NOVA OS\n";
+pub(crate) const FROM_LINUX: &str = "scritto da Linux\n";
+pub(crate) const FROM_NOVA: &str = "scritto da NOVA OS\n";
 const LARGE: usize = 3 << 20;
 /// Dipende dai numeri usati da userland/nova-backup-test.
 const RECOVERY: &str = "TSCW-SSJT-YEDF-CADT-ZFS7-R85T-1GD1-ZN1N-FVNG";
@@ -78,7 +78,10 @@ fn create_larger(directory: &Path, programs: &[(&str, PathBuf)], extra: u64) -> 
 }
 
 /// Completa il contenuto del volume con le cartelle e i programmi che ci sono sempre.
-fn add_programs(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<PathBuf, Error> {
+pub(crate) fn add_programs(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+) -> Result<PathBuf, Error> {
     let content = content_path(directory);
     for folder in ["documenti", "dati", "programmi"] {
         fs::create_dir_all(content.join(folder))?;
@@ -124,7 +127,7 @@ pub(crate) fn use_large_sectors(directory: &Path) -> Result<(), Error> {
 }
 
 /// `block` indica quanti [`SECTOR`] contiene ogni settore del disco.
-fn write_table(disk: &File, block: u32, extra: u64) -> Result<(), Error> {
+pub(crate) fn write_table(disk: &File, block: u32, extra: u64) -> Result<(), Error> {
     let volume = VOLUME.start..VOLUME.end + extra;
     let neighbor = NEIGHBOR.start + extra..NEIGHBOR.end + extra;
     let partitions = [(volume, 1), (neighbor, 2)].map(|(range, id)| Partition {
@@ -1129,14 +1132,18 @@ pub(crate) fn check(directory: &Path) -> Result<(), Error> {
 
 /// Come [`check`], per i file scritti tramite il gestore dei volumi.
 pub(crate) fn check_managed(directory: &Path) -> Result<(), Error> {
-    let volume = extract(directory)?;
+    expect_managed(&extract(directory)?)
+}
+
+/// File lasciati nel volume dalle prove del gestore.
+pub(crate) fn expect_managed(volume: &Path) -> Result<(), Error> {
     for (path, expected) in [
         ("/documenti/linux.txt", FROM_LINUX),
         ("/documenti/nova.txt", FROM_NOVA),
         ("/documenti/ultimo.txt", FROM_NOVA),
         ("/documenti/prova", ""),
     ] {
-        expect_file(&volume, path, expected.as_bytes())?;
+        expect_file(volume, path, expected.as_bytes())?;
     }
     Ok(())
 }
@@ -3554,7 +3561,7 @@ pub(crate) fn read_operations(volume: &Path) -> Result<Vec<String>, Error> {
 }
 
 /// Copia la partizione in un file, dopo aver controllato tutto il resto del disco.
-fn extract(directory: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn extract_partition(directory: &Path) -> Result<PathBuf, Error> {
     let data = fs::read(disk::path(directory, 0))?;
     let extra = data.len() - DISK as usize;
     let neighbor = &data[NEIGHBOR.start as usize + extra..NEIGHBOR.end as usize + extra];
@@ -3566,6 +3573,11 @@ fn extract(directory: &Path) -> Result<PathBuf, Error> {
         &volume,
         &data[VOLUME.start as usize..VOLUME.end as usize + extra],
     )?;
+    Ok(volume)
+}
+
+fn extract(directory: &Path) -> Result<PathBuf, Error> {
+    let volume = extract_partition(directory)?;
     check_filesystem(&volume)?;
     Ok(volume)
 }

@@ -11,6 +11,7 @@ use nova_block::{Description, MAX_LENGTH, PROTOCOL, Part, Request, Transfer, rep
 use nova_rt::Rights;
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_rt::memory::{Mapping, SharedMemory};
+use nova_vfs::Disk;
 
 /// Memoria per scambiare dati con il driver.
 const MEMORY: usize = 256 * 1024;
@@ -143,6 +144,33 @@ impl RemoteDisk {
 
     pub fn flush(&mut self) -> Result<(), DiskError> {
         self.request(Request::Flush)
+    }
+}
+
+/// Per i filesystem.
+impl Disk for RemoteDisk {
+    fn sectors(&self) -> u64 {
+        self.description.sectors
+    }
+
+    fn is_read_only(&self) -> bool {
+        self.description.read_only
+    }
+
+    fn block(&self) -> u32 {
+        self.description.block
+    }
+
+    fn read(&mut self, sector: u64, target: &mut [u8]) -> Result<(), nova_vfs::DiskError> {
+        self.read(sector, target).map_err(|_| nova_vfs::DiskError)
+    }
+
+    fn write(&mut self, sector: u64, source: &[u8]) -> Result<(), nova_vfs::DiskError> {
+        self.write(sector, source).map_err(|_| nova_vfs::DiskError)
+    }
+
+    fn flush(&mut self) -> Result<(), nova_vfs::DiskError> {
+        self.flush().map_err(|_| nova_vfs::DiskError)
     }
 }
 

@@ -14,6 +14,7 @@ mod debugger;
 mod dependencies;
 mod desktop;
 mod disk;
+mod encrypted;
 mod engine;
 mod external;
 mod fingerprints;

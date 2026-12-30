@@ -12,6 +12,7 @@ aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["zeroize"] }
 base64ct = { version = "1.8.3", default-features = false, features = ["alloc"] }
 hmac = { version = "0.13.0", default-features = false }
+nova-processor-aes = { path = "../../userland/nova-processor-aes" }
 nova-vfs = { path = "../nova-vfs" }
 pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 serde_json = { version = "1.0.158", default-features = false, features = ["alloc"] }
