@@ -1,23 +1,25 @@
 //! Tasti e caratteri. I programmi Wayland ricavano il testo da sé, da una descrizione della tastiera.
 //!
-//! NOVA OS consegna già i caratteri, secondo la disposizione scelta dall'utente. Qui la descrizione contiene i tasti di
-//! una tastiera americana e, oltre a quelli, un tasto inesistente per ogni altro carattere: un carattere che non coincide
-//! con il tasto americano arriva da lì. Così funziona ogni disposizione, anche una che cambia mentre il programma è aperto.
+//! NOVA OS consegna già i caratteri, secondo la disposizione scelta dall'utente. Qui la descrizione comincia da una
+//! tastiera americana, e impara gli altri caratteri quando un tasto li produce. Quelli senza un tasto, o che lo vogliono con
+//! AltGr, usano a turno pochi tasti che le tastiere comuni non hanno. Sono tasti che Linux conosce: Chromium ignora gli
+//! altri. Così funziona ogni disposizione, anche una che cambia mentre il programma è aperto.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
+use core::ops::RangeInclusive;
 
-/// Primo tasto inesistente, oltre quelli di Linux.
-const FIRST: u32 = 0x300;
+/// I tasti da F13 a F24.
+const SPARES: RangeInclusive<u16> = 183..=194;
 /// Tra i codici dei tasti e quelli della descrizione.
 const OFFSET: u32 = 8;
 
 /// Codice HID, codice di Linux e simboli, senza e con Maiusc.
 type Printable = (u16, u16, char, char);
 
-const PRINTABLE: [Printable; 48] = [
+const PRINTABLE: [Printable; 49] = [
     (0x04, 30, 'a', 'A'),
     (0x05, 48, 'b', 'B'),
     (0x06, 46, 'c', 'C'),
@@ -66,6 +68,8 @@ const PRINTABLE: [Printable; 48] = [
     (0x36, 51, ',', '<'),
     (0x37, 52, '.', '>'),
     (0x38, 53, '/', '?'),
+    // Quello tra Maiusc e la Z, che le tastiere americane non hanno.
+    (0x64, 86, '<', '>'),
 ];
 
 /// Tasti che non producono un carattere: codice HID, codice di Linux e nome del simbolo.
@@ -138,42 +142,79 @@ pub(crate) fn key(code: u16) -> Key {
     }
 }
 
-/// Caratteri che hanno un tasto proprio, e la descrizione da consegnare al programma.
-pub(crate) struct Keymap(Vec<char>);
+/// Che cosa produce ogni tasto, secondo la descrizione consegnata al programma.
+pub(crate) struct Keymap {
+    printable: [Printable; PRINTABLE.len()],
+    /// Caratteri dei tasti in [`SPARES`], in ordine.
+    spares: Vec<char>,
+    /// Prossimo da sostituire, quando sono tutti occupati.
+    oldest: usize,
+}
 
 impl Default for Keymap {
-    /// Quelli delle lingue con caratteri latini. Gli altri si aggiungono quando servono.
     fn default() -> Self {
-        let ascii = '!'..='~';
-        let latin = '\u{a1}'..='\u{17f}';
-        Self(
-            ascii
-                .chain(latin)
-                .chain(['€', '“', '”', '‘', '’', '–', '—', '…'])
-                .collect(),
-        )
+        Self {
+            printable: PRINTABLE,
+            spares: Vec::new(),
+            oldest: 0,
+        }
     }
 }
 
+/// Come [`Keymap::learn`] ha accolto il carattere di un tasto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lesson {
+    Known,
+    /// La descrizione è cambiata.
+    New,
+    /// Viene da Bloc Maiusc: il tasto non lo produce da solo.
+    Elsewhere,
+}
+
 impl Keymap {
-    /// Il tasto di un carattere, e vero se la descrizione è cambiata.
-    pub(crate) fn find(&mut self, wanted: char) -> (u32, bool) {
-        /// Caratteri diversi scritti in una finestra: molti più di quelli di una tastiera.
-        const MAX: usize = 2048;
-        let position = self.0.iter().position(|character| *character == wanted);
-        let (position, is_new) = match position {
-            Some(position) => (position, false),
-            None if self.0.len() < MAX => {
-                self.0.push(wanted);
-                (self.0.len() - 1, true)
-            }
-            // Prende il posto dell'ultimo.
-            None => {
-                self.0[MAX - 1] = wanted;
-                (MAX - 1, true)
-            }
+    /// Il tasto fisico `code` ha prodotto `character`.
+    pub(crate) fn learn(&mut self, code: u16, shift: bool, character: char) -> Lesson {
+        let known = self.printable.iter_mut().find(|(hid, ..)| *hid == code);
+        let Some((_, _, plain, shifted)) = known else {
+            return Lesson::Elsewhere;
         };
-        (FIRST + position as u32, is_new)
+        let (current, other) = if shift {
+            (shifted, plain)
+        } else {
+            (plain, shifted)
+        };
+        if *current == character {
+            Lesson::Known
+        } else if *other == character || current.to_lowercase().eq(character.to_lowercase()) {
+            Lesson::Elsewhere
+        } else {
+            *current = character;
+            Lesson::New
+        }
+    }
+
+    /// Il tasto di un carattere, e se vuole Maiusc.
+    pub(crate) fn find(&self, wanted: char) -> Option<(u32, bool)> {
+        let mut keys = self.printable.iter();
+        let key = keys.find_map(|(_, key, plain, shifted)| {
+            let is_shifted = *plain != wanted;
+            (!is_shifted || *shifted == wanted).then_some((u32::from(*key), is_shifted))
+        });
+        let mut spares = SPARES.zip(&self.spares);
+        key.or_else(|| {
+            let (key, _) = spares.find(|(_, character)| **character == wanted)?;
+            Some((key.into(), false))
+        })
+    }
+
+    /// Dà un tasto a un carattere che non lo ha: la descrizione cambia.
+    pub(crate) fn add(&mut self, character: char) {
+        if self.spares.len() < SPARES.len() {
+            self.spares.push(character);
+        } else {
+            self.spares[self.oldest] = character;
+            self.oldest = (self.oldest + 1) % SPARES.len();
+        }
     }
 
     /// La descrizione, nel formato di XKB, con lo zero finale.
@@ -185,17 +226,17 @@ impl Keymap {
             let _ = writeln!(codes, "<K{key}> = {};", key + OFFSET);
             let _ = writeln!(symbols, "key <K{key}> {{ [ {text} ] }};");
         };
-        for (_, key, plain, shifted) in PRINTABLE {
+        for (_, key, plain, shifted) in self.printable {
             let (plain, shifted) = (u32::from(plain), u32::from(shifted));
             add(key.into(), &format!("U{plain:04X}, U{shifted:04X}"));
         }
         for (_, key, name) in OTHERS {
             add(key.into(), name);
         }
-        for (key, character) in (FIRST..).zip(&self.0) {
-            add(key, &format!("U{:04X}", u32::from(*character)));
+        for (key, character) in SPARES.zip(&self.spares) {
+            add(key.into(), &format!("U{:04X}", u32::from(*character)));
         }
-        let last = FIRST + OFFSET + self.0.len() as u32;
+        let last = u32::from(*SPARES.end()) + OFFSET;
         format!(
             r#"xkb_keymap {{
 xkb_keycodes "nova" {{
@@ -225,8 +266,37 @@ modifier_map Mod4 {{ <K125>, <K126> }};
     }
 }
 
-/// Il carattere di un tasto americano.
-pub(crate) fn american(code: u16, shift: bool) -> Option<char> {
-    let (_, _, plain, shifted) = PRINTABLE.iter().find(|(hid, ..)| *hid == code)?;
-    Some(if shift { *shifted } else { *plain })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_keymap_learns_the_layout() {
+        const DOT: u16 = 0x37;
+        const A: u16 = 4;
+        let mut keymap = Keymap::default();
+        assert_eq!(keymap.learn(DOT, true, ':'), Lesson::New);
+        assert_eq!(keymap.learn(DOT, true, ':'), Lesson::Known);
+        assert!(
+            keymap
+                .text()
+                .windows(12)
+                .any(|part| part == b"U002E, U003A")
+        );
+        // Bloc Maiusc.
+        assert_eq!(keymap.learn(A, false, 'A'), Lesson::Elsewhere);
+        assert_eq!(keymap.find('A'), Some((30, true)));
+        assert_eq!(keymap.learn(0x2f, false, 'è'), Lesson::New);
+        assert_eq!(keymap.learn(0x2f, false, 'È'), Lesson::Elsewhere);
+
+        assert_eq!(keymap.find('α'), None);
+        let letters = ('α'..='ω').take(SPARES.len() + 1);
+        letters.for_each(|letter| keymap.add(letter));
+        // Il primo ha lasciato il posto all'ultimo.
+        assert_eq!(
+            (keymap.find('α'), keymap.find('β')),
+            (None, Some((184, false)))
+        );
+        assert_eq!(keymap.find('ν'), Some((183, false)));
+    }
 }

@@ -34,6 +34,14 @@ Una linea separa le parti. La seconda non si vede se è vuota. Di lato l'ordine 
 
 «Applicazioni» e il Cestino non si tolgono. Il Cestino manca soltanto se RustyFiles non è installato.
 
+### Applicazioni fissate all'inizio
+
+Un utente nuovo trova nel dock NOVA Browser, RustyFiles, RustyStore, RustyTerminal e Impostazioni, se sono installate. Restano anche quando sono chiuse, e ognuno le può togliere, aggiungere e riordinare. Chi ha già un proprio dock lo ritrova com'era: aggiungerle rimetterebbe quelle tolte di proposito. Fino al 30 dicembre 2026 erano solo RustyFiles e Impostazioni.
+
+### Se il disco non risponde
+
+La scrivania rilegge le applicazioni installate ogni minuto. Se una lettura non riesce conserva ciò che conosceva e riprova ogni cinque secondi. Prima considerava vuoto l'elenco: il 30 dicembre 2026, con il servizio dei file fermo, dal dock sono sparite le applicazioni e il Cestino.
+
 ## Chi disegna le miniature
 
 Il servizio grafico, come nella [panoramica](0133-panoramica.md). La scrivania indica il posto con `ShowPreviews`, che ora vale anche per il dock, e non riceve il contenuto delle finestre.

@@ -222,14 +222,22 @@ impl<'a> User<'a> {
     /// Attende che almeno `points` punti siano diversi dall'ultima schermata riconosciuta e
     /// che per due secondi non cambi più nulla. Poi la conserva.
     pub(crate) fn see_change(&mut self, name: &str, points: usize) -> Result<(), Error> {
-        const STILL: Duration = Duration::from_secs(2);
+        self.change(name, points, Duration::from_secs(2))
+    }
+
+    /// Come `see_change`, per ciò che non si ferma, come un film.
+    pub(crate) fn see_motion(&mut self, name: &str, points: usize) -> Result<(), Error> {
+        self.change(name, points, Duration::ZERO)
+    }
+
+    fn change(&mut self, name: &str, points: usize, still: Duration) -> Result<(), Error> {
         let end = self.end.min(Instant::now() + CHANGE_LIMIT);
         let before = self.last.take().ok_or("nessuna schermata precedente")?;
         let mut found = self.photo()?;
         let mut since = Instant::now();
         loop {
             let changed = found.changed_points(&before);
-            if changed >= points && since.elapsed() >= STILL {
+            if changed >= points && since.elapsed() >= still {
                 save(&found, &self.output(name))?;
                 self.last = Some(found);
                 return Ok(());

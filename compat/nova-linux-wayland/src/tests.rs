@@ -387,15 +387,19 @@ fn keys_and_characters_match() {
     client.event(&EventKind::Text('a'));
     client.key(A, false, none);
     assert_eq!(client.keys(), [(30, 1), (30, 0)]);
-    // Con un'altra disposizione il tasto è lo stesso, ma il carattere no.
-    client.key(SEMICOLON, true, none);
-    client.event(&EventKind::Text('ò'));
-    client.key(SEMICOLON, false, none);
-    let keys = client.keys();
-    let [(pressed, 1), (released, 0)] = keys[..] else {
-        panic!("tasti inattesi: {keys:?}");
-    };
-    assert!(pressed == released && pressed >= 0x300);
+    // Con un'altra disposizione il tasto è lo stesso, ma il carattere no. Dalla seconda volta il programma lo conosce.
+    for times in 0..2 {
+        client.key(SEMICOLON, true, none);
+        client.event(&EventKind::Text('ò'));
+        assert_eq!(client.keys().contains(&(39, 0)), times == 0);
+        client.key(SEMICOLON, false, none);
+        client.take(KEYBOARD);
+    }
+    // Un carattere che nessun tasto produce ne usa uno che la tastiera non ha.
+    for _ in 0..2 {
+        client.event(&EventKind::Text('α'));
+        assert_eq!(client.keys(), [(183, 1), (183, 0)]);
+    }
     // Una scorciatoia non attende alcun carattere.
     let control = Modifiers {
         control: true,

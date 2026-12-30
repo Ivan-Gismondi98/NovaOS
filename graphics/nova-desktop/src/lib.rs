@@ -51,7 +51,7 @@ pub const EXTERNAL_DISK: &str = "Prima di sospendere il computer espelli i disch
 pub use carry::CARRIED;
 pub use documents::{Document, Documents, Finder};
 pub use edit::DockLook;
-pub use installed::{Installed, has_trash, read_installed};
+pub use installed::{Installed, Shelves, has_trash};
 pub use layers::{BAR, DOCK, MENU, NOTE, Part};
 pub use notifications::{BANNER, Entry, Source};
 pub use peek::PEEK;
