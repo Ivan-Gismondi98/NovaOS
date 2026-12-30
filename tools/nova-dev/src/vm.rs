@@ -882,6 +882,19 @@ fn qemu_args(
         // Quanta ne ha un computer vero modesto. QEMU la occupa solo man mano che serve.
         Some(
             Devices::Windows
+            | Devices::System
+            | Devices::Identity
+            | Devices::Permissions
+            | Devices::Packages
+            | Devices::KnownCards
+            | Devices::Backups
+            | Devices::Repairs
+            | Devices::Vpn
+            | Devices::Wifi
+            | Devices::Repository
+            | Devices::Slots(_)
+            | Devices::Installed(_)
+            | Devices::Repaired
             | Devices::Interaction
             | Devices::Timing
             | Devices::Components
@@ -891,8 +904,8 @@ fn qemu_args(
             | Devices::Preferences
             | Devices::Portable { .. }
             | Devices::Kit
-            | Devices::Blank(Medium::Window | Medium::Voice)
-            | Devices::Damaged(Medium::Window)
+            | Devices::Blank(_)
+            | Devices::Damaged(_)
             | Devices::Sharing { .. },
         ) => "4096",
         Some(
@@ -1409,8 +1422,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Components
             | Devices::Desktop(_)
             | Devices::Kit
-            | Devices::Blank(Medium::Window | Medium::Voice)
-            | Devices::Damaged(Medium::Window)
+            | Devices::Blank(_)
+            | Devices::Damaged(_)
             | Devices::Sharing { .. }
     );
     if is_used || matches!(devices, Devices::Windows | Devices::Preferences) {
