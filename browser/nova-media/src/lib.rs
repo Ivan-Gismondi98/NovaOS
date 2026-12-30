@@ -8,6 +8,7 @@
 mod audio;
 mod feed;
 mod formats;
+mod mp4;
 mod picture;
 mod player;
 mod reader;

@@ -80,7 +80,7 @@ Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in fil
 
 Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
 
-Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Scelte e limiti: decisioni [0324](../decisions/0324-audio-e-video.md) e [0325](../decisions/0325-film-a-tratti.md).
+Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, e VP9 e Opus in MP4, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Scelte e limiti: decisioni [0324](../decisions/0324-audio-e-video.md) e [0325](../decisions/0325-film-a-tratti.md).
 
 ### Notifiche dei siti
 
@@ -221,7 +221,7 @@ Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più ape
 | github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
 | reddit.com | Si vede bene, icone comprese |
 | repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |
-| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. **I video non partono**: il sito li invia a pezzi, e il browser non sa ancora riceverli così |
+| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. Dalla sera, su GhismoPC, vanno anche i video dentro a NOVA OS: tre, uno per più di 3 minuti, con suono continuo. Le immagini sono da 7 a 26 al secondo, secondo quanto è occupato il computer |
 | taleteweb.it | Si vede bene. Una volta su sette non è arrivato un carattere del sito |
 | corriere.it, youtube.com | Come prima |
 

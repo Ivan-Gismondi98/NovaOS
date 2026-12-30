@@ -8,8 +8,10 @@ use std::hash::{BuildHasher, RandomState};
 use std::ops::{Bound, Range};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use crate::formats::{Contents, source_contents};
+use crate::mp4;
 use crate::reader::Shared;
-use crate::webm::{self, Block, Codec, Parser, Piece, Start, Track};
+use crate::webm::{self, Block, Codec, Piece, Start, Track};
 
 /// Il file che la pagina dà al lettore comincia così, e poi ha il nome.
 const MAGIC: &str = "NOVA-MEDIA-SOURCE:";
@@ -198,6 +200,36 @@ impl Store {
                 return;
             };
             self.remove(first..next);
+        }
+    }
+}
+
+/// Legge i tratti, secondo il tipo detto dalla pagina.
+enum Parser {
+    Webm(webm::Parser),
+    Mp4(mp4::Parser),
+}
+
+impl Parser {
+    fn new(contents: &Contents) -> Self {
+        if contents.is_mp4 {
+            Self::Mp4(mp4::Parser::new())
+        } else {
+            Self::Webm(webm::Parser::new())
+        }
+    }
+
+    fn push(&mut self, data: &[u8]) -> Result<Vec<Piece>, String> {
+        match self {
+            Self::Webm(parser) => parser.push(data),
+            Self::Mp4(parser) => parser.push(data),
+        }
+    }
+
+    fn reset(&mut self) {
+        match self {
+            Self::Webm(parser) => parser.reset(),
+            Self::Mp4(parser) => parser.reset(),
         }
     }
 }
@@ -397,7 +429,7 @@ impl Source {
     /// Prepara una consegna di questo tipo. Assente se non si può riprodurre, o se ce ne sono troppe.
     #[must_use]
     pub fn add_buffer(&self, kind: &str) -> Option<u32> {
-        let (has_video, has_sound) = crate::formats::source_contents(kind)?;
+        let contents = source_contents(kind)?;
         self.change(|state| {
             if state.buffers.len() >= MAX_BUFFERS {
                 return None;
@@ -405,9 +437,9 @@ impl Source {
             state.next += 1;
             state.buffers.push(Buffer {
                 id: state.next,
-                parser: Parser::new(),
-                has_video,
-                has_sound,
+                parser: Parser::new(&contents),
+                has_video: contents.has_video,
+                has_sound: contents.has_sound,
                 video: None,
                 sound: None,
                 offset: 0,
@@ -422,12 +454,13 @@ impl Source {
     /// La stessa consegna continua con un altro tipo. `false` se non si può riprodurre.
     #[must_use]
     pub fn change_type(&self, id: u32, kind: &str) -> bool {
-        let Some((has_video, has_sound)) = crate::formats::source_contents(kind) else {
+        let Some(contents) = source_contents(kind) else {
             return false;
         };
+        let (has_video, has_sound) = (contents.has_video, contents.has_sound);
         self.abort(id);
         self.change_buffer(id, |buffer| {
-            buffer.parser = Parser::new();
+            buffer.parser = Parser::new(&contents);
             // Ciò che è già arrivato resta, e quindi anche ciò che deve arrivare è dello stesso genere.
             let is_same = (!buffer.is_known())
                 || (has_video, has_sound) == (buffer.video.is_some(), buffer.sound.is_some());

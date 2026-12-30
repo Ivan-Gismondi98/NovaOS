@@ -13,9 +13,9 @@ YouTube e molti altri siti non danno al browser l'indirizzo di un file. La pagin
 
 | Argomento | Scelta | Motivo |
 |---|---|---|
-| Formati | WebM con VP9, Opus e Vorbis | Sono quelli liberi. H.264, AAC e AV1 si rifiutano prima, e il sito sceglie altro |
+| Formati | WebM con VP9, Opus e Vorbis; MP4 a frammenti, ma solo con VP9 e Opus | Sono quelli liberi: MP4 è soltanto il contenitore, e Wikimedia lo usa per i video lunghi. H.264, AAC e AV1 si rifiutano prima, e il sito sceglie altro |
 | Misure | Fino a 1920x1080 a 30 immagini al secondo, o 1280x720 a 60 | Decodifica solo il processore: dichiarare di più farebbe scegliere al sito un film che va a scatti |
-| Lettura dei tratti | Un lettore di WebM scritto per questo, in `browser/nova-media/src/webm.rs` | La libreria per i file vuole un file intero, con un inizio e una fine |
+| Lettura dei tratti | Due lettori scritti per questo, `webm.rs` e `mp4.rs` in `browser/nova-media/src` | La libreria per i file vuole un file intero, con un inizio e una fine |
 | Memoria | Al massimo 60 MB di immagini e 8 di suono per ogni consegna | Oltre, si toglie ciò che si è visto da più di 10 secondi. Se non basta, la pagina riceve l'errore previsto e attende |
 | Cambio di qualità | Dall'immagine chiave del tratto nuovo, senza rivedere né saltare nulla | È ciò che fanno i siti quando la rete migliora o peggiora |
 | Salto mentre il film va | Il film continua dal punto nuovo, anche se la pagina chiede di suonare a chi già suona | Servo in quel caso lo fermava: è il blocco trovato con YouTube su GhismoPC il 29 dicembre |
