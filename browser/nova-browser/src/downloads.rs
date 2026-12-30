@@ -7,6 +7,7 @@ use nova_ui::size;
 use nova_ui::theme::base;
 
 use crate::browser::plain;
+use crate::shield::warn_file;
 use crate::view::{CANCEL, dialog};
 
 pub const SAVE: WidgetId = WidgetId::new("browser.salva-file");
@@ -254,16 +255,25 @@ pub(crate) fn show_question(download: &Download, width: f32) -> Layer {
         Node::paragraph(format!("{host} vuole darti questo file:"), TextRole::Body),
         Node::paragraph(format!("{}{length}", download.name), TextRole::Label),
     ];
+    let warning = warn_file(&download.name);
+    if let Some((text, _)) = warning {
+        nodes.push(Node::paragraph(text, TextRole::Body));
+    }
     nodes.push(Node::paragraph(
         "Scaricalo solo se te lo aspettavi. Alla fine scegli dove salvarlo.",
         TextRole::Caption,
     ));
+    let (cancel, save) = if let Some((_, true)) = warning {
+        (ButtonStyle::Primary, ButtonStyle::Secondary)
+    } else {
+        (ButtonStyle::Secondary, ButtonStyle::Primary)
+    };
     dialog(
         "Scaricare il file?",
         nodes,
         vec![
-            Node::button(CANCEL, "Annulla", ButtonStyle::Secondary),
-            Node::button(SAVE, "Scarica", ButtonStyle::Primary),
+            Node::button(CANCEL, "Annulla", cancel),
+            Node::button(SAVE, "Scarica", save),
         ],
         width,
     )

@@ -1,0 +1,10 @@
+<p><input name=parola type=password></p>
+<p><img src="http://tracce.prova/punto.png" alt=""></p>
+<script>
+// Lo carica un altro sito, che così sa chi guarda la pagina.
+const programma = document.createElement("script");
+programma.src = "http://tracce.prova/conta.js";
+programma.onload = () => document.title = "Ti hanno seguito";
+programma.onerror = () => document.title = "Nessuno ti segue";
+document.body.append(programma);
+</script>

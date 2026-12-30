@@ -14,11 +14,12 @@ use std::rc::Rc;
 
 use comune::{Window, safe};
 use nova_browser::{
-    ADDRESS, ANSWER, ASK_AGAIN, BACK, Browser, CANCEL, CHOICE, CLEAR, CONFIRM, FAVORITE, FIND,
-    FIND_PREVIOUS, FORGET, FORGET_PERIOD, FORGET_SITE, FORGET_VISIT, FORGET_VISITS, FORWARD,
-    HISTORY, HISTORY_LIST, KEEP_COOKIES, KEEP_HISTORY, LISTED, MUTE, Motor, NEW_TAB, NOTIFICATIONS,
-    PAGE, PERIOD, PLACE, RELOAD, REOPEN, RETRY, RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST,
-    SMALLER, STAR, STOP, TAB, TRACE, UNFAVORITE, VISIT, ZOOM,
+    ADDRESS, ANSWER, ASK_AGAIN, BACK, Browser, CANCEL, CHOICE, CLEAR, CONFIRM, DISTRUST, FAVORITE,
+    FIND, FIND_PREVIOUS, FORGET, FORGET_PERIOD, FORGET_SITE, FORGET_VISIT, FORGET_VISITS, FORWARD,
+    HISTORY, HISTORY_LIST, KEEP_COOKIES, KEEP_HISTORY, KIND, LISTED, MODE, MUTE, Motor, NEW_TAB,
+    NOTIFICATIONS, OPEN_ANYWAY, PAGE, PERIOD, PLACE, PROTECT, PROTECT_AGAIN, RELOAD, REOPEN, RETRY,
+    RETURN, SAVE, SEARCH, SETTINGS, SETTINGS_LIST, SHIELD, SMALLER, STAR, STOP, TAB, TRACE,
+    UNFAVORITE, VISIT, ZOOM,
 };
 use nova_browser_network::{Reason, Refusal, Report, Server};
 use nova_display_protocol::{EventKind, Modifiers};
@@ -729,7 +730,10 @@ fn another_engine_replaces_a_broken_one() {
     test.tell([Event::Ready]);
     assert_eq!(
         test.commands(),
-        [Command::Open(format!("{SITE}moduli.html"))]
+        [
+            shield(0b11, &[]),
+            Command::Open(format!("{SITE}moduli.html"))
+        ]
     );
     test.arrive("moduli.html", "Moduli", false);
     // Un motore che dice di essere in un posto che non esiste.
@@ -1544,4 +1548,162 @@ fn only_allowed_sites_can_notify() {
     test.window.click(NOTIFICATIONS.item(1));
     test.window.click(ASK_AGAIN.item(0));
     assert_eq!(test.commands().last(), Some(&Command::Trust(Vec::new())));
+}
+
+fn shield(kinds: u8, allowed: &[&str]) -> Command {
+    Command::Shield {
+        kinds,
+        allowed: allowed.iter().map(|site| (*site).into()).collect(),
+    }
+}
+
+#[test]
+fn the_shield_tells_what_it_stopped_and_can_be_changed() {
+    let file = own_file("scudo.txt");
+    let _ = std::fs::remove_file(&file);
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    test.tell([Event::Ready]);
+    assert_eq!(test.commands().last(), Some(&shield(0b11, &[])));
+    // Sulle pagine del browser non serve.
+    test.window.click(LISTED.item(1));
+    test.arrive("moduli.html", "Moduli", false);
+    assert!(test.window.find(SHIELD).is_none());
+
+    test.window.visit("www.giornale.it");
+    test.arrive_site("https://www.giornale.it/", false);
+    assert!(test.window.has("Web Shield: Nessuna richiesta fermata"));
+    let blocked = |host: &str| Event::Blocked(host.into());
+    test.tell([blocked("a.test"), blocked("b.test\n"), blocked("a.test")]);
+    assert!(test.window.has("Web Shield: 3 richieste fermate"));
+    test.window.click(SHIELD);
+    assert!(test.window.has("a.test") && test.window.has("b.test"));
+    test.commands();
+    test.window.click(PROTECT);
+    assert_eq!(
+        test.commands(),
+        [shield(0b11, &["giornale.it"]), Command::Reload]
+    );
+    assert!(test.window.has("spento su questo sito"));
+    // Un'altra pagina ricomincia da capo, e Esc chiude il riquadro.
+    test.window.visit("https://altro.it");
+    test.arrive_site("https://altro.it/", false);
+    test.tell([blocked("a.test")]);
+    assert!(test.window.has("1 richiesta fermata"));
+    test.window.click(SHIELD);
+    test.window.key(0x29, PLAIN);
+    assert!(test.window.find(PROTECT).is_none());
+
+    // Le scelte restano, e valgono da subito.
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    test.tell([Event::Ready]);
+    assert_eq!(
+        test.commands().last(),
+        Some(&shield(0b11, &["giornale.it"]))
+    );
+    test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, MODE.item(1));
+    test.window.click(MODE.item(1));
+    assert_eq!(
+        test.commands().last(),
+        Some(&shield(0b1111, &["giornale.it"]))
+    );
+    assert!(test.window.find(KIND.item(0)).is_none());
+    test.window.reach(SETTINGS_LIST, MODE.item(2));
+    test.window.click(MODE.item(2));
+    test.window.reach(SETTINGS_LIST, KIND.item(0));
+    test.window.click(KIND.item(0));
+    test.window.reach(SETTINGS_LIST, PROTECT_AGAIN.item(0));
+    test.window.click(PROTECT_AGAIN.item(0));
+    assert_eq!(test.commands().last(), Some(&shield(0b10, &[])));
+}
+
+#[test]
+fn a_site_that_imitates_another_waits_for_the_user() {
+    let file = own_file("nomi.txt");
+    let _ = std::fs::remove_file(&file);
+    let mut test = Test::with_page();
+    test.window.keep_choices(&file);
+    test.window.visit("miabanca.it");
+    test.arrive_site("https://miabanca.it/", true);
+    test.commands();
+    // Scritto nella barra: il motore non lo sa nemmeno.
+    test.window.visit("rniabanca.it");
+    assert!(test.window.has("non è «miabanca.it»"));
+    assert_eq!(test.window.address(), "https://rniabanca.it");
+    assert_eq!(test.commands(), []);
+    test.window.click(RETURN);
+    assert_eq!(test.title(), "Esempio - NOVA Browser");
+    // Da un collegamento: la pagina si ferma, e non arriva dietro all'avviso.
+    let address = "https://paypa1.com/accedi";
+    test.tell([Event::Visit(address.into())]);
+    assert!(test.window.has("non è «paypal.com»"));
+    assert_eq!(test.fake.0.borrow().stops, 1);
+    test.arrive_site(address, true);
+    test.tell([Event::Failed(address.into())]);
+    assert!(test.window.has("non è «paypal.com»"));
+    test.window.click(RETURN);
+    assert_eq!(test.commands(), [Command::Back]);
+    test.arrive_site("https://miabanca.it/", true);
+    // Fermarlo una volta non lo rende conosciuto.
+    test.commands();
+    test.window.visit(address);
+    assert!(test.window.has("non è «paypal.com»"));
+    test.window.click(OPEN_ANYWAY);
+    assert_eq!(test.commands(), [Command::Open(address.into())]);
+    test.arrive_site(address, true);
+    assert_eq!(test.title(), "Esempio - NOVA Browser");
+    // La scelta resta, finché l'utente non cambia idea.
+    let mut test = Test::new();
+    test.window.keep_choices(&file);
+    test.tell([Event::Ready]);
+    test.window.click(SETTINGS);
+    test.window.reach(SETTINGS_LIST, DISTRUST.item(0));
+    test.window.click(DISTRUST.item(0));
+    test.commands();
+    test.window.visit(address);
+    assert!(test.window.has("non è «paypal.com»"));
+    assert_eq!(test.commands(), []);
+}
+
+#[test]
+fn a_password_in_the_open_gets_one_warning() {
+    let mut test = Test::with_page();
+    test.tell([Event::Password]);
+    test.window.visit("https://posta.it");
+    test.arrive_site("https://posta.it/", true);
+    test.tell([Event::Password]);
+    assert!(!test.window.has("non è cifrata"));
+    test.window.visit("http://posta.it");
+    test.arrive_site("http://posta.it/", true);
+    test.tell([Event::Password]);
+    assert!(test.window.has("non è cifrata"));
+    test.window.click(CONFIRM);
+    test.tell([Event::Password]);
+    assert!(!test.window.has("non è cifrata"));
+}
+
+#[test]
+fn a_program_that_pretends_to_be_a_document_is_announced() {
+    for (name, text) in [
+        ("fattura.pdf.exe", Some("finge che sia un documento")),
+        ("installa.sh", Some("È un programma")),
+        ("fattura.pdf", None),
+    ] {
+        let mut test = Test::with_page();
+        test.window.keep_files();
+        test.arrive_site("https://esempio.test/", false);
+        test.tell([Event::Download {
+            number: 1,
+            tab: FIRST_TAB,
+            host: "esempio.test".into(),
+            name: name.into(),
+            length: None,
+        }]);
+        assert!(test.window.has("vuole darti"));
+        for other in ["finge che sia un documento", "È un programma"] {
+            assert_eq!(test.window.has(other), text == Some(other), "{name}");
+        }
+    }
 }
