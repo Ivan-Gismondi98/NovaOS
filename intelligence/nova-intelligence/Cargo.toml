@@ -13,10 +13,13 @@ test = false
 bench = false
 
 [dependencies]
+nova-abi = { path = "../../kernel/nova-abi" }
+nova-app-protocol = { path = "../../applications/nova-app-protocol" }
 nova-intelligence-protocol = { path = "../nova-intelligence-protocol" }
 
 # Le usa solo il programma vero: su Linux si provano le regole.
 [target.'cfg(target_os = "nova")'.dependencies]
+nova-app-client = { path = "../../applications/nova-app-client" }
 nova-launcher = { path = "../../userland/nova-launcher" }
 nova-package = { path = "../../applications/nova-package" }
 nova-rt = { path = "../../userland/nova-rt" }

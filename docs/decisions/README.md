@@ -507,3 +507,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
 | [0361](0361-attese-del-disco-nei-programmi-linux.md) | Programmi Linux: un thread che aspetta il disco non ferma gli altri | Da rivedere |
 | [0370](0370-web-shield.md) | Web Shield: tracciatori fermati dal motore, avvisi su nomi, password e file ingannevoli | Da rivedere |
+| [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |

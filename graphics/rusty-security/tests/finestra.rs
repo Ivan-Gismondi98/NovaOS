@@ -212,7 +212,12 @@ impl Window {
 fn what_is_missing_is_said() {
     // Il computer finto non sa se Secure Boot è attivo: non deve sembrare una protezione né un difetto accertato.
     let mut window = Window::new(Some(Viewer::Other), 0);
-    for text in ["Cifrato solo se l'hai scelto", "Sconosciuto", "Separate", "Non risponde"] {
+    for text in [
+        "Cifrato solo se l'hai scelto",
+        "Sconosciuto",
+        "Separate",
+        "Non risponde",
+    ] {
         assert!(window.has_text(text), "{text}");
     }
     window.resize(480, 400);

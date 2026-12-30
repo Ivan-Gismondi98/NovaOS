@@ -1,6 +1,6 @@
 # Intelligenza artificiale locale
 
-Un modello linguistico che risponde sul computer, senza rete. È facoltativa: resta spenta finché l'utente non la accende, e NOVA OS funziona allo stesso modo anche senza. I motivi delle scelte sono nella [decisione 0342](../decisions/0342-ai-locale.md).
+Un modello linguistico che risponde sul computer, senza rete. È facoltativa: resta spenta finché l'utente non la accende, e NOVA OS funziona allo stesso modo anche senza. I motivi delle scelte sono nelle decisioni [0342](../decisions/0342-ai-locale.md) e [0380](../decisions/0380-permessi-e-contesto-dell-ai.md).
 
 ![Impostazioni di NOVA OS, pagina Intelligenza artificiale: alla domanda sulla capitale della Francia il modello risponde Parigi](../design/prototipo/nova-os-intelligenza.jpg)
 
@@ -18,17 +18,37 @@ Ogni utente sceglie per sé. Per togliere un modello: Applicazioni e permessi, R
 
 | | |
 |---|---|
-| File dell'utente | No |
+| Aprire i file dell'utente | No |
 | Rete | No |
 | Avviare programmi | No |
 | Kernel e impostazioni | No |
 | Conservare domande e risposte | No |
 
+Riceve soltanto la domanda e il testo che il servizio aggiunge, se l'utente lo permette.
+
 Il programma che lo esegue rinuncia a ogni permesso prima della prima risposta, poi controlla di non averne più. Se il controllo fallisce, non risponde.
+
+## Che cosa può leggere
+
+Nelle Impostazioni, sotto la domanda, si permette una fonte alla volta: per un'ora, per un giorno o finché non si toglie. All'inizio sono tutte vietate, e togliere un permesso ferma anche la risposta che ne usa i dati.
+
+| Fonte | Che cosa arriva al modello |
+|---|---|
+| Stato del computer | Uso di processori e memoria, applicazioni aperte e quanto consumano |
+| Documenti | I nomi, e l'inizio di quello nominato nella domanda, se è testo semplice |
+| Domande precedenti | Le ultime tre, con le risposte |
+
+Sotto ogni risposta la pagina dice che cosa è stato letto. Cestino, file nascosti, dati delle applicazioni e password di RustyVault sono sempre esclusi.
+
+Con il permesso «Domande precedenti» il computer ne ricorda venti. Si vedono in fondo alla pagina, anche ad AI spenta, e si cancellano una alla volta o tutte insieme.
+
+![Impostazioni di NOVA OS, pagina Intelligenza artificiale: i permessi per documenti e domande precedenti sono accesi, finché non si tolgono](../design/prototipo/nova-os-intelligenza-permessi.jpg)
+
+*Schermata reale in QEMU, con il modello minuscolo delle prove.*
 
 ## Memoria
 
-Qwen3 1.7B occupa 2,5 GB mentre risponde, e fino a 3,1 con una domanda molto lunga. Il modello è in memoria solo mentre serve: dalla prima domanda fino a due minuti dopo l'ultima, allo spegnimento o alla chiusura delle Impostazioni. Se la memoria libera non basta, la pagina lo dice e il modello non parte.
+Qwen3 1.7B occupa 2,3 GB mentre risponde, e fino a 2,5 con una domanda molto lunga. Il modello è in memoria solo mentre serve: dalla prima domanda fino a due minuti dopo l'ultima, allo spegnimento o alla chiusura delle Impostazioni. Se la memoria libera non basta, la pagina lo dice e il modello non parte.
 
 ## Provare un modello vero
 
@@ -43,13 +63,14 @@ Il primo comando scarica Qwen3 1.7B da Hugging Face, 1,1 GB, ne controlla l'impr
 
 | Cartella | Contenuto |
 |---|---|
-| `intelligence/nova-intelligence` | Servizio: accensione, scelta, domande e memoria |
+| `intelligence/nova-intelligence` | Servizio: accensione, scelta, domande, permessi e dati letti |
 | `intelligence/nova-model-runner` | Programma isolato che esegue il modello, con un workspace proprio |
 | `intelligence/nova-intelligence-protocol` | Messaggi tra Impostazioni, servizio e programma |
 
 ## Limiti
 
-- Una domanda alla volta, senza ricordare le precedenti.
+- Una domanda alla volta.
+- Di un documento si legge l'inizio, 1400 byte. Documenti PDF e immagini no.
 - Solo modelli Qwen3 in formato GGUF.
 - Lo scenario automatico usa un modello minuscolo. Quello vero ha risposto in QEMU in una prova a mano, e la velocità è misurata solo su Linux.
 - Il modello definitivo non è ancora scelto.

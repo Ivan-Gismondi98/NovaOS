@@ -3458,7 +3458,7 @@ pub(crate) const ALL: &[Scenario] = &[
     },
     Scenario {
         name: "intelligenza",
-        description: "una domanda a un modello linguistico isolato, senza rete, e la memoria che torna libera",
+        description: "domande a un modello linguistico isolato, ciò che può leggere e ricordare, e la memoria che torna libera",
         program: Program::Kernel,
         optional_data: false,
         programs: false,
@@ -3470,6 +3470,7 @@ pub(crate) const ALL: &[Scenario] = &[
         messages: &[
             "Scrivania di mario",
             "Modello linguistico: file, rete e altri programmi negati",
+            "Intelligenza artificiale: domande ricordate cancellate",
             "Modello linguistico terminato: memoria restituita",
             "Scrivania terminata: exit code: 11",
             "Sistema chiuso",
