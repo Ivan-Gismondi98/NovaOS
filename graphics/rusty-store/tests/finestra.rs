@@ -18,10 +18,11 @@ use nova_preferences::Preferences;
 use nova_repository::{Entry, Index};
 use nova_ui::core::{Role, SemanticNode};
 use nova_ui::{Application as _, Cargo, Load, View};
-use rusty_store::{Archive, Failure, Installation, Job, Services, Store};
+use rusty_store::{Archive, Event, Failure, Job, Services, Store};
 
 const ENTER: u16 = 0x28;
 const TAB: u16 = 0x2b;
+const BACKSPACE: u16 = 0x2a;
 const AUTHOR: PublicKey = PublicKey([1; 32]);
 const OTHER: PublicKey = PublicKey([2; 32]);
 const KEEPER: PublicKey = PublicKey([0xab; 32]);
@@ -38,12 +39,43 @@ struct World {
     /// Elenco che ogni archivio offre, per indirizzo.
     online: Vec<(String, Result<Index, String>)>,
     arriving: VecDeque<(u32, Result<Index, String>)>,
-    /// Pacchetti in arrivo, dopo la password.
-    jobs: Option<Vec<Job>>,
-    password: String,
+    /// Installazioni in corso, dalla prima.
+    running: Vec<(u32, Vec<Job>)>,
+    events: VecDeque<(u32, Event)>,
+    asks_password: bool,
     /// Pacchetti che si installano prima di questo errore.
     failure: Option<(usize, Failure)>,
+    /// Le installazioni non finiscono da sole.
     is_stuck: bool,
+}
+
+impl World {
+    fn end(&mut self, id: u32) {
+        let index = self.running.iter().position(|(known, _)| *known == id);
+        let (_, jobs) = self.running.remove(index.unwrap());
+        let failure = self.failure.take();
+        let count = failure.as_ref().map_or(jobs.len(), |(count, _)| *count);
+        let installed = self.installed.as_mut().unwrap();
+        for Job { entry, .. } in &jobs[..count] {
+            installed.retain(|old| old.name != entry.manifest.name);
+            installed.push(known(
+                &entry.manifest.name,
+                &entry.manifest.version.to_string(),
+            ));
+        }
+        let result = failure.map_or(Ok(()), Err);
+        self.events.push_back((id, Event::Ended(result)));
+    }
+
+    /// Nomi dei pacchetti di ogni installazione in corso.
+    fn arriving(&self) -> Vec<Vec<String>> {
+        let names = |jobs: &[Job]| -> Vec<String> {
+            jobs.iter()
+                .map(|job| job.entry.manifest.name.clone())
+                .collect()
+        };
+        self.running.iter().map(|(_, jobs)| names(jobs)).collect()
+    }
 }
 
 impl Services for Fake {
@@ -81,40 +113,38 @@ impl Services for Fake {
         self.0.borrow_mut().arriving.pop_front()
     }
 
-    fn install(&mut self, password: &str, jobs: Vec<Job>) {
-        let world = &mut *self.0.borrow_mut();
-        assert!(world.jobs.is_none(), "due installazioni insieme");
-        world.password = password.into();
-        world.jobs = Some(jobs);
+    fn asks_password(&mut self) -> bool {
+        self.0.borrow().asks_password
     }
 
-    fn installation(&mut self) -> Installation {
+    fn authorize(&mut self, id: u32, password: Option<&str>) {
         let world = &mut *self.0.borrow_mut();
-        if world.is_stuck {
-            return Installation::Running(0, 500_000);
-        }
-        let jobs = world.jobs.take().unwrap();
-        if world.password != PASSWORD {
-            return Installation::Ended(Err((0, Failure::Password)));
-        }
-        let failure = world.failure.take();
-        let count = failure.as_ref().map_or(jobs.len(), |(count, _)| *count);
-        let installed = world.installed.as_mut().unwrap();
-        for Job { entry, .. } in &jobs[..count] {
-            installed.retain(|old| old.name != entry.manifest.name);
-            installed.push(known(
-                &entry.manifest.name,
-                &entry.manifest.version.to_string(),
-            ));
-        }
-        Installation::Ended(failure.map_or(Ok(()), Err))
+        let is_right = password.map_or(!world.asks_password, |password| password == PASSWORD);
+        let result = is_right.then_some(()).ok_or(Failure::Password);
+        world.events.push_back((id, Event::Authorized(result)));
     }
 
-    fn stop(&mut self) {
-        let mut world = self.0.borrow_mut();
-        world.is_stuck = false;
+    fn install(&mut self, id: u32, jobs: Vec<Job>) -> bool {
+        let world = &mut *self.0.borrow_mut();
+        world.running.push((id, jobs));
+        if !world.is_stuck {
+            world.end(id);
+        }
+        true
+    }
+
+    fn event(&mut self) -> Option<(u32, Event)> {
+        self.0.borrow_mut().events.pop_front()
+    }
+
+    fn progress(&self, _id: u32) -> (usize, u64) {
+        (0, 500_000)
+    }
+
+    fn stop(&mut self, id: u32) {
+        let world = &mut *self.0.borrow_mut();
         world.failure = Some((0, Failure::Stopped));
-        world.password = PASSWORD.into();
+        world.end(id);
     }
 }
 
@@ -189,8 +219,9 @@ impl Window {
             is_administrator: true,
             online: vec![("http://nova.test".into(), Ok(index()))],
             arriving: VecDeque::new(),
-            jobs: None,
-            password: String::new(),
+            running: Vec::new(),
+            events: VecDeque::new(),
+            asks_password: true,
             failure: None,
             is_stuck: false,
         };
@@ -412,6 +443,7 @@ fn updates_are_installed_together() {
     window.key(ENTER);
     window.wait();
     window.see("«Editor» 2.0.0 è installata. «Motore» non è arrivata. Il server non risponde.");
+    window.press("Vedi gli aggiornamenti");
     window.write("La tua password", PASSWORD);
     window.press("Aggiorna tutto");
     window.wait();
@@ -442,25 +474,137 @@ fn what_cannot_be_installed_says_why() {
     window.see("Il servizio delle applicazioni non risponde");
 }
 
+/// Risponde alle richieste senza che le installazioni finiscano.
+fn update(window: &mut Window) {
+    window.store.work();
+    window.check();
+}
+
 #[test]
 fn an_installation_can_be_stopped() {
     let mut window = Window::new(|world| world.is_stuck = true);
     window.press("Motore");
     window.write("La tua password", PASSWORD);
     window.key(ENTER);
-    assert!(window.store.work());
-    window.check();
-    window.see("«Motore»: 50%");
-    window.press("Annulla");
+    window.see("Un momento…");
+    update(&mut window);
+    window.see("50%, ");
+    window.press("Annulla Motore");
     window.wait();
-    window.see("Installazione annullata.");
+    window.see("Installazione di «Motore» annullata.");
     assert_eq!(window.installed().len(), 2);
 
     window.world().failure = Some((0, Failure::Refused(Refusal::Full)));
+    window.world().is_stuck = false;
+    window.press("Motore");
     window.write("La tua password", PASSWORD);
     window.key(ENTER);
     window.wait();
     window.see("«Motore» non si è installata. Lo spazio sul disco non basta.");
+    // Dopo un errore si può riprovare.
+    window.press("Motore");
+    window.write("La tua password", PASSWORD);
+    window.key(ENTER);
+    window.wait();
+    window.see("«Motore» 1.0.0 è installata.");
+}
+
+#[test]
+fn many_applications_arrive_together() {
+    let mut window = Window::new(|world| {
+        world.is_stuck = true;
+        world.asks_password = false;
+        let entries = &mut world.online[0].1.as_mut().unwrap().entries;
+        for number in 1..=4 {
+            let (name, title) = (format!("app-{number}"), format!("Applicazione {number}"));
+            entries.push(entry(&name, &title, "1.0.0", AUTHOR, ""));
+        }
+        entries.push(entry(
+            "tela",
+            "Tela",
+            "1.0.0",
+            AUTHOR,
+            "richiede = motore 1.0.0\n",
+        ));
+        entries.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+    });
+    let install = |window: &mut Window, title: &str| {
+        window.write("Cerca", title);
+        window.press(title);
+        // Nessuna password.
+        assert_eq!(window.names(Role::TextField), Vec::<String>::new());
+        window.press("Installa");
+        update(window);
+        for _ in title.chars() {
+            window.reach("Cerca");
+            window.key(BACKSPACE);
+        }
+    };
+    // Tela attende il motore che arriva con Disegno. L'ultima attende un posto.
+    let order = [
+        "Disegno",
+        "Tela",
+        "Applicazione 1",
+        "Applicazione 2",
+        "Applicazione 3",
+        "Applicazione 4",
+    ];
+    for title in order {
+        install(&mut window, title);
+    }
+    let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let expected = [
+        names(&["motore", "disegno"]),
+        names(&["app-1"]),
+        names(&["app-2"]),
+        names(&["app-3"]),
+    ];
+    assert_eq!(window.world().arriving(), expected);
+    window.see("Ora «Motore», 1 di 2");
+    window.see("In attesa");
+
+    let first = window.world().running[0].0;
+    window.world().end(first);
+    update(&mut window);
+    window.see("Installate 2 applicazioni.");
+    // Il motore c'è già.
+    let expected = [
+        names(&["app-1"]),
+        names(&["app-2"]),
+        names(&["app-3"]),
+        names(&["tela"]),
+    ];
+    assert_eq!(window.world().arriving(), expected);
+
+    // Un'installazione non riuscita non ferma le altre, e chi è in attesa si può togliere.
+    window.world().failure = Some((0, Failure::Unavailable));
+    window.press("Annulla Applicazione 4");
+    let second = window.world().running[0].0;
+    window.world().end(second);
+    update(&mut window);
+    window.see("«Applicazione 1» non si è installata: un servizio non risponde.");
+    assert_eq!(window.world().arriving().len(), 3);
+    while let Some(id) = { window.world().running.first().map(|(id, _)| *id) } {
+        window.world().end(id);
+        update(&mut window);
+    }
+    let installed = window.installed();
+    assert!(installed.contains(&pair("tela", "1.0.0")));
+    assert!(!installed.contains(&pair("app-4", "1.0.0")));
+}
+
+#[test]
+fn the_password_comes_back_when_the_choice_changes() {
+    let mut window = Window::new(|world| world.asks_password = false);
+    window.press("Motore");
+    window.world().asks_password = true;
+    window.press("Installa");
+    window.wait();
+    window.see("Serve la tua password");
+    window.write("La tua password", PASSWORD);
+    window.key(ENTER);
+    window.wait();
+    window.see("«Motore» 1.0.0 è installata.");
 }
 
 #[test]

@@ -59,9 +59,13 @@ Le modifiche recenti non ancora permanenti si perdono, come dopo uno spegnimento
 
 Il 29 dicembre 2026 un utente vero aveva perso l'accesso ai file aperti: per eliminarne uno grande la libreria ne elencava in memoria ogni blocco, e lo spazio finiva. Anche quella causa è corretta: vedere [`rsext4-0008`](../../third_party/README.md).
 
+Il 30 dicembre 2026 lo spazio è finito di nuovo, dopo l'installazione di un'applicazione con quasi 4000 file: da quel momento non se ne poteva installare un'altra. In memoria restava una copia di ogni parte della struttura del disco modificata, circa 2 MB ogni 4000 file, e non si liberava mai: le installazioni si sommavano. Ora il servizio salva appena ne attendono più di 64, e la libreria ne conserva al massimo 256 dopo il salvataggio ([`rsext4-0009`](../../third_party/README.md)). Dopo otto installazioni da 4000 file la memoria in più era 15,7 MB, oltre il limite; ora resta tra 1,2 e 1,3 MB.
+
 ## Prove
 
 Su Linux: regole del servizio su un vero filesystem ext4, protocollo e tabelle delle partizioni, confrontate con quelle di `sfdisk`.
+
+Sempre su Linux, la prova `installation` di `storage/nova-filesystem` misura la memoria usata mentre si installano applicazioni con migliaia di file su un disco da 9 GiB, che poi controlla con gli strumenti di Linux.
 
 In QEMU, scenario `file`: un disco con due partizioni, creato dagli strumenti di Linux.
 

@@ -10,7 +10,7 @@ use nova_ui::theme::{ResolvedTheme, base};
 use nova_ui::{fold, size};
 
 use crate::archive::MAX_ARCHIVES;
-use crate::store::{Contents, Job, Offer, Screen, Source, Status, Store, TITLE};
+use crate::store::{Contents, Job, Offer, Screen, Source, Status, Store, TITLE, Task};
 use crate::text::{self, applications};
 
 /// Ogni schermata ha un numero proprio: così un lettore dello schermo la annuncia.
@@ -86,10 +86,11 @@ impl Store {
             Screen::Details { source, name } => (1, self.show_details(*source, name, factor)),
             Screen::Updates => (2, self.show_updates(factor)),
             Screen::Archives => (3, self.show_archives()),
-            Screen::Working => (4, self.show_work()),
         };
-        if let Some(message) = &self.message {
-            nodes.insert(1, card([body(message.as_str())]));
+        let results = self.results.iter().filter(|_| self.screen == Screen::Home);
+        let news: Vec<_> = results.chain(&self.message).map(body).collect();
+        if !news.is_empty() {
+            nodes.insert(1, card(news));
         }
         let all = Node::column(nodes).gap(base::SPACE_3).width(Length::Fill);
         let root = Node::column([Node::scroll(LIST, TITLE, self.scroll, all)])
@@ -110,6 +111,12 @@ impl Store {
         if self.installed.is_none() {
             nodes.push(body(
                 "Il servizio delle applicazioni non risponde: per ora non si può installare nulla.",
+            ));
+        }
+        if !self.tasks.is_empty() {
+            nodes.extend(self.tasks.iter().map(show_task));
+            nodes.push(caption(
+                "Puoi installarne altre e continuare a usare il computer, ma non chiudere RustyStore.",
             ));
         }
         if self.sources.is_empty() {
@@ -166,7 +173,7 @@ impl Store {
         let shown: Vec<_> = (0..)
             .zip(&offers)
             .filter(|(_, offer)| matches(offer.entry, &wanted))
-            .map(|(number, offer)| show_offer(number, offer))
+            .map(|(number, offer)| self.show_offer(number, offer))
             .collect();
         if shown.is_empty() && !offers.is_empty() {
             nodes.push(body("Nessuna applicazione trovata."));
@@ -209,6 +216,11 @@ impl Store {
             ));
         }
         nodes.push(card(facts));
+        if let Some(task) = self.task(name) {
+            nodes.push(show_task(task));
+            nodes.push(back());
+            return nodes;
+        }
         match offer.status {
             Status::Installed => nodes.push(body(
                 "È già installata. Si toglie dalle Impostazioni, in «Applicazioni e permessi».",
@@ -263,7 +275,11 @@ impl Store {
         let mut nodes = vec![title("Aggiornamenti")];
         let updates = self.updates();
         if updates.is_empty() {
-            nodes.push(body("Le tue applicazioni sono aggiornate."));
+            nodes.push(body(if self.tasks.is_empty() {
+                "Le tue applicazioni sono aggiornate."
+            } else {
+                "Non ce ne sono altri: quelli in arrivo sono nella schermata iniziale."
+            }));
             nodes.push(back());
             return nodes;
         }
@@ -301,15 +317,23 @@ impl Store {
                 back(),
             ];
         }
-        vec![
-            caption("Vale per tutti gli utenti di questo computer: scrivi la tua password."),
-            self.field(PASSWORD, "La tua password", &self.password)
-                .width(Length::Fixed(PASSWORD_WIDTH * factor)),
-            buttons([
-                Node::button(CONFIRM, action, ButtonStyle::Primary),
-                Node::button(BACK, "Indietro", ButtonStyle::Secondary),
-            ]),
-        ]
+        let is_asking = self.asking.is_some();
+        let action = if is_asking { "Un momento…" } else { action };
+        let mut nodes = vec![caption(if self.asks_password {
+            "Vale per tutti gli utenti di questo computer: scrivi la tua password. Puoi togliere questa richiesta nelle \
+             Impostazioni, in «Account»."
+        } else {
+            "Vale per tutti gli utenti di questo computer."
+        })];
+        if self.asks_password {
+            let field = self.field(PASSWORD, "La tua password", &self.password);
+            nodes.push(field.width(Length::Fixed(PASSWORD_WIDTH * factor)));
+        }
+        nodes.push(buttons([
+            Node::button(CONFIRM, action, ButtonStyle::Primary).disabled(is_asking),
+            Node::button(BACK, "Indietro", ButtonStyle::Secondary),
+        ]));
+        nodes
     }
 
     fn field(&self, id: WidgetId, label: &str, edit: &TextEdit) -> Node {
@@ -348,28 +372,57 @@ impl Store {
         nodes
     }
 
-    fn show_work(&self) -> Vec<Node> {
-        let (current, received) = self.progress;
-        let total: u64 = self.jobs.iter().map(|job| job.entry.length).sum();
-        let before = self.jobs.iter().take(current);
-        let done = before.map(|job| job.entry.length).sum::<u64>() + received;
-        let percent = done.min(total) * 100 / total.max(1);
-        let name = self.jobs.get(current).map(|job| &job.entry.manifest.title);
-        let mut texts = vec![body(format!(
-            "«{}»: {percent}%",
-            name.map(String::as_str).unwrap_or_default()
-        ))];
-        if self.jobs.len() > 1 {
-            let number = (current + 1).min(self.jobs.len());
-            texts.push(caption(format!("{number} di {}", self.jobs.len())));
-        }
-        vec![
-            title("Installazione"),
-            card(texts),
-            caption("Puoi continuare a usare il computer, ma non chiudere RustyStore."),
-            buttons([Node::button(STOP, "Annulla", ButtonStyle::Secondary)]),
-        ]
+    fn show_offer(&self, number: u32, offer: &Offer<'_>) -> Node {
+        let manifest = &offer.entry.manifest;
+        let state = self.task(&manifest.name).map(state);
+        let detail = match offer.status {
+            _ if state.is_some() => state.as_deref().unwrap_or_default(),
+            Status::Installed => "Installata",
+            Status::Update(_) => "Da aggiornare",
+            Status::New if manifest.description.is_empty() => &manifest.publisher,
+            Status::New => &manifest.description,
+            Status::Foreign => "Di un altro autore",
+        };
+        Node::list_item(
+            OFFER.item(number),
+            "application",
+            manifest.title.as_str(),
+            detail,
+        )
     }
+}
+
+/// A che punto è un'installazione.
+fn state(task: &Task) -> String {
+    if !task.is_running {
+        return "In attesa".into();
+    }
+    let (done, total) = task.bytes();
+    format!(
+        "{}%, {} di {}",
+        done * 100 / total.max(1),
+        size(done),
+        size(total)
+    )
+}
+
+fn show_task(task: &Task) -> Node {
+    let mut nodes = vec![heading(&task.title), body(state(task))];
+    if task.is_running && task.jobs.len() > 1 {
+        let current = task.progress.0.min(task.jobs.len() - 1);
+        nodes.push(caption(format!(
+            "Ora «{}», {} di {}",
+            task.jobs[current].entry.manifest.title,
+            current + 1,
+            task.jobs.len()
+        )));
+    }
+    nodes.push(buttons([Node::button(
+        STOP.item(task.id),
+        format!("Annulla {}", task.title),
+        ButtonStyle::Secondary,
+    )]));
+    card(nodes)
 }
 
 fn back() -> Node {
@@ -387,23 +440,6 @@ fn matches(entry: &Entry, wanted: &str) -> bool {
     ]
     .iter()
     .any(|text| fold(text).contains(wanted))
-}
-
-fn show_offer(number: u32, offer: &Offer<'_>) -> Node {
-    let manifest = &offer.entry.manifest;
-    let detail = match offer.status {
-        Status::Installed => "Installata",
-        Status::Update(_) => "Da aggiornare",
-        Status::New if manifest.description.is_empty() => &manifest.publisher,
-        Status::New => &manifest.description,
-        Status::Foreign => "Di un altro autore",
-    };
-    Node::list_item(
-        OFFER.item(number),
-        "application",
-        manifest.title.as_str(),
-        detail,
-    )
 }
 
 /// Le applicazioni che arrivano insieme a quella scelta.

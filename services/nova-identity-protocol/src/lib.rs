@@ -75,6 +75,9 @@ pub enum Request<'a> {
     // Servizio dei pacchetti.
     /// Chiede quale amministratore ha autorizzato la modifica delle applicazioni.
     RedeemInstallation(Ticket),
+    /// Come [`Self::RedeemInstallation`], per il biglietto di [`Self::AuthorizeDownload`]: chi l'ha chiesto non ha
+    /// riscritto la password, quindi può installare ma non rimuovere.
+    RedeemDownload(Ticket),
 
     // Servizio dei permessi.
     /// Chiede quale amministratore ha autorizzato la modifica del firewall.
@@ -116,11 +119,18 @@ pub enum Request<'a> {
     Administer {
         password: &'a str,
     },
+    /// Se per installare un'applicazione serve riscrivere la password. Risponde [`Reply::Answer`].
+    AsksPassword,
+    /// Come [`Self::AuthorizeInstallation`], senza password. Riesce solo a un amministratore che l'ha tolta con
+    /// [`Self::SetAsksPassword`].
+    AuthorizeDownload,
 
     // Canale di amministrazione.
     /// Chiede un biglietto da consegnare al servizio dei pacchetti, che lo cambia in
     /// [`Self::RedeemInstallation`].
     AuthorizeInstallation,
+    /// Se chiedere la password a chi possiede il canale prima di installare un'applicazione. All'inizio si chiede.
+    SetAsksPassword(bool),
     /// Come [`Self::AuthorizeInstallation`], per il servizio dei permessi e [`Self::RedeemFirewall`].
     AuthorizeFirewall,
     /// Come [`Self::AuthorizeInstallation`], per il servizio dell'orologio e [`Self::RedeemClock`].
@@ -340,6 +350,7 @@ impl<'a> Request<'a> {
             Self::RedeemClock(_) => 6,
             Self::RedeemVpn(_) => 7,
             Self::RedeemDevice(_) => 8,
+            Self::RedeemDownload(_) => 9,
             Self::Status => 10,
             Self::SetUp { .. } => 11,
             Self::LogIn { .. } => 12,
@@ -348,6 +359,8 @@ impl<'a> Request<'a> {
             Self::Verify { .. } => 21,
             Self::ChangePassword { .. } => 22,
             Self::Administer { .. } => 23,
+            Self::AsksPassword => 24,
+            Self::AuthorizeDownload => 25,
             Self::GetUser(_) => 30,
             Self::CreateUser { .. } => 31,
             Self::DeleteUser { .. } => 32,
@@ -365,6 +378,7 @@ impl<'a> Request<'a> {
             Self::AuthorizeVpn => 53,
             Self::OpenLog => 60,
             Self::AuthorizeDevice => 54,
+            Self::SetAsksPassword(_) => 55,
         }
     }
 
@@ -376,6 +390,8 @@ impl<'a> Request<'a> {
             | Self::OpenGuest
             | Self::Status
             | Self::AuthorizeInstallation
+            | Self::AsksPassword
+            | Self::AuthorizeDownload
             | Self::AuthorizeFirewall
             | Self::AuthorizeClock
             | Self::AuthorizeVpn
@@ -385,12 +401,14 @@ impl<'a> Request<'a> {
             | Self::WhoAmI => {}
             Self::Redeem(Ticket(ticket))
             | Self::RedeemInstallation(Ticket(ticket))
+            | Self::RedeemDownload(Ticket(ticket))
             | Self::RedeemFirewall(Ticket(ticket))
             | Self::RedeemClock(Ticket(ticket))
             | Self::RedeemVpn(Ticket(ticket))
             | Self::RedeemDevice(Ticket(ticket)) => {
                 writer.bytes(ticket)?;
             }
+            Self::SetAsksPassword(asks) => writer.bytes(&[u8::from(*asks)])?,
             Self::GetUser(index) | Self::GetGroup(index) => writer.number(*index)?,
             Self::Verify { password: text }
             | Self::Administer { password: text }
@@ -441,6 +459,7 @@ impl<'a> Request<'a> {
             2 => Self::Redeem(Ticket(reader.bytes()?)),
             3 => Self::OpenGuest,
             4 => Self::RedeemInstallation(Ticket(reader.bytes()?)),
+            9 => Self::RedeemDownload(Ticket(reader.bytes()?)),
             5 => Self::RedeemFirewall(Ticket(reader.bytes()?)),
             6 => Self::RedeemClock(Ticket(reader.bytes()?)),
             7 => Self::RedeemVpn(Ticket(reader.bytes()?)),
@@ -456,6 +475,8 @@ impl<'a> Request<'a> {
             },
             13 => Self::LogInAsGuest,
             20 => Self::WhoAmI,
+            24 => Self::AsksPassword,
+            25 => Self::AuthorizeDownload,
             21 => Self::Verify {
                 password: reader.password()?,
             },
@@ -509,6 +530,11 @@ impl<'a> Request<'a> {
                 user: reader.name()?,
             },
             50 => Self::AuthorizeInstallation,
+            55 => Self::SetAsksPassword(match reader.bytes()? {
+                [0] => false,
+                [1] => true,
+                _ => return None,
+            }),
             51 => Self::AuthorizeFirewall,
             52 => Self::AuthorizeClock,
             53 => Self::AuthorizeVpn,
@@ -614,6 +640,11 @@ mod tests {
             Request::OpenGuest,
             Request::RedeemInstallation(Ticket([8; 16])),
             Request::AuthorizeInstallation,
+            Request::RedeemDownload(Ticket([10; 16])),
+            Request::AsksPassword,
+            Request::AuthorizeDownload,
+            Request::SetAsksPassword(false),
+            Request::SetAsksPassword(true),
             Request::RedeemFirewall(Ticket([6; 16])),
             Request::AuthorizeFirewall,
             Request::RedeemClock(Ticket([5; 16])),

@@ -345,6 +345,8 @@ Peso 3, conclusa.
 - QEMU, `aggiornamento-rete`: ricerca e scaricamento delle nuove versioni del sistema, con ripresa dopo un'interruzione
 - QEMU, `versione-errata`: ritorno automatico alla versione precedente
 - QEMU, `rustystore`: RustyStore, con archivi aggiunti dall'utente, installazione con ciò che serve e aggiornamenti
+- QEMU, `archivio`: più applicazioni scaricate e installate insieme
+- QEMU, `rustystore`: installazione senza riscrivere la password, a scelta di un amministratore
 - da fare: archivio ufficiale di NOVA OS
 - QEMU, `kit`: applicazione creata, provata, compilata e firmata senza rete con il kit per gli sviluppatori, poi installata e usata
 - QEMU, `kit`: suono e microfono per chi scrive applicazioni
