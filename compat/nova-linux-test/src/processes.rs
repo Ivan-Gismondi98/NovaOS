@@ -34,6 +34,7 @@ pub(crate) fn act(arguments: &[String]) -> io::Result<ExitCode> {
             io::stdin().read_line(&mut line)?;
             print!("{}", line.to_uppercase());
         }
+        "terminale" => return crate::console::act(),
         "blocca" => crate::locks::hold()?,
         "scrivi" => println!("riga di un altro programma"),
         "attendi" => {
@@ -132,10 +133,13 @@ fn check_fork() -> io::Result<()> {
     let mut file = File::create("comune.txt")?;
     file.write_all(b"prima,")?;
     let mut numbers = vec![5_u64; 100_000];
+    let start = Instant::now();
     // SAFETY: qui il programma ha un solo thread.
     let child = unsafe { fork() };
     if child == 0 {
         drop(reader);
+        // La libreria che legge l'ora è una copia, le funzioni del sistema possono essere altrove.
+        assert!(start.elapsed() < Duration::from_mins(1));
         numbers[77_777] += 1;
         let total: u64 = numbers.iter().sum();
         file.write_all(b"dopo").unwrap();

@@ -7,6 +7,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 
 use nova_abi::{CONTIGUOUS_MEMORY, MEMORY_BLOCK, Rights};
+use nova_hal::Lock;
 use nova_memory::Budget;
 
 use crate::channel::Endpoint;
@@ -230,24 +231,46 @@ pub(crate) struct SharedPages {
     pub(crate) content: SparsePages,
     /// Thread di ogni processo in attesa su un suo valore. Per loro conta la posizione, non l'indirizzo.
     pub(crate) addresses: AddressWaiters,
+    /// Ne ha un riferimento ogni parte che si può modificare, in qualsiasi processo. Assente da quando il contenuto non
+    /// cambia più.
+    writer: Lock<Option<ContentWriter>>,
     _charge: Charge,
 }
+
+/// Permesso di modificare [`SharedPages`], finché esiste.
+pub(crate) type ContentWriter = Arc<()>;
 
 impl SharedPages {
     pub(crate) fn new(budget: Arc<Budget>, charge: Charge) -> Arc<Self> {
         Arc::new(Self {
             content: SparsePages::new(budget),
             addresses: AddressWaiters::new(),
+            writer: Lock::new(Some(Arc::new(()))),
             _charge: charge,
         })
+    }
+
+    pub(crate) fn writer(&self) -> Option<ContentWriter> {
+        self.writer.lock().clone()
+    }
+
+    /// Da qui in poi nessuno può più modificarne il contenuto. Falso se qualcuno può ancora.
+    pub(crate) fn seal(&self) -> bool {
+        let mut writer = self.writer.lock();
+        // Una copia nasce solo da qui, con il blocco, o da una parte che ne ha già una.
+        writer
+            .take_if(|writer| Arc::strong_count(writer) == 1)
+            .is_some()
+            || writer.is_none()
     }
 }
 
 /// Oggetti creati da un processo e non ancora eliminati, ovunque siano gli handle. Il limite
 /// impedisce a un programma di esaurire la memoria del kernel.
-pub(crate) struct Account(AtomicUsize);
-
-const MAX_OBJECTS: usize = 256;
+pub(crate) struct Account {
+    count: AtomicUsize,
+    limit: usize,
+}
 
 /// Somma di tutti i processi, per le prove.
 static OBJECTS: AtomicUsize = AtomicUsize::new(0);
@@ -258,13 +281,21 @@ pub(crate) fn live_objects() -> usize {
 
 impl Account {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self(AtomicUsize::new(0)))
+        const MAX_OBJECTS: usize = 256;
+        Self::with_limit(MAX_OBJECTS)
+    }
+
+    pub(crate) fn with_limit(limit: usize) -> Arc<Self> {
+        Arc::new(Self {
+            count: AtomicUsize::new(0),
+            limit,
+        })
     }
 
     pub(crate) fn charge(self: &Arc<Self>) -> Option<Charge> {
-        self.0
+        self.count
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                (count < MAX_OBJECTS).then_some(count + 1)
+                (count < self.limit).then_some(count + 1)
             })
             .ok()?;
         OBJECTS.fetch_add(1, Ordering::Relaxed);
@@ -277,7 +308,7 @@ pub(crate) struct Charge(Arc<Account>);
 
 impl Drop for Charge {
     fn drop(&mut self) {
-        self.0.0.fetch_sub(1, Ordering::Relaxed);
+        self.0.count.fetch_sub(1, Ordering::Relaxed);
         OBJECTS.fetch_sub(1, Ordering::Relaxed);
     }
 }

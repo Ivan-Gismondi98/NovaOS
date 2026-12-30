@@ -4,6 +4,7 @@ use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::Cell;
+use core::time::Duration;
 
 use nova_linux_abi::Errno;
 
@@ -68,6 +69,14 @@ impl Local {
             Self::Screen(screen) => screen.events(changed),
             Self::Music(music) => music.events(changed),
             Self::Portal(portal) => portal.events(changed),
+        }
+    }
+
+    /// Quando [`Self::events`] può cambiare senza un avviso.
+    pub(crate) fn next(&self) -> Option<Duration> {
+        match self {
+            Self::Screen(screen) => screen.next(),
+            Self::Music(_) | Self::Portal(_) => None,
         }
     }
 

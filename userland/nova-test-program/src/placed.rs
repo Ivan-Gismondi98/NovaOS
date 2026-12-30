@@ -430,6 +430,59 @@ fn refuse_common(pages: &SharedPages) {
     common(3 * PAGE).store(0, Ordering::SeqCst);
 }
 
+/// Un contenuto definitivo si può eseguire, e nessuno lo può più cambiare.
+fn check_sealed() {
+    /// Funzione che restituisce 42.
+    const ANSWER: [u8; 6] = [0xb8, 42, 0, 0, 0, 0xc3];
+    let first = COMMON + 64 * PAGE;
+    let second = first + 4 * PAGE;
+    let pages = ok(SharedPages::new());
+    ok(pages.place(0, first, 2 * PAGE, WRITE));
+    let target = core::ptr::with_exposed_provenance_mut::<[u8; 6]>(first);
+    // SAFETY: la memoria esiste e la usa solo questa funzione.
+    unsafe { target.write_volatile(ANSWER) };
+    expect(pages.seal(), CallError::Busy);
+    // SAFETY: nessun riferimento indica questa memoria.
+    unsafe {
+        // Togliere la scrittura non basta: potrebbe tornare.
+        ok(protect(first, 2 * PAGE, READ));
+        expect(pages.seal(), CallError::Busy);
+        ok(remove(first, PAGE));
+        expect(pages.seal(), CallError::Busy);
+        ok(remove(first + PAGE, PAGE));
+    }
+    let reading = SharedPages(ok(pages.0.duplicate(Rights::READ)));
+    expect(reading.seal(), CallError::Rights);
+    ok(reading.place(0, second, PAGE, READ));
+    // SAFETY: come sopra.
+    expect(
+        unsafe { protect(second, PAGE, EXECUTE) },
+        CallError::Address,
+    );
+    ok(pages.seal());
+    ok(pages.seal());
+    // SAFETY: come sopra.
+    unsafe {
+        ok(protect(second, PAGE, EXECUTE));
+        expect(protect(second, PAGE, WRITE), CallError::Address);
+    }
+    expect(pages.place(0, first, PAGE, WRITE), CallError::Address);
+    ok(pages.place(0, first, 2 * PAGE, EXECUTE));
+    // SAFETY: come sopra.
+    expect(unsafe { protect(first, PAGE, WRITE) }, CallError::Address);
+    for address in [first, second] {
+        let code = core::ptr::with_exposed_provenance::<()>(address);
+        // SAFETY: a quell'indirizzo c'è `ANSWER`, che rispetta la convenzione e si può eseguire.
+        let answer = unsafe { core::mem::transmute::<*const (), extern "C" fn() -> u32>(code) };
+        assert!(answer() == 42, "codice errato");
+    }
+    // SAFETY: come sopra.
+    unsafe {
+        ok(remove(first, 2 * PAGE));
+        ok(remove(second, PAGE));
+    }
+}
+
 fn check_copy() {
     check_common();
     // SAFETY: questa memoria esiste, e nessun altro la usa.
@@ -478,6 +531,7 @@ pub(crate) fn copy_to(start: impl Fn() -> Outcome) {
     prepare_copy();
     let pages = prepare_common();
     refuse_common(&pages);
+    check_sealed();
     // La memoria resta anche senza il suo handle.
     drop(pages);
     // SAFETY: il thread usa solo memoria condivisa.

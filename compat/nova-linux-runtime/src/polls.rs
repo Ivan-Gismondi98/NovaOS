@@ -121,6 +121,15 @@ impl Poll {
         ready
     }
 
+    /// Tutti i suoi file.
+    pub(crate) fn watched(&self) -> Vec<*const Open> {
+        self.0
+            .borrow()
+            .iter()
+            .map(|watch| watch.open.as_ptr())
+            .collect()
+    }
+
     /// I file da attendere, con gli eventi che il programma non conosce ancora.
     pub(crate) fn waited(&self) -> Vec<(Rc<Open>, u16)> {
         let watches = self.0.borrow();

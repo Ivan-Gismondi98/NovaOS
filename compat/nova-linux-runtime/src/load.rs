@@ -221,6 +221,7 @@ impl Image {
             .and_then(|()| memory.add(stack.clone(), READ_WRITE))
             .map_err(|_| Refusal::Memory)?;
 
+        let clock = memory.add_clock().map_err(|_| Refusal::Memory)?;
         let (entries, count) = program.entries;
         let auxiliary = [
             (Auxiliary::Entries, entries + shift),
@@ -236,6 +237,7 @@ impl Image {
             (Auxiliary::Capabilities, u64::from(__cpuid(1).edx)),
             (Auxiliary::ClockTicks, 100),
             (Auxiliary::IsSecure, 0),
+            (Auxiliary::ClockLibrary, clock),
         ];
         let start = Start {
             arguments: &arguments,
@@ -270,6 +272,19 @@ fn place(
         let pages = segment.pages();
         let pages = pages.start + shift..pages.end + shift;
         end = pages.end;
+        let (address, start) = (segment.address + shift, segment.file.start);
+        let access = segment.access;
+        if !access.write
+            && access.read
+            && address % PAGE == start % PAGE
+            && segment.size == segment.file.end - start
+            && let Some(fixed) = files.fixed(file)
+        {
+            memory
+                .show_fixed(&fixed, start - start % PAGE, pages, access)
+                .map_err(|_| Refusal::Memory)?;
+            continue;
+        }
         memory
             .add(pages.clone(), READ_WRITE)
             .map_err(|_| Refusal::Memory)?;

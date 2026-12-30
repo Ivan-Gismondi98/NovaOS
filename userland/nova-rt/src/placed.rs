@@ -33,6 +33,11 @@ impl SharedPages {
         self.0.duplicate(rights).map(Self)
     }
 
+    /// Rende definitivo il contenuto, che da allora si può anche eseguire, vedere [`Call::SealPages`].
+    pub fn seal(&self) -> Result<(), CallError> {
+        simple(Call::SealPages, self.0.raw(), 0).map(drop)
+    }
+
     /// Come [`place`], per la parte che inizia dalla pagina `first`. La si cambia e si toglie allo stesso modo, e resta
     /// anche dopo la fine di questo valore.
     pub fn place(
