@@ -19,13 +19,16 @@ use std::{env, fs, thread};
 
 use comune::{Window, safe};
 use nova_browser::{
-    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE, Period,
-    RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SOUND_PERIOD, STOP, TAB, start_local,
+    Browser, CLEAR, CONFIRM, FIND_PREVIOUS, FORGET, FORGET_SITE, Horn, NEW_TAB, Open, PAGE,
+    PROTECT, Period, RELOAD, RETRY, RETURN, SAVE, SETTINGS, SETTINGS_LIST, SHIELD, SOUND_PERIOD,
+    STOP, TAB, start_local,
 };
 use nova_browser_network::Local;
 use nova_display_protocol::Modifiers;
 use nova_engine_client::{FIRST_TAB, OWN_TABS};
-use nova_net_simulator::sites::{self, ADS, ANCIENT, BANK, HOME, NAMES, OLD, SHOP, Seen, Sites};
+use nova_net_simulator::sites::{
+    self, ADS, ANCIENT, BANK, FAKE, HOME, NAMES, OLD, SHOP, Seen, Sites, TRACKER,
+};
 use nova_net_simulator::tls;
 use nova_ui::Application as _;
 
@@ -171,7 +174,7 @@ fn main() {
     let sites = Sites::start().unwrap();
     if addresses.is_empty() {
         let names = NAMES.into_iter().chain(tls::REFUSED);
-        for name in names.chain([ANCIENT, HOME]) {
+        for name in names.chain([ANCIENT, HOME, TRACKER, FAKE]) {
             for (port, address) in [(80, sites.plain), (443, sites.encrypted)] {
                 system.servers.insert((name.into(), port), address);
             }
@@ -557,6 +560,52 @@ fn check_settings(test: &mut Test) {
     });
 }
 
+/// Un tracciatore a cui non arriva nulla, finché l'utente non lo vuole; una password in chiaro; un nome che inganna.
+fn check_shield(test: &mut Test, seen: &Seen) {
+    test.open("http://negozio.prova/seguito", "Nessuno ti segue");
+    assert!(test.window.has("Web Shield: 2 richieste fermate"));
+    assert!(seen.with(TRACKER).is_empty());
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(120.0, top + 85.0);
+    test.wait("password in chiaro", |window| {
+        window.has("Questa pagina non è cifrata")
+    });
+    test.window.click(CONFIRM);
+    test.window.click(SHIELD);
+    test.save("scudo");
+    test.window.click(PROTECT);
+    test.wait("senza scudo", |window| {
+        window.browser.title() == Some("Ti hanno seguito - NOVA Browser")
+    });
+    assert_eq!(seen.with(TRACKER).len(), 2);
+    test.window.click(SHIELD);
+    test.window.click(PROTECT);
+    test.wait("di nuovo", |window| {
+        window.browser.title() == Some("Nessuno ti segue - NOVA Browser")
+    });
+    assert_eq!(seen.with(TRACKER).len(), 2);
+
+    test.open("negozio.prova/inganno", "Inganno");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(80.0, top + 85.0);
+    test.wait("nome che inganna", |window| {
+        window.has("non è «negozio.prova»")
+    });
+    test.rest(100);
+    test.save("inganno");
+    assert!(test.window.has("non è «negozio.prova»"));
+    test.window.click(RETURN);
+    test.wait("tornato", |window| {
+        window.browser.title() == Some("Inganno - NOVA Browser")
+    });
+    let before = seen.with(FAKE).len();
+    test.window.visit(FAKE);
+    test.rest(50);
+    assert_eq!(seen.with(FAKE).len(), before, "scritto: nessuna richiesta");
+    test.window.click(RETURN);
+    test.rest(20);
+}
+
 /// File dati da un sito, che non prendono il posto della pagina.
 fn check_files(test: &mut Test, seen: &Seen) {
     let kept = test.window.keep_files();
@@ -755,6 +804,7 @@ fn check(test: &mut Test, seen: &Seen) {
     test.wait("nessuna risposta", |window| window.has("non risponde"));
     test.window.browser.set_longest_visit(LIMIT);
 
+    check_shield(test, seen);
     check_tabs(test, seen);
     check_files(test, seen);
     test.open("negozio.prova/conto", "Ciao Anna");

@@ -15,6 +15,7 @@ use crate::find;
 use crate::history;
 use crate::pages;
 use crate::settings;
+use crate::shield::{self, OPEN_ANYWAY};
 
 const WINDOW: WidgetId = WidgetId::new("browser");
 pub const BACK: WidgetId = WidgetId::new("browser.indietro");
@@ -151,6 +152,8 @@ pub(crate) fn layers(
             }
             _ => show_question(browser, asked, dialog_width),
         });
+    } else if browser.is_shield_open {
+        layers.extend(shield::show_panel(browser, dialog_width));
     }
     layers
 }
@@ -228,6 +231,7 @@ fn show_bar(browser: &Browser) -> Node {
         "Scrivi un indirizzo o che cosa cercare",
         &browser.tab.address,
     ));
+    nodes.extend(shield::show_button(browser));
     if is_page && browser.zoom() != browser.choices.zoom() {
         let label = format!("{}%", browser.zoom());
         nodes.push(Node::button(ZOOM, label, ButtonStyle::Secondary));
@@ -369,6 +373,7 @@ fn show_notice(notice: &Notice, width: f32, scale: f32) -> Node {
                 ),
             )
         }
+        Notice::Suspect(address, suspicion) => shield::explain(address, suspicion),
         Notice::Broken(reason) => (
             "La pagina si è chiusa",
             format!("{reason} Le altre applicazioni non ne risentono."),
@@ -385,11 +390,23 @@ fn show_notice(notice: &Notice, width: f32, scale: f32) -> Node {
     if let Notice::Lost(..) = notice {
         buttons.push(Node::button(RETRY, "Riprova", ButtonStyle::Primary));
     }
+    let is_suspect = matches!(notice, Notice::Suspect(..));
     buttons.push(Node::button(
         RETURN,
         "Torna indietro",
-        ButtonStyle::Secondary,
+        if is_suspect {
+            ButtonStyle::Primary
+        } else {
+            ButtonStyle::Secondary
+        },
     ));
+    if is_suspect {
+        buttons.push(Node::button(
+            OPEN_ANYWAY,
+            "Apri comunque",
+            ButtonStyle::Secondary,
+        ));
+    }
     centered(
         vec![
             Node::paragraph(title, TextRole::Title),
