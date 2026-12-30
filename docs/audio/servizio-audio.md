@@ -26,6 +26,7 @@ I motivi sono nella decisione [0047](../decisions/0047-permessi-audio.md).
 | `share` | Crea un canale per un altro programma, con i suoi permessi, e restituisce il numero con cui controllarlo |
 | `set_volume`, `set_access`, `set_position`, `status` | Controllano un programma creato da chi chiama oppure, con `WHOLE`, l'audio di tutto il computer (`set_access` e `set_position` non accettano `WHOLE`) |
 | `set_tone` | Regola bassi e acuti di tutto il computer |
+| `set_role` | Dichiara che chi chiama è la voce del lettore dello schermo, oppure che si abbassa mentre lei parla |
 | `devices` | Elenca i dispositivi, con il nome e che cosa fanno in questo momento |
 | `choose` | Sceglie il dispositivo per riprodurre o per registrare |
 
@@ -52,6 +53,7 @@ Il suono ha il formato della scheda: 48000 campioni al secondo, due canali, 16 b
 
 ## Effetti
 
+- **Voce del lettore.** Mentre parla, i suoni di sistema scendono a un ottavo in 100 millisecondi, e risalgono mezzo secondo dopo l'ultima parola. I motivi sono nella decisione [0335](../decisions/0335-suoni-piu-bassi-mentre-parla-il-lettore.md).
 - **Limite.** Se più suoni insieme superano il massimo, il volume scende in meno di un millisecondo e risale in circa un quarto di secondo. Un suono entro i limiti non cambia.
 - **Toni.** Bassi, sotto circa 200 Hz, e acuti, sopra circa 4000 Hz, da -12 a +12 decibel. A zero il suono non cambia.
 - **Posizione.** Da -100, tutto a sinistra, a 100. All'orecchio più lontano il suono arriva più debole e fino a 0,65 millisecondi dopo. Al centro non cambia. Gli spostamenti di un programma e di chi lo ha creato si sommano.
@@ -74,6 +76,7 @@ In QEMU, scenario `audio`, confrontando campione per campione il suono uscito:
 - un brano a volume pieno esce identico, uno a volume 50 ridotto a un ottavo, uno senza volume non esce;
 - due programmi suonano insieme, uno a sinistra e uno a destra, ed escono interi entrambi;
 - un brano spostato a destra e con altri toni esce come calcolato su Linux dallo stesso codice;
+- un brano suonato mentre parla la voce esce ridotto a un ottavo, e chi non controlla l'audio non può dichiararsi la voce;
 - la scheda si ferma nel silenzio e riparte;
 - due programmi registrano lo stesso suono; tolto il permesso il microfono si spegne e la scheda torna libera;
 - una scheda si ferma mentre un programma suona: il programma continua in silenzio, poi con un'altra scheda, infine con quella tornata, sempre con la stessa porta;
