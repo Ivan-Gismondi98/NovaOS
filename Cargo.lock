@@ -1688,6 +1688,9 @@ dependencies = [
 name = "nova-intelligence"
 version = "0.0.0"
 dependencies = [
+ "nova-abi",
+ "nova-app-client",
+ "nova-app-protocol",
  "nova-intelligence-protocol",
  "nova-launcher",
  "nova-package",

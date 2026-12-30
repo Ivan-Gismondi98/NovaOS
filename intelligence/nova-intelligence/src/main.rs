@@ -1,6 +1,7 @@
 //! Servizio dell'intelligenza artificiale locale, avviato quando si aprono le Impostazioni.
 //!
-//! Riceve i modelli installati, in sola lettura, e una cartella per le scelte dell'utente. Non ha rete né documenti.
+//! Riceve i modelli installati e i documenti, in sola lettura, una cartella per le scelte dell'utente e un canale con
+//! cui misura il computer. Non ha rete. Ciò che riguarda l'utente lo legge solo con il suo permesso.
 //! Finisce quando la finestra chiude il canale, e con lui il modello.
 
 #![forbid(unsafe_code)]
@@ -33,10 +34,10 @@ mod program {
 
     /// `None` se manca il canale.
     pub(crate) fn run() -> Option<()> {
-        let window = take_service(SERVICE)
-            .and_then(Handle::from_raw)
-            .map(Channel)?;
-        let mut assistant = Assistant::new(Computer, Instant::now());
+        let service = |name: &str| take_service(name).and_then(Handle::from_raw).map(Channel);
+        let window = service(SERVICE)?;
+        let computer = Computer::new(service(nova_app_client::SERVICE));
+        let mut assistant = Assistant::new(computer, Instant::now());
         let mut data = [0; MAX_LENGTH];
         loop {
             let received = match window.receive(&mut data, PAUSE) {

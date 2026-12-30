@@ -8,12 +8,17 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
+use nova_abi::Usage;
+use nova_app_client::{Applications, Error, Reply as ManagerReply, Request};
 use nova_intelligence_protocol::engine::{Question, Reply};
-use nova_intelligence_protocol::{Failure, Model};
+use nova_intelligence_protocol::{Failure, Memory, Model, Source};
 use nova_launcher::{Application, INSTALLED};
+use nova_rt::ipc::Channel;
 
-use crate::{Choice, Engine, News, System};
+use crate::measures::{self, Measures};
+use crate::{Choice, Engine, News, Passage, Permits, System, documents, memories};
 
 /// Dove il servizio vede la cartella in cui conserva le scelte.
 pub(crate) const FOLDER: &str = "/stato";
@@ -21,16 +26,90 @@ pub(crate) const FOLDER: &str = "/stato";
 pub(crate) const ENGINE_FOLDER: &str = "/programmi/intelligenza";
 const ENGINE: &str = "/programmi/intelligenza/modello";
 const CHOICE: &str = "/stato/scelta.txt";
-const NEW_CHOICE: &str = "/stato/scelta.nuova";
+const PERMITS: &str = "/stato/permessi.txt";
+const MEMORIES: &str = "/stato/domande.txt";
+/// Dove il servizio vede i documenti, in sola lettura.
+pub(crate) const DOCUMENTS: &str = "/documenti";
 /// Dove quel programma vede il modello.
 const DATA: &str = "/modello";
 /// Oltre ai pesi e alla loro copia riordinata per il calcolo, che è un po' più grande. Basta alla domanda più lunga.
-const MORE_MEMORY: u64 = 768 << 20;
+const MORE_MEMORY: u64 = 512 << 20;
 /// Con di più la velocità non cresce: il limite diventa la memoria.
 const MAX_WORKERS: u64 = 8;
 
+/// Tra una misura del computer e la successiva, almeno.
+const BETWEEN_MEASURES: Duration = Duration::from_secs(5);
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
+
 /// Il computer, con i file che il servizio può vedere.
-pub struct Computer;
+pub struct Computer {
+    /// Il gestore delle applicazioni, da cui si può soltanto misurare. Assente se non risponde.
+    applications: Option<Applications>,
+    start: Instant,
+    /// Le ultime due misure.
+    before: Option<Measures>,
+    last: Option<Measures>,
+}
+
+impl Computer {
+    #[must_use]
+    pub fn new(applications: Option<Channel>) -> Self {
+        Self {
+            applications: applications.map(Applications::new),
+            start: Instant::now(),
+            before: None,
+            last: None,
+        }
+    }
+
+    fn ask(&mut self, request: &Request<'_>) -> Option<ManagerReply> {
+        let result = self.applications.as_mut()?.ask(request, TIMEOUT);
+        if matches!(result, Err(Error::Call(_) | Error::Protocol)) {
+            // Una risposta in ritardo si confonderebbe con quella a un'altra richiesta.
+            self.applications = None;
+        }
+        result.ok()
+    }
+
+    fn usage(&mut self, request: &Request<'_>) -> Option<Usage> {
+        match self.ask(request)? {
+            ManagerReply::Usage(usage) => Some(usage),
+            _ => None,
+        }
+    }
+
+    fn measure(&mut self) -> Option<Measures> {
+        let mut measures = Measures {
+            time: self.start.elapsed(),
+            machine: self.usage(&Request::GetMachineUsage)?,
+            level: match self.ask(&Request::GetMemoryLevel)? {
+                ManagerReply::MemoryLevel(level) => level,
+                _ => return None,
+            },
+            programs: Vec::new(),
+        };
+        for index in 0.. {
+            let Some(ManagerReply::Running { id, name }) = self.ask(&Request::GetRunning(index))
+            else {
+                break;
+            };
+            // Può essere appena finita.
+            if let Some(usage) = self.usage(&Request::GetUsage(id)) {
+                let title = Application::available(&name)
+                    .map_or(name, |application| application.manifest.title);
+                measures.programs.push((id, title, usage));
+            }
+        }
+        Some(measures)
+    }
+}
+
+/// Un file scritto a metà non prende il posto del precedente.
+fn replace(path: &str, text: &str) -> io::Result<()> {
+    let new = Path::new(path).with_extension("nuova");
+    fs::write(&new, text)?;
+    fs::rename(new, path)
+}
 
 impl System for Computer {
     type Engine = Program;
@@ -52,8 +131,7 @@ impl System for Computer {
     }
 
     fn keep(&mut self, choice: &Choice) -> io::Result<()> {
-        fs::write(NEW_CHOICE, choice.text())?;
-        fs::rename(NEW_CHOICE, CHOICE)
+        replace(CHOICE, &choice.text())
     }
 
     fn start(&mut self, model: &Model) -> Result<Program, Failure> {
@@ -64,6 +142,74 @@ impl System for Computer {
             eprintln!("Modello linguistico non avviato: {error}");
             Failure::Interrupted
         })
+    }
+
+    fn clock(&mut self) -> u64 {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        now.unwrap_or_default().as_secs()
+    }
+
+    fn permits(&mut self) -> Permits {
+        Permits::parse(&fs::read_to_string(PERMITS).unwrap_or_default())
+    }
+
+    fn keep_permits(&mut self, permits: &Permits) -> io::Result<()> {
+        replace(PERMITS, &permits.text())
+    }
+
+    fn memories(&mut self) -> Vec<Memory> {
+        memories::parse(&fs::read_to_string(MEMORIES).unwrap_or_default())
+    }
+
+    fn keep_memories(&mut self, memories: &[Memory]) -> io::Result<()> {
+        if !memories.is_empty() {
+            return replace(MEMORIES, &memories::text(memories));
+        }
+        match fs::remove_file(MEMORIES) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        if fs::exists(MEMORIES)? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        println!("Intelligenza artificiale: domande ricordate cancellate");
+        Ok(())
+    }
+
+    fn watch(&mut self) {
+        let last = self.last.as_ref();
+        if last.is_some_and(|last| self.start.elapsed() < last.time + BETWEEN_MEASURES) {
+            return;
+        }
+        if let Some(measures) = self.measure() {
+            self.before = self.last.replace(measures);
+        }
+    }
+
+    fn read(&mut self, source: Source, question: &str) -> Option<Passage> {
+        let title = source.title();
+        match source {
+            Source::Computer => {
+                let now = self.measure()?;
+                // Una misura appena presa non basta a dire quanto lavorano i processori.
+                let is_recent = |other: &Measures| now.time < other.time + Duration::from_secs(1);
+                let before = self.last.as_ref().filter(|last| !is_recent(last));
+                let before = before.or(self.before.as_ref());
+                Some(Passage {
+                    title: title.into(),
+                    text: measures::describe(before, &now),
+                })
+            }
+            Source::Documents => {
+                let (name, text) = documents::describe(Path::new(DOCUMENTS), question);
+                let title = match name {
+                    Some(name) => format!("Documento «{name}»"),
+                    None => "Nomi dei documenti".into(),
+                };
+                Some(Passage { title, text })
+            }
+            Source::History => None,
+        }
     }
 }
 
