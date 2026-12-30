@@ -1317,6 +1317,8 @@ pub(crate) fn create_preferences(
 
 const COSMIC: &str = "aspetto = scuro\ntema-scuro = cosmic\n";
 const RIGHT_BUTTONS: &str = "aspetto = scuro\ntema-scuro = cosmic\npulsanti-finestre = destra\n";
+/// Diverso da quello iniziale, che il browser usa quando non legge le preferenze.
+const NEW_YORK: &str = "fuso-orario = America/New_York\n";
 const LARGER: &str = "aspetto = scuro\ntema-scuro = cosmic\ningrandimento = 150%\n";
 const GLASS: &str = "aspetto = scuro\ntema-scuro = cosmic\ntrasparenza = accesa\n";
 const READER: &str = "aspetto = scuro\ntema-scuro = deep-blue\ncontrasto = aumentato\ntesto = 200%\n\
@@ -1661,7 +1663,10 @@ fn prepare_desktop<'a>(
                 install_documents(&content, &[])?;
                 install_chooser(&content, programs)?;
             }
-            if is_real {
+            if script == Script::BrowserSites {
+                let looks = &[(1000, NEW_YORK), (1001, LARGER)][..];
+                (looks, "preferita = nova-browser\n")
+            } else if is_real {
                 (&[(1001, LARGER)][..], "preferita = nova-browser\n")
             } else {
                 let favorites = "preferita = nova-browser\npreferita = appunti\n";

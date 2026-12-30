@@ -2,12 +2,13 @@
 
 use std::collections::VecDeque;
 use std::ops::Range;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::feed::Feed;
 use crate::reader::{self, Shared};
+use crate::source::{LINK, Source};
 use crate::{Frame, Picture, RATE};
 
 /// Suono consegnato in anticipo: protegge dai ritardi della finestra che lo riproduce.
@@ -35,6 +36,8 @@ pub struct Info {
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
     Known(Info),
+    /// La durata è cambiata: senza fine è assente.
+    Duration(Option<Duration>),
     Position(f64),
     /// Il primo istante dopo un salto è pronto.
     Seeked(f64),
@@ -101,6 +104,8 @@ pub struct Player {
     state: Arc<State>,
     shared: Arc<Shared>,
     info: Arc<Mutex<Info>>,
+    /// Se il film lo consegna la pagina.
+    source: Arc<OnceLock<Source>>,
 }
 
 impl Player {
@@ -121,10 +126,24 @@ impl Player {
         });
         let shared = Shared::new();
         let info = Arc::new(Mutex::new(Info::default()));
-        let (own_feed, own_shared, own_state, own_info) =
-            (feed.clone(), shared.clone(), state.clone(), info.clone());
+        let source = Arc::<OnceLock<Source>>::default();
+        let (own_feed, own_shared, own_state, own_info, own_source) = (
+            feed.clone(),
+            shared.clone(),
+            state.clone(),
+            info.clone(),
+            source.clone(),
+        );
         thread::spawn(move || {
-            reader::run(&own_feed, &own_shared, &|news| {
+            if let Some(found) = own_feed.peek(LINK).as_deref().and_then(Source::find) {
+                found.attach(&own_shared);
+                let _ = own_source.set(found);
+            }
+            reader::run(&own_feed, own_source.get(), &own_shared, &|news| {
+                if let News::Duration(duration) = &news {
+                    let mut info = own_info.lock().unwrap_or_else(PoisonError::into_inner);
+                    info.duration = *duration;
+                }
                 if let News::Known(known) = &news {
                     own_info
                         .lock()
@@ -144,6 +163,7 @@ impl Player {
             state,
             shared,
             info,
+            source,
         }
     }
 
@@ -210,6 +230,9 @@ impl Player {
     /// Parti già arrivate, in secondi. Il file dà solo i byte: la proporzione è la stima di tutti i browser semplici.
     #[must_use]
     pub fn buffered(&self) -> Vec<Range<f64>> {
+        if let Some(source) = self.source.get() {
+            return source.whole_buffered();
+        }
         let duration = self
             .info
             .lock()
@@ -235,6 +258,13 @@ impl Player {
     #[must_use]
     pub fn seekable(&self) -> Option<Range<f64>> {
         let info = self.info.lock().unwrap_or_else(PoisonError::into_inner);
+        // Una trasmissione senza fine arriva fin dove è stata consegnata.
+        if let Some(source) = self.source.get()
+            && info.is_seekable
+            && info.duration.is_none()
+        {
+            return source.whole_buffered().last().map(|range| 0.0..range.end);
+        }
         info.duration
             .filter(|_| info.is_seekable)
             .map(|duration| 0.0..duration.as_secs_f64())
@@ -276,6 +306,8 @@ struct Stage {
     last_heard: (u64, Instant),
     /// Mai indietro senza un salto.
     position: f64,
+    /// La fine di un film consegnato dalla pagina, quando non arriva altro: non si va oltre.
+    end: f64,
     told: Instant,
     /// Parte di campione rimasta, a una velocità diversa da 1.
     rest: f64,
@@ -302,6 +334,7 @@ impl Stage {
             heard,
             last_heard: (heard, now),
             position: 0.0,
+            end: f64::INFINITY,
             told: now,
             rest: 0.0,
             recent: VecDeque::new(),
@@ -364,7 +397,7 @@ impl Stage {
         } else {
             self.base + since.elapsed().as_secs_f64() * self.rate
         };
-        self.position = self.position.max(time);
+        self.position = self.position.max(time).min(self.end);
         self.position
     }
 
@@ -390,6 +423,8 @@ impl Stage {
                 is_waiting = true;
                 is_first = true;
                 has_ended = false;
+                // Un salto alla fine fa finire il film un'altra volta, e va detto anche allora.
+                told = told.filter(|told| *told != News::Ended);
                 if ready.seek.is_some() {
                     let _ = shared.changed.wait_timeout(ready, TICK);
                     continue;
@@ -404,6 +439,10 @@ impl Stage {
             }
             // Un file finito prima del previsto, o un salto oltre la fine.
             let is_enough = ready.is_enough(&self.info);
+            self.end = ready
+                .duration
+                .filter(|_| ready.is_ended)
+                .unwrap_or(f64::INFINITY);
             if is_waiting && is_enough {
                 is_waiting = false;
                 if let Some(time) = target.take() {
@@ -445,8 +484,9 @@ impl Stage {
                 ready.now = now;
                 // Una pausa nel suono si nota più di un'immagine saltata: se mancano solo le immagini si continua.
                 let is_empty = !ready.is_stuffed()
-                    && if self.info.has_sound {
+                    && if self.info.has_sound && !ready.has_all_sound {
                         ready.sound.is_empty() && self.sent <= self.speaker.heard()
+                            || ready.is_missing && ready.pictures.is_empty()
                     } else {
                         ready.pictures.is_empty()
                     };
@@ -454,16 +494,14 @@ impl Stage {
                     let is_silent =
                         self.sent <= self.speaker.heard() || self.last_heard.1.elapsed() > SILENT;
                     // L'ultima immagine resta per il suo tempo.
-                    let end = self
-                        .info
-                        .duration
-                        .map_or(now, |duration| duration.as_secs_f64());
+                    let known = self.info.duration.map(|duration| duration.as_secs_f64());
+                    let end = ready.duration.or(known).unwrap_or(now);
                     if is_silent
                         && (now >= end - 0.02
                             || now >= end.min(ready.sound_start) && self.info.has_sound)
                     {
                         has_ended = true;
-                        self.position = self.position.max(end);
+                        self.position = self.position.max(end).min(self.end);
                     }
                 } else if is_empty && !ready.is_ended {
                     is_waiting = true;
@@ -482,7 +520,7 @@ impl Stage {
             }
             let news = if has_ended {
                 News::Ended
-            } else if is_waiting && wishes.is_playing {
+            } else if is_waiting {
                 News::Waiting
             } else if wishes.is_playing {
                 News::Playing

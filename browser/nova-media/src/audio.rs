@@ -2,16 +2,18 @@
 
 use std::f32::consts::PI;
 
-use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+use symphonia::core::audio::Channels;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_OPUS, CODEC_ID_VORBIS};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error;
 use symphonia::core::packet::Packet;
 
 use ruopus::MultistreamDecoder;
 
+use crate::webm::{Codec, Track};
 use crate::{Frame, RATE};
 
-enum Codec {
+enum Kind {
     Opus {
         decoder: Box<ruopus::OpusDecoder>,
         channels: usize,
@@ -66,7 +68,7 @@ impl Layout {
 }
 
 pub(crate) struct Decoder {
-    codec: Codec,
+    codec: Kind,
     rate: Option<Resampler>,
     samples: Vec<f32>,
 }
@@ -81,19 +83,19 @@ impl Decoder {
                 .map_or(2, |channels| channels.count());
             if channels > 2 {
                 let layout = Layout::read(parameters.extra_data.as_deref()?)?;
-                Codec::Surround {
+                Kind::Surround {
                     decoder: layout.decoder()?,
                     layout,
                 }
             } else {
-                Codec::Opus {
+                Kind::Opus {
                     decoder: Box::new(ruopus::OpusDecoder::try_with_rate(RATE, channels).ok()?),
                     channels,
                 }
             }
         } else {
             let options = AudioDecoderOptions::default();
-            Codec::Other(
+            Kind::Other(
                 symphonia::default::get_codecs()
                     .make_audio_decoder(parameters, &options)
                     .ok()?,
@@ -106,20 +108,41 @@ impl Decoder {
         })
     }
 
+    /// Per una traccia di WebM letta da `webm`.
+    pub(crate) fn for_track(track: &Track) -> Option<Self> {
+        let mut parameters = AudioCodecParameters::new();
+        let extra = match track.codec {
+            Codec::Opus => {
+                parameters.for_codec(CODEC_ID_OPUS);
+                track.private.clone()
+            }
+            Codec::Vorbis => {
+                parameters.for_codec(CODEC_ID_VORBIS);
+                vorbis_headers(&track.private)?
+            }
+            Codec::Vp9 => return None,
+        };
+        parameters
+            .with_sample_rate(track.rate)
+            .with_channels(Channels::Discrete(track.channels))
+            .with_extra_data(extra.into());
+        Self::new(&parameters)
+    }
+
     /// Dopo un salto nel file.
     pub(crate) fn reset(&mut self) {
         match &mut self.codec {
-            Codec::Opus { decoder, channels } => {
+            Kind::Opus { decoder, channels } => {
                 if let Ok(new) = ruopus::OpusDecoder::try_with_rate(RATE, *channels) {
                     **decoder = new;
                 }
             }
-            Codec::Surround { decoder, layout } => {
+            Kind::Surround { decoder, layout } => {
                 if let Some(new) = layout.decoder() {
                     *decoder = new;
                 }
             }
-            Codec::Other(decoder) => decoder.reset(),
+            Kind::Other(decoder) => decoder.reset(),
         }
         self.rate = None;
     }
@@ -127,15 +150,15 @@ impl Decoder {
     /// Il suono di un pacchetto. Uno rovinato vale come silenzio, e gli altri si sentono.
     pub(crate) fn decode(&mut self, packet: &Packet) -> Vec<Frame> {
         let (channels, rate) = match &mut self.codec {
-            Codec::Opus { decoder, channels } => {
+            Kind::Opus { decoder, channels } => {
                 self.samples = decoder.decode_packet(&packet.data).unwrap_or_default();
                 (*channels, RATE)
             }
-            Codec::Surround { decoder, .. } => {
+            Kind::Surround { decoder, .. } => {
                 self.samples = decoder.decode_packet(&packet.data).unwrap_or_default();
                 (decoder.channels(), RATE)
             }
-            Codec::Other(decoder) => {
+            Kind::Other(decoder) => {
                 let audio = match decoder.decode(packet) {
                     Ok(audio) => audio,
                     Err(Error::ResetRequired) => {
@@ -162,6 +185,28 @@ impl Decoder {
             .as_mut()
             .map_or_else(Vec::new, |own| own.convert(&frames))
     }
+}
+
+/// Le due intestazioni che servono, tra le tre di Vorbis scritte in un file WebM.
+fn vorbis_headers(private: &[u8]) -> Option<Vec<u8>> {
+    let (&2, mut rest) = private.split_first()? else {
+        return None;
+    };
+    // Le prime due lunghezze: tanti 255, e poi il resto.
+    let mut lengths = [0; 2];
+    for length in &mut lengths {
+        loop {
+            let (byte, after) = rest.split_first()?;
+            rest = after;
+            *length += usize::from(*byte);
+            if *byte < 255 {
+                break;
+            }
+        }
+    }
+    let (first, rest) = rest.split_at_checked(lengths[0])?;
+    let setup = rest.get(lengths[1]..)?;
+    Some([first, setup].concat())
 }
 
 /// Qualunque numero di canali in due. L'ordine è quello di WAV: sinistra, destra, centro, bassi, dietro.

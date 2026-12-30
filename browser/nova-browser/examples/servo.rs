@@ -89,7 +89,14 @@ fn main() {
     };
     fs::create_dir_all(&folder).unwrap();
     let window = Window::new(Box::new(move |size, _| {
-        start_local(&program, size, Local::default(), &[], no_speakers())
+        start_local(
+            &program,
+            "Europe/Rome",
+            size,
+            Local::default(),
+            &[],
+            no_speakers(),
+        )
     }));
     let mut test = Test { window, folder };
     test.wait("motore pronto", |window| window.has("Pronto."));

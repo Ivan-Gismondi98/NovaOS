@@ -195,6 +195,7 @@ fn main() {
             let speakers = Arc::clone(&speakers);
             start_local(
                 program.as_ref(),
+                "Europe/Rome",
                 size,
                 system.clone(),
                 &[&authority],
@@ -214,6 +215,7 @@ fn main() {
     test.wait("programmi pronti", |_| own.join("programmi").exists());
     if addresses.is_empty() {
         check_video(&mut test, &sites.seen);
+        check_pieces(&mut test);
         check_controls(&mut test);
         check_big_file(&mut test);
         check(&mut test, &sites.seen);
@@ -245,7 +247,7 @@ fn look(test: &mut Test, addresses: &[String]) {
 }
 
 /// Disegni presi da un file, da una sua sfumatura, da un componente e, senza riuscirci, da un altro sito. Poi uno rimasto
-/// dopo che la pagina ne ha tolto uno uguale, e uno scritto in un modo che XML non accetta.
+/// dopo che la pagina ne ha tolto uno uguale, uno scritto in un modo che XML non accetta, e uno che cambia dentro.
 fn check_icons(test: &mut Test, seen: &Seen) {
     test.open("negozio.prova/icone", "Icone");
     let top = test.window.find(PAGE).unwrap().bounds.y as usize;
@@ -262,6 +264,7 @@ fn check_icons(test: &mut Test, seen: &Seen) {
         (2, [0, 0, 200]),
         (4, [200, 0, 200]),
         (5, [0, 200, 200]),
+        (6, [200, 200, 0]),
     ] {
         let color = color(row);
         let is_right = (0..3).all(|channel| color[channel].abs_diff(expected[channel]) < 3);
@@ -354,6 +357,42 @@ fn check_video(test: &mut Test, seen: &Seen) {
     assert!((tape.lock().unwrap().heard() - heard).abs() < f64::EPSILON);
 }
 
+/// Un sito che consegna il film a tratti: finiti quelli il film attende, e poi riprende dove era.
+fn check_pieces(test: &mut Test) {
+    let before = test.tapes.lock().unwrap().len();
+    test.open("negozio.prova/pezzi", "Premi sul film");
+    let top = test.window.find(PAGE).unwrap().bounds.y;
+    test.window.click_at(300.0, top + 200.0);
+    for title in ["Suona", "Attende", "Riprende", "Salta a 2.6", "Finito"] {
+        test.wait(title, move |window| {
+            let shown = window.browser.title().unwrap_or_default();
+            assert!(!shown.starts_with("Errore"), "{shown}");
+            shown == format!("{title} - NOVA Browser")
+        });
+        test.save(&format!("pezzi-{title}"));
+    }
+    // Con l'attesa il suono si interrompe, e quello dopo comincia dove il primo è arrivato. Poi ci sono i salti.
+    let tapes = test.tapes.lock().unwrap();
+    let [first, second, ..] = &tapes[before..] else {
+        panic!("{} suoni", tapes.len() - before)
+    };
+    let (mut first, mut second) = (first.lock().unwrap(), second.lock().unwrap());
+    let place = first.heard();
+    let whole = place + second.heard();
+    println!("film a tratti: attesa a {place:.2} s, in tutto {whole:.2} s di suono");
+    assert!((1.4..1.8).contains(&place) && (3.9..4.1).contains(&whole));
+    for note in 0..4 {
+        let time = f64::from(note) + 0.2;
+        let ups = if time < place {
+            first.note(time)
+        } else {
+            second.note(time + 0.2 - place)
+        };
+        let expected = 20 << note;
+        assert!(ups.abs_diff(expected) <= expected / 10 + 1, "{note}: {ups}");
+    }
+}
+
 /// I comandi che il browser disegna sopra a un video che li chiede.
 fn check_controls(test: &mut Test) {
     test.open("negozio.prova/comandi", "Comandi pronti");
@@ -379,7 +418,8 @@ fn check_controls(test: &mut Test) {
 /// quando tutto è riuscito.
 fn check_functions(test: &mut Test) {
     test.open("negozio.prova/affollata", "Viva");
-    test.open("negozio.prova/funzioni", "abcdefghijk");
+    test.open("negozio.prova/funzioni", "abcdefghijkl");
+    test.open("negozio.prova/fuso", "Fuso Europe/Rome -60,-120 12:00:00");
 }
 
 /// Memoria del motore, in megabyte.

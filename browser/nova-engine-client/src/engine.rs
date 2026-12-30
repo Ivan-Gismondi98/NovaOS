@@ -1,5 +1,6 @@
 //! Processo del motore.
 
+use std::env;
 use std::fs;
 use std::io;
 use std::mem::ManuallyDrop;
@@ -29,6 +30,9 @@ const THREADS: NonZero<u32> = NonZero::new(96).unwrap();
 pub const MEMORY: u64 = 5 << 29;
 /// Attesa più lunga di una risposta. La prima immagine richiede molti secondi, durante i quali il motore non risponde.
 pub const LIMIT: Duration = Duration::from_secs(120);
+
+/// Variabile con il nome del fuso orario, come in Linux.
+const ZONE: &str = "TZ";
 
 /// Dove sta il motore.
 #[derive(Clone, Debug)]
@@ -94,6 +98,8 @@ impl Engine {
             // I programmi con cui disegna si preparano a ogni avvio: ottimizzarli costa più di quanto fa risparmiare.
             .env("GALLIVM_PERF", "nopt")
             .current_dir("/")
+            // Il fuso orario dell'utente, che chi avvia il browser gli ha dato: le pagine mostrano la sua ora.
+            .envs(env::var_os(ZONE).map(|zone| (ZONE, zone)))
             .many_threads(THREADS)
             .share_memory(place.memory.min(MEMORY))
             .stdin(Stdio::piped())

@@ -24,9 +24,10 @@ pub struct Local {
 }
 
 impl Local {
-    /// Per `connect` vedere [`Link::new`].
+    /// `zone` è il nome del fuso orario. Per `connect` vedere [`Link::new`].
     pub fn start<N: Outside>(
         program: &Path,
+        zone: &str,
         size: Size,
         connect: impl FnOnce(Replies) -> io::Result<N>,
     ) -> io::Result<Self> {
@@ -38,6 +39,9 @@ impl Local {
             .arg(&path)
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
             .env("EGL_PLATFORM", "surfaceless")
+            // Come in NOVA OS, mancano i dati dei fusi orari: il motore usa i propri.
+            .env("TZ", zone)
+            .env("TZDIR", "/dev/null")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
