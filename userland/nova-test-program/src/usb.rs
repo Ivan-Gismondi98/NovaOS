@@ -219,16 +219,19 @@ fn wait_stop(reader: &mut Reader, disk: &Disk) {
 /// Il driver rinuncia al disco fermo, e la tastiera torna a funzionare.
 fn give_up_disk(reader: &mut Reader, disk: &Disk) {
     wait_stop(reader, disk);
-    reader.expect(&[key(A, true)]);
-    reader.expect(&[key(A, false)]);
-    let _ = nova_rt::log("Tastiera provata con la chiavetta ferma");
+    // Il driver attende 20 secondi, poi QEMU si ferma finché la lettura non è finita.
+    let end = nova_rt::now() + Duration::from_secs(60);
     loop {
         match disk.channel.receive(&mut [], LIMIT) {
             Ok(received) if received.kind == reply::FAILED => {}
+            Err(CallError::TimedOut) if nova_rt::now() < end => {}
             Err(CallError::Closed) => break,
             _ => panic!("risposta errata"),
         }
     }
+    reader.expect(&[key(A, true)]);
+    reader.expect(&[key(A, false)]);
+    let _ = nova_rt::log("Tastiera provata con la chiavetta ferma");
 }
 
 /// Mentre il disco è fermo la tastiera funziona, e la richiesta poi riesce.
