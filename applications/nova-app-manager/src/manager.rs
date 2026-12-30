@@ -511,15 +511,18 @@ impl Manager {
                 self.chooser = Some(chooser);
                 Ok(channel)
             };
+            let process = handle(&running.child).ok();
             let entrance = &mut running.display;
             entrance.take_if(|entrance| {
-                !entrance.answer(display, |is_saving| open(entrance.name(), is_saving))
+                !entrance.answer(display, process.as_deref(), |is_saving| {
+                    open(entrance.name(), is_saving)
+                })
             });
         }
         let chooser = self.chooser.as_mut().map(|chooser| &mut chooser.entrance);
         for entrance in [Some(&mut self.entrance), chooser].into_iter().flatten() {
             let refuse = |_| Err(DisplayError::Unavailable);
-            entrance.take_if(|entrance| !entrance.answer(display, refuse));
+            entrance.take_if(|entrance| !entrance.answer(display, None, refuse));
         }
     }
 

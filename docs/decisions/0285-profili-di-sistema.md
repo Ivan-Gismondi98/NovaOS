@@ -34,7 +34,7 @@ La specifica elenca sei profili: Balanced, Performance, Efficiency, Gaming, Crea
 
 ## Conseguenze
 
-- Gaming, Creative e Development restano da fare: avranno un nome solo quando avranno un effetto proprio.
+- Gaming, Creative e Development restano da fare: avranno un nome solo quando avranno un effetto proprio. Aggiunti poi con la [decisione 0346](0346-profili-gaming-creative-e-development.md).
 - In QEMU si misura il tempo di processore, non i watt. Il risparmio reale va misurato su un computer fisico.
 - I Controlli rapidi non mostrano ancora il profilo.
 - È reversibile: togliendo la riga `energia` dalle preferenze vale `Balanced`, identico al comportamento precedente.

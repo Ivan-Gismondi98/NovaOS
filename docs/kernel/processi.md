@@ -73,7 +73,8 @@ Un programma chiama il kernel con `int 0x80`, su [ARM64](arm64.md#programmi) con
 | `Yield`, `Sleep`, `Now`, `Date` | Cede il processore, attende, legge il tempo dall'avvio e la data |
 | `CorrectDate` | Corregge la [data](../services/orologio.md) per tutti i programmi, a chi ha l'handle dell'intero computer con il diritto di scrittura |
 | `SetProfile` | Cambia il [profilo di sistema](thread.md#profili-di-sistema), a chi ha lo stesso diritto |
-| `Suspend` | [Sospende il computer](alimentazione.md#sospensione), o dice se si può, a chi ha lo stesso diritto |
+| `SetFocus` | Indica l'applicazione che l'utente sta usando, favorita dal profilo `Gaming`, a chi ha l'handle dell'intero computer con il diritto `FOCUS`: il [servizio grafico](../display/finestre.md) |
+| `Suspend` | [Sospende il computer](alimentazione.md#sospensione), o dice se si può, a chi ha il diritto di scrittura sull'intero computer |
 | `Random` | Fornisce [numeri casuali](#numeri-casuali) dove il processore non ne ha |
 | `Map`, `Unmap` | Aggiunge e restituisce memoria |
 | `GetUsage` | Dice tempo di processore e memoria di un processo e dei suoi discendenti, oppure di tutto il computer, a chi ne ha l'handle con il diritto di lettura. Senza handle risponde per il programma che chiama. Il motivo è nella decisione [0154](../decisions/0154-rustymonitor.md) |

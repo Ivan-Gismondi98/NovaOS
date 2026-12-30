@@ -142,6 +142,18 @@ pub fn set_profile(machine: &ipc::Handle, profile: process::Profile) -> Result<(
     unsafe { call(Call::SetProfile as u64, arguments) }.map(drop)
 }
 
+/// Indica l'applicazione che l'utente sta usando, o nessuna: conta con il profilo [`process::Profile::Gaming`]. Falso se il
+/// processo è finito, o se fa parte di un'altra applicazione perché non ha limiti propri. Serve l'handle dell'intero computer con il diritto [`Rights::FOCUS`]; quello dell'applicazione può non averne.
+pub fn set_focus(
+    machine: &ipc::Handle,
+    application: Option<&ipc::Handle>,
+) -> Result<bool, CallError> {
+    let application = application.map_or(0, ipc::Handle::raw);
+    // SAFETY: la chiamata non usa memoria.
+    unsafe { call(Call::SetFocus as u64, [machine.raw(), application, 0]) }
+        .map(|is_set| is_set != 0)
+}
+
 /// Vero se il computer prevede la sospensione. Serve l'handle dell'intero computer con il diritto [`Rights::WRITE`].
 pub fn can_suspend(machine: &ipc::Handle) -> Result<bool, CallError> {
     // SAFETY: la chiamata non usa memoria.

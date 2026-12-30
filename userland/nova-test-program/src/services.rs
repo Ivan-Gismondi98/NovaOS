@@ -1,6 +1,7 @@
 //! Prove di avvio di altri programmi.
 
 use alloc::vec;
+use alloc::vec::Vec;
 use core::ptr;
 use core::time::Duration;
 
@@ -88,10 +89,22 @@ fn check_usage(program: &Program) {
         expect(nova_rt::set_profile(&memory.0, profile), CallError::Handle);
     }
     expect(
-        raw(Call::SetProfile, [memory.0.raw(), 3, 0]),
+        raw(
+            Call::SetProfile,
+            [memory.0.raw(), Profile::ALL.len() as u64, 0],
+        ),
         CallError::Argument,
     );
     expect(raw(Call::SetProfile, [0, 0, 0]), CallError::Handle);
+    // Né scegliere l'applicazione favorita, neanche se è la propria o una che ha avviato.
+    for application in [None, Some(&child.0)] {
+        expect(nova_rt::set_focus(&child.0, application), CallError::Rights);
+        expect(
+            nova_rt::set_focus(&memory.0, application),
+            CallError::Rights,
+        );
+    }
+    expect(raw(Call::SetFocus, [0, 0, 0]), CallError::Handle);
     // Né sospendere il computer, o sapere se si può.
     expect(nova_rt::suspend(&child.0), CallError::Rights);
     expect(nova_rt::suspend(&memory.0), CallError::Handle);
@@ -469,6 +482,21 @@ pub(crate) fn ask_priority(handle: u64) {
             start_with_priority(&program, Behavior::Normal, priority, None),
             CallError::Rights,
         );
+    }
+}
+
+/// Come un ambiente di sviluppo durante una compilazione: lavora con un thread, insieme a `count` programmi che ha avviato.
+pub(crate) fn spin_with_programs(handle: u64, count: u64) {
+    let owner = channel(handle);
+    let program = Program(one_handle(ok(owner.receive(&mut [], None))));
+    let children: Vec<_> = (0..count)
+        .map(|_| ok(program.start(PAGES, [Behavior::Spin as u64, 0], None)))
+        .collect();
+    crate::threads::start_work();
+    ok(owner.receive(&mut [], None));
+    for child in children {
+        ok(child.stop());
+        wait_outcome(&child);
     }
 }
 
