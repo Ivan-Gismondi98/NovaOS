@@ -495,3 +495,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0352](0352-cronologia-del-browser.md) | Cronologia di NOVA Browser, cifrata, per 30 giorni | Da rivedere |
 | [0353](0353-wifi-802-11n.md) | Wi-Fi: velocità di 802.11n, con i gruppi di messaggi rimessi in ordine dopo la decifratura | Da rivedere |
+| [0380](0380-permessi-e-contesto-dell-ai.md) | L'AI legge solo ciò che l'utente permette, e per il tempo che sceglie | Da rivedere |

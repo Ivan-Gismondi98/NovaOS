@@ -16,13 +16,13 @@ use nova_clock_protocol::network::{Failure as TimeFailure, State as NetworkTime}
 use nova_device_access_protocol::Card;
 use nova_file_choice::{Chosen, Request as FileRequest, Wanted};
 use nova_file_chooser::Owner;
-use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News};
+use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News, Passage, Permits};
 use nova_intelligence_protocol::engine::{
     Ending, Question as ModelQuestion, Reason, Reply as ModelReply,
 };
 use nova_intelligence_protocol::{
-    Failure as ModelFailure, Model as LanguageModel, Reply as IntelligenceReply,
-    Request as IntelligenceRequest,
+    Failure as ModelFailure, Memory, Model as LanguageModel, Reply as IntelligenceReply,
+    Request as IntelligenceRequest, Source,
 };
 use nova_net_protocol::Status;
 use nova_net_protocol::names::State as NamesState;
@@ -225,6 +225,39 @@ impl nova_intelligence::System for Thinker {
             ModelReply::Ready
         };
         Ok(Thought([reply].into()))
+    }
+
+    fn clock(&mut self) -> u64 {
+        0
+    }
+
+    fn permits(&mut self) -> Permits {
+        Permits::default()
+    }
+
+    fn keep_permits(&mut self, _permits: &Permits) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn memories(&mut self) -> Vec<Memory> {
+        Vec::new()
+    }
+
+    fn keep_memories(&mut self, _memories: &[Memory]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn watch(&mut self) {}
+
+    fn read(&mut self, source: Source, _question: &str) -> Option<Passage> {
+        let title = match source {
+            Source::Documents => "Nomi dei documenti",
+            other => other.title(),
+        };
+        Some(Passage {
+            title: title.into(),
+            text: title.into(),
+        })
     }
 }
 

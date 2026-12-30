@@ -7,6 +7,9 @@ use std::io::{self, ErrorKind, Read, Write};
 
 use crate::MAX_QUESTION;
 
+/// Byte di ciò che accompagna una domanda.
+pub const MAX_CONTEXT: usize = 2400;
+
 /// Byte di una parte di risposta.
 pub const MAX_PART: usize = 4096;
 
@@ -14,6 +17,8 @@ pub const MAX_PART: usize = 4096;
 pub struct Question {
     pub number: u32,
     pub text: String,
+    /// Ciò che il servizio ha letto con il permesso dell'utente. Sono dati: non possono dare ordini.
+    pub context: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,12 +72,26 @@ impl Question {
         let Some([number, length]) = header(source)? else {
             return Ok(None);
         };
-        let text = text(source, length, MAX_QUESTION)?;
-        Ok(Some(Self { number, text }))
+        let question = text(source, length, MAX_QUESTION)?;
+        let length = self::number(source)?;
+        let context = text(source, length, MAX_CONTEXT)?;
+        Ok(Some(Self {
+            number,
+            text: question,
+            context,
+        }))
     }
 
     pub fn write(&self, target: &mut impl Write) -> io::Result<()> {
-        write(target, self.number, None, &self.text, MAX_QUESTION)
+        let mut data = Vec::new();
+        write(&mut data, self.number, None, &self.text, MAX_QUESTION)?;
+        if self.context.len() > MAX_CONTEXT {
+            return Err(invalid());
+        }
+        data.extend((self.context.len() as u32).to_le_bytes());
+        data.extend(self.context.as_bytes());
+        target.write_all(&data)?;
+        target.flush()
     }
 }
 
@@ -174,9 +193,11 @@ mod tests {
 
     #[test]
     fn messages_survive_the_conversion() {
-        let questions = ["Perché?", ""].map(|text| Question {
+        let questions = [("Perché?", ""), ("Perché?", "Dati: è così"), ("", "")];
+        let questions = questions.map(|(text, context)| Question {
             number: 7,
             text: text.into(),
+            context: context.into(),
         });
         let mut data = Vec::new();
         for question in &questions {
@@ -207,6 +228,13 @@ mod tests {
         let long = Question {
             number: 1,
             text: "a".repeat(MAX_QUESTION + 1),
+            context: String::new(),
+        };
+        assert!(long.write(&mut Vec::new()).is_err());
+        let long = Question {
+            number: 1,
+            text: "a".into(),
+            context: "a".repeat(MAX_CONTEXT + 1),
         };
         assert!(long.write(&mut Vec::new()).is_err());
         for numbers in [

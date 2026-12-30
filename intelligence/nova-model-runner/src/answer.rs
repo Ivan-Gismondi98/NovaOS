@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 
 use nova_intelligence_protocol::engine::Ending;
 
-use crate::{Model, Words};
+use crate::{MAX_CONTEXT, Model, Words};
 
 /// Parole, o parti di parole, di una risposta.
 pub const MAX_ANSWER: usize = 512;
@@ -14,15 +14,16 @@ const RECENT: usize = 64;
 /// Quanto lo sono di meno.
 const REPEATED: f32 = 1.1;
 
-/// Risponde a `question` e consegna a `write` ogni pezzo appena è pronto. `write` riceve un testo vuoto quando la parola
+/// Risponde a `question`, con le informazioni in `context`, e consegna a `write` ogni pezzo appena è pronto. `write` riceve un testo vuoto quando la parola
 /// non è ancora intera, e può interrompere.
 pub fn answer(
     model: &Model,
     words: &Words,
     question: &str,
+    context: &str,
     mut write: impl FnMut(&str) -> ControlFlow<()>,
 ) -> Result<Ending, Box<dyn Error>> {
-    let mut next = words.question(question)?;
+    let mut next = words.question(question, context, MAX_CONTEXT - MAX_ANSWER)?;
     let mut conversation = model.begin(next.len() + MAX_ANSWER);
     let mut text = words.tokenizer.decode_stream(true);
     let mut written = Vec::new();

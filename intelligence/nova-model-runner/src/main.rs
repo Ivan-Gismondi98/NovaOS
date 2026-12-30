@@ -102,7 +102,7 @@ fn reply(
     }
     let mut newer = None;
     let mut written = Ok(());
-    let result = answer(model, words, &question.text, |part| {
+    let result = answer(model, words, &question.text, &question.context, |part| {
         if let Ok(question) = questions.try_recv() {
             newer = Some(question);
             return ControlFlow::Break(());

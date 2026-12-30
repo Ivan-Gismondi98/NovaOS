@@ -27,12 +27,13 @@ use nova_display_protocol::{
     TransparencyCost,
 };
 use nova_file_choice::{Chosen, Wanted};
-use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News};
+use nova_intelligence::{Assistant, Choice as IntelligenceChoice, Engine, News, Passage, Permits};
 use nova_intelligence_protocol::engine::{
     Ending, Question as ModelQuestion, Reason, Reply as ModelReply,
 };
 use nova_intelligence_protocol::{
-    Failure as ModelFailure, Model, Reply as IntelligenceReply, Request as IntelligenceRequest,
+    Failure as ModelFailure, Memory, Model, Reply as IntelligenceReply,
+    Request as IntelligenceRequest, Source,
 };
 use nova_interaction::Operation;
 use nova_net_protocol::Status;
@@ -188,6 +189,36 @@ impl nova_intelligence::System for Computer {
     fn start(&mut self, _model: &Model) -> Result<Program, ModelFailure> {
         self.0.borrow_mut().is_running = true;
         Ok(Program(self.clone()))
+    }
+
+    fn clock(&mut self) -> u64 {
+        0
+    }
+
+    fn permits(&mut self) -> Permits {
+        Permits::default()
+    }
+
+    fn keep_permits(&mut self, _permits: &Permits) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn memories(&mut self) -> Vec<Memory> {
+        Vec::new()
+    }
+
+    fn keep_memories(&mut self, _memories: &[Memory]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn watch(&mut self) {}
+
+    fn read(&mut self, source: Source, _question: &str) -> Option<Passage> {
+        let title = source.title();
+        Some(Passage {
+            title: title.into(),
+            text: title.into(),
+        })
     }
 }
 
@@ -3682,6 +3713,49 @@ fn an_answer_can_be_stopped_and_a_failure_is_explained() {
     window.click(Role::NavigationItem, "Aspetto");
     window.click(Role::NavigationItem, "Intelligenza artificiale");
     assert!(!window.has("Prova con una domanda"));
+}
+
+#[test]
+fn the_user_decides_what_can_be_read_and_remembered() {
+    let (mut window, computer) = thinking(vec![model("piccolo", "Piccolo")]);
+    window.click(Role::Radio, "Piccolo, 1,0 GB");
+    assert!(!window.has("Che cosa può leggere"));
+    window.click(Role::Switch, ENABLE);
+    assert!(window.has("Che cosa può leggere") && !window.has("Domande ricordate"));
+    let mut ask = |window: &mut Window, number, question: &str| {
+        window.click(Role::TextField, "Domanda");
+        window.write(question);
+        window.enter();
+        let replies = [
+            ModelReply::Ready,
+            ModelReply::Part(number, "Eccomi.".into()),
+            ModelReply::End(number, Ending::Complete),
+        ];
+        say(window, &computer, &replies);
+    };
+    ask(&mut window, 1, "Che cosa rallenta?");
+    assert!(window.has("Oltre alla domanda non ha letto nulla."));
+    assert!(!window.has("Domande ricordate"));
+
+    window.click(Role::Switch, "Stato del computer");
+    assert!(window.has("Il permesso scade tra 60 minuti."));
+    window.click(Role::Radio, "Finché non lo tolgo");
+    window.click(Role::Switch, "Domande precedenti");
+    assert!(window.has("Il permesso vale finché non lo togli."));
+    ask(&mut window, 2, "E adesso?");
+    assert!(window.has("Per rispondere ha letto: Stato del computer."));
+    assert!(window.has("Domande ricordate"));
+    ask(&mut window, 3, "E dopo?");
+    assert!(window.has("Per rispondere ha letto: Stato del computer, Domande precedenti."));
+
+    window.click(Role::Switch, "Stato del computer");
+    window.click(Role::Button, "Dimentica «E adesso?»");
+    assert!(window.has("Dimentica «E dopo?»"));
+    // Anche da spenta si può vedere e cancellare ciò che ricorda.
+    window.click(Role::Switch, ENABLE);
+    assert!(!window.has("Che cosa può leggere"));
+    window.click(Role::Button, "Dimentica tutto");
+    assert!(!window.has("Domande ricordate"));
 }
 
 #[test]

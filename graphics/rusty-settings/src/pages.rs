@@ -417,7 +417,7 @@ impl Settings {
             (Page::Keyboard, _) => self.show_shortcuts(theme, width),
             (Page::Sounds, _) => self.show_sounds(theme, width),
             (Page::Applications, _) => self.show_applications(theme),
-            (Page::Intelligence, _) => self.show_intelligence(),
+            (Page::Intelligence, _) => self.show_intelligence(theme, width),
             (Page::Backups, _) => self.show_backups(theme),
             (Page::Network, _) => self.show_network(theme, width),
             (Page::Wifi, _) => self.show_wifi(theme),

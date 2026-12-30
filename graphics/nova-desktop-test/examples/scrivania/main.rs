@@ -2853,7 +2853,8 @@ fn mario_packages(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
-/// Accende l'intelligenza artificiale, fa una domanda al modello di prova, che nega a sé stesso file e rete, e la spegne.
+/// Accende l'intelligenza artificiale, fa una domanda al modello di prova, che nega a sé stesso file e rete, decide che cosa può
+/// leggere e ricordare, e la spegne.
 fn mario_intelligence(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
@@ -2879,12 +2880,42 @@ fn mario_intelligence(session: &mut Session) -> Outcome {
     session.line("attendi Modello linguistico: file, rete e altri programmi negati");
     session.refresh()?;
     session.look("risposta")?;
+
+    // Senza permesso non ha letto nulla. Ora può leggere i documenti e ricordare.
+    session.wheel(20)?;
+    session.look("permessi")?;
+    session.click_in(Role::Radio, "Finché non lo tolgo")?;
+    session.click_in(Role::Switch, "Documenti")?;
+    session.click_in(Role::Switch, "Domande precedenti")?;
+    session.look("permesse")?;
+    ask_again(session, "con-documenti")?;
+    session.wheel(20)?;
+    session.look("ricordata")?;
+    session.click_in(Role::Button, "Dimentica tutto")?;
+    session.line("attendi Intelligenza artificiale: domande ricordate cancellate");
+    session.look("dimenticata")?;
+    session.click_in(Role::Switch, "Documenti")?;
+    session.click_in(Role::Switch, "Domande precedenti")?;
+    session.look("revocate")?;
+    ask_again(session, "senza-documenti")?;
+
     session.click_in(Role::Switch, "Intelligenza artificiale su questo computer")?;
     session.line("attendi Modello linguistico terminato: memoria restituita");
     session.look("di-nuovo-spenta")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
+}
+
+/// Ripete la domanda dall'inizio della pagina.
+fn ask_again(session: &mut Session, label: &str) -> Outcome {
+    session.wheel(-20)?;
+    session.look(&format!("inizio-{label}"))?;
+    session.click_in(Role::TextField, "Domanda")?;
+    session.write("chi sei")?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look(label)
 }
 
 /// Chi non è amministratore sceglie solo i permessi.
