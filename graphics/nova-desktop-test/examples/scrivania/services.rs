@@ -452,7 +452,7 @@ impl Services {
             failure: wifi.failure,
             ssid: wifi.ssid.clone(),
             known: near
-                .filter(|ssid| wifi.saved.contains(ssid))
+                .filter(|ssid| wifi.saved.iter().any(|saved| saved.ssid == **ssid))
                 .cloned()
                 .collect(),
         })

@@ -48,7 +48,7 @@ pub enum Problem {
 }
 
 /// Una rete da usare.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Choice {
     pub ssid: Ssid,
     /// Indirizzo con cui il computer si presenta a questa rete. Se è diverso per ognuna, chi ne gestisce o ne ascolta più

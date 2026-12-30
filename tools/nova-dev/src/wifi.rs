@@ -91,8 +91,10 @@ const SECRETS: [&[u8]; 4] = [
 ];
 /// Seconda scheda del computer, con il cavo. Il suo unico indirizzo utile lo offre QEMU.
 pub(crate) const CARD: &str = "scheda-cavo";
-/// Indirizzo dato dal costruttore alla scheda Wi-Fi simulata, che nessuno deve sentire.
+/// Indirizzo dato dal costruttore alla scheda Wi-Fi simulata, che sente solo la rete per cui lo si sceglie.
 pub(crate) const FACTORY: [u8; 6] = [0x52, 0x54, 0, 0x4e, 0x4f, 0x56];
+/// Rete per cui la prova sceglie quell'indirizzo.
+const CARD_NETWORK: &str = "NOVA tre";
 /// Per quanto resta collegato il cavo quando NOVA OS lo chiede.
 const CABLE_TIME: Duration = Duration::from_secs(4);
 /// Canale delle reti del router.
@@ -131,6 +133,10 @@ struct Air {
     /// Indirizzi con cui NOVA OS è entrato in ogni rete, e con cui ha cercato quelle vicine.
     joined: BTreeMap<Vec<u8>, BTreeSet<[u8; 6]>>,
     searched: BTreeSet<[u8; 6]>,
+    /// Indirizzo del router che ha dato il nome a ogni rete, e quelli a cui NOVA OS ha mostrato l'indirizzo del
+    /// costruttore.
+    routers: BTreeMap<[u8; 6], Vec<u8>>,
+    shown: BTreeSet<[u8; 6]>,
 }
 
 impl Air {
@@ -147,13 +153,15 @@ impl Air {
         }
         if sender == 1
             && let Some((header, body)) = frame.split_first_chunk::<24>()
-            && let Some(&own) = header[10..].first_chunk()
+            && let (Some(&router), Some(&own)) =
+                (header[4..].first_chunk(), header[10..].first_chunk())
         {
             match header[0] {
                 // Prima del nome, che qui è sempre la prima voce, ci sono quattro byte.
                 0 => {
                     let length = body.get(5).copied().unwrap_or_default();
                     let name = body.get(6..6 + usize::from(length)).unwrap_or_default();
+                    self.routers.insert(router, name.into());
                     self.joined.entry(name.into()).or_default().insert(own);
                 }
                 0x40 => {
@@ -161,8 +169,10 @@ impl Air {
                 }
                 _ => {}
             }
-            if own[0] & 2 == 0 || own == FACTORY {
-                let text = format!("{REPORT}indirizzo del costruttore trasmesso");
+            if own == FACTORY {
+                self.shown.insert(router);
+            } else if own[0] & 2 == 0 {
+                let text = format!("{REPORT}indirizzo di un costruttore trasmesso");
                 self.leaks.push(text);
             }
         }
@@ -181,9 +191,14 @@ impl Air {
         for (name, addresses) in &self.joined {
             let name = String::from_utf8_lossy(name);
             println!("{REPORT}{name}: {} indirizzi", addresses.len());
+            // Alla seconda NOVA OS si presenta anche con l'indirizzo della scheda.
             // Una password sbagliata non si conserva, e neanche l'indirizzo. Con WPA3 la rete la rifiuta prima che il
             // computer chieda di entrare.
-            let expected = if name == "NOVA prova" { 2 } else { 1 };
+            let expected = if ["NOVA prova", CARD_NETWORK].contains(&&*name) {
+                2
+            } else {
+                1
+            };
             if addresses.len() != expected {
                 return Err(format!("{name}: indirizzi {addresses:02x?}").into());
             }
@@ -197,6 +212,12 @@ impl Air {
         println!("{REPORT}{only_searched} indirizzi usati solo per cercare");
         if only_searched < 5 {
             return Err("ricerche con lo stesso indirizzo".into());
+        }
+        let mut shown = self.shown.iter().map(|router| self.routers.get(router));
+        if shown.len() != 1
+            || shown.next().flatten().map(Vec::as_slice) != Some(CARD_NETWORK.as_bytes())
+        {
+            return Err(format!("indirizzo della scheda mostrato a {:02x?}", self.shown).into());
         }
         Ok(())
     }
@@ -274,8 +295,16 @@ pub(crate) fn start(
 }
 
 impl Router {
-    /// Controlla che in aria nulla di segreto sia passato in chiaro.
+    /// Controlla che in aria nulla di segreto sia passato in chiaro, e che l'indirizzo della scheda non si sia visto.
     pub(crate) fn check_page(&self) -> Result<(), Error> {
+        self.check_air()?;
+        if !lock(&self.air).shown.is_empty() {
+            return Err("indirizzo della scheda trasmesso".into());
+        }
+        Ok(())
+    }
+
+    fn check_air(&self) -> Result<(), Error> {
         let air = lock(&self.air);
         println!(
             "{REPORT}{} messaggi dal router e {} da NOVA OS, {} cifrati. Log del router: {}",
@@ -296,7 +325,7 @@ impl Router {
 
     /// Lo stesso, dopo una connessione vera e una falsa chiusura.
     pub(crate) fn check(&self) -> Result<(), Error> {
-        self.check_page()?;
+        self.check_air()?;
         let air = lock(&self.air);
         air.check_addresses()?;
         // Se i dati non fossero passati da qui il controllo non varrebbe nulla.
@@ -618,9 +647,9 @@ mod tests {
         .concat();
         air.note(1, &frame);
         assert_eq!(air.leaks.len(), 1);
-        for address in [FACTORY, [0, 1, 1, 1, 1, 1]] {
-            air.note(1, &from(address));
-        }
-        assert_eq!(air.leaks.len(), 3);
+        air.note(1, &from([0, 1, 1, 1, 1, 1]));
+        assert_eq!(air.leaks.len(), 2);
+        air.note(1, &from(FACTORY));
+        assert_eq!(air.shown.len(), 1);
     }
 }

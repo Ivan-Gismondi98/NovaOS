@@ -40,7 +40,7 @@ fn answer(link: &mut Link, change: Option<&WifiChange>) -> Answer {
         for network in wifi.networks()? {
             // Con lo stesso nome di una conservata, una rete aperta è un'altra.
             let is_safe = matches!(network.security, Security::Wpa2 | Security::Wpa3);
-            if is_safe && saved.contains(&network.ssid) {
+            if is_safe && saved.iter().any(|saved| saved.ssid == network.ssid) {
                 known.push(network.ssid);
             }
         }
