@@ -918,6 +918,7 @@ I documenti di ogni area sono nella sua sezione.
 | Documento | Contenuto |
 |---|---|
 | [Specifica REV20](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV20.md) | Riferimento vincolante del progetto |
+| [Stato del progetto](docs/stato-del-progetto.md) | Che cosa funziona, lavoro non ancora unito, che cosa resta e come ripartire da zero |
 | [Avanzamento del lavoro](docs/avanzamento.md) | Voci fatte e da fare, fase per fase |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |
