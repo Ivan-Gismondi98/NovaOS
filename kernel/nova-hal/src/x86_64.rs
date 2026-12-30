@@ -30,9 +30,9 @@ pub use defenses::{
 };
 pub use exceptions::{Exception, provoke};
 pub use interrupts::{
-    REFERENCE_NAME, ReferenceCounter, board_seconds, controller_id, device_message,
-    enable_interrupts, init_interrupts, interrupt_controller, measure_timer, set_timer,
-    wait_for_interrupt,
+    REFERENCE_NAME, ReferenceCounter, board_seconds, connect_device, controller_id,
+    disconnect_device, enable_interrupts, init_interrupts, init_messages, interrupt_controller,
+    measure_timer, message_memory, set_timer, wait_for_interrupt,
 };
 pub use keyboard::KeyboardController;
 #[cfg(test)]

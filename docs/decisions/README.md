@@ -493,6 +493,8 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0342](0342-ai-locale.md) | Un modello linguistico locale, in un programma senza permessi | Da rivedere |
 | [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0347](0347-programmi-su-arm64.md) | Programmi isolati e difese dall'esecuzione speculativa su ARM64 | Da rivedere |
+| [0348](0348-interrupt-dei-dispositivi-su-arm64.md) | Interrupt dei dispositivi su ARM64 | Da rivedere |
+| [0349](0349-driver-su-arm64.md) | Driver su ARM64 | Da rivedere |
 | [0351](0351-prove-su-un-computer-vero.md) | Prove su un computer vero dalla chiavetta, che contiene anche NOVA Browser | Da rivedere |
 | [0352](0352-cronologia-del-browser.md) | Cronologia di NOVA Browser, cifrata, per 30 giorni | Da rivedere |
 | [0353](0353-wifi-802-11n.md) | Wi-Fi: velocità di 802.11n, con i gruppi di messaggi rimessi in ordine dopo la decifratura | Da rivedere |

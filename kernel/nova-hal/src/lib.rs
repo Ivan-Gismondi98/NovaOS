@@ -31,17 +31,18 @@ pub use arch::{
     AddressSpace, Context, Exception, FAST_CALL, KeyboardController, MISSING, PROTECTION_NAMES,
     PciPorts, Position, ProcessorTables, REFERENCE_NAME, Redirection, ReferenceCounter,
     STARTS_IN_LOW_MEMORY, SerialPort, SystemCall, VectorState, WIDE_VECTORS, activate_space,
-    board_date, board_pages, board_seconds, controller_id, controller_of, copy_shared, cpu_info,
-    cycles, device_message, disable_interrupts, enable_defenses, enable_interrupts,
-    enable_protections, entry_pages, exit_emulator, flush_all_processors, forget_predictions,
-    forget_returns, halt, has_separate_tables, has_steady_cycles, has_wide_vectors, init,
-    init_interrupts, init_processor, interrupt_controller, interrupts_enabled, is_online,
-    is_virtual_machine, leave_processor, leave_user, measure_timer, online_processors,
-    ordered_cycles, power_off, processor_index, protected_entry, provoke, publish_code,
-    random_address_bits, reset_processor, restart, restore_interrupts, resume_processor, run_user,
-    set_firmware_calls, set_thread_pointer, set_timer, set_user_handlers, set_user_stack, sleep,
-    speculation_control, start_processor, stop_other_processors, switch_context, topology,
-    use_entry_space, wait_for_interrupt, wake_processor, write_back, write_startup_page,
+    board_date, board_pages, board_seconds, connect_device, controller_id, controller_of,
+    copy_shared, cpu_info, cycles, disable_interrupts, disconnect_device, enable_defenses,
+    enable_interrupts, enable_protections, entry_pages, exit_emulator, flush_all_processors,
+    forget_predictions, forget_returns, halt, has_separate_tables, has_steady_cycles,
+    has_wide_vectors, init, init_interrupts, init_messages, init_processor, interrupt_controller,
+    interrupts_enabled, is_online, is_virtual_machine, leave_processor, leave_user, measure_timer,
+    message_memory, online_processors, ordered_cycles, power_off, processor_index, protected_entry,
+    provoke, publish_code, random_address_bits, reset_processor, restart, restore_interrupts,
+    resume_processor, run_user, set_firmware_calls, set_thread_pointer, set_timer,
+    set_user_handlers, set_user_stack, sleep, speculation_control, start_processor,
+    stop_other_processors, switch_context, topology, use_entry_space, wait_for_interrupt,
+    wake_processor, write_back, write_startup_page,
 };
 pub use lock::{Guard, Lock};
 
@@ -163,6 +164,15 @@ pub enum FirmwareCalls {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ControllerArea {
     pub start: u64,
+    pub length: u64,
+}
+
+/// Memoria affidata per sempre al controller che riceve i messaggi dei dispositivi.
+#[derive(Clone, Copy, Debug)]
+pub struct MessageMemory {
+    /// Indirizzo virtuale.
+    pub start: u64,
+    pub physical: u64,
     pub length: u64,
 }
 
@@ -297,7 +307,7 @@ pub enum Interrupt {
     Wake,
     /// Il controller segnala un errore, descritto dal valore del suo registro.
     ControllerError(u32),
-    /// Un dispositivo ha inviato il messaggio di [`device_message`] con questo indice.
+    /// Un dispositivo ha inviato il messaggio di [`connect_device`] con questo indice.
     Device(usize),
 }
 
