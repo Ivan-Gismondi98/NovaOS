@@ -458,12 +458,14 @@ fn mario_settings(session: &mut Session) -> Outcome {
 
     // Gestire gli altri utenti richiede di nuovo la password.
     session.click_in(Role::NavigationItem, "Account")?;
-    session.click_in(Role::TextField, "La tua password")?;
+    // Può essere più in basso di ciò che si vede, come il pulsante che segue.
+    session.reach(Role::TextField, "La tua password")?;
     session.look("altri-utenti")?;
     session.write(services::MARIO)?;
     session.key(ENTER)?;
     session.look("elenco-utenti")?;
-    session.click_in(Role::Button, "Crea un utente…")?;
+    session.reach(Role::Button, "Crea un utente…")?;
+    session.key(ENTER)?;
     session.look("nuovo-utente")?;
     session.click_in(Role::TextField, "Nome")?;
     session.write("sara")?;
@@ -477,7 +479,8 @@ fn mario_settings(session: &mut Session) -> Outcome {
     session.look("sara-creata")?;
     session.click_in(Role::ListItem, "luca")?;
     session.look("luca")?;
-    session.click_in(Role::Button, "Elimina…")?;
+    session.reach(Role::Button, "Elimina…")?;
+    session.key(ENTER)?;
     session.look("eliminare-luca")?;
     session.click_in(Role::Button, "Elimina")?;
     session.look("luca-eliminato")?;
