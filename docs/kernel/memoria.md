@@ -43,6 +43,7 @@ Nei computer con più CPU ogni CPU ha la propria memoria, e quella delle altre �
 
 - Una pagina fisica ha un solo proprietario: l'allocatore, le tabelle di pagina oppure un blocco `Pages`. Fanno eccezione le pagine che più processi hanno [in comune](processi.md#memoria): torna libera quella che tutti hanno restituito.
 - Le pagine nuove sono azzerate prima dell'uso.
+- Una pagina già usata e restituita si riassegna prima di una mai usata, se nella parte di memoria già usata è libera almeno una pagina su 16 ([decisione 0352](../decisions/0352-pagine-gia-usate.md)).
 - `Pages` mette una pagina non mappata prima di ogni blocco. Il blocco successivo ha la propria, quindi anche un accesso oltre la fine viene di norma intercettato.
 - Ordine dei blocchi: prima lo heap, poi la memoria. Il modulo `memory` non deve allocare nello heap.
 - Chi gestisce un interrupt non deve allocare.

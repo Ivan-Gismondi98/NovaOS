@@ -92,6 +92,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
+- Riusa per prima la memoria appena restituita: un video non fa più crescere quella occupata dalla macchina virtuale fino al limite.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
