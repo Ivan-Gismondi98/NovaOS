@@ -76,7 +76,7 @@ I messaggi radio contengono in chiaro l'indirizzo della scheda. NOVA OS non tras
 | Cerca le reti senza essere collegato | Nuovo a ogni ricerca |
 | Rete con password | Casuale e diverso per ogni rete, sempre lo stesso per quella. Si conserva con la password |
 | Rete aperta | Nuovo ogni volta che la si sceglie |
-| Rete per cui si sceglie l'indirizzo della scheda | Quello del costruttore, solo con quella rete |
+| Rete per cui si sceglie l'indirizzo della scheda | Quello del costruttore, con quella rete e nelle ricerche fatte mentre è collegata |
 
 La scelta è nella pagina [Wi-Fi](../apps/impostazioni.md#wi-fi) delle Impostazioni, dove si legge anche l'indirizzo in uso. Se la rete è collegata, il computer vi entra di nuovo.
 

@@ -170,7 +170,10 @@ impl Air {
                 _ => {}
             }
             if own == FACTORY {
-                self.shown.insert(router);
+                // Collegato a quella rete, il computer cerca le altre con lo stesso indirizzo. Prima non deve.
+                if router != [0xff; 6] || self.shown.is_empty() {
+                    self.shown.insert(router);
+                }
             } else if own[0] & 2 == 0 {
                 let text = format!("{REPORT}indirizzo di un costruttore trasmesso");
                 self.leaks.push(text);
