@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 36% fatto, 64% da fare.**
 
-Su 355 voci, 8 sono complete, 277 funzionano solo in QEMU e 70 sono da fare.
+Su 355 voci, 8 sono complete, 278 funzionano solo in QEMU e 69 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -54,7 +54,7 @@ Su 355 voci, 8 sono complete, 277 funzionano solo in QEMU e 70 sono da fare.
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
-| 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
+| 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
 | 18 | ARM64 | `█░░░░░░░░░` 18% | 0 | 3 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
@@ -794,6 +794,23 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 **Approfondimenti:** [NOVA Browser](docs/browser/nova-browser.md) · [motore](docs/browser/motore.md) · [studio su Servo](docs/browser/studio-servo.md) · [motore e nome del browser](docs/decisions/0089-motore-e-nome-del-browser.md) · [RustyVault](docs/apps/rustyvault.md) · [regole delle password](docs/decisions/0086-regole-delle-password.md)
 <!-- fine area: browser -->
 
+<!-- area: intelligenza -->
+### Intelligenza artificiale, facoltativa
+
+- Resta spenta finché l'utente non la accende nelle Impostazioni. Da spenta non occupa memoria, e NOVA OS funziona allo stesso modo.
+- Un modello linguistico installato come un'applicazione risponde a una domanda **sul computer, senza rete**. Domande e risposte non si conservano.
+- Il programma che esegue il modello rinuncia a file, rete e avvio di altri programmi prima della prima risposta. Poi controlla che ogni tentativo fallisca, altrimenti non risponde.
+- Quando si spegne, la memoria torna libera. Lo fa anche da solo, dopo due minuti senza domande.
+
+![Impostazioni di NOVA OS: l'intelligenza artificiale accesa risponde a una domanda](docs/design/prototipo/nova-os-intelligenza.jpg)
+
+*Schermata reale in QEMU, senza rete. Risponde Qwen3 1.7B, un modello vero usato per lo sviluppo.*
+
+**Limiti:** il modello di sviluppo, Qwen3 1.7B, usa da 2,5 a 3,1 GB di memoria e può sbagliare. In QEMU ha risposto a una domanda, ma con il processore emulato: la velocità è misurata solo su Linux. Quello definitivo non è ancora scelto. Non ricorda le domande precedenti e serve un processore con AVX2.
+
+**Approfondimenti:** [intelligenza artificiale locale](docs/ai/ai-locale.md)
+<!-- fine area: intelligenza -->
+
 ## Direzione visiva
 
 Un solo Design System e tre temi: NOVA Pure, chiaro; NOVA Cosmic, blu notte e viola; NOVA Deep Blue, blu profondo e ciano.
@@ -850,6 +867,7 @@ flowchart TD
 | [`applications/`](applications) | Pacchetti, archivi e gestore delle applicazioni |
 | [`compat/`](compat) | Programmi per Linux |
 | [`voice/`](voice/nova-voice) | Voci italiane del lettore dello schermo |
+| [`intelligence/`](intelligence) | Intelligenza artificiale locale: servizio e programma isolato dei modelli |
 | [`terminal/`](terminal) | Terminale: regole, collegamento ai programmi e schermo |
 | [`userland/`](userland) | Libreria di base, sessione e programmi di prova |
 | [`tools/`](tools) | `cargo nova`: controlli, build, immagini e prove |

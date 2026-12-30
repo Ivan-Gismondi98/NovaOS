@@ -13,6 +13,7 @@ mod copy_contents;
 mod gestures;
 #[cfg(target_os = "nova")]
 mod installation;
+mod intelligence;
 mod network;
 mod network_time;
 mod online;
@@ -51,6 +52,7 @@ pub use backups::{BackupContents, CONFIRM_DISK, NOW, RECOVERY_KEY, WRITTEN, copy
 pub use cards::{CardChange, CardError, CardList};
 pub use clock::{DAY, SET, TIME};
 pub use gestures::{gesture_id, press_id, profile_id, title_click_id};
+pub use intelligence::QUESTION;
 use network::Network;
 pub use network::{Connection, FirewallChange};
 pub use network_time::{FOLLOW, LEAVE, SERVERS};
@@ -136,6 +138,7 @@ pub struct Settings {
     updates: updates::View,
     online: online::View,
     packages: packages::View,
+    intelligence: intelligence::View,
     cards: cards::View,
     clock: clock::Clock,
     network_time: network_time::View,
@@ -178,6 +181,7 @@ impl Settings {
             updates: updates::View::default(),
             online: online::View::default(),
             packages: packages::View::default(),
+            intelligence: intelligence::View::default(),
             cards: cards::View::default(),
             clock: clock::Clock::default(),
             network_time: network_time::View::default(),
@@ -293,6 +297,7 @@ impl Settings {
         match page {
             Page::Gestures => self.windowed = self.services.windowed(),
             Page::Applications => self.open_applications(),
+            Page::Intelligence => self.open_intelligence(),
             Page::Sounds => {
                 self.read_computer_audio();
                 self.read_sounds();
@@ -413,6 +418,7 @@ impl Application for Settings {
             || self.act_on_updates(&action)
             || self.act_on_search(&action)
             || self.act_on_packages(&action)
+            || self.act_on_intelligence(&action)
             || self.act_on_cards(&action)
             || self.act_on_clock(&action)
             || self.act_on_network_time(&action)
@@ -475,6 +481,7 @@ impl Application for Settings {
             self.updates_pause(),
             self.search_pause(),
             self.packages_pause(),
+            self.intelligence_pause(),
             self.backups_pause(),
             self.volume_pause(),
             self.network_time_pause(),
@@ -490,6 +497,7 @@ impl Application for Settings {
             | self.work_on_updates()
             | self.work_on_search()
             | self.work_on_packages()
+            | self.work_on_intelligence()
             | self.work_on_cards()
             | self.work_on_backups()
             | self.work_on_network_time()

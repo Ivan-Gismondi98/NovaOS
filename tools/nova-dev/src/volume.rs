@@ -17,8 +17,8 @@ use nova_sdk::project::copy_folder;
 use crate::desktop::Script;
 use crate::std_library;
 use crate::{
-    Error, cargo, claude_code, crafts, disk, engine, image, known_cards, linux, local_store,
-    natural_voice, package, refresh, repository, sdk,
+    Error, cargo, claude_code, crafts, disk, engine, image, intelligence, known_cards, linux,
+    local_store, natural_voice, package, refresh, repository, sdk,
 };
 
 const MIB: u64 = 1 << 20;
@@ -187,7 +187,12 @@ pub(crate) fn separate_real(
 ) -> Result<[PathBuf; 2], Error> {
     let programs = prepare_real(directory, programs)?;
     let [system, data] = separate(directory, &programs)?;
-    for folder in ["programmi/sistema", "programmi/compatibilita", "voce"] {
+    for folder in [
+        "programmi/sistema",
+        "programmi/compatibilita",
+        "programmi/intelligenza",
+        "voce",
+    ] {
         fs::rename(data.join(folder), system.join(folder))?;
     }
     Ok([system, data])
@@ -1738,6 +1743,12 @@ fn prepare_desktop<'a>(
             install_chooser(&content, programs)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
+        Script::Intelligence => {
+            install_documents(&content, &[])?;
+            intelligence::add(&content, find(programs, "intelligenza")?)?;
+            intelligence::install_trial(&content)?;
+            (&[(1001, DEEP_BLUE)][..], "")
+        }
         Script::Updates | Script::Search | Script::Cards => {
             install_documents(&content, &[])?;
             (&[(1001, DEEP_BLUE)][..], "")
@@ -1941,6 +1952,7 @@ fn prepare_real<'a>(
     add_services(directory)?;
     add_voice(&content)?;
     natural_voice::add(&content, None)?;
+    intelligence::add(&content, find(programs, "intelligenza")?)?;
     let content = [
         ("accesso", "accesso-di-sistema"),
         ("scrivania", "scrivania-di-sistema"),

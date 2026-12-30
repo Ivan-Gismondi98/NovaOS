@@ -1,6 +1,6 @@
 # Pacchetti
 
-Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione, o dei [caratteri](#caratteri), ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
+Un pacchetto è un solo file, con estensione provvisoria `.nova`, che contiene un'applicazione, o dei [caratteri](#caratteri), o un [modello linguistico](#modelli-linguistici), ed è firmato da chi l'ha prodotta. Le scelte e i motivi sono nelle decisioni [0060](../decisions/0060-formato-dei-pacchetti.md) e [0061](../decisions/0061-installazione-dei-pacchetti.md).
 
 | Parte | Compito |
 |---|---|
@@ -58,7 +58,7 @@ permesso = documenti: Aprire i tuoi file
 | `versione` | `MAGGIORE.MINORE.CORREZIONE` |
 | `descrizione` | Facoltativa |
 | `sistema` | Versione minima di NOVA OS, facoltativa |
-| `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri). Assente per un'applicazione |
+| `tipo` | `caratteri` per un [pacchetto di caratteri](#caratteri), `modello` per un [modello linguistico](#modelli-linguistici). Assente per un'applicazione |
 | `ambiente` | `linux` per un [programma per Linux](#applicazioni-per-linux). Assente per NOVA OS |
 | `richiede` | Altra applicazione necessaria, in una versione compatibile. Si può ripetere |
 | `chiave-precedente` | Chiave pubblica che ha ceduto l'applicazione, e la sua firma. Fino a 8, dalla più vecchia. La scrive `cargo nova change-key` |
@@ -102,6 +102,16 @@ Con `tipo = caratteri` il pacchetto offre a ogni applicazione i caratteri di alt
 Quando si apre un'applicazione con finestre, il [gestore](gestore-delle-applicazioni.md) chiede i caratteri al servizio dei pacchetti, che ne ricontrolla firma e impronta mentre li copia. La sessione ne tiene **una sola copia**, che ogni applicazione riceve in sola lettura: i servizi si chiamano `caratteri-1`, `caratteri-2` e così via, fino a 8. Quelli installati dopo arrivano alle applicazioni aperte da quel momento; quelli rimossi restano a chi li stava già usando, finché non si chiude. I programmi per Linux non li ricevono.
 
 I testi non li usano ancora: è la seconda tappa della [decisione 0252](../decisions/0252-caratteri-cjk.md).
+
+## Modelli linguistici
+
+Con `tipo = modello` il pacchetto contiene un modello per l'[intelligenza artificiale locale](../ai/ai-locale.md). Come i caratteri, vale solo se lo firma il progetto NOVA OS, non chiede permessi e non si avvia. Contiene `applicazione.txt` e soltanto questi file:
+
+| File | Contenuto |
+|---|---|
+| `modello.gguf` | I pesi, in formato GGUF |
+| `vocabolario.json` | Come dividere il testo nelle parti che il modello conosce |
+| `licenza.txt` | Licenza del modello |
 
 ## Formato
 

@@ -2658,12 +2658,20 @@ fn anna_wifi(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Spegni")
 }
 
+/// La pagina degli aggiornamenti è in fondo all'elenco, che scorre.
+fn open_updates(session: &mut Session) -> Outcome {
+    session.point_in(Role::NavigationItem, "Tastiera")?;
+    session.wheel(10)?;
+    session.look("elenco-in-fondo")?;
+    session.click_in(Role::NavigationItem, "Aggiornamenti")
+}
+
 /// Installa una nuova versione da un file, dopo averne scelti due che non vanno bene, e riavvia.
 fn mario_updates(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("aspetto")?;
-    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    open_updates(session)?;
     session.look("versione")?;
     choose_version(session, files::RUINED, "rovinata")?;
     choose_version(session, files::ALTERED, "alterata")?;
@@ -2727,7 +2735,7 @@ fn mario_searched(session: &mut Session) -> Outcome {
     session.look("riavviato")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("aspetto-nuovo")?;
-    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    open_updates(session)?;
     session.look("aggiornata")?;
     session.click(Part::Bar, session.name)?;
     session.look("uscita")?;
@@ -2778,6 +2786,40 @@ fn mario_packages(session: &mut Session) -> Outcome {
     session.click(Part::Menu, "Esci")
 }
 
+/// Accende l'intelligenza artificiale, fa una domanda al modello di prova, che nega a sé stesso file e rete, e la spegne.
+fn mario_intelligence(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.call(Shortcut::Settings, "i")?;
+    session.look("aspetto")?;
+    session.click_in(Role::NavigationItem, "Intelligenza artificiale")?;
+    session.look("spenta")?;
+    session.click_in(Role::Radio, "Modello rovinato, 17 byte")?;
+    session.look("rovinato")?;
+    session.click_in(Role::Switch, "Intelligenza artificiale su questo computer")?;
+    session.look("accesa")?;
+    session.click_in(Role::TextField, "Domanda")?;
+    session.write("ci sei")?;
+    session.key(ENTER)?;
+    session.refresh()?;
+    session.look("rifiutata")?;
+    // Il programma del modello è finito, e tutto il resto continua.
+    session.click_in(Role::Radio, "Modello di prova, 117,8 kB")?;
+    session.look("scelto")?;
+    session.click_in(Role::TextField, "Domanda")?;
+    session.write("chi sei")?;
+    session.look("domanda")?;
+    session.key(ENTER)?;
+    session.line("attendi Modello linguistico: file, rete e altri programmi negati");
+    session.refresh()?;
+    session.look("risposta")?;
+    session.click_in(Role::Switch, "Intelligenza artificiale su questo computer")?;
+    session.line("attendi Modello linguistico terminato: memoria restituita");
+    session.look("di-nuovo-spenta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
 /// Chi non è amministratore sceglie solo i permessi.
 fn anna_packages(session: &mut Session) -> Outcome {
     session.inherit_packages()?;
@@ -2805,7 +2847,7 @@ fn mario_updated(session: &mut Session) -> Outcome {
     session.look("riavviato")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("aspetto-nuovo")?;
-    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    open_updates(session)?;
     session.look("aggiornata")?;
     session.click(Part::Bar, session.name)?;
     session.look("uscita")?;
@@ -2817,11 +2859,7 @@ fn anna_updates(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.call(Shortcut::Settings, "i")?;
     session.look("aspetto")?;
-    // Con il testo grande l'elenco delle pagine scorre.
-    session.point_in(Role::NavigationItem, "Tastiera")?;
-    session.wheel(10)?;
-    session.look("elenco-in-fondo")?;
-    session.click_in(Role::NavigationItem, "Aggiornamenti")?;
+    open_updates(session)?;
     session.look("versione")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
@@ -4354,6 +4392,8 @@ const PACKAGES: [Turn; 2] = [
     ("anna", DEEP_BLUE, anna_packages, End::ShutDown),
 ];
 
+const INTELLIGENCE: [Turn; 1] = [("mario", "", mario_intelligence, End::ShutDown)];
+
 const CARDS: [Turn; 2] = [
     ("mario", "", mario_cards, End::LogOut),
     ("anna", DEEP_BLUE, anna_cards, End::ShutDown),
@@ -4962,6 +5002,7 @@ fn main() -> Outcome {
         Some("impostazioni-aggiornamenti") => (UPDATES.to_vec(), &[]),
         Some("impostazioni-ricerca") => (SEARCHES.to_vec(), &[]),
         Some("impostazioni-applicazioni") => (PACKAGES.to_vec(), &[]),
+        Some("intelligenza") => (INTELLIGENCE.to_vec(), &[]),
         Some("impostazioni-schede") => (CARDS.to_vec(), &[]),
         Some("impostazioni-copie") => (COPIES.to_vec(), &[]),
         Some("impostazioni-suoni") => (SOUNDS.to_vec(), &[]),
