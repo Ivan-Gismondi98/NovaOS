@@ -46,6 +46,8 @@ nova-disk-repair = { path = "../../storage/nova-disk-repair" }
 nova-display-protocol = { path = "../../display/nova-display-protocol" }
 nova-input-manager = { path = "../nova-input-manager" }
 nova-install-plan = { path = "../../boot/nova-install-plan" }
+nova-intelligence = { path = "../../intelligence/nova-intelligence" }
+nova-intelligence-protocol = { path = "../../intelligence/nova-intelligence-protocol" }
 nova-interaction = { path = "../nova-interaction" }
 nova-line-editor = { path = "../../terminal/nova-line-editor" }
 nova-login = { path = "../nova-login" }

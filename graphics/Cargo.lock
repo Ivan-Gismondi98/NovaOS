@@ -1480,6 +1480,8 @@ dependencies = [
  "nova-identity-client",
  "nova-input-manager",
  "nova-install-plan",
+ "nova-intelligence",
+ "nova-intelligence-protocol",
  "nova-interaction",
  "nova-line-editor",
  "nova-login",
@@ -1779,8 +1781,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-intelligence"
+version = "0.0.0"
+dependencies = [
+ "nova-intelligence-protocol",
+ "nova-launcher",
+ "nova-package",
+ "nova-rt",
+]
+
+[[package]]
+name = "nova-intelligence-protocol"
+version = "0.0.0"
+
+[[package]]
 name = "nova-interaction"
 version = "0.0.0"
+
+[[package]]
+name = "nova-launcher"
+version = "0.0.0"
+dependencies = [
+ "nova-app-manifest",
+ "nova-audio-client",
+ "nova-display-client",
+ "nova-net-client",
+ "nova-package",
+ "nova-permissions",
+ "nova-rt",
+ "nova-secrets-client",
+ "nova-system-sounds-client",
+]
 
 [[package]]
 name = "nova-line-editor"
@@ -2914,6 +2945,8 @@ dependencies = [
  "nova-display-protocol",
  "nova-file-choice",
  "nova-identity-client",
+ "nova-intelligence",
+ "nova-intelligence-protocol",
  "nova-interaction",
  "nova-net-protocol",
  "nova-package",

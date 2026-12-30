@@ -61,12 +61,13 @@ pub(crate) fn page(physical: u64, access: Access, large: bool) -> u64 {
 }
 
 fn permissions(access: Access) -> u64 {
-    let mut bits = 0;
+    // Nemmeno le pagine del kernel: con le tabelle separate una loro traduzione non deve valere durante un programma.
+    let mut bits = NOT_GLOBAL;
     if !access.write {
         bits |= READ_ONLY;
     }
     if access.user {
-        bits |= USER | NOT_GLOBAL;
+        bits |= USER;
     }
     // Il kernel non esegue mai le pagine dei programmi, né i programmi le sue.
     if !access.execute || access.user {
@@ -130,11 +131,11 @@ mod tests {
         // Valori ricavati dal manuale: AttrIndx, AP, SH, AF, nG, PXN e UXN.
         assert_eq!(
             page(0x5000, Access::READ_EXECUTE, false),
-            0x0040_0000_0000_5783
+            0x0040_0000_0000_5f83
         );
         assert_eq!(
             page(0x5000, Access::READ_WRITE, false),
-            0x0060_0000_0000_5703
+            0x0060_0000_0000_5f03
         );
         let code = Access {
             user: true,
@@ -145,7 +146,7 @@ mod tests {
             cache: Cache::Device,
             ..Access::READ_WRITE
         };
-        assert_eq!(page(0, device, false), 0x0060_0000_0000_070b);
+        assert_eq!(page(0, device, false), 0x0060_0000_0000_0f0b);
         assert_eq!(MEMORY_KINDS >> (8 * DEVICE), 0x04);
     }
 }

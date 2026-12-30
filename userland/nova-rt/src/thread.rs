@@ -1,12 +1,12 @@
 //! Altri thread dello stesso programma.
 
-use core::arch::naked_asm;
 use core::ptr;
 use core::sync::atomic::AtomicU32;
 use core::time::Duration;
 
 use nova_abi::{Call, CallError, THREAD_VERSION, ThreadHeader};
 
+use crate::arch::begin;
 use crate::call;
 use crate::ipc::{Handle, nanoseconds, simple};
 
@@ -38,12 +38,6 @@ impl Thread {
         let number = unsafe { call(Call::CreateThread as u64, [address, 0, 0]) }?;
         Handle::from_raw(number).map(Self).ok_or(CallError::Handle)
     }
-}
-
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(naked)]
-unsafe extern "C" fn begin() -> ! {
-    naked_asm!("mov rax, rdi", "mov rdi, rsi", "call rax", "ud2")
 }
 
 /// Termina il thread corrente. L'ultimo chiude il programma, con codice zero.
@@ -86,11 +80,11 @@ pub fn wake_one(value: &AtomicU32) {
     let _ = simple(Call::WakeAddress, value.as_ptr().addr() as u64, 1);
 }
 
-/// Stabilisce la base di `fs` per il thread corrente.
+/// Stabilisce il registro dei dati del thread corrente: la base di `fs` su x86-64, `TPIDR_EL0` su ARM64.
 ///
 /// # Safety
 ///
-/// Il codice che usa `fs` deve trovarvi i dati che si aspetta, finché il thread non finisce.
+/// Il codice che usa quel registro deve trovarvi i dati che si aspetta, finché il thread non finisce.
 pub unsafe fn set_pointer(address: *mut u8) -> Result<(), CallError> {
     simple(
         Call::SetThreadPointer,

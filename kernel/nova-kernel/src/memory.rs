@@ -99,8 +99,6 @@ pub(crate) fn init(info: &BootInfo<'_>) {
     // processore.
     unsafe { space.activate() };
     KERNEL_ROOT.store(space.root(), Ordering::Relaxed);
-    // SAFETY: gli interrupt sono ancora disabilitati e le tabelle attive sono quelle definitive.
-    let defenses = unsafe { nova_hal::enable_defenses() };
 
     // Le tabelle del loader non sono più in uso e i suoi dati sono già stati copiati.
     let reclaimed = add_regions(info, &mut frames, RegionKind::LoaderReclaimable);
@@ -134,6 +132,14 @@ pub(crate) fn init(info: &BootInfo<'_>) {
         yes_no(protections.user_execution),
         yes_no(protections.user_access)
     );
+}
+
+/// Attiva sul primo processore le difese dall'esecuzione speculativa. Va chiamata una volta, dopo [`init`] e
+/// [`crate::power::init`], da cui su ARM64 dipendono le risposte del firmware, e prima degli altri processori.
+pub(crate) fn defend() {
+    // SAFETY: gli interrupt sono ancora disabilitati, le tabelle attive sono quelle definitive e nessun programma
+    // è partito.
+    let defenses = unsafe { nova_hal::enable_defenses() };
     println!("Esecuzione speculativa: {defenses}");
     if let Some(name) = nova_hal::WIDE_VECTORS {
         println!(
@@ -169,6 +175,8 @@ pub(crate) fn separate_programs() {
             // maggiori.
             unsafe { entry.map(page, physical, PAGE_SIZE, access, &mut || frames.allocate()) }?;
         }
+        // SAFETY: lo spazio contiene ciò che serve e resta nella memoria del kernel. Nessun programma è partito.
+        unsafe { nova_hal::use_entry_space(&entry) };
         memory.entry = Some(entry);
         Ok::<_, MapError>(())
     });
@@ -352,6 +360,12 @@ fn dynamic_start(info: &BootInfo<'_>) -> u64 {
         start -= DYNAMIC_SIZE;
     }
     start
+}
+
+/// Vedere [`nova_hal::publish_code`], per memoria fisica di un programma.
+fn publish_code(direct_map: u64, physical: u64, length: u64) {
+    // SAFETY: è RAM, sempre leggibile dalla mappa diretta.
+    unsafe { nova_hal::publish_code((direct_map + physical) as *const u8, length as usize) };
 }
 
 /// Esegue un'operazione sulla memoria già inizializzata.
@@ -845,6 +859,9 @@ impl UserSpace {
                     PAGE_SIZE as usize,
                 );
             }
+            if access.execute {
+                publish_code(memory.direct_map, frame, PAGE_SIZE);
+            }
             // SAFETY: la pagina non ha altri riferimenti; l'indirizzo è nella metà inferiore.
             let result = unsafe { space.map(address, frame, PAGE_SIZE, access, &mut allocate) };
             if let Err(error) = result {
@@ -1293,6 +1310,9 @@ impl UserSpace {
             }
         }
         let access = placed_access(access);
+        if access.execute {
+            self.publish(start, length);
+        }
         let space = self.space.as_mut().ok_or(MemoryError::OutOfFrames)?;
         for page in (start..start + length).step_by(PAGE_SIZE as usize) {
             // SAFETY: la pagina appartiene al programma. Se la usa un altro suo thread, vale uno dei due
@@ -1514,6 +1534,9 @@ impl UserSpace {
         with(|memory| {
             let mut allocate = || budget.allocate(&mut memory.frames).inspect(|_| *pages += 1);
             let length = physical.end - physical.start;
+            if access.execute {
+                publish_code(memory.direct_map, physical.start, length);
+            }
             // SAFETY: gli indirizzi sono nella metà inferiore. Le pagine appartengono al
             // proprietario di questa parte, che resta in uso finché sono mappate.
             unsafe { space.map(address, physical.start, length, access, &mut allocate) }
@@ -1605,6 +1628,19 @@ impl UserSpace {
             done += count;
         }
         Ok(())
+    }
+
+    /// Fa vedere al processore, come istruzioni, ciò che è stato scritto in memoria che il programma può o potrà eseguire.
+    pub(crate) fn publish(&self, start: u64, length: u64) {
+        let Some(space) = &self.space else {
+            return;
+        };
+        let direct_map = with(|memory| memory.direct_map);
+        for page in (start..start + length).step_by(PAGE_SIZE as usize) {
+            if let Some((physical, _)) = space.translate(page) {
+                publish_code(direct_map, physical, PAGE_SIZE);
+            }
+        }
     }
 
     /// Puntatore del kernel al byte `start + offset` del processo e byte rimasti nella sua pagina.

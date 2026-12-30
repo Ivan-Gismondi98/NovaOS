@@ -74,6 +74,12 @@ pub enum Energy {
     Performance,
     /// Il lavoro in secondo piano ha un limite anche a processori liberi, e la trasparenza automatica è spenta.
     Efficiency,
+    /// L'applicazione in uso riceve più tempo delle altre.
+    Gaming,
+    /// Un'applicazione che lavora con più thread riceve più tempo di una che ne usa uno.
+    Creative,
+    /// I programmi avviati da un'applicazione, come una compilazione, non la rallentano.
+    Development,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

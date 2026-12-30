@@ -21,6 +21,8 @@ nova-disk-repair = { path = "../../storage/nova-disk-repair" }
 nova-display-client = { path = "../../display/nova-display-client" }
 nova-external-disks = { path = "../../storage/nova-external-disks" }
 nova-file-choice = { path = "../nova-file-choice" }
+nova-intelligence = { path = "../../intelligence/nova-intelligence" }
+nova-intelligence-protocol = { path = "../../intelligence/nova-intelligence-protocol" }
 nova-launcher = { path = "../../userland/nova-launcher" }
 nova-net-client = { path = "../../network/nova-net-client" }
 nova-permissions-client = { path = "../../services/nova-permissions-client" }

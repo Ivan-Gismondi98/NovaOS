@@ -620,3 +620,188 @@ fn a_contended_background_stays_below_its_limit() {
         assert!((100..=120).contains(&share), "{processors}: {share}");
     }
 }
+
+/// Tempo di ogni thread, in centesimi di quello di tutti, dopo molti turni su un processore.
+fn shares(scheduler: &mut Small, threads: &[ThreadId]) -> Vec<u64> {
+    const TURNS: u64 = 10_000;
+    let before: Vec<_> = threads.iter().map(|id| used(scheduler, *id)).collect();
+    run(scheduler, 1, TURNS);
+    let times = threads.iter().zip(before);
+    times
+        .map(|(id, before)| (used(scheduler, *id) - before + TURNS / 200) / (TURNS / 100))
+        .collect()
+}
+
+#[test]
+fn gaming_favors_the_application_in_use() {
+    let mut scheduler = scheduler(1);
+    // Come nel sistema: applicazioni dentro una sessione, che si divide il tempo con un servizio.
+    let session = add_group(&mut scheduler, None, UNLIMITED);
+    while scheduler.switch(0, Leave::TurnEnded, 0, 0) != Some(session) {}
+    scheduler.switch(0, Leave::Waiting, 0, 0);
+    let group = scheduler.group(session);
+    let [first, second] = [(); 2].map(|()| add_group(&mut scheduler, group, UNLIMITED));
+    let service = add_group(&mut scheduler, None, UNLIMITED);
+    let threads = [first, second, service];
+    scheduler.set_foreground(Some(first));
+    assert_eq!(shares(&mut scheduler, &threads), [25, 25, 50]);
+    scheduler.set_policy(Policy::GAMING);
+    assert_eq!(shares(&mut scheduler, &threads), [40, 10, 50]);
+    // La preferenza segue la finestra, e finisce quando non è più di nessuna applicazione.
+    scheduler.set_foreground(Some(second));
+    assert_eq!(shares(&mut scheduler, &threads), [10, 40, 50]);
+    // La sessione ha un gruppo, ma non è un'applicazione: chi vi lavora senza un gruppo proprio non la favorisce.
+    let desktop = scheduler
+        .add_descendant(Class::Interactive, Affinity::ANY, group)
+        .unwrap();
+    scheduler.set_foreground(Some(desktop));
+    let threads = [first, second, service, desktop];
+    assert_eq!(shares(&mut scheduler, &threads), [17, 17, 50, 17]);
+    // Con un altro profilo non conta.
+    scheduler.set_foreground(Some(first));
+    scheduler.set_policy(Policy::BALANCED);
+    assert_eq!(shares(&mut scheduler, &threads), [17, 17, 50, 17]);
+}
+
+#[test]
+fn an_ended_application_leaves_no_preference() {
+    let mut scheduler = scheduler(1);
+    scheduler.set_policy(Policy::GAMING);
+    let first = add_group(&mut scheduler, None, UNLIMITED);
+    scheduler.set_foreground(Some(first));
+    scheduler.switch(0, Leave::TurnEnded, 0, 0);
+    scheduler.switch(0, Leave::Ended, 0, 0);
+    assert!(scheduler.remove(first));
+    // I nuovi gruppi prendono anche il posto di quello finito.
+    let threads = [(); 2].map(|()| add_group(&mut scheduler, None, UNLIMITED));
+    assert_eq!(shares(&mut scheduler, &threads), [50, 50]);
+    scheduler.set_foreground(Some(first));
+    assert_eq!(shares(&mut scheduler, &threads), [50, 50]);
+}
+
+#[test]
+fn creative_counts_the_threads_that_work() {
+    let mut scheduler = scheduler(1);
+    let render = add_group(&mut scheduler, None, UNLIMITED);
+    let mut threads = std::vec![render];
+    threads.extend([(); 5].map(|()| join(&mut scheduler, render).unwrap()));
+    let single = add_group(&mut scheduler, None, UNLIMITED);
+    threads.push(single);
+    assert_eq!(shares(&mut scheduler, &threads)[6], 50);
+    scheduler.set_policy(Policy::CREATIVE);
+    // Sei thread, ma non più di quattro parti contro una.
+    assert_eq!(shares(&mut scheduler, &threads)[6], 20);
+
+    // Il lavoro in secondo piano non guadagna nulla avviando più thread.
+    let copy = scheduler.add(Class::Background, Affinity::ANY, None, Some(UNLIMITED));
+    let copy = copy.unwrap();
+    let group = scheduler.group(copy);
+    let mut copies = std::vec![copy];
+    for _ in 0..3 {
+        let thread = scheduler.add(Class::Background, Affinity::ANY, group, None);
+        copies.push(thread.unwrap());
+    }
+    let used: u64 = shares(&mut scheduler, &copies).iter().sum();
+    // Un ottavo di parte, contro cinque.
+    assert!((2..=4).contains(&used), "{used}");
+}
+
+#[test]
+fn development_protects_an_application_from_its_own_programs() {
+    let mut scheduler = scheduler(1);
+    let editor = add_group(&mut scheduler, None, UNLIMITED);
+    let group = scheduler.group(editor);
+    let mut threads = std::vec![editor];
+    threads.extend([(); 8].map(|()| {
+        let compiler = scheduler.add_descendant(Class::Interactive, Affinity::ANY, group);
+        compiler.unwrap()
+    }));
+    let other = add_group(&mut scheduler, None, UNLIMITED);
+    threads.push(other);
+    let before = shares(&mut scheduler, &threads);
+    assert_eq!((before[0], before[9]), (6, 50));
+    scheduler.set_policy(Policy::DEVELOPMENT);
+    let after = shares(&mut scheduler, &threads);
+    // Metà del tempo dell'applicazione è suo, e nessuna compilazione si ferma. Le altre applicazioni non cambiano.
+    assert_eq!((after[0], after[9]), (25, 50));
+    assert!(after[1..9].iter().all(|share| *share == 3), "{after:?}");
+}
+
+#[test]
+fn free_processors_are_never_wasted_by_a_profile() {
+    for policy in [Policy::GAMING, Policy::CREATIVE, Policy::DEVELOPMENT] {
+        let mut scheduler = scheduler(4);
+        scheduler.set_policy(policy);
+        let first = add_group(&mut scheduler, None, UNLIMITED);
+        scheduler.set_foreground(Some(first));
+        let group = scheduler.group(first);
+        for _ in 0..3 {
+            scheduler
+                .add_descendant(Class::Interactive, Affinity::ANY, group)
+                .unwrap();
+        }
+        let second = add_group(&mut scheduler, None, UNLIMITED);
+        follow(&mut scheduler, 4, 0..10 * WINDOW);
+        let (_, busy) = scheduler.processors();
+        assert!(busy > 39 * WINDOW, "{policy:?}: {busy}");
+        assert!(used(&scheduler, second) > 0);
+    }
+}
+
+#[test]
+fn weights_survive_any_sequence_of_events() {
+    let mut scheduler = scheduler(2);
+    let policies = [
+        Policy::BALANCED,
+        Policy::GAMING,
+        Policy::CREATIVE,
+        Policy::DEVELOPMENT,
+    ];
+    let outer = add_group(&mut scheduler, None, UNLIMITED);
+    let inner = add_group(&mut scheduler, None, UNLIMITED);
+    let group = scheduler.group(outer);
+    let mut threads = std::vec![outer, inner];
+    threads.push(add_group(&mut scheduler, group, UNLIMITED));
+    let class = Class::Interactive;
+    threads.push(
+        scheduler
+            .add_descendant(class, Affinity::ANY, group)
+            .unwrap(),
+    );
+    let mut state = 1_u32;
+    let mut random = |limit: usize| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state as usize % limit
+    };
+    for turn in 0..20_000 {
+        match random(6) {
+            0 => scheduler.set_policy(policies[random(4)]),
+            1 => scheduler.set_foreground(threads.get(random(5)).copied()),
+            2 => scheduler.wake(threads[random(4)]),
+            _ => {
+                let leave = [Leave::Waiting, Leave::TurnEnded, Leave::Preempted][random(3)];
+                scheduler.switch(random(2), leave, turn * SLICE, SLICE);
+            }
+        }
+    }
+    // Tutti finiscono: i conti devono tornare a zero.
+    for id in &threads {
+        scheduler.wake(*id);
+        for _ in 0..100 {
+            if scheduler.running(0) == Some(*id) || scheduler.running(1) == Some(*id) {
+                break;
+            }
+            for processor in 0..2 {
+                scheduler.switch(processor, Leave::Waiting, 0, 0);
+            }
+            scheduler.wake(*id);
+        }
+        let processor = usize::from(scheduler.running(0) != Some(*id));
+        assert_eq!(scheduler.running(processor), Some(*id));
+        scheduler.switch(processor, Leave::Ended, 0, 0);
+        assert!(scheduler.remove(*id));
+    }
+    assert!(scheduler.groups.is_empty());
+}

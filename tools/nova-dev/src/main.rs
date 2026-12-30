@@ -25,6 +25,7 @@ mod image;
 mod input;
 mod installation;
 mod installed;
+mod intelligence;
 mod interaction;
 mod interactive;
 mod known_cards;
@@ -104,6 +105,7 @@ fn main() -> ExitCode {
         Command::Release(options) => release::create(&options),
         Command::Craft(name, key) => crafts::create(&name, key.as_deref()),
         Command::ClaudeCode => claude_code::create(),
+        Command::Model => intelligence::create(),
         Command::Engine(key) => engine::create(key.as_deref()),
         Command::Dependencies => dependencies::check(),
         Command::Fingerprints => fingerprints::print(),

@@ -90,6 +90,17 @@ fn efficiency_only_changes_an_automatic_transparency() {
     assert!(chosen.theme(false).transparency);
     let fast = saving.changed("energia = prestazioni").unwrap();
     assert!(fast.measures_transparency());
+    for (value, energy) in [
+        ("giochi", Energy::Gaming),
+        ("creativita", Energy::Creative),
+        ("sviluppo", Energy::Development),
+    ] {
+        let line = format!("energia = {value}");
+        let chosen = saving.changed(&line).unwrap();
+        assert_eq!(chosen.energy, energy);
+        assert!(chosen.measures_transparency());
+        assert!(chosen.to_string().ends_with(&format!("{line}\n")));
+    }
     assert_eq!(start.changed("energia = gaming"), Err(Error::Value));
 }
 

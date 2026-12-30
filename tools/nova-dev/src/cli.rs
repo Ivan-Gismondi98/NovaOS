@@ -31,6 +31,7 @@ Comandi:
   engine     Compila il motore di NOVA Browser e ne prepara il pacchetto
   craft      Prepara il pacchetto di un'applicazione di ArtCraft
   claude-code  Scarica Claude Code e ne prepara il pacchetto per questo computer
+  model      Scarica un modello linguistico e ne prepara il pacchetto per questo computer
   dependencies Controlla vulnerabilità, licenze e provenienza delle librerie
   fingerprints Scrive le impronte dei file del sistema, per confrontarle
   progress   Ricalcola la statistica di avanzamento del README
@@ -135,6 +136,8 @@ pub(crate) enum Command {
     /// Un'applicazione di ArtCraft, e la chiave. Senza, quella di prova.
     Craft(String, Option<PathBuf>),
     ClaudeCode,
+    /// Il modello per l'intelligenza artificiale locale.
+    Model,
     Dependencies,
     Fingerprints,
     /// Ricalcola la statistica del README.
@@ -272,6 +275,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
             Command::Craft(name, signer(&mut args)?)
         }
         Some("claude-code") => Command::ClaudeCode,
+        Some("model") => Command::Model,
         Some("dependencies") => Command::Dependencies,
         Some("fingerprints") => Command::Fingerprints,
         Some("progress") => Command::Progress,
