@@ -710,6 +710,11 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Con la stessa finestra si ripara un disco che non parte più. Prima si possono copiare i documenti su un disco USB, poi si corregge la tabella delle partizioni, si controllano i documenti, si torna alla versione precedente o si reinstalla il sistema conservando i dati. Ogni correzione si conferma, e nessuna elimina dei documenti.
 - Il supporto funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega. La stessa chiavetta parte anche nei computer non recenti, senza firmware UEFI e senza USB 3.0.
+- Dal menu della chiavetta si può anche [provare il computer](docs/boot/avvio-da-chiavetta.md#prove-del-computer): dodici controlli di memoria, processori e isolamento, senza toccare i dischi, con l'esito sullo schermo. La chiavetta contiene anche NOVA Browser, se chi la prepara lo ha compilato.
+
+![Le prove del computer riuscite, con la durata di ognuna](docs/boot/prove-del-computer.png)
+
+*Schermata reale in QEMU, ritagliata: il primo computer vero non è ancora stato provato.*
 
 **Limiti:** tutto funziona soltanto con dischi virtuali. Nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.** Con 256 MB di memoria il sistema si avvia, ma tralascia ricerca delle nuove versioni, ora dalla rete e VPN.
 

@@ -488,3 +488,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0338](0338-brave.md) | Brave nella versione ufficiale per Linux | Da rivedere |
 | [0340](0340-installazioni-insieme.md) | Più applicazioni si installano insieme | Da rivedere |
 | [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |
+| [0351](0351-prove-su-un-computer-vero.md) | Prove su un computer vero dalla chiavetta, che contiene anche NOVA Browser | Da rivedere |
