@@ -30,9 +30,9 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 ### Avanzamento
 
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
-**Totale: `███░░░░░░░` 36% fatto, 64% da fare.**
+**Totale: `███░░░░░░░` 35% fatto, 65% da fare.**
 
-Su 350 voci, 8 sono complete, 272 funzionano solo in QEMU e 70 sono da fare.
+Su 352 voci, 8 sono complete, 273 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -51,7 +51,7 @@ Su 350 voci, 8 sono complete, 272 funzionano solo in QEMU e 70 sono da fare.
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
-| 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 20 | 6 | 3 | conclusa |
+| 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 0% | 0 | 0 | 9 | 6 | non iniziata |
@@ -658,8 +658,14 @@ NOVA OS esegue programmi per Linux x86-64 senza modificarli e senza un kernel Li
 
 *Schermata reale in QEMU.*
 
-- programmi [formati da più processi](docs/compat/programmi-linux.md#programmi-che-collaborano), che si scambiano messaggi con file allegati, usano la stessa memoria e si attendono a vicenda. Li usano RSCode e VSCodium. Un'applicazione non vede mai i messaggi e la memoria di un'altra;
-- programmi che chiudono i propri processi [senza permessi](docs/compat/programmi-linux.md#processi-senza-permessi), come fa Chromium per leggere le pagine. In QEMU VSCodium funziona con questa protezione accesa;
+- [Brave](docs/apps/brave.md), un browser che blocca annunci e tracciatori: la versione ufficiale apre un sito simulato, scarica un file e riproduce un film. Ogni pagina si legge in un processo senza permessi, e la sua pagina interna lo conferma. È più lento che su Linux. Siti veri e un computer vero sono da provare.
+
+![Brave in NOVA OS: la sua pagina interna indica quali protezioni sono attive](docs/design/prototipo/nova-os-brave.jpg)
+
+*Schermata reale in QEMU.*
+
+- programmi [formati da più processi](docs/compat/programmi-linux.md#programmi-che-collaborano), che si scambiano messaggi con file allegati, usano la stessa memoria e si attendono a vicenda. Li usano RSCode, VSCodium e Brave. Un'applicazione non vede mai i messaggi e la memoria di un'altra;
+- programmi che chiudono i propri processi [senza permessi](docs/compat/programmi-linux.md#processi-senza-permessi), come fa Chromium per leggere le pagine. In QEMU VSCodium e Brave funzionano con questa protezione accesa;
 - [Claude Code](docs/apps/claude-code.md), il programma di Anthropic per scrivere codice dal terminale: la versione ufficiale si apre in RustyTerminal, riceve i messaggi e chiede l'accesso. Con un account vero va ancora provato.
 
 ![Claude Code in RustyTerminal, con un messaggio e la richiesta di accesso](docs/design/prototipo/nova-os-claude-code.jpg)
