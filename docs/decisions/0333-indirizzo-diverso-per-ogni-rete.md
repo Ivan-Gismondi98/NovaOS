@@ -21,6 +21,7 @@ Ogni scheda Wi-Fi ha un indirizzo dato dal costruttore, e i messaggi radio lo co
 | Password sbagliata | L'indirizzo non si conserva. Se la rete era già conservata si riusa il suo | Una rete a cui cambia la password deve ritrovare lo stesso computer |
 | Indirizzo della scheda | L'utente può sceglierlo per una singola rete conservata, nelle Impostazioni | Alcune reti ammettono solo i computer in un elenco, dove spesso c'è già quell'indirizzo |
 | Ritorno all'altro | Quello riservato alla rete resta conservato | Cambiando idea il router ritrova lo stesso computer |
+| Indirizzo IP di prima | Quando cambia quello della scheda Wi-Fi si lascia subito | Usato anche solo per un istante, direbbe che il computer è lo stesso |
 | Forma | Casuale, con i due bit che indicano una sola scheda e nessun costruttore | È ciò che prevede la norma, e non può coincidere con una scheda venduta |
 | Numeri dei messaggi | Ripartono con il nuovo indirizzo | Continuando dai precedenti direbbero che il computer è lo stesso |
 | Chi sceglie | Il servizio Wi-Fi. Il driver riceve solo l'indirizzo da usare | Il driver non sa in quale rete si trova |
