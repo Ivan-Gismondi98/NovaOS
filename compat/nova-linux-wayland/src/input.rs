@@ -7,7 +7,7 @@ use core::time::Duration;
 use nova_display_protocol::{Button, EventKind, Modifiers, Phase, Point, WindowId};
 
 use crate::drag::Holder;
-use crate::keymap::{Key, Keymap, american, key};
+use crate::keymap::{Key, Keymap, Lesson, key};
 use crate::objects::Object;
 use crate::server::Server;
 use crate::surface::Role;
@@ -551,9 +551,7 @@ impl<F> Server<F> {
         let time = time.as_millis() as u32;
         let old = core::mem::replace(&mut self.input.modifiers, modifiers);
         if old != modifiers {
-            for (keyboard, _) in self.keyboards() {
-                self.send_modifiers(keyboard, mask(modifiers));
-            }
+            self.change_modifiers(mask(modifiers));
             self.choose_action();
         }
         let is_printable = matches!(key(code), Key::Printable(_));
@@ -573,7 +571,7 @@ impl<F> Server<F> {
     }
 
     fn type_text(&mut self, character: char) {
-        if self.input.typed.is_none() {
+        if self.input.typed.is_none() || self.keyboards().is_empty() {
             return;
         }
         let time = self.milliseconds();
@@ -581,9 +579,16 @@ impl<F> Server<F> {
         if let Some((code, _)) = self.input.waiting.take()
             && let Key::Printable(key) = key(code)
         {
-            if american(code, modifiers.shift) == Some(character) && is_text(modifiers) {
-                self.push_key(key, time);
-                return;
+            // Un tasto premuto prima che arrivi la nuova descrizione attende con gli altri.
+            if is_text(modifiers) && self.wants_keymap.is_empty() {
+                match self.input.keymap.learn(code, modifiers.shift, character) {
+                    Lesson::Known => {
+                        self.push_key(key, time);
+                        return;
+                    }
+                    Lesson::New => self.renew_keymap(),
+                    Lesson::Elsewhere => {}
+                }
             }
             // Con AltGr alcuni tasti hanno già inviato la scorciatoia, che non era voluta.
             if self.input.keys.contains(&key) {
@@ -593,34 +598,39 @@ impl<F> Server<F> {
         self.tap(character);
     }
 
-    /// Preme e rilascia il tasto inesistente di un carattere.
+    fn renew_keymap(&mut self) {
+        let keyboards = self.keyboards().into_iter();
+        self.wants_keymap = keyboards.map(|(keyboard, _)| keyboard).collect();
+    }
+
+    /// Preme e rilascia un tasto che produce `character`, qualunque cosa l'utente tenga premuto.
     fn tap(&mut self, character: char) {
-        let (key, is_new) = self.input.keymap.find(character);
-        if is_new {
-            let keyboards = self.keyboards().into_iter();
-            self.wants_keymap = keyboards.map(|(keyboard, _)| keyboard).collect();
-        }
-        if !self.wants_keymap.is_empty() {
+        let place = self.input.keymap.find(character);
+        let place = place.filter(|_| self.wants_keymap.is_empty());
+        let Some((key, shift)) = place else {
+            // Chi attende già una descrizione riprova con quella.
+            if self.wants_keymap.is_empty() {
+                self.input.keymap.add(character);
+                self.renew_keymap();
+            }
             self.input.postponed.push(character);
             return;
-        }
+        };
         let time = self.milliseconds();
-        let modifiers = self.input.modifiers;
-        let held = mask(modifiers);
-        // Questo tasto produce già il carattere giusto, senza Maiusc.
-        for mask in [0, held] {
-            if held != 0 {
-                for (keyboard, _) in self.keyboards() {
-                    self.send_modifiers(keyboard, mask);
-                }
-            }
-            if mask == 0 {
-                self.send_key(key, true, time);
-                self.send_key(key, false, time);
-                if held == 0 {
-                    break;
-                }
-            }
+        let (held, needed) = (mask(self.input.modifiers), u32::from(shift));
+        if held != needed {
+            self.change_modifiers(needed);
+        }
+        self.push_key(key, time);
+        self.send_key(key, false, time);
+        if held != needed {
+            self.change_modifiers(held);
+        }
+    }
+
+    fn change_modifiers(&mut self, mask: u32) {
+        for (keyboard, _) in self.keyboards() {
+            self.send_modifiers(keyboard, mask);
         }
     }
 }

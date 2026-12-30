@@ -206,6 +206,8 @@ pub(crate) struct Files {
     watchers: Vec<Weak<Watcher>>,
     /// File in [`SHARED_FOLDER`].
     in_memory: BTreeMap<Vec<u8>, Rc<MemoryFile>>,
+    /// Collegamenti verso ciò che non esiste: percorso e destinazione, come la scrive chi li crea.
+    links: BTreeMap<Vec<u8>, Vec<u8>>,
     /// Contenuti che non cambiano, secondo [`FixedKey`].
     fixed: BTreeMap<FixedKey, Rc<Fixed>>,
     /// Cartelle concesse in sola lettura, controllate la prima volta che serve.
@@ -218,6 +220,8 @@ pub(crate) struct Files {
 
 /// File di una cartella concessa in sola lettura: cartella, numero, lunghezza e ultima modifica.
 type FixedKey = [u64; 4];
+/// Un file in memoria e la posizione a cui è arrivato chi lo usa.
+type MemoryAt<'a> = (&'a Rc<MemoryFile>, &'a Cell<u64>);
 
 /// Per meno non conviene: ogni contenuto passa da un processo all'altro con un proprio handle.
 const SMALLEST_FIXED: u64 = 1 << 20;
@@ -286,6 +290,17 @@ fn create_and_read(client: &mut Folder, path: &[u8], is_new: bool) -> Result<(u3
     let (number, _) = client.open(options, path).map_err(convert)?;
     client.close(number).map_err(convert)?;
     client.open(Options::READ, path).map_err(convert)
+}
+
+/// Cartella di un percorso assoluto.
+fn parent(path: &[u8]) -> &[u8] {
+    let slash = path.iter().rposition(|byte| *byte == b'/');
+    &path[..slash.unwrap_or(0)]
+}
+
+/// Destinazione del collegamento `path`, che può essere relativa alla sua cartella.
+fn beside(path: &[u8], target: &[u8]) -> Vec<u8> {
+    absolute(parent(path), target)
 }
 
 /// Posizione di un descrittore. Linux ne usa solo 32 bit, e certi programmi lasciano altro nel resto del registro.
@@ -374,6 +389,7 @@ impl Files {
             names: Vec::new(),
             watchers: Vec::new(),
             in_memory: BTreeMap::new(),
+            links: BTreeMap::new(),
             fixed: BTreeMap::new(),
             are_fixed: Vec::new(),
             is_detached: false,
@@ -650,8 +666,12 @@ impl Files {
     }
 
     /// Segue i soli collegamenti che esistono qui: `/proc/self/exe` diventa il programma, `/proc/self/fd/N` il file
-    /// aperto, se ha un nome. `path` dev'essere assoluto.
+    /// aperto, se ha un nome, e quelli di [`Self::link`]. `path` dev'essere assoluto.
     pub(crate) fn follow(&self, path: Vec<u8>) -> Vec<u8> {
+        let path = match self.links.get(&path) {
+            Some(target) => beside(&path, target),
+            None => path,
+        };
         if path == EXECUTABLE {
             return self.program.clone();
         }
@@ -662,15 +682,29 @@ impl Files {
     }
 
     pub(crate) fn open(&mut self, path: Vec<u8>, options: u64) -> Result<u64, Errno> {
-        let path = self.follow(path);
         let has = |flag| options & flag != 0;
+        let access = options & flags::ACCESS;
+        let writes = access == flags::WRITE_ONLY || access == flags::READ_WRITE;
+        if has(flags::CREATE) && has(flags::NEW) && self.links.contains_key(&path) {
+            return Err(Errno::Exists);
+        }
+        let path = self.follow(path);
         if let Some(file) = descriptor(&path) {
             // Un flusso non ha un nome con cui riaprirlo.
             let open = self.get(file).map_err(|_| Errno::NotFound)?;
+            // La memoria sì, con altri diritti: così Chromium ne consegna una che gli altri processi leggono soltanto.
+            let open = match &open.source {
+                Source::Memory(memory, _) => {
+                    if writes && open.flags() & flags::ACCESS == flags::READ_ONLY {
+                        return Err(Errno::Access);
+                    }
+                    let source = Source::Memory(Rc::clone(memory), Cell::new(0));
+                    Open::unnamed(source, access)
+                }
+                _ => open,
+            };
             return self.insert(open, has(flags::CLOSE_ON_EXEC), 0);
         }
-        let access = options & flags::ACCESS;
-        let writes = access == flags::WRITE_ONLY || access == flags::READ_WRITE;
         let directory = || Source::Directory {
             entries: RefCell::new(None),
             position: Cell::new(0),
@@ -775,6 +809,9 @@ impl Files {
         }
         if !follows && (path == EXECUTABLE || file.is_some()) {
             return Ok(record(FileKind::Link, 0, 1, 0, 0));
+        }
+        if let (false, Some(target)) = (follows, self.links.get(&path)) {
+            return Ok(record(FileKind::Link, 0, 1, target.len() as u64, 0));
         }
         let path = self.follow(path);
         if let Some(file) = descriptor(&path) {
@@ -1559,6 +1596,12 @@ impl Files {
             }
         }
         client.close(number).map_err(convert)?;
+        let links = self.links.keys().filter(|link| parent(link) == path);
+        result.extend(links.map(|link| Entry {
+            name: link[parent(link).len() + 1..].to_vec(),
+            node: 1,
+            kind: FileKind::Link,
+        }));
         outcome.map(|()| result)
     }
 
@@ -1630,7 +1673,9 @@ impl Files {
     }
 
     pub(crate) fn remove(&mut self, path: &[u8], is_directory: bool) -> Result<(), Errno> {
-        if !is_directory && self.in_memory.remove(path).is_some() {
+        if !is_directory
+            && (self.in_memory.remove(path).is_some() || self.links.remove(path).is_some())
+        {
             return Ok(());
         }
         let (folder, rest) = self.place(path)?;
@@ -1648,10 +1693,14 @@ impl Files {
 
     /// Con `is_new` la destinazione non deve esistere.
     pub(crate) fn rename(&mut self, from: &[u8], to: &[u8], is_new: bool) -> Result<(), Errno> {
+        let has_links = self.links.contains_key(from) || self.links.contains_key(to);
         let (folder, from) = self.place(from)?;
         let (other, to) = self.place(to)?;
         if folder != other {
             return Err(Errno::OtherDevice);
+        }
+        if has_links {
+            return Err(Errno::Permission);
         }
         let folder = &mut self.folders[folder];
         let result = if is_new {
@@ -1693,8 +1742,28 @@ impl Files {
                 _ => open.path.clone(),
             });
         }
+        if let Some(target) = self.links.get(&path) {
+            return Ok(target.clone());
+        }
         self.describe_path(path, true)?;
         Err(Errno::Invalid)
+    }
+
+    /// Crea un collegamento verso ciò che non esiste: per molti programmi è un appunto, che dice per esempio chi usa una
+    /// cartella. Dura quanto il programma. Uno verso un file sparirebbe con lui, quindi si rifiuta.
+    pub(crate) fn link(&mut self, target: Vec<u8>, path: Vec<u8>) -> Result<(), Errno> {
+        const MAX_LINKS: usize = 64;
+        if self.describe_path(path.clone(), false).is_ok() {
+            return Err(Errno::Exists);
+        }
+        self.place(&path)?;
+        self.describe_path(parent(&path).to_vec(), true)?;
+        let is_present = self.describe_path(beside(&path, &target), true).is_ok();
+        if target.is_empty() || is_present || self.links.len() == MAX_LINKS {
+            return Err(Errno::Permission);
+        }
+        self.links.insert(path, target);
+        Ok(())
     }
 
     pub(crate) fn save(&self) -> Saved {
@@ -1992,6 +2061,7 @@ impl Files {
         self.paths = Paths::new([], b"/");
         self.names.clear();
         self.in_memory.clear();
+        self.links.clear();
         self.watchers.clear();
         self.terminal = None;
         self.membership = None;
@@ -2203,6 +2273,17 @@ impl Open {
         match &self.source {
             Source::Memory(file, _) => Some(file),
             _ => None,
+        }
+    }
+
+    /// Un file in memoria che si può modificare, se è di questo tipo.
+    pub(crate) fn memory_to_write(&self) -> Result<Option<MemoryAt<'_>>, Errno> {
+        match &self.source {
+            Source::Memory(..) if self.flags() & flags::ACCESS == flags::READ_ONLY => {
+                Err(Errno::BadFile)
+            }
+            Source::Memory(file, position) => Ok(Some((file, position))),
+            _ => Ok(None),
         }
     }
 

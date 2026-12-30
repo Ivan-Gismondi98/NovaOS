@@ -50,6 +50,8 @@ impl FileRecord {
     fn mode(&self) -> u32 {
         self.kind.mode()
             | match self.kind {
+                // Nessun altro programma entra nelle cartelle concesse: c'è chi lo controlla.
+                FileKind::Directory if self.device != 0 => 0o700,
                 FileKind::Regular | FileKind::Directory => 0o755,
                 FileKind::Characters => 0o666,
                 FileKind::Pipe => 0o600,
