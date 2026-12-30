@@ -9,8 +9,6 @@
 extern crate alloc;
 
 use alloc::string::String;
-use core::arch::naked_asm;
-
 use nova_audit_log::{
     Cursor, Event, File, Journal, LINES, MAX_LINES, OPEN, OPENED, PROTOCOL, READ, READERS, RECORD,
     RECORDED, REFUSED, Refusal, Store,
@@ -28,12 +26,7 @@ const PREVIOUS: &[u8] = b"operazioni-precedenti.txt";
 /// Memoria per i contenuti dei file: ogni trasferimento è molto più piccolo.
 const TRANSFER: usize = 4096;
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     nova_service::run::<Audit>(manager)
