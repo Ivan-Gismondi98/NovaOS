@@ -143,7 +143,7 @@ impl Packages {
     }
 }
 
-/// Invio di un pacchetto. Finché il canale resta aperto, nessun altro può installarne.
+/// Invio di un pacchetto. Finché il canale resta aperto, occupa uno dei pochi posti del servizio.
 #[derive(Debug)]
 pub struct Installer<'a> {
     packages: &'a Packages,

@@ -118,6 +118,12 @@ struct JournalAbortState {
     persistence_error: Option<Ext4Error>,
 }
 
+/// Committed metadata blocks whose home writes may wait in memory.
+///
+/// The log of a large volume holds tens of thousands of blocks. Keeping a copy
+/// of each until the log is full would need as many megabytes.
+const MAX_RETAINED_BLOCKS: usize = 256;
+
 type ClockCallback<B> = Box<dyn Fn(&B) -> Ext4Result<Ext4Timestamp> + Send>;
 
 /// Block device proxy that optionally routes metadata writes through JBD2.
@@ -602,8 +608,35 @@ impl<B: BlockIo> Jbd2Dev<B> {
             // published while refreshing cache coherence.
             self.inner.discard_held();
             self.deferred_blocks.clear();
+            self.checkpoint_excess_transactions()?;
         }
         Ok(committed)
+    }
+
+    /// Writes home the oldest committed transactions while more than
+    /// [`MAX_RETAINED_BLOCKS`] wait in memory.
+    fn checkpoint_excess_transactions(&mut self) -> Ext4Result<()> {
+        let Some(system) = self.system.as_ref() else {
+            return Ok(());
+        };
+        let transactions = &system.checkpoint_transactions;
+        let mut retained: usize = transactions.iter().map(|known| known.updates.len()).sum();
+        let mut count = 0;
+        while retained > MAX_RETAINED_BLOCKS {
+            retained -= transactions[count].updates.len();
+            count += 1;
+        }
+        if count != 0 {
+            self.checkpoint_transactions(count)?;
+        }
+        Ok(())
+    }
+
+    /// Metadata blocks of the running transaction, each with a copy in memory.
+    pub(crate) fn uncommitted_blocks(&self) -> usize {
+        self.system
+            .as_ref()
+            .map_or(0, |system| system.running_transaction.updates.len())
     }
 
     /// Keeps a freed block from being reused before the running transaction

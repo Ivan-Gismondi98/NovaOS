@@ -86,6 +86,9 @@ impl Clock for Time {
 const OWNER: MutationContext = MutationContext::new(0, 0, 0, 0);
 const FILE_MODE: u16 = 0o644;
 const DIRECTORY_MODE: u16 = 0o755;
+/// Blocchi della struttura modificati che possono attendere un salvataggio. Di ognuno c'è una copia in memoria, e ogni
+/// operazione le duplica tutte: la memoria di chi usa il filesystem è poca.
+const MAX_WAITING: usize = 64;
 
 type Mounted<D> = Ext4<Device<D>, MountedServices<(), NoopObserver>>;
 
@@ -264,6 +267,7 @@ impl<D: Disk> Ext4FileSystem<D> {
         &mut self,
         mut operation: impl FnMut(&mut Mounted<D>) -> Ext4Result<T>,
     ) -> Result<T, Error> {
+        self.save_excess()?;
         match operation(&mut self.0).map_err(error) {
             Err(Error::Full) => {
                 self.0.sync().map_err(error)?;
@@ -271,6 +275,15 @@ impl<D: Disk> Ext4FileSystem<D> {
             }
             result => result,
         }
+    }
+
+    /// Da chiamare prima di ogni modifica. Salva le precedenti se sono molte: tra un'operazione e l'altra il filesystem è
+    /// sempre coerente.
+    fn save_excess(&mut self) -> Result<(), Error> {
+        if self.0.uncommitted_blocks() > MAX_WAITING {
+            self.0.sync().map_err(error)?;
+        }
+        Ok(())
     }
 
     fn inspect(&mut self, node: Node) -> Result<InodeInfo, Error> {
@@ -368,6 +381,7 @@ impl<D: Disk> FileSystem for Ext4FileSystem<D> {
     }
 
     fn remove(&mut self, directory: Node, name: Name<'_>) -> Result<Option<Node>, Error> {
+        self.save_excess()?;
         let found = self.find(directory, name)?;
         let (directory, name) = (inode(directory)?, file_name(name)?);
         let outcome = if found.kind == Kind::Directory {
@@ -393,6 +407,7 @@ impl<D: Disk> FileSystem for Ext4FileSystem<D> {
     }
 
     fn release(&mut self, node: Node) -> Result<(), Error> {
+        self.save_excess()?;
         self.0.reap_unlinked_inode(inode(node)?).map_err(error)
     }
 
@@ -429,6 +444,7 @@ impl<D: Disk> FileSystem for Ext4FileSystem<D> {
     }
 
     fn set_length(&mut self, node: Node, length: u64) -> Result<(), Error> {
+        self.save_excess()?;
         let file = self.file(node)?;
         self.0.truncate_inode(file.number, length).map_err(error)
     }

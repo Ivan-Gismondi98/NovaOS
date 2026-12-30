@@ -288,6 +288,22 @@ fn administer(session: &Identity) {
     };
     refused(&identity, &demote, Refusal::LastAdministrator);
 
+    let asks = |expected| {
+        let reply = accepted(session, &Request::AsksPassword).0;
+        assert_eq!(reply, Reply::Answer(expected));
+    };
+    asks(true);
+    refused(session, &Request::AuthorizeDownload, Refusal::Denied);
+    // Dalla sessione non si può cambiare: serve la password.
+    refused(session, &Request::SetAsksPassword(false), Refusal::Denied);
+    accepted(&identity, &Request::SetAsksPassword(false));
+    asks(false);
+    ticket(session, &Request::AuthorizeDownload);
+    accepted(&identity, &Request::SetAsksPassword(true));
+    asks(true);
+    refused(session, &Request::AuthorizeDownload, Refusal::Denied);
+    accepted(&identity, &Request::SetAsksPassword(false));
+
     let (group, user) = ("famiglia", "anna");
     let member = |expected| {
         let reply = accepted(&identity, &Request::IsMember { group, user }).0;
@@ -323,6 +339,7 @@ fn use_standard(session: &Identity) {
         &Request::Administer { password: ANNA },
         Refusal::Denied,
     );
+    refused(session, &Request::AuthorizeDownload, Refusal::Denied);
     accepted(session, &Request::Verify { password: ANNA });
     let change = |old, new| Request::ChangePassword { old, new };
     refused(session, &change(WRONG, NEW_ANNA), Refusal::Wrong);
@@ -334,6 +351,7 @@ fn use_standard(session: &Identity) {
 
 fn use_guest(session: &Identity) {
     for request in [
+        Request::AuthorizeDownload,
         Request::Administer { password: "" },
         Request::Verify { password: "" },
         Request::ChangePassword {

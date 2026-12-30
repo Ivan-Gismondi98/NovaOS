@@ -205,6 +205,12 @@ impl Ext4FileSystem {
                     // stale. Linux synthesizes an all-free bitmap in memory.
                     if inode_uninit {
                         candidate.fill(0);
+                        // The bits after the last inode do not exist: like
+                        // Linux, mark them as used.
+                        let inodes_per_group = self.superblock.s_inodes_per_group as usize;
+                        if let Some(padding) = candidate.get_mut(inodes_per_group / 8..) {
+                            padding.fill(0xff);
+                        }
                     }
                     for _ in 0..count {
                         match self.inode_allocator.alloc_inode_in_group(
