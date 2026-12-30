@@ -1121,6 +1121,7 @@ dependencies = [
  "nova-recovery",
  "nova-repository",
  "nova-sdk",
+ "nova-sealed-volume",
  "nova-supervision",
  "nova-system-image",
  "nova-system-sounds",
@@ -1249,6 +1250,7 @@ version = "0.0.0"
 dependencies = [
  "nova-registers",
  "nova-usb",
+ "nova-usb-engine",
  "nova-xhci",
 ]
 
@@ -1863,6 +1865,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-ohci"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
+ "nova-usb-engine",
+ "nova-xhci",
+]
+
+[[package]]
 name = "nova-package"
 version = "0.0.0"
 dependencies = [
@@ -2240,6 +2252,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-sealed-volume"
+version = "0.0.0"
+dependencies = [
+ "nova-vfs",
+ "sha2",
+]
+
+[[package]]
 name = "nova-secrets"
 version = "0.0.0"
 dependencies = [
@@ -2428,6 +2448,7 @@ dependencies = [
  "nova-input-client",
  "nova-partition",
  "nova-rt",
+ "nova-sealed-volume",
  "nova-supervision",
 ]
 
@@ -2447,6 +2468,7 @@ dependencies = [
  "nova-filesystem",
  "nova-ntfs",
  "nova-rt",
+ "nova-sealed-volume",
  "nova-vfs",
 ]
 
@@ -2490,6 +2512,7 @@ dependencies = [
  "nova-rt",
  "nova-sata-driver",
  "nova-screen-driver",
+ "nova-sealed-volume",
  "nova-secrets-client",
  "nova-service-declaration",
  "nova-session-door",
@@ -2743,6 +2766,7 @@ dependencies = [
  "nova-hid",
  "nova-input",
  "nova-input-server",
+ "nova-ohci",
  "nova-registers",
  "nova-rt",
  "nova-sound",
@@ -2750,7 +2774,17 @@ dependencies = [
  "nova-sound-server",
  "nova-usb",
  "nova-usb-audio",
+ "nova-usb-engine",
  "nova-usb-storage",
+ "nova-xhci",
+]
+
+[[package]]
+name = "nova-usb-engine"
+version = "0.0.0"
+dependencies = [
+ "nova-registers",
+ "nova-usb",
  "nova-xhci",
 ]
 
@@ -2784,8 +2818,10 @@ dependencies = [
  "nova-block-client",
  "nova-disk-format",
  "nova-file-protocol",
+ "nova-file-server",
  "nova-partition",
  "nova-rt",
+ "nova-sealed-volume",
  "nova-volume-name",
  "nova-volumes",
 ]
@@ -2808,6 +2844,7 @@ version = "0.0.0"
 dependencies = [
  "nova-file-protocol",
  "nova-partition",
+ "nova-sealed-volume",
  "nova-supervision",
 ]
 

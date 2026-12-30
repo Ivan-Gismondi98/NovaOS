@@ -2,8 +2,9 @@
 
 use nova_registers::Registers;
 use nova_usb::Transfer;
+use nova_usb_engine::Channel;
 
-use crate::queue::{Channel, NONE, QUEUE, next_of, set_next_of, write_anchor};
+use crate::queue::{EhciQueue, NONE, QUEUE, next_of, set_next_of, write_anchor};
 
 /// Un indirizzo per ogni millisecondo, poi si ricomincia.
 const FRAMES: usize = 1024;
@@ -16,7 +17,7 @@ const ANCHOR: usize = 128;
 /// Byte occupati dagli elenchi.
 pub(crate) const LENGTH: usize = ANCHORS + (LEVELS + 1) * ANCHOR;
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Schedule {
     memory: Registers,
     address: u32,
@@ -69,18 +70,19 @@ impl Schedule {
     }
 
     /// Aggiunge un canale appena creato.
-    pub(crate) fn insert(&self, channel: &Channel, interval: u32) {
-        let anchor = self.anchor(list_of(channel.transfer, interval));
-        channel.set_next(next_of(&anchor));
+    pub(crate) fn insert(&self, queue: &EhciQueue, transfer: Transfer, interval: u32) {
+        let anchor = self.anchor(list_of(transfer, interval));
+        queue.set_next(next_of(&anchor));
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        set_next_of(&anchor, channel.address | QUEUE);
+        set_next_of(&anchor, queue.address | QUEUE);
     }
 
     /// Toglie il canale in questa posizione. Il controller può usarlo ancora per poco.
-    pub(crate) fn remove(&self, channels: &[Option<Channel>], index: usize) {
+    pub(crate) fn remove(&self, channels: &[Option<Channel<EhciQueue>>], index: usize) {
         let Some(removed) = channels.get(index).and_then(Option::as_ref) else {
             return;
         };
+        let removed = &removed.queue;
         let known = removed.address | QUEUE;
         for list in 0..=LEVELS {
             let anchor = self.anchor(list);
@@ -89,8 +91,9 @@ impl Schedule {
             }
         }
         for channel in channels.iter().flatten() {
-            if channel.next() == known && channel.address != removed.address {
-                channel.set_next(removed.next());
+            let queue = &channel.queue;
+            if queue.next() == known && queue.address != removed.address {
+                queue.set_next(removed.next());
             }
         }
     }

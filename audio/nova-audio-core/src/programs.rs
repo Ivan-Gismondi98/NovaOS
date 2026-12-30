@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use nova_audio_protocol::{Access, Position, Volume};
+use nova_audio_protocol::{Access, Position, Role, Volume};
 
 use crate::Gain;
 
@@ -14,6 +14,7 @@ struct Program {
     access: Access,
     volume: Volume,
     position: Position,
+    role: Role,
     /// Volume ereditato da chi lo aveva creato e non c'è più.
     inherited: Gain,
 }
@@ -42,6 +43,7 @@ impl Programs {
             access,
             volume: Volume::FULL,
             position: Position::CENTER,
+            role: Role::Ordinary,
             inherited: Gain::FULL,
         });
         number
@@ -61,6 +63,9 @@ impl Programs {
                 child.access = child.access.and(removed.access);
                 child.inherited = child.inherited.and(gain);
                 child.position = child.position.and(removed.position);
+                if child.role == Role::Ordinary {
+                    child.role = removed.role;
+                }
             }
         }
     }
@@ -112,6 +117,19 @@ impl Programs {
     pub fn set_position(&mut self, number: u32, position: Position) {
         if let Some(one) = self.all.iter_mut().find(|one| one.number == number) {
             one.position = position;
+        }
+    }
+
+    /// Ruolo effettivo: quello del programma o, se non ne ha uno, di chi lo ha creato.
+    #[must_use]
+    pub fn role(&self, number: u32) -> Role {
+        let mut all = self.line(number).map(|one| one.role);
+        all.find(|role| *role != Role::Ordinary).unwrap_or_default()
+    }
+
+    pub fn set_role(&mut self, number: u32, role: Role) {
+        if let Some(one) = self.all.iter_mut().find(|one| one.number == number) {
+            one.role = role;
         }
     }
 
@@ -201,6 +219,22 @@ mod tests {
         assert_eq!(programs.access(helper), Access::default());
         // I numeri non si ripetono.
         assert!(programs.add(None, PLAY) > helper);
+    }
+
+    #[test]
+    fn roles_reach_the_descendants() {
+        let mut programs = Programs::default();
+        let sounds = programs.add(None, Access::ALL);
+        let output = programs.add(Some(sounds), PLAY);
+        let voice = programs.add(None, Access::ALL);
+        programs.set_role(voice, Role::Voice);
+        assert_eq!(programs.role(output), Role::Ordinary);
+        programs.set_role(sounds, Role::Yielding);
+        assert_eq!(programs.role(output), Role::Yielding);
+        assert_eq!(programs.role(voice), Role::Voice);
+        programs.remove(sounds);
+        assert_eq!(programs.role(output), Role::Yielding);
+        assert_eq!(programs.role(sounds), Role::Ordinary);
     }
 
     #[test]

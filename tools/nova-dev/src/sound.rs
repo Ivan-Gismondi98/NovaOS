@@ -27,6 +27,9 @@ const MUTED: u32 = 200;
 /// Brano spostato a destra e con i toni cambiati, con i suoi periodi.
 const ALTERED: (u32, u32) = (201, 40);
 
+/// Brano che si abbassa mentre parla la voce: lo stesso valore di [`QUIET`].
+const LOWERED: (u32, u32) = (202, 40);
+
 const START_SOUND: &str = "boot/NOVA_Awakening.wav";
 const GOODBYE_SOUND: &str = "shutdown/NOVA_Farewell.wav";
 const CONNECTED_SOUND: &str = "system/devices/NOVA_Connect.wav";
@@ -396,6 +399,7 @@ pub(crate) fn check_natural_voice(directory: &Path) -> Result<(), Error> {
     let expected: Vec<i16> = samples.map(|sample| i16::from_le_bytes(*sample)).collect();
     let played = read_played(directory)?;
     let likeness = natural_likeness(&played, &expected);
+    println!("«{NATURAL_PHRASE}»: somiglianza {likeness:.3}");
     if likeness < NATURAL_LIKENESS {
         return Err(format!(
             "«{NATURAL_PHRASE}» non detta per intero: somiglianza {likeness:.3}, minima {NATURAL_LIKENESS}"
@@ -553,6 +557,12 @@ fn muted_period() -> Vec<Frame> {
     frames.map(|[left, right]| [right, left]).collect()
 }
 
+fn lowered() -> Vec<Frame> {
+    let (piece, count) = LOWERED;
+    let frames = (0..count * PERIOD).map(|index| frame(piece, index));
+    frames.map(|frame| frame.map(|sample| sample / 8)).collect()
+}
+
 /// Il servizio usa lo stesso codice: qui si controlla che lo applichi una volta sola, senza perdere nulla
 /// da un periodo all'altro.
 fn altered() -> Option<Vec<Frame>> {
@@ -585,6 +595,8 @@ fn find_all(mut frames: &[Frame], prepare: fn(Vec<Frame>) -> Vec<Frame>) -> Resu
     }
     let altered = prepare(altered().ok_or("effetti non validi")?);
     find(frames, &altered).map_err(|found| format!("effetti diversi dal previsto: {found}"))?;
+    find(frames, &prepare(lowered()))
+        .map_err(|found| format!("suono non abbassato per la voce: {found}"))?;
     for number in 0..PIECES.len() {
         let missing =
             |found| format!("il brano {number} non è stato riprodotto per intero: {found}");
@@ -664,6 +676,7 @@ mod tests {
             frames.extend([[0; 2]; 50]);
         }
         frames.extend(altered().unwrap());
+        frames.extend(lowered());
         frames
     }
 

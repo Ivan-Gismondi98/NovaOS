@@ -1,6 +1,6 @@
 # Wi-Fi
 
-**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). C'è anche il driver di una [scheda vera](#scheda-realtek), **mai ancora provato su un computer**. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md), [0312](../decisions/0312-reti-wifi-e-password.md) e [0316](../decisions/0316-driver-realtek-rtl8821ce.md).
+**In costruzione:** NOVA OS si collega a un router Linux in QEMU, con una scheda simulata. La rete si sceglie nelle [Impostazioni](../apps/impostazioni.md#wi-fi) o nei [Controlli rapidi](../apps/scrivania.md#controlli-rapidi). C'è anche il driver di una [scheda vera](#scheda-realtek), **mai ancora provato su un computer**. I motivi delle scelte sono nelle decisioni [0293](../decisions/0293-wifi-wpa2.md), [0294](../decisions/0294-servizio-wifi.md), [0279](../decisions/0279-wifi-wpa3.md), [0312](../decisions/0312-reti-wifi-e-password.md), [0316](../decisions/0316-driver-realtek-rtl8821ce.md) e [0333](../decisions/0333-indirizzo-diverso-per-ogni-rete.md).
 
 ## Reti ammesse
 
@@ -19,7 +19,7 @@ Un router impostato su «WPA/WPA2 misto» di solito usa TKIP per i messaggi dire
 
 | Programma | Compito | Non vede |
 |---|---|---|
-| Driver della radio | Trasmette, riceve e cambia canale, con il protocollo di `drivers/nova-radio` | Password e chiavi |
+| Driver della radio | Trasmette, riceve, cambia canale e indirizzo, con il protocollo di `drivers/nova-radio` | Password e chiavi |
 | Servizio `wifi`, `network/nova-wifi-service` | Cerca le reti, si collega e cifra | Connessioni dei programmi |
 | [Servizio di rete](servizio-di-rete.md) | Usa il Wi-Fi come una scheda con il cavo | Password e radio |
 
@@ -66,6 +66,18 @@ La sessione di un utente riceve un canale verso il servizio; un ospite no, e nem
 - Una rete nascosta si chiama per nome solo se è stata aggiunta come tale, perché chi è vicino sente quel nome.
 - Alla fine della sessione il computer resta collegato, ma il servizio non può più leggere i segreti.
 - Il [registro delle operazioni](../services/registro-delle-operazioni.md) riceve chi ha scelto una rete e con quale esito, non quale rete.
+
+## Indirizzo del computer
+
+I messaggi radio contengono in chiaro l'indirizzo della scheda. NOVA OS non trasmette mai quello del costruttore:
+
+| Quando | Indirizzo |
+|---|---|
+| Cerca le reti senza essere collegato | Nuovo a ogni ricerca |
+| Rete con password | Casuale e diverso per ogni rete, sempre lo stesso per quella. Si conserva con la password |
+| Rete aperta | Nuovo ogni volta che la si sceglie |
+
+Dimenticando una rete si dimentica anche l'indirizzo.
 
 ## Uso della libreria
 
@@ -119,6 +131,8 @@ Una rete WPA2 non dice che la password è sbagliata: lo si deduce quando smette 
 - Se la rete cambia canale il collegamento si interrompe finché una ricerca non la ritrova.
 - Prima dell'accesso di un utente il Wi-Fi non è collegato.
 - Ogni utente conserva al massimo 32 reti.
+- Una rete che ammette solo gli indirizzi in un elenco rifiuta il computer: NOVA OS non mostra ancora quello che usa, e non permette di usare quello del costruttore.
+- L'ultima parte degli indirizzi IPv6 cambia a ogni avvio, non da una rete all'altra.
 - Mancano la pagina di accesso delle reti pubbliche e il passaggio tra più router della stessa rete senza interruzioni.
 
 ## Prove
@@ -127,7 +141,7 @@ Su Linux, con `cargo test -p nova-wifi`:
 
 - password, chiavi e cifratura confrontate con i valori pubblicati nella norma 802.11, allegato J, anche per lo scambio di WPA3;
 - un router simulato, che usa le librerie di cifratura senza passare dal codice della libreria, per collegamento, dati e casi di errore o attacco descritti sopra;
-- ricerca su tutti i canali, scelta tra più router con lo stesso nome, ritorno alla rete;
+- ricerca su tutti i canali, scelta tra più router con lo stesso nome, ritorno alla rete, indirizzo diverso per ogni rete;
 - [dati alterati](../development/prove-con-dati-alterati.md): `wifi-reti`, `wifi-collegamento` e `wifi-wpa3`.
 
 In QEMU, scenario `wifi`, con un router in un'altra macchina virtuale, su cui girano Linux 6.8 e `hostapd` 2.10:
@@ -150,6 +164,6 @@ Nello scenario `impostazioni-wifi`, con lo stesso router e confrontando ogni pun
 - `anna` trova il computer collegato, ma non vede le reti conservate da `mario`;
 - sul disco e nel registro non si leggono né la password né il nome della rete.
 
-`cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, o se il computer non verifica le false chiusure.
+`cargo nova` porta i messaggi da una macchina all'altra e li legge tutti: la prova fallisce se le password o il testo inviato passano in chiaro, se quelli cifrati sono troppo pochi, se si sente l'indirizzo del costruttore o se il computer non verifica le false chiusure. Nello scenario `wifi` controlla anche che ogni rete veda un indirizzo diverso, lo stesso anche dopo un nuovo accesso, e che le ricerche ne usino altri. La scheda simulata, come una vera, sente solo i messaggi per l'indirizzo scelto.
 
 In questi due scenari la scheda è una Ethernet di QEMU che trasporta messaggi Wi-Fi: non prova radio, distanza, disturbi e velocità. Nessuna scheda e nessun router veri sono stati ancora usati. La prima volta la prova scarica circa 150 MB di [pacchetti di Ubuntu](../../LICENSES/README.md#router-per-la-prova-del-wi-fi).

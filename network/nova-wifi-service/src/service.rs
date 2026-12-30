@@ -33,6 +33,8 @@ const LAST_RETRY: Duration = Duration::from_secs(20);
 
 pub struct Service {
     radio: Option<Radio>,
+    /// Indirizzo della radio dato dal costruttore: serve solo a riconoscerla, e non si trasmette mai.
+    card: [u8; 6],
     /// Resta anche se la radio si ferma: ripartendo torna alla stessa rete.
     wireless: Option<Wireless>,
     outlet: Outlet,
@@ -47,6 +49,8 @@ pub struct Service {
     trial: Option<Ssid>,
     /// Ricerche già esaminate per scegliere una rete.
     searches: u32,
+    /// Ricerche già concluse quando è stato scelto l'indirizzo per la prossima.
+    visits: u32,
     /// Restano messaggi da leggere: il loro segnale è già consumato.
     has_more: bool,
     /// Quando chiedere una radio e l'attesa successiva, se manca.
@@ -72,6 +76,7 @@ impl nova_service::Service for Service {
     fn start(_: &mut Manager, resources: Resources) -> Result<Self, CallError> {
         let mut service = Self {
             radio: None,
+            card: [0; 6],
             wireless: None,
             outlet: Outlet::default(),
             audit: Audit::default(),
@@ -80,6 +85,7 @@ impl nova_service::Service for Service {
             fresh: None,
             trial: None,
             searches: 0,
+            visits: 0,
             has_more: false,
             retry: (nova_rt::now(), FIRST_RETRY),
         };
@@ -130,14 +136,17 @@ impl nova_service::Service for Service {
         let question = Question::decode(request.kind, &buffer[..request.length]);
         let result = match (client, question) {
             (_, None) => Err(Failure::Request),
-            (Client::Network, Some(Question::OpenCard)) => match &self.radio {
-                Some(radio) => {
-                    let address = radio.address;
-                    handles = self.outlet.open()?;
-                    Ok(Answer::Card(address))
+            (Client::Network, Some(question @ (Question::OpenCard | Question::GetAddress))) => {
+                match self.wireless.as_ref().filter(|_| self.radio.is_some()) {
+                    Some(wireless) => {
+                        if question == Question::OpenCard {
+                            handles = self.outlet.open()?;
+                        }
+                        Ok(Answer::Card(wireless.address().0))
+                    }
+                    None => Err(Failure::NoRadio),
                 }
-                None => Err(Failure::NoRadio),
-            },
+            }
             (Client::System, Some(Question::OpenSession(user))) => {
                 match request.handles[0].take() {
                     Some(secrets) => {
@@ -218,12 +227,14 @@ impl Service {
         };
         self.retry = (nova_rt::now(), FIRST_RETRY);
         match &mut self.wireless {
-            Some(wireless) if wireless.own() == Address(radio.address) => {
-                wireless.restart(nova_rt::now());
-            }
+            Some(wireless) if self.card == radio.address => wireless.restart(nova_rt::now()),
             // Un'altra scheda: la rete va scelta di nuovo.
-            wireless => *wireless = Wireless::new(Address(radio.address), &radio.channels),
+            wireless => {
+                *wireless =
+                    new_address().and_then(|address| Wireless::new(address, &radio.channels));
+            }
         }
+        self.card = radio.address;
     }
 
     fn answer<'a>(
@@ -297,6 +308,9 @@ impl Service {
                     }
                     None => Credentials::None,
                 };
+                // Una rete già conservata ritrova lo stesso computer, anche se la password è cambiata.
+                let known = memory.as_ref().and_then(|memory| memory.address(&ssid));
+                let address = known.or_else(new_address).ok_or(Failure::NoRadio)?;
                 if let Some(memory) = &mut memory {
                     memory.chosen(&ssid, now);
                 }
@@ -305,6 +319,7 @@ impl Service {
                 });
                 let choice = Choice {
                     ssid,
+                    address,
                     credentials,
                     is_hidden,
                     needs_wpa3: false,
@@ -348,6 +363,7 @@ impl Service {
                 }))
             }
             Question::OpenCard
+            | Question::GetAddress
             | Question::OpenSession(_)
             | Question::Share
             | Question::GetSaved(_)
@@ -376,8 +392,16 @@ impl Service {
         };
         self.has_more = received == BATCH;
         wireless.tick(now, random);
-        // La radio cambia canale solo dopo aver trasmesso ciò che era per quello di prima.
-        if !radio.tune(wireless.channel()) {
+        let (visits, _) = wireless.searches();
+        if visits != self.visits
+            && let Some(address) = new_address()
+        {
+            // Due ricerche non devono dire di venire dallo stesso computer.
+            wireless.set_visitor(address);
+            self.visits = visits;
+        }
+        // La radio cambia canale e indirizzo solo dopo aver trasmesso ciò che era per quello di prima.
+        if !radio.tune(wireless.channel()) || !radio.set_address(wireless.address().0) {
             return false;
         }
         let mut packet = [0; MAX_PACKET];
@@ -412,7 +436,7 @@ impl Service {
         if wireless.phase() == RadioPhase::Connected {
             // Da qui si sa anche se la rete ammette WPA3.
             if let (Some(fresh), Some(choice)) = (self.fresh.take(), wireless.target()) {
-                memory.save(choice, &fresh);
+                memory.save(choice, &fresh.passphrase);
             }
             self.trial = None;
             return;
@@ -472,6 +496,12 @@ fn random() -> Option<[u8; 32]> {
     let mut bytes = [0; 32];
     nova_rt::random(&mut bytes).ok()?;
     Some(bytes)
+}
+
+pub(crate) fn new_address() -> Option<Address> {
+    let mut bytes = [0; 6];
+    nova_rt::random(&mut bytes).ok()?;
+    Some(Address::local(bytes))
 }
 
 fn phase(phase: RadioPhase) -> Phase {

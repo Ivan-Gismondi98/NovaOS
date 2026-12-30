@@ -4,16 +4,16 @@ use core::ptr::NonNull;
 use core::time::Duration;
 
 use nova_driver::Error;
-use nova_ehci::Area;
 use nova_input_server::Server;
 use nova_registers::Registers;
 use nova_rt::device::{Control, DeviceMemory};
 use nova_rt::ipc::{Event as Signal, Handle};
 use nova_usb::{Device as Identity, Request};
+use nova_usb_engine::Area;
 use nova_xhci::{Command, Contexts, Event, Location, Outcome, PAGE, Place, Port, Ring, Work};
 
 use crate::attach::Job;
-use crate::controller::{Controller, Events, Started, start_ehci, start_xhci};
+use crate::controller::{Controller, Events, Started, start_ehci, start_ohci, start_xhci};
 use crate::disks::{Disks, Flow, MAX_DISKS};
 use crate::hubs::{Hubs, MAX_HUBS};
 use crate::inputs::{Inputs, MAX_INPUTS};
@@ -128,7 +128,12 @@ impl Host {
         let start_controller = match interface {
             nova_xhci::INTERFACE => start_xhci,
             nova_ehci::INTERFACE => start_ehci,
-            _ => return Err(Error::Unusable("controller USB 1.1 non supportato")),
+            nova_ohci::INTERFACE => start_ohci,
+            _ => {
+                return Err(Error::Unusable(
+                    "controller USB di tipo UHCI non supportato",
+                ));
+            }
         };
         let (start, length) = control.map_registers(0)?;
         // SAFETY: i registri restano accessibili fino alla fine del programma. La pagina con la tabella degli

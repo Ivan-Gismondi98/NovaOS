@@ -189,11 +189,31 @@ impl Client {
     }
 
     #[track_caller]
-    fn open(&self, options: Options, path: &str) -> u32 {
+    pub(crate) fn open(&self, options: Options, path: &str) -> u32 {
         match self.try_open(options, path) {
             Reply::Opened { file, .. } => file,
             _ => panic!("file non aperto"),
         }
+    }
+
+    pub(crate) fn write_part(&self, file: u32, position: usize, data: &[u8]) -> Reply {
+        self.memory.write(0, data);
+        self.ask(Request::Write(transfer(file, position, data.len())))
+    }
+
+    pub(crate) fn read_part(&self, file: u32, length: usize) -> Reply {
+        self.ask(Request::Read(transfer(file, 0, length)))
+    }
+
+    /// Controlla l'inizio di un file aperto.
+    #[track_caller]
+    pub(crate) fn expect_part(&self, file: u32, expected: &[u8]) {
+        self.memory.write(0, &[0; 64]);
+        let count = expected.len();
+        assert!(self.read_part(file, count) == Reply::Count(count as u32));
+        let mut data = [0; 64];
+        self.memory.read(0, &mut data);
+        assert!(data[..count] == *expected, "contenuto errato");
     }
 
     pub(crate) fn write(&self, path: &str, data: &[u8]) {

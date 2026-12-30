@@ -37,7 +37,7 @@ I servizi del sistema non usavano la libreria standard di Rust. Ora possono: il 
 - La licenza di NOVA OS dovrà permettere di distribuire con la GPL le librerie collegate a questo programma.
 - Velocità, tono e volume della voce non si scelgono ancora.
 - Indirizzi, sigle e parole inglesi possono avere una pronuncia sbagliata.
-- Mentre il lettore parla, gli altri suoni non si abbassano.
+- Mentre il lettore parla, gli altri suoni non si abbassano. Dalla decisione [0335](0335-suoni-piu-bassi-mentre-parla-il-lettore.md) quelli di sistema sì.
 
 ## Verifica
 

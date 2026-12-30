@@ -149,6 +149,11 @@ impl<B: Bus> Card<B> {
         self.settings.address
     }
 
+    /// Risponde a un altro indirizzo, finché non riparte. Quello del costruttore non cambia.
+    pub fn set_address(&mut self, address: [u8; 6]) {
+        mac::set_address(&mut self.bus, address);
+    }
+
     /// Variante dei componenti radio, per la diagnosi.
     #[must_use]
     pub fn variant(&self) -> u8 {

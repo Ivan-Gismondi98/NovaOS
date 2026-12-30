@@ -116,6 +116,12 @@ impl Locks {
         });
     }
 
+    /// Vero se il client ha bloccato una parte dell'elemento.
+    pub(crate) fn is_used(&self, node: Node, client: u64) -> bool {
+        let mut locks = self.0.iter();
+        locks.any(|held| held.node == node && held.owner.client == client)
+    }
+
     pub(crate) fn disconnect(&mut self, client: u64) {
         self.0.retain(|held| held.owner.client != client);
     }
