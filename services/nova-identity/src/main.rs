@@ -13,8 +13,6 @@ mod identity;
 mod preferences;
 mod secrets;
 
-use core::arch::naked_asm;
-
 use identity::{Client, Identity, Problem};
 use nova_identity_protocol::{PROTOCOL, Refusal, Reply as Answer, Request as Question};
 use nova_rt::MAX_HANDLES;
@@ -25,12 +23,7 @@ use zeroize::Zeroize;
 #[global_allocator]
 static HEAP: Heap = Heap::new();
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     nova_service::run::<Identity>(manager)

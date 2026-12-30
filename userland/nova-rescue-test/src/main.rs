@@ -11,7 +11,6 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_block_client::RemoteDisk;
@@ -38,12 +37,7 @@ macro_rules! log {
     };
 }
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 struct Remote(RemoteDisk);
 

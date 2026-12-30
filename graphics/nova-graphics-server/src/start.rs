@@ -5,7 +5,6 @@
     reason = "il kernel avvia il programma da una funzione con un nome stabilito"
 )]
 
-use core::arch::naked_asm;
 use core::panic::PanicInfo;
 
 use nova_rt::heap::Heap;
@@ -22,12 +21,7 @@ const PANIC_EXIT_CODE: u32 = 101;
 #[global_allocator]
 static HEAP: Heap = Heap::new();
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     let Some(manager) = Handle::from_raw(manager) else {
