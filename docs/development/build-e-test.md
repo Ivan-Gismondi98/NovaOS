@@ -340,7 +340,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `cronologia-appunti` | [Cronologia degli appunti](../apps/scrivania.md#cronologia-degli-appunti): due testi copiati dal terminale, il primo scelto dall'elenco e incollato; un altro utente trova l'elenco vuoto |
 | `shell-dal-vivo` | [Shell di NOVA OS](../apps/shell.md) in RustyTerminal: permessi, correzione, cronologia, tastiera ai programmi, Ctrl+C, comandi per i file, applicazioni aperte per nome, file sul disco |
 | `shell` | [brush](../apps/shell.md) esegue otto script, e i risultati devono essere gli stessi della `bash` di questo computer |
-| `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati |
+| `linux` | [Programmi per Linux](../compat/programmi-linux.md), con richieste errate e usi vietati, e un processo che rinuncia a file e rete e poi tenta di uscirne |
 | `linux-comandi`, `linux-strumenti` | [Programmi di Ubuntu](../compat/programmi-provati.md), da `ls` a `git` e `python` |
 | `linux-audio` | Un programma per Linux, `cat` e `aplay` [riproducono suoni](../compat/programmi-linux.md#suono), convertiti senza perdere campioni, anche con il protocollo di PulseAudio, e `arecord` registra dal microfono |
 | `motore-isolato` | Il [motore di NOVA Browser](../browser/motore.md) non raggiunge file, rete e dispositivi, e i suoi guasti non fermano il programma |

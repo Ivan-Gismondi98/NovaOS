@@ -101,6 +101,8 @@ enum State {
         /// Ultimo valore di `Link::stopped`, e novità che nessuno ha ancora atteso.
         state: u32,
         change: Option<Status>,
+        /// Non può inviare segnali a questo.
+        is_isolated: bool,
     },
     Ended(Status),
 }
@@ -120,6 +122,54 @@ pub(crate) enum Content<'a> {
     Copy(&'a [u8]),
 }
 
+/// Ciò a cui un nuovo processo rinuncia dall'inizio.
+#[derive(Clone, Copy)]
+pub(crate) struct Isolation {
+    /// Non vede chi lo ha avviato, e non ne riceve il terminale.
+    pub(crate) is_isolated: bool,
+    pub(crate) has_network: bool,
+}
+
+/// Ciò che chi avvia un processo gli dice insieme al suo numero.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Birth {
+    pub(crate) number: u64,
+    /// Quanti numeri può usare, a partire dal proprio. Zero se li può scegliere, come chi non è isolato.
+    pub(crate) room: u64,
+    /// Vedere `Files::sends_content`.
+    pub(crate) sends_content: bool,
+    /// Chi lo avvia ha già rinunciato alle cartelle, quindi vi rinuncia anche lui.
+    pub(crate) is_detached: bool,
+}
+
+impl Birth {
+    const CONTENT: u64 = 1 << 40;
+    const DETACHED: u64 = 1 << 41;
+
+    fn encode(self) -> u64 {
+        let size = self.room.checked_ilog2().unwrap_or(0);
+        let content = if self.sends_content { Self::CONTENT } else { 0 };
+        let detached = if self.is_detached { Self::DETACHED } else { 0 };
+        self.number | u64::from(size) << 32 | content | detached
+    }
+
+    pub(crate) fn decode(word: u64) -> Self {
+        let size = word >> 32 & 0x3f;
+        Self {
+            number: word & 0xffff_ffff,
+            room: if size == 0 { 0 } else { 1 << size },
+            sends_content: word & Self::CONTENT != 0,
+            is_detached: word & Self::DETACHED != 0,
+        }
+    }
+}
+
+/// Numeri per il primo processo isolato, e parti in cui ognuno divide i propri: una per i thread, le altre per i
+/// processi che avvia. Con meno di [`FEWEST`] ha solo thread.
+const FIRST_ROOM: u64 = 1 << 24;
+const PARTS: u64 = 1 << 7;
+const FEWEST: u64 = 1 << 10;
+
 pub(crate) enum Check {
     /// Numero ed esito, nel formato di `wait4`.
     Ended(u64, u32),
@@ -133,6 +183,10 @@ pub(crate) struct Processes {
     pub(crate) parent: u64,
     children: Vec<(u64, State)>,
     next: u64,
+    /// Vedere [`Birth::room`].
+    room: u64,
+    /// Processi isolati avviati finora.
+    isolated: u64,
     /// Percorso del traduttore, da eseguire in ogni nuovo processo.
     path: Vec<u8>,
     /// In comune con chi ha avviato questo processo: ogni copia occuperebbe memoria del kernel.
@@ -162,6 +216,8 @@ impl Processes {
             parent,
             children: Vec::new(),
             next: number + 1,
+            room: 0,
+            isolated: 0,
             path,
             translator: None,
             terminal,
@@ -171,6 +227,10 @@ impl Processes {
             finished: Vec::new(),
             last: Vec::new(),
         }
+    }
+
+    pub(crate) fn set_room(&mut self, room: u64) {
+        self.room = room;
     }
 
     pub(crate) fn connect(&mut self, (link, inbox, sets): (Link, Event, [u64; 2])) {
@@ -191,19 +251,68 @@ impl Processes {
         self.inbox.clone().ok_or(Errno::NoMemory)
     }
 
+    /// Quanti numeri riceve ogni processo isolato avviato da questo.
+    fn room_for_child(&self) -> u64 {
+        match self.room {
+            0 => FIRST_ROOM,
+            1..=FEWEST => 0,
+            room => room / PARTS,
+        }
+    }
+
     /// Numero per un nuovo processo.
-    pub(crate) fn reserve(&mut self) -> Result<u64, Errno> {
+    pub(crate) fn reserve(&mut self, is_isolated: bool) -> Result<u64, Errno> {
         if self.children.len() >= MAX_CHILDREN {
+            return Err(Errno::TryAgain);
+        }
+        if is_isolated {
+            // Nessuno di loro può chiedere un numero a chi li distingue tutti, quindi ognuno ne ha una parte sua.
+            let room = self.room_for_child();
+            let start = if self.room == 0 { 0 } else { self.number };
+            for _ in 1..PARTS {
+                let number = start + room * (1 + self.isolated % (PARTS - 1));
+                self.isolated += 1;
+                if room != 0 && self.children.iter().all(|child| child.0 != number) {
+                    return Ok(number);
+                }
+            }
             return Err(Errno::TryAgain);
         }
         match &self.terminal {
             Some(terminal) => terminal.reserve(self.number).map_err(convert),
-            None => self.new_number(),
+            None => self.new_number(|_| false),
         }
     }
 
-    /// Numero mai usato, anche per un thread. Con un terminale non lo ha nessun altro processo.
-    pub(crate) fn new_number(&mut self) -> Result<u64, Errno> {
+    /// Dimentica un numero di [`Self::reserve`] con cui non è partito nulla.
+    pub(crate) fn forget(&mut self, number: u64) {
+        if let Some(terminal) = &self.terminal {
+            // Senza terminale non c'è nulla da togliere.
+            let _ = terminal.remove(number);
+        }
+    }
+
+    /// Numero mai usato, anche per un thread. Con un terminale non lo ha nessun altro processo. `is_used` serve a chi ne
+    /// ha pochi, che col tempo ripete quelli dei thread finiti.
+    pub(crate) fn new_number(&mut self, is_used: impl Fn(u64) -> bool) -> Result<u64, Errno> {
+        if self.room != 0 {
+            let room = if self.room <= FEWEST {
+                self.room
+            } else {
+                self.room / PARTS
+            };
+            for _ in 1..room {
+                let number = self.next;
+                self.next += 1;
+                if self.next >= self.number + room {
+                    self.next = self.number + 1;
+                }
+                if !is_used(number) {
+                    return Ok(number);
+                }
+            }
+            return Err(Errno::TryAgain);
+        }
         if let Some(terminal) = &self.terminal {
             return terminal.unique_number().map_err(convert);
         }
@@ -214,10 +323,7 @@ impl Processes {
 
     /// Un processo finito senza mai partire davvero.
     pub(crate) fn add_ended(&mut self, number: u64, status: Status) {
-        if let Some(terminal) = &self.terminal {
-            // Senza terminale non c'è nulla da togliere.
-            let _ = terminal.remove(number);
-        }
+        self.forget(number);
         self.children.push((number, State::Ended(status)));
         self.finished.push((number, status));
     }
@@ -231,16 +337,33 @@ impl Processes {
         content: Content<'_>,
         files: &mut Files,
         [ignored, blocked]: [u64; 2],
+        isolation: Isolation,
     ) -> Result<(), Errno> {
+        let Isolation {
+            is_isolated,
+            has_network,
+        } = isolation;
+        let birth = Birth {
+            number,
+            room: if is_isolated {
+                self.room_for_child()
+            } else {
+                0
+            },
+            sends_content: files.sends_content,
+            is_detached: files.is_detached(),
+        };
         let inbox = self.inbox()?;
         let translator = translator(&mut self.translator, &self.path, files)?;
         let is_copy = matches!(content, Content::Copy(_));
         let created = Link::new(&inbox, ignored, blocked);
         let (link, ends, others) = created.map_err(|_| Errno::NoMemory)?;
-        let (process, channel) = start(translator, [number, self.number], is_copy)?;
-        let terminal = self.terminal.as_deref();
+        let (process, channel) = start(translator, [birth.encode(), self.number], is_copy)?;
+        let terminal = self.terminal.as_deref().filter(|_| !is_isolated);
         // Una copia che trova aperto un terminale nuovo sta per usarlo al posto di quello di questo processo.
-        let console = is_copy.then(|| files.free_console()).flatten();
+        let console = (is_copy && !is_isolated)
+            .then(|| files.free_console())
+            .flatten();
         let added = match (&console, terminal) {
             (Some((_, console)), _) => {
                 if let Some(terminal) = terminal {
@@ -264,7 +387,8 @@ impl Processes {
                 .map(|((path, _), member)| (path, member));
             let files = (files, member);
             let translator = (&self.path[..], translator);
-            give(&channel, translator, path, content, files, ends, terminal)
+            let services = (terminal, has_network);
+            give(&channel, translator, path, content, files, ends, services)
         });
         if let Err(error) = result {
             let _ = process.stop();
@@ -276,6 +400,7 @@ impl Processes {
             signal: None,
             state: 0,
             change: None,
+            is_isolated,
         };
         self.children.push((number, state));
         Ok(())
@@ -343,6 +468,7 @@ impl Processes {
                 process,
                 link,
                 signal,
+                is_isolated,
                 ..
             } = state
                 && let Ok(Some(outcome)) = process.outcome()
@@ -353,7 +479,9 @@ impl Processes {
                     _ => Status::from_outcome(outcome),
                 };
                 // Può averne inviati subito prima di finire.
-                self.last.push((*number, link.take()));
+                if !*is_isolated {
+                    self.last.push((*number, link.take()));
+                }
                 *state = State::Ended(status);
                 self.finished.push((*number, status));
             }
@@ -361,10 +489,12 @@ impl Processes {
     }
 
     /// Cerca un processo finito, quello indicato o uno qualsiasi, e lo dimentica. `accepts` indica quali novità contano
-    /// tra quelle di un processo ancora attivo.
+    /// tra quelle di un processo ancora attivo. Uno finito vale solo con `ended`, e con `keeps` non si dimentica nulla.
     pub(crate) fn check(
         &mut self,
         wanted: Option<u64>,
+        ended: bool,
+        keeps: bool,
         accepts: impl Fn(Status) -> bool,
     ) -> Result<Check, Errno> {
         let matches = |number: u64| wanted.is_none_or(|wanted| wanted == number);
@@ -375,13 +505,19 @@ impl Processes {
             match state {
                 _ if !matches(*number) => {}
                 State::Running { change, .. } if change.is_some_and(&accepts) => {
-                    let status = change.take().map_or(0, Status::encode);
+                    let status = change.map_or(0, Status::encode);
+                    if !keeps {
+                        *change = None;
+                    }
                     return Ok(Check::Ended(*number, status));
                 }
                 State::Running { process, .. } => running.push(&*process),
+                State::Ended(_) if !ended => {}
                 State::Ended(status) => {
                     let result = Check::Ended(*number, status.encode());
-                    self.children.remove(index);
+                    if !keeps {
+                        self.children.remove(index);
+                    }
                     return Ok(result);
                 }
             }
@@ -410,7 +546,12 @@ impl Processes {
             arrived.push((self.parent, link.take()));
         }
         for (number, state) in &mut self.children {
-            if let State::Running { link, .. } = state {
+            if let State::Running {
+                link,
+                is_isolated: false,
+                ..
+            } = state
+            {
                 arrived.push((*number, link.take()));
             }
         }
@@ -521,7 +662,7 @@ fn give(
     content: Content<'_>,
     (files, member): (&mut Files, Option<(Vec<u8>, u64)>),
     signals: Ends,
-    terminal: Option<&Terminal>,
+    (terminal, has_network): (Option<&Terminal>, bool),
 ) -> Result<(), Errno> {
     let send = |kind, data: &[u8], handle| {
         send(channel, kind, data, handle, TIMEOUT).map_err(|_| Errno::Io)
@@ -554,7 +695,7 @@ fn give(
     for (name, folder) in files.share()? {
         send(Kind::Folder, &name, Some(folder.0))?;
     }
-    if let Some(network) = files.share_network() {
+    if has_network && let Some(network) = files.share_network() {
         send(Kind::Service, SERVICE.as_bytes(), Some(network.0.0))?;
     }
     if let Some(audio) = files.share_audio() {
