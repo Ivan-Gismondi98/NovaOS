@@ -10,11 +10,15 @@
 mod cookies;
 mod downloads;
 mod drawing;
+mod film;
 mod find;
 mod fonts;
 mod input;
+mod language;
+mod media;
 mod network;
 mod output;
+mod pace;
 mod page;
 mod programs;
 mod questions;
@@ -33,6 +37,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use mozjs::context::JSContext;
+use mozjs::gc::HandleObject;
 use net::nova;
 use nova_engine_protocol::{
     Button, Command, Event, FIRST_TAB, Fault, MAX_HOST, MAX_SITES, MEMORY, Site, Traces, receive,
@@ -57,6 +63,9 @@ const DATA: StorageType = StorageType::Local.union(StorageType::Session);
 
 /// Le funzioni che i siti danno per scontate e che Servo 0.9 non ha: animazioni e lavori a tempo perso.
 const MISSING: &str = include_str!("mancanze.js");
+
+/// I film che la pagina consegna a tratti, come fa YouTube.
+const FILM: &str = include_str!("film.js");
 
 /// Servo 0.9 mostra una notifica solo quando arriva una sua immagine: chi non ne ha ne riceve una vuota, che non si vede.
 const NOTIFICATIONS: &str = r#"
@@ -124,6 +133,7 @@ fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloa
             Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
             // Servono prima del primo disegno.
             Ok(Command::Programs(part)) => programs::receive(&part),
+            Ok(Command::Heard(sound, count)) => media::hear(sound, count),
             Ok(Command::Download(number, is_wanted)) => downloads.answer(number, is_wanted),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
@@ -203,6 +213,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(reason) = programs::connect() {
         eprintln!("{reason}");
     }
+    // Il primo che si presenta resta: Servo ha solo il proprio, che non riproduce nulla.
+    media::prepare(output.clone());
     let servo = ServoBuilder::default()
         .preferences(preferences())
         .event_loop_waker(Box::new(Waker(sender)))
@@ -211,6 +223,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Le richieste che non sono di una scheda.
     servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
     let scripts = Rc::new(UserContentManager::new(&servo));
+    let _ = script::nova::PREPARE.set(prepare_page);
+    let _ = script::nova::PREPARE_WORKER.set(prepare_worker);
+    // Prima degli altri: prende le funzioni preparate da `film.rs`.
+    scripts.add_script(Rc::new(UserScript::from(FILM)));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
     scripts.add_script(Rc::new(UserScript::from(MISSING)));
     let readying = Readying::begin(&servo, &canvas);
@@ -523,5 +539,19 @@ fn act(command: Command, view: &WebView, page: &Rc<Page>) {
             }
             input::forward(&command, view);
         }
+    }
+}
+
+/// Ciò che si aggiunge a una pagina prima dei suoi programmi.
+fn prepare_page(cx: &mut JSContext, global: HandleObject) {
+    film::define(cx, global);
+    prepare_worker(cx, global);
+}
+
+/// Ciò che si aggiunge anche ai programmi in secondo piano.
+fn prepare_worker(cx: &mut JSContext, global: HandleObject) {
+    language::define(cx);
+    if !nova_wasm::define(cx, global, script::nova::is_wasm_allowed) {
+        eprintln!("WebAssembly non disponibile in una pagina");
     }
 }

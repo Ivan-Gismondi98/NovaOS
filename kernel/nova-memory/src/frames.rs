@@ -5,12 +5,19 @@
 //! come quelle del firmware. Un numero per pagina dice quanti altri processi la usano.
 //!
 //! Se la memoria appartiene a nodi diversi si divide in zone, e una pagina si cerca prima vicino a chi la chiede.
+//!
+//! Le pagine già usate e restituite si riassegnano prima di quelle mai usate. Così un programma che prende e
+//! restituisce sempre la stessa quantità di memoria non attraversa a poco a poco tutta quella del computer, che una
+//! macchina virtuale dovrebbe chiedere davvero al sistema che la ospita.
 
 use crate::PAGE_SIZE;
 
 const BITS: usize = u64::BITS as usize;
 /// Zone, al massimo. Un nodo ne occupa di solito una o due.
 const MAX_ZONES: usize = 64;
+/// Una pagina già usata si riassegna se nella parte già usata della zona ne è libera almeno una su queste. Con meno
+/// pagine libere la ricerca attraverserebbe a lungo parole piene.
+const REUSE: usize = 16;
 
 /// Parole di 64 bit che servono a ciascuna delle due mappe per descrivere `frames` pagine.
 #[must_use]
@@ -35,6 +42,10 @@ struct Zone {
     free: usize,
     /// Parola da cui iniziare la ricerca: evita di ripartire sempre dall'inizio.
     next: usize,
+    /// Parola da cui in poi non è mai stata assegnata una pagina con [`FrameAllocator::allocate`].
+    used: usize,
+    /// Pagine libere prima di `used`.
+    returned: usize,
 }
 
 impl Zone {
@@ -45,7 +56,20 @@ impl Zone {
             node,
             free: 0,
             next: start,
+            used: start,
+            returned: 0,
         }
+    }
+
+    /// Conviene riassegnare una pagina già usata.
+    fn has_enough_returned(&self) -> bool {
+        self.returned * REUSE > (self.used - self.start) * BITS
+    }
+
+    /// Aggiunge una pagina libera.
+    fn give(&mut self, word: usize) {
+        self.free += 1;
+        self.returned += usize::from(word < self.used);
     }
 }
 
@@ -157,7 +181,9 @@ impl<'a> FrameAllocator<'a> {
     fn take(&mut self, word: usize, bit: u64) {
         self.free[word] &= !bit;
         self.free_count -= 1;
-        self.zone(word).free -= 1;
+        let zone = self.zone(word);
+        zone.free -= 1;
+        zone.returned -= usize::from(word < zone.used);
     }
 
     /// Affida all'allocatore le pagine contenute per intero in `start..end`. Ignora quelle già
@@ -171,7 +197,7 @@ impl<'a> FrameAllocator<'a> {
             if self.managed[word] & bit == 0 {
                 self.managed[word] |= bit;
                 self.free[word] |= bit;
-                self.zone(word).free += 1;
+                self.zone(word).give(word);
                 added += 1;
             }
         }
@@ -181,7 +207,7 @@ impl<'a> FrameAllocator<'a> {
     }
 
     /// Assegna una pagina e ne restituisce l'indirizzo fisico. Il contenuto non è azzerato. Se il nodo preferito non ne
-    /// ha più, la prende dalla zona che ne ha di più.
+    /// ha più, la prende dalla zona che ne ha di più. Preferisce le pagine già usate.
     pub fn allocate(&mut self) -> Option<u64> {
         let mut zones = self.zones.iter().filter(|zone| zone.free > 0);
         let near = zones.clone().find(|zone| zone.node == self.near);
@@ -189,9 +215,21 @@ impl<'a> FrameAllocator<'a> {
             Some(zone) => zone,
             None => zones.by_ref().max_by_key(|zone| zone.free)?,
         };
-        let word = (zone.next..zone.end)
-            .chain(zone.start..zone.next)
-            .find(|word| self.free[*word] != 0)?;
+        let has_free = |word: &usize| self.free[*word] != 0;
+        let mut returned = (zone.next..zone.used).chain(zone.start..zone.next);
+        let mut fresh = zone.used..zone.end;
+        let word = if zone.has_enough_returned() {
+            returned.find(has_free)?
+        } else {
+            fresh.find(has_free).or_else(|| returned.find(has_free))?
+        };
+        if word >= zone.used {
+            // Le parole saltate non hanno pagine libere.
+            let free = self.free[word].count_ones() as usize;
+            let zone = self.zone(word);
+            zone.used = word + 1;
+            zone.returned += free;
+        }
         let bit = self.free[word].trailing_zeros();
         self.take(word, 1 << bit);
         self.zone(word).next = word;
@@ -270,7 +308,7 @@ impl<'a> FrameAllocator<'a> {
         }
         self.free[word] |= bit;
         self.free_count += 1;
-        self.zone(word).free += 1;
+        self.zone(word).give(word);
         Ok(())
     }
 
@@ -416,6 +454,32 @@ mod tests {
             assert_eq!(allocator.allocate(), Some(3 * PAGE_SIZE));
             assert_eq!(allocator.allocate(), None);
         });
+    }
+
+    #[test]
+    fn returned_pages_come_before_the_never_used_ones() {
+        const WORDS: usize = 64;
+        let mut managed = [0; WORDS];
+        let mut free = [0; WORDS];
+        let mut sharers = [0; WORDS * BITS];
+        let mut allocator = FrameAllocator::new(&mut managed, &mut free, &mut sharers);
+        assert_eq!(allocator.add(0, 4096 * PAGE_SIZE), 4096);
+        let kept: Vec<u64> = (0..100).filter_map(|_| allocator.allocate()).collect();
+        let mut seen = BTreeSet::new();
+        for _ in 0..100 {
+            let some: Vec<u64> = (0..300).filter_map(|_| allocator.allocate()).collect();
+            assert_eq!(some.len(), 300);
+            assert!(some.iter().all(|page| !kept.contains(page)));
+            seen.extend(some.iter().copied());
+            for page in some {
+                allocator.free(page).unwrap();
+            }
+        }
+        assert!(seen.len() < 400, "pagine diverse: {}", seen.len());
+
+        // Quelle mai usate restano disponibili.
+        let rest = core::iter::from_fn(|| allocator.allocate()).count();
+        assert_eq!((rest, allocator.free_count()), (3996, 0));
     }
 
     #[test]

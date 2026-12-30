@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 37% fatto, 63% da fare.**
 
-Su 357 voci, 8 sono complete, 281 funzionano solo in QEMU e 68 sono da fare.
+Su 360 voci, 8 sono complete, 284 funzionano solo in QEMU e 68 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,9 +53,9 @@ Su 357 voci, 8 sono complete, 281 funzionano solo in QEMU e 68 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 36% | 0 | 14 | 5 | 8 | in corso |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 38% | 0 | 16 | 5 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
-| 18 | ARM64 | `█░░░░░░░░░` 18% | 0 | 3 | 5 | 4 | non iniziata |
+| 18 | ARM64 | `██░░░░░░░░` 22% | 0 | 4 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
 <!-- avanzamento: fine -->
 
@@ -92,6 +92,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Distribuisce il lavoro tra i core: prima quelli liberi, i più veloci per ciò che si sta usando, quelli a basso consumo per il lavoro di fondo.
 - Nelle Impostazioni si sceglie un profilo: Equilibrato, Prestazioni, che toglie spazio al lavoro di fondo mentre si usa il computer, o Efficienza, che lo limita a un quarto dei processori. Altri tre cambiano come le applicazioni si dividono i processori occupati, senza fermarne nessuna: Giochi dà più tempo a quella in uso, Creatività a quelle che eseguono più lavori insieme, Sviluppo evita che una compilazione rallenti il programma che l'ha avviata. Misurati in QEMU con programmi di prova.
 - Ogni programma ha memoria propria e limiti su pagine, thread e tempo. Se si blocca o tenta un accesso vietato, gli altri continuano.
+- Riusa per prima la memoria appena restituita: un video non fa più crescere quella occupata dalla macchina virtuale fino al limite.
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
@@ -107,7 +108,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Lì mancano ancora i driver e quindi tutto il resto del sistema.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Funzionano anche i driver di dischi, rete, USB, tastiera, mouse, schermo e audio, provati uno per volta. Manca ancora il programma che avvia il sistema completo.
 
 **Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt, e nessuno di essi riguarda la scheda grafica o il disco. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
 
@@ -790,7 +791,10 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - le notifiche dei siti, solo di quelli che accetti;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
-- il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube, ma non ancora i video;
+- il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube;
+- audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube. Nella prima prova con una persona i film andavano a scatti: un [difetto](docs/decisions/0339-immagini-che-seguono-il-suono.md) è corretto, ma la causa su quel computer non è ancora certa;
+- i programmi [WebAssembly](docs/decisions/0329-webassembly.md) delle pagine, con un interprete in Rust che non genera codice: più lento degli altri browser, ma senza indebolire il motore;
+- date e numeri in italiano, anche quando la pagina non indica una lingua, e una misura dello schermo su cui i siti si possono regolare;
 - il suo isolamento: non vede rete, documenti né altri programmi. Se si blocca o si comporta male, «Riapri» ne avvia un altro, e le altre applicazioni non se ne accorgono;
 - la riservatezza: usa Internet solo con il tuo permesso, conserva cifrati i cookie con una scadenza e la cronologia, se non lo impedisci, dimentica il resto quando chiudi la finestra, e invia ciò che scrivi solo quando premi Invio. Una pagina non può disegnare sulla barra né leggere gli appunti;
 - la regola con cui una password si proporrà solo allo stesso sito che l'ha chiesta.
@@ -911,6 +915,7 @@ I documenti di ogni area sono nella sua sezione.
 | Documento | Contenuto |
 |---|---|
 | [Specifica REV20](NOVA_OS_CLAUDE_CODE_MASTER_SPECIFICATION_REV20.md) | Riferimento vincolante del progetto |
+| [Stato del progetto](docs/stato-del-progetto.md) | Che cosa funziona, lavoro non ancora unito, che cosa resta e come ripartire da zero |
 | [Avanzamento del lavoro](docs/avanzamento.md) | Voci fatte e da fare, fase per fase |
 | [Registro delle decisioni](docs/decisions/README.md) | Decisioni approvate, proposte e punti aperti |
 | [Ambiente Windows/WSL2](docs/development/ambiente-windows-wsl.md) | Preparazione del computer di sviluppo |

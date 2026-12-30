@@ -1,6 +1,5 @@
-diff -ruN a/Cargo.toml b/Cargo.toml
---- a/Cargo.toml	2026-12-29 09:59:43.672658490 +0000
-+++ b/Cargo.toml	2026-12-29 09:59:43.680469066 +0000
+--- a/Cargo.toml
++++ b/Cargo.toml
 @@ -47,10 +47,6 @@
  test = false
  doctest = false
@@ -67,9 +66,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  [lints.clippy]
  manual_string_new = "warn"
  
-diff -ruN a/connector.rs b/connector.rs
---- a/connector.rs	2026-12-29 09:59:43.672860466 +0000
-+++ b/connector.rs	2026-12-29 09:59:43.680762713 +0000
+--- a/connector.rs
++++ b/connector.rs
 @@ -665,16 +665,10 @@
      }
  }
@@ -97,9 +95,8 @@ diff -ruN a/connector.rs b/connector.rs
 -        .build(InstrumentedConnector::from(connector))
 +        .build(crate::nova::Connector)
  }
-diff -ruN a/cookie_storage.rs b/cookie_storage.rs
---- a/cookie_storage.rs	2026-12-29 09:59:43.673131009 +0000
-+++ b/cookie_storage.rs	2026-12-29 09:59:43.680899392 +0000
+--- a/cookie_storage.rs
++++ b/cookie_storage.rs
 @@ -11,7 +11,7 @@
  use std::net::IpAddr;
  use std::time::SystemTime;
@@ -211,9 +208,8 @@ diff -ruN a/cookie_storage.rs b/cookie_storage.rs
      pub fn cookie_site_descriptors(&self) -> Vec<SiteDescriptor> {
          self.cookies_map
              .keys()
-diff -ruN a/fetch/methods.rs b/fetch/methods.rs
---- a/fetch/methods.rs	2026-12-29 09:59:43.674328378 +0000
-+++ b/fetch/methods.rs	2026-12-29 09:59:43.681054335 +0000
+--- a/fetch/methods.rs
++++ b/fetch/methods.rs
 @@ -284,6 +284,7 @@
  
      // Step 17: Run main fetch given fetchParams.
@@ -222,9 +218,8 @@ diff -ruN a/fetch/methods.rs b/fetch/methods.rs
  
      if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
          request_body_stream_closer.disarm();
-diff -ruN a/http_loader.rs b/http_loader.rs
---- a/http_loader.rs	2026-12-29 09:59:43.675105425 +0000
-+++ b/http_loader.rs	2026-12-29 09:59:43.680506393 +0000
+--- a/http_loader.rs
++++ b/http_loader.rs
 @@ -79,7 +79,7 @@
  
  use crate::async_runtime::spawn_task;
@@ -306,7 +301,7 @@ diff -ruN a/http_loader.rs b/http_loader.rs
                  dom_action_receiver,
              )
              .await
-@@ -2360,6 +2356,22 @@
+@@ -2360,6 +2356,34 @@
  
      let response_body = response.body.clone();
  
@@ -326,10 +321,48 @@ diff -ruN a/http_loader.rs b/http_loader.rs
 +        return response;
 +    }
 +
++    // NOVA OS: un film non si conserva, né si scarica due volte.
++    let media = nova::media(request, &response);
++    if media != nova::Media::No {
++        response
++            .headers
++            .insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
++    }
++    if media == nova::Media::Page {
++        *response_body.lock() = ResponseBody::Done(vec![]);
++        return response;
++    }
++
      // We're about to spawn a future to be waited on here
      let (done_sender, done_receiver) = unbounded_channel();
      *done_chan = Some((done_sender.clone(), done_receiver));
-@@ -2506,7 +2518,7 @@
+@@ -2411,8 +2435,13 @@
+         4096
+     }
+     .min(pref!(network_max_content_length) as usize);
++    let is_kept = media == nova::Media::No;
+     let _ = done_sender.send(Data::ContentLength(prealloc_size));
+-    *response_body.lock() = ResponseBody::Receiving(Vec::with_capacity(prealloc_size));
++    *response_body.lock() = ResponseBody::Receiving(Vec::with_capacity(if is_kept {
++        prealloc_size
++    } else {
++        0
++    }));
+     let response_body2 = response_body.clone();
+ 
+     spawn_task(
+@@ -2428,7 +2457,9 @@
+                     )));
+                 }
+                 if let ResponseBody::Receiving(ref mut body) = *response_body_accumulator.lock() {
+-                    body.extend_from_slice(&chunk);
++                    if is_kept {
++                        body.extend_from_slice(&chunk);
++                    }
+                     let _ = done_sender.send(Data::Payload(chunk));
+                 }
+                 future::ready(Ok(response_body_accumulator))
+@@ -2506,7 +2537,7 @@
  
      // TODO this step isn't possible yet
      // Step 15
@@ -338,9 +371,8 @@ diff -ruN a/http_loader.rs b/http_loader.rs
          set_cookies_from_headers(&url, &response.headers, &context.state.cookie_jar);
      }
      context
-diff -ruN a/image_cache.rs b/image_cache.rs
---- a/image_cache.rs	2026-12-29 09:59:43.675307588 +0000
-+++ b/image_cache.rs	2026-12-29 09:59:43.680555784 +0000
+--- a/image_cache.rs
++++ b/image_cache.rs
 @@ -96,6 +96,38 @@
          .map_err(|_| "Not a valid SVG document")
  }
@@ -550,9 +582,8 @@ diff -ruN a/image_cache.rs b/image_cache.rs
              store.pending_loads.remove(&mapped_image_id);
              store.vector_images.remove(&mapped_image_id);
              let images_to_remove = store
-diff -ruN a/lib.rs b/lib.rs
---- a/lib.rs	2026-12-29 09:59:43.675414494 +0000
-+++ b/lib.rs	2026-12-29 09:59:43.681249726 +0000
+--- a/lib.rs
++++ b/lib.rs
 @@ -19,6 +19,7 @@
  pub mod http_loader;
  pub mod image_cache;
@@ -561,10 +592,9 @@ diff -ruN a/lib.rs b/lib.rs
  pub mod protocols;
  pub mod request_interceptor;
  pub mod resource_thread;
-diff -ruN a/nova.rs b/nova.rs
---- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/nova.rs	2026-12-29 09:59:43.680485743 +0000
-@@ -0,0 +1,505 @@
+--- a/nova.rs
++++ b/nova.rs
+@@ -0,0 +1,531 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -715,6 +745,32 @@ diff -ruN a/nova.rs b/nova.rs
 +            .iter()
 +            .any(|end| kind.ends_with(end));
 +    !is_shown || kind == "text/calendar" || kind == "text/csv" || kind == "text/vcard"
++}
++
++/// Audio e video, che possono essere più grandi della memoria.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) enum Media {
++    No,
++    /// Una pagina con dentro solo il file: chi lo mostra lo chiede di nuovo, a pezzi. Qui il contenuto non serve.
++    Page,
++    /// Il file di un lettore: passa a mano a mano, senza conservarlo.
++    File,
++}
++
++pub(crate) fn media(request: &Request, response: &Response) -> Media {
++    match request.destination {
++        Destination::Audio | Destination::Video => Media::File,
++        Destination::Document | Destination::Frame | Destination::IFrame
++            if response.status.in_range(200..=299) =>
++        {
++            let kind = response.headers.get(CONTENT_TYPE).map(|kind| kind.as_bytes().to_ascii_lowercase());
++            let is_media = kind.is_some_and(|kind| {
++                [&b"audio/"[..], b"video/", b"application/ogg"].iter().any(|start| kind.starts_with(start))
++            });
++            if is_media { Media::Page } else { Media::No }
++        },
++        _ => Media::No,
++    }
 +}
 +
 +/// Consegna il file a chi lo salva.
@@ -1070,9 +1126,8 @@ diff -ruN a/nova.rs b/nova.rs
 +        expiry_time: if expiry == 0 { None } else { Some(time(expiry)?) },
 +    })
 +}
-diff -ruN a/request_interceptor.rs b/request_interceptor.rs
---- a/request_interceptor.rs	2026-12-29 09:59:43.675903209 +0000
-+++ b/request_interceptor.rs	2026-12-29 09:59:43.681548334 +0000
+--- a/request_interceptor.rs
++++ b/request_interceptor.rs
 @@ -32,7 +32,8 @@
          let is_for_main_frame = matches!(request.destination, Destination::Document);
          let web_resource_request = WebResourceRequest {
@@ -1083,9 +1138,8 @@ diff -ruN a/request_interceptor.rs b/request_interceptor.rs
              headers: request.headers.clone(),
              destination: request.destination,
              referrer_url: request.referrer.to_url().cloned(),
-diff -ruN a/resource_thread.rs b/resource_thread.rs
---- a/resource_thread.rs	2026-12-29 09:59:43.676003721 +0000
-+++ b/resource_thread.rs	2026-12-29 09:59:43.681561196 +0000
+--- a/resource_thread.rs
++++ b/resource_thread.rs
 @@ -67,6 +67,7 @@
  use crate::http_loader::{HttpState, http_redirect_fetch};
  use crate::protocols::ProtocolRegistry;
@@ -1157,9 +1211,8 @@ diff -ruN a/resource_thread.rs b/resource_thread.rs
                      if transfers_request_body_stream_to_later_manual_redirect(
                          &fetch_params.request,
                          &response,
-diff -ruN a/websocket_loader.rs b/websocket_loader.rs
---- a/websocket_loader.rs	2026-12-29 09:59:43.678897381 +0000
-+++ b/websocket_loader.rs	2026-12-29 09:59:43.680437928 +0000
+--- a/websocket_loader.rs
++++ b/websocket_loader.rs
 @@ -15,7 +15,7 @@
  use std::sync::atomic::{AtomicBool, Ordering};
  

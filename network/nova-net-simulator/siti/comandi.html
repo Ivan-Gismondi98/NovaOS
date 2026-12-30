@@ -1,0 +1,14 @@
+<!-- I comandi che disegna il browser. Ogni comando usato cambia il titolo. -->
+<style>
+  body { margin: 0; }
+</style>
+<video id="film" src="/minuto.webm" controls width="640" height="360" style="display: block"></video>
+<audio id="nota" src="/colori.webm" controls style="display: block; margin-top: 16px"></audio>
+<script>
+  const film = document.getElementById("film");
+  film.onloadeddata = () => { document.title = "Comandi pronti"; };
+  film.onplaying = () => { document.title = "Suona"; };
+  film.onpause = () => { document.title = "In pausa"; };
+  film.onseeked = () => { document.title = film.currentTime > 20 && film.currentTime < 40 ? "Saltato" : "Salto errato"; };
+  film.onvolumechange = () => { document.title = film.muted ? "Muto" : film.volume > 0.3 && film.volume < 0.7 ? "Volume a metà" : "Volume errato"; };
+</script>

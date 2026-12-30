@@ -1,0 +1,118 @@
+<!-- Un sito che consegna il film a tratti, come fa YouTube: prima poco, poi il resto in una qualità migliore. -->
+<style>body { margin: 0; background: #222; color: #fff } video { width: 640px; height: 360px; display: block }</style>
+<video></video>
+<script>
+const video = document.querySelector("video");
+const fail = (text) => { document.title = "Errore: " + text; throw new Error(text); };
+const check = (is, text) => { if (!is) fail(text); };
+const throws = (name, act) => {
+  try { act(); } catch (error) { check(error.name === name, `${error.name} invece di ${name}`); return; }
+  fail(`${act} non dà ${name}`);
+};
+addEventListener("unhandledrejection", (event) => { document.title ||= "Errore: " + event.reason; });
+const once = (target, name) => new Promise((done) => target.addEventListener(name, done, { once: true }));
+
+/** L'inizio di un file WebM, e poi un tratto alla volta. */
+const read = async (name) => {
+  const data = new Uint8Array(await (await fetch(`/${name}.webm`)).arrayBuffer());
+  const places = [];
+  for (let at = 0; at < data.length - 4; at++) {
+    if (data[at] === 0x1f && data[at + 1] === 0x43 && data[at + 2] === 0xb6 && data[at + 3] === 0x75) places.push(at);
+  }
+  return [0, ...places].map((start, index) => data.subarray(start, places[index]));
+};
+const give = async (buffer, part) => {
+  const events = [];
+  for (const name of ["updatestart", "update"]) buffer["on" + name] = () => events.push(name);
+  buffer.appendBuffer(part);
+  check(buffer.updating, "non lavora");
+  throws("InvalidStateError", () => buffer.appendBuffer(part));
+  await once(buffer, "updateend");
+  check(!buffer.updating && events.join() === "updatestart,update", "eventi " + events);
+};
+const ranges = (list) => Array.from({ length: list.length }, (_, index) =>
+  `${list.start(index).toFixed(1)}-${list.end(index).toFixed(1)}`).join();
+
+(async () => {
+  check(MediaSource.isTypeSupported('video/webm; codecs="vp9"'), "VP9");
+  check(!MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"'), "H.264");
+  check(MediaSource.isTypeSupported('video/mp4;codecs="vp09.00.41.08";width="1920";height="1080"'), "VP9 in MP4");
+  const [small, large, sound] = await Promise.all(["pezzi-piccolo", "pezzi-grande", "pezzi-suono"].map(read));
+  const source = new MediaSource();
+  throws("InvalidStateError", () => source.addSourceBuffer("video/webm; codecs=vp9"));
+  check(source.readyState === "closed" && Number.isNaN(source.duration), "chiuso");
+  video.src = URL.createObjectURL(source);
+  await once(source, "sourceopen");
+  URL.revokeObjectURL(video.src);
+  throws("NotSupportedError", () => source.addSourceBuffer("video/mp4; codecs=avc1"));
+  throws("TypeError", () => source.addSourceBuffer(""));
+  const pictures = source.addSourceBuffer("video/webm; codecs=vp9");
+  const notes = source.addSourceBuffer("audio/webm; codecs=opus");
+  check(source.sourceBuffers.length === 2 && source.sourceBuffers[1] === notes, "elenco");
+  for (const part of sound) await give(notes, part);
+  for (const part of small.slice(0, 4)) await give(pictures, part);
+  if (video.readyState < 2) await once(video, "loadeddata");
+  check(Math.abs(video.duration - 4) < 0.1 && video.videoWidth === 320, `${video.duration} ${video.videoWidth}`);
+  check(ranges(notes.buffered) === "0.0-4.0" && ranges(video.buffered) === "0.0-1.6", ranges(video.buffered));
+  // L'ora della pagina è quella vera, non il tempo dall'accensione del computer.
+  const { timing, timeOrigin } = performance;
+  const moments = [timeOrigin + performance.now(), timing.navigationStart, timing.requestStart, timing.responseEnd, timing.domLoading];
+  check(moments.every((moment) => Math.abs(moment - Date.now()) < 60000), `ora: ${moments}`);
+  document.title = "Premi sul film";
+
+  await once(video, "click");
+  video.play();
+  await once(video, "playing");
+  document.title = "Suona";
+  // Un computer lento può fermarsi anche prima, per poi riprendere da solo.
+  do await once(video, "waiting"); while (video.currentTime < 1.3);
+  check(video.currentTime < 1.9 && video.readyState === 2, `attesa a ${video.currentTime}`);
+  document.title = "Attende";
+  // Un poco della stessa qualità, e poi l'altra da un'immagine chiave.
+  await new Promise((done) => setTimeout(done, 300));
+  for (const part of [small[4], large[0], large[3], large[4]]) await give(pictures, part);
+  if (video.readyState < 3) await once(video, "playing");
+  document.title = "Riprende";
+  // Il film sa di essere finito solo dopo aver mostrato tutto: la fine va detta lo stesso.
+  while (video.currentTime < 3.5 || video.readyState > 2) await new Promise((done) => setTimeout(done, 50));
+  source.endOfStream();
+  check(source.readyState === "ended", "non finito");
+  if (!video.ended) await once(video, "ended");
+  check(Math.abs(video.currentTime - 4) < 0.1 && video.videoWidth === 640, `fine a ${video.currentTime}, ${video.videoWidth}`);
+  check(ranges(video.buffered) === "0.0-4.0", ranges(video.buffered));
+
+  // Si salta mentre suona, e si dice di suonare a chi già suona: deve andare avanti lo stesso.
+  for (const [from, isPaused] of [[0.5, false], [2.6, false], [0.8, true]]) {
+    document.title = `Salta a ${from}`;
+    if (isPaused) video.pause();
+    video.currentTime = from;
+    video.play();
+    await once(video, "seeked");
+    video.play();
+    // Un computer lento ci mette di più, ma deve arrivarci.
+    for (let tries = 0; video.currentTime < from + 0.4; tries++) {
+      check(!video.paused && tries < 200, `dopo il salto a ${from} è a ${video.currentTime}`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  }
+  // Un salto alla fine, mentre suona, lo fa finire.
+  document.title = "Salta alla fine";
+  video.currentTime = video.duration;
+  await once(video, "ended");
+  check(video.paused && video.ended, "salto alla fine");
+  video.pause();
+  video.currentTime = 0.5;
+  await once(video, "seeked");
+  pictures.remove(1, Infinity);
+  await once(pictures, "updateend");
+  check(source.readyState === "open" && ranges(pictures.buffered) === "0.0-1.0", ranges(pictures.buffered));
+  pictures.abort();
+  pictures.appendBuffer(new Uint8Array(100));
+  await Promise.all([once(pictures, "error"), once(source, "sourceended"), once(video, "error")]);
+  video.removeAttribute("src");
+  video.load();
+  await once(source, "sourceclose");
+  check(source.sourceBuffers.length === 0, "consegne rimaste");
+  document.title = "Finito";
+})().catch((error) => { if (!document.title.startsWith("Errore")) document.title = "Errore: " + error; });
+</script>

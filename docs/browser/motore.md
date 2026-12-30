@@ -77,5 +77,5 @@ All'inizio di questa tappa la prima pagina ne richiedeva 117 e il clic 11. Il te
 ## Limiti
 
 - La cartella temporanea non ha un limite di spazio proprio.
-- Audio, video, schede video e stampa non sono disponibili.
+- Audio e video solo nei [formati liberi](nova-browser.md#audio-e-video). Schede video e stampa non sono disponibili.
 - Servo non è ancora completo: alcuni siti si vedono male, vedere lo [studio](studio-servo.md#siti-veri-su-linux). **Non è pronto per l'uso quotidiano.**

@@ -113,8 +113,9 @@ impl Relay {
     }
 }
 
-/// Numero che nessun programma ha.
+/// Numeri che nessun programma ha: di chi non c'è più, e del gestore stesso.
 const NOBODY: u32 = u32::MAX;
+pub(crate) const OWN: u32 = NOBODY - 1;
 
 enum Passed {
     Nothing,

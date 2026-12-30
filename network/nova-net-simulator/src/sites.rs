@@ -250,6 +250,8 @@ struct Request {
     host: String,
     path: String,
     cookie: String,
+    /// Da quale byte vuole il file, se lo dice.
+    from: Option<usize>,
     body: String,
     is_encrypted: bool,
 }
@@ -293,6 +295,10 @@ fn read_request<S: Read>(
         path: path.unwrap_or_default().into(),
         host: header("host").unwrap_or_default(),
         cookie: header("cookie").unwrap_or_default(),
+        from: header("range").and_then(|value| {
+            let from = value.strip_prefix("bytes=")?.strip_suffix('-')?;
+            from.parse().ok()
+        }),
         body,
         is_encrypted,
     }))
@@ -347,6 +353,36 @@ fn file(kind: &'static str, body: &[u8]) -> Response {
         body: body.into(),
         ..page("", "")
     }
+}
+
+/// Un file di cui si può chiedere solo la parte da un punto in poi.
+fn film(kind: &'static str, body: &[u8], request: &Request) -> Response {
+    let Some(from) = request.from.filter(|from| *from < body.len()) else {
+        return file(kind, body);
+    };
+    let (last, length) = (body.len() - 1, body.len());
+    let mut response = file(kind, &body[from..]);
+    response.status = "206 Partial Content";
+    response.header(&format!("Content-Range: bytes {from}-{last}/{length}"))
+}
+
+/// Silenzio senza compressione: 17 MB sono un minuto e mezzo.
+fn silence(seconds: u32) -> Vec<u8> {
+    const RATE: u32 = 48_000;
+    let length = RATE * 4 * seconds;
+    let mut wave = b"RIFF".to_vec();
+    wave.extend((length + 36).to_le_bytes());
+    wave.extend(b"WAVEfmt ");
+    // Senza compressione, due canali, 16 bit.
+    wave.extend(16_u32.to_le_bytes());
+    wave.extend([1, 0, 2, 0]);
+    wave.extend(RATE.to_le_bytes());
+    wave.extend((RATE * 4).to_le_bytes());
+    wave.extend([4, 0, 16, 0]);
+    wave.extend(b"data");
+    wave.extend(length.to_le_bytes());
+    wave.resize(wave.len() + length as usize, 0);
+    wave
 }
 
 fn go(status: &'static str, address: &str) -> Response {
@@ -436,6 +472,18 @@ fn talk<S: Read + Write>(mut stream: S, scheme: &str, seen: &Seen) -> io::Result
 /// Contenuto del file da scaricare.
 pub const RECEIPT: &[u8] = "<title>Pagina</title>\nGrazie. Hai speso 12 €.\n".as_bytes();
 
+/// Ogni secondo cambiano insieme colore e nota: rosso, verde, blu e bianco; 400, 800, 1600 e 3200 oscillazioni al secondo.
+const COLORS: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/colori.webm");
+/// Le stesse immagini da sole, in due misure, e il loro suono: per un sito che consegna il film a tratti.
+const SMALL: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi-piccolo.webm");
+const LARGE: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi-grande.webm");
+const TUNE: &[u8] = include_bytes!("../../../browser/nova-media/tests/file/pezzi-suono.webm");
+/// Come [`COLORS`], in 720p e per 64 secondi.
+const FILM: &[u8] = include_bytes!("../siti/minuto.webm");
+
+/// Un programma WebAssembly con una funzione, `somma`, che somma due numeri interi.
+const SUM: &[u8] = b"\0asm\x01\0\0\0\x01\x07\x01\x60\x02\x7f\x7f\x01\x7f\x03\x02\x01\0\x07\x09\x01\x05somma\0\0\x0a\x09\x01\x07\0\x20\0\x20\x01\x6a\x0b";
+
 fn respond(request: &Request) -> Response {
     let path = request.path.split('?').next().unwrap_or_default();
     let method = request.method.as_str();
@@ -473,6 +521,28 @@ fn respond(request: &Request) -> Response {
         (SHOP, _, "/icone") => page("Icone", include_str!("../siti/icone.html")),
         (SHOP, _, "/affollata") => page("Affollata", include_str!("../siti/affollata.html")),
         (SHOP, _, "/funzioni") => page("Funzioni", include_str!("../siti/funzioni.html")),
+        (SHOP, _, "/video" | "/breve") => page("Video", include_str!("../siti/video.html")),
+        (SHOP, _, "/comandi") => page("Comandi", include_str!("../siti/comandi.html")),
+        (SHOP, _, "/minuto.webm") => film("video/webm", FILM, request),
+        (SHOP, _, "/calcolo") => page("Calcola", include_str!("../siti/calcolo.html")),
+        (SHOP, _, "/calcolo-vietato") => {
+            let page = page("Vietato", include_str!("../siti/calcolo-vietato.html"));
+            page.header("Content-Security-Policy: script-src 'unsafe-inline'")
+        }
+        (SHOP, _, "/calcolo.js") => {
+            file("text/javascript", include_bytes!("../siti/calcolo.js"))
+        }
+        (SHOP, _, "/calcolo.wasm") => file("application/wasm", SUM),
+        (SHOP, _, "/lingua") => page("", include_str!("../siti/lingua.html")),
+        (SHOP, _, "/fuso") => page("", include_str!("../siti/fuso.html")),
+        (SHOP, _, "/pezzi") => page("", include_str!("../siti/pezzi.html")),
+        (SHOP, _, "/pezzi-piccolo.webm") => film("video/webm", SMALL, request),
+        (SHOP, _, "/pezzi-grande.webm") => film("video/webm", LARGE, request),
+        (SHOP, _, "/pezzi-suono.webm") => film("audio/webm", TUNE, request),
+        (SHOP, _, "/colori.webm") => film("video/webm", COLORS, request),
+        (SHOP, _, "/rovinato.webm") => film("video/webm", &[7; 5000], request),
+        (SHOP, _, "/lungo.wav") => film("audio/wav", &silence(90), request),
+        (SHOP, _, "/enorme.wav") => film("audio/wav", &silence(1000), request),
         // Anche da un altro sito, da cui la pagina non può prenderli.
         (_, _, "/disegni.svg") => file("image/svg+xml", include_bytes!("../siti/disegni.svg")),
         (SHOP, _, "/cerca") => page("Cerca", include_str!("../siti/cerca.html")),

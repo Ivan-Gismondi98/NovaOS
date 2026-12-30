@@ -184,7 +184,10 @@ pub(crate) fn boot(
             if matches!(script, Script::Store | Script::Search) {
                 network::start_repository(&work_dir.0)?;
             }
-            if matches!(script, Script::BrowserSites | Script::Craft(crafts::BRAVE)) {
+            if matches!(
+                script,
+                Script::BrowserSites | Script::BrowserVideo | Script::Craft(crafts::BRAVE)
+            ) {
                 network::start_sites(&work_dir.0)?;
             }
             if script == Script::BrowserHidden {
@@ -341,6 +344,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::FullMemory) => Some(desktop::check_full_memory),
         Devices::Desktop(Script::Browser) => Some(desktop::check_browser),
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
+        Devices::Desktop(Script::BrowserVideo) => Some(desktop::check_browser_video),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
         Devices::Desktop(Script::BrowserHidden) => Some(desktop::check_browser_hidden),
@@ -404,7 +408,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::Vault | Script::VaultCopy) => 60,
         // Un motore che non risponde, e le pagine di quello vero.
         Devices::Desktop(Script::BrowserFaults) => 90,
-        Devices::Desktop(Script::Browser | Script::BrowserSites) => 240,
+        Devices::Desktop(Script::Browser | Script::BrowserSites | Script::BrowserVideo) => 240,
         // Due utenti con molti comandi, e domande a cui si risponde dopo una pausa.
         Devices::Desktop(Script::Shell) => 40,
         // Python e git leggono molti file.
@@ -542,6 +546,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserHidden) => network::check_hidden(&work_dir.0)?,
         Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
+        Devices::Desktop(Script::BrowserVideo) => sound::check_video(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
         Devices::Desktop(Script::Quiet) => sound::check_silence(&work_dir.0)?,
         Devices::Desktop(Script::Voice | Script::SlowVoice) => {
@@ -688,7 +693,11 @@ fn start_in(
         command.env("ALSA_CONFIG_PATH", sound::configuration(directory));
     }
     let mut args = match arm64 {
-        Some((image, scenario)) => arm64::qemu_args(&firmware.code, &vars, log, image, scenario)?,
+        Some((image, scenario)) => {
+            let mut args = arm64::qemu_args(&firmware.code, &vars, log, image, scenario)?;
+            args.extend(device_args(scenario.devices, false, directory)?);
+            args
+        }
         None => qemu_args(accelerator, &firmware.code, &vars, log, image)?,
     };
     if let Some(socket) = &options.debugger {
@@ -898,6 +907,7 @@ fn qemu_args(
             | Devices::Desktop(
                 Script::Browser
                 | Script::BrowserSites
+                | Script::BrowserVideo
                 | Script::BrowserFaults
                 | Script::BrowserHistory
                 | Script::BrowserHidden
@@ -974,6 +984,7 @@ fn qemu_args(
         }
         args.extend(device_args(
             scenario.devices,
+            true,
             vars.parent().unwrap_or(vars),
         )?);
         args.push("-smp".into());
@@ -1038,10 +1049,15 @@ fn add_usb(
     }
 }
 
-fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Error> {
+/// `has_isolation` è falso se la macchina non ha un'unità che limita gli accessi dei dispositivi.
+fn device_args(
+    devices: Devices,
+    has_isolation: bool,
+    directory: &Path,
+) -> Result<Vec<OsString>, Error> {
     let mut args = Vec::new();
     let mut add = |option: &str, value: String| args.extend([option.into(), value.into()]);
-    if matches!(
+    let needs_isolation = matches!(
         devices,
         Devices::Isolated
             | Devices::Suspension
@@ -1103,7 +1119,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::Repaired
             | Devices::Blank(_)
             | Devices::Damaged(_)
-    ) {
+    );
+    if needs_isolation && has_isolation {
         // Va indicata prima dei dispositivi che controlla.
         add("-device", "intel-iommu,intremap=on".into());
     } else if devices == Devices::IsolatedByAmd {
@@ -1634,6 +1651,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Browser
                     | Script::BrowserSites
                     | Script::BrowserHidden
+                    | Script::BrowserVideo
                     | Script::Craft(crafts::BRAVE)
             )
             | Devices::Portable { .. }
@@ -1670,6 +1688,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                         | Script::Names
                         | Script::BrowserSites
                         | Script::BrowserHidden
+                        | Script::BrowserVideo
                         | Script::Craft(crafts::BRAVE)
                 )
             )
@@ -1800,6 +1819,7 @@ fn has_sound(devices: Devices) -> bool {
                     | Script::NaturalVoice
                     | Script::SlowVoice
                     | Script::Layout
+                    | Script::BrowserVideo
                     | Script::Suspension(_)
                     | Script::Vpn
                     | Script::Wifi

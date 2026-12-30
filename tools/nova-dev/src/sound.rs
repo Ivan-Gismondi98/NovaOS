@@ -464,6 +464,50 @@ impl PartialEq for Near {
     }
 }
 
+/// Oscillazioni al secondo delle note di `colori.webm`, una al secondo. Vedere `browser/nova-media`, `tests/prova.rs`.
+const NOTES: [usize; 4] = [400, 800, 1600, 3200];
+
+/// Il suono di un video deve uscire per intero e senza pause: quattro note di un secondo.
+pub(crate) fn check_video(directory: &Path) -> Result<(), Error> {
+    // Un cinquantesimo di secondo: la nota più bassa vi risale 8 volte.
+    const PART: usize = 960;
+    let played = read_played(directory)?;
+    let notes: Vec<Option<usize>> = played
+        .as_chunks::<PART>()
+        .0
+        .iter()
+        .map(|part| {
+            let ups = part.windows(2);
+            let ups = ups.filter(|pair| pair[0][0] < 0 && pair[1][0] >= 0).count();
+            NOTES.iter().position(|note| ups.abs_diff(note / 50) <= 1)
+        })
+        .collect();
+    // Il video è l'ultimo suono: prima c'è quello di avvio, che ha note simili.
+    let last = notes.iter().rposition(|note| *note == Some(3));
+    let end = last.map_or(0, |last| last + 1);
+    let notes = &notes[end.saturating_sub(200)..end];
+    let counts =
+        [0, 1, 2, 3].map(|note| notes.iter().filter(|other| **other == Some(note)).count());
+    // Nella parte in cui cambia la nota non si riconosce nessuna delle due.
+    let is_sorted = notes.iter().flatten().is_sorted();
+    if counts.iter().all(|count| (48..=51).contains(count)) && is_sorted {
+        return Ok(());
+    }
+    // Che cosa si è sentito, e per quante parti: `-` è il silenzio, o un passaggio.
+    let heard: Vec<String> = notes
+        .chunk_by(|a, b| a == b)
+        .map(|run| {
+            let name = run[0].map_or("-".into(), |note| NOTES[note].to_string());
+            format!("{name}:{}", run.len())
+        })
+        .collect();
+    Err(format!(
+        "suono del video: note di {counts:?} parti su 50: {}",
+        heard.join(" ")
+    )
+    .into())
+}
+
 /// Il film che Brave mostra ha una nota sola, un la: si deve sentire per almeno un secondo. In emulazione si interrompe,
 /// quindi conta quante volte al secondo il suono sale sopra lo zero in ogni decimo.
 pub(crate) fn check_film(directory: &Path) -> Result<(), Error> {

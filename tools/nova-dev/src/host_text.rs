@@ -2,12 +2,13 @@
 //! `nova-host-text`.
 //!
 //! In WSL gli appunti sono quelli di Windows, letti e scritti da un PowerShell che resta aperto. Si leggono solo quando
-//! l'utente incolla in NOVA OS.
+//! l'utente incolla in NOVA OS. Se quel PowerShell si ferma, se ne avvia un altro.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,7 +21,8 @@ use crate::vm::option_value;
 
 const POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 /// Legge un comando per riga e risponde con una riga. Il testo passa in base64, così non dipende dalla codifica della
-/// console. Il numero di Windows cambia a ogni copia, e dice se c'è qualcosa che NOVA OS non conosce.
+/// console. Il numero di Windows cambia a ogni copia, e dice se c'è qualcosa che NOVA OS non conosce: ogni risposta
+/// comincia con l'ultimo visto, così un altro PowerShell può continuare da lì.
 const PROGRAM: &str = r#"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -28,7 +30,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $user = Add-Type -PassThru -Namespace Nova -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();'
 $board = [System.Windows.Forms.Clipboard]
 $utf8 = New-Object System.Text.UTF8Encoding $false
-$seen = $null
+$seen = VISTO
 [Console]::Out.WriteLine('pronto')
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     $answer = 'fatto'
@@ -54,12 +56,14 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     } catch {
         $answer = 'errore'
     }
-    [Console]::Out.WriteLine($answer)
+    [Console]::Out.WriteLine("$seen $answer")
 }
 "#;
 
 /// Risposta a un comando non riuscito.
 const FAILED: &str = "errore";
+/// Un programma può tenere occupati gli appunti, e PowerShell impiega qualche secondo a partire.
+const PATIENCE: Duration = Duration::from_secs(15);
 
 /// Gli appunti di un computer.
 pub(crate) trait Clipboard {
@@ -189,33 +193,37 @@ fn unescape(text: &[u8]) -> Option<String> {
     String::from_utf8(plain).ok()
 }
 
-/// Gli appunti di Windows, visti da WSL.
-pub(crate) struct Windows {
+/// Un PowerShell in attesa di comandi.
+struct Session {
     process: Child,
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    /// Le righe che scrive. Le legge un altro thread, così non si aspettano per sempre.
+    lines: Receiver<String>,
     is_ready: bool,
 }
 
-impl Windows {
-    /// Assente fuori da WSL, o se l'utente ha tolto a Linux i programmi di Windows.
-    pub(crate) fn start() -> Option<Self> {
-        let program = PROGRAM.replace("LIMITE", &MAX_TEXT.to_string());
-        let program: Vec<u8> = program.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut process = Command::new(POWERSHELL)
-            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-STA"])
-            .args(["-EncodedCommand", &encode(&program)])
+impl Session {
+    fn start(mut command: Command) -> Option<Self> {
+        let mut process = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            // Una cartella di Linux non è valida per Windows.
-            .current_dir("/mnt/c")
             .spawn()
             .ok()?;
+        let input = process.stdin.take()?;
+        let output = BufReader::new(process.stdout.take()?);
+        let (sender, lines) = mpsc::channel();
+        thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
         Some(Self {
-            input: process.stdin.take()?,
-            output: BufReader::new(process.stdout.take()?),
             process,
+            input,
+            lines,
             is_ready: false,
         })
     }
@@ -223,7 +231,7 @@ impl Windows {
     fn ask(&mut self, request: &str) -> Result<String, Error> {
         if !self.is_ready {
             if self.read()? != "pronto" {
-                return Err("PowerShell non risponde".into());
+                return Err("PowerShell non è partito".into());
             }
             self.is_ready = true;
         }
@@ -232,25 +240,96 @@ impl Windows {
     }
 
     fn read(&mut self) -> Result<String, Error> {
-        let mut line = String::new();
-        if self.output.read_line(&mut line)? == 0 {
-            return Err("PowerShell è terminato".into());
+        match self.lines.recv_timeout(PATIENCE) {
+            Ok(line) => Ok(line.trim_end().into()),
+            Err(RecvTimeoutError::Timeout) => Err("PowerShell non risponde".into()),
+            Err(RecvTimeoutError::Disconnected) => {
+                let status = self.process.wait()?;
+                Err(format!("PowerShell è terminato: {status}").into())
+            }
         }
-        Ok(line.trim_end().into())
     }
 }
 
-impl Drop for Windows {
+impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
 }
 
+/// Gli appunti di Windows, visti da WSL.
+pub(crate) struct Windows {
+    /// Assente se si è fermato: ne parte un altro alla prossima richiesta.
+    session: Option<Session>,
+    /// Ultimo numero visto degli appunti di Windows.
+    seen: Option<u32>,
+    /// Comando che avvia PowerShell, dopo questo numero.
+    command: fn(Option<u32>) -> Command,
+}
+
+impl Windows {
+    /// Assente fuori da WSL, o se l'utente ha tolto a Linux i programmi di Windows.
+    pub(crate) fn start() -> Option<Self> {
+        Self::with(powershell)
+    }
+
+    fn with(command: fn(Option<u32>) -> Command) -> Option<Self> {
+        Some(Self {
+            session: Some(Session::start(command(None))?),
+            seen: None,
+            command,
+        })
+    }
+
+    /// Se PowerShell si è fermato riprova una volta con un altro. Un guasto non toglie gli appunti alle volte successive.
+    fn ask(&mut self, request: &str) -> String {
+        for _ in 0..2 {
+            if self.session.is_none() {
+                self.session = Session::start((self.command)(self.seen));
+            }
+            let Some(session) = &mut self.session else {
+                eprintln!("Appunti di Windows: PowerShell non parte.");
+                break;
+            };
+            let answer = session.ask(request).and_then(|answer| {
+                let (seen, answer) = answer.split_once(' ').ok_or("risposta errata")?;
+                Ok((seen.parse().ok(), answer.to_owned()))
+            });
+            match answer {
+                Ok((seen, answer)) => {
+                    self.seen = seen;
+                    return answer;
+                }
+                Err(error) => {
+                    eprintln!("Appunti di Windows: {error}. Ne avvio un altro.");
+                    self.session = None;
+                }
+            }
+        }
+        FAILED.into()
+    }
+}
+
+fn powershell(seen: Option<u32>) -> Command {
+    let seen = seen.map_or("$null".into(), |seen| seen.to_string());
+    let program = PROGRAM
+        .replace("LIMITE", &MAX_TEXT.to_string())
+        .replace("VISTO", &seen);
+    let program: Vec<u8> = program.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut command = Command::new(POWERSHELL);
+    command
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-STA"])
+        .args(["-EncodedCommand", &encode(&program)])
+        // Una cartella di Linux non è valida per Windows.
+        .current_dir("/mnt/c");
+    command
+}
+
 impl Clipboard for Windows {
     fn copy(&mut self, text: &str) -> Result<(), Error> {
         let text = text.replace('\n', "\r\n");
-        let answer = self.ask(&format!("copia {}", encode(text.as_bytes())))?;
+        let answer = self.ask(&format!("copia {}", encode(text.as_bytes())));
         // Un altro programma può tenere occupati gli appunti a lungo: il testo resta quello di prima.
         if answer == FAILED {
             eprintln!("Windows non ha accettato il testo copiato in NOVA OS: copialo di nuovo.");
@@ -259,12 +338,12 @@ impl Clipboard for Windows {
     }
 
     fn mark_seen(&mut self) -> Result<(), Error> {
-        self.ask("visto")?;
+        self.ask("visto");
         Ok(())
     }
 
     fn new_text(&mut self) -> Result<Option<String>, Error> {
-        let answer = self.ask("chiedi")?;
+        let answer = self.ask("chiedi");
         if answer == FAILED {
             eprintln!("Windows non ha consegnato i suoi appunti a NOVA OS: incolla di nuovo.");
         }
@@ -466,6 +545,37 @@ mod tests {
         assert_eq!(decode("Zm9*"), None);
     }
 
+    /// Un PowerShell finto, che si ferma dopo ogni risposta e riparte dal numero che riceve.
+    fn brief(seen: Option<u32>) -> Command {
+        let mut command = Command::new("sh");
+        let number = seen.unwrap_or(0) + 1;
+        command.args(["-c", "echo pronto; read line; echo \"$0 testo YQ==\""]);
+        command.arg(number.to_string());
+        command
+    }
+
+    #[test]
+    fn a_stopped_powershell_is_replaced() {
+        let mut windows = Windows::with(brief).unwrap();
+        for number in 1..=3 {
+            assert_eq!(windows.new_text().unwrap().as_deref(), Some("a"));
+            assert_eq!(windows.seen, Some(number));
+        }
+    }
+
+    #[test]
+    fn a_powershell_that_never_starts_does_not_end_the_sharing() {
+        let mut windows = Windows::with(|_| Command::new("true")).unwrap();
+        let mut received = Vec::new();
+        serve(
+            &b"chiedi 1\nvisto\nchiedi 2\n"[..],
+            &mut received,
+            &mut windows,
+        )
+        .unwrap();
+        assert_eq!(received, b"uguale 1\nuguale 2\n");
+    }
+
     /// Da eseguire a mano in WSL. Non cambia gli appunti di Windows.
     #[test]
     #[ignore = "richiede Windows"]
@@ -473,7 +583,7 @@ mod tests {
         let started = Instant::now();
         let mut windows = Windows::start().unwrap();
         // Ci può essere di tutto, anche un'immagine.
-        assert_ne!(windows.ask("chiedi").unwrap(), FAILED);
+        assert_ne!(windows.ask("chiedi"), FAILED);
         println!("pronto dopo {:?}", started.elapsed());
         let started = Instant::now();
         assert_eq!(windows.new_text().unwrap(), None);

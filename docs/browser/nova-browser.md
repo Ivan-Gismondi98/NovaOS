@@ -20,7 +20,7 @@ Alla prima apertura NOVA OS chiede se il browser può usare la rete. La pagina i
 | Indietro e avanti | Prime due frecce | Alt+Sinistra e Alt+Destra |
 | Ricaricare o interrompere | Terzo pulsante | F5, Esc |
 | Scorrere | Rotellina, o un dito sulla pagina | Frecce, Pag su e Pag giù |
-| Copiare e incollare | | Ctrl+C, Ctrl+X e Ctrl+V |
+| Copiare e incollare, anche nei riquadri in cui si scrivono i messaggi | | Ctrl+C, Ctrl+X e Ctrl+V |
 | Aprire e chiudere una scheda | «Nuova scheda», e la croce accanto al titolo | Ctrl+T e Ctrl+W |
 | Cambiare scheda | Clic sul titolo | Ctrl+Tab e Ctrl+Maiusc+Tab, oppure Ctrl+Pag giù e Ctrl+Pag su |
 | Aggiungere la pagina ai preferiti, o toglierla | Stella accanto all'indirizzo | Ctrl+D |
@@ -78,9 +78,19 @@ Ctrl+F apre un riquadro in alto a destra. Mentre si scrive, la pagina va al prim
 *Schermate reali in QEMU, affiancate.*
 
 - **Motore di ricerca:** DuckDuckGo, Google, Bing, Brave Search, Startpage, Ecosia o Qwant. Vale da subito, e resta per la volta successiva.
+- **Lingua e schermo:** se un sito non sceglie una lingua, date e numeri sono in italiano. Alla domanda su quanto è grande lo schermo, il browser risponde con la misura della pagina: quella vera aiuterebbe i siti a riconoscere il computer.
+- **Ora dei siti:** le pagine usano il fuso orario scelto nelle Impostazioni. Se lo cambi, il browser lo usa dalla prossima apertura.
 - **Restare nei siti:** i cookie con una scadenza restano dopo la chiusura, cifrati sul disco. Quelli senza finiscono con la finestra: molti siti danno una scadenza all'accesso solo se scegli «Ricordami». Si può spegnere, e allora si eliminano subito dal disco: vedere la [decisione 0309](../decisions/0309-conservare-i-cookie.md).
 - **Dati dei siti:** cookie, dati salvati dalle pagine e copie di pagine e immagini (cache), ciascuno con il suo interruttore. Si eliminano per tutti i siti o per uno solo dell'elenco, senza chiudere le schede. Le copie si eliminano solo tutte insieme.
 - **Notifiche:** i siti che hai accettato o rifiutato. Da qui si cambia idea.
+
+### Audio e video
+
+Il browser riproduce i video VP9 e i suoni Opus, Vorbis, FLAC, MP3 e WAV, in file WebM, MP4 e Ogg. Sono formati che si usano senza pagare licenze: H.264 e AAC, che le richiedono, restano esclusi. Si può mettere in pausa, saltare a un altro punto e riascoltare, con i comandi della pagina o, se li chiede al browser, con pausa, barra del tempo e volume disegnati da questo.
+
+Un video con il suono parte solo dopo un tuo clic o un tasto nella pagina. Il suono segue il volume del sistema.
+
+Molti siti, tra cui YouTube, non danno un file: la pagina consegna il film a tratti e sceglie la qualità secondo la rete. Il browser accetta VP9, Opus e Vorbis in WebM, e VP9 e Opus in MP4, fino a 1920x1080 a 30 immagini al secondo o 1280x720 a 60. Se un tratto tarda, il film attende e riprende da dov'era. Mentre un film va, ogni 20 secondi il registro dice quante immagini ha mostrato, senza dire quale sia. Scelte e limiti: decisioni [0324](../decisions/0324-audio-e-video.md) e [0325](../decisions/0325-film-a-tratti.md).
 
 ### Notifiche dei siti
 
@@ -121,6 +131,7 @@ Un'applicazione può avviare un motore solo se il suo [manifesto](../apps/pacche
 cargo nova engine --test
 cargo nova run --scenario browser --timeout 420
 cargo nova run --scenario browser-siti --timeout 420
+cargo nova run --scenario browser-video --timeout 420
 ```
 
 Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Preparare il pacchetto](motore.md#preparare-il-pacchetto).
@@ -138,6 +149,8 @@ Il primo comando prepara `target/nova/motore/nova-browser.nova`: vedere [Prepara
 | Un sito che legge i dati di un altro, che invia un modulo a suo nome, che mostra immagini di un inserzionista, che cerca il router | Scenario `browser-siti` |
 | Schede aperte, scelte e chiuse, anche da una pagina e con la tastiera; la pagina di prima è rimasta com'era | Scenario `browser-siti` |
 | Notifica di un sito, dopo la domanda; altro motore di ricerca; dati di tutti i siti eliminati, e l'accesso non c'è più | Scenario `browser-siti` |
+| Un film che la pagina consegna a tratti: attende, riprende e cambia qualità. Poi un video con quattro colori e quattro note: le immagini si vedono, e il suono esce dalla scheda audio senza pause | Scenario `browser-video` |
+| Video 720p a 30 immagini al secondo: differenza tra suono e immagini, pausa, salto, fine e ripartenza; i comandi del browser; file rovinato, mancante o in un formato escluso | Esempio `siti` |
 | Testo cercato in una pagina | Scenario `browser`, esempio `siti` |
 | Pagina ingrandita e riportata com'era | Scenario `browser` |
 | Schermo che cresce, o si ruota, dopo l'avvio del motore: la pagina lo riempie | `browser/nova-browser`, prove |
@@ -221,7 +234,7 @@ Provati ancora nella notte del 29 dicembre 2026, nello stesso modo e su più ape
 | github.com | La pagina di un progetto si vede bene. **La pagina iniziale resta vuota al centro** |
 | reddit.com | Si vede bene, icone comprese |
 | repubblica.it | Il riquadro sui cookie resta tagliato: dipende dalle regole del sito |
-| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. **I video non partono**: il browser non ha ancora audio e video |
+| youtube.com | Dal 29 dicembre la ricerca mostra i risultati, con anteprime e icone. Dalla sera, su GhismoPC, vanno anche i video dentro a NOVA OS: tre, uno per più di 3 minuti, con suono continuo. Le immagini sono da 7 a 26 al secondo, secondo quanto è occupato il computer |
 | taleteweb.it | Si vede bene. Una volta su sette non è arrivato un carattere del sito |
 | corriere.it, youtube.com | Come prima |
 
@@ -267,11 +280,11 @@ Il disegno senza scheda video occupa quasi tutto questo tempo, che cresce con la
 - Una maschera (`mask-image`) vale solo per un colore pieno dietro a una sola immagine, cioè per le icone; negli altri casi il contenuto si vede intero.
 - Il testo sfumato (`background-clip: text`) è disegnato a strisce sottili, e con le sfumature rotonde ha un colore solo. Con un'immagine come sfondo resta invisibile.
 - I puntini di un testo che non ci sta (`text-overflow: ellipsis`) compaiono solo nelle scritture da sinistra a destra.
-- Le regole CSS con `@container` e le colonne di testo non valgono. Mancano WebAssembly e la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md).
+- Le regole CSS con `@container` e le colonne di testo non valgono. Manca la grafica 3D delle pagine: vedere la [decisione 0308](../decisions/0308-funzioni-mancanti.md). WebAssembly c'è, ma con un interprete: i programmi pesanti vanno a rilento. Vedere la [decisione 0329](../decisions/0329-webassembly.md).
 - Una voce aggiunta in mezzo a un elenco numerato non corregge i numeri di quelle seguenti.
 - Alcuni siti si vedono male, o rifiutano un browser che non conoscono: vedere [Siti veri](#siti-veri).
 - Il permesso si chiede all'apertura, non al primo sito.
-- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano una finestra che non ricordi nulla, stampa, audio e video.
+- Una sola finestra. Una scheda non si sposta e non si stacca. I preferiti non hanno cartelle e non si riordinano. Mancano una finestra che non ricordi nulla e la stampa.
 - Non si scaricano i file preparati da una pagina con JavaScript, né quelli oltre i 64 MB. Nulla controlla se un file è dannoso.
 - Interrompere il caricamento di una pagina ferma anche quello delle altre schede.
 - Una pagina che chiede le notifiche senza un clic riceve un rifiuto, e deve essere ricaricata per chiederle di nuovo. L'immagine di una notifica non si vede.

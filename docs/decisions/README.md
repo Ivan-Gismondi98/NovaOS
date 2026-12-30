@@ -474,9 +474,12 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0321](0321-scegliere-un-file-nei-programmi-linux.md) | Scegliere un file nei programmi per Linux | Da rivedere |
 | [0322](0322-portale-per-scegliere-un-file.md) | Il portale di Linux per scegliere un file | Da rivedere |
 | [0323](0323-programmi-che-collaborano.md) | Programmi che collaborano: messaggi con file, memoria e attese in comune | Da rivedere |
+| [0324](0324-audio-e-video.md) | Audio e video in NOVA Browser | Prima tappa approvata, dettagli da rivedere |
+| [0325](0325-film-a-tratti.md) | Film consegnati a tratti dai siti, come YouTube | Approvata, dettagli da rivedere |
 | [0326](0326-file-osservati-sveglie-e-prese.md) | File osservati, sveglie, prese con un nome e scelta di una cartella per i programmi Linux | Da rivedere |
 | [0327](0327-codice-in-comune-tra-i-processi.md) | Codice in comune tra i processi di un programma Linux | Da rivedere |
 | [0328](0328-terminali-creati-dai-programmi-linux.md) | Terminali creati dai programmi Linux | Da rivedere |
+| [0329](0329-webassembly.md) | WebAssembly nelle pagine, con un interprete in Rust | Approvata, dettagli da rivedere |
 | [0330](0330-programmi-con-molti-thread.md) | Programmi con molti thread: limiti, ora e risvegli | Da rivedere |
 | [0331](0331-volume-del-sistema-controllato.md) | Volume del sistema controllato mentre si legge, con impronte legate alla configurazione di avvio | Da rivedere |
 | [0332](0332-file-che-sopravvivono-al-servizio.md) | File aperti che sopravvivono al servizio dei file, con canali e stato conservati da chi lo avvia | Da rivedere |
@@ -486,15 +489,18 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0336](0336-rinuncia-ai-permessi.md) | Un processo può rinunciare per sempre ai propri permessi | Da rivedere |
 | [0337](0337-recinto-dei-programmi-linux.md) | I programmi per Linux possono chiudere i propri processi in un recinto | Da rivedere |
 | [0338](0338-brave.md) | Brave nella versione ufficiale per Linux | Da rivedere |
+| [0339](0339-immagini-che-seguono-il-suono.md) | Le immagini di un film seguono il suono poco per volta | Da rivedere |
 | [0340](0340-installazioni-insieme.md) | Più applicazioni si installano insieme | Da rivedere |
 | [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |
 | [0342](0342-ai-locale.md) | Un modello linguistico locale, in un programma senza permessi | Da rivedere |
 | [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0347](0347-programmi-su-arm64.md) | Programmi isolati e difese dall'esecuzione speculativa su ARM64 | Da rivedere |
+| [0348](0348-interrupt-dei-dispositivi-su-arm64.md) | Interrupt dei dispositivi su ARM64 | Da rivedere |
+| [0349](0349-driver-su-arm64.md) | Driver su ARM64 | Da rivedere |
 | [0351](0351-prove-su-un-computer-vero.md) | Prove su un computer vero dalla chiavetta, che contiene anche NOVA Browser | Da rivedere |
-| [0346](0346-profili-gaming-creative-e-development.md) | Profili Gaming, Creative e Development | Da rivedere |
 | [0352](0352-cronologia-del-browser.md) | Cronologia di NOVA Browser, cifrata, per 30 giorni | Da rivedere |
 | [0353](0353-wifi-802-11n.md) | Wi-Fi: velocità di 802.11n, con i gruppi di messaggi rimessi in ordine dopo la decifratura | Da rivedere |
 | [0354](0354-disco-cifrato-luks2.md) | Disco cifrato nel formato LUKS2 | Piano approvato, dettagli da rivedere |
 | [0355](0355-chiave-del-disco-in-un-processo.md) | La chiave del disco in un processo a parte | Piano approvato, dettagli da rivedere |
+| [0356](0356-pagine-gia-usate.md) | Le pagine già usate si riassegnano per prime | Da rivedere |
 | [0360](0360-nome-del-sito-nascosto.md) | Nome del sito nascosto a chi osserva la rete, se il sito lo permette | Da rivedere |

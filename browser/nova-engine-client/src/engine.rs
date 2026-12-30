@@ -1,5 +1,6 @@
 //! Processo del motore.
 
+use std::env;
 use std::fs;
 use std::io;
 use std::mem::ManuallyDrop;
@@ -9,13 +10,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
 use std::time::Duration;
 
-use nova_engine_protocol::{Command, Event, Request, Size};
+use nova_engine_protocol::{Command, Event, Size};
 use nova_linux_abi::SHARED_SERVICE;
 use nova_rt::Rights;
 use nova_rt::ipc::{Event as Signal, Handle};
 use nova_rt::memory::{Mapping, SharedMemory};
 
-use crate::link::{Broken, Link, Replies};
+use crate::link::{Broken, Link, Outside, Replies};
 
 /// Ciò che serve ai programmi per Linux, e chi li esegue.
 const COMPATIBILITY: &str = "/programmi/compatibilita";
@@ -29,6 +30,9 @@ const THREADS: NonZero<u32> = NonZero::new(96).unwrap();
 pub const MEMORY: u64 = 5 << 29;
 /// Attesa più lunga di una risposta. La prima immagine richiede molti secondi, durante i quali il motore non risponde.
 pub const LIMIT: Duration = Duration::from_secs(120);
+
+/// Variabile con il nome del fuso orario, come in Linux.
+const ZONE: &str = "TZ";
 
 /// Dove sta il motore.
 #[derive(Clone, Debug)]
@@ -69,7 +73,7 @@ fn shared(length: usize) -> io::Result<(Mapping, SharedMemory)> {
 impl Engine {
     /// Avvia il motore con una pagina vuota di dimensione `size`. Nessuna immagine può essere più grande di `largest`.
     /// Per `connect` vedere [`Link::new`].
-    pub fn start<N: FnMut(u32, Request) + Send + 'static>(
+    pub fn start<N: Outside>(
         place: &Place,
         size: Size,
         largest: Size,
@@ -94,6 +98,8 @@ impl Engine {
             // I programmi con cui disegna si preparano a ogni avvio: ottimizzarli costa più di quanto fa risparmiare.
             .env("GALLIVM_PERF", "nopt")
             .current_dir("/")
+            // Il fuso orario dell'utente, che chi avvia il browser gli ha dato: le pagine mostrano la sua ora.
+            .envs(env::var_os(ZONE).map(|zone| (ZONE, zone)))
             .many_threads(THREADS)
             .share_memory(place.memory.min(MEMORY))
             .stdin(Stdio::piped())

@@ -1,0 +1,10 @@
+<!-- Date e numeri nella lingua dell'utente, anche in un programma in secondo piano, e uno schermo grande come la pagina. -->
+<script>
+const write = () => `${new Date(2026, 0, 5).toLocaleDateString()} ${(12345.6).toLocaleString()}`;
+const code = new Blob([`postMessage((${write})())`], { type: "text/javascript" });
+new Worker(URL.createObjectURL(code)).onmessage = ({ data }) => {
+  const is_same = data === write();
+  const is_big = screen.width === innerWidth && screen.availHeight === innerHeight && innerWidth > 0;
+  document.title = `Lingua ${navigator.language} ${data} ${is_same} ${is_big}`;
+};
+</script>

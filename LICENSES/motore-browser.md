@@ -253,6 +253,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `etagere` | 0.2.15 | MIT OR Apache-2.0 | https://github.com/nical/etagere |
 | `euclid` | 0.22.14 | MIT OR Apache-2.0 | https://github.com/servo/euclid |
 | `exr` | 1.74.3 | BSD-3-Clause | https://github.com/johannesvollmer/exrs |
+| `extended` | 0.1.0 | MIT | https://github.com/depp/extended-rs |
 | `fallible-iterator` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/sfackler/rust-fallible-iterator |
 | `fallible-streaming-iterator` | 0.1.9 | MIT OR Apache-2.0 | https://github.com/sfackler/fallible-streaming-iterator |
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/fastrand |
@@ -409,6 +410,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `khronos_api` | 3.1.0 | Apache-2.0 | https://github.com/brendanzab/gl-rs/ |
 | `kurbo` | 0.13.2 | Apache-2.0 OR MIT | https://github.com/linebender/kurbo |
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
+| `leb128fmt` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/bluk/leb128fmt |
 | `lebe` | 0.5.3 | BSD-3-Clause | https://github.com/johannesvollmer/lebe |
 | `libc` | 0.2.192 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | `libfuzzer-sys` | 0.4.13 | (MIT OR Apache-2.0) AND NCSA | https://github.com/rust-fuzz/libfuzzer |
@@ -426,6 +428,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `malloc_buf` | 0.0.6 | MIT | https://github.com/SSheldon/malloc_buf |
 | `malloc_size_of_derive` | 0.1.3 | MIT OR Apache-2.0 | https://github.com/bholley/malloc_size_of_derive |
 | `markup5ever` | 0.40.0 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
+| `matrixmultiply` | 0.3.11 | MIT OR Apache-2.0 | https://github.com/bluss/matrixmultiply/ |
 | `maybe-rayon` | 0.1.1 | MIT | https://github.com/shssoichiro/maybe-rayon |
 | `memchr` | 2.8.4 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
 | `memmap2` | 0.9.12 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/memmap2-rs |
@@ -458,12 +461,16 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `multiversion-macros` | 0.8.1 | MIT OR Apache-2.0 | https://github.com/calebzulawski/multiversion |
 | `multiversion-macros` | 0.9.2 | MIT OR Apache-2.0 | https://github.com/calebzulawski/multiversion |
 | `multiversion_no_op` | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/multiversion_no_op |
+| `ndarray` | 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-ndarray/ndarray |
 | `new_debug_unreachable` | 1.0.6 | MIT | https://github.com/mbrubeck/rust-debug-unreachable |
 | `no_std_io2` | 0.9.4 | Apache-2.0 OR MIT | https://github.com/wcampbell0x2a/no-std-io2 |
 | `nom` | 7.1.3 | MIT | https://github.com/Geal/nom |
 | `nom` | 8.0.0 | MIT | https://github.com/rust-bakery/nom |
 | `nom-language` | 0.1.0 | MIT | https://github.com/rust-bakery/nom |
 | `nom-rfc8288` | 0.4.0 | MIT OR Apache-2.0 | https://github.com/mishazharov/nom-rfc8288 |
+| `non-empty-iter` | 0.3.1 | MIT | https://github.com/nekitdev/non-empty-iter |
+| `non-empty-slice` | 0.6.0 | MIT | https://github.com/nekitdev/non-empty-slice |
+| `non-zero-size` | 0.2.0 | MIT | https://github.com/nekitdev/non-zero-size |
 | `noop_proc_macro` | 0.3.0 | MIT | https://github.com/lu-zero/noop_proc_macro |
 | `num-bigint` | 0.4.8 | MIT OR Apache-2.0 | https://github.com/rust-num/num-bigint |
 | `num-complex` | 0.4.6 | MIT OR Apache-2.0 | https://github.com/rust-num/num-complex |
@@ -499,6 +506,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `once_cell_polyfill` | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/once_cell_polyfill |
 | `openssl-probe` | 0.2.2 | MIT OR Apache-2.0 | https://github.com/rustls/openssl-probe |
 | `ordered-channel` | 1.2.0 | MIT OR Apache-2.0 | https://gitlab.com/kornelski/ordered-channel |
+| `ownership` | 0.3.0 | MIT | https://github.com/nekitdev/ownership |
 | `p256` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
 | `p384` | 0.14.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
 | `p521` | 0.14.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/elliptic-curves |
@@ -563,6 +571,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `rav1e` | 0.8.1 | BSD-2-Clause | https://github.com/xiph/rav1e/ |
 | `ravif` | 0.13.0 | BSD-3-Clause | https://github.com/kornelski/cavif-rs |
 | `raw-window-handle` | 0.6.2 | MIT OR Apache-2.0 OR Zlib | https://github.com/rust-windowing/raw-window-handle |
+| `rawpointer` | 0.2.1 | MIT OR Apache-2.0 | https://github.com/bluss/rawpointer/ |
 | `rayon` | 1.12.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | `rayon-core` | 1.13.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | `read-fonts` | 0.41.0 | MIT OR Apache-2.0 | https://github.com/googlefonts/fontations |
@@ -573,6 +582,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `ref-cast-impl` | 1.0.27 | MIT OR Apache-2.0 | https://github.com/dtolnay/ref-cast |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-automata` | 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| `regex-lite` | 0.1.9 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `resvg` | 0.50.0 | Apache-2.0 OR MIT | https://github.com/linebender/resvg |
 | `rfc6979` | 0.6.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/signatures |
@@ -584,6 +594,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `rtsan-standalone` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
 | `rtsan-standalone-macros` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
 | `rtsan-standalone-sys` | 0.3.0 | Apache-2.0 | https://github.com/realtime-sanitizer/rtsan-standalone-rs |
+| `ruopus` | 0.2.0 | MIT | https://github.com/jmg049/ruopus |
 | `rusqlite` | 0.38.0 | MIT | https://github.com/rusqlite/rusqlite |
 | `rustc-demangle` | 0.1.28 | MIT OR Apache-2.0 | https://github.com/rust-lang/rustc-demangle |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
@@ -597,6 +608,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `rustls-platform-verifier-android` | 0.2.0 | MIT OR Apache-2.0 | https://github.com/rustls/rustls-platform-verifier |
 | `rustls-webpki` | 0.103.17 | ISC | https://github.com/rustls/webpki |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | https://github.com/dtolnay/rustversion |
+| `rusty_vp9` | 0.4.0 | Apache-2.0 | https://github.com/Remade-With-Rust/remade_ffmpeg_rs |
 | `ryu` | 1.0.23 | Apache-2.0 OR BSL-1.0 | https://github.com/dtolnay/ryu |
 | `same-file` | 1.0.6 | Unlicense OR MIT | https://github.com/BurntSushi/same-file |
 | `schannel` | 0.1.31 | MIT | https://github.com/steffengy/schannel-rs |
@@ -702,7 +714,9 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `smallbitvec` | 2.6.1 | MIT OR Apache-2.0 | https://github.com/servo/smallbitvec |
 | `smallvec` | 1.16.7 | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
 | `socket2` | 0.6.7 | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
+| `spectrograms` | 2.3.0 | MIT | https://github.com/jmg049/Spectrograms |
 | `speexdsp-resampler` | 0.1.0 | BSD-3-Clause | https://github.com/rust-av/speexdsp-rs |
+| `spin` | 0.9.9 | MIT | https://github.com/mvdnes/spin-rs.git |
 | `spki` | 0.8.1 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `sqlite-wasm-rs` | 0.5.5 | MIT | https://github.com/Spxg/sqlite-wasm-rs |
@@ -711,6 +725,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `strck` | 1.0.0 | MIT | https://github.com/QnnOkabayashi/strck |
 | `strength_reduce` | 0.2.4 | MIT OR Apache-2.0 | http://github.com/ejmahler/strength_reduce |
 | `strict-num` | 0.1.1 | MIT | https://github.com/RazrFalcon/strict-num |
+| `string-interner` | 0.19.0 | MIT OR Apache-2.0 | https://github.com/robbepop/string-interner |
 | `string_cache` | 0.11.0 | MIT OR Apache-2.0 | https://github.com/servo/string-cache |
 | `string_cache_codegen` | 0.11.2 | MIT OR Apache-2.0 | https://github.com/servo/string-cache |
 | `strsim` | 0.11.1 | MIT | https://github.com/rapidfuzz/strsim-rs |
@@ -728,6 +743,18 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `svg_fmt` | 0.4.5 | MIT OR Apache-2.0 | https://github.com/nical/rust_debug |
 | `svgtypes` | 0.16.2 | Apache-2.0 OR MIT | https://github.com/linebender/svgtypes |
 | `swapper` | 0.1.0 | MPL-2.0 | https://github.com/asajeffrey/swapper |
+| `symphonia` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-bundle-flac` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-bundle-mp3` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-pcm` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-vorbis` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-common` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-core` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-isomp4` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-mkv` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-ogg` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-riff` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
+| `symphonia-metadata` | 0.6.1 | MPL-2.0 | https://github.com/pdeljanov/Symphonia |
 | `syn` | 2.0.119 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `syn` | 3.0.12 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `sync_wrapper` | 1.0.3 | Apache-2.0 | https://github.com/Actyx/sync_wrapper |
@@ -791,6 +818,7 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `unicode-script` | 0.5.9 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-script |
 | `unicode-segmentation` | 1.14.0 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-segmentation |
 | `unicode-vo` | 0.1.0 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/unicode-vo |
+| `unicode-width` | 0.2.3 | MIT OR Apache-2.0 | https://github.com/unicode-rs/unicode-width |
 | `unicode_categories` | 0.1.1 | MIT OR Apache-2.0 | https://github.com/swgillespie/unicode-categories |
 | `universal-hash` | 0.6.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `untrusted` | 0.9.0 | ISC | https://github.com/briansmith/untrusted |
@@ -817,6 +845,15 @@ Generato da `scripts/browser/licenze_motore.py`: questa parte non va modificata 
 | `wasm-bindgen-macro` | 0.2.131 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro |
 | `wasm-bindgen-macro-support` | 0.2.131 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support |
 | `wasm-bindgen-shared` | 0.2.131 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared |
+| `wasm-encoder` | 0.264.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder |
+| `wasmi` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmi_collections` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmi_core` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmi_ir` | 2.0.6 | MIT OR Apache-2.0 | https://github.com/wasmi-labs/wasmi |
+| `wasmparser` | 0.228.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser |
+| `wasmparser` | 0.264.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser |
+| `wast` | 264.0.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wast |
+| `wat` | 1.264.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wat |
 | `wayland-sys` | 0.31.11 | MIT | https://github.com/smithay/wayland-rs |
 | `web-sys` | 0.3.108 | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys |
 | `web_atoms` | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |

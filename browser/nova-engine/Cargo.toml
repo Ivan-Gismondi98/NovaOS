@@ -1,4 +1,5 @@
 [workspace]
+members = ["../nova-media", "../nova-wasm"]
 
 [package]
 name = "nova-engine"
@@ -10,6 +11,8 @@ publish = false
 
 [dependencies]
 nova-engine-protocol = { path = "../nova-engine-protocol" }
+nova-media = { path = "../nova-media" }
+nova-wasm = { path = "../nova-wasm" }
 servo = { version = "=0.9.0", default-features = false, features = ["aws-lc-rs", "bundled", "harfrust", "subtlecrypto"] }
 # Un solo processo: il canale tra processi di Servo usa funzioni che il traduttore di NOVA OS non offre.
 ipc-channel = { version = "0.23.2", features = ["force-inprocess"] }
@@ -17,7 +20,14 @@ dpi = "0.1"
 euclid = "0.22"
 http = "1"
 libc = "0.2"
+# Le stesse parti che usa Servo: niente codice generato durante l'esecuzione.
+mozjs = { version = "=0.28.0", default-features = false, features = ["intl", "libz-sys"] }
+servo-base = "=0.9.0"
+servo-malloc-size-of = "=0.9.0"
+servo-media = "=0.9.0"
+servo-media-dummy = "=0.9.0"
 servo-net = "=0.9.0"
+servo-script = { version = "=0.9.0", default-features = false }
 servo-url = "=0.9.0"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 url = "2"

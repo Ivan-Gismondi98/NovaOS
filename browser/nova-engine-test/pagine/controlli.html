@@ -10,6 +10,9 @@ body > * { position: absolute; left: 20px; width: 200px; height: 30px; box-sizin
 #scelta { top: 70px; }
 #domande { top: 120px; }
 a { top: 170px; color: white; }
+#foglio { top: 220px; }
+#messaggio { top: 270px; }
+div { background: white; }
 </style>
 </head>
 <body>
@@ -20,6 +23,8 @@ a { top: 170px; color: white; }
 </select>
 <button id="domande">Domande</button>
 <a href="seconda.html">Seconda pagina</a>
+<div id="foglio" contenteditable></div>
+<div id="messaggio" contenteditable></div>
 <script>
 const say = (text) => { document.title = text; };
 const field = document.querySelector("#campo");
@@ -31,6 +36,14 @@ document.querySelector("#scelta").addEventListener("change", (event) => say(`Sce
 document.querySelector("#domande").addEventListener("click", () => {
   alert("Avviso");
   say(`Risposte: ${confirm("Continuare?")} ${prompt("Nome?", "Anna")}`);
+});
+const sheet = document.querySelector("#foglio");
+sheet.addEventListener("input", () => say(`Foglio: ${sheet.innerText}`));
+// Come i riquadri dei messaggi di molti siti: legge il testo e lo scrive da sé.
+document.querySelector("#messaggio").addEventListener("paste", (event) => {
+  event.preventDefault();
+  event.target.append(event.clipboardData.getData("text/plain"));
+  say(`Messaggio: ${event.target.textContent}`);
 });
 addEventListener("resize", () => say(`Scala: ${devicePixelRatio} ${innerWidth}`));
 </script>

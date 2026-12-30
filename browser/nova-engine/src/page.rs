@@ -11,10 +11,10 @@ use nova_engine_protocol::{
     Point, Question,
 };
 use servo::{
-    ClipboardDelegate, CreateNewWebViewRequest, Cursor as PageCursor, EmbedderControl,
-    EmbedderControlId, InputEventId, InputEventResult, LoadStatus, NavigationRequest, Notification,
-    PermissionFeature, PermissionRequest, ServoDelegate, StringRequest, WebResourceLoad, WebView,
-    WebViewDelegate,
+    ClipboardDelegate, CreateNewWebViewRequest, Cursor as PageCursor, DeviceIntRect,
+    EmbedderControl, EmbedderControlId, InputEventId, InputEventResult, LoadStatus,
+    NavigationRequest, Notification, PermissionFeature, PermissionRequest, ScreenGeometry,
+    ServoDelegate, StringRequest, WebResourceLoad, WebView, WebViewDelegate,
 };
 use servo_url::ServoUrl;
 use url::Url;
@@ -289,6 +289,17 @@ impl ClipboardDelegate for Page {
 }
 
 impl WebViewDelegate for Page {
+    /// Lo schermo di una pagina è grande quanto lei: senza risposta sarebbe di 0 punti, e molti siti si adattano a quello.
+    /// Quello vero direbbe ai siti qualcosa in più sul computer.
+    fn screen_geometry(&self, view: WebView) -> Option<ScreenGeometry> {
+        let size = view.size().to_i32();
+        Some(ScreenGeometry {
+            size,
+            available_size: size,
+            window_rect: DeviceIntRect::from_size(size),
+        })
+    }
+
     fn notify_cursor_changed(&self, _: WebView, new: PageCursor) {
         self.send(&Event::Cursor(cursor(new)));
     }

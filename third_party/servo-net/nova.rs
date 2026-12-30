@@ -150,6 +150,32 @@ pub(crate) fn is_download(request: &Request, response: &Response) -> bool {
     !is_shown || kind == "text/calendar" || kind == "text/csv" || kind == "text/vcard"
 }
 
+/// Audio e video, che possono essere più grandi della memoria.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Media {
+    No,
+    /// Una pagina con dentro solo il file: chi lo mostra lo chiede di nuovo, a pezzi. Qui il contenuto non serve.
+    Page,
+    /// Il file di un lettore: passa a mano a mano, senza conservarlo.
+    File,
+}
+
+pub(crate) fn media(request: &Request, response: &Response) -> Media {
+    match request.destination {
+        Destination::Audio | Destination::Video => Media::File,
+        Destination::Document | Destination::Frame | Destination::IFrame
+            if response.status.in_range(200..=299) =>
+        {
+            let kind = response.headers.get(CONTENT_TYPE).map(|kind| kind.as_bytes().to_ascii_lowercase());
+            let is_media = kind.is_some_and(|kind| {
+                [&b"audio/"[..], b"video/", b"application/ogg"].iter().any(|start| kind.starts_with(start))
+            });
+            if is_media { Media::Page } else { Media::No }
+        },
+        _ => Media::No,
+    }
+}
+
 /// Consegna il file a chi lo salva.
 pub(crate) fn offer(
     request: &Request,

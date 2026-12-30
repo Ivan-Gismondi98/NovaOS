@@ -1,6 +1,6 @@
 diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
---- a/css/stylesheet_loader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/css/stylesheet_loader.rs	2026-12-29 03:12:17.413265008 +0000
+--- a/css/stylesheet_loader.rs	2026-12-30 00:37:38.727845761 +0000
++++ b/css/stylesheet_loader.rs	2026-12-30 00:37:38.857442015 +0000
 @@ -539,7 +539,9 @@
          )
          .with_global_scope(&global)
@@ -13,8 +13,8 @@ diff -ruN a/css/stylesheet_loader.rs b/css/stylesheet_loader.rs
          document.fetch_blocking(LoadType::Stylesheet(url), request, context);
      }
 diff -ruN a/dom/document/document.rs b/dom/document/document.rs
---- a/dom/document/document.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/document/document.rs	2026-12-29 05:23:14.191111215 +0000
+--- a/dom/document/document.rs	2026-12-30 00:37:38.751004543 +0000
++++ b/dom/document/document.rs	2026-12-30 00:37:38.879003188 +0000
 @@ -743,6 +743,10 @@
      /// The cached favicon for that document.
      #[no_trace]
@@ -38,7 +38,18 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
      pub(crate) fn fetch_blocking<Listener: FetchResponseListener>(
          &self,
          load: LoadType,
-@@ -4518,6 +4527,7 @@
+@@ -3248,6 +3257,10 @@
+     }
+ 
+     pub(crate) fn set_navigation_start(&self, navigation_start: CrossProcessInstant) {
++        // NOVA OS: `performance.timing.navigationStart` was always zero.
++        self.navigation_timing
++            .navigation_start
++            .set(Some(navigation_start));
+         self.interactive_time
+             .borrow_mut()
+             .set_navigation_start(navigation_start);
+@@ -4518,6 +4531,7 @@
              active_sandboxing_flag_set: Cell::new(creation_sandboxing_flag_set),
              creation_sandboxing_flag_set: Cell::new(creation_sandboxing_flag_set),
              favicon: RefCell::new(None),
@@ -46,9 +57,422 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              ever_had_favicon_link: Cell::new(false),
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
+diff -ruN a/dom/document/editing.rs b/dom/document/editing.rs
+--- a/dom/document/editing.rs	2026-12-30 12:59:33.124875520 +0000
++++ b/dom/document/editing.rs	2026-12-30 12:59:33.140521522 +0000
+@@ -191,6 +191,16 @@
+                         event.mark_as_handled();
+                     }
+                 },
++                // Un riquadro modificabile, che non è un campo. Fuori da lì il comando non fa nulla.
++                ClipboardEventType::Paste
++                    if matches!(editing_context, EditingContext::Document(_)) =>
++                {
++                    if let Some(text) = clipboard_event.text_content() &&
++                        self.perform_editing_action(cx, &EditingAction::InsertText(text))
++                    {
++                        event.mark_as_handled();
++                    }
++                },
+                 ClipboardEventType::Paste => {
+                     if editing_context.has_selection_or_cursor() &&
+                         editing_context.pasting_enabled() &&
+diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
+--- a/dom/event/mouseevent.rs	2026-12-30 00:37:38.759175453 +0000
++++ b/dom/event/mouseevent.rs	2026-12-30 00:37:38.889408526 +0000
+@@ -586,7 +586,9 @@
+             let Some(node) = target.downcast::<Node>() else {
+                 return 0;
+             };
+-            return self.ClientX() - node.client_rect(cx).origin.x;
++            // NOVA OS: `client_rect` only holds the width of the border, not the place of the node.
++            let place = node.border_box(cx).unwrap_or_default().origin.x.to_f64_px();
++            return self.ClientX() - place.round() as i32 - node.client_rect(cx).origin.x;
+         }
+ 
+         // > 2. Return the value of the event’s pageX attribute.
+@@ -608,7 +610,9 @@
+             let Some(node) = target.downcast::<Node>() else {
+                 return 0;
+             };
+-            return self.ClientY() - node.client_rect(cx).origin.y;
++            // NOVA OS: `client_rect` only holds the width of the border, not the place of the node.
++            let place = node.border_box(cx).unwrap_or_default().origin.y.to_f64_px();
++            return self.ClientY() - place.round() as i32 - node.client_rect(cx).origin.y;
+         }
+ 
+         // 2. Return the value of the event’s pageY attribute.
+diff -ruN a/dom/html/document_structure/htmlheadelement.rs b/dom/html/document_structure/htmlheadelement.rs
+--- a/dom/html/document_structure/htmlheadelement.rs	2026-12-30 00:37:38.772694346 +0000
++++ b/dom/html/document_structure/htmlheadelement.rs	2026-12-30 00:37:38.903167249 +0000
+@@ -14,7 +14,7 @@
+ use crate::dom::document::Document;
+ use crate::dom::html::htmlelement::HTMLElement;
+ use crate::dom::node::virtualmethods::VirtualMethods;
+-use crate::dom::node::{BindContext, Node};
++use crate::dom::node::{BindContext, Node, NodeTraits};
+ use crate::dom::userscripts::load_script;
+ 
+ #[dom_struct]
+@@ -60,6 +60,10 @@
+         if let Some(s) = self.super_type() {
+             s.bind_to_tree(cx, context);
+         }
+-        load_script(self);
++        // NOVA OS: only for the documents that are shown. The programs ran again in the window of the page
++        // for every document that a page builds with `DOMParser` and the like.
++        if context.tree_connected && self.owner_document().has_browsing_context() {
++            load_script(self);
++        }
+     }
+ }
+diff -ruN a/dom/html/embedded_content/htmlmediaelement.rs b/dom/html/embedded_content/htmlmediaelement.rs
+--- a/dom/html/embedded_content/htmlmediaelement.rs	2026-12-30 00:37:38.774754051 +0000
++++ b/dom/html/embedded_content/htmlmediaelement.rs	2026-12-30 00:37:38.904822382 +0000
+@@ -483,6 +483,10 @@
+             .as_ref()
+             .is_some_and(|player| !player.lock().unwrap().paused());
+ 
++        // NOVA OS: `play` on an element that is already playing must not pause it. An element that waits for data does
++        // not pause its player either: the player waits by itself, and tells when it goes on. The same at the end: a
++        // player paused a moment before saying that it has ended would never say it.
++        let should_pause = self.paused.get() || self.error.get().is_some();
+         if self.is_potentially_playing() && !is_playing {
+             if let Some(ref player) = *self.player.borrow() {
+                 let player = player.lock().unwrap();
+@@ -497,7 +501,8 @@
+                     error!("Could not play media: {error:?}");
+                 }
+             }
+-        } else if is_playing &&
++        } else if should_pause &&
++            is_playing &&
+             let Some(ref player) = *self.player.borrow() &&
+             let Err(error) = player.lock().unwrap().pause()
+         {
+@@ -970,7 +975,12 @@
+ 
+     /// <https://html.spec.whatwg.org/multipage/#allowed-to-play>
+     fn is_allowed_to_play(&self) -> bool {
+-        true
++        // NOVA OS: nothing makes a sound before the user clicks or types in the page.
++        let is_silent = self.is_muted() ||
++            self.volume.get() == 0. ||
++            self.ready_state.get() != ReadyState::HaveNothing &&
++                self.audio_tracks_list.get().is_none_or(|tracks| tracks.len() == 0);
++        is_silent || self.owner_window().has_sticky_activation()
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#notify-about-playing>
+@@ -1080,7 +1090,8 @@
+                 // > to fire an event named waiting at the element.
+                 if was_potentially_playing &&
+                     !self.ended_playback(LoopCondition::Included) &&
+-                    !self.error.get().is_none() &&
++                    // NOVA OS: there must be no error. Servo has it the other way round, and never says it is waiting.
++                    self.error.get().is_none() &&
+                     !self.is_paused_for_user_interaction() &&
+                     !self.is_paused_for_in_band_content()
+                 {
+@@ -1619,6 +1630,7 @@
+ 
+         // its node document is allowed to use the "autoplay" feature.
+         // TODO: Feature policy: https://html.spec.whatwg.org/iframe-embed-object.html#allowed-to-use
++        && self.is_allowed_to_play()
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#concept-media-load-resource>
+@@ -2472,6 +2484,8 @@
+                     !this.Paused() {
+                     // Step 3.2.1. Set the paused attribute to true.
+                     this.paused.set(true);
++                    // NOVA OS: the player must know too, otherwise the next `play()` pauses it.
++                    this.update_media_state();
+ 
+                     // Step 3.2.2. Fire an event named pause at the media element.
+                     this.upcast::<EventTarget>().fire_event(cx, atom!("pause"));
+@@ -2943,20 +2957,29 @@
+ 
+     fn playback_state_changed(&self, cx: &mut JSContext, state: &PlaybackState) {
+         let mut media_session_playback_state = MediaSessionPlaybackState::None_;
++        // NOVA OS: after the end the state is `HaveCurrentData`, and a seek must lead out of it too.
++        let is_ready = matches!(
++            self.ready_state.get(),
++            ReadyState::HaveMetadata | ReadyState::HaveCurrentData
++        );
+         match *state {
+             PlaybackState::Paused => {
+                 media_session_playback_state = MediaSessionPlaybackState::Paused;
+-                if self.ready_state.get() == ReadyState::HaveMetadata {
++                if is_ready {
+                     self.change_ready_state(cx, ReadyState::HaveEnoughData);
+                 }
+             },
+             PlaybackState::Playing => {
+                 media_session_playback_state = MediaSessionPlaybackState::Playing;
+-                if self.ready_state.get() == ReadyState::HaveMetadata {
++                if is_ready {
+                     self.change_ready_state(cx, ReadyState::HaveEnoughData);
+                 }
+             },
+             PlaybackState::Buffering => {
++                // NOVA OS: the page has to know that the playback is waiting for data.
++                if self.ready_state.get() > ReadyState::HaveCurrentData && !self.seeking.get() {
++                    self.change_ready_state(cx, ReadyState::HaveCurrentData);
++                }
+                 // Do not send the media session playback state change event
+                 // in this case as a None_ state is expected to clean up the
+                 // session.
+@@ -3419,8 +3442,15 @@
+     fn Play(&self, cx: &mut CurrentRealm) -> RootedPromise {
+         let promise = Promise::new_in_realm(cx);
+ 
+-        // TODO Step 1. If the media element is not allowed to play, then return a promise rejected
++        // Step 1. If the media element is not allowed to play, then return a promise rejected
+         // with a "NotAllowedError" DOMException.
++        if !self.is_allowed_to_play() {
++            promise.reject_error(
++                cx,
++                Error::NotAllowed(Some("The user has not interacted with the page yet".into())),
++            );
++            return promise;
++        }
+ 
+         // Step 2. If the media element's error attribute is not null and its code is
+         // MEDIA_ERR_SRC_NOT_SUPPORTED, then return a promise rejected with a "NotSupportedError"
+diff -ruN a/dom/performance/performance.rs b/dom/performance/performance.rs
+--- a/dom/performance/performance.rs	2026-12-30 00:37:38.802178810 +0000
++++ b/dom/performance/performance.rs	2026-12-30 00:37:38.924594509 +0000
+@@ -624,7 +624,7 @@
+ 
+     /// <https://www.w3.org/TR/hr-time-2/#dom-performance-timeorigin>
+     fn TimeOrigin(&self) -> DOMHighResTimeStamp {
+-        (self.time_origin - CrossProcessInstant::epoch()).to_dom_high_res_time_stamp()
++        Finite::wrap(self.timing.since_1970(self.time_origin))
+     }
+ 
+     /// <https://www.w3.org/TR/performance-timeline-2/#dom-performance-getentries>
+diff -ruN a/dom/performance/performancetiming.rs b/dom/performance/performancetiming.rs
+--- a/dom/performance/performancetiming.rs	2026-12-30 00:37:38.803593745 +0000
++++ b/dom/performance/performancetiming.rs	2026-12-30 00:37:38.925916464 +0000
+@@ -4,6 +4,7 @@
+ 
+ use std::cell::Cell;
+ use std::rc::Rc;
++use std::time::{SystemTime, UNIX_EPOCH};
+ 
+ use dom_struct::dom_struct;
+ use js::context::JSContext;
+@@ -22,6 +23,9 @@
+ #[dom_struct]
+ pub(crate) struct PerformanceTiming {
+     reflector_: Reflector,
++    /// NOVA OS: milliseconds between January 1, 1970 and the zero of the monotonic clock, as measured when the page
++    /// began. Servo gave to pages the time since the computer was switched on.
++    clock: f64,
+     /// <https://www.w3.org/TR/navigation-timing/#dom-performancetiming-redirectstart>
+     redirect_start: Cell<u64>,
+     /// <https://www.w3.org/TR/navigation-timing/#dom-performancetiming-redirectend>
+@@ -50,6 +54,10 @@
+     pub(crate) fn new_inherited() -> PerformanceTiming {
+         PerformanceTiming {
+             reflector_: Reflector::new(),
++            clock: SystemTime::now()
++                .duration_since(UNIX_EPOCH)
++                .map_or(0.0, |time| time.as_secs_f64() * 1000.0) -
++                Self::since_zero(CrossProcessInstant::now()),
+             redirect_start: Default::default(),
+             redirect_end: Default::default(),
+             fetch_start: Default::default(),
+@@ -68,12 +76,29 @@
+         reflect_dom_object(cx, Box::new(PerformanceTiming::new_inherited()), global)
+     }
+ 
+-    fn instant_to_millis(instant: Option<CrossProcessInstant>) -> u64 {
++    fn since_zero(instant: CrossProcessInstant) -> f64 {
++        (instant - CrossProcessInstant::epoch()).as_seconds_f64() * 1000.0
++    }
++
++    /// Milliseconds since January 1, 1970.
++    pub(crate) fn since_1970(&self, instant: CrossProcessInstant) -> f64 {
++        self.clock + Self::since_zero(instant)
++    }
++
++    fn instant_to_millis(&self, instant: Option<CrossProcessInstant>) -> u64 {
+         // From <https://www.w3.org/TR/navigation-timing/#terminology>:
+         // Throughout this work, time is measured in milliseconds since midnight of January 1, 1970 (UTC).
+-        let instant = instant.unwrap_or(CrossProcessInstant::epoch());
+-        let epoch = CrossProcessInstant::epoch();
+-        (instant - epoch).whole_milliseconds() as u64
++        // What has not happened yet is zero.
++        instant.map_or(0, |instant| self.since_1970(instant) as u64)
++    }
++
++    /// NOVA OS: Servo does not record these moments. A page that finds zero there computes a wait of fifty years: it gets
++    /// the nearest moment that is known.
++    fn known_or(&self, moment: &Cell<u64>, near: u64) -> u64 {
++        match moment.get() {
++            0 => near,
++            moment => moment,
++        }
+     }
+ 
+     fn navigation_timing(&self) -> Option<Rc<NavigationTiming>> {
+@@ -86,7 +111,7 @@
+ impl PerformanceTimingMethods<crate::DomTypeHolder> for PerformanceTiming {
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-navigationstart>
+     fn NavigationStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.navigation_start.get()),
+         )
+@@ -94,7 +119,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-unloadeventstart
+     fn UnloadEventStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.unload_event_start.get()),
+         )
+@@ -102,7 +127,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-unloadeventend>
+     fn UnloadEventEnd(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.unload_event_end.get()),
+         )
+@@ -120,27 +145,27 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-fetchstart>
+     fn FetchStart(&self) -> u64 {
+-        self.fetch_start.get()
++        self.known_or(&self.fetch_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupstart>
+     fn DomainLookupStart(&self) -> u64 {
+-        self.domain_lookup_start.get()
++        self.known_or(&self.domain_lookup_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupend>
+     fn DomainLookupEnd(&self) -> u64 {
+-        self.domain_lookup_end.get()
++        self.known_or(&self.domain_lookup_end, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-connectstart>
+     fn ConnectStart(&self) -> u64 {
+-        self.connect_start.get()
++        self.known_or(&self.connect_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-connectend>
+     fn ConnectEnd(&self) -> u64 {
+-        self.connect_end.get()
++        self.known_or(&self.connect_end, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing#dom-performancetiming-secureconnectionstart>
+@@ -150,22 +175,22 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-requeststart>
+     fn RequestStart(&self) -> u64 {
+-        self.request_start.get()
++        self.known_or(&self.request_start, self.NavigationStart())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-responsestart>
+     fn ResponseStart(&self) -> u64 {
+-        self.response_start.get()
++        self.known_or(&self.response_start, self.DomLoading())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-responseend>
+     fn ResponseEnd(&self) -> u64 {
+-        self.response_end.get()
++        self.known_or(&self.response_end, self.DomLoading())
+     }
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domloading>
+     fn DomLoading(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_loading.get()),
+         )
+@@ -173,7 +198,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-dominteractive>
+     fn DomInteractive(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_interactive.get()),
+         )
+@@ -181,7 +206,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domcontentloadedeventstart>
+     fn DomContentLoadedEventStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_content_loaded_event_start.get()),
+         )
+@@ -189,7 +214,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domcontentloadedeventend>
+     fn DomContentLoadedEventEnd(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_content_loaded_event_end.get()),
+         )
+@@ -197,7 +222,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-domcomplete>
+     fn DomComplete(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.dom_complete.get()),
+         )
+@@ -205,7 +230,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-loadeventstart>
+     fn LoadEventStart(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.load_event_start.get()),
+         )
+@@ -213,7 +238,7 @@
+ 
+     /// <https://w3c.github.io/navigation-timing/#dom-performancetiming-loadeventend>
+     fn LoadEventEnd(&self) -> u64 {
+-        Self::instant_to_millis(
++        self.instant_to_millis(
+             self.navigation_timing()
+                 .and_then(|timing| timing.load_event_end.get()),
+         )
+diff -ruN a/dom/serviceworker/serviceworkerglobalscope.rs b/dom/serviceworker/serviceworkerglobalscope.rs
+--- a/dom/serviceworker/serviceworkerglobalscope.rs	2026-12-30 00:37:38.809582106 +0000
++++ b/dom/serviceworker/serviceworkerglobalscope.rs	2026-12-30 00:37:38.930677460 +0000
+@@ -309,6 +309,7 @@
+             &scope.origin(),
+             scope,
+         );
++        crate::nova::prepare_worker(cx, scope.upcast());
+         #[cfg(feature = "devtools")]
+         scope
+             .upcast::<WorkerGlobalScope>()
 diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 --- a/dom/svg/external_use.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/dom/svg/external_use.rs	2026-12-29 05:27:09.128826794 +0000
++++ b/dom/svg/external_use.rs	2026-12-30 00:37:38.938824432 +0000
 @@ -0,0 +1,349 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -400,8 +824,8 @@ diff -ruN a/dom/svg/external_use.rs b/dom/svg/external_use.rs
 +    }
 +}
 diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
---- a/dom/svg/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/svg/mod.rs	2026-12-29 05:22:43.975034525 +0000
+--- a/dom/svg/mod.rs	2026-12-30 00:37:38.817242075 +0000
++++ b/dom/svg/mod.rs	2026-12-30 00:37:38.938954540 +0000
 @@ -2,6 +2,7 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -410,9 +834,61 @@ diff -ruN a/dom/svg/mod.rs b/dom/svg/mod.rs
  pub(crate) mod svgaelement;
  pub(crate) mod svgcircleelement;
  pub(crate) mod svgdefselement;
+diff -ruN a/dom/svg/svgelement.rs b/dom/svg/svgelement.rs
+--- a/dom/svg/svgelement.rs	2026-12-30 00:37:38.817735190 +0000
++++ b/dom/svg/svgelement.rs	2026-12-30 00:37:38.938239252 +0000
+@@ -34,7 +34,7 @@
+ use crate::dom::element::{AttributeMutation, Element};
+ use crate::dom::node::focus::FocusTrigger;
+ use crate::dom::node::virtualmethods::VirtualMethods;
+-use crate::dom::node::{Node, NodeTraits};
++use crate::dom::node::{ChildrenMutation, Node, NodeTraits};
+ use crate::dom::svg::svgcircleelement::SVGCircleElement;
+ use crate::dom::svg::svgellipseelement::SVGEllipseElement;
+ use crate::dom::svg::svgimageelement::SVGImageElement;
+@@ -90,6 +90,15 @@
+     fn as_element(&self) -> &Element {
+         self.upcast::<Element>()
+     }
++
++    /// NOVA OS: the pictures that contain this element have to be drawn again.
++    fn invalidate_pictures(&self, cx: &JSContext) {
++        for ancestor in self.upcast::<Node>().ancestors_unrooted(cx.no_gc()) {
++            if let Some(picture) = ancestor.downcast::<SVGSVGElement>() {
++                picture.invalidate_cached_serialized_subtree_and_rasterization_result(cx.no_gc());
++            }
++        }
++    }
+ }
+ 
+ impl VirtualMethods for SVGElement {
+@@ -106,6 +115,11 @@
+         self.super_type()
+             .unwrap()
+             .attribute_mutated(cx, attr, mutation);
++        let value = attr.value();
++        let value: &str = &value;
++        if !matches!(mutation, AttributeMutation::Set(Some(old)) if **old == *value) {
++            self.invalidate_pictures(cx);
++        }
+         let element = self.as_element();
+         if let (&local_name!("nonce"), mutation) = (attr.local_name(), mutation) {
+             match mutation {
+@@ -120,6 +134,11 @@
+         }
+     }
+ 
++    fn children_changed(&self, cx: &mut JSContext, mutation: &ChildrenMutation) {
++        self.super_type().unwrap().children_changed(cx, mutation);
++        self.invalidate_pictures(cx);
++    }
++
+     fn attribute_affects_presentational_hints(&self, attr: AttrRef<'_>) -> bool {
+         matches!(
+             attr.local_name(),
 diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
---- a/dom/svg/svgsvgelement.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/svg/svgsvgelement.rs	2026-12-29 06:00:13.570480318 +0000
+--- a/dom/svg/svgsvgelement.rs	2026-12-30 00:37:38.819247530 +0000
++++ b/dom/svg/svgsvgelement.rs	2026-12-30 00:37:38.938615685 +0000
 @@ -24,13 +24,16 @@
  use xml5ever::serialize::TraversalScope;
  
@@ -547,8 +1023,8 @@ diff -ruN a/dom/svg/svgsvgelement.rs b/dom/svg/svgsvgelement.rs
          owner_window
              .image_cache()
 diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
---- a/dom/userscripts.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/userscripts.rs	2026-12-29 12:15:08.586922059 +0000
+--- a/dom/userscripts.rs	2026-12-30 00:37:38.822897694 +0000
++++ b/dom/userscripts.rs	2026-12-30 00:37:38.862367527 +0000
 @@ -2,13 +2,61 @@
   * License, v. 2.0. If a copy of the MPL was not distributed with this
   * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -611,7 +1087,17 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
  pub(crate) fn load_script(head: &HTMLHeadElement) {
      let doc = head.owner_document();
      let userscripts = doc.window().userscripts().to_owned();
-@@ -30,5 +78,6 @@
+@@ -21,6 +69,9 @@
+         let mut realm = enter_auto_realm(cx, global_scope);
+         let cx = &mut realm.current_realm();
+ 
++        if let Some(prepare) = crate::nova::PREPARE.get() {
++            prepare(cx, global_scope.reflector().get_jsobject());
++        }
+         for user_script in userscripts {
+             _ = global_scope.evaluate_js_on_global(
+                 cx,
+@@ -30,5 +81,6 @@
                  None,
              );
          }
@@ -619,8 +1105,8 @@ diff -ruN a/dom/userscripts.rs b/dom/userscripts.rs
      }));
  }
 diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
---- a/dom/window/windowproxy.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/dom/window/windowproxy.rs	2026-12-29 06:15:29.999609229 +0000
+--- a/dom/window/windowproxy.rs	2026-12-30 00:37:38.839658318 +0000
++++ b/dom/window/windowproxy.rs	2026-12-30 00:37:38.955561974 +0000
 @@ -1026,7 +1026,9 @@
              ))
          } else if let Some(parent_proxy) = self.parent() {
@@ -632,9 +1118,35 @@ diff -ruN a/dom/window/windowproxy.rs b/dom/window/windowproxy.rs
              parent_proxy.document_origin_and_internal_ancestor_origin_objects_list()
          } else {
              None
+diff -ruN a/dom/workers/dedicatedworkerglobalscope.rs b/dom/workers/dedicatedworkerglobalscope.rs
+--- a/dom/workers/dedicatedworkerglobalscope.rs	2026-12-30 00:37:38.840233535 +0000
++++ b/dom/workers/dedicatedworkerglobalscope.rs	2026-12-30 00:37:38.956370724 +0000
+@@ -401,6 +401,7 @@
+             &scope.origin(),
+             scope,
+         );
++        crate::nova::prepare_worker(cx, scope.upcast());
+         #[cfg(feature = "devtools")]
+         scope
+             .upcast::<WorkerGlobalScope>()
+diff -ruN a/dom/workers/sharedworkerglobalscope.rs b/dom/workers/sharedworkerglobalscope.rs
+--- a/dom/workers/sharedworkerglobalscope.rs	2026-12-30 00:37:38.840665301 +0000
++++ b/dom/workers/sharedworkerglobalscope.rs	2026-12-30 00:37:38.956950124 +0000
+@@ -352,7 +352,10 @@
+             extended_lifetime,
+             registration_id,
+         ));
+-        SharedWorkerGlobalScopeBinding::Wrap::<crate::DomTypeHolder>(cx, &scope.origin(), scope)
++        let scope =
++            SharedWorkerGlobalScopeBinding::Wrap::<crate::DomTypeHolder>(cx, &scope.origin(), scope);
++        crate::nova::prepare_worker(cx, scope.upcast());
++        scope
+     }
+ 
+     /// <https://html.spec.whatwg.org/multipage/#run-a-worker>
 diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
---- a/event_loop/script_thread.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/event_loop/script_thread.rs	2026-12-29 06:21:50.436964881 +0000
+--- a/event_loop/script_thread.rs	2026-12-30 00:37:38.845193057 +0000
++++ b/event_loop/script_thread.rs	2026-12-30 00:37:38.964445134 +0000
 @@ -285,6 +285,10 @@
  
      /// <https://html.spec.whatwg.org/multipage/#last-render-opportunity-time>
@@ -699,3 +1211,147 @@ diff -ruN a/event_loop/script_thread.rs b/event_loop/script_thread.rs
          }
          debug!("Done processing messages");
  
+@@ -3527,20 +3556,17 @@
+             font_resolver,
+         );
+ 
+-        let (user_contents, user_stylesheets) = incomplete
+-            .user_content_manager_id
+-            .and_then(|user_content_manager_id| {
+-                self.user_contents_for_manager_id
+-                    .borrow()
+-                    .get(&user_content_manager_id)
+-                    .map(|script_thread_user_contents| {
+-                        (
+-                            script_thread_user_contents.user_scripts.clone(),
+-                            script_thread_user_contents.user_stylesheets.clone(),
+-                        )
+-                    })
+-            })
+-            .unwrap_or_default();
++        // NOVA OS: a page inside another page has no manager of its own in Servo, and would miss what the browser adds
++        // to every page. All the pages of NOVA Browser share one manager.
++        let (user_contents, user_stylesheets) = {
++            let contents = self.user_contents_for_manager_id.borrow();
++            incomplete
++                .user_content_manager_id
++                .and_then(|id| contents.get(&id))
++                .or_else(|| contents.values().next())
++                .map(|found| (found.user_scripts.clone(), found.user_stylesheets.clone()))
++                .unwrap_or_default()
++        };
+ 
+         let mut random_bytes = [0u8; 16];
+         SysRng
+diff -ruN a/lib.rs b/lib.rs
+--- a/lib.rs	2026-12-30 00:37:38.847906094 +0000
++++ b/lib.rs	2026-12-30 00:37:38.960412100 +0000
+@@ -39,6 +39,8 @@
+ pub(crate) mod messaging;
+ pub(crate) mod mime;
+ mod navigation;
++/// NOVA OS
++pub mod nova;
+ mod realms;
+ mod routed_promise;
+ mod runtime;
+diff -ruN a/nova.rs b/nova.rs
+--- a/nova.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/nova.rs	2026-12-30 00:37:38.962341547 +0000
+@@ -0,0 +1,40 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! NOVA OS: what the engine adds to every page, without changing the interfaces of Servo.
++
++use std::sync::OnceLock;
++
++use js::context::JSContext;
++use js::gc::HandleObject;
++use js::realm::CurrentRealm;
++
++use crate::dom::bindings::inheritance::Castable;
++use script_bindings::reflector::DomObject;
++use crate::dom::csp::CspReporting;
++use crate::dom::globalscope::GlobalScope;
++use crate::dom::workerglobalscope::WorkerGlobalScope;
++use crate::realms::enter_auto_realm;
++
++/// Called with the global object of a page, before the scripts of the browser and of the page. The
++/// scripts of the browser can take from there the native functions they need.
++pub static PREPARE: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
++
++/// The same, for the global object of a worker.
++pub static PREPARE_WORKER: OnceLock<fn(&mut JSContext, HandleObject)> = OnceLock::new();
++
++pub(crate) fn prepare_worker(cx: &mut JSContext, scope: &WorkerGlobalScope) {
++    if let Some(prepare) = PREPARE_WORKER.get() {
++        let mut realm = enter_auto_realm(cx, scope);
++        let cx = &mut realm.current_realm();
++        prepare(cx, scope.reflector().get_jsobject());
++    }
++}
++
++/// Whether the Content Security Policy of the current page or worker allows WebAssembly. When it
++/// does not, the page is told, as for the version of the JavaScript engine.
++pub fn is_wasm_allowed(cx: &mut JSContext) -> bool {
++    let global = GlobalScope::from_current_realm(&mut CurrentRealm::assert(cx));
++    global.call_on_csp_list(|list| list.is_wasm_evaluation_allowed(cx, &global))
++}
+diff -ruN a/resources/media-controls.js b/resources/media-controls.js
+--- a/resources/media-controls.js	2026-12-30 00:37:38.848947563 +0000
++++ b/resources/media-controls.js	2026-12-30 00:37:38.967624252 +0000
+@@ -57,7 +57,6 @@
+       </span>
+       <button id="mute-button" class="button muteButton"></button>
+       <input type="range" id="volume-level" class="volumeLevel" value="100" min="0" max="100" step="1">
+-      ${isAudioOnly ? "" : '<button id="fullscreen-switch" class="button fullscreenSwitch"></button>'}
+     `;
+   }
+ 
+@@ -235,9 +234,14 @@
+       this.controlEvents = [
+         { el: this.elements.playPauseButton, type: "click" },
+         { el: this.elements.muteButton, type: "click" },
+-        { el: this.elements.scrubber, type: "input" },
+         { el: this.elements.volumeLevel, type: "input" }
+       ];
++      // NOVA OS: Servo draws range inputs but does not move them with the mouse.
++      for (const el of [this.elements.scrubber, this.elements.volumeLevel]) {
++        for (const type of ["mousedown", "mousemove", "click"]) {
++          this.controlEvents.push({ el, type });
++        }
++      }
+ 
+       this.controlEvents.forEach(({ el, type }) => {
+         el.addEventListener(type, this);
+@@ -383,7 +387,28 @@
+       }
+     }
+ 
++    // NOVA OS: a press or a drag on one of the two bars.
++    onBarEvent(event) {
++      if (event.type == "mousemove" && !(event.buttons & 1)) {
++        return;
++      }
++      const bounds = event.currentTarget.getBoundingClientRect();
++      const place = (event.clientX - bounds.left) / bounds.width;
++      const part = Math.min(Math.max(place, 0), 1);
++      if (event.currentTarget === this.elements.volumeLevel) {
++        this.media.muted = false;
++        this.media.volume = part;
++      } else if (Number.isFinite(this.media.duration)) {
++        this.media.currentTime = part * this.media.duration;
++      }
++    }
++
+     onControlEvent(event) {
++      if (event.currentTarget === this.elements.scrubber ||
++          event.currentTarget === this.elements.volumeLevel && event.type != "input") {
++        this.onBarEvent(event);
++        return;
++      }
+       switch (event.type) {
+         case "click":
+           switch (event.currentTarget) {

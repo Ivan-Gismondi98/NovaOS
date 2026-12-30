@@ -242,6 +242,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "terminale"
         | "browser"
         | "browser-siti"
+        | "browser-video"
         | "browser-guasti"
         | "browser-cronologia"
         | "browser-nome-nascosto"

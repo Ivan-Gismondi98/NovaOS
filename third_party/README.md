@@ -4,7 +4,7 @@ Qui si conservano solo i componenti che NOVA OS ha dovuto correggere o adattare.
 
 | Componente | Versione | Origine | Modifiche |
 |---|---|---|---|
-| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch), [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch), [`rsext4-0008`](patches/rsext4-0008-memoria-delle-eliminazioni.patch), [`rsext4-0009`](patches/rsext4-0009-memoria-delle-modifiche.patch), [`rsext4-0010`](patches/rsext4-0010-mappa-degli-inode.patch) e [`rsext4-0011`](patches/rsext4-0011-memoria-dell-apertura.patch); tolti esempi e test, che non servono alla compilazione |
+| `rsext4` | 0.9.2 | [crates.io](https://crates.io/crates/rsext4/0.9.2), Apache-2.0 | [`rsext4-0001`](patches/rsext4-0001-conteggio-blocchi-cartelle.patch), [`rsext4-0002`](patches/rsext4-0002-riuso-dei-blocchi.patch), [`rsext4-0003`](patches/rsext4-0003-ordine-del-ripristino.patch), [`rsext4-0004`](patches/rsext4-0004-chiusura.patch), [`rsext4-0005`](patches/rsext4-0005-immagini-superate.patch), [`rsext4-0006`](patches/rsext4-0006-estensioni-alterate.patch), [`rsext4-0007`](patches/rsext4-0007-spazio-dei-file-incompleti.patch), [`rsext4-0008`](patches/rsext4-0008-memoria-delle-eliminazioni.patch), [`rsext4-0009`](patches/rsext4-0009-memoria-delle-modifiche.patch), [`rsext4-0010`](patches/rsext4-0010-mappa-degli-inode.patch), [`rsext4-0011`](patches/rsext4-0011-memoria-dell-apertura.patch) e [`rsext4-0012`](patches/rsext4-0012-crc-su-arm64.patch); tolti esempi e test, che non servono alla compilazione |
 | `hexyl` | 0.17.0 | [crates.io](https://crates.io/crates/hexyl/0.17.0), MIT OR Apache-2.0 | [`hexyl-0001`](patches/hexyl-0001-nova-os.patch); tolti esempi, prove e materiale della documentazione; librerie aggiornate |
 | `brush-core` | 0.6.0 | [crates.io](https://crates.io/crates/brush-core/0.6.0), MIT | [`brush-core-0001`](patches/brush-core-0001-nova-os.patch), [`-0002`](patches/brush-core-0002-uso-dal-vivo.patch), [`-0003`](patches/brush-core-0003-applicazioni.patch); tolti esempi e prove |
 | `brush-builtins` | 0.3.0 | [crates.io](https://crates.io/crates/brush-builtins/0.3.0), MIT | [`brush-builtins-0001`](patches/brush-builtins-0001-nova-os.patch); tolte le prove |
@@ -82,6 +82,12 @@ La modifica li imposta come fa Linux. Senza, la stessa prova fallisce nel contro
 Aprendo un disco la libreria elencava in memoria ogni blocco del registro delle modifiche, più volte. Linux lo crea lungo 1 GiB sui dischi da 128 GiB in su: servivano oltre 14 MB, più di quanti ne ha il servizio dei file, che quindi si fermava prima di aprire il disco.
 
 La modifica costruisce un solo elenco, a partire dai pochi tratti di blocchi vicini in cui il registro è diviso, e non lo copia. Per un disco da 1 TiB bastano 4,5 MB, o 6,6 se l'uso precedente si è interrotto. Senza, falliscono la prova `opening_a_large_disk_needs_little_memory` di `storage/nova-filesystem` e lo scenario `copie`. Non è stato controllato se gli autori abbiano già corretto il difetto.
+
+## `rsext4-0012`: somme di controllo su ARM64
+
+Su ARM64 la libreria legge un registro del processore per sapere se può calcolare le somme di controllo con istruzioni apposite. Un programma non può leggerlo: Linux simula la lettura, NOVA OS ferma il programma.
+
+La modifica legge il registro solo su Linux. Altrove usa il calcolo ordinario, più lento e con lo stesso risultato. Senza, lo scenario `arm64-file` fallisce.
 
 ## `argon2-0001`: programmi senza registri vettoriali
 
@@ -203,9 +209,10 @@ Per un programma, aggiornare anche il suo `Cargo.lock` ed eseguire `cargo nova r
 - `fetch/methods.rs` e `resource_thread.rs` avvisano quando una pagina intera non arriva, anche dopo un reindirizzamento.
 - `cookie_storage.rs` avvisa quando i cookie cambiano, e `nova.rs` li consegna e li rimette: chi usa la libreria li può conservare.
 - `image_cache.rs` segnala a `servo-layout` le immagini SVG senza misure proprie, e conserva un disegno finché lo usa almeno un elemento: prima, togliendo un'icona dalla pagina sparivano tutte quelle uguali.
+- `http_loader.rs` non conserva audio e video, che possono essere più grandi della memoria, e di una pagina fatta solo da un film non scarica il contenuto: il lettore lo chiede a parte.
 - `request_interceptor.rs` consegna l'indirizzo attuale di una richiesta, non quello prima dei reindirizzamenti.
 
-I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) e [0309](../docs/decisions/0309-conservare-i-cookie.md).
+I motivi sono nelle decisioni [0238](../docs/decisions/0238-siti-veri.md), [0300](../docs/decisions/0300-schede-e-impostazioni-del-browser.md), [0302](../docs/decisions/0302-connessioni-dei-siti.md), [0304](../docs/decisions/0304-scaricare-i-file.md), [0305](../docs/decisions/0305-uso-quotidiano-del-browser.md), [0307](../docs/decisions/0307-icone-da-altri-file.md) , [0309](../docs/decisions/0309-conservare-i-cookie.md) e [0324](../docs/decisions/0324-audio-e-video.md).
 
 ## `servo-layout-0001`: icone, righe strette ed elenchi
 
@@ -230,4 +237,18 @@ Quando arrivano molti messaggi insieme, per esempio cento foto dalla copia sul c
 
 Nei browser `document.all` esiste, ma dice di essere `undefined`: può farlo solo una classe del motore di JavaScript. Quando il programma del browser aggiunge `document.all`, `userscripts.rs` lo mette dietro a un oggetto di quella classe, prima dei programmi della pagina. Vedere la [decisione 0308](../docs/decisions/0308-funzioni-mancanti.md).
 
-Compilando il motore senza `cargo nova engine` la modifica manca, e il resto funziona allo stesso modo.
+Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagina: Servo lo lasciava partire sempre. Un video finito, inoltre, riparte se si torna indietro. Tra i comandi che Servo disegna sul video, la barra del tempo e quella del volume ora si spostano con il mouse; il pulsante dello schermo intero, che non faceva nulla, non c'è più. `offsetX` e `offsetY` dicevano il punto nella finestra invece che nell'elemento, e nelle barre del tempo di molti siti si finiva nel punto sbagliato: ora sono giusti. Vedere la [decisione 0324](../docs/decisions/0324-audio-e-video.md).
+
+Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai. Inoltre Servo fermava un video quando la pagina chiamava `play` mentre già andava, come fa YouTube dopo ogni salto: ora continua. Lo fermava anche appena il tempo raggiungeva la durata, e a volte la pagina non sapeva che era finito: ora la fine la dice il lettore.
+
+In un riquadro modificabile che non è un campo, come quello in cui molti siti fanno scrivere i messaggi, Ctrl+V non faceva nulla se il sito non se ne occupava da sé: Servo non lo faceva ancora. Ora il testo entra dov'è il cursore.
+
+`performance.timeOrigin` e `performance.timing` danno alla pagina la data vera: Servo dava il tempo dall'accensione del computer, e zero per l'inizio della navigazione. I momenti che Servo non registra, come l'invio della richiesta, prendono il più vicino tra quelli noti.
+
+I programmi che il browser aggiunge a ogni pagina partono solo nei documenti mostrati. Servo li faceva ripartire, nella finestra della pagina, per ogni documento preparato con `DOMParser` e simili: in una pagina di Wikimedia 98 volte.
+
+Un disegno SVG si ridisegna anche quando cambia qualcosa al suo interno: Servo se ne accorgeva solo se cambiava l'elemento `svg` o un suo figlio diretto. Il pulsante di YouTube restava per questo sempre su ▶.
+
+`nova.rs` permette al motore di aggiungere funzioni proprie alla pagina, prima dei suoi programmi: così i siti possono [consegnare un film a tratti](../docs/decisions/0325-film-a-tratti.md). Per questo il motore si compila solo con la modifica, cioè con `cargo nova engine`.
+
+Lo stesso file aggiunge [WebAssembly](../docs/decisions/0329-webassembly.md) anche ai programmi in secondo piano. In `script_thread.rs` le pagine dentro ad altre pagine ricevono ciò che il browser aggiunge alle altre: Servo le lasciava senza.

@@ -1395,10 +1395,12 @@ name = "nova-browser"
 version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
+ "nova-audio-client",
  "nova-browser-network",
  "nova-display-client",
  "nova-display-protocol",
  "nova-engine-client",
+ "nova-engine-protocol",
  "nova-file-choice",
  "nova-net-client",
  "nova-net-simulator",

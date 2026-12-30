@@ -1188,9 +1188,16 @@ const BROWSING: [Turn; 2] = [
     ("anna", LARGER, anna_browser, End::ShutDown),
 ];
 const SITES: [Turn; 2] = [
-    ("mario", "", mario_visits, End::LogOut),
+    // Non quello iniziale, che il browser usa quando non legge le preferenze.
+    (
+        "mario",
+        "fuso-orario = America/New_York",
+        mario_visits,
+        End::LogOut,
+    ),
     ("anna", LARGER, anna_visits, End::ShutDown),
 ];
+const FILMS: [Turn; 1] = [("mario", "", mario_watches, End::ShutDown)];
 const BROKEN_PAGES: [Turn; 2] = [
     ("mario", "", mario_faults, End::LogOut),
     ("anna", DEEP_BLUE, anna_faults, End::ShutDown),
@@ -1403,6 +1410,17 @@ fn mario_visits(session: &mut Session) -> Outcome {
         ("negozio.prova/furbo", "Pagamento - ", "furbo"),
         ("negozio.prova/annunci", "Annunci mostrati - ", "annunci"),
         ("negozio.prova/router", "Raggiunti: 0 - ", "router"),
+        ("negozio.prova/calcolo", "Calcolo riuscito - ", "calcolo"),
+        (
+            "negozio.prova/lingua",
+            "Lingua it-IT 05/01/2026 12.345,6 true true - ",
+            "lingua",
+        ),
+        (
+            "negozio.prova/fuso",
+            "Fuso America/New_York 300,240 06:00:00 - ",
+            "fuso",
+        ),
     ] {
         open_site(session, address, title, name)?;
     }
@@ -1436,6 +1454,32 @@ fn mario_visits(session: &mut Session) -> Outcome {
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Esci")
+}
+
+/// Due video che partono con un clic e arrivano in fondo. Il primo lo consegna la pagina a tratti: finiti quelli attende, e
+/// poi riprende in una qualità migliore. Il secondo è un file, e la pagina prova da sé formati, file rovinati e silenzio.
+fn mario_watches(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("inizio")?;
+    session.line("attendi-con-calma Programmi del motore conservati");
+    let address = "negozio.prova/pezzi";
+    open_site(session, address, "Premi sul film - ", "film")?;
+    session.click_page((200, 100))?;
+    session.browse("Finito - ")?;
+    session.look("film-finito")?;
+    let address = "negozio.prova/breve";
+    open_site(session, address, "Premi sul video - ", "video")?;
+    session.click_page((200, 100))?;
+    session.browse("Finito - ")?;
+    session.look("finito")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
 }
 
 /// Più schede con lo stesso accesso, aperte dall'utente o da un sito, con mouse e tastiera.
@@ -5119,6 +5163,10 @@ fn main() -> Outcome {
         Some("browser-siti") => {
             browser::start_sites()?;
             (SITES.to_vec(), &[BROWSER])
+        }
+        Some("browser-video") => {
+            browser::start_sites()?;
+            (FILMS.to_vec(), &[BROWSER])
         }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-cronologia") => (REMEMBERED.to_vec(), &[BROWSER, APPLICATIONS[0]]),
