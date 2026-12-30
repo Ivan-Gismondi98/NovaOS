@@ -217,6 +217,8 @@ Un video con il suono parte da solo soltanto dopo un clic o un tasto nella pagin
 
 Un video che resta senza dati ora lo dice alla pagina con l'evento `waiting`: Servo controllava l'errore al contrario, e non lo mandava mai. Inoltre Servo fermava un video quando la pagina chiamava `play` mentre già andava, come fa YouTube dopo ogni salto: ora continua. Lo fermava anche appena il tempo raggiungeva la durata, e a volte la pagina non sapeva che era finito: ora la fine la dice il lettore.
 
+In un riquadro modificabile che non è un campo, come quello in cui molti siti fanno scrivere i messaggi, Ctrl+V non faceva nulla se il sito non se ne occupava da sé: Servo non lo faceva ancora. Ora il testo entra dov'è il cursore.
+
 `performance.timeOrigin` e `performance.timing` danno alla pagina la data vera: Servo dava il tempo dall'accensione del computer, e zero per l'inizio della navigazione. I momenti che Servo non registra, come l'invio della richiesta, prendono il più vicino tra quelli noti.
 
 I programmi che il browser aggiunge a ogni pagina partono solo nei documenti mostrati. Servo li faceva ripartire, nella finestra della pagina, per ogni documento preparato con `DOMParser` e simili: in una pagina di Wikimedia 98 volte.

@@ -18,6 +18,7 @@ mod language;
 mod media;
 mod network;
 mod output;
+mod pace;
 mod page;
 mod programs;
 mod questions;

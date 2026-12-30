@@ -32,6 +32,7 @@ use servo_media::{
 use servo_media_dummy::DummyBackend;
 
 use crate::output::Output;
+use crate::pace;
 
 const _: () = assert!(SOUND_RATE == RATE);
 
@@ -411,6 +412,7 @@ impl Screen for Show {
         let Some(renderer) = &self.renderer else {
             return;
         };
+        pace::picture();
         let pixels = Arc::new(Pixels(Arc::new(picture.pixels)));
         // I lati hanno un limite.
         let (width, height) = (picture.width as i32, picture.height as i32);
