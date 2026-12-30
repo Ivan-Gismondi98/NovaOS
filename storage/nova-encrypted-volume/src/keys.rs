@@ -15,7 +15,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::Error;
 
 /// Le due chiavi di AES-256-XTS.
-pub(crate) const KEY: usize = 64;
+pub const KEY: usize = 64;
 pub(crate) const HASH: usize = 32;
 pub(crate) const SALT: usize = 32;
 /// Parti in cui si divide una chiave sul disco: se se ne perde una sola, la chiave non si ricava più. Così basta poco per
@@ -104,6 +104,19 @@ fn combine_block(block: &mut [u8; 16], tweak: u128) {
 
 /// La chiave dei dati. Non si salva mai: sul disco è sempre cifrata.
 pub struct VolumeKey(pub(crate) Zeroizing<[u8; KEY]>);
+
+impl VolumeKey {
+    /// Per consegnarla a un altro processo. Chi la riceve la controlla con [`crate::Header::accepts`].
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8; KEY]) -> Self {
+        Self(Zeroizing::new(*bytes))
+    }
+
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; KEY] {
+        &self.0
+    }
+}
 
 /// Quanto costa provare una frase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

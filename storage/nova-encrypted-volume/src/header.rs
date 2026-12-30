@@ -21,6 +21,8 @@ const BINARY: usize = 4096;
 /// Lunghezze ammesse di una copia: potenze di due tra queste.
 const SMALLEST: usize = 16 << 10;
 const LARGEST: usize = 4 << 20;
+/// Settore della seconda copia, se ha la lunghezza che usano questo programma e `cryptsetup`.
+const SECOND_AT: u64 = (SMALLEST / SECTOR) as u64;
 
 // Posti nella parte binaria.
 const LENGTH_AT: usize = 8;
@@ -50,20 +52,35 @@ pub struct Header {
     is_missing: [bool; 2],
 }
 
-/// Vero se il disco comincia come un volume cifrato, anche se poi non si potesse aprire.
+/// Vero se il disco è un volume cifrato, anche se poi non si potesse aprire.
 pub fn is_encrypted<D: Disk>(disk: &mut D) -> Result<bool, DiskError> {
-    let mut sector = [0; SECTOR];
-    if disk.sectors() == 0 {
+    if disk.sectors() <= SECOND_AT {
         return Ok(false);
     }
-    disk.read(0, &mut sector)?;
-    Ok(is_first_sector(&sector))
+    looks_encrypted(|sector, data| disk.read(sector, data))
 }
 
-/// Come [`is_encrypted`], per chi ha già letto il primo settore.
-#[must_use]
-pub fn is_first_sector(sector: &[u8]) -> bool {
-    sector.starts_with(&FIRST)
+/// Come [`is_encrypted`], per chi legge solo una parte di un disco, lunga almeno 32 KiB.
+///
+/// Conta anche la seconda intestazione, se all'inizio non c'è altro: un volume con la prima rovinata non deve sembrare
+/// un filesystem da riparare.
+pub fn looks_encrypted<E>(
+    mut read: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+) -> Result<bool, E> {
+    let mut start = [0; 3 * SECTOR];
+    read(0, &mut start)?;
+    if start.starts_with(&FIRST) {
+        return Ok(true);
+    }
+    // Un volume creato dopo sopra a questo: ext4 si riconosce nel terzo settore, gli altri alla fine del primo.
+    if start[2 * SECTOR + 56..].starts_with(&[0x53, 0xef])
+        || start[..SECTOR].ends_with(&[0x55, 0xaa])
+    {
+        return Ok(false);
+    }
+    let mut second = [0; SECTOR];
+    read(SECOND_AT, &mut second)?;
+    Ok(second.starts_with(&SECOND))
 }
 
 impl Header {
