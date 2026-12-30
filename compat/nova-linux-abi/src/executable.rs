@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::{Access, PAGE, round_up};
+use crate::{Access, Machine, PAGE, round_up};
 
 const HEADER: usize = 64;
 const ENTRY: usize = 56;
@@ -16,7 +16,7 @@ const ENTRIES: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgramError {
-    /// Non è un eseguibile ELF valido per x86-64.
+    /// Non è un eseguibile ELF valido per questo processore.
     Format,
     /// Una parte sarebbe insieme scrivibile ed eseguibile.
     WritableCode,
@@ -84,8 +84,13 @@ impl Executable {
 
     /// `head` è l'inizio del file, `length` la lunghezza completa. Gli indirizzi devono stare in `limits`,
     /// se il programma non si può spostare.
-    pub fn parse(head: &[u8], length: u64, limits: Range<u64>) -> Result<Self, ProgramError> {
-        let mut program = read(head, length).ok_or(ProgramError::Format)??;
+    pub fn parse(
+        head: &[u8],
+        length: u64,
+        limits: Range<u64>,
+        machine: Machine,
+    ) -> Result<Self, ProgramError> {
+        let mut program = read(head, length, machine).ok_or(ProgramError::Format)??;
         program.segments.sort_by_key(|segment| segment.address);
         let pages = program.pages().ok_or(ProgramError::Format)?;
         let overlaps = program
@@ -122,10 +127,10 @@ impl Executable {
 }
 
 /// `None` se il file è troppo corto o i valori non hanno senso.
-fn read(head: &[u8], length: u64) -> Option<Result<Executable, ProgramError>> {
+fn read(head: &[u8], length: u64, machine: Machine) -> Option<Result<Executable, ProgramError>> {
     let bytes = Bytes(head);
-    // ELF a 64 bit, little endian, versione 1, per x86-64.
-    let is_known = bytes.get(0)? == *b"\x7fELF\x02\x01\x01" && bytes.short(18)? == 62;
+    // ELF a 64 bit, little endian, versione 1.
+    let is_known = bytes.get(0)? == *b"\x7fELF\x02\x01\x01" && bytes.short(18)? == machine.elf();
     let kind = bytes.short(16)?;
     if !is_known || ![EXECUTABLE, RELOCATABLE].contains(&kind) {
         return None;
@@ -223,7 +228,7 @@ mod tests {
 
     fn parse(data: &[u8]) -> Result<Executable, ProgramError> {
         let head = &data[..data.len().min(Executable::HEAD)];
-        Executable::parse(head, data.len() as u64, LIMITS)
+        Executable::parse(head, data.len() as u64, LIMITS, Machine::X86_64)
     }
 
     const CODE: [u64; 6] = [1, 5, 0, 0x40_0000, 0x1200, 0x1200];
@@ -285,6 +290,13 @@ mod tests {
             parse(&file(1, 0x40_1000, &[CODE])),
             Err(ProgramError::Format)
         );
+
+        // Di un altro processore.
+        let mut foreign = file(2, 0x40_1000, &[CODE]);
+        foreign[18] = 183;
+        assert_eq!(parse(&foreign), Err(ProgramError::Format));
+        let result = Executable::parse(&foreign, 0x3000, LIMITS, Machine::Arm64);
+        assert!(result.is_ok());
 
         // Nessun byte dell'intestazione deve provocare un'interruzione.
         let good = file(2, 0x40_1000, &[CODE, DATA]);

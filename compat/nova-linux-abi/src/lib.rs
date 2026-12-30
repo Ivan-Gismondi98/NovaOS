@@ -1,4 +1,4 @@
-//! Ciò che un programma Linux x86-64 si aspetta dal sistema, senza chiamate a NOVA OS: si prova su Linux.
+//! Ciò che un programma per Linux si aspetta dal sistema, senza chiamate a NOVA OS: si prova su Linux.
 //!
 //! Il file e gli argomenti possono essere ostili. Un errore qui danneggia solo il processo che esegue il
 //! programma.
@@ -16,6 +16,7 @@ mod clock;
 mod dialogs;
 mod executable;
 mod filter;
+mod machine;
 mod names;
 mod paths;
 mod records;
@@ -28,10 +29,11 @@ pub use addresses::{IPV4, IPV6, MAX_ADDRESS, address_family, read_address, write
 pub use alsa::{PARAMETERS_LENGTH, SoundPlan, choose_parameters, refine_parameters};
 pub use areas::{Action, Area, Areas, NoSpace};
 pub use calls::{Errno, encode, name, number};
-pub use clock::{CLOCK_FUNCTIONS, clock_library};
+pub use clock::{CLOCK_ADDRESSES, SIGNAL_RETURN, clock_library};
 pub use dialogs::{DIALOGS_PATH, Dialog, Endings, ending};
 pub use executable::{Executable, ProgramError, Segment};
 pub use filter::{Filter, FilteredCall, INSTRUCTION, MAX_FILTER, Verdict, judge};
+pub use machine::Machine;
 pub use names::{Failure, Question};
 pub use paths::{MAX_PATH, Paths, Place, absolute};
 pub use records::{FileKind, FileRecord, push_entry};

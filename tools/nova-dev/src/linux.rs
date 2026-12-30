@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Error, cargo, image, volume};
+use crate::architecture::Architecture;
+use crate::{Error, cargo, image, ubuntu, volume};
 
 const TARGET: &str = "x86_64-unknown-linux-musl";
 
@@ -13,6 +14,13 @@ const DYNAMIC_TARGET: &str = "x86_64-unknown-linux-gnu";
 /// Dove Ubuntu tiene le librerie, e quelle che servono ai programmi in Rust.
 const LIBRARIES: &str = "/lib/x86_64-linux-gnu";
 const NEEDED: [&str; 3] = ["ld-linux-x86-64.so.2", "libc.so.6", "libgcc_s.so.1"];
+
+/// Gli stessi per ARM64. Il primo si collega con il linker di Rust, il secondo con quello di Ubuntu.
+const ARM64_TARGET: &str = "aarch64-unknown-linux-musl";
+const ARM64_DYNAMIC_TARGET: &str = "aarch64-unknown-linux-gnu";
+const ARM64_LINKER: &str = "aarch64-linux-gnu-gcc";
+const ARM64_LIBRARIES: &str = "usr/lib/aarch64-linux-gnu";
+const ARM64_NEEDED: [&str; 3] = ["ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1"];
 
 /// Programmi di Ubuntu già presenti sul computer, che usano solo la libreria C: la shell e alcuni comandi.
 const SYSTEM_PROGRAMS: [&str; 5] = ["dash", "cat", "tr", "wc", "head"];
@@ -170,7 +178,7 @@ pub(crate) fn copy_shell_with_tools(root: &Path) -> Result<(), Error> {
 pub(crate) fn copy_window(folder: &Path) -> Result<(), Error> {
     let target = folder.join(nova_app_manifest::ROOT).join("usr/bin");
     fs::create_dir_all(&target)?;
-    let programs = programs()?;
+    let programs = programs(Architecture::X86_64)?;
     let program = programs.iter().find(|(name, _)| *name == "prova-linux");
     let (name, source) = program.ok_or("programma di prova assente")?;
     volume::copy_program(source, &target.join(name))?;
@@ -276,16 +284,21 @@ fn target() -> Result<PathBuf, Error> {
     Ok(root.join("target").canonicalize()?)
 }
 
-fn output() -> Result<PathBuf, Error> {
-    let output = target()?.join("nova/linux");
+fn output(architecture: Architecture) -> Result<PathBuf, Error> {
+    let output = target()?.join(match architecture {
+        Architecture::X86_64 => "nova/linux",
+        Architecture::Arm64 => "nova/linux-arm64",
+    });
     fs::create_dir_all(&output)?;
     Ok(output)
 }
 
 /// Programma che esegue quelli per Linux, già compilato con il kernel.
-pub(crate) fn translator() -> Result<PathBuf, Error> {
-    let runtime = target()?.join("x86_64-unknown-none/debug/nova-linux-runtime");
-    let smaller = output()?.join("linux");
+pub(crate) fn translator(architecture: Architecture) -> Result<PathBuf, Error> {
+    let runtime = target()?
+        .join(architecture.system_target())
+        .join("debug/nova-linux-runtime");
+    let smaller = output(architecture)?.join("linux");
     volume::copy_program(&runtime, &smaller)?;
     Ok(smaller)
 }
@@ -293,7 +306,7 @@ pub(crate) fn translator() -> Result<PathBuf, Error> {
 /// Il programma che nelle prove prende il posto del motore del browser.
 pub(crate) fn fake_engine() -> Result<PathBuf, Error> {
     let name = "nova-fake-engine";
-    let directory = output()?.join(name);
+    let directory = output(Architecture::X86_64)?.join(name);
     image::execute(
         cargo::command()
             .args(["build", "--release", "--locked", "--quiet"])
@@ -306,42 +319,85 @@ pub(crate) fn fake_engine() -> Result<PathBuf, Error> {
     Ok(directory.join(TARGET).join("release").join(name))
 }
 
+/// Vero se si possono compilare i programmi di prova per ARM64: serve un linker, del pacchetto `gcc-aarch64-linux-gnu`.
+pub(crate) fn has_arm64_linker() -> bool {
+    let output = Command::new(ARM64_LINKER).arg("--version").output();
+    output.is_ok_and(|output| output.status.success())
+}
+
+/// Cartelle con i programmi e le librerie di Ubuntu.
+fn system_folders(architecture: Architecture) -> Result<(PathBuf, PathBuf), Error> {
+    Ok(match architecture {
+        Architecture::X86_64 => ("/usr/bin".into(), LIBRARIES.into()),
+        Architecture::Arm64 => {
+            let root = ubuntu::arm64(&target()?.join("nova"))?;
+            (root.join("usr/bin"), root.join(ARM64_LIBRARIES))
+        }
+    })
+}
+
+/// Un programma di Ubuntu. Nei suoi pacchetti può non essere ancora nella cartella definitiva.
+fn system_program(folder: &Path, name: &str) -> PathBuf {
+    let program = folder.join(name);
+    if program.exists() {
+        program
+    } else {
+        folder.join("../../bin").join(name)
+    }
+}
+
 /// Come [`programs`], con quelli che usano un terminale.
-pub(crate) fn terminal_programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
-    let mut programs = programs()?;
+pub(crate) fn terminal_programs(
+    architecture: Architecture,
+) -> Result<Vec<(&'static str, PathBuf)>, Error> {
+    let mut programs = programs(architecture)?;
+    let (folder, libraries) = system_folders(architecture)?;
     for program in TERMINAL_PROGRAMS {
-        programs.push((program, Path::new("/usr/bin").join(program)));
+        programs.push((program, system_program(&folder, program)));
     }
-    for (name, folder) in TERMINAL_FILES {
-        programs.push((name, Path::new(folder).join(name)));
+    let [first, second, (description, place)] = TERMINAL_FILES;
+    for (name, _) in [first, second] {
+        programs.push((name, libraries.join(name)));
     }
+    programs.push((description, Path::new(place).join(description)));
     Ok(programs)
 }
 
 /// Compila il programma di prova in tre forme e vi aggiunge quello che le esegue, già compilato con il
 /// kernel. Un file di testo serve a provare il rifiuto. Restituisce nomi e percorsi.
-pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
-    let output = output()?;
+pub(crate) fn programs(architecture: Architecture) -> Result<Vec<(&'static str, PathBuf)>, Error> {
+    let output = output(architecture)?;
+    let (folder, libraries) = system_folders(architecture)?;
     let mut programs = vec![
-        ("linux", translator()?),
+        ("linux", translator(architecture)?),
         (
             "testo",
             Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
         ),
     ];
-    for library in NEEDED {
-        programs.push((library, Path::new(LIBRARIES).join(library)));
+    let (target, dynamic, needed) = match architecture {
+        Architecture::X86_64 => (TARGET, DYNAMIC_TARGET, NEEDED),
+        Architecture::Arm64 => (ARM64_TARGET, ARM64_DYNAMIC_TARGET, ARM64_NEEDED),
+    };
+    for library in needed {
+        programs.push((library, libraries.join(library)));
     }
     for program in SYSTEM_PROGRAMS {
-        programs.push((program, Path::new("/usr/bin").join(program)));
+        programs.push((program, system_program(&folder, program)));
     }
     // Senza indirizzi fissi il programma si può caricare ovunque: è la forma predefinita di Rust.
     for (name, target, link, model) in [
-        ("prova-linux", TARGET, "+crt-static", "pic"),
-        ("prova-linux-fissa", TARGET, "+crt-static", "static"),
-        ("prova-linux-dinamica", DYNAMIC_TARGET, "-crt-static", "pic"),
+        ("prova-linux", target, "+crt-static", "pic"),
+        ("prova-linux-fissa", target, "+crt-static", "static"),
+        ("prova-linux-dinamica", dynamic, "-crt-static", "pic"),
     ] {
         let directory = output.join(name);
+        let flags = format!("-Ctarget-feature={link} -Crelocation-model={model} -Cstrip=symbols");
+        let flags = match target {
+            ARM64_TARGET => format!("{flags} -Clinker=rust-lld -Clink-self-contained=yes"),
+            ARM64_DYNAMIC_TARGET => format!("{flags} -Clinker={ARM64_LINKER}"),
+            _ => flags,
+        };
         image::execute(
             cargo::command()
                 .args(["build", "--release", "--locked", "--quiet"])
@@ -349,10 +405,7 @@ pub(crate) fn programs() -> Result<Vec<(&'static str, PathBuf)>, Error> {
                 .arg("--target-dir")
                 .arg(&directory)
                 .env_remove("CARGO_ENCODED_RUSTFLAGS")
-                .env(
-                    "RUSTFLAGS",
-                    format!("-Ctarget-feature={link} -Crelocation-model={model} -Cstrip=symbols"),
-                ),
+                .env("RUSTFLAGS", flags),
         )?;
         programs.push((name, directory.join(target).join("release/nova-linux-test")));
     }

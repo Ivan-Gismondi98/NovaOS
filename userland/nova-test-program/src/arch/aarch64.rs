@@ -6,10 +6,16 @@ pub(crate) mod vectors;
 use core::arch::{asm, naked_asm};
 
 use nova_rt::Call;
+use nova_rt::process::Outcome;
 
 use crate::behavior::Behavior;
 use crate::start;
 
+/// Dove i programmi per Linux cercano le librerie.
+pub(crate) const LIBRARIES: [&str; 2] = ["/lib", "/lib/aarch64-linux-gnu"];
+/// Fine di una libreria eseguita come un programma: qui le istruzioni cominciano dall'inizio del file, compresa la
+/// descrizione, quindi il processore ne esegue una non valida, come su Linux.
+pub(crate) const LIBRARY_OUTCOME: Outcome = Outcome::Failed(0);
 /// Numero dell'architettura nei file ELF.
 pub(crate) const MACHINE: u16 = 183;
 /// Istruzioni che escono con il codice 9: `mov w8, #0`, `mov w0, #9`, `svc #0x80`, `udf #0`.

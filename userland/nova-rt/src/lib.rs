@@ -27,8 +27,8 @@ pub mod thread;
 
 pub use nova_abi::{
     CONTIGUOUS_MEMORY, Call, CallError, MAX_DATA, MAX_HANDLES, MAX_LOG, MAX_SHARED_MEMORY,
-    MAX_SHARED_PAGES, MAX_WAIT, MEMORY_BLOCK, PLACED_END, PLACED_START, PlacedAccess, Rights,
-    ScreenMode,
+    MAX_SHARED_PAGES, MAX_WAIT, MEMORY_BLOCK, PLACED_END, PLACED_START, PlacedAccess, RESUME,
+    Rights, ScreenMode,
 };
 
 /// Codice di uscita dopo un panic, lo stesso dei programmi Rust su altri sistemi.

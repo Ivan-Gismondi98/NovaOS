@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use std::{env, process};
 
 use crate::shared::{Poll, poll};
-use crate::{INVALID, code, syscall};
+use crate::{INVALID, by_machine, code, syscall};
 
 const TRY_AGAIN: i32 = 11;
 const NO_WAIT: c_int = 0o4000;
@@ -61,9 +61,9 @@ pub(crate) fn check() -> io::Result<()> {
 }
 
 fn check_timer() -> io::Result<()> {
-    const CREATE: c_long = 283;
-    const SET: c_long = 286;
-    const GET: c_long = 287;
+    const CREATE: c_long = by_machine(283, 85);
+    const SET: c_long = by_machine(286, 86);
+    const GET: c_long = by_machine(287, 87);
     const MONOTONIC: c_int = 1;
     let mut timer = create(CREATE, MONOTONIC, NO_WAIT)?;
     let set = |options: c_int, interval: Duration, time: Duration| {
@@ -102,7 +102,7 @@ struct Watcher(File);
 
 impl Watcher {
     fn add(&self, path: &Path, options: u32) -> io::Result<c_int> {
-        const ADD: c_long = 254;
+        const ADD: c_long = by_machine(254, 27);
         let path = CString::new(path.as_os_str().as_bytes())?;
         // SAFETY: il percorso finisce con uno zero.
         number(unsafe { syscall(ADD, self.0.as_raw_fd(), path.as_ptr(), options) })
@@ -145,8 +145,8 @@ impl Watcher {
 }
 
 fn check_news() -> io::Result<()> {
-    const CREATE: c_long = 294;
-    const REMOVE: c_long = 255;
+    const CREATE: c_long = by_machine(294, 26);
+    const REMOVE: c_long = by_machine(255, 28);
     let root = env::current_dir()?.join(format!("notizie-{}", process::id()));
     fs::create_dir(&root)?;
     let mut watcher = Watcher(create(CREATE, NO_WAIT, 0)?);

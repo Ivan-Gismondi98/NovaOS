@@ -72,7 +72,7 @@ Le altre chiavi sono errori. Una versione è compatibile se non è precedente e 
 
 ## Applicazioni per Linux
 
-Con `ambiente = linux` il file `programma` è un programma o uno script per Linux x86-64, vedere [Programmi per Linux](../compat/programmi-linux.md). La cartella facoltativa `radice` contiene ciò che il programma cerca a partire da `/`, di solito le librerie:
+Con `ambiente = linux` il file `programma` è un programma o uno script per Linux, vedere [Programmi per Linux](../compat/programmi-linux.md). La cartella facoltativa `radice` contiene ciò che il programma cerca a partire da `/`, di solito le librerie:
 
 ```text
 editor/
@@ -83,6 +83,8 @@ editor/
     ├── lib/x86_64-linux-gnu/libc.so.6
     └── usr/bin/…
 ```
+
+Su [ARM64](../compat/programmi-linux.md#processori-arm64) le librerie stanno in `lib` e `lib/aarch64-linux-gnu`.
 
 Le cartelle di `radice` compaiono in sola lettura. Quelle che il sistema offre a ogni applicazione, come `dati`, sono riservate: un pacchetto che le contiene non si avvia. Chi pubblica il pacchetto risponde delle licenze di ciò che vi copia.
 

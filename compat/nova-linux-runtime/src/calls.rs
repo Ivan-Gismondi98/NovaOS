@@ -1,5 +1,8 @@
 //! Chiamate del programma: arrivano qui dal kernel, che non le conosce, e diventano chiamate a NOVA OS.
 
+#[cfg_attr(target_arch = "x86_64", path = "calls/x86_64.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "calls/aarch64.rs")]
+pub(crate) mod arch;
 mod confinement;
 mod events;
 mod network;
@@ -11,15 +14,14 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
 use core::cell::Cell;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use core::time::Duration;
 
 use nova_linux_abi::{
-    Access, DIALOGS_PATH, Dialog, Errno, FileKind, FileRecord, PAGE, ProcessRecord, WakeRule,
-    encode, memory_map, name, number, own_path, system_file,
+    Access, DIALOGS_PATH, Dialog, Errno, FileKind, FileRecord, Machine, PAGE, ProcessRecord,
+    WakeRule, encode, memory_map, name, number, own_path, system_file,
 };
 use nova_linux_signals::SIGNALS;
 use nova_program::files::{Bytes, Lock as FileLock, Scope};
@@ -34,6 +36,7 @@ use crate::sound::pcm::{self, Pcm};
 use crate::threads::{
     Event, Futexes, Lock, Pause, Progress, ThreadSignals, ThreadState, announce_join, is_past,
 };
+use arch::{Registers, receive, resume};
 use confinement::{Guard, ISOLATION, OWN_NETWORK};
 use signals::{KILL, PIPE, Signals};
 
@@ -49,8 +52,6 @@ const TELL_CHILD: u64 = 0x100_0000;
 const SET_FS: u64 = 0x1002;
 /// Radice e cartella corrente in comune.
 const SHARES_ROOT: u64 = 0x200;
-/// Byte sotto lo stack che un programma può usare senza spostarlo.
-const RED_ZONE: u64 = 128;
 /// Con `preadv2` e `pwritev2` indica la posizione attuale del file.
 const NO_POSITION: u64 = u64::MAX;
 const NANOSECONDS: u64 = 1_000_000_000;
@@ -119,267 +120,10 @@ struct Original {
     loses_files: bool,
 }
 
-/// Riportano nel processore i [`Registers`] in cima allo stack e riprendono il programma dopo una chiamata.
-macro_rules! restore_registers {
-    () => {
-        concat!(
-            restore_ordinary!(),
-            // `rcx` e `r11`, che ogni chiamata modifica anche su Linux.
-            "lea rsp, [rsp + 16]\n",
-            "popfq\n",
-            "pop rcx\n",
-            "pop rsp\n",
-            "jmp rcx\n",
-        )
-    };
-}
-
-/// Come sopra, da un punto qualsiasi del programma: tornano tutti i registri. `return_through_stack` ha già
-/// preparato lo stack. `iretq` non lo userebbe, ma QEMU 8.2 non la accetta da un programma se è attiva SMAP.
-macro_rules! restore_all_registers {
-    () => {
-        concat!(
-            restore_ordinary!(),
-            "pop rcx\n",
-            "pop r11\n",
-            "popfq\n",
-            "lea rsp, [rsp + 8]\n",
-            "pop rsp\n",
-            "ret 128\n",
-        )
-    };
-}
-
-macro_rules! restore_ordinary {
-    () => {
-        concat!(
-            "pop rax\n",
-            "pop rdi\n",
-            "pop rsi\n",
-            "pop rdx\n",
-            "pop r10\n",
-            "pop r8\n",
-            "pop r9\n",
-            "pop rbx\n",
-            "pop rbp\n",
-            "pop r12\n",
-            "pop r13\n",
-            "pop r14\n",
-            "pop r15\n",
-        )
-    };
-}
-
-/// Salva sullo stack i registri da `r15` a `rax`, chiama la funzione indicata e riprende come questa ha deciso.
-macro_rules! answer_program {
-    () => {
-        concat!(
-            "push r15\n",
-            "push r14\n",
-            "push r13\n",
-            "push r12\n",
-            "push rbp\n",
-            "push rbx\n",
-            "push r9\n",
-            "push r8\n",
-            "push r10\n",
-            "push rdx\n",
-            "push rsi\n",
-            "push rdi\n",
-            "push rax\n",
-            "mov rdi, rsp\n",
-            "call {answer}\n",
-            "test al, al\n",
-            "jnz 2f\n",
-            restore_registers!(),
-            "2:\n",
-            restore_all_registers!(),
-        )
-    };
-}
-
-/// Registri del programma, nell'ordine in cui `receive` li salva.
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-struct Registers {
-    /// `rax`: numero della chiamata, poi risultato.
-    value: u64,
-    arguments: [u64; 6],
-    /// `rbx`, `rbp` e da `r12` a `r15`.
-    others: [u64; 6],
-    /// `rcx` e `r11`: dopo una chiamata contengono istruzione e flag, come su Linux.
-    temporaries: [u64; 2],
-    flags: u64,
-    instruction: u64,
-    stack: u64,
-}
-
-impl Registers {
-    fn to_words(self) -> [u64; 18] {
-        let mut words = [0; 18];
-        words[0] = self.value;
-        words[1..7].copy_from_slice(&self.arguments);
-        words[7..13].copy_from_slice(&self.others);
-        words[13..15].copy_from_slice(&self.temporaries);
-        words[15..].copy_from_slice(&[self.flags, self.instruction, self.stack]);
-        words
-    }
-
-    fn from_words(words: &[u64; 18]) -> Self {
-        let mut registers = Self {
-            value: words[0],
-            temporaries: [words[13], words[14]],
-            flags: words[15],
-            instruction: words[16],
-            stack: words[17],
-            ..Self::default()
-        };
-        registers.arguments.copy_from_slice(&words[1..7]);
-        registers.others.copy_from_slice(&words[7..13]);
-        registers
-    }
-
-    /// Da `r8` a `rip`, nell'ordine in cui una funzione che riceve un segnale li può leggere e modificare.
-    fn to_context(self) -> [u64; 17] {
-        let [rdi, rsi, rdx, r10, r8, r9] = self.arguments;
-        let [rbx, rbp, r12, r13, r14, r15] = self.others;
-        let [rcx, r11] = self.temporaries;
-        let rax = self.value;
-        [
-            r8,
-            r9,
-            r10,
-            r11,
-            r12,
-            r13,
-            r14,
-            r15,
-            rdi,
-            rsi,
-            rbp,
-            rbx,
-            rdx,
-            rax,
-            rcx,
-            self.stack,
-            self.instruction,
-        ]
-    }
-
-    /// Tranne `flags`.
-    fn from_context(words: &[u64; 17]) -> Self {
-        let [
-            r8,
-            r9,
-            r10,
-            r11,
-            r12,
-            r13,
-            r14,
-            r15,
-            rdi,
-            rsi,
-            rbp,
-            rbx,
-            rdx,
-            rax,
-            rcx,
-            rsp,
-            rip,
-        ] = *words;
-        Self {
-            value: rax,
-            arguments: [rdi, rsi, rdx, r10, r8, r9],
-            others: [rbx, rbp, r12, r13, r14, r15],
-            temporaries: [rcx, r11],
-            instruction: rip,
-            stack: rsp,
-            ..Self::default()
-        }
-    }
-
-    /// Prepara `restore_all_registers`, che salta all'indirizzo in cima allo stack. I byte più vicini possono essere
-    /// in uso: i programmi li usano senza spostarlo.
-    ///
-    /// # Safety
-    ///
-    /// Lo stack deve essere quello di un programma in corso. Se non è scrivibile il processo termina.
-    unsafe fn return_through_stack(&mut self) {
-        self.stack = self.stack.wrapping_sub(RED_ZONE + 8);
-        let target = ptr::with_exposed_provenance_mut::<u64>(self.stack as usize);
-        // SAFETY: garantito da chi chiama; più in basso non c'è nulla in uso.
-        unsafe { target.write_unaligned(self.instruction) };
-    }
-
-    /// Per l'inizio di un programma: il resto è azzerato, come su Linux.
-    fn new(entry: Entry) -> Self {
-        /// Interrupt attivi, l'unica possibilità, e il bit sempre acceso.
-        const FLAGS: u64 = 0x202;
-        Self {
-            instruction: entry.address,
-            stack: entry.stack,
-            flags: FLAGS,
-            ..Self::default()
-        }
-    }
-}
-
-/// Riceve le istruzioni `syscall`, vedere `nova_rt::placed::redirect_calls`. Tornano come prima tutti i
-/// registri tranne `rax`, `rcx` e `r11`, che anche Linux modifica. Questo programma non usa i registri
-/// vettoriali.
-#[unsafe(naked)]
-unsafe extern "C" fn receive() {
-    naked_asm!(
-        "push r11",
-        "push rcx",
-        "pushfq",
-        "cld",
-        "push [rsp]",
-        "push rcx",
-        answer_program!(),
-        answer = sym answer,
-    )
-}
-
-/// Riceve le interruzioni del programma, vedere `nova_rt::placed::interrupt_on`. Tutti i registri tornano
-/// come prima.
-#[unsafe(naked)]
-unsafe extern "C" fn receive_interruption() {
-    naked_asm!(
-        "sub rsp, 24",
-        "push r11",
-        "push rcx",
-        answer_program!(),
-        answer = sym answer_interruption,
-    )
-}
-
-/// # Safety
-///
-/// Solo da `receive_interruption`, con registri validi tranne quelli che il kernel conserva.
-unsafe extern "C" fn answer_interruption(registers: *mut Registers) -> bool {
-    let position = placed::interrupted();
-    // SAFETY: garantito da chi chiama.
-    unsafe {
-        (*registers).instruction = position.instruction;
-        (*registers).stack = position.stack;
-        (*registers).flags = position.flags;
-        serve(registers, true)
-    }
-}
-
 /// Thread del programma. Si trova alla fine dello stack su cui arrivano le sue chiamate, quindi subito dopo i
 /// registri salvati da `receive`.
 #[repr(align(16))]
 struct Thread(ThreadState);
-
-/// # Safety
-///
-/// Solo da `receive`, con registri validi.
-unsafe extern "C" fn answer(registers: *mut Registers) -> bool {
-    // SAFETY: garantito da chi chiama.
-    unsafe { serve(registers, false) }
-}
 
 /// `is_answered` indica che il programma non ha chiamato il sistema: può solo ricevere segnali. Vero se il programma
 /// riprende da un punto qualsiasi, con `restore_all_registers`.
@@ -394,6 +138,7 @@ unsafe fn serve(registers: *mut Registers, mut is_answered: bool) -> bool {
     let registers = unsafe { &mut *registers };
     thread.0.progress = Progress::default();
     thread.0.is_exact = is_answered;
+    thread.0.data = arch::thread_data(thread.0.data);
     let mut previous = None;
     loop {
         LOCK.lock();
@@ -455,12 +200,6 @@ unsafe fn run_thread(state: ThreadState, registers: &Registers) -> ! {
     }
     // SAFETY: garantito da chi chiama.
     unsafe { resume(registers) }
-}
-
-/// Imposta tutti i registri come fa la fine di `receive`.
-#[unsafe(naked)]
-unsafe extern "C" fn resume(registers: *const Registers) -> ! {
-    naked_asm!("mov rsp, rdi", restore_registers!())
 }
 
 /// Dati di un nuovo thread.
@@ -589,19 +328,20 @@ impl Linux {
                 const THREAD: u64 = 0x9_0d00;
                 /// Un processo separato, con eventuali dati propri.
                 const FORK: u64 = SET_DATA | TELL_PARENT | CLEAR_AT_END | TELL_CHILD | ISOLATION;
-                let [options, stack, ..] = registers.arguments;
+                let arguments = registers.clone_arguments();
+                let [options, stack, ..] = arguments;
                 if options & !(SIGNAL | SET_DATA | SHARES_ROOT) == SHARED_AND_WAITING {
                     self.split(registers, stack);
                 } else if options & THREAD == THREAD {
                     registers.value = encode(self.create_thread(registers));
                 } else if options & !(SIGNAL | FORK) == 0 {
-                    registers.value = encode(self.fork(registers, registers.arguments));
+                    registers.value = encode(self.fork(registers, arguments));
                 } else {
                     registers.value = encode(Err(self.refuse(number::CLONE)));
                 }
             }
             number::VFORK => self.split(registers, 0),
-            number::FORK => registers.value = encode(self.fork(registers, [0; 6])),
+            number::FORK => registers.value = encode(self.fork(registers, [0; 5])),
             number::EXECVE => {
                 if let Err(error) = self.execute(registers) {
                     registers.value = encode(Err(error));
@@ -627,6 +367,7 @@ impl Linux {
         if pause.is_some() {
             registers.value = call;
         } else {
+            registers.commit();
             self.restore_blocked();
         }
         // Il nuovo processo di `vfork` non riceve quelli dell'originale.
@@ -695,11 +436,11 @@ impl Linux {
 
     /// Crea un processo con una copia di memoria e file. Prosegue solo il thread che lo ha chiesto.
     /// Gli argomenti sono quelli di `clone`.
-    fn fork(&mut self, registers: &Registers, arguments: [u64; 6]) -> Result<u64, Errno> {
+    fn fork(&mut self, registers: &Registers, arguments: [u64; 5]) -> Result<u64, Errno> {
         if self.original.is_some() {
             return Err(self.refuse(number::FORK));
         }
-        let [options, stack, parent, child, data, _] = arguments;
+        let [options, stack, parent, child, data] = arguments;
         let has = |option| options & option != 0;
         let guard = self.guard.for_child(options)?;
         let isolation = Isolation {
@@ -714,6 +455,7 @@ impl Linux {
         }
         let mut copy = *registers;
         copy.value = 0;
+        copy.commit();
         if stack != 0 {
             copy.stack = stack;
         }
@@ -792,7 +534,7 @@ impl Linux {
     }
 
     fn create_thread(&mut self, registers: &Registers) -> Result<u64, Errno> {
-        let [options, stack, parent, child, data, _] = registers.arguments;
+        let [options, stack, parent, child, data] = registers.clone_arguments();
         let has = |option| options & option != 0;
         if stack == 0 || self.original.is_some() {
             return Err(Errno::Invalid);
@@ -807,17 +549,17 @@ impl Linux {
             }
         }
         let blocked = self.thread.signals.blocked.get();
+        let mut start = *registers;
+        start.value = 0;
+        start.stack = stack;
+        start.commit();
         let beginning = Box::new(Beginning {
             state: ThreadState {
                 clear: if has(CLEAR_AT_END) { child } else { 0 },
                 data: if has(SET_DATA) { data } else { 0 },
                 ..self.new_thread(number, blocked)
             },
-            registers: Registers {
-                value: 0,
-                stack,
-                ..*registers
-            },
+            registers: start,
         });
         let beginning = Box::into_raw(beginning);
         let argument = beginning.expose_provenance();
@@ -975,7 +717,7 @@ impl Linux {
         self.processes.number = new;
         self.thread.number = new;
         if options & SET_DATA != 0 {
-            let result = self.set_thread_data(SET_FS, registers.arguments[4]);
+            let result = self.set_thread_data(SET_FS, registers.clone_arguments()[4]);
             if let Err(error) = result
                 && let Some(original) = self.original.take()
             {
@@ -995,6 +737,7 @@ impl Linux {
     fn join(&mut self, original: Original, registers: &mut Registers) {
         *registers = original.registers;
         registers.value = self.processes.number;
+        registers.commit();
         self.files.restore(original.files);
         self.signals.actions = original.actions;
         self.thread.signals.blocked.set(original.blocked);
@@ -1310,7 +1053,9 @@ impl Linux {
             number::LSTAT => self.describe(HERE, first, second, NO_FOLLOW),
             number::FSTAT => {
                 let record = self.files.describe(first)?;
-                self.memory.write_words(second, &record.stat()).map(|()| 0)
+                self.memory
+                    .write_words(second, &record.stat(Machine::OWN))
+                    .map(|()| 0)
             }
             number::NEWFSTATAT => self.describe(first, second, third, fourth),
             number::STATX => {
@@ -1616,7 +1361,8 @@ impl Linux {
         if !core::mem::replace(&mut self.reported[index], true) {
             let name = name(call).unwrap_or("sconosciuta");
             let _ = log_format(format_args!(
-                "Chiamata di Linux non supportata: {name} ({call})"
+                "Chiamata di Linux non supportata: {name} ({})",
+                Machine::OWN.own_number(call)
             ));
         }
         Errno::NoCall
@@ -1937,7 +1683,9 @@ impl Linux {
         options: u64,
     ) -> Result<u64, Errno> {
         let record = self.record(base, address, options)?;
-        self.memory.write_words(target, &record.stat()).map(|()| 0)
+        self.memory
+            .write_words(target, &record.stat(Machine::OWN))
+            .map(|()| 0)
     }
 
     fn read_link(
@@ -2363,7 +2111,14 @@ impl Linux {
         let target = self.memory.write(address, 6 * FIELD as u64)?;
         target.fill(0);
         // Nome, computer, versione, compilazione, processore e dominio.
-        let fields = ["Linux", "nova", "6.1.0-nova", "NOVA OS", "x86_64", "(none)"];
+        let fields = [
+            "Linux",
+            "nova",
+            "6.1.0-nova",
+            "NOVA OS",
+            Machine::OWN.name(),
+            "(none)",
+        ];
         for (field, text) in target.as_chunks_mut::<FIELD>().0.iter_mut().zip(fields) {
             field[..text.len()].copy_from_slice(text.as_bytes());
         }

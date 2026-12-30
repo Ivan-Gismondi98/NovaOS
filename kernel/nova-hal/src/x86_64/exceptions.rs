@@ -94,6 +94,14 @@ impl Frame {
     fn is_user(&self) -> bool {
         self.cs & 3 == 3
     }
+
+    fn position(&self) -> user::Position {
+        user::Position {
+            instruction: self.rip,
+            stack: self.rsp,
+            flags: self.rflags,
+        }
+    }
 }
 
 /// Eccezione da segnalare. Il testo comprende il motivo e i registri.
@@ -660,17 +668,12 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
         interrupts::dispatch(vector);
         // SAFETY: garantito da chi chiama; il riferimento non sopravvive al blocco.
         let frame = unsafe { &mut *frame };
-        if frame.is_user() {
-            let position = user::Position {
-                instruction: frame.rip,
-                stack: frame.rsp,
-                flags: frame.rflags,
-            };
-            if let Some(redirection) = user::before_return(Some(position)) {
-                frame.rip = redirection.entry;
-                frame.rsp = redirection.stack;
-                frame.rflags = user::FLAGS;
-            }
+        if frame.is_user()
+            && let Some(redirection) = user::before_return(Some(frame.position()))
+        {
+            frame.rip = redirection.entry;
+            frame.rsp = redirection.stack;
+            frame.rflags = user::FLAGS;
         }
         return;
     }
@@ -683,7 +686,7 @@ unsafe extern "C" fn dispatch(frame: *mut Frame) {
         // SAFETY: garantito da chi chiama; il riferimento non sopravvive al blocco.
         let frame = unsafe { &mut *frame };
         if frame.is_user()
-            && let Some(redirection) = user::redirection(frame.rip)
+            && let Some(redirection) = user::redirection(frame.position())
         {
             // Come l'istruzione `syscall` nei sistemi che la gestiscono, tranne `r11`.
             frame.rcx = frame.rip + user::FAST_CALL.len() as u64;

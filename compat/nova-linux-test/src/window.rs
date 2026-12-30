@@ -2,7 +2,7 @@
 //! l'altra, un menu, puntatore, tastiera, appunti e trascinamento.
 
 use std::collections::HashMap;
-use std::ffi::{CStr, c_int, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::fs::File;
 use std::io::{self, PipeReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -55,7 +55,7 @@ struct Control {
 }
 
 unsafe extern "C" {
-    fn memfd_create(name: *const i8, options: u32) -> c_int;
+    fn memfd_create(name: *const c_char, options: c_uint) -> c_int;
     pub(crate) fn sendmsg(socket: c_int, message: *const Message, options: c_int) -> isize;
     pub(crate) fn recvmsg(socket: c_int, message: *mut Message, options: c_int) -> isize;
 }

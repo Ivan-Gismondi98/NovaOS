@@ -5,17 +5,14 @@
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::arch::asm;
-use core::arch::x86_64::__cpuid;
 use core::time::Duration;
 
-use nova_linux_abi::{Errno, encode, number};
+use nova_linux_abi::{Errno, Machine, encode, number};
 use nova_linux_signals::{SIGNALS, bit};
 use nova_rt::placed;
 
-use super::{
-    BAD_ACCESS, Linux, NANOSECONDS, RED_ZONE, Registers, USER, duration, receive_interruption,
-};
+use super::arch::{self, CALL_LENGTH, RED_ZONE, Registers, receive_interruption};
+use super::{BAD_ACCESS, Linux, NANOSECONDS, USER, duration};
 use crate::processes::{OUTSIDE, Status};
 use crate::threads::{Event, Pause, ThreadSignals, is_past};
 
@@ -54,13 +51,21 @@ const ACTIVE: u64 = 1;
 const DISABLED: u64 = 2;
 const SMALLEST_STACK: u64 = 2048;
 
-/// Parole di ciò che una funzione trova sullo stack: indirizzo a cui tornare, contesto e informazioni.
-const CONTEXT: usize = 1;
-const REGISTERS: usize = CONTEXT + 5;
-const VECTORS: usize = REGISTERS + 23;
-const MASK: usize = CONTEXT + 37;
-const INFORMATION: usize = CONTEXT + 38;
-const FRAME: usize = INFORMATION + 16;
+/// Una funzione del programma da eseguire per un segnale.
+pub(super) struct SignalCall {
+    pub(super) signal: u64,
+    pub(super) function: u64,
+    /// Dove tornare, se il programma lo ha indicato.
+    pub(super) back: Option<u64>,
+    /// Indirizzo sotto il quale lo stack è libero.
+    pub(super) top: u64,
+    /// Stack per i segnali: inizio, stato e dimensione.
+    pub(super) stack: [u64; 3],
+    /// Segnali da bloccare di nuovo al ritorno.
+    pub(super) blocked: u64,
+    /// Descrizione del segnale.
+    pub(super) information: [u64; 16],
+}
 
 /// Che cosa si sa di un segnale in attesa.
 #[derive(Clone, Copy, Default)]
@@ -84,15 +89,13 @@ impl Information {
     }
 
     fn to_words(self, signal: u64) -> [u64; 16] {
-        /// x86-64, nel formato di Linux.
-        const MACHINE: u64 = 0xc000_003e;
         let mut words = [0; 16];
         words[0] = signal;
         words[1] = self.code.cast_unsigned().into();
         if let Some((data, instruction, call)) = self.filtered {
             words[0] |= u64::from(data) << 32;
             words[2] = instruction;
-            words[3] = call & 0xffff_ffff | MACHINE << 32;
+            words[3] = call & 0xffff_ffff | u64::from(Machine::OWN.audit()) << 32;
             return words;
         }
         // Tutti i processi hanno lo stesso utente.
@@ -153,103 +156,6 @@ impl Signals {
     fn listens(&self) -> bool {
         let handled = self.select(|_, action| action[0] > IGNORE);
         handled & !EXCEPTIONS != 0 || self.threads.iter().any(|thread| thread.wanted.get() != 0)
-    }
-}
-
-/// Il contenuto dei registri vettoriali, come lo trova un programma su Linux: nel formato del processore, con una
-/// descrizione nella parte che questo non usa.
-#[repr(C, align(64))]
-struct Vectors([u8; Self::SIZE]);
-
-impl Vectors {
-    /// Registri x87 e SSE.
-    const BASIC: usize = 512;
-    /// Anche quelli AVX.
-    const WIDE: usize = 832;
-    const SIZE: usize = Self::WIDE + 4;
-    /// Parti di cui NOVA OS permette l'uso.
-    const COMPONENTS: u32 = 0b111;
-    const DESCRIPTION: usize = 464;
-    /// Segnano l'inizio della descrizione e la fine dei registri AVX.
-    const START: u32 = 0x4650_5853;
-    const END: u32 = 0x4650_5845;
-
-    /// Il processore ha i registri AVX e il sistema ne permette l'uso.
-    fn is_wide() -> bool {
-        __cpuid(1).ecx & 1 << 27 != 0
-    }
-
-    /// Byte che contano.
-    fn length() -> usize {
-        if Self::is_wide() {
-            Self::SIZE
-        } else {
-            Self::BASIC
-        }
-    }
-
-    fn save() -> Self {
-        let mut vectors = Self([0; Self::SIZE]);
-        let area = &raw mut vectors.0;
-        if !Self::is_wide() {
-            // SAFETY: scrive 512 byte allineati. I registri sono quelli del programma: questo non li usa.
-            unsafe { asm!("fxsave64 [{}]", in(reg) area, options(nostack, preserves_flags)) };
-            return vectors;
-        }
-        // SAFETY: come sopra, per 832 byte.
-        unsafe {
-            asm!("xsave64 [{}]", in(reg) area, in("eax") Self::COMPONENTS, in("edx") 0, options(nostack, preserves_flags));
-        }
-        let description = [
-            Self::START,
-            Self::SIZE as u32,
-            Self::COMPONENTS,
-            0,
-            Self::WIDE as u32,
-        ];
-        for (index, word) in description.into_iter().enumerate() {
-            vectors.set_word(Self::DESCRIPTION + 4 * index, word);
-        }
-        vectors.set_word(Self::WIDE, Self::END);
-        vectors
-    }
-
-    fn word(&self, offset: usize) -> u32 {
-        let bytes = self.0[offset..].first_chunk().copied();
-        u32::from_le_bytes(bytes.unwrap_or_default())
-    }
-
-    fn set_word(&mut self, offset: usize, value: u32) {
-        self.0[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-    }
-
-    /// Un programma può aver scritto qualunque valore.
-    fn restore(mut self) {
-        /// Prima metà di `MXCSR`: gli altri bit sono riservati, e il processore li rifiuta.
-        const CONTROL: core::ops::Range<usize> = 26..28;
-        self.0[CONTROL].fill(0);
-        if !Self::is_wide() {
-            // SAFETY: legge 512 byte allineati e senza bit riservati. I registri sono del programma.
-            unsafe {
-                asm!("fxrstor64 [{}]", in(reg) &raw const self.0, options(nostack, preserves_flags));
-            }
-            return;
-        }
-        let is_complete = self.word(Self::DESCRIPTION) == Self::START
-            && self.word(Self::DESCRIPTION + 4) == Self::SIZE as u32
-            && self.word(Self::WIDE) == Self::END;
-        // Senza la descrizione valgono solo i primi 512 byte, e i registri AVX tornano a zero.
-        let present = if is_complete {
-            self.word(Self::BASIC) & Self::COMPONENTS
-        } else {
-            0b11
-        };
-        self.0[Self::BASIC..Self::BASIC + 64].fill(0);
-        self.set_word(Self::BASIC, present);
-        // SAFETY: legge 832 byte allineati, con una descrizione delle sole parti attive. Per il resto come sopra.
-        unsafe {
-            asm!("xrstor64 [{}]", in(reg) &raw const self.0, in("eax") Self::COMPONENTS, in("edx") 0, options(nostack, preserves_flags));
-        }
     }
 }
 
@@ -674,14 +580,13 @@ impl Linux {
 
     /// Conclude la chiamata che attendeva. `registers` contiene il suo numero.
     fn interrupt(&mut self, registers: &mut Registers, restarts: bool) {
-        /// Byte dell'istruzione `syscall`.
-        const LENGTH: u64 = 2;
         let progress = &self.thread.progress;
         let has_deadline = matches!(progress.deadline, Some(Some(_)));
         self.futexes.cancel(progress);
         self.thread.signals.wanted.set(0);
         if progress.done > 0 {
             registers.value = progress.done;
+            registers.commit();
             return;
         }
         let can_restart = match registers.value {
@@ -704,11 +609,12 @@ impl Linux {
             _ => false,
         };
         if can_restart && restarts {
-            registers.instruction -= LENGTH;
+            registers.instruction -= CALL_LENGTH;
             return;
         }
         self.write_rest(registers);
         registers.value = encode(Err(Errno::Interrupted));
+        registers.commit();
     }
 
     /// Il tempo che mancava alla fine di `nanosleep`.
@@ -736,16 +642,9 @@ impl Linux {
         signal: u64,
         action: [u64; 4],
     ) -> Result<(), Errno> {
-        /// Permesso di indicare a dove tornare: le librerie C lo usano sempre.
+        /// Permesso di indicare a dove tornare.
         const HAS_RETURN: u64 = 0x0400_0000;
-        /// Selettori di codice e stack, come li vede un programma su Linux.
-        const SELECTORS: u64 = 0x33 | 0x2b << 48;
-        /// Passo singolo e direzione delle copie.
-        const CLEARED_FLAGS: u64 = 0x500;
         let [function, options, back, mask] = action;
-        if options & HAS_RETURN == 0 {
-            return Err(Errno::Fault);
-        }
         let [stack, _, size] = self.thread.stack;
         let is_inside = self.is_on_own_stack(registers.stack);
         let top = if options & ON_OWN_STACK != 0 && size != 0 && !is_inside {
@@ -753,26 +652,18 @@ impl Linux {
         } else {
             registers.stack.wrapping_sub(RED_ZONE)
         };
-        let length = Vectors::length();
-        let vectors = top.wrapping_sub(length as u64) & !63;
-        // Come dopo una `call`: l'indirizzo a cui tornare rompe l'allineamento a 16 byte.
-        let start = (vectors.wrapping_sub(8 * FRAME as u64) & !15).wrapping_sub(8);
-
         let blocked = self.thread.signals.blocked.get();
         let information = self.signals.information[signal as usize - 1];
-        let mut frame = [0; FRAME];
-        frame[0] = back;
-        frame[CONTEXT + 2..REGISTERS].copy_from_slice(&[stack, self.stack_state(registers), size]);
-        frame[REGISTERS..REGISTERS + 17].copy_from_slice(&registers.to_context());
-        frame[REGISTERS + 17] = registers.flags;
-        frame[REGISTERS + 18] = SELECTORS;
-        frame[VECTORS] = vectors;
-        frame[MASK] = self.thread.saved.take().unwrap_or(blocked);
-        frame[INFORMATION..].copy_from_slice(&information.to_words(signal));
-        self.memory
-            .write(vectors, length as u64)?
-            .copy_from_slice(&Vectors::save().0[..length]);
-        self.memory.write_words(start, &frame)?;
+        let call = SignalCall {
+            signal,
+            function,
+            back: (options & HAS_RETURN != 0).then_some(back),
+            top,
+            stack: [stack, self.stack_state(registers), size],
+            blocked: self.thread.saved.take().unwrap_or(blocked),
+            information: information.to_words(signal),
+        };
+        arch::enter_signal(registers, &mut self.memory, &call)?;
 
         let own = if options & NOT_BLOCKED == 0 {
             bit(signal)
@@ -784,12 +675,6 @@ impl Linux {
             self.signals.actions[signal as usize - 1][0] = DEFAULT;
             self.publish();
         }
-        let address = |word: usize| start + 8 * word as u64;
-        registers.value = 0;
-        registers.arguments[..3].copy_from_slice(&[signal, address(INFORMATION), address(CONTEXT)]);
-        registers.flags &= !CLEARED_FLAGS;
-        registers.instruction = function;
-        registers.stack = start;
         // All'inizio di una funzione gli altri registri non contano.
         self.thread.is_exact = false;
         Ok(())
@@ -797,22 +682,8 @@ impl Linux {
 
     /// `rt_sigreturn`: riprende da dove il segnale aveva interrotto, con le modifiche della funzione.
     pub(super) fn leave_signal(&mut self, registers: &mut Registers) -> Result<(), Errno> {
-        /// Le sole che un programma può scegliere: risultati dei calcoli e direzione.
-        const FLAGS: u64 = 0xcd5;
-        const ALWAYS: u64 = 0x202;
-        // La funzione ha già tolto l'indirizzo a cui tornare.
-        let start = registers.stack.wrapping_sub(8);
-        let frame: [u64; FRAME] = self.memory.read_words(start)?;
-        let mut vectors = Vectors([0; Vectors::SIZE]);
-        if frame[VECTORS] != 0 {
-            let length = Vectors::length();
-            vectors.0[..length].copy_from_slice(self.memory.read(frame[VECTORS], length as u64)?);
-            vectors.restore();
-        }
-        let context = frame[REGISTERS..].first_chunk().ok_or(Errno::Fault)?;
-        *registers = Registers::from_context(context);
-        registers.flags = frame[REGISTERS + 17] & FLAGS | ALWAYS;
-        self.set_blocked(frame[MASK]);
+        let blocked = arch::leave_signal(registers, &self.memory)?;
+        self.set_blocked(blocked);
         Ok(())
     }
 

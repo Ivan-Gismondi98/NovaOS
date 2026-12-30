@@ -64,7 +64,7 @@ pub(crate) mod flags {
     pub(crate) const TRUNCATE: u64 = 0o1000;
     pub(crate) const APPEND: u64 = 0o2000;
     pub(crate) const NO_WAIT: u64 = 0o4000;
-    pub(crate) const DIRECTORY: u64 = 0o200_000;
+    pub(crate) use crate::calls::arch::DIRECTORY;
     pub(crate) const CLOSE_ON_EXEC: u64 = 0o2_000_000;
 }
 

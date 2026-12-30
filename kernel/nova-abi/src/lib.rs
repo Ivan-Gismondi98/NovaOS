@@ -32,6 +32,11 @@ pub use usage::Usage;
 
 pub const VECTOR: u8 = 0x80;
 
+/// Numero dell'istruzione `svc` che, su ARM64, riprende il programma da un punto qualsiasi. In cima allo stack ci sono
+/// istruzione, stack e flag, come li scrive [`Call::GetInterrupted`]; tutti gli altri registri restano come sono. Se non
+/// si possono leggere il programma termina.
+pub const RESUME: u16 = 0x81;
+
 /// Attesa senza scadenza, per le chiamate che ne accettano una in nanosecondi.
 pub const FOREVER: u64 = u64::MAX;
 
@@ -175,12 +180,13 @@ pub enum Call {
     /// Cambia i permessi di memoria ottenuta con [`Call::PlaceMemory`], conservandone il contenuto.
     /// Argomenti come sopra.
     ProtectMemory = 41,
-    /// Porta le istruzioni `syscall` di questo thread, che il kernel non gestisce, a una funzione dello
-    /// stesso programma. Argomenti: indirizzo della funzione e fine dello stack su cui parte. Con un
-    /// indirizzo nullo tornano a essere un errore.
+    /// Porta le chiamate di questo thread al kernel di Linux, che questo non gestisce, a una funzione dello
+    /// stesso programma: le istruzioni `syscall` su x86-64, `svc #0` su ARM64. Argomenti: indirizzo della funzione e
+    /// fine dello stack su cui parte. Con un indirizzo nullo tornano a essere un errore.
     ///
-    /// La funzione trova in `rcx` l'istruzione successiva e in `r11` lo stack precedente; gli altri
-    /// registri non cambiano.
+    /// Su x86-64 la funzione trova in `rcx` l'istruzione successiva e in `r11` lo stack precedente; gli altri
+    /// registri non cambiano. Su ARM64 non ne cambia nessuno: istruzione successiva e stack si leggono con
+    /// [`Self::GetInterrupted`], e si torna al programma con [`RESUME`].
     RedirectCalls = 42,
     /// Porta questo thread a una funzione dello stesso programma quando arriva un evento mentre esegue la memoria di
     /// [`Self::PlaceMemory`]. Altrove l'evento resta segnalato. Argomenti: indirizzo della funzione e di
@@ -190,8 +196,8 @@ pub enum Call {
     ///
     /// La funzione trova tutti gli altri registri come erano, vedere [`Self::GetInterrupted`].
     InterruptProgram = 43,
-    /// Scrive all'indirizzo indicato dove si trovava il programma nell'ultima interruzione di questo thread:
-    /// istruzione, stack e flag.
+    /// Scrive all'indirizzo indicato dove si trovava il programma nell'ultima interruzione di questo thread, o nell'ultima
+    /// chiamata portata altrove da [`Self::RedirectCalls`]: istruzione, stack e flag.
     GetInterrupted = 44,
     /// Scrive le risorse usate da un processo, oppure dall'intero computer. L'errore è [`CallError::Closed`] se il
     /// processo è finito. Argomenti: handle, con il diritto [`Rights::READ`], o zero per il processo che chiama, e

@@ -1,4 +1,4 @@
-//! Esegue un programma per Linux x86-64 in questo stesso processo e ne traduce le chiamate.
+//! Esegue un programma per Linux in questo stesso processo e ne traduce le chiamate.
 //!
 //! Si avvia con [`nova_rt::process::Launch::can_place`]. Il primo argomento è il proprio percorso, il secondo
 //! quello del programma; seguono gli argomenti del programma, compreso il primo, che di solito ne ripete il

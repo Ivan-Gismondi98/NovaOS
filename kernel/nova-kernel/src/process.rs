@@ -100,7 +100,7 @@ const MAX_HANDLES: usize = 256;
 const MANY_HANDLES: usize = 1024;
 
 pub(crate) fn init() {
-    nova_hal::set_user_handlers(calls::handle, on_return, on_invalid);
+    nova_hal::set_user_handlers(calls::handle, on_return, on_foreign, on_resume);
 }
 
 /// Programma già caricato in memoria, pronto a partire.
@@ -474,13 +474,33 @@ fn on_return(position: Option<Position>) -> Option<Redirection> {
     threads::interrupt_program(position)
 }
 
-/// Prosecuzione di un programma dopo un'istruzione `syscall`, se l'ha chiesta.
-fn on_invalid(instruction: u64) -> Option<Redirection> {
-    let redirection = threads::redirection()?;
-    let mut bytes = [0; nova_hal::FAST_CALL.len()];
-    let result =
-        threads::with_current_program(|process| process.space.lock().read(instruction, &mut bytes));
-    (result.is_ok() && bytes == nova_hal::FAST_CALL).then_some(redirection)
+/// Prosecuzione di un programma che ha chiamato il kernel di un altro sistema, se l'ha chiesta.
+fn on_foreign(position: Position) -> Option<Redirection> {
+    if let Some(expected) = nova_hal::FOREIGN_CALL_BYTES {
+        threads::redirection()?;
+        let mut bytes = [0; 2];
+        let result = threads::with_current_program(|process| {
+            let mut space = process.space.lock();
+            space.read(position.instruction, &mut bytes)
+        });
+        if result.is_err() || bytes != expected {
+            return None;
+        }
+    }
+    threads::redirect(position)
+}
+
+/// Istruzione, stack e flag che un programma ha lasciato all'indirizzo indicato, vedere [`nova_abi::RESUME`].
+fn on_resume(address: u64) -> Option<Position> {
+    let mut words = [[0; 8]; 3];
+    let bytes = words.as_flattened_mut();
+    threads::with_current_program(|process| process.space.lock().read(address, bytes)).ok()?;
+    let [instruction, stack, flags] = words.map(u64::from_le_bytes);
+    Some(Position {
+        instruction,
+        stack,
+        flags,
+    })
 }
 
 /// Gestisce un errore del processore causato da un programma. Se era solo una pagina prenotata, o in comune con

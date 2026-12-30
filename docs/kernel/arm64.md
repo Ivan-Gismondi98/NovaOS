@@ -1,6 +1,6 @@
 # Kernel su ARM64
 
-Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Il sistema completo arriva al desktop, con le applicazioni di NOVA OS. **Esiste solo in emulazione**: nessun computer ARM64 fisico è stato provato, e non si può ancora installare. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md), [0349](../decisions/0349-driver-su-arm64.md) e [0343](../decisions/0343-sistema-completo-su-arm64.md).
+Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Il sistema completo arriva al desktop, con le applicazioni di NOVA OS. **Esiste solo in emulazione**: nessun computer ARM64 fisico è stato provato, e non si può ancora installare. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md), [0349](../decisions/0349-driver-su-arm64.md), [0343](../decisions/0343-sistema-completo-su-arm64.md) e [0345](../decisions/0345-programmi-linux-su-arm64.md).
 
 ## Che cosa funziona
 
@@ -17,6 +17,7 @@ Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt`
 | Dispositivi PCI | Registri, memoria e interrupt affidati a un programma; i messaggi passano dal controller ITS | `arm64-dispositivi` |
 | Driver e servizi | Gli stessi di x86-64, compilati per ARM64 | [Driver](#driver) |
 | Sistema completo | Programma iniziale, servizi, desktop e applicazioni | [Sistema completo](#sistema-completo) |
+| Programmi per Linux | Quelli per ARM64, con lo stesso traduttore di x86-64 | [Programmi per Linux](#programmi-per-linux) |
 | Spegnimento | Attraverso il firmware (PSCI) | `arm64-spegnimento-diretto` |
 
 `cargo nova run --scenario arm64-avvio` ne esegue uno. I pacchetti necessari e le variabili di ambiente sono in [Build e test](../development/build-e-test.md#scenari-arm64).
@@ -72,6 +73,18 @@ Il programma iniziale, i servizi, il desktop e le applicazioni di NOVA OS sono g
 
 Ogni immagine si confronta con quella che lo stesso programma disegna su Linux x86-64. Pochi punti differiscono di un'unità: i processori ARM64 uniscono una moltiplicazione e la somma che segue, e arrotondano una volta sola.
 
+## Programmi per Linux
+
+Si eseguono programmi per Linux ARM64, senza modificarli: vedere [Programmi per Linux](../compat/programmi-linux.md#processori-arm64). Quelli per x86-64 no.
+
+| Scenario | Che cosa prova |
+|---|---|
+| `arm64-linux`, `arm64-linux-dinamico` | Un programma statico e uno con le librerie di Ubuntu |
+| `arm64-linux-thread`, `arm64-linux-segnali` | Thread; segnali, con tutti i registri conservati |
+| `arm64-linux-rete` | Connessioni, con e senza il permesso |
+| `arm64-linux-shell`, `arm64-linux-terminale` | `dash`, `bash`, `less`, `nano` e comandi di Ubuntu |
+| `arm64-linux-pacchetti` | Applicazioni da pacchetti firmati, con i soli permessi concessi |
+
 ## Come è diviso il codice
 
 - `kernel/nova-hal/src/lib.rs` ha un solo elenco di nomi esportati: un'architettura che non li offre tutti non compila.
@@ -96,7 +109,7 @@ Ogni immagine si confronta con quella che lo stesso programma disegna su Linux x
 - Le connessioni cifrate preferiscono ChaCha20 ad AES: un programma non può sapere se il processore ha istruzioni per AES.
 - L'isolamento dei dispositivi richiede unità SMMUv3 conformi alla specifica. Resta spento con quelle precedenti, con i modelli dai difetti noti e se il firmware riserva aree di memoria a un dispositivo.
 - Si usa un solo ITS. Senza ITS, o senza la tabella ACPI IORT, i dispositivi non inviano interrupt e il kernel lo scrive all'avvio.
-- I programmi per Linux non si eseguono: la loro chiamata, `svc #0`, termina il programma.
+- Un programma che compila codice mentre è in esecuzione, o che legge i registri con la descrizione del processore, termina: usa istruzioni che il kernel vieta.
 - QEMU non simula la cache delle istruzioni: che il kernel la allinei dopo aver scritto del codice si vedrà solo su un computer reale.
 - Con il firmware AAVMF 2024.02 di Ubuntu, l'emulatore a volte si blocca prima che il kernel parta: la seriale mostra solo la riga del firmware. È successo soprattutto con `arm64-thread`, anche prima dei programmi. La causa non è nota; basta ripetere lo scenario.
 - Se il computer che esegue l'emulatore è molto occupato, alcune prove con tempi stretti possono fallire. È successo una volta con `arm64-permessi`, dove due suoni devono seguirsi da vicino, e una con `arm64-impostazioni`, per un'immagine non aggiornata in tempo. Ripetuti, passano entrambi.

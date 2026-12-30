@@ -16,6 +16,7 @@ mod disks;
 mod drivers;
 mod external;
 mod files;
+mod foreign;
 mod input;
 mod ipc;
 mod managed;

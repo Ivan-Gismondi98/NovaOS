@@ -45,10 +45,10 @@ struct Threads {
     programs: [*const Arc<Process>; MAX_THREADS],
     /// Indirizzo dei dati del programma propri di ogni thread.
     pointers: [u64; MAX_THREADS],
-    /// Destinazione delle istruzioni `syscall` di ogni thread.
+    /// Destinazione delle chiamate di ogni thread a un altro sistema.
     redirections: [Option<Redirection>; MAX_THREADS],
     interruptions: [Option<Interruption>; MAX_THREADS],
-    /// Dove si trovava il programma di ogni thread nell'ultima interruzione.
+    /// Dove si trovava il programma di ogni thread nell'ultima interruzione o chiamata a un altro sistema.
     positions: [Position; MAX_THREADS],
     /// Numero del processo in esecuzione in ogni thread.
     owners: [u64; MAX_THREADS],
@@ -115,6 +115,16 @@ impl Threads {
             // SAFETY: gli interrupt sono disabilitati. Prima che il programma parta il valore non
             // conta, poi è quello salvato da `run_user`.
             unsafe { nova_hal::set_user_stack(&self.returns[id.slot()], self.pointers[id.slot()]) };
+        }
+    }
+
+    /// Conserva l'indirizzo dei dati del thread, che in alcuni processori il programma cambia senza il kernel.
+    fn save_pointer(&mut self, thread: Option<ThreadId>) {
+        if let Some(id) = thread
+            && self.spaces[id.slot()] != 0
+        {
+            let known = self.pointers[id.slot()];
+            self.pointers[id.slot()] = nova_hal::thread_pointer(known);
         }
     }
 
@@ -282,6 +292,7 @@ fn switch(leave: Leave) {
         drop(guard);
     } else {
         nova_hal::forget_returns();
+        threads.save_pointer(previous);
         threads.activate_space(processor, next);
         threads.exchange_vectors(previous, next);
         let mut context = |id: Option<ThreadId>| match id {
@@ -416,7 +427,7 @@ pub(crate) fn set_pointer(address: u64) {
     nova_hal::set_thread_pointer(address);
 }
 
-/// Cambia la destinazione delle istruzioni `syscall` del thread corrente.
+/// Cambia la destinazione delle chiamate del thread corrente a un altro sistema.
 pub(crate) fn set_redirection(redirection: Option<Redirection>) {
     let id = current();
     THREADS.lock().redirections[id.slot()] = redirection;
@@ -425,6 +436,16 @@ pub(crate) fn set_redirection(redirection: Option<Redirection>) {
 pub(crate) fn redirection() -> Option<Redirection> {
     let id = current();
     THREADS.lock().redirections[id.slot()]
+}
+
+/// Destinazione del programma del thread corrente, che ha chiamato il kernel di un altro sistema. Ne conserva la
+/// posizione.
+pub(crate) fn redirect(position: Position) -> Option<Redirection> {
+    let slot = current().slot();
+    let mut threads = THREADS.lock();
+    let redirection = threads.redirections[slot]?;
+    threads.positions[slot] = position;
+    Some(redirection)
 }
 
 /// Cambia ciò che interrompe il programma del thread corrente.

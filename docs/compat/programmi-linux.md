@@ -1,6 +1,6 @@
 # Programmi per Linux
 
-NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificarli e senza un kernel Linux. Il motivo delle scelte è nella decisione [0067](../decisions/0067-programmi-linux.md).
+NOVA OS può eseguire alcuni programmi scritti per Linux, per lo stesso tipo di processore del computer, x86-64 o [ARM64](#processori-arm64), senza modificarli e senza un kernel Linux. Il motivo delle scelte è nella decisione [0067](../decisions/0067-programmi-linux.md).
 
 **Stato:** funzionano programmi statici da riga di comando anche con più thread e librerie dinamiche, che usano file e avviano altri programmi. Una shell può eseguire script o ricevere comandi da un [terminale](terminale.md), e con il permesso i programmi usano la rete. Le scelte su file e processi sono nella decisione [0068](../decisions/0068-processi-dei-programmi-linux.md), quelle sui thread nella [0069](../decisions/0069-thread-dei-programmi-linux.md), quelle su librerie e memoria nella [0070](../decisions/0070-librerie-e-memoria-dei-programmi-linux.md), quelle su `fork` nella [0071](../decisions/0071-copia-dei-processi-linux.md), quelle sui segnali nella [0072](../decisions/0072-segnali-dei-programmi-linux.md), quelle sulla rete nella [0073](../decisions/0073-rete-dei-programmi-linux.md), quelle sui pacchetti nella [0074](../decisions/0074-applicazioni-linux.md), quelle su terminale e interruzioni nelle [0161](../decisions/0161-terminale.md) e [0162](../decisions/0162-interruzione-dei-programmi.md). Un programma può aprire [finestre](#finestre), decisione [0231](../decisions/0231-finestre-dei-programmi-linux.md). Si può installare come [applicazione](../apps/pacchetti.md#applicazioni-per-linux). Ecco [quelli provati](programmi-provati.md).
 
@@ -8,7 +8,7 @@ NOVA OS può eseguire alcuni programmi scritti per Linux x86-64, senza modificar
 
 | Parte | Compito |
 |---|---|
-| Kernel | Non conosce Linux. Offre memoria a indirizzi scelti e rimanda le istruzioni `syscall` a una funzione dello stesso processo, vedere [Processi](../kernel/processi.md#programmi-di-altri-sistemi) |
+| Kernel | Non conosce Linux. Offre memoria a indirizzi scelti e rimanda le istruzioni `syscall`, o `svc #0` su ARM64, a una funzione dello stesso processo, vedere [Processi](../kernel/processi.md#programmi-di-altri-sistemi) |
 | `compat/nova-linux-runtime` | Carica il programma, ne prepara lo stack e ne traduce le chiamate |
 | `compat/nova-linux-wayland` | La parte del servizio grafico nel protocollo Wayland. Non chiama il sistema: si prova su Linux, anche con programmi veri |
 | `compat/nova-linux-bus` | Il portale a cui i programmi chiedono la finestra per i file, nel protocollo di D-Bus. Si prova su Linux |
@@ -104,7 +104,20 @@ La memoria resta in comune finché uno dei due non la modifica, una pagina alla 
 
 ## Librerie dinamiche
 
-Un programma collegato in modo dinamico indica un altro programma, di solito `/lib64/ld-linux-x86-64.so.2`, che ne carica le librerie. Il traduttore li mette in memoria entrambi e fa partire il secondo, come Linux. NOVA OS non fornisce queste librerie: chi avvia il programma gli concede le cartelle in cui le cerca, per Ubuntu `/lib64` e `/lib/x86_64-linux-gnu`. Funzionano `glibc` e `musl`.
+Un programma collegato in modo dinamico indica un altro programma, di solito `/lib64/ld-linux-x86-64.so.2`, che ne carica le librerie. Il traduttore li mette in memoria entrambi e fa partire il secondo, come Linux. NOVA OS non fornisce queste librerie: chi avvia il programma gli concede le cartelle in cui le cerca, per Ubuntu `/lib64` e `/lib/x86_64-linux-gnu`, su ARM64 `/lib` e `/lib/aarch64-linux-gnu`. Funzionano `glibc` e `musl`.
+
+## Processori ARM64
+
+Il traduttore è lo stesso. Le parti che dipendono dal processore sono in `src/calls/x86_64.rs` e `src/calls/aarch64.rs`, i numeri delle chiamate e il formato dei programmi in [`machine.rs`](../../compat/nova-linux-abi/src/machine.rs). Le scelte sono nella decisione [0345](../decisions/0345-programmi-linux-su-arm64.md).
+
+| Aspetto | Su ARM64 |
+|---|---|
+| Chiamate | Quelle della tabella che Linux offre su ARM64: mancano le più vecchie, come `open`, `fork` e `pipe`. Il registro indica sempre il nome |
+| Funzioni che ricevono un segnale | Trovano e possono cambiare tutti i registri, anche vettoriali |
+| Capacità dichiarate del processore | Solo virgola mobile e registri vettoriali di base: le librerie scelgono versioni più lente ma sicure |
+| Provati | Il programma di prova, `dash`, `bash`, `less`, `nano` e i comandi di base di Ubuntu 24.04 usati nelle prove |
+
+Finestre e suono usano lo stesso codice di x86-64, ma su ARM64 non sono stati provati. Valgono i [limiti di ARM64](../kernel/arm64.md#limiti-attuali).
 
 ## File osservati
 

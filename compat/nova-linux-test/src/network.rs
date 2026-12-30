@@ -25,7 +25,8 @@ const ADD: c_int = 1;
 const REMOVE: c_int = 2;
 
 #[derive(Clone, Copy)]
-#[repr(C, packed)]
+#[cfg_attr(target_arch = "x86_64", repr(C, packed))]
+#[cfg_attr(not(target_arch = "x86_64"), repr(C))]
 struct Event {
     kinds: u32,
     data: u64,

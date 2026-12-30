@@ -24,7 +24,9 @@ pub struct SystemCall {
 }
 
 /// Istruzione `syscall`, che il processore rifiuta perché il kernel non la abilita.
-pub const FAST_CALL: [u8; 2] = [0x0f, 0x05];
+pub(super) const FAST_CALL: [u8; 2] = [0x0f, 0x05];
+/// Come riconoscerla tra le istruzioni non valide.
+pub const FOREIGN_CALL_BYTES: Option<[u8; 2]> = Some(FAST_CALL);
 
 /// Dove prosegue un programma dopo un'istruzione [`FAST_CALL`].
 #[derive(Clone, Copy, Debug)]
@@ -67,12 +69,14 @@ static ON_INVALID: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 /// `on_call` riceve ogni chiamata, con gli interrupt disabilitati, e ne restituisce il risultato.
 /// `on_return` viene chiamata prima di tornare a un programma. Dopo un interrupt riceve anche il punto in cui
 /// riprende, e può farlo proseguire altrove senza cambiare gli altri registri.
-/// `on_invalid` riceve l'indirizzo di un'istruzione che il processore non ha eseguito, con gli interrupt
+/// `on_invalid` riceve la posizione di un'istruzione che il processore non ha eseguito, con gli interrupt
 /// disabilitati, e può far proseguire il programma altrove.
+/// L'ultima funzione serve su ARM64: qui un programma riprende da un punto qualsiasi senza il kernel.
 pub fn set_user_handlers(
     on_call: fn(SystemCall) -> u64,
     on_return: fn(Option<Position>) -> Option<Redirection>,
-    on_invalid: fn(u64) -> Option<Redirection>,
+    on_invalid: fn(Position) -> Option<Redirection>,
+    _on_resume: fn(u64) -> Option<Position>,
 ) {
     ON_INVALID.store(on_invalid as *mut (), Ordering::Relaxed);
     ON_CALL.store(on_call as *mut (), Ordering::Relaxed);
@@ -91,14 +95,15 @@ pub(super) fn system_call(number: u64, arguments: [u64; 3]) -> u64 {
     result
 }
 
-pub(super) fn redirection(instruction: u64) -> Option<Redirection> {
+pub(super) fn redirection(position: Position) -> Option<Redirection> {
     let handler = ON_INVALID.load(Ordering::Relaxed);
     if handler.is_null() {
         return None;
     }
     // SAFETY: `set_user_handlers` vi scrive soltanto una funzione di questo tipo.
-    let handler = unsafe { mem::transmute::<*mut (), fn(u64) -> Option<Redirection>>(handler) };
-    handler(instruction)
+    let handler =
+        unsafe { mem::transmute::<*mut (), fn(Position) -> Option<Redirection>>(handler) };
+    handler(position)
 }
 
 pub(super) fn before_return(position: Option<Position>) -> Option<Redirection> {
@@ -150,6 +155,13 @@ pub fn set_thread_pointer(address: u64) {
     assert!(address < USER_END, "puntatore del thread non valido");
     // SAFETY: il registro esiste in ogni processore a 64 bit e il kernel non usa `fs`.
     unsafe { registers::write(FS_BASE, address) };
+}
+
+/// L'indirizzo dei dati del thread il cui programma è in esecuzione su questo processore: quello stabilito dal kernel,
+/// `known`, perché qui il programma non lo può cambiare da sé.
+#[must_use]
+pub fn thread_pointer(known: u64) -> u64 {
+    known
 }
 
 /// Copia memoria che un programma può modificare nello stesso momento: il risultato è allora un
