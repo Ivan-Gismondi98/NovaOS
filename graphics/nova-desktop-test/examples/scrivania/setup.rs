@@ -423,6 +423,7 @@ pub(crate) fn repair(output: &Path) -> Outcome<String> {
         previous: None,
         // Danneggiati anche loro: si aprono solo dopo il controllo.
         has_documents: false,
+        is_encrypted: false,
         available: VERSION,
     };
     let mended = Existing {

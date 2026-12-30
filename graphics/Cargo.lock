@@ -1109,6 +1109,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
 name = "jiff"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1583,6 +1589,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-encrypted-volume"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "argon2",
+ "base64ct",
+ "hmac",
+ "nova-processor-aes",
+ "nova-vfs",
+ "pbkdf2",
+ "serde_json",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "nova-engine-client"
 version = "0.0.0"
 dependencies = [
@@ -1773,6 +1795,7 @@ version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
  "nova-disk-format",
+ "nova-encrypted-volume",
  "nova-filesystem",
  "nova-install-plan",
  "nova-package",
@@ -1838,6 +1861,7 @@ version = "0.0.0"
 dependencies = [
  "nova-display-client",
  "nova-display-protocol",
+ "nova-file-protocol",
  "nova-identity-client",
  "nova-rt",
  "nova-supervision",
@@ -1968,6 +1992,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-processor-aes"
+version = "0.0.0"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
 name = "nova-program"
 version = "0.0.0"
 dependencies = [
@@ -1981,6 +2012,7 @@ name = "nova-recovery"
 version = "0.0.0"
 dependencies = [
  "nova-boot-slots",
+ "nova-encrypted-volume",
  "nova-ext4-check",
  "nova-fat",
  "nova-filesystem",
@@ -2091,6 +2123,7 @@ dependencies = [
  "nova-boot-slots",
  "nova-display-client",
  "nova-display-protocol",
+ "nova-encrypted-volume",
  "nova-filesystem",
  "nova-install-medium",
  "nova-install-plan",
@@ -2102,6 +2135,7 @@ dependencies = [
  "nova-system-image",
  "nova-ui",
  "nova-volume-name",
+ "zeroize",
 ]
 
 [[package]]
@@ -2480,6 +2514,16 @@ dependencies = [
  "parlance",
  "parley_data",
  "parley_emoji",
+]
+
+[[package]]
+name = "pbkdf2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
+dependencies = [
+ "digest",
+ "hmac",
 ]
 
 [[package]]
@@ -3095,6 +3139,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.158"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -3819,6 +3876,12 @@ name = "zlib-rs"
 version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zune-core"

@@ -13,17 +13,20 @@ use std::time::{Duration, Instant};
 use nova_block_client::RemoteDisk;
 use nova_boot_slots::Version;
 use nova_display_client::Door;
+use nova_encrypted_volume::Cost;
 use nova_filesystem::{Disk, DiskError};
 use nova_install_medium::Medium;
 use nova_install_plan::{Content, Mode, Plan, Refusal, Sizes};
-use nova_installer::Source;
+use nova_installer::{Data, Encryption, Source};
 use nova_partition::{Guid, SECTOR};
 use nova_recovery::{Destination, Report};
 use nova_rt::ipc::{Channel, Handle, Message};
 use nova_supervision::rescue;
+use zeroize::Zeroizing;
 
 use crate::repair::{Documents, Existing, Fix, Trouble};
 use crate::save::{Place, Saved};
+use crate::secrets::Secrets;
 use crate::setup::{BORDER, Computer, Drive, End, Failure, News, Setup};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
@@ -34,6 +37,9 @@ const DISPLAY_DELAY: Duration = Duration::from_millis(200);
 const STACK: usize = 512 << 10;
 /// Quanto spesso si aggiorna ciò che si è copiato.
 const SHOW_EVERY: Duration = Duration::from_millis(500);
+const PAGE: u64 = 4096;
+/// Parte della memoria libera che si può usare per provare una frase: un quarto.
+const MEMORY_SHARE: u64 = 4;
 /// Byte del nome di un volume.
 const MAX_NAME: usize = 96;
 
@@ -75,7 +81,7 @@ impl Disk for Remote {
 
 enum Order {
     Look,
-    Install(usize, Box<Plan>),
+    Install(usize, Box<Plan>, Option<Secrets>),
     Check(usize),
     Fix(usize, Fix),
     Find,
@@ -106,8 +112,12 @@ impl Computer for System {
         self.news.try_recv().ok()
     }
 
-    fn install(&mut self, number: usize, plan: &Plan) {
-        self.order(Order::Install(number, Box::new(plan.clone())));
+    fn recovery_key(&mut self) -> Option<Zeroizing<String>> {
+        nova_encrypted_volume::new_recovery_key(random).ok()
+    }
+
+    fn install(&mut self, number: usize, plan: &Plan, secrets: Option<Secrets>) {
+        self.order(Order::Install(number, Box::new(plan.clone()), secrets));
     }
 
     fn check_documents(&mut self, number: usize) {
@@ -211,9 +221,9 @@ fn work(owner: &Channel, orders: &Receiver<Order>, news: &Sender<News>) {
     for order in orders {
         match order {
             Order::Look => tell(News::Drives(examine(&mut disks, &release))),
-            Order::Install(number, plan) => {
+            Order::Install(number, plan, secrets) => {
                 let result = match disks.get_mut(number) {
-                    Some(disk) => install(&mut disk.disk, &plan, &mut release, &tell),
+                    Some(disk) => install(&mut disk.disk, &plan, secrets, &mut release, &tell),
                     None => Err(Failure::Refused),
                 };
                 tell(match result {
@@ -485,6 +495,7 @@ fn examine_one(number: usize, examined: &mut Examined, release: &Release) -> Opt
             active: state.map(|state| state.system(state.active()).version),
             previous: report.previous(),
             has_documents: report.has_data,
+            is_encrypted: report.is_encrypted,
             available: release.version,
         }
     });
@@ -506,7 +517,9 @@ fn trouble(error: nova_recovery::Error) -> Trouble {
     match error {
         Error::Changed => Trouble::Changed,
         Error::Data(nova_recovery::DataError::Target(_)) => Trouble::Place,
-        Error::Missing | Error::NotAllowed | Error::Data(_) => Trouble::NotAllowed,
+        Error::Missing | Error::NotAllowed | Error::Encrypted | Error::Data(_) => {
+            Trouble::NotAllowed
+        }
         Error::Install(nova_installer::Error::Size | nova_installer::Error::Table) => {
             Trouble::NotAllowed
         }
@@ -565,6 +578,7 @@ fn repair(
 fn install(
     disk: &mut Remote,
     plan: &Plan,
+    secrets: Option<Secrets>,
     release: &mut Release,
     tell: &dyn Fn(News),
 ) -> Result<Version, Failure> {
@@ -573,8 +587,31 @@ fn install(
     log!("Installazione confermata");
     let folders = release.description.folders.clone();
     let folders: Vec<_> = folders.iter().map(String::as_str).collect();
+    let mut random = random;
+    let encryption = match &secrets {
+        Some(secrets) => {
+            // Prima di toccare il disco: potrebbe mancare la memoria.
+            let cost = cost().ok_or(Failure::Refused)?;
+            log!(
+                "Dati da cifrare: {} MiB, {} passaggi",
+                cost.memory >> 10,
+                cost.passes
+            );
+            Some(Encryption {
+                phrase: secrets.phrase.as_bytes(),
+                recovery: secrets.recovery.as_bytes(),
+                cost,
+                random: &mut random,
+            })
+        }
+        None => None,
+    };
+    let data = Data {
+        folders: &folders,
+        encryption,
+    };
     let result = release.with_content(tell, |source, read, show| {
-        nova_installer::install(disk, plan, source, &folders, read, now, show)
+        nova_installer::install(disk, plan, source, data, read, now, show)
     });
     match result.ok_or(Failure::Medium)? {
         Ok(version) => {
@@ -592,6 +629,20 @@ fn install(
             })
         }
     }
+}
+
+fn random(data: &mut [u8]) -> Result<(), DiskError> {
+    nova_rt::random(data).map_err(|_| DiskError)
+}
+
+/// Quanto deve costare provare una frase su questo computer. `None` se la memoria non basta.
+fn cost() -> Option<Cost> {
+    let usage = nova_rt::process::own_usage().ok()?;
+    // All'accensione serve la stessa memoria, e altri programmi ne occupano già.
+    let free = usage.limit.saturating_sub(usage.pages) * PAGE / 1024;
+    let memory = u32::try_from(free / MEMORY_SHARE).unwrap_or(u32::MAX);
+    let start = Instant::now();
+    Cost::for_this_computer(memory, || start.elapsed()).ok()
 }
 
 fn identifier() -> Guid {

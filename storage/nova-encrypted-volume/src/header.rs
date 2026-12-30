@@ -225,12 +225,7 @@ pub fn format<D: Disk>(
     for (number, secret) in secrets.iter().enumerate() {
         let mut salt = vec![0; SALT];
         random(&mut salt)?;
-        let derivation = Derivation::Argon2 {
-            is_hybrid: true,
-            cost,
-            lanes: 1,
-            salt,
-        };
+        let derivation = Derivation::argon2(cost, salt);
         let with = derivation.derive(secret, cost.memory)?;
         let mut split = Zeroizing::new(split_area());
         random(&mut split)?;

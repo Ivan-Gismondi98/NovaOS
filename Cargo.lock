@@ -2564,6 +2564,7 @@ dependencies = [
  "nova-driver-manifest",
  "nova-ethernet-driver",
  "nova-external-disks",
+ "nova-file-protocol",
  "nova-gpu-manager",
  "nova-host-text-driver",
  "nova-identity-client",
@@ -2594,6 +2595,7 @@ dependencies = [
  "nova-vpn-client",
  "nova-wifi-client",
  "nova-wireless-driver",
+ "zeroize",
 ]
 
 [[package]]

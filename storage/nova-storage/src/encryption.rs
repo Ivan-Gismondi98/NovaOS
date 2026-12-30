@@ -9,7 +9,9 @@ use nova_block::{Description, PROTOCOL, reply};
 use nova_block_client::RemoteDisk;
 use nova_disk_server::{Data, Memory, Operation, Server, Step};
 use nova_driver::{Error, MAX_CLIENTS, MAX_MESSAGE, Reply, Request};
-use nova_encrypted_volume::{EncryptedDisk, Error as VolumeError, Header, VolumeKey};
+use nova_encrypted_volume::{
+    EncryptedDisk, Error as VolumeError, Header, VolumeKey, read_recovery_key,
+};
 use nova_file_protocol::owner::{self, Locked};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Message, Received, wait};
@@ -38,6 +40,57 @@ pub(crate) fn run(owner: &Channel, disk: Channel, content: &[u8]) -> ! {
             nova_rt::exit(NOT_MOUNTED)
         }
     }
+}
+
+/// Ricava la chiave dei dati e la consegna al proprietario. `content` è quello di [`owner::DERIVE`].
+pub(crate) fn derive(owner: &Channel, disk: Channel, content: &[u8]) -> ! {
+    let result = open(disk, content);
+    let code = match result {
+        Ok((_, _, key)) => {
+            let mut message = Message {
+                protocol: owner::PROTOCOL,
+                kind: owner::READY,
+                data: key.as_bytes(),
+                ..Message::default()
+            };
+            u32::from(owner.send(&mut message, NOW).is_err())
+        }
+        Err(error) => {
+            let _ = log_format(format_args!("Frase non accettata: {error:?}"));
+            let _ = tell(owner, owner::FAILED, reason(error) as u8);
+            NOT_MOUNTED
+        }
+    };
+    nova_rt::exit(code)
+}
+
+/// Legge l'intestazione e ottiene la chiave dei dati.
+fn open(disk: Channel, content: &[u8]) -> Result<(RemoteDisk, Header, VolumeKey), VolumeError> {
+    let (memory, secret) = content
+        .split_first_chunk()
+        .ok_or(VolumeError::WrongSecret)?;
+    let mut disk = RemoteDisk::new(disk).map_err(|_| VolumeError::Device)?;
+    let header = Header::read(&mut disk)?;
+    let memory = u32::from_le_bytes(*memory);
+    let key = if memory == 0 {
+        let key = secret.try_into().map_err(|_| VolumeError::WrongSecret)?;
+        let key = VolumeKey::from_bytes(key);
+        if !header.accepts(&key)? {
+            return Err(VolumeError::WrongSecret);
+        }
+        key
+    } else {
+        let typed = header.unlock(&mut disk, secret, memory);
+        // Una chiave di recupero si può scrivere anche in minuscolo o senza trattini.
+        let recovery = str::from_utf8(secret).ok().and_then(read_recovery_key);
+        match (typed, recovery) {
+            (Err(VolumeError::WrongSecret), Some(recovery)) if recovery.as_bytes() != secret => {
+                header.unlock(&mut disk, recovery.as_bytes(), memory)?
+            }
+            (result, _) => result?,
+        }
+    };
+    Ok((disk, header, key))
 }
 
 fn reason(error: VolumeError) -> Locked {
@@ -75,12 +128,7 @@ struct Vault {
 
 impl Vault {
     fn open(disk: Channel, content: &[u8]) -> Result<Self, VolumeError> {
-        let (memory, secret) = content
-            .split_first_chunk()
-            .ok_or(VolumeError::WrongSecret)?;
-        let mut disk = RemoteDisk::new(disk).map_err(|_| VolumeError::Device)?;
-        let mut header = Header::read(&mut disk)?;
-        let key = header.unlock(&mut disk, secret, u32::from_le_bytes(*memory))?;
+        let (mut disk, mut header, key) = open(disk, content)?;
         // Solo dopo la frase giusta: chi non la conosce non deve far scrivere nulla.
         if header.needs_repair() && !Disk::is_read_only(&disk) {
             header.repair(&mut disk, |data| {

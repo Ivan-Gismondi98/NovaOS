@@ -50,6 +50,10 @@ impl Accounts for Fake {
                 user.is_some_and(|user| (&*user.0, &*user.1) == (name, password))
             }
             Request::Guest => true,
+            Request::OpenData { phrase } => {
+                let user = world.user.as_ref();
+                user.is_some_and(|user| user.1 == phrase)
+            }
         };
         world.answer = Some(if is_right {
             Ok(())

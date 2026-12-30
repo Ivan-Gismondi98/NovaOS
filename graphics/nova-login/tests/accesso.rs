@@ -29,6 +29,7 @@ impl Accounts for Fake {
             Request::SetUp { name, password } => format!("crea {name} {password}"),
             Request::LogIn { name, password } => format!("entra {name} {password}"),
             Request::Guest => "ospite".into(),
+            Request::OpenData { phrase } => format!("apri {phrase}"),
         });
     }
 
@@ -176,4 +177,29 @@ fn an_empty_field_is_not_sent() {
     login.act(Action::Activate(ENTER));
     assert!(read(&mut login).contains("Scrivi la password"));
     assert!(world.borrow().asked.is_empty());
+}
+
+#[test]
+fn encrypted_data_needs_only_the_phrase() {
+    let (mut login, world) = start(Purpose::OpenData);
+    assert_eq!(focus(&login), PASSWORD);
+    let text = read(&mut login);
+    for hidden in ["Ospite", "Nome", "Password"] {
+        assert!(!text.contains(hidden), "{hidden} in {text}");
+    }
+    assert!(text.contains("chiave di recupero") && text.contains("Spegni"));
+    login.act(Action::Submit(PASSWORD));
+    assert!(read(&mut login).contains("Scrivi la frase"));
+    write(&mut login, PASSWORD, "tre gatti");
+    login.act(Action::Submit(PASSWORD));
+    answer(&mut login, &world, Err(Refusal::Phrase));
+    assert!(read(&mut login).contains("Frase errata"));
+    write(&mut login, PASSWORD, "quattro gatti");
+    login.act(Action::Activate(ENTER));
+    assert_eq!(
+        world.borrow().asked,
+        ["apri tre gatti", "apri quattro gatti"]
+    );
+    answer(&mut login, &world, Ok(()));
+    assert!(login.is_done());
 }
