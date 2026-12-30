@@ -1639,6 +1639,8 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         ) {
             // Chi lo usa deve poter provare la rete.
             local_store::network(directory)?
+        } else if std::env::var_os("NOVA_RETE_VERA").is_some() {
+            "user,id=rete0".into()
         } else if matches!(devices, Devices::Desktop(_) | Devices::Portable { .. })
             && !matches!(
                 devices,

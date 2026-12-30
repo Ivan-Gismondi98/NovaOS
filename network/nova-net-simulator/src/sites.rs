@@ -419,6 +419,7 @@ fn respond(request: &Request) -> Response {
             "" => page("Non sei entrato", ""),
             name => page(&format!("Ciao {name}"), ""),
         },
+        (SHOP, _, "/pesante") => page("Pesante", include_str!("../siti/pesante.html")),
         (SHOP, _, "/curioso") => page("Curioso", include_str!("../siti/curioso.html")),
         (SHOP, _, "/annunci") => page("Annunci", include_str!("../siti/annunci.html")),
         (SHOP, _, "/router") => page("Router", include_str!("../siti/router.html")),

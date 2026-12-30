@@ -135,6 +135,9 @@ impl Screen {
         let state = &mut *self.0.borrow_mut();
         state.update(changed);
         let (data, files) = state.server.take_output(limit);
+        if !data.is_empty() && !state.windows.is_empty() {
+            note(format_args!("letti {}", data.len()));
+        }
         if data.is_empty() && !state.has_ended() {
             return Err(Errno::TryAgain);
         }
@@ -198,6 +201,15 @@ impl State {
     }
 
     fn handle(&mut self, id: WindowId, event: EventKind) {
+        match &event {
+            EventKind::Key {
+                time,
+                is_pressed: true,
+                ..
+            } => note(format_args!("TASTO, premuto a {}", time.as_millis())),
+            EventKind::Shown(time) => note(format_args!("visibile a {}", time.as_millis())),
+            _ => {}
+        }
         if matches!(event, EventKind::Ping) {
             self.is_over |= self.display.send(&Request::Pong, None).is_err();
             return;
@@ -412,6 +424,10 @@ impl Shown {
             self.window.write(image, x, y, pixels);
         });
         let changed = core::mem::replace(&mut self.changed, EMPTY);
+        note(format_args!(
+            "immagine {}x{} a {},{}",
+            changed.width, changed.height, changed.x, changed.y
+        ));
         self.is_waiting = false;
         self.window
             .present(display, image, area(changed).as_slice())
@@ -428,4 +444,8 @@ fn area(changed: Rect) -> Option<Area> {
         y: changed.y.try_into().ok()?,
         size,
     })
+}
+
+fn note(text: core::fmt::Arguments) {
+    let _ = nova_rt::log_format(format_args!("MISURA {} {text}", nova_rt::now().as_millis()));
 }

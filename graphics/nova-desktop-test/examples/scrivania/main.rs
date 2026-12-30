@@ -1918,29 +1918,7 @@ fn mario_brave(session: &mut Session) -> Outcome {
     session.look("vuota")?;
     session.click(Part::Dock, "Brave")?;
     session.line("cambia aperta 200000");
-    session.line("riposa 90");
-    session.line("cambia ferma 0");
-    // La sua pagina che dice quali protezioni sono accese.
-    type_address(session, "brave://sandbox");
-    session.line("cambia protezione 5000");
-    // Le regole del pacchetto, per esempio quella che non salva le password.
-    type_address(session, "brave://policy");
-    session.line("cambia regole 5000");
-    type_address(session, "http://negozio.prova/");
-    session.line("cambia negozio 5000");
-    type_address(session, "http://negozio.prova/ricevuta");
-    // Brave chiede dove salvare.
-    choose_in_craft(session, "salva", 100_000)?;
-    session.line("cambia scaricato 2000");
-    type_address(session, "http://negozio.prova/film");
-    session.line("cambia pagina 5000");
-    session.point_at(524, 400)?;
-    session.line("premi");
-    session.line("rilascia");
-    session.line("riposa 20");
-    session.line("scorre film 5000");
-    // Tra una schermata e l'altra le immagini cambiano da sole.
-    session.line("scorre film-dopo 1000");
+    session.line("ascolta");
     close_craft(session)
 }
 

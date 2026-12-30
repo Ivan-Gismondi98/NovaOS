@@ -684,6 +684,28 @@ fn run(
         }
         // Un programma di altri disegna a modo suo: conta che lo schermo cambi, e poi resti fermo.
         ["cambia", name, points] => user.see_change(name, points.parse()?),
+        ["foto", name] => user.snap(name),
+        // Provvisorio, per le misure: esegue ciò che si aggiunge a un file, finché non trova «fine».
+        ["ascolta"] => {
+            let path = std::env::var("NOVA_ASCOLTA")?;
+            let mut done = 0;
+            loop {
+                let text = fs::read_to_string(&path).unwrap_or_default();
+                let complete = text.rfind('\n').map_or("", |end| &text[..end]);
+                let Some(line) = complete.lines().nth(done) else {
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                };
+                done += 1;
+                if line == "fine" {
+                    return Ok(());
+                }
+                match run(user, expected, line, clock) {
+                    Ok(()) => println!("ASCOLTA {done} fatto: {line}"),
+                    Err(error) => println!("ASCOLTA {done} errore: {line}: {error}"),
+                }
+            }
+        }
         ["scorre", name, points] => user.see_motion(name, points.parse()?),
         // Mentre la scrivania non c'è manca anche la barra.
         ["guarda-senza-barra", name] => see(user, expected, name, None),

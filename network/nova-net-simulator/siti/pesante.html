@@ -1,0 +1,14 @@
+<p><input id=campo autofocus autocomplete=off size=40></p>
+<ul id=elenco></ul>
+<script>
+const campo = document.getElementById("campo"), elenco = document.getElementById("elenco");
+setInterval(() => { const fine = performance.now() + 30; while (performance.now() < fine); }, 100);
+campo.addEventListener("input", () => {
+  elenco.replaceChildren();
+  for (let i = 0; i < 300; i++) {
+    const riga = document.createElement("li");
+    riga.textContent = i + " " + campo.value;
+    elenco.append(riga);
+  }
+});
+</script>

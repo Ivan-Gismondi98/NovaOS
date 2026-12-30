@@ -214,6 +214,13 @@ impl<'a> User<'a> {
         screenshot(&mut self.qmp, self.directory, 0)
     }
 
+    pub(crate) fn snap(&mut self, name: &str) -> Result<(), Error> {
+        let photo = self.photo()?;
+        save(&photo, &self.output(name))?;
+        self.last = Some(photo);
+        Ok(())
+    }
+
     pub(crate) fn remember(&mut self, photo: Screenshot) {
         self.last = Some(photo);
     }
