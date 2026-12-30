@@ -6,7 +6,7 @@
 use crate::{BoardDate, SleepRegisters};
 
 /// Parti che mancano per completare l'avvio, da mostrare quando il kernel si ferma.
-pub const MISSING: Option<&str> = Some("driver e programma iniziale");
+pub const MISSING: Option<&str> = Some("il programma iniziale");
 
 pub(super) fn stop(what: &str) -> ! {
     panic!("non ancora disponibile su ARM64: {what}")

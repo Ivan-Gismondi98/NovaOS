@@ -1,6 +1,6 @@
 # Kernel su ARM64
 
-Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Avvia programmi isolati, poi si ferma e lo scrive: **mancano i driver e il programma iniziale**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md) e [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md).
+Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Esegue programmi isolati, driver e servizi, ma solo quando li avvia una prova: **manca il programma iniziale**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md), [0347](../decisions/0347-programmi-su-arm64.md), [0348](../decisions/0348-interrupt-dei-dispositivi-su-arm64.md) e [0349](../decisions/0349-driver-su-arm64.md).
 
 ## Che cosa funziona
 
@@ -15,6 +15,7 @@ Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt`
 | Estensioni di virtualizzazione | Se il firmware parte al livello di eccezione 2, come in molti computer reali, il kernel vi resta (VHE); sui processori più vecchi usa il livello 1 | `arm64-virtualizzazione` |
 | Programmi | Processi isolati, thread, messaggi, memoria condivisa, limiti e gestore dei servizi | [Programmi](#programmi) |
 | Dispositivi PCI | Registri, memoria e interrupt affidati a un programma; i messaggi passano dal controller ITS | `arm64-dispositivi` |
+| Driver e servizi | Gli stessi di x86-64, compilati per ARM64 | [Driver](#driver) |
 | Spegnimento | Attraverso il firmware (PSCI) | `arm64-spegnimento-diretto` |
 
 `cargo nova run --scenario arm64-avvio` ne esegue uno. I pacchetti necessari e le variabili di ambiente sono in [Build e test](../development/build-e-test.md#scenari-arm64).
@@ -34,6 +35,22 @@ Un programma chiama il kernel con `svc #0x80`: numero in `x8`, argomenti da `x0`
 
 Le difese dagli attacchi speculativi sono in [Esecuzione speculativa](esecuzione-speculativa.md#arm64).
 
+## Driver
+
+I driver sono gli stessi di x86-64. Ognuno dichiara le architetture per cui è compilato e provato.
+
+| Scenario | Che cosa prova |
+|---|---|
+| `arm64-dispositivi`, `arm64-driver` | Uso diretto di un dispositivo; driver scelti, controllati e riavviati dal gestore |
+| `arm64-disco`, `arm64-disco-nvme` | Settori letti e scritti su dischi VirtIO e NVMe |
+| `arm64-file`, `arm64-volumi` | File, cartelle, permessi e partizioni |
+| `arm64-rete`, `arm64-rete-intel` | Pacchetti, indirizzo e connessioni TCP, con una scheda virtuale e una Intel emulata |
+| `arm64-input`, `arm64-usb` | Tastiera, mouse e tocco, virtuali e USB |
+| `arm64-chiavetta`, `arm64-dischi-esterni` | Dischi USB, anche collegati e tolti a computer acceso |
+| `arm64-schermo`, `arm64-audio` | Immagini su due schermi; suono riprodotto e registrato |
+
+SATA, schermo del firmware, Wi-Fi e appunti condivisi non sono ancora dichiarati per ARM64: il gestore dei dispositivi rifiuta i loro driver.
+
 ## Come è diviso il codice
 
 - `kernel/nova-hal/src/lib.rs` ha un solo elenco di nomi esportati: un'architettura che non li offre tutti non compila.
@@ -51,8 +68,8 @@ Le difese dagli attacchi speculativi sono in [Esecuzione speculativa](esecuzione
 
 ## Limiti attuali
 
-- Mancano il programma iniziale, i driver e la sospensione.
-- L'unità che limita la memoria raggiunta dai dispositivi (SMMU) non è usata: i driver devono essere fidati.
+- Mancano il programma iniziale e la sospensione.
+- L'unità che limita la memoria raggiunta dai dispositivi (SMMU) non è usata: i driver devono essere fidati, e un dispositivo che non si può ripristinare, come una scheda audio HDA, non passa a un secondo driver.
 - Si usa un solo ITS. Senza ITS, o senza la tabella ACPI IORT, i dispositivi non inviano interrupt e il kernel lo scrive all'avvio.
 - I programmi per Linux non si eseguono: la loro chiamata, `svc #0`, termina il programma.
 - QEMU non simula la cache delle istruzioni: che il kernel la allinei dopo aver scritto del codice si vedrà solo su un computer reale.

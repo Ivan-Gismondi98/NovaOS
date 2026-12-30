@@ -11,8 +11,6 @@ extern crate alloc;
 mod files;
 mod secrets;
 
-use core::arch::naked_asm;
-
 use nova_rt::heap::Heap;
 use nova_secrets_protocol::{MAX_LENGTH, PROTOCOL, Refusal, Reply as Answer, Request as Question};
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
@@ -22,12 +20,7 @@ use zeroize::{Zeroize, Zeroizing};
 #[global_allocator]
 static HEAP: Heap = Heap::new();
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     nova_service::run::<Secrets>(manager)
