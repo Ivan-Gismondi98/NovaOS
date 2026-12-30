@@ -1622,7 +1622,6 @@ fn prepare_desktop<'a>(
                 | Script::Packages
                 | Script::Permissions
                 | Script::Shell
-                | Script::Advice
                 | Script::SharedClipboard
                 | Script::ClipboardHistory
         );

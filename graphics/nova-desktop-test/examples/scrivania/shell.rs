@@ -31,7 +31,7 @@ pub(crate) fn is_installed() -> bool {
     let scenario = std::env::args().nth(2);
     matches!(
         scenario.as_deref(),
-        Some("shell-dal-vivo" | "appunti-condivisi" | "cronologia-appunti")
+        Some("shell-dal-vivo" | "appunti-condivisi" | "cronologia-appunti" | "consigli")
     )
 }
 
