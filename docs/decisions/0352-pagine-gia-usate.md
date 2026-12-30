@@ -34,4 +34,6 @@ Il motore del browser chiede e restituisce la memoria di un'immagine intera, cir
 
 ## Verifica
 
-RISULTATI
+- Una prova di `nova-memory` prende e restituisce 300 pagine per 100 volte: ne tocca meno di 400 diverse. Con la regola precedente ne toccava 3996 su 4096.
+- Su un computer Windows con WSL, con KVM e senza finestra, dopo 3 minuti dello stesso video a 480p QEMU occupa 1,6 GB invece di 15,4. Il lavoro dei processori scende da 165-169% a 138-145%. Le immagini restano 30 al secondo.
+- La memoria cresce ancora di circa 25 MB al minuto. Non è stato verificato se si fermi con un video più lungo.
