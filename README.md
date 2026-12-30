@@ -288,7 +288,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 
 *Schermate dello scenario `anteprime`, ritagliate e affiancate: in QEMU ogni punto è uguale.*
 
-- Il dock ha tre parti: le applicazioni preferite, ciò che è aperto e il Cestino. La prima icona apre l'elenco di tutte le applicazioni installate, con la ricerca.
+- Il dock ha tre parti: le applicazioni preferite, ciò che è aperto e il Cestino. Le preferite restano anche da chiuse: all'inizio browser, file, store, terminale e impostazioni, poi quelle che si scelgono. La prima icona apre l'elenco di tutte le applicazioni installate, con la ricerca.
 - Le finestre ridotte a icona restano nel dock in miniatura, con il loro vero contenuto. Un clic le riporta, anche da un altro desktop.
 - L'icona del Cestino mostra se contiene qualcosa. Un clic lo apre in RustyFiles.
 

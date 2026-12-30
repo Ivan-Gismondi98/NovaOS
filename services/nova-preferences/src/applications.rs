@@ -192,7 +192,15 @@ impl Applications {
     #[must_use]
     pub fn initial() -> Self {
         Self {
-            favorites: ["rustyfiles", "impostazioni"].map(String::from).into(),
+            favorites: [
+                "nova-browser",
+                "rustyfiles",
+                "rustystore",
+                "rustyterminal",
+                "impostazioni",
+            ]
+            .map(String::from)
+            .into(),
             recent: Vec::new(),
             hidden: Hidden::default(),
             order: Order::default(),
