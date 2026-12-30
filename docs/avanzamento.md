@@ -135,7 +135,7 @@ Peso 4, conclusa.
 Peso 3, conclusa.
 
 - QEMU, `file`: filesystem ext4 e servizio dei file con permessi
-- da fare: applicazioni che si ricollegano ai file quando il servizio riparte
+- QEMU, `volumi`: applicazioni che continuano a usare i file quando il servizio riparte
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco

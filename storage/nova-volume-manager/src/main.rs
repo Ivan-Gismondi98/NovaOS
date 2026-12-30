@@ -29,11 +29,13 @@ use core::time::Duration;
 use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Label, Seed};
 use nova_file_protocol::{Error as FileError, MAX_PATH, owner};
+use nova_file_server::saved;
 use nova_partition::{Partition, SECTOR, Size, Table};
-use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
+use nova_rt::memory::SharedMemory;
 use nova_rt::process::{Launch, Limits, MANY_THREADS, Outcome, Process, Program};
+use nova_rt::{CallError, MAX_WAIT, Rights};
 use nova_sealed_volume::Seal;
 use nova_volumes::external::Losses;
 use nova_volumes::{
@@ -78,6 +80,7 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
         clients: [const { None }; MAX_CLIENTS],
         catalog: Catalog::default(),
         losses: Losses::default(),
+        waiting: Vec::new(),
         closing: Vec::new(),
     };
     manager.run();
@@ -111,6 +114,37 @@ struct Service {
     can_change: bool,
     /// La chiusura è stata chiesta, quindi va comunicata.
     announce: bool,
+    /// Ciò che permette a un altro servizio di ritrovare i suoi client.
+    kept: Option<Kept>,
+}
+
+/// Memoria in cui un servizio annota i propri client, e quelli che lascia al successivo: vedere `owner::MOUNT`.
+struct Kept {
+    board: SharedMemory,
+    clients: Option<Handle>,
+}
+
+impl Kept {
+    fn new() -> Result<Self, CallError> {
+        let board = SharedMemory::new(saved::length(MAX_WAIT))?;
+        Ok(Self {
+            board,
+            clients: None,
+        })
+    }
+
+    /// Handle per il servizio.
+    fn share(&mut self) -> Result<[Option<Handle>; 2], CallError> {
+        let rights = Rights::READ | Rights::WRITE | Rights::TRANSFER;
+        Ok([Some(self.board.0.duplicate(rights)?), self.clients.take()])
+    }
+}
+
+/// Un volume il cui servizio si è interrotto, con i client che attendono il prossimo.
+struct Waiting {
+    volume: Id,
+    can_change: bool,
+    kept: Kept,
 }
 
 impl Service {
@@ -118,6 +152,7 @@ impl Service {
         (program, arguments): &(Program, [u64; 2]),
         disk: Channel,
         task: Task,
+        mut kept: Option<Kept>,
     ) -> Result<Self, CallError> {
         let [near, far] = Channel::pair()?;
         let launch = Launch {
@@ -156,11 +191,13 @@ impl Service {
                 (kind, NEW + label.len())
             }
         };
+        let shared = kept.as_mut().map(Kept::share).transpose()?;
+        let [board, clients] = shared.unwrap_or_default();
         let mut message = Message {
             protocol: owner::PROTOCOL,
             kind,
             data: &data[..length],
-            handles: [Some(disk.0), None, None, None],
+            handles: [Some(disk.0), board, clients, None],
         };
         near.send(&mut message, NOW)?;
         Ok(Self {
@@ -174,6 +211,7 @@ impl Service {
                 }
             ),
             announce: false,
+            kept,
         })
     }
 
@@ -194,6 +232,18 @@ impl Service {
         };
         service.send(&mut message, NOW)?;
         Ok(near.0)
+    }
+
+    /// Client che il servizio ha lasciato al successivo prima di finire.
+    fn left_clients(&self) -> Option<Handle> {
+        let owner = self.owner.as_ref()?;
+        loop {
+            let received = owner.receive(&mut [0], NOW).ok()?;
+            if (received.protocol, received.kind) == (owner::PROTOCOL, owner::CLIENTS) {
+                let [clients, ..] = received.handles;
+                return clients;
+            }
+        }
     }
 
     /// Esito, se il servizio è finito.
@@ -278,6 +328,7 @@ struct Manager {
     clients: [Option<Client>; MAX_CLIENTS],
     catalog: Catalog<Service>,
     losses: Losses,
+    waiting: Vec<Waiting>,
     /// Schede che si stanno fermando.
     closing: Vec<ClosingCard>,
 }
@@ -310,6 +361,7 @@ impl Manager {
                 self.collect();
             }
             self.check_services();
+            self.resume();
             self.answer_clients();
             if !self.answer() {
                 return;
@@ -345,8 +397,12 @@ impl Manager {
             handles[count] = handle;
             count += 1;
         }
-        match wait(&handles[..count], None) {
+        let timeout = self
+            .next_resume()
+            .map(|at| at.saturating_sub(nova_rt::now()));
+        match wait(&handles[..count], timeout) {
             Ok(ready) => (1..first_other).contains(&ready),
+            Err(CallError::TimedOut) => false,
             Err(_) => {
                 // Risorsa esaurita per un momento: si riprova tra poco.
                 nova_rt::yield_now();
@@ -407,6 +463,39 @@ impl Manager {
         }
     }
 
+    /// Quando riparte il primo dei servizi interrotti.
+    fn next_resume(&self) -> Option<Duration> {
+        let volumes = self.catalog.entries().iter().filter(|entry| {
+            let mut waiting = self.waiting.iter();
+            waiting.any(|waiting| waiting.volume == entry.partition.id.0)
+        });
+        let pauses = volumes.map(|entry| match entry.phase {
+            Phase::Paused(until) => until,
+            _ => Duration::ZERO,
+        });
+        pauses.min()
+    }
+
+    /// Fa ripartire i servizi interrotti con client in attesa.
+    fn resume(&mut self) {
+        let now = nova_rt::now();
+        for index in (0..self.waiting.len()).rev() {
+            let Waiting {
+                volume, can_change, ..
+            } = self.waiting[index];
+            let entry = self.catalog.find(&volume);
+            if entry.is_some_and(|entry| matches!(entry.phase, Phase::Paused(until) if now < until))
+            {
+                continue;
+            }
+            // Se non riesce non si riprova: i canali si chiudono, e chi ne chiede altri riceve il motivo.
+            if let Err(reason) = self.start_service(&volume, can_change) {
+                log!("Volume {}: client perduti, {reason:?}", Short(&volume));
+                self.waiting.retain(|waiting| waiting.volume != volume);
+            }
+        }
+    }
+
     fn check_services(&mut self) {
         let now = nova_rt::now();
         let mut has_ended = false;
@@ -419,7 +508,7 @@ impl Manager {
                 continue;
             };
             let id = entry.partition.id.0;
-            let Some((service, closing)) = entry.end(how, now) else {
+            let Some((mut service, closing)) = entry.end(how, now) else {
                 continue;
             };
             has_ended = true;
@@ -429,6 +518,17 @@ impl Manager {
                 log!("Volume {}: modifiche perse", Short(&id));
             }
             let state = entry.describe().state;
+            // Se non può ripartire i canali dei client si chiudono.
+            if matches!(entry.phase, Phase::Paused(_))
+                && let Some(mut kept) = service.kept.take()
+            {
+                kept.clients = service.left_clients();
+                self.waiting.push(Waiting {
+                    volume: id,
+                    can_change: service.can_change,
+                    kept,
+                });
+            }
             if !closing {
                 log!("Volume {}: servizio finito, {how:?}, {state:?}", Short(&id));
             }
@@ -552,11 +652,19 @@ impl Manager {
         request: &OpenRequest<'_>,
         can_change: bool,
     ) -> Result<Handle, Refusal> {
-        if self.is_repairing(&request.id) {
+        self.start_service(&request.id, can_change)?;
+        let entry = self.catalog.find(&request.id).ok_or(Refusal::Missing)?;
+        let service = entry.usable(nova_rt::now())?.ok_or(Refusal::Busy)?;
+        service.connect(request).map_err(|_| Refusal::Busy)
+    }
+
+    /// Avvia il servizio di un volume, se non è già in uso. Se il precedente si è interrotto ne ritrova i client.
+    fn start_service(&mut self, id: &Id, can_change: bool) -> Result<(), Refusal> {
+        if self.is_repairing(id) {
             return Err(Refusal::Busy);
         }
         let active = self.active();
-        let entry = self.catalog.find(&request.id).ok_or(Refusal::Missing)?;
+        let entry = self.catalog.find(id).ok_or(Refusal::Missing)?;
         let now = nova_rt::now();
         if entry.usable(now)?.is_none() {
             if active == MAX_ACTIVE {
@@ -575,12 +683,18 @@ impl Manager {
             };
             let partition = partition.map_err(|_| Refusal::Busy)?;
             let seal = entry.seal;
-            let service = Service::start(program, partition, Task::Mount { can_change, seal })
-                .map_err(|_| Refusal::Limit)?;
-            entry.start(service, now);
+            let mut waiting = self.waiting.iter();
+            let kept = match waiting.position(|waiting| waiting.volume == *id) {
+                Some(place) => Some(self.waiting.swap_remove(place).kept),
+                // Un disco esterno può sparire in ogni momento: chi lo usa se lo aspetta.
+                None if slot.is_external => None,
+                None => Some(Kept::new().map_err(|_| Refusal::Limit)?),
+            };
+            let task = Task::Mount { can_change, seal };
+            let service = Service::start(program, partition, task, kept);
+            entry.start(service.map_err(|_| Refusal::Limit)?, now);
         }
-        let service = entry.usable(now)?.ok_or(Refusal::Busy)?;
-        service.connect(request).map_err(|_| Refusal::Busy)
+        Ok(())
     }
 
     /// Servizi in esecuzione.
