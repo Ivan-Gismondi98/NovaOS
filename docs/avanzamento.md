@@ -126,7 +126,8 @@ Peso 4, conclusa.
 - QEMU, `ps2`: tastiera e touchpad interni dei portatili, con il controller PS/2
 - da fare: gesti con più dita sui touchpad dei portatili
 - QEMU, `chiavetta-usb2`: porte USB dei computer senza controller 3.0 (EHCI)
-- da fare: tastiere collegate ai controller USB 1.1 dei computer precedenti al 2009 circa (UHCI e OHCI)
+- QEMU, `usb1`: tastiere, mouse e chiavette collegati ai controller USB 1.1 di tipo OHCI
+- da fare: tastiere collegate ai controller USB 1.1 di tipo UHCI, nei computer Intel precedenti al 2009 circa
 - da fare: prese Thunderbolt e USB4
 - da fare: matrice di compatibilità con computer fisici
 
@@ -135,7 +136,7 @@ Peso 4, conclusa.
 Peso 3, conclusa.
 
 - QEMU, `file`: filesystem ext4 e servizio dei file con permessi
-- da fare: applicazioni che si ricollegano ai file quando il servizio riparte
+- QEMU, `volumi`: applicazioni che continuano a usare i file quando il servizio riparte
 - QEMU, `volumi`: gestore dei volumi
 - QEMU, `std`: libreria standard di Rust e primo programma di terze parti
 - da fare: cifratura del disco
@@ -160,7 +161,7 @@ Peso 3, conclusa.
 - QEMU, `permessi`: applicazioni isolate, permessi e segreti
 - QEMU, `primo-avvio`: finestra che chiede i permessi all'utente
 - QEMU, `avvio-protetto`: con Secure Boot e chiavi di prova partono solo programma di scelta, caricatore, configurazione, kernel e moduli autentici
-- da fare: volume del sistema controllato all'avvio, prima di usare servizi e programmi
+- QEMU, `avvio-protetto`: servizi e programmi del volume del sistema controllati prima di usarli
 - da fare: Secure Boot nelle versioni pubblicate, nell'installazione e nella chiavetta, con la chiave definitiva
 - QEMU, `rustysecurity-protetto`: RustySecurity riconosce se Secure Boot è attivo
 
@@ -187,7 +188,8 @@ Peso 4, conclusa.
 - QEMU, `permessi`: firewall con regole e reti pubbliche o private
 - QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
 - QEMU, `nomi-cifrati`: nomi DNS cifrati con il server scelto da un amministratore, mai in chiaro
-- da fare: altre protezioni della riservatezza, come l'indirizzo della scheda diverso in ogni rete e il nome del sito nascosto all'inizio delle connessioni
+- QEMU, `wifi`: indirizzo della scheda Wi-Fi diverso in ogni rete
+- da fare: altre protezioni della riservatezza, come il nome del sito nascosto all'inizio delle connessioni
 - da fare: Network Performance Engine
 
 ## Fase 11: Audio
@@ -302,6 +304,7 @@ Peso 8, in corso.
 - QEMU, `lettore`: lettore dello schermo, che segue il componente in uso anche a schermo bloccato
 - QEMU, `voce`: voce italiana del lettore dello schermo, che si accende anche prima dell'accesso
 - QEMU, `voce-naturale`: voce naturale del lettore dello schermo, con quella di prima come riserva
+- QEMU, `audio`: suoni di sistema più bassi mentre parla il lettore dello schermo
 - QEMU, `scorciatoie`: scorciatoie da tastiera scelte da ogni utente
 - QEMU, `scorciatoie`: tastiera italiana o americana, a scelta di ogni utente e alla schermata di accesso
 - QEMU, `scorciatoie`: tastiere britannica, francese, spagnola e tedesca, con i tasti morti

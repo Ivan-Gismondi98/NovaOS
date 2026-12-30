@@ -488,7 +488,7 @@ impl Manager {
         let channel = slot.disk.share(area.first, area.sectors);
         let channel = channel.map_err(|_| Refusal::Busy)?;
         let (task, addition) = task(&seed);
-        let service = Service::start(program, channel, task).map_err(|_| Refusal::Limit)?;
+        let service = Service::start(program, channel, task, None).map_err(|_| Refusal::Limit)?;
         slot.preparation = Some(Preparation { service, addition });
         self.catalog.remove_disk(disk.number);
         self.announce();

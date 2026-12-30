@@ -81,6 +81,9 @@ pub(crate) enum Devices {
     UsbDisks,
     /// Come sopra, con un controller USB 2.0 fisso.
     Usb2Disks,
+    /// Come `Usb` e `UsbDisks`, con un controller per i soli dispositivi lenti.
+    Usb1,
+    Usb1Disks,
     /// Come [`Self::UsbDisks`], con dischi preparati da altri sistemi e usati tramite il gestore dei volumi.
     ExternalDisks,
     /// Una scheda grafica senza un driver proprio, con lo schermo preparato dal firmware.
@@ -1357,6 +1360,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Driver sostituito durante il suono",
             "Suoni uniti",
             "Volumi provati",
+            "Suoni abbassati per la voce",
             "Permessi e limiti dell'audio provati",
             "Servizio audio sostituito",
             "Registrazione provata",
@@ -1384,6 +1388,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Driver sostituito durante il suono",
             "Suoni uniti",
             "Volumi provati",
+            "Suoni abbassati per la voce",
             "Permessi e limiti dell'audio provati",
             "Servizio audio sostituito",
             "Registrazione provata",
@@ -1599,6 +1604,53 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "usb1",
+        description: "gli stessi dispositivi con un controller USB 1.1, come nei computer più vecchi",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Usb1,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "Tastiera USB provata",
+            "Mouse USB provato",
+            "Mouse USB tolto",
+            "Tavoletta USB provata",
+            "Tastiera provata dietro un concentratore",
+            "Mouse provato dietro due concentratori",
+            "Concentratore tolto con il mouse",
+            "Tastiera USB ricollegata",
+            "Driver USB sostituito",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "chiavetta-usb1",
+        description: "le stesse chiavette con un controller USB 1.1",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::Usb1Disks,
+        processor: Processor::Basic,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Isolamento dei dispositivi: attivo",
+            "disco pronto, 8 MiB",
+            "Chiavetta letta e scritta",
+            "Errori della chiavetta provati",
+            "Tastiera provata con la chiavetta ferma",
+            "Chiavetta tolta",
+            ": 46f4:0001, disco",
+            "disco pronto, 8 MiB, in sola lettura",
+            "Seconda chiavetta provata",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
         name: "schermo-avvio",
         description: "immagini sullo schermo lasciato dal firmware, senza un driver della scheda",
         program: Program::Kernel,
@@ -1666,6 +1718,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Volume protetto provato",
+            "Servizio dei file ripreso",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -1686,6 +1739,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Chiusura di un volume provata",
             "Disco perso e ritrovato",
             "Volume protetto provato",
+            "Servizio dei file ripreso",
             "Servizi interrotti provati",
             KERNEL_FINISHED,
         ],
@@ -2414,7 +2468,6 @@ pub(crate) const ALL: &[Scenario] = &[
             "Accessi non autorizzati rifiutati",
             "Thread provati",
             "Processi provati",
-            "Terminale provato",
             "Libreria standard provata",
             // Uscita di hexyl, un programma di terze parti.
             "|00000000| 73 63 72 69 74 74 6f 20 | 63 6f 6e 20 6c 61 20 6c |scritto |con la l|",
@@ -2460,6 +2513,7 @@ pub(crate) const ALL: &[Scenario] = &[
             "Computer descritto: 2 processori",
             "Memoria provata",
             "File provati",
+            "Terminale provato",
             // Le righe del programma passano da un flusso: possono comparire dopo quelle del traduttore.
             "Chiamata di Linux non supportata: io_uring_setup (425)",
             "Chiamata di Linux non supportata: sconosciuta (5000)",
@@ -4328,7 +4382,7 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
-            "Lettore dello schermo pronto",
+            // Su un computer veloce arriva prima di «Lettore dello schermo pronto».
             "Voce naturale pronta",
             "Sistema chiuso",
             "Spegnimento del computer",
@@ -4346,7 +4400,7 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
-            "Lettore dello schermo pronto",
+            // Su un computer veloce arriva prima di «Lettore dello schermo pronto».
             "Voce naturale pronta",
             "Sistema chiuso",
             "Spegnimento del computer",

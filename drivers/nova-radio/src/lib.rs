@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5241_0001;
+pub const PROTOCOL: u32 = 0x5241_0002;
 
 /// Chiede le caratteristiche della scheda, senza dati. Risposta: [`reply::DESCRIPTION`].
 pub const DESCRIBE: u32 = 1;
@@ -16,6 +16,9 @@ pub const DESCRIBE: u32 = 1;
 pub const OPEN: u32 = 2;
 /// Sceglie il canale, un byte. Risposta: [`reply::TUNED`], quando la scheda è in ascolto lì.
 pub const TUNE: u32 = 3;
+/// Sceglie l'indirizzo a cui la scheda risponde, sei byte, dopo aver trasmesso ciò che è in coda. Vale finché la porta
+/// resta aperta. Risposta: [`reply::MOVED`].
+pub const SET_ADDRESS: u32 = 4;
 
 /// Tipi delle risposte.
 pub mod reply {
@@ -25,17 +28,25 @@ pub mod reply {
     pub const OPENED: u32 = 2;
     pub const BUSY: u32 = 3;
     pub const TUNED: u32 = 4;
-    /// Richiesta errata, canale non ammesso oppure memoria esaurita.
+    /// Richiesta errata, canale o indirizzo non ammesso oppure memoria esaurita.
     pub const REFUSED: u32 = 5;
+    pub const MOVED: u32 = 6;
 }
 
 /// Il messaggio radio più lungo, senza la somma di controllo finale: un pacchetto Ethernet intero, cifrato.
 pub const MAX_FRAME: usize = 1600;
 pub const MAX_CHANNELS: usize = 64;
 
+/// Vero per l'indirizzo di una sola scheda.
+#[must_use]
+pub fn is_card(address: [u8; 6]) -> bool {
+    address[0] & 1 == 0 && address != [0; 6]
+}
+
 /// Caratteristiche di una scheda.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Description<'a> {
+    /// Assegnato dal costruttore: chi lo sente riconosce il computer ovunque.
     pub address: [u8; 6],
     /// Canali su cui può trasmettere.
     pub channels: &'a [u8],
@@ -60,8 +71,7 @@ impl<'a> Description<'a> {
     #[must_use]
     pub fn decode(data: &'a [u8]) -> Option<Self> {
         let (address, channels) = data.split_first_chunk()?;
-        let is_valid = address[0] & 1 == 0
-            && *address != [0; 6]
+        let is_valid = is_card(*address)
             && (1..=MAX_CHANNELS).contains(&channels.len())
             && !channels.contains(&0);
         is_valid.then_some(Self {

@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use nova_audio_client::{
-    Access, Audio, Error, Playback, Position, Recording, Refusal, Tone, Volume, WHOLE,
+    Access, Audio, Error, Playback, Position, Recording, Refusal, Role, Tone, Volume, WHOLE,
 };
 use nova_audio_protocol::{PROTOCOL, reply};
 use nova_rt::device::Device;
@@ -33,6 +33,9 @@ const MUTED: u32 = 200;
 
 /// Brano spostato a destra e con i toni cambiati, con i suoi periodi.
 const ALTERED: (u32, u32) = (201, 40);
+
+/// Brano che si abbassa mentre parla la voce, con i suoi periodi.
+const LOWERED: (u32, u32) = (202, 40);
 
 const PLAY: Access = Access {
     can_play: true,
@@ -86,6 +89,27 @@ fn play_altered(audio: &Audio, app: &Audio, number: u32) {
     done(port.drain(Some(TIMEOUT)));
 }
 
+/// Un brano mentre parla la voce, che qui tace per non mescolarsi: esce ridotto a un ottavo. Prima, 60 periodi per scendere.
+fn play_lowered(audio: &Audio, app: &Audio) {
+    assert!(is_refused(app.set_role(Role::Voice), Refusal::Denied));
+    done(audio.set_role(Role::Voice));
+    done(app.set_role(Role::Yielding));
+    let [mut voice, mut port] = [audio, app].map(|program| done(program.play()));
+    let (piece, count) = LOWERED;
+    for number in 0..60 + count {
+        done(voice.write(&SILENCE, Some(TIMEOUT)));
+        let period = match number.checked_sub(60) {
+            Some(number) => period(piece, number),
+            None => SILENCE,
+        };
+        done(port.write(&period, Some(TIMEOUT)));
+    }
+    done(port.drain(Some(TIMEOUT)));
+    done(voice.drain(Some(TIMEOUT)));
+    done(audio.set_role(Role::Ordinary));
+    done(app.set_role(Role::Ordinary));
+}
+
 /// Riproduce un brano fino alla fine.
 fn play(audio: &Audio, piece: u32, count: u32) {
     let mut port = done(audio.play());
@@ -128,6 +152,8 @@ pub(super) fn check_playback(session: &Session, program: &Program) {
     done(audio.set_volume(number, Volume::FULL));
     play_altered(&audio, &helper, number);
     let _ = nova_rt::log("Effetti provati");
+    play_lowered(&audio, &app);
+    let _ = nova_rt::log("Suoni abbassati per la voce");
 
     check_limits(&audio, &app, number);
     misbehave(&app);

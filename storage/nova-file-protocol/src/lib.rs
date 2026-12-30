@@ -25,7 +25,12 @@ pub const MAX_PATH: usize = 960;
 pub mod owner {
     pub const PROTOCOL: u32 = 0x464f_0001;
     /// Inizia a usare un filesystem. Handle: un canale verso la sua partizione, che il servizio usa
-    /// per intero.
+    /// per intero. Dati: nessuno, oppure `nova_sealed_volume::Seal::encode`: allora il volume è in sola lettura, e ciò che
+    /// non corrisponde alle impronte non si può leggere.
+    ///
+    /// Può seguire una memoria condivisa di `nova_file_server::saved::length` byte, che chi avvia il servizio conserva: il
+    /// servizio vi annota i propri client. Se un altro si è interrotto segue anche ciò che ha inviato con [`CLIENTS`], e i
+    /// suoi client si ritrovano dov'erano.
     pub const MOUNT: u32 = 1;
     /// Risposta a [`MOUNT`]. Dati: uno se il filesystem è in sola lettura, zero altrimenti.
     pub const READY: u32 = 2;
@@ -41,6 +46,10 @@ pub mod owner {
     pub const PREPARE: u32 = 5;
     /// Come [`PREPARE`], ma il canale raggiunge una sola partizione, che diventa il volume: la tabella non si vede.
     pub const FORMAT: u32 = 6;
+
+    /// Ultimo messaggio di un servizio che si interrompe: i suoi client, per quello che lo sostituirà. Handle: un canale.
+    /// Contiene altri canali, e ognuno di questi i client, come li scrive e li legge `nova-storage`.
+    pub const CLIENTS: u32 = 7;
 
     /// Codice di uscita di un servizio che non ha potuto rendere permanenti tutte le modifiche.
     pub const LOST_CHANGES: u32 = 3;

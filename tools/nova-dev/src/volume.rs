@@ -153,6 +153,17 @@ pub(crate) fn format(content: &Path, volume: &Path, size: u64) -> Result<(), Err
     )
 }
 
+/// Come [`format`], con le impronte che servono a controllare il contenuto. Vedere `image::seal`.
+pub(crate) fn format_sealed(content: &Path, volume: &Path, size: u64) -> Result<(), Error> {
+    let length = nova_sealed_volume::content_length(size)
+        .ok_or_else(|| format!("un volume di {size} byte non si può controllare"))?;
+    format(content, volume, length)?;
+    let mut data = fs::read(volume)?;
+    data.resize(size as usize, 0);
+    nova_sealed_volume::seal(&mut data).ok_or("impronte del volume non calcolate")?;
+    Ok(fs::write(volume, data)?)
+}
+
 pub(crate) fn check_filesystem(volume: &Path) -> Result<(), Error> {
     image::execute(Command::new("e2fsck").arg("-fn").arg(volume))
 }
@@ -1344,6 +1355,9 @@ const CLAUDE_CODE_CHOICES: &str = "nova-permessi 1\n\
 
 const NO_POWER_SOUNDS: &str = "nova-suoni 1\nprofilo personalizzato\nvolume 100\nmuto no\nbase standard\n\
                                spento alimentazione.avvio\nspento alimentazione.spegnimento\n";
+/// I suoni di sistema si sovrappongono alla voce, come dice la decisione 0172: qui la registrazione deve contenere solo
+/// le frasi.
+const MUTED_SOUNDS: &str = "nova-suoni 1\nprofilo standard\nvolume 100\nmuto sì\nbase standard\n";
 const EVERY_SOUND: &str = "nova-suoni 1\nprofilo completo\nvolume 100\nmuto no\nbase standard\n";
 
 /// Come [`create_applications`], con la scrivania di prova e due applicazioni che sono lo stesso programma.
@@ -1791,6 +1805,11 @@ fn prepare_desktop<'a>(
         // In emulazione la voce naturale prepara una frase in più tempo di quello dopo cui lo schermo si blocca.
         let preferences = format!("{READER}blocco-automatico = mai\nspegni-schermo = mai\n");
         write("1000.txt".into(), &preferences)?;
+        let folder = content.join("preferenze-suoni");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("1000.txt"), MUTED_SOUNDS)?;
+        // Al primo avvio valgono le scelte dell'ultimo utente.
+        fs::write(folder.join("ultimo.txt"), "1000\n")?;
         add_voice(&content)?;
     }
     if limits.is_some() {
@@ -2889,8 +2908,6 @@ pub(crate) fn check_system(directory: &Path) -> Result<(), Error> {
     let expected = [
         "NOVA servizio-escluso errato fallita",
         "NOVA servizio-escluso enorme fallita",
-        // Senza una scheda di rete.
-        "NOVA servizio-escluso ora-di-rete fallita",
         "NOVA servizio-escluso orfano fallita",
         "NOVA servizio-escluso vuoto fallita",
         "NOVA sistema-ripartito sistema riuscita",

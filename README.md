@@ -43,13 +43,13 @@ Su 347 voci, 8 sono complete, 266 funzionano solo in QEMU e 73 sono da fare.
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
 | 5 | Thread, processi e scheduler | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
-| 7 | Driver e dispositivi virtuali | `████░░░░░░` 41% | 0 | 26 | 5 | 4 | conclusa |
-| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | conclusa |
-| 9 | Servizi di base, identità e sicurezza | `███░░░░░░░` 37% | 0 | 6 | 2 | 3 | conclusa |
-| 10 | Rete | `███░░░░░░░` 35% | 0 | 15 | 6 | 4 | conclusa |
+| 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
+| 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
+| 9 | Servizi di base, identità e sicurezza | `████░░░░░░` 43% | 0 | 7 | 1 | 3 | conclusa |
+| 10 | Rete | `███░░░░░░░` 36% | 0 | 16 | 6 | 4 | conclusa |
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
-| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 91 | 7 | 8 | in corso |
+| 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 38% | 0 | 19 | 6 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
@@ -135,7 +135,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 
 *Schermate reali in QEMU, affiancate.*
 
-**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
+**Limiti:** nessun dispositivo fisico è stato provato. I concentratori USB sono provati solo nella versione 1.1. Le tastiere USB collegate a un computer Intel precedente al 2009 circa non funzionano ancora. Il touchpad PS/2 funziona come un mouse, senza gesti con più dita. Mancano altri dispositivi USB, altre schede Wi-Fi, Bluetooth e driver per schede grafiche reali.
 
 **Approfondimenti:** [dispositivi](docs/kernel/dispositivi.md) · [gestore dei dispositivi](docs/drivers/gestore-dei-dispositivi.md) · [autorizzazione delle schede](docs/drivers/autorizzazione-delle-schede.md) · [dischi](docs/drivers/dischi.md) · [schede di rete](docs/drivers/schede-di-rete.md) · [schede audio](docs/drivers/schede-audio.md) · [tastiere, mouse e schermi tattili](docs/drivers/input.md) · [USB](docs/drivers/usb.md) · [schermi](docs/drivers/schermi.md) · [diagnostica locale](docs/services/diagnostica.md)
 <!-- fine area: driver -->
@@ -146,6 +146,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - Legge e scrive partizioni ext4. Gli strumenti ufficiali di Linux controllano i dischi usati nelle prove.
 - Legge le chiavette formattate con FAT, exFAT o NTFS, il formato di Windows, appena vengono collegate. Su quelle FAT ed exFAT i programmi del sistema possono anche scrivere, e lo fanno in un ordine che protegge gli altri file se la chiavetta viene tolta a metà. Le esamina un programma separato, così un disco difettoso non ferma il sistema.
 - Prepara da capo un disco esterno vuoto o danneggiato: exFAT per scambiare file, ext4 per le copie di sicurezza. Se il disco viene sostituito prima della conferma, non lo tocca.
+- Se il servizio che usa il disco si interrompe, riparte da solo e le applicazioni ritrovano i file aperti. Si perde solo ciò che non era ancora salvato.
 - Divide un disco esterno in più volumi, per esempio uno per i file e uno per le copie di sicurezza, senza toccare quelli che restano. Lo usano per ora solo le prove.
 - Conosce il nome di ogni chiavetta, e si accorge se una viene tolta prima che i file siano al sicuro.
 - Un programma vede solo le cartelle che ha ricevuto, in lettura o anche in scrittura.
@@ -179,7 +180,7 @@ A ogni avvio un resoconto locale elenca dispositivi, driver e servizi, senza dat
 - La scheda di rete si può collegare e togliere a computer acceso. Se la si ricollega subito, le connessioni aperte riprendono da dove erano.
 - Oltre alla scheda virtuale usa due schede Ethernet Intel, 82574L e 82576, finora solo come le simula QEMU.
 
-**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. La scheda è simulata.
+**In preparazione:** il [Wi-Fi](docs/network/wifi.md). In QEMU NOVA OS trova le reti, si collega con WPA2 o WPA3 a un router Linux, apre connessioni, si ricollega da solo dopo un'interruzione e passa al cavo quando c'è. La rete si sceglie nelle Impostazioni o nei Controlli rapidi, anche se è nascosta. La password resta cifrata sul disco, e dopo l'accesso il computer si collega da solo. Ogni rete vede un indirizzo diverso, mai quello del costruttore, così chi ne gestisce più d'una non riconosce il computer. La scheda è simulata.
 
 Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/wifi.md#scheda-realtek), scritto in Rust e **non ancora provato su quella scheda**, che nessuna macchina virtuale simula. Finora ha superato le prove con una scheda simulata, e scrive nei registri gli stessi valori del driver di Linux, tranne che per le parti che non usa. Dentro la scheda lavora un piccolo programma di Realtek, senza sorgente: non è nel repository, si scarica a parte e se ne controlla l'impronta.
 
@@ -394,7 +395,7 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 - In ogni campo il testo si seleziona, copia, taglia e incolla, anche tra applicazioni diverse. Un'applicazione legge gli appunti solo quando è l'utente a incollare, o con il suo permesso.
 - Ctrl+Z annulla ciò che si è scritto, cancellato o incollato in un campo, e Ctrl+Y lo ripete. Nelle password non vale, per non conservare ciò che si è cancellato.
 - Ogni componente si usa con mouse, tastiera e tocco, nei tre temi, con testo fino al 200%.
-- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano con una voce naturale, o con una più semplice se il computer non è abbastanza potente, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale, e la voce naturale è stata ascoltata e approvata da una macchina virtuale su Windows. Con NOVA OS avviato direttamente su un computer fisico non è ancora stata provata.
+- Il lettore dello schermo segue il componente in uso e ne dice nome, ruolo e stato, anche a schermo bloccato e senza mai leggere una password. Parla in italiano con una voce naturale, o con una più semplice se il computer non è abbastanza potente, e Ctrl+Sistema+Invio lo accende anche prima dell'accesso. In QEMU le frasi escono intere da una scheda audio virtuale, e la voce naturale è stata ascoltata e approvata da una macchina virtuale su Windows. Con NOVA OS avviato direttamente su un computer fisico non è ancora stata provata. Con KVM comincia a parlare in meno di 300 millisecondi. Mentre parla, i suoni di sistema si abbassano.
 
 ![La stessa scrivania di NOVA OS prima e dopo il cambio di tema: due finestre chiare in NOVA Pure, le stesse due scure in NOVA Deep Blue](docs/design/prototipo/nova-os-preferenze.jpg)
 
@@ -692,12 +693,12 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 
 - Un comando prepara i file di una nuova versione, con le licenze di tutte le librerie. Non pubblica nulla: il server sarà un repository pubblico e gratuito su GitHub, non ancora aperto.
 - Un amministratore installa una nuova versione dalle Impostazioni, da un file: si copia accanto a quella in uso mentre il computer resta utilizzabile, e si prova al riavvio. Se non parte, il computer torna a quella precedente.
-- Gli aggiornamenti sono firmati e il volume del sistema è in sola lettura.
+- Gli aggiornamenti sono firmati. Il volume del sistema è in sola lettura, e ogni sua parte si controlla prima di usarla: un servizio alterato non parte.
 - Con la stessa finestra si ripara un disco che non parte più. Prima si possono copiare i documenti su un disco USB, poi si corregge la tabella delle partizioni, si controllano i documenti, si torna alla versione precedente o si reinstalla il sistema conservando i dati. Ogni correzione si conferma, e nessuna elimina dei documenti.
 - Il supporto funziona anche da una chiavetta, e non modifica gli altri dischi USB collegati.
 - Il sistema completo può anche partire da una chiavetta, dove restano file e preferenze. Porta con sé anche la voce del lettore dello schermo. Un comando ne crea il contenuto in un file da copiare. I dischi interni del computer non vengono modificati. Se la chiavetta viene tolta, il sistema riparte quando la si ricollega. La stessa chiavetta parte anche nei computer non recenti, senza firmware UEFI e senza USB 3.0.
 
-**Limiti:** tutto funziona soltanto con dischi virtuali. Nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.**
+**Limiti:** tutto funziona soltanto con dischi virtuali. Nessuna chiavetta vera è stata ancora provata. **Non va installato su un computer.** Con 256 MB di memoria il sistema si avvia, ma tralascia ricerca delle nuove versioni, ora dalla rete e VPN.
 
 **Approfondimenti:** [installazione](docs/boot/installazione.md) · [versioni del sistema](docs/boot/versioni-del-sistema.md) · [supporto](docs/boot/supporto.md) · [avvio da una chiavetta](docs/boot/avvio-da-chiavetta.md) · [riparazione](docs/boot/riparazione.md)
 <!-- fine area: installazione -->
@@ -723,7 +724,7 @@ Si possono anche installare come applicazioni, con gli stessi permessi delle alt
 - Chiunque può compilare lo stesso codice e controllare, con `cargo nova fingerprints`, di ottenere gli stessi file.
 - In un'altra prova più programmi insieme chiamano il kernel a caso: nessuno riesce a interromperlo o a fargli perdere memoria.
 
-**Limiti:** i file dell'utente non sono cifrati. Neanche con Secure Boot si controllano, all'avvio, i servizi e i programmi del volume del sistema.
+**Limiti:** i file dell'utente non sono cifrati. Senza Secure Boot, per ora attivo solo in due prove, chi può scrivere sul disco può sostituire anche le impronte con cui il sistema si controlla.
 
 **Approfondimenti:** [identità](docs/services/identita.md) · [permessi](docs/services/permessi.md) · [segreti](docs/services/segreti.md) · [registro delle operazioni](docs/services/registro-delle-operazioni.md) · [RustySecurity](docs/apps/rustysecurity.md) · [avvio protetto](docs/boot/versioni-del-sistema.md#avvio-protetto) · [prove con dati alterati](docs/development/prove-con-dati-alterati.md)
 <!-- fine area: sicurezza -->

@@ -12,7 +12,9 @@ use nova_registers::Registers;
 use nova_usb::{Endpoint, Request, Transfer};
 use nova_xhci::{Command, Contexts, Event, Location, Outcome, Place, Ring, Speed, Work};
 
-use crate::{Area, Controller, Engine, MEMORY};
+use nova_usb_engine::{Area, MAX_CHANNELS, MAX_EVENTS};
+
+use crate::{Controller, Ehci, Engine, MEMORY};
 
 const PAGE: usize = 4096;
 /// Indirizzi, per il controller, della memoria dell'esecutore e di quella del driver.
@@ -81,16 +83,17 @@ impl Machine {
         let page = |index: usize| shared.part(index * PAGE, PAGE).unwrap();
         let commands = Ring::new(page(COMMANDS), SHARED);
         let contexts = Contexts::for_program(page(CONTEXTS));
-        let channels = Box::leak(Box::new([const { None }; crate::MAX_CHANNELS]));
+        let channels = Box::leak(Box::new([const { None }; MAX_CHANNELS]));
         let area = |memory, address| Area { memory, address };
-        let engine = Engine::start(
-            Controller::new(registers).unwrap(),
+        let controller = Controller::new(registers).unwrap();
+        let engine = Engine::new(
+            Ehci::start(controller, area(own, OWN)).unwrap(),
             area(own, OWN),
             area(shared, SHARED),
             &commands,
             contexts,
             channels,
-            Box::leak(Box::new([None; crate::MAX_EVENTS])),
+            Box::leak(Box::new([None; MAX_EVENTS])),
         );
         Self {
             registers,
@@ -539,4 +542,23 @@ fn resets_a_port_for_the_right_time() {
     assert_eq!(controller.port(1).speed, Some(Speed::High));
     machine.engine.update(start + Duration::from_millis(52));
     assert_eq!(machine.engine.next_event(), None);
+}
+
+#[test]
+fn passes_a_slow_device_to_another_controller() {
+    const PASSED: u32 = 1 << 13;
+    for has_companions in [false, true] {
+        let mut machine = Machine::new();
+        let companions = u32::from(has_companions) << 12;
+        machine.registers.write(4, 2_u32 | companions);
+        let controller = Controller::new(machine.registers).unwrap();
+        machine.registers.write(PORT, 1_u32);
+        controller.reset_port(1);
+        for time in [0, 50, 51] {
+            let now = machine.now + Duration::from_millis(time);
+            machine.engine.update(now);
+        }
+        let state: u32 = machine.registers.read(PORT);
+        assert_eq!(state & PASSED != 0, has_companions);
+    }
 }

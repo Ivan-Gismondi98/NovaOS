@@ -6,19 +6,19 @@ use nova_registers::Registers;
 use nova_usb::Transfer;
 use nova_xhci::{Command, Contexts, Error, Event, Outcome, Place, Reader, Ring, Speed, Work};
 
-use crate::Controller;
-use crate::queue::{self, Channel, Target};
-use crate::schedule::{self, Schedule};
+use crate::{Channel, Host, LISTS, Queue, Target};
 
 /// Canali usati insieme, al massimo.
 pub const MAX_CHANNELS: usize = 64;
-/// Byte della memoria da riservare, a un indirizzo multiplo di una pagina e sotto i 4 GiB.
-pub const MEMORY: usize = CHANNELS + MAX_CHANNELS * queue::LENGTH;
 /// I canali non attraversano le pagine.
-const CHANNELS: usize = 2 * nova_xhci::PAGE;
-const _: () = assert!(schedule::LENGTH <= SETUP && nova_xhci::PAGE.is_multiple_of(queue::LENGTH));
-/// Lavori con cui l'esecutore assegna un indirizzo.
-const SETUP: usize = CHANNELS - 1024;
+const CHANNELS: usize = LISTS + 1024;
+
+/// Byte della memoria da riservare, a un indirizzo multiplo di una pagina e sotto i 4 GiB.
+#[must_use]
+pub const fn memory_length<H: Host>() -> usize {
+    const { assert!(H::LISTS <= LISTS && nova_xhci::PAGE.is_multiple_of(H::Queue::LENGTH)) };
+    CHANNELS + MAX_CHANNELS * H::Queue::LENGTH
+}
 
 /// Dispositivi seguiti insieme.
 const MAX_SLOTS: usize = 16;
@@ -48,6 +48,15 @@ pub struct Area {
 }
 
 impl Area {
+    /// Vero se basta a un esecutore, e se il controller la raggiunge.
+    #[must_use]
+    pub fn is_usable<H: Host>(&self) -> bool {
+        let length = memory_length::<H>();
+        self.address + length as u64 <= 1 << 32
+            && self.address.is_multiple_of(nova_xhci::PAGE as u64)
+            && self.memory.length() >= length
+    }
+
     /// Parte della memoria che comincia da questo indirizzo.
     fn from(&self, address: u64) -> Option<Registers> {
         let offset = usize::try_from(address.checked_sub(self.address)?).ok()?;
@@ -60,6 +69,8 @@ impl Area {
 enum Step {
     /// Il dispositivo sta ricevendo il proprio indirizzo.
     Address { end: Duration },
+    /// I canali sono fermi, ma il controller potrebbe non averlo ancora visto.
+    Stop { start: Duration },
     /// I canali non sono più negli elenchi, ma il controller potrebbe usarli ancora.
     Release { start: Duration },
 }
@@ -78,11 +89,10 @@ struct Device {
     packet: u16,
 }
 
-/// Esegue comandi e lavori con un controller EHCI.
+/// Esegue comandi e lavori con un controller.
 #[derive(Debug)]
-pub struct Engine {
-    controller: Controller,
-    schedule: Schedule,
+pub struct Engine<H: Host> {
+    host: H,
     memory: Area,
     commands: Reader,
     pending: Option<Pending>,
@@ -92,7 +102,7 @@ pub struct Engine {
     /// Numeri assegnati, a partire da 1.
     slots: [bool; MAX_SLOTS],
     devices: [Option<Device>; MAX_SLOTS],
-    channels: &'static mut [Option<Channel>; MAX_CHANNELS],
+    channels: &'static mut [Option<Channel<H::Queue>>; MAX_CHANNELS],
     /// Quando finisce il ripristino di ogni porta, se è in corso.
     resets: [Option<Duration>; MAX_PORTS],
     /// Avvisi da consegnare.
@@ -101,32 +111,26 @@ pub struct Engine {
     count: usize,
 }
 
-impl Engine {
-    /// Avvia il controller, appena ripristinato. `channels` ed `events` sono vuoti, `memory` è azzerata e lunga [`MEMORY`]; `shared` contiene ogni coda e
-    /// le descrizioni per i comandi. `commands` è nuova.
-    pub fn start(
-        controller: Controller,
+impl<H: Host> Engine<H> {
+    /// Usa un controller già avviato. `channels` ed `events` sono vuoti; `memory` è lunga [`memory_length`] e comincia con
+    /// gli elenchi del controller; `shared` contiene ogni coda e le descrizioni per i comandi. `commands` è nuova.
+    pub fn new(
+        host: H,
         memory: Area,
         shared: Area,
         commands: &Ring,
         contexts: Contexts,
-        channels: &'static mut [Option<Channel>; MAX_CHANNELS],
+        channels: &'static mut [Option<Channel<H::Queue>>; MAX_CHANNELS],
         events: &'static mut [Option<Event>; MAX_EVENTS],
     ) -> Result<Self, Error> {
-        let end = memory.address + MEMORY as u64;
-        let is_valid = end <= 1 << 32
-            && memory.address.is_multiple_of(nova_xhci::PAGE as u64)
-            && memory.memory.length() >= MEMORY;
-        let lists = memory.memory.part(0, schedule::LENGTH);
-        let commands_memory = shared.from(commands.address());
-        let (Some(lists), Some(commands_memory), true) = (lists, commands_memory, is_valid) else {
+        let Some(commands_memory) = shared.from(commands.address()) else {
             return Err(Error::Capabilities);
         };
-        let schedule = Schedule::new(lists, memory.address as u32);
-        controller.start(schedule.periodic(), schedule.asynchronous());
+        if !memory.is_usable::<H>() {
+            return Err(Error::Capabilities);
+        }
         Ok(Self {
-            controller,
-            schedule,
+            host,
             memory,
             commands: Reader::new(commands_memory, commands.address()),
             pending: None,
@@ -161,8 +165,8 @@ impl Engine {
     #[must_use]
     pub fn deadline(&self, now: Duration) -> Duration {
         let mut channels = self.channels.iter().flatten();
-        let is_busy = |channel: &Channel| channel.is_busy();
-        let is_urgent = |channel: &Channel| channel.transfer != Transfer::Interrupt;
+        let is_busy = |channel: &Channel<H::Queue>| channel.is_busy();
+        let is_urgent = |channel: &Channel<H::Queue>| channel.transfer != Transfer::Interrupt;
         let mut delay = IDLE;
         if self.count != 0 || self.pending.is_some() {
             delay = BUSY;
@@ -201,8 +205,8 @@ impl Engine {
     }
 
     fn update_ports(&mut self, now: Duration) {
-        for port in 1..=self.controller.ports() {
-            let state = self.controller.port(port);
+        for port in 1..=self.host.ports() {
+            let state = self.host.port(port);
             let reset = &mut self.resets[usize::from(port - 1)];
             let is_known = self
                 .events
@@ -212,10 +216,11 @@ impl Engine {
             match *reset {
                 None if !state.is_reset => *reset = Some(now + PORT_RESET),
                 Some(end) if now >= end && !state.is_reset => {
-                    self.controller.finish_port_reset(port);
+                    self.host.finish_port_reset(port);
                 }
                 Some(_) if state.is_reset => {
                     *reset = None;
+                    self.host.port_was_reset(port);
                     // L'attivazione può essere anch'essa un cambiamento: basta un avviso.
                     if !is_known && self.room() > 0 {
                         self.report(Event::Port(port));
@@ -224,7 +229,7 @@ impl Engine {
                 }
                 _ => {}
             }
-            if self.controller.has_news(port) && !is_known && self.room() > 0 {
+            if self.host.has_news(port) && !is_known && self.room() > 0 {
                 self.report(Event::Port(port));
             }
         }
@@ -256,9 +261,11 @@ impl Engine {
             let Some(channel) = &mut self.channels[index] else {
                 return;
             };
-            // I lavori dell'indirizzo hanno una coda propria.
-            if !channel.start() {
+            let is_valid = channel.start();
+            let started = channel.is_busy().then_some(channel.transfer);
+            if !is_valid {
                 let work = channel.reader.position() & !1;
+                // I lavori non validi restano nella coda, come in uno xHCI.
                 channel.is_halted = true;
                 self.report(Event::Transfer {
                     work,
@@ -269,10 +276,8 @@ impl Engine {
                 });
                 return;
             }
-            let Some(channel) = &self.channels[index] else {
-                return;
-            };
-            if channel.is_busy() {
+            if let Some(transfer) = started {
+                self.host.notify(transfer);
                 return;
             }
         }
@@ -318,16 +323,21 @@ impl Engine {
                 if !self.is_known(slot) {
                     return self.complete(address, slot, false);
                 }
-                for index in 0..MAX_CHANNELS {
-                    if self.belongs(index, slot) {
-                        self.schedule.remove(self.channels, index);
+                let mut must_wait = false;
+                for channel in self.channels.iter().flatten() {
+                    if channel.slot == slot {
+                        must_wait |= self.host.stop(&channel.queue);
                     }
                 }
-                self.controller.release();
+                let step = if must_wait {
+                    Step::Stop { start: now }
+                } else {
+                    self.remove_channels(slot, now)
+                };
                 self.pending = Some(Pending {
                     work: address,
                     slot,
-                    step: Step::Release { start: now },
+                    step,
                 });
                 return;
             }
@@ -371,9 +381,15 @@ impl Engine {
                     self.complete(work, slot, false);
                 }
             }
+            Step::Stop { start } => {
+                if now.saturating_sub(start) >= FRAME_END {
+                    let step = self.remove_channels(slot, now);
+                    self.pending = Some(Pending { work, slot, step });
+                }
+            }
             Step::Release { start } => {
                 let elapsed = now.saturating_sub(start);
-                let is_released = self.controller.is_released() || elapsed >= RELEASE_TIMEOUT;
+                let is_released = self.host.is_released() || elapsed >= RELEASE_TIMEOUT;
                 if elapsed < FRAME_END || !is_released {
                     return;
                 }
@@ -382,12 +398,23 @@ impl Engine {
                         self.channels[index] = None;
                     }
                 }
-                self.controller.acknowledge_release();
+                self.host.acknowledge_release();
                 let index = usize::from(slot) - 1;
                 (self.slots[index], self.devices[index]) = (false, None);
                 self.complete(work, slot, true);
             }
         }
+    }
+
+    /// Toglie dagli elenchi i canali di un dispositivo.
+    fn remove_channels(&mut self, slot: u8, now: Duration) -> Step {
+        for index in 0..MAX_CHANNELS {
+            if self.belongs(index, slot) {
+                self.host.remove(self.channels, index);
+            }
+        }
+        self.host.release();
+        Step::Release { start: now }
     }
 
     fn is_known(&self, slot: u8) -> bool {
@@ -400,7 +427,7 @@ impl Engine {
         channel.is_some_and(|channel| channel.slot == slot)
     }
 
-    fn channel(&mut self, slot: u8, place: u8) -> Option<&mut Channel> {
+    fn channel(&mut self, slot: u8, place: u8) -> Option<&mut Channel<H::Queue>> {
         let mut channels = self.channels.iter_mut().flatten();
         channels.find(|channel| channel.slot == slot && channel.place == place)
     }
@@ -418,21 +445,16 @@ impl Engine {
         if described.transfer == Transfer::Isochronous || self.channel(slot, place).is_some() {
             return false;
         }
-        let start = CHANNELS + index * queue::LENGTH;
-        let Some(memory) = self.memory.memory.part(start, queue::LENGTH) else {
+        let start = CHANNELS + index * H::Queue::LENGTH;
+        let Some(memory) = self.memory.memory.part(start, H::Queue::LENGTH) else {
             return false;
         };
         let address = (self.memory.address + start as u64) as u32;
-        let channel = Channel::new(
-            slot,
-            place,
-            (memory, address),
-            Reader::new(ring, described.ring),
-            &described,
-            target,
-            index,
-        );
-        self.schedule.insert(&channel, described.interval);
+        let queue = H::Queue::new((memory, address), place, &described, target, index);
+        self.host
+            .insert(&queue, described.transfer, described.interval);
+        let reader = Reader::new(ring, described.ring);
+        let channel = Channel::new(slot, place, described.transfer, reader, queue);
         self.channels[index] = Some(channel);
         true
     }
@@ -457,18 +479,20 @@ impl Engine {
             target,
             packet: control.packet,
         });
-        let Some(memory) = self.memory.memory.part(SETUP, CHANNELS - SETUP) else {
+        let Some(memory) = self.memory.memory.part(LISTS, CHANNELS - LISTS) else {
             return false;
         };
-        let mut ring = Ring::new(memory, self.memory.address + SETUP as u64);
+        let mut ring = Ring::new(memory, self.memory.address + LISTS as u64);
         let request = nova_usb::Request::set_address(slot);
         for work in Work::control(request, 0).into_iter().flatten() {
             // SAFETY: la richiesta non ha dati e la coda, nuova, contiene molti più posti.
             unsafe { ring.push(work) };
         }
         let reader = Reader::new(memory, ring.address());
-        self.channel(slot, 1)
-            .is_some_and(|channel| channel.start_private(reader))
+        let channel = self.channel(slot, 1);
+        let is_started = channel.is_some_and(|channel| channel.start_private(reader));
+        self.host.notify(Transfer::Control);
+        is_started
     }
 
     fn finish_address(&mut self, slot: u8) {
@@ -481,7 +505,7 @@ impl Engine {
     fn describe_control(&mut self, slot: u8) {
         let device = self.devices[usize::from(slot) - 1];
         if let (Some(device), Some(channel)) = (device, self.channel(slot, 1)) {
-            channel.describe(&device.target, device.packet);
+            channel.queue.describe(&device.target, device.packet);
         }
     }
 
