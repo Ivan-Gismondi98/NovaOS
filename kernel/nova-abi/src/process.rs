@@ -123,10 +123,10 @@ impl StartHeader {
     /// che deve averla avuta permessa. Il programma avviato è comunque quello indicato.
     pub const COPY_PLACED: u32 = 2;
     /// Le pagine non si sottraggono in anticipo: quelle che il processo usa contano anche per chi lo avvia, che
-    /// può quindi restarne senza.
+    /// può quindi restarne senza. Sono processi dello stesso programma: ognuno può avere anche gli stessi thread.
     pub const SHARE_PAGES: u32 = 4;
     /// Il processo può avere da solo tutti i thread indicati da [`Self::threads`], fino a [`MANY_THREADS`] invece che a
-    /// [`PROCESS_THREADS`]. Non vale per quelli che avvierà.
+    /// [`PROCESS_THREADS`]. Vale anche per quelli che avvierà con [`Self::SHARE_PAGES`].
     pub const MANY_THREADS: u32 = 8;
 
     /// Contenuto della struttura in memoria.

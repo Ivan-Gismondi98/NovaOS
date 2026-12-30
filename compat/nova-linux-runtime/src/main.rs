@@ -11,6 +11,8 @@
 extern crate alloc;
 
 mod calls;
+mod clocks;
+mod consoles;
 mod dialogs;
 mod files;
 mod link;
@@ -84,7 +86,12 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         shared,
         streams,
         chooser,
+        console,
+        translator: program,
     } = environment;
+    if let Some(channel) = console {
+        consoles::run(channel, streams);
+    }
     // Prima che questo processo crei le proprie.
     let state = (!state.is_empty()).then(|| match shared::close_copied(&state) {
         Some(state) => state,
@@ -127,6 +134,7 @@ extern "C" fn start(number: u64, parent: u64, channel: u64) -> ! {
         _ => (number, parent),
     };
     let mut processes = Processes::new(number, parent, translator, terminal);
+    processes.translator = program;
     if !signals.is_empty() {
         let Some(link) = signals.try_into().ok().and_then(Link::receive) else {
             panic!("collegamento per i segnali errato");

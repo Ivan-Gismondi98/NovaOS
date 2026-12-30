@@ -35,7 +35,7 @@ pub const VECTOR: u8 = 0x80;
 pub const FOREVER: u64 = u64::MAX;
 
 /// Numero massimo di handle in una [`Call::Wait`].
-pub const MAX_WAIT: usize = 192;
+pub const MAX_WAIT: usize = 512;
 
 /// Lunghezza massima di un messaggio di [`Call::Log`].
 pub const MAX_LOG: usize = 256;
@@ -248,6 +248,10 @@ pub enum Call {
     /// [`Call::PlaceMemory`]. Chi la usa vede ciò che scrivono gli altri; la copia di un processo la condivide con
     /// l'originale. Argomento: indirizzo di un [`PagesHeader`].
     PlacePages = 57,
+    /// Rende definitivo il contenuto della memoria di [`Call::CreatePages`]. Da allora nessuno può più ottenerne la
+    /// scrittura, nemmeno chi ne ha il diritto, e si può eseguire. L'errore è [`CallError::Busy`] finché qualcuno ne ha tra
+    /// i propri indirizzi una parte che potrebbe modificare. Argomento: handle, con il diritto [`Rights::WRITE`].
+    SealPages = 58,
 }
 
 /// Argomento di [`Call::PlacePages`].
@@ -260,7 +264,7 @@ pub struct PagesHeader {
     /// Prima pagina della memoria condivisa, contando da zero.
     pub first: u64,
     /// Permessi da [`PlacedAccess`]. La scrittura richiede il diritto [`Rights::WRITE`], anche se arriva dopo con
-    /// [`Call::ProtectMemory`]. L'esecuzione è sempre esclusa.
+    /// [`Call::ProtectMemory`]. L'esecuzione richiede [`Call::SealPages`].
     pub access: u64,
 }
 
@@ -485,6 +489,7 @@ impl Call {
             Self::TakeRecord,
             Self::CreatePages,
             Self::PlacePages,
+            Self::SealPages,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
@@ -608,10 +613,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..58 {
+        for number in 0..59 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(58), None);
+        assert_eq!(Call::from_number(59), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }

@@ -89,11 +89,27 @@ fn check_parts(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+/// Un programma può elencare i propri descrittori, anche a partire dalla cartella dei processi.
+fn check_own_files() -> io::Result<()> {
+    let processes = File::open("/proc")?;
+    let file = File::open("/dev/null")?;
+    let numbers = fs::read_dir(format!("/proc/self/fd/{}/self/fd", processes.as_raw_fd()))?
+        .map(|entry| Ok(entry?.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
+    for file in [&processes, &file] {
+        assert!(numbers.contains(&file.as_raw_fd().to_string().into()));
+    }
+    assert!(fs::metadata("/proc/self/fd")?.is_dir());
+    assert!(fs::metadata("/proc/self/task")?.nlink() >= 3);
+    Ok(())
+}
+
 pub(crate) fn check() -> io::Result<()> {
     assert_eq!(env::current_dir()?, Path::new("/dati"));
     fs::create_dir_all("lavoro/interna")?;
     fs::create_dir_all("/dati/lavoro/interna")?;
     check_offered_socket()?;
+    check_own_files()?;
     check_parts("lavoro/parti.txt".as_ref())?;
     fs::write("lavoro/uno.txt", "uno")?;
     assert_eq!(
@@ -151,8 +167,8 @@ pub(crate) fn check() -> io::Result<()> {
     check_descriptors()?;
     map_files()?;
 
-    // Più file di quanti il servizio ne tenga aperti insieme: l'errore è quello di Linux.
-    let files: Vec<_> = (0..100).map(|_| File::open("lavoro/uno.txt")).collect();
+    // Più file di quanti un programma ne possa tenere aperti insieme: l'errore è quello di Linux.
+    let files: Vec<_> = (0..1100).map(|_| File::open("lavoro/uno.txt")).collect();
     let refused = files.iter().filter_map(|file| file.as_ref().err());
     assert!(refused.clone().count() > 0);
     assert!(

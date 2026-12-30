@@ -248,6 +248,7 @@ pub(super) fn handle(call: SystemCall) -> u64 {
         Call::TakeRecord => process.take_record(first, second),
         Call::CreatePages => process.create_pages(),
         Call::PlacePages => process.place_pages(first),
+        Call::SealPages => process.seal_pages(first),
         Call::CreateProgram => process.create_program(first, second),
         Call::Date => time::date().ok_or(CallError::Unavailable),
         Call::CorrectDate => match process.object(first, Rights::WRITE)? {
@@ -487,6 +488,8 @@ impl Process {
                 capability,
                 max_threads: if has(StartHeader::MANY_THREADS) {
                     header.threads.min(MANY_THREADS)
+                } else if has(StartHeader::SHARE_PAGES) {
+                    self.max_threads as u32
                 } else {
                     PROCESS_THREADS
                 },
@@ -665,23 +668,36 @@ impl Process {
         count: u64,
         nanoseconds: u64,
     ) -> Result<u64, CallError> {
-        let mut bytes = [0; MAX_WAIT * 8];
-        let count = usize::try_from(count).map_err(|_| CallError::Argument)?;
-        if !(1..=MAX_WAIT).contains(&count) {
-            return Err(CallError::Argument);
+        // Quasi tutti attendono pochi oggetti: non devono preparare lo spazio per il massimo.
+        const FEW: usize = 16;
+        match usize::try_from(count) {
+            Ok(count @ 1..=FEW) => self.wait_for_some::<FEW>(address, count, nanoseconds),
+            Ok(count @ 1..=MAX_WAIT) => self.wait_for_some::<MAX_WAIT>(address, count, nanoseconds),
+            _ => Err(CallError::Argument),
         }
-        self.read(address, &mut bytes[..count * 8])?;
-        let mut handles = [0; MAX_WAIT];
-        for (handle, bytes) in handles.iter_mut().zip(bytes.as_chunks::<8>().0) {
+    }
+
+    /// `MAX` è almeno `count`. Mai inserita in chi la chiama, che occuperebbe sempre lo stack del caso più grande.
+    #[inline(never)]
+    fn wait_for_some<const MAX: usize>(
+        &self,
+        address: u64,
+        count: usize,
+        nanoseconds: u64,
+    ) -> Result<u64, CallError> {
+        let mut bytes = [[0; 8]; MAX];
+        self.read(address, bytes[..count].as_flattened_mut())?;
+        let mut handles = [0; MAX];
+        for (handle, bytes) in handles.iter_mut().zip(&bytes) {
             *handle = u64::from_le_bytes(*bytes);
         }
         let handles = &handles[..count];
 
-        let mut objects = [const { None }; MAX_WAIT];
+        let mut objects = [const { None }; MAX];
         for (object, handle) in objects.iter_mut().zip(handles) {
             *object = Some(self.object(*handle, Rights::WAIT)?);
         }
-        let mut waiters = [objects[0].as_ref().ok_or(CallError::Handle)?.waiters(); MAX_WAIT];
+        let mut waiters = [objects[0].as_ref().ok_or(CallError::Handle)?.waiters(); MAX];
         for (target, object) in waiters.iter_mut().zip(objects.iter().flatten()) {
             *target = object.waiters();
         }
@@ -1070,6 +1086,17 @@ impl Process {
             MemoryError::OutOfFrames => CallError::Memory,
             _ => CallError::Address,
         })
+    }
+
+    fn seal_pages(&self, handle: u64) -> Result<u64, CallError> {
+        let pages = {
+            let handles = self.handles.lock();
+            match handles.get(handle)?.check(Rights::WRITE)? {
+                Object::Pages(pages) => Arc::clone(pages),
+                _ => return Err(CallError::Handle),
+            }
+        };
+        pages.seal().then_some(0).ok_or(CallError::Busy)
     }
 
     /// Copia un programma nel kernel, così che chi lo ha creato non possa più cambiarlo.

@@ -26,7 +26,7 @@ Un messaggio contiene fino a 1024 byte e 4 handle, che passano al destinatario. 
 - **Canale chiuso:** arrivano prima i messaggi già inviati, poi l'errore `Closed`. Vale anche quando un programma si interrompe.
 - **Errore di invio:** gli handle tornano al mittente, con un numero nuovo.
 
-`Wait` attende fino a 192 oggetti insieme. La funzione `wait` di `nova-rt` si ferma a 64, per stare anche in uno stack di poche pagine; `wait_with` arriva al massimo, con un elenco tenuto da chi chiama. La usa il servizio dei file.
+`Wait` attende fino a 512 oggetti insieme. La funzione `wait` di `nova-rt` si ferma a 64, per stare anche in uno stack di poche pagine; `wait_with` arriva al massimo, con un elenco tenuto da chi chiama. La usa il servizio dei file.
 
 ## Code di pacchetti
 
@@ -50,8 +50,8 @@ Un flusso collega chi scrive a chi legge, per esempio l'uscita di un programma a
 
 | Risorsa | Limite |
 |---|---|
-| Handle aperti per processo | 256 |
-| Eventi, canali, flussi, programmi e processi creati da un processo e ancora esistenti | 256 |
+| Handle aperti per processo | 256, o [1024](processi.md) per chi può avere più di 32 thread |
+| Eventi, canali, flussi, programmi e processi creati da un processo e ancora esistenti | come sopra |
 | Memoria di tutti i messaggi in coda | 16 MiB |
 | Memoria di tutti i flussi e dei programmi creati da un file | 32 MiB, contata anche tra le pagine di chi li crea |
 

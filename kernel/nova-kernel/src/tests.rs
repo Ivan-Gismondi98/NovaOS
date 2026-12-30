@@ -246,6 +246,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "craft-anything"
         | "notepadrr"
         | "rscode"
+        | "codium"
         | "terminale-strumenti"
         | "linux-finestre"
         | "primo-avvio"
