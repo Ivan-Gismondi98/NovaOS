@@ -9,6 +9,7 @@
 extern crate alloc;
 
 mod behavior;
+mod confined;
 mod devices;
 mod disks;
 mod drivers;
@@ -121,6 +122,7 @@ extern "C" fn start(behavior: u64, argument: u64, handle: u64, leftover: u64) ->
         Behavior::Channels => succeed(ipc::use_channels),
         Behavior::Pipes => succeed(pipes::use_pipes),
         Behavior::Queues => succeed(queues::use_queues),
+        Behavior::Confined => succeed(confined::try_to_escape),
         Behavior::LeaveObjects => succeed(ipc::leave_objects),
         Behavior::Serve => succeed(|| ipc::serve(handle)),
         Behavior::Request => succeed(|| ipc::request(handle, argument)),

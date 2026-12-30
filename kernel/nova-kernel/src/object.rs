@@ -63,6 +63,26 @@ impl Object {
         }
     }
 
+    /// Vero se lo può avere anche un processo chiuso da [`nova_abi::Call::Confine`].
+    pub(crate) fn is_open_to_confined(&self) -> bool {
+        match self {
+            Self::Event(_)
+            | Self::Thread(_)
+            | Self::Reader(_)
+            | Self::Writer(_)
+            | Self::Taker(_)
+            | Self::Sender(_)
+            | Self::Pages(_) => true,
+            Self::Endpoint(_)
+            | Self::Process(_)
+            | Self::Program(_)
+            | Self::Device(_)
+            | Self::Control(_)
+            | Self::Memory(_)
+            | Self::Machine => false,
+        }
+    }
+
     pub(crate) fn waiters(&self) -> &Waiters {
         static NOBODY: Waiters = Waiters::new();
         match self {

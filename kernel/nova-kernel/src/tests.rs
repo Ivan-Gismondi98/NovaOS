@@ -1449,6 +1449,7 @@ fn check_messages(info: &BootInfo<'_>) {
         (Behavior::Channels, "canali"),
         (Behavior::Pipes, "flussi"),
         (Behavior::Queues, "code"),
+        (Behavior::Confined, "recinto"),
         (Behavior::LeaveObjects, "oggetti lasciati"),
     ] {
         // Ogni pacchetto di una coda conta almeno una pagina a chi lo invia.

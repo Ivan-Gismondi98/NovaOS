@@ -252,6 +252,13 @@ pub enum Call {
     /// scrittura, nemmeno chi ne ha il diritto, e si può eseguire. L'errore è [`CallError::Busy`] finché qualcuno ne ha tra
     /// i propri indirizzi una parte che potrebbe modificare. Argomento: handle, con il diritto [`Rights::WRITE`].
     SealPages = 58,
+    /// Chiude il processo in un recinto, per sempre e con tutti i suoi thread. Perde gli handle di canali, processi,
+    /// programmi, dispositivi, memoria di [`Call::CreateMemory`] e dell'intero computer, e non può più averne: gli restano
+    /// eventi, thread, flussi, code e pagine da condividere. Le chiamate escluse da [`Call::is_open_to_confined`] danno
+    /// [`CallError::Rights`]. Quelle già iniziate da altri thread finiscono, e la memoria che il processo ha già tra i
+    /// propri indirizzi resta. L'errore è [`CallError::Busy`], e non cambia nulla, se ha l'handle dell'uso di un
+    /// dispositivo. Senza argomenti.
+    Confine = 59,
 }
 
 /// Argomento di [`Call::PlacePages`].
@@ -490,9 +497,79 @@ impl Call {
             Self::CreatePages,
             Self::PlacePages,
             Self::SealPages,
+            Self::Confine,
         ]
         .into_iter()
         .find(|call| *call as u64 == number)
+    }
+
+    /// Vero se la può usare anche un processo chiuso da [`Call::Confine`]: riguarda solo il processo stesso, oppure ciò
+    /// che altri gli hanno consegnato di proposito.
+    #[must_use]
+    pub fn is_open_to_confined(self) -> bool {
+        // Senza caso generale: chi aggiunge una chiamata deve scegliere.
+        match self {
+            Self::Exit
+            | Self::Log
+            | Self::Yield
+            | Self::Sleep
+            | Self::Now
+            | Self::Map
+            | Self::Unmap
+            | Self::Close
+            | Self::Duplicate
+            | Self::Revoke
+            | Self::CreateEvent
+            | Self::Signal
+            | Self::Wait
+            | Self::PlaceMemory
+            | Self::ProtectMemory
+            | Self::RedirectCalls
+            | Self::InterruptProgram
+            | Self::GetInterrupted
+            | Self::CreateThread
+            | Self::ExitThread
+            | Self::WaitAddress
+            | Self::WakeAddress
+            | Self::SetThreadPointer
+            | Self::CreatePipe
+            | Self::ReadPipe
+            | Self::WritePipe
+            | Self::Date
+            | Self::GetUsage
+            | Self::Random
+            | Self::WatchMemory
+            | Self::CreateQueue
+            | Self::SendRecord
+            | Self::TakeRecord
+            | Self::CreatePages
+            | Self::PlacePages
+            | Self::SealPages
+            | Self::Confine => true,
+            Self::CreateChannel
+            | Self::Send
+            | Self::Receive
+            | Self::Start
+            | Self::Stop
+            | Self::GetOutcome
+            | Self::CreateProgram
+            | Self::OpenDevice
+            | Self::ReadConfiguration
+            | Self::MapRegisters
+            | Self::ConnectInterrupt
+            | Self::MapDeviceMemory
+            | Self::CreateMemory
+            | Self::MapMemory
+            | Self::AttachMemory
+            | Self::DetachMemory
+            | Self::GetMemoryAddress
+            | Self::MapScreen
+            | Self::ReadPort
+            | Self::WritePort
+            | Self::CorrectDate
+            | Self::SetProfile
+            | Self::Suspend => false,
+        }
     }
 }
 
@@ -613,10 +690,10 @@ mod tests {
 
     #[test]
     fn numbers_and_errors_survive_the_round_trip() {
-        for number in 0..59 {
+        for number in 0..60 {
             assert_eq!(Call::from_number(number).unwrap() as u64, number);
         }
-        assert_eq!(Call::from_number(59), None);
+        assert_eq!(Call::from_number(60), None);
         for error in CallError::ALL {
             assert_eq!(decode(encode(Err(error))), Err(error));
         }
