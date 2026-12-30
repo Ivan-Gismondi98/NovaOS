@@ -175,6 +175,13 @@ pub unsafe fn copy_shared(source: *const u8, target: *mut u8, length: usize) {
     }
 }
 
+/// Rende eseguibile ciò che è appena stato scritto. Su x86-64 non serve: il processore segue le scritture da sé.
+///
+/// # Safety
+///
+/// Nessuna condizione su x86-64.
+pub unsafe fn publish_code(_start: *const u8, _length: usize) {}
+
 /// Esegue un programma dall'indirizzo `entry`, con lo stack indicato. I primi tre argomenti
 /// sono `arguments`, tutti gli altri registri valgono zero.
 /// Ritorna, con gli interrupt disabilitati, quando [`leave_user`] riceve lo stesso `saved`.

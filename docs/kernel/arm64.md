@@ -1,6 +1,6 @@
 # Kernel su ARM64
 
-Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Arriva al primo thread, poi si ferma e lo scrive: **mancano i programmi e i driver**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md) e [0297](../decisions/0297-memoria-e-processori-su-arm64.md).
+Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Avvia programmi isolati, poi si ferma e lo scrive: **mancano i driver e il programma iniziale**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md) e [0347](../decisions/0347-programmi-su-arm64.md).
 
 ## Che cosa funziona
 
@@ -13,9 +13,25 @@ Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt`
 | Interrupt e tempo | Controller GICv3, timer e contatore del processore | `arm64-tempo` |
 | Processori e thread | Avvio attraverso il firmware (PSCI), messaggi tra processori, scheduler comune | `arm64-processori`, `arm64-thread` |
 | Estensioni di virtualizzazione | Se il firmware parte al livello di eccezione 2, come in molti computer reali, il kernel vi resta (VHE); sui processori più vecchi usa il livello 1 | `arm64-virtualizzazione` |
+| Programmi | Processi isolati, thread, messaggi, memoria condivisa, limiti e gestore dei servizi | [Programmi](#programmi) |
 | Spegnimento | Attraverso il firmware (PSCI) | `arm64-spegnimento-diretto` |
 
 `cargo nova run --scenario arm64-avvio` ne esegue uno. I pacchetti necessari e le variabili di ambiente sono in [Build e test](../development/build-e-test.md#scenari-arm64).
+
+## Programmi
+
+Un programma chiama il kernel con `svc #0x80`: numero in `x8`, argomenti da `x0` a `x2`, risultato in `x0`. Gli altri registri non cambiano. Le chiamate e gli errori sono quelli di [x86-64](processi.md#chiamate-al-kernel), e i programmi usano le stesse funzioni di `nova-rt`.
+
+| Scenario | Processore emulato | Che cosa prova |
+|---|---|---|
+| `arm64-processo` | Cortex-A76 | Avvio, chiamate, fine e memoria recuperata |
+| `arm64-isolamento` | Cortex-A76 | Memoria del kernel e di altri programmi, istruzioni e registri vietati |
+| `arm64-difese`, `arm64-difese-thread` | A64FX, esposto a Meltdown | Come sopra e con più thread, con le tabelle separate |
+| `arm64-messaggi` | Cortex-A72 | Handle, messaggi e attese |
+| `arm64-thread-programmi` | Cortex-A76, livello di eccezione 2 | Programmi con più thread, che terminano in ogni modo |
+| `arm64-condivisa`, `arm64-quote`, `arm64-servizi` | Cortex-A76 | Memoria condivisa, limiti, gestore dei servizi |
+
+Le difese dagli attacchi speculativi sono in [Esecuzione speculativa](esecuzione-speculativa.md#arm64).
 
 ## Come è diviso il codice
 
@@ -34,7 +50,10 @@ Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt`
 
 ## Limiti attuali
 
-- Mancano programmi isolati, chiamate di sistema, difese dall'esecuzione speculativa, driver e i loro interrupt, sospensione.
+- Mancano il programma iniziale, i driver e i loro interrupt, la sospensione.
+- I programmi per Linux non si eseguono: la loro chiamata, `svc #0`, termina il programma.
+- QEMU non simula la cache delle istruzioni: che il kernel la allinei dopo aver scritto del codice si vedrà solo su un computer reale.
+- Con il firmware AAVMF 2024.02 di Ubuntu, l'emulatore a volte si blocca prima che il kernel parta: la seriale mostra solo la riga del firmware. È successo soprattutto con `arm64-thread`, anche prima dei programmi. La causa non è nota; basta ripetere lo scenario.
 - La porta seriale e l'orologio della scheda hanno gli indirizzi della macchina `virt`. Altrove il kernel non scrive nulla sulla seriale.
 - Il controller degli interrupt deve essere GICv3 o GICv4 e le tabelle ACPI devono esserci: con GICv2, come sul Raspberry Pi 4, o con le sole tabelle Device Tree, il kernel si ferma.
 - I core veloci e quelli a basso consumo non si distinguono, e le cache condivise non sono lette dal firmware.

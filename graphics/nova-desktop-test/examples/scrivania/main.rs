@@ -453,6 +453,14 @@ fn mario_settings(session: &mut Session) -> Outcome {
     // Il kernel scrive nel registro il profilo che riceve.
     session.click_in(Role::NavigationItem, "Schermi ed energia")?;
     session.look("schermi")?;
+    for (name, image) in [
+        ("Giochi", "giochi"),
+        ("Creatività", "creativita"),
+        ("Sviluppo", "sviluppo"),
+    ] {
+        session.click_in(Role::Radio, name)?;
+        session.look(image)?;
+    }
     session.click_in(Role::Radio, "Efficienza")?;
     session.look("efficienza")?;
 

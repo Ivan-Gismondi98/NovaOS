@@ -40,6 +40,15 @@ fn describe(energy: Energy) -> &'static str {
         Energy::Efficiency => {
             "Le attività in secondo piano usano al massimo un quarto dei processori, e possono richiedere più tempo. La trasparenza automatica è spenta."
         }
+        Energy::Gaming => {
+            "Quando i processori sono tutti occupati, l'applicazione in uso riceve quattro volte il tempo di ognuna delle altre."
+        }
+        Energy::Creative => {
+            "Quando i processori sono tutti occupati, un'applicazione che esegue più lavori insieme, come un rendering, riceve fino a quattro volte il tempo di una che ne esegue uno, anche se non è in uso."
+        }
+        Energy::Development => {
+            "Quando i processori sono tutti occupati, i programmi avviati da un'applicazione, come una compilazione, la rallentano molto meno. Se c'è posto li usano tutti."
+        }
     }
 }
 

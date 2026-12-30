@@ -196,6 +196,12 @@ impl<F: Format> Space<F> {
         self.root
     }
 
+    /// Radice della metà superiore.
+    #[cfg(target_arch = "aarch64")]
+    pub(crate) fn upper(&self) -> u64 {
+        self.upper
+    }
+
     /// Mappa `length` byte da `physical` a `virtual_start`, entrambi allineati alla pagina.
     ///
     /// In caso di errore rimuove ciò che aveva già mappato. Rifiuta la memoria insieme scrivibile

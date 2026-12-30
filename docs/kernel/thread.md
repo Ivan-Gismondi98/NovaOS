@@ -31,7 +31,9 @@ I thread del kernel e i componenti di base non appartengono a un gruppo.
 
 ## Profili di sistema
 
-Un profilo cambia quanto spazio ha il lavoro in secondo piano, cioè le classi `Background` e `Idle`. Le altre classi non cambiano, e nessuna resta senza tempo. Le scelte e i motivi sono nella [decisione 0285](../decisions/0285-profili-di-sistema.md).
+Un profilo cambia come si divide il tempo conteso. Le classi `Critical` e `Realtime` non cambiano, e nessun thread resta senza tempo. Le scelte e i motivi sono nelle decisioni [0285](../decisions/0285-profili-di-sistema.md) e [0346](../decisions/0346-profili-gaming-creative-e-development.md).
+
+I primi tre riguardano il lavoro in secondo piano, cioè le classi `Background` e `Idle`:
 
 | Profilo | `Background` rispetto a un thread interattivo | `Idle` | Limite per il secondo piano |
 |---|---:|---:|---|
@@ -40,6 +42,16 @@ Un profilo cambia quanto spazio ha il lavoro in secondo piano, cioè le classi `
 | `Efficiency` | 1/8 | 1/64 | 25 ms ogni 100 ms per processore, anche se è libero |
 
 Il limite si conta su tutti i processori insieme. Chi ha atteso per il limite non recupera poi il tempo a danno delle applicazioni. Lo cambia la chiamata [`SetProfile`](processi.md#chiamate-al-kernel).
+
+Gli altri tre trattano il secondo piano come `Balanced` e cambiano il peso di chi si divide il tempo, che altrimenti è sempre uno:
+
+| Profilo | Chi pesa di più | Peso |
+|---|---|---:|
+| `Gaming` | Il gruppo dell'applicazione in uso, indicata con [`SetFocus`](processi.md#chiamate-al-kernel) | 4 |
+| `Creative` | Un gruppo, secondo i suoi thread `Interactive` che lavorano | da 1 a 4 |
+| `Development` | In ogni gruppo, i thread del processo che lo ha aperto, rispetto a quelli dei processi che ha avviato | 8 |
+
+Il peso conta solo tra chi appartiene allo stesso gruppo, o è fuori da ogni gruppo. Le applicazioni di una sessione si confrontano quindi tra loro, e non tolgono tempo ai servizi del sistema.
 
 Quando nessun thread è pronto il processore si ferma con `HLT` fino al prossimo interrupt.
 
@@ -64,7 +76,7 @@ Il codice iniziale crea il primo thread e poi diventa il lavoro di riposo del pr
 
 ## Prove
 
-Su Linux: pesi, turni, limite delle classi prioritarie, affinità, risvegli anticipati, scelta del processore secondo la [topologia](processori.md#topologia), identificativi scaduti, e per i gruppi divisione del tempo, limiti annidati, ripresa alla finestra successiva e fine.
+Su Linux: pesi, turni, limite delle classi prioritarie, affinità, risvegli anticipati, scelta del processore secondo la [topologia](processori.md#topologia), identificativi scaduti, e per i gruppi divisione del tempo, limiti annidati, ripresa alla finestra successiva e fine. Per i profili divisione del tempo, processori liberi e pesi dopo ventimila eventi casuali.
 
 In QEMU, scenario `thread`: 2000 thread brevi senza perdita di memoria, produttori e consumatori, attese con scadenza, suddivisione del tempo su un processore conteso. Riesce anche con il kernel ottimizzato e con 1, 2, 3, 4 e 8 processori.
 
@@ -80,10 +92,22 @@ Scenario `profili`: un programma in secondo piano per processore, da solo e insi
 | `Performance` | 100% | 2% | 98% |
 | `Efficiency` | 25% | 11% | 89% |
 
+Lo stesso scenario fa contendere il tempo a programmi tutti ordinari. In grassetto ciò che ogni profilo cambia:
+
+| Profilo | Applicazione in uso, con un'altra uguale | Con quattro thread, insieme a due con uno | Thread di un'applicazione, insieme a otto programmi avviati da lei |
+|---|---:|---:|---:|
+| `Balanced` | 50% | 33% | 12% |
+| `Gaming` | **80%** | 33% | 12% |
+| `Creative` | 50% | **67%** | 12% |
+| `Development` | 50% | 33% | **50%** |
+
+Nell'ultima colonna, senza `Development`, il valore teorico è un nono, l'11%.
+
 Se il computer che ospita QEMU è molto occupato, i suoi ritardi contano come tempo usato: con `Efficiency` la quota contesa può scendere fino al 7%.
 
 ## Limiti attuali
 
-- I profili Gaming, Creative e Development mancano. Il consumo in watt non si può misurare in QEMU.
+- Il consumo in watt non si può misurare in QEMU. Nessun profilo riguarda scheda grafica e disco.
+- `Development` non distingue, tra i processi avviati da un'applicazione, quelli che disegnano la sua finestra.
 - Nessuna eredità della priorità nei mutex.
 - Un errore in un thread del kernel ferma tutto il sistema.

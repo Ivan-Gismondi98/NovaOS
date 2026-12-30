@@ -173,6 +173,8 @@ behaviors! {
     UseStack,
     /// Tiene sempre attivi i thread indicati.
     SpinThreads,
+    /// Avvia i programmi indicati, che lavorano sempre come un suo thread, finché riceve un messaggio.
+    SpinWithPrograms,
     /// Avvia thread e programmi finché il kernel lo consente: l'argomento è il limite atteso.
     Multiply,
     /// Chiama il kernel con numeri e argomenti scelti a caso. L'argomento comprende il seme.

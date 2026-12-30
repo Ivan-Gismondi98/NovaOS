@@ -14,6 +14,10 @@ const EMERGENCY_STACK: usize = 16 * 1024;
 pub struct ProcessorTables {
     /// Fine di `emergency`. Lo legge il codice di ingresso delle eccezioni.
     pub(super) emergency_top: u64,
+    /// Come cancellare la cronologia dei salti, vedere [`super::defenses`]. Lo legge l'ingresso dai programmi.
+    pub(super) history: u64,
+    /// Il firmware scarta le previsioni al cambio di programma.
+    pub(super) forgets_predictions: bool,
     index: usize,
     /// Usato dalle eccezioni quando lo stack del kernel è esaurito.
     emergency: [u8; EMERGENCY_STACK],
@@ -26,6 +30,8 @@ unsafe impl Sync for First {}
 
 static FIRST: First = First(UnsafeCell::new(ProcessorTables {
     emergency_top: 0,
+    history: 0,
+    forgets_predictions: false,
     index: 0,
     emergency: [0; EMERGENCY_STACK],
 }));
@@ -62,9 +68,13 @@ unsafe fn load(tables: *mut ProcessorTables, index: usize) {
 /// Numero del processore corrente, da zero. Vale solo dopo la preparazione del processore.
 #[must_use]
 pub fn processor_index() -> usize {
-    let tables = read_register!("tpidr_el1") as *const ProcessorTables;
-    // SAFETY: `load` ha scritto nel registro un indirizzo valido per sempre, e l'indice non cambia più.
-    unsafe { (*tables).index }
+    // SAFETY: l'indirizzo è valido per sempre e l'indice non cambia più.
+    unsafe { (*current()).index }
+}
+
+/// Dati del processore corrente, scritti da [`load`].
+pub(super) fn current() -> *mut ProcessorTables {
+    read_register!("tpidr_el1") as *mut ProcessorTables
 }
 
 /// Numero di processori attivi.
@@ -167,6 +177,8 @@ pub unsafe fn init_processor(tables: *mut ProcessorTables, index: usize) {
         exceptions::load_table();
     }
     super::enable_protections();
+    // SAFETY: garantito da chi chiama. Le tabelle sono quelle del processore che ha avviato questo.
+    unsafe { super::enable_defenses() };
     if let Err(error) = interrupts::init_processor() {
         panic!("interrupt del processore {index}: {error:?}");
     }

@@ -203,11 +203,17 @@ pub(crate) const ENERGY: Choice = Choice {
         ("equilibrato", "Equilibrato"),
         ("prestazioni", "Prestazioni"),
         ("efficienza", "Efficienza"),
+        ("giochi", "Giochi"),
+        ("creativita", "Creatività"),
+        ("sviluppo", "Sviluppo"),
     ],
     selected: |preferences| match preferences.energy {
         Energy::Balanced => 0,
         Energy::Performance => 1,
         Energy::Efficiency => 2,
+        Energy::Gaming => 3,
+        Energy::Creative => 4,
+        Energy::Development => 5,
     },
 };
 pub(crate) const CHOICES: &[Choice] = &[

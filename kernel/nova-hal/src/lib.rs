@@ -15,6 +15,9 @@ mod aarch64;
 mod entries;
 mod lock;
 mod paging;
+#[cfg(any(target_arch = "aarch64", test))]
+#[path = "aarch64/speculation.rs"]
+mod speculation;
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
 
@@ -34,11 +37,11 @@ pub use arch::{
     forget_returns, halt, has_separate_tables, has_steady_cycles, has_wide_vectors, init,
     init_interrupts, init_processor, interrupt_controller, interrupts_enabled, is_online,
     is_virtual_machine, leave_processor, leave_user, measure_timer, online_processors,
-    ordered_cycles, power_off, processor_index, protected_entry, provoke, random_address_bits,
-    reset_processor, restart, restore_interrupts, resume_processor, run_user, set_firmware_calls,
-    set_thread_pointer, set_timer, set_user_handlers, set_user_stack, sleep, speculation_control,
-    start_processor, stop_other_processors, switch_context, topology, wait_for_interrupt,
-    wake_processor, write_back, write_startup_page,
+    ordered_cycles, power_off, processor_index, protected_entry, provoke, publish_code,
+    random_address_bits, reset_processor, restart, restore_interrupts, resume_processor, run_user,
+    set_firmware_calls, set_thread_pointer, set_timer, set_user_handlers, set_user_stack, sleep,
+    speculation_control, start_processor, stop_other_processors, switch_context, topology,
+    use_entry_space, wait_for_interrupt, wake_processor, write_back, write_startup_page,
 };
 pub use lock::{Guard, Lock};
 

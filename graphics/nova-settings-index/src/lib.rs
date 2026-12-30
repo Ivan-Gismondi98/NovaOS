@@ -154,7 +154,7 @@ const SETTINGS: [(&str, &str, Page); 52] = [
     ),
     (
         "Profilo di sistema",
-        "energia efficienza prestazioni consumo batteria velocità",
+        "energia efficienza prestazioni consumo batteria velocità giochi gaming creatività sviluppo",
         Page::Screens,
     ),
     ("Animazioni", "accessibilità movimento", Page::Look),
