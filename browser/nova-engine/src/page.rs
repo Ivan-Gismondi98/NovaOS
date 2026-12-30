@@ -7,21 +7,22 @@ use std::time::{Duration, Instant};
 
 use net::nova;
 use nova_engine_protocol::{
-    Answer, Cursor, Event, FIRST_TAB, MAX_ADDRESS, MAX_CLIPBOARD, MAX_TABS, MAX_TEXT, OWN_TABS,
-    Point, Question,
+    Answer, Cursor, Event, FIRST_TAB, MAX_ADDRESS, MAX_CLIPBOARD, MAX_HOST, MAX_TABS, MAX_TEXT,
+    OWN_TABS, Point, Question,
 };
+use nova_web_shield::Rules;
 use servo::{
     ClipboardDelegate, CreateNewWebViewRequest, Cursor as PageCursor, DeviceIntRect,
-    EmbedderControl, EmbedderControlId, InputEventId, InputEventResult, LoadStatus,
-    NavigationRequest, Notification, PermissionFeature, PermissionRequest, ScreenGeometry,
-    ServoDelegate, StringRequest, WebResourceLoad, WebView, WebViewDelegate,
+    EmbedderControl, EmbedderControlId, InputEventId, InputEventResult, InputMethodType,
+    LoadStatus, NavigationRequest, Notification, PermissionFeature, PermissionRequest,
+    ScreenGeometry, ServoDelegate, StringRequest, WebResourceLoad, WebView, WebViewDelegate,
 };
 use servo_url::ServoUrl;
 use url::Url;
 
 use crate::output::Output;
 use crate::questions::Questions;
-use crate::resources::Resources;
+use crate::resources::{Resources, refuse};
 
 /// Pausa tra una richiesta e l'altra della stessa pagina.
 pub(crate) const PAUSE: Duration = Duration::from_millis(100);
@@ -53,6 +54,8 @@ pub(crate) struct Shared {
     pub(crate) opened: RefCell<Vec<Opened>>,
     /// Siti che possono mostrare notifiche.
     pub(crate) trusted: RefCell<BTreeSet<String>>,
+    /// Che cosa non può partire dalle pagine.
+    pub(crate) rules: RefCell<Rules>,
 }
 
 impl Shared {
@@ -66,6 +69,7 @@ impl Shared {
             last: Cell::new(OWN_TABS),
             opened: RefCell::default(),
             trusted: RefCell::default(),
+            rules: RefCell::default(),
         })
     }
 
@@ -97,6 +101,8 @@ pub(crate) struct Page {
     wanted: RefCell<Option<(Url, u32)>>,
     /// La pagina mostrata, mentre se ne attende un'altra.
     leaving: RefCell<Option<Url>>,
+    /// Server dell'ultima pagina intera chiesta: le sue parti possono partire prima che il suo indirizzo cambi.
+    coming: RefCell<Option<String>>,
     /// Testo da incollare, finché la pagina non ha gestito l'azione. In altri momenti non lo può leggere.
     pasted: RefCell<Option<(InputEventId, String)>>,
     /// Ultimo punto premuto, finché vale la pena di premerlo ancora. Vedere [`Page::take_repeat`].
@@ -152,6 +158,7 @@ impl Page {
             acted: Cell::new(None),
             wanted: RefCell::default(),
             leaving: RefCell::default(),
+            coming: RefCell::default(),
             pasted: RefCell::default(),
             pressed: Cell::new(None),
             repeat: Cell::new(None),
@@ -241,6 +248,25 @@ impl Page {
         self.has_changed.take()
     }
 
+    /// Una parte della pagina che [`Rules`] non lascia partire: la richiesta finisce qui.
+    fn block(&self, view: &WebView, load: WebResourceLoad) -> Option<WebResourceLoad> {
+        let shown = view.url();
+        let shown = shown.as_ref().and_then(Url::host_str);
+        let coming = self.coming.borrow();
+        let mut pages = shown.into_iter().chain(coming.as_deref()).peekable();
+        let host = load.request.url.host_str().unwrap_or_default().to_owned();
+        let rules = self.shared.rules.borrow();
+        let is_blocked = !load.request.is_for_main_frame
+            && pages.peek().is_some()
+            && pages.all(|page| rules.judge(page, &host).is_some());
+        if !is_blocked {
+            return Some(load);
+        }
+        refuse(load);
+        self.send(&Event::Blocked(shorten(host, MAX_HOST)));
+        None
+    }
+
     fn ask(&self, load: WebResourceLoad) {
         if load.request.is_for_main_frame && self.is_wanted(load.request.url.as_url()) {
             self.wanted.take();
@@ -309,6 +335,11 @@ impl WebViewDelegate for Page {
     }
 
     fn show_embedder_control(&self, _: WebView, control: EmbedderControl) {
+        if let EmbedderControl::InputMethod(method) = &control
+            && method.input_method_type() == InputMethodType::Password
+        {
+            self.send(&Event::Password);
+        }
         let question = self.shared.questions.borrow_mut().add(control);
         if let Some((number, question)) = question {
             self.send(&Event::Ask(number, question));
@@ -336,6 +367,7 @@ impl WebViewDelegate for Page {
     fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
         if let Some(address) = entries.get(current) {
             nova::set_shown(view.id(), ServoUrl::from_url(address.clone()));
+            self.coming.take();
             self.send(&Event::Address {
                 address: shorten(address.to_string(), MAX_ADDRESS),
                 has_back: current > 0,
@@ -434,7 +466,10 @@ impl WebViewDelegate for Page {
         if load.request.is_for_main_frame {
             let shown = view.url();
             *self.leaving.borrow_mut() = shown.filter(|url| url != load.request.url.as_url());
+            *self.coming.borrow_mut() = load.request.url.host_str().map(str::to_owned);
         }
-        self.ask(load);
+        if let Some(load) = self.block(&view, load) {
+            self.ask(load);
+        }
     }
 }

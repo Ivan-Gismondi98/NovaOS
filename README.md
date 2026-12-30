@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 38% fatto, 62% da fare.**
 
-Su 361 voci, 8 sono complete, 286 funzionano solo in QEMU e 67 sono da fare.
+Su 361 voci, 8 sono complete, 287 funzionano solo in QEMU e 66 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -53,7 +53,7 @@ Su 361 voci, 8 sono complete, 286 funzionano solo in QEMU e 67 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 38% | 0 | 16 | 5 | 8 | in corso |
+| 16 | Browser e gestore delle password | `████░░░░░░` 40% | 0 | 17 | 4 | 8 | in corso |
 | 17 | AI facoltativa | `█░░░░░░░░░` 16% | 0 | 3 | 6 | 6 | non iniziata |
 | 18 | ARM64 | `██░░░░░░░░` 22% | 0 | 4 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
@@ -779,6 +779,10 @@ RustyVault conserva le password in un archivio cifrato, che si apre con una pass
 
 *La cronologia del browser, con pagine di prova: schermata di riferimento della prova in QEMU, che la confronta punto per punto.*
 
+![Web Shield dice quante richieste ha fermato, e un sito con un nome quasi uguale a un altro](docs/design/prototipo/nova-os-web-shield.jpg)
+
+*Web Shield e l'avviso su un nome ingannevole, in QEMU. I siti sono di prova.*
+
 ![nodejs.org e crates.io, prima e dopo le correzioni: compaiono logo, icone, titolo, disegni e numeri di riga](docs/design/prototipo/nova-os-resa.jpg)
 
 *Due siti veri prima e dopo le correzioni della [decisione 0301](docs/decisions/0301-resa-dei-siti.md), con lo stesso browser su Linux.*
@@ -795,6 +799,7 @@ NOVA Browser apre i siti. **È una versione di prova**, non ancora per l'uso quo
 - le impostazioni: motore di ricerca, cookie, dati e copie da eliminare per tutti i siti o per uno solo;
 - le notifiche dei siti, solo di quelli che accetti;
 - la cifratura: ogni connessione la apre e la controlla il browser, non il motore. Un certificato scaduto, falso o di un altro sito ferma tutto, e l'avviso dice perché;
+- [Web Shield](docs/browser/nova-browser.md#web-shield): ferma pubblicità e statistiche di altri siti, con un'eccezione per sito e tre modalità, e avvisa se il nome di un sito, una pagina o un file possono ingannare. Decide tutto il computer, senza inviare indirizzi, e non riconosce ogni truffa;
 - la protezione tra siti: un inserzionista non ti riconosce da un sito all'altro, e nessuna pagina raggiunge il router o i dispositivi di casa;
 - il motore, Servo, che disegna testo, icone, moduli e JavaScript come su Linux, e può usare fino a 2,5 GiB di memoria. La prima volta prepara per qualche secondo i programmi con cui disegna; poi li [ritrova già pronti](docs/decisions/0313-programmi-per-disegnare.md) e le pagine non si fermano. Le [funzioni che gli mancano](docs/decisions/0308-funzioni-mancanti.md) le aggiunge il browser: così, per esempio, si vedono i risultati di una ricerca su YouTube;
 - audio e video nei [formati liberi](docs/decisions/0324-audio-e-video.md), VP9, Opus, Vorbis, FLAC, MP3 e WAV, decodificati da librerie in Rust dentro al motore isolato. Un video con il suono parte solo dopo un clic. Un sito può [consegnare il film a tratti](docs/decisions/0325-film-a-tratti.md), come fa YouTube. Nella prima prova con una persona i film andavano a scatti: un [difetto](docs/decisions/0339-immagini-che-seguono-il-suono.md) è corretto, ma la causa su quel computer non è ancora certa;

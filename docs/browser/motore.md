@@ -8,6 +8,7 @@ Il motore riceve l'indirizzo di una pagina e le azioni di chi la guarda, e resti
 |---|---|
 | `browser/nova-engine` | Il motore, con Servo. Ha un elenco di librerie proprio e si compila a parte |
 | `browser/nova-engine-protocol` | I messaggi e i loro limiti |
+| `browser/nova-web-shield` | Le regole di [Web Shield](nova-browser.md#web-shield), usate dal motore e dalla finestra |
 | `browser/nova-engine-client` | Avvia il motore, gli parla e lo chiude se sbaglia o non risponde |
 | `browser/nova-browser-network` | Le connessioni: le apre, le cifra e controlla con chi parla |
 | `browser/nova-browser` | La [finestra](nova-browser.md) |

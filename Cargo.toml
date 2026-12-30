@@ -123,6 +123,7 @@ members = [
     "browser/nova-browser-network",
     "browser/nova-engine-client",
     "browser/nova-engine-protocol",
+    "browser/nova-web-shield",
     "browser/nova-engine-test",
     "compat/nova-linux-abi",
     "compat/nova-linux-bus",

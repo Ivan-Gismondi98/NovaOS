@@ -1,6 +1,7 @@
 //! Le pagine visitate negli ultimi trenta giorni, e la pagina che le mostra. Restano su questo computer, cifrate con la
 //! chiave dei cookie: senza i segreti dell'utente valgono solo finché la finestra è aperta.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -225,6 +226,11 @@ impl History {
             self.visits.remove(index);
             self.change();
         }
+    }
+
+    /// Aggiunge i nomi dei siti visitati.
+    pub(crate) fn collect_hosts(&self, hosts: &mut BTreeSet<String>) {
+        hosts.extend(self.visits.iter().map(Visit::host));
     }
 
     /// Le visite che contengono tutte le parole cercate, dalla più recente.

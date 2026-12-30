@@ -54,6 +54,8 @@ pub const FIRST_TAB: u32 = 1;
 pub const OWN_TABS: u32 = 1 << 31;
 /// Siti in un elenco. Il motore tralascia quelli oltre.
 pub const MAX_SITES: usize = 512;
+/// Un bit per ogni genere di richiesta che si può fermare.
+pub const MAX_KINDS: u8 = 0b1111;
 /// Byte dei cookie con una scadenza, e altrettanti degli altri. Il motore tralascia quelli non usati da più tempo.
 pub const MAX_COOKIES: usize = 120 << 10;
 /// Byte dei programmi con cui il motore disegna, tutti insieme.
@@ -291,6 +293,14 @@ pub enum Command {
     Download(u32, bool),
     /// Nomi dei siti che possono mostrare notifiche senza chiederlo di nuovo. Vale solo per le pagine cifrate.
     Trust(Vec<String>),
+    /// Che cosa fermare delle richieste che una pagina fa ad altri siti: vedere `Rules` in `browser/nova-web-shield`. Senza,
+    /// partono tutte.
+    Shield {
+        /// Al massimo [`MAX_KINDS`].
+        kinds: u8,
+        /// Siti le cui pagine possono chiedere tutto, al massimo [`MAX_SITES`].
+        allowed: Vec<String>,
+    },
     /// Rimette i cookie arrivati con [`Event::Cookies`] da un motore precedente, di un gruppo o dell'altro. Ha senso prima
     /// della prima pagina.
     Restore(String),
@@ -392,6 +402,10 @@ pub enum Event {
     Crashed(String),
     /// Una pagina intera sta per essere chiesta a un sito, con le connessioni di [`Event::Link`].
     Visit(String),
+    /// Una richiesta della pagina a questo server non è partita, per [`Command::Shield`].
+    Blocked(String),
+    /// L'utente sta per scrivere una password nella pagina.
+    Password,
     /// La pagina intera a questo indirizzo non è arrivata.
     Failed(String),
     Link(u32, Request),
