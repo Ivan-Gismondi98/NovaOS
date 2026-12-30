@@ -6,6 +6,7 @@ use core::net::SocketAddr;
 use core::time::Duration;
 
 use nova_ethernet::Link as Cable;
+use nova_net_protocol::names::{Keys, Wanted};
 use nova_net_protocol::{
     ADDRESS_LENGTH, Access, Addresses, MAX_LENGTH, PROTOCOL, Refusal, Request as Question, Status,
     encode_address, reply,
@@ -25,7 +26,7 @@ use crate::card::{Card, Change};
 use crate::connection::{CHUNK, Connection};
 use crate::guard::Guard;
 use crate::messages::Messages;
-use crate::names::{Names, Question as NameQuestion};
+use crate::names::{Found, Names, Question as NameQuestion};
 use crate::tunnel::Tunnel;
 
 /// Connessioni e porte UDP aperte, in tutto e per ogni client. Il kernel concede 256 oggetti a processo e ciascuna
@@ -134,14 +135,20 @@ struct Listener {
     channel: Channel,
 }
 
-/// Consegna l'esito di una traduzione. `None` se il nome non ha indirizzi.
-fn tell_lookup(channel: &Channel, answer: Option<Addresses>) {
+/// Consegna l'esito di una traduzione.
+fn tell_lookup(channel: &Channel, answer: &Found) {
     let mut data = [0; MAX_LENGTH];
-    let (kind, length) = if let Some(addresses) = answer {
-        (reply::ADDRESSES, addresses.encode(&mut data))
-    } else {
-        data[0] = Refusal::NotFound as u8;
-        (reply::REFUSED, 1)
+    let (kind, length) = match answer {
+        Found::Addresses(Some(addresses)) => (reply::ADDRESSES, addresses.encode(&mut data)),
+        Found::Keys(Some(keys)) => {
+            let keys = keys.as_slice();
+            data[..keys.len()].copy_from_slice(keys);
+            (reply::KEYS, keys.len())
+        }
+        Found::Addresses(None) | Found::Keys(None) => {
+            data[0] = Refusal::NotFound as u8;
+            (reply::REFUSED, 1)
+        }
     };
     let mut message = Message {
         protocol: PROTOCOL,
@@ -338,10 +345,14 @@ impl Network {
             return;
         }
         for lookup in mem::take(&mut self.lookups) {
-            if let Search::Plain(query) = lookup.search {
-                self.stack.cancel(query);
-            }
-            tell_lookup(&lookup.channel, None);
+            let failed = match lookup.search {
+                Search::Plain(query) => {
+                    self.stack.cancel(query);
+                    Found::Addresses(None)
+                }
+                Search::Encrypted(question) => question.failed(),
+            };
+            tell_lookup(&lookup.channel, &failed);
         }
     }
 
@@ -437,7 +448,7 @@ impl Network {
         for lookup in mem::take(&mut self.lookups) {
             let answer = match lookup.search {
                 Search::Plain(query) => match self.stack.answer(query) {
-                    Ok(answer) => Ok(answer.ok().and_then(Addresses::new)),
+                    Ok(answer) => Ok(Found::Addresses(answer.ok().and_then(Addresses::new))),
                     Err(query) => Err(Search::Plain(query)),
                 },
                 Search::Encrypted(question) => match self.names.answer(&question, now) {
@@ -446,7 +457,7 @@ impl Network {
                 },
             };
             match answer {
-                Ok(answer) => tell_lookup(&lookup.channel, answer),
+                Ok(answer) => tell_lookup(&lookup.channel, &answer),
                 Err(search) => self.lookups.push(Lookup { search, ..lookup }),
             }
         }
@@ -604,7 +615,14 @@ impl Network {
                 }
                 Err(refusal) => refusal,
             },
-            Some(Question::Resolve(name)) => match self.resolve(client, name) {
+            Some(Question::Resolve(name) | Question::FindKeys(name)) => match self.resolve(
+                client,
+                name,
+                match question {
+                    Some(Question::FindKeys(_)) => Wanted::Keys,
+                    _ => Wanted::Addresses,
+                },
+            ) {
                 Ok(channel) => {
                     return Reply {
                         handles: [Some(channel.0), None, None, None],
@@ -737,7 +755,7 @@ impl Network {
     }
 
     /// Restituisce il canale su cui il programma riceverà l'esito.
-    fn resolve(&mut self, client: &Client, name: &str) -> Result<Channel, Refusal> {
+    fn resolve(&mut self, client: &Client, name: &str, wanted: Wanted) -> Result<Channel, Refusal> {
         let lookups = self.lookups.iter();
         let own = lookups.filter(|lookup| lookup.client == client.owner.number);
         if self.lookups.len() >= MAX_LOOKUPS || own.count() >= MAX_LOOKUPS_PER_CLIENT {
@@ -750,7 +768,11 @@ impl Network {
         }
         self.choose_names();
         let search = if self.names.is_encrypted() {
-            Search::Encrypted(self.names.ask(name).ok_or(Refusal::Name)?)
+            Search::Encrypted(self.names.ask(name, wanted).ok_or(Refusal::Name)?)
+        } else if wanted == Wanted::Keys {
+            // Il nome è già passato in chiaro: nasconderlo dopo non serve, e la domanda in più lo ripeterebbe.
+            tell_lookup(&channel, &Found::Keys(Some(Keys::NONE)));
+            return Ok(far);
         } else {
             let query = self.stack.resolve(name);
             Search::Plain(query.map_err(|refusal| match refusal {

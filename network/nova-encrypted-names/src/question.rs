@@ -19,11 +19,23 @@ const OPTIONS: [u8; 9] = [0, 0, 41, 0x10, 0, 0, 0, 0, 0];
 /// L'opzione di riempimento della RFC 7830. Seguono la lunghezza e gli zeri.
 const PADDING: [u8; 2] = [0, 12];
 
-/// Tipo di indirizzi da chiedere.
+/// Tipo dei record HTTPS, RFC 9460, e nome della voce con le chiavi.
+const HTTPS: u16 = 65;
+const KEYS: u16 = 5;
+/// Voci che chi pubblica può dichiarare indispensabili, e che si conoscono: elenco delle indispensabili, protocolli, nessun
+/// protocollo di riserva, porta, chiavi e indirizzi. La porta conta solo se è quella dei siti.
+const MANDATORY: u16 = 0;
+const PORT: u16 = 3;
+const LAST_KNOWN: u16 = 6;
+const SITES: [u8; 2] = 443_u16.to_be_bytes();
+
+/// Che cosa chiedere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     V4,
     V6,
+    /// Ciò che un sito pubblica su come collegarsi, con le chiavi per nasconderne il nome.
+    Site,
 }
 
 impl Kind {
@@ -31,6 +43,7 @@ impl Kind {
         match self {
             Self::V4 => DnsQueryType::A,
             Self::V6 => DnsQueryType::Aaaa,
+            Self::Site => DnsQueryType::Unknown(HTTPS),
         }
     }
 }
@@ -80,13 +93,101 @@ pub(crate) fn read(
     question: &[u8],
     kind: Kind,
 ) -> Result<Option<Vec<IpAddr>>, Error> {
+    let records = records(answer, question)?;
+    Ok(records.map(|records| {
+        // Il server ha già seguito i nomi che ne indicano altri, e ci si fida di lui: contano solo gli indirizzi.
+        let addresses = records.into_iter().filter_map(|record| match record.data {
+            DnsRecordData::A(address) if kind == Kind::V4 => Some(IpAddr::V4(address)),
+            DnsRecordData::Aaaa(address) if kind == Kind::V6 => Some(IpAddr::V6(address)),
+            _ => None,
+        });
+        // Chi gestisce un nome non deve poter indirizzare i programmi verso questo stesso computer.
+        let addresses = addresses.filter(|address| {
+            let address = address.to_canonical();
+            !address.is_loopback() && !address.is_unspecified()
+        });
+        addresses.collect()
+    }))
+}
+
+/// Le chiavi in una risposta alla domanda [`Kind::Site`], vuote se il sito non ne pubblica. `None` se riguarda un'altra
+/// domanda.
+pub(crate) fn read_keys(answer: &[u8], question: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    let Some(records) = records(answer, question)? else {
+        return Ok(None);
+    };
+    let mut best: Option<(u16, &[u8])> = None;
+    for record in records {
+        let DnsRecordData::Other(DnsQueryType::Unknown(HTTPS), data) = record.data else {
+            continue;
+        };
+        let (priority, keys) = read_site(data).ok_or(Error::Server)?;
+        if let Some(keys) = keys
+            && best.is_none_or(|(other, _)| priority < other)
+        {
+            best = Some((priority, keys));
+        }
+    }
+    Ok(Some(best.map_or_else(Vec::new, |(_, keys)| keys.into())))
+}
+
+fn split_number(data: &[u8]) -> Option<(u16, &[u8])> {
+    let (number, rest) = data.split_first_chunk()?;
+    Some((u16::from_be_bytes(*number), rest))
+}
+
+/// Precedenza di un record HTTPS e chiavi che contiene. Senza chiavi se rimanda a un altro nome, o se chiede ciò che non si
+/// sa fare. `None` se è scritto male.
+fn read_site(data: &[u8]) -> Option<(u16, Option<&[u8]>)> {
+    let (priority, mut rest) = split_number(data)?;
+    // Il nome a cui rimanda: vuoto se è lo stesso.
+    let is_same = rest.first()? == &0;
+    loop {
+        let (length, next) = rest.split_first()?;
+        rest = next.get(usize::from(*length)..)?;
+        if *length == 0 {
+            break;
+        }
+    }
+    let mut keys = None;
+    let mut is_usable = is_same && priority > 0;
+    let mut last = None;
+    while !rest.is_empty() {
+        let (name, next) = split_number(rest)?;
+        let (length, next) = split_number(next)?;
+        let (value, next) = next.split_at_checked(length.into())?;
+        rest = next;
+        // In ordine, senza ripetizioni: RFC 9460, cap. 2.2.
+        if last.is_some_and(|last| name <= last) {
+            return None;
+        }
+        last = Some(name);
+        match name {
+            MANDATORY => {
+                let (needed, []) = value.as_chunks::<2>() else {
+                    return None;
+                };
+                let mut needed = needed.iter().map(|name| u16::from_be_bytes(*name));
+                is_usable &= needed.all(|name| name <= LAST_KNOWN);
+            }
+            PORT => is_usable &= value == SITES,
+            KEYS => keys = Some(value),
+            _ => {}
+        }
+    }
+    Some((priority, keys.filter(|_| is_usable)))
+}
+
+/// Ciò che contiene una risposta. `None` se riguarda un'altra domanda.
+fn records<'a>(answer: &'a [u8], question: &[u8]) -> Result<Option<Vec<DnsRecord<'a>>>, Error> {
     let broken = |_| Error::Server;
     let packet = DnsPacket::new_checked(answer).map_err(broken)?;
     let asked = DnsPacket::new_checked(question).map_err(broken)?;
     if !packet.flags().contains(DnsFlags::RESPONSE) || packet.question_count() != 1 {
         return Err(Error::Server);
     }
-    let (mut rest, repeated) = DnsQuestion::parse(packet.payload()).map_err(broken)?;
+    let (mut rest, repeated) =
+        DnsQuestion::parse(answer.get(HEADER..).ok_or(Error::Server)?).map_err(broken)?;
     let (_, original) = DnsQuestion::parse(asked.payload()).map_err(broken)?;
     if packet.transaction_id() != asked.transaction_id()
         || repeated.type_ != original.type_
@@ -101,18 +202,8 @@ pub(crate) fn read(
     }
     let mut found = Vec::new();
     for _ in 0..packet.answer_record_count() {
-        // Il server ha già seguito i nomi che ne indicano altri, e ci si fida di lui: contano solo gli indirizzi.
         let (next, record) = DnsRecord::parse(rest).map_err(broken)?;
-        let address = match record.data {
-            DnsRecordData::A(address) if kind == Kind::V4 => Some(IpAddr::V4(address)),
-            DnsRecordData::Aaaa(address) if kind == Kind::V6 => Some(IpAddr::V6(address)),
-            _ => None,
-        };
-        // Chi gestisce un nome non deve poter indirizzare i programmi verso questo stesso computer.
-        found.extend(address.filter(|address| {
-            let address = address.to_canonical();
-            !address.is_loopback() && !address.is_unspecified()
-        }));
+        found.push(record);
         rest = next;
     }
     Ok(Some(found))
@@ -150,6 +241,73 @@ mod tests {
         ] {
             assert_eq!(question(1, wrong, Kind::V4), None, "{wrong}");
         }
+    }
+
+    /// Un record HTTPS: precedenza, nome a cui rimanda e voci.
+    fn site(priority: u16, target: &[u8], values: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut record = priority.to_be_bytes().to_vec();
+        record.extend_from_slice(target);
+        for (name, value) in values {
+            record.extend(name.to_be_bytes());
+            record.extend((value.len() as u16).to_be_bytes());
+            record.extend_from_slice(value);
+        }
+        record
+    }
+
+    #[test]
+    fn keys_are_read_only_if_the_site_can_be_used() {
+        const SELF: &[u8] = &[0];
+        let asked = question(9, "sito.prova", Kind::Site).unwrap();
+        let read = |records: &[Vec<u8>]| {
+            let records: Vec<_> = records
+                .iter()
+                .map(|data| (&[0xc0, 12][..], HTTPS as u8, &**data))
+                .collect();
+            read_keys(&answer(&asked, 0, &records), &asked)
+        };
+        let keys = |keys: &[u8]| Ok(Some(keys.to_vec()));
+        assert_eq!(read(&[]), keys(&[]));
+        let good = site(2, SELF, &[(1, b"\x02h2"), (KEYS, b"chiavi")]);
+        assert_eq!(read(std::slice::from_ref(&good)), keys(b"chiavi"));
+        // Conta la precedenza più bassa tra i record con le chiavi.
+        let first = site(1, SELF, &[(KEYS, b"prime")]);
+        let without = site(1, SELF, &[(1, b"\x02h2")]);
+        assert_eq!(read(&[good.clone(), first]), keys(b"prime"));
+        assert_eq!(read(&[without, good.clone()]), keys(b"chiavi"));
+        for unusable in [
+            // Rimanda ad altri nomi.
+            site(0, b"\x04sito\0", &[]),
+            site(1, b"\x04sito\0", &[(KEYS, b"chiavi")]),
+            // Richiede ciò che non si conosce, o un'altra porta.
+            site(1, SELF, &[(0, &[0, 9]), (KEYS, b"chiavi"), (9, b"")]),
+            site(1, SELF, &[(PORT, &[0x20, 0xfb]), (KEYS, b"chiavi")]),
+        ] {
+            assert_eq!(read(&[unusable]), keys(&[]));
+        }
+        let usable = site(1, SELF, &[(0, &[0, 5]), (PORT, &SITES), (KEYS, b"chiavi")]);
+        assert_eq!(read(&[usable]), keys(b"chiavi"));
+        for wrong in [
+            site(1, SELF, &[(KEYS, b"a"), (KEYS, b"b")]),
+            site(1, SELF, &[(KEYS, b"a"), (1, b"")]),
+            site(1, SELF, &[(0, &[0])]),
+            site(1, b"\x09sito", &[]),
+        ] {
+            assert_eq!(read(&[wrong]), Err(Error::Server));
+        }
+        for length in 0..good.len() {
+            // Tagliata tra due voci è un altro record, valido e senza chiavi.
+            let is_shorter = length == 3 || length == 10;
+            let expected = if is_shorter {
+                keys(&[])
+            } else {
+                Err(Error::Server)
+            };
+            assert_eq!(read(&[good[..length].to_vec()]), expected, "{length}");
+        }
+        let refused = answer(&asked, 2, &[]);
+        assert_eq!(read_keys(&refused, &asked), Err(Error::Server));
+        assert_eq!(read_keys(&answer(&asked, 3, &[]), &asked), keys(&[]));
     }
 
     fn answer(question: &[u8], result: u8, records: &[(&[u8], u8, &[u8])]) -> Vec<u8> {

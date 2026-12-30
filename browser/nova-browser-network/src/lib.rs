@@ -13,6 +13,7 @@
 
 mod address;
 mod connection;
+mod keys;
 mod links;
 #[cfg(target_os = "linux")]
 mod local;
@@ -91,6 +92,10 @@ pub trait System: Send + 'static {
     fn resolve(&mut self, host: &str) -> Result<Self::Lookup, Reason>;
     /// Gli indirizzi, appena ci sono.
     fn addresses(&mut self, lookup: &mut Self::Lookup) -> Option<Result<Vec<IpAddr>, Reason>>;
+    /// Inizia a cercare le chiavi con cui un sito fa nascondere il proprio nome.
+    fn find_keys(&mut self, host: &str) -> Result<Self::Lookup, Reason>;
+    /// Le chiavi, appena ci sono. Nessun byte se il sito non ne pubblica, o se il nome è già passato in chiaro.
+    fn keys(&mut self, lookup: &mut Self::Lookup) -> Option<Result<Vec<u8>, Reason>>;
     /// Inizia una connessione.
     fn connect(&mut self, address: SocketAddr) -> Result<Self::Channel, Reason>;
     /// Vero quando l'altra parte ha risposto.

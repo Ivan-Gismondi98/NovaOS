@@ -1199,6 +1199,10 @@ const REMEMBERED: [Turn; 2] = [
     ("mario", "", mario_history, End::LogOut),
     ("anna", DEEP_BLUE, anna_history, End::ShutDown),
 ];
+const HIDDEN: [Turn; 2] = [
+    ("mario", "", mario_hidden, End::LogOut),
+    ("anna", DEEP_BLUE, anna_hidden, End::ShutDown),
+];
 const SMALL_MEMORY: [Turn; 1] = [("mario", "", mario_memory, End::ShutDown)];
 
 /// Scrive nella barra dell'indirizzo.
@@ -1708,6 +1712,43 @@ fn anna_history(session: &mut Session) -> Outcome {
     session.look("ricette")?;
     session.control(H)?;
     session.look("sempre-spenta")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Spegni")
+}
+
+/// Un motore che si collega a tre siti cifrati: il primo permette di nascondere il proprio nome, il secondo no, il terzo ha
+/// smesso. La pagina dice che cosa hanno risposto; chi osserva il cavo lo controlla `tools/nova-dev`, `network.rs`.
+fn mario_hidden(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    for name in ["negozio.prova", "vecchio.prova", "banca.prova"] {
+        visit(session, &format!("nova:prova/visita-{name}"))?;
+        session.browse(&format!("{name} raggiunto"))?;
+        session.look(name)?;
+    }
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")
+}
+
+/// Al secondo accesso il motore riparte, e il nome resta nascosto.
+fn anna_hidden(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "NOVA Browser")?;
+    session.look("domanda")?;
+    session.read_question();
+    session.click(Part::Menu, "Consenti sempre")?;
+    session.browse("Pronto.")?;
+    session.look("pronto")?;
+    visit(session, "nova:prova/visita-negozio.prova")?;
+    session.browse("negozio.prova raggiunto")?;
+    session.look("negozio")?;
     session.click(Part::Bar, session.name)?;
     session.look("utente")?;
     session.click(Part::Menu, "Spegni")
@@ -5081,6 +5122,10 @@ fn main() -> Outcome {
         }
         Some("browser-guasti") => (BROKEN_PAGES.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("browser-cronologia") => (REMEMBERED.to_vec(), &[BROWSER, APPLICATIONS[0]]),
+        Some("browser-nome-nascosto") => {
+            browser::start_sites()?;
+            (HIDDEN.to_vec(), &[BROWSER, APPLICATIONS[0]])
+        }
         Some("browser-memoria") => (SMALL_MEMORY.to_vec(), &[BROWSER, APPLICATIONS[0]]),
         Some("rustyfiles") => (RUSTY_FILES.to_vec(), &[FILES]),
         Some("scorciatoie") => (SHORTCUTS.to_vec(), &[]),

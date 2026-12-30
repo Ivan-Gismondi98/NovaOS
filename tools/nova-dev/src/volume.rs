@@ -329,7 +329,10 @@ fn install_browser(
 ) -> Result<(), Error> {
     let is_real = !matches!(
         script,
-        Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+        Script::BrowserFaults
+            | Script::BrowserHistory
+            | Script::BrowserHidden
+            | Script::BrowserMemory
     );
     let folder = content_path(directory)
         .join("programmi/applicazioni")
@@ -1643,6 +1646,7 @@ fn prepare_desktop<'a>(
         | Script::BrowserSites
         | Script::BrowserFaults
         | Script::BrowserHistory
+        | Script::BrowserHidden
         | Script::BrowserMemory => {
             let is_real = matches!(script, Script::Browser | Script::BrowserSites);
             install_browser(directory, programs, script)?;
@@ -1824,7 +1828,18 @@ fn prepare_desktop<'a>(
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("firewall.txt"), names_file("altro.prova"))?;
     }
-    if matches!(script, Script::NetworkTime | Script::Names) {
+    if script == Script::BrowserHidden {
+        let folder = content.join("permessi");
+        fs::create_dir_all(&folder)?;
+        fs::write(
+            folder.join("firewall.txt"),
+            names_file(nova_net_simulator::tls::VALID),
+        )?;
+    }
+    if matches!(
+        script,
+        Script::NetworkTime | Script::Names | Script::BrowserHidden
+    ) {
         let folder = content.join("autorita");
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("prova.der"), nova_net_simulator::tls::AUTHORITY)?;

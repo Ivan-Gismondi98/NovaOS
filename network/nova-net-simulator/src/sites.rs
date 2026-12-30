@@ -12,6 +12,7 @@ use rustls::server::Acceptor;
 use rustls::version::{TLS12, TLS13};
 use rustls::{ServerConfig, StreamOwned};
 
+use crate::hidden;
 use crate::tls::{Certificates, REFUSED};
 
 /// Dove si compra e si entra.
@@ -28,6 +29,16 @@ pub const ANCIENT: &str = "antico.prova";
 pub const HOME: &str = "casa.prova";
 /// I nomi con un certificato valido. Vedere anche [`crate::tls::REFUSED`].
 pub const NAMES: [&str; 4] = [SHOP, BANK, ADS, OLD];
+
+/// Le chiavi che un sito pubblica per far nascondere il proprio nome. Quelle di [`BANK`] non valgono più.
+#[must_use]
+pub fn keys(name: &str) -> Option<Vec<u8>> {
+    match name {
+        SHOP => Some(hidden::published()),
+        BANK => Some(hidden::forgotten()),
+        _ => None,
+    }
+}
 
 /// Una richiesta più lunga viene interrotta.
 const MAX_REQUEST: usize = 64 << 10;
@@ -62,6 +73,9 @@ impl Seen {
 #[derive(Clone)]
 pub struct Sites {
     pub seen: Seen,
+    /// Come si è presentato chi si è collegato con la cifratura: `visibile <nome>` se chiunque poteva leggere quel nome,
+    /// `nascosto <nome>` se lo ha letto solo il server.
+    pub names: Seen,
     /// Dove rispondono senza cifratura, e con.
     pub plain: SocketAddr,
     pub encrypted: SocketAddr,
@@ -98,16 +112,19 @@ impl Sites {
             Arc::new(config)
         };
         let configs = [config(&TLS13), config(&TLS12)];
-        let seen = Seen::default();
+        let (seen, names) = (Seen::default(), Seen::default());
         let (plain, encrypted) = (listen()?, listen()?);
         let sites = Self {
             seen: seen.clone(),
+            names: names.clone(),
             plain: plain.local_addr()?,
             encrypted: encrypted.local_addr()?,
         };
         let other = seen.clone();
         serve(plain, move |stream| talk(stream, "http", &other));
-        serve(encrypted, move |stream| secure(stream, &configs, &seen));
+        serve(encrypted, move |stream| {
+            secure(stream, &configs, &seen, &names)
+        });
         Ok(sites)
     }
 
@@ -152,10 +169,41 @@ fn serve(
     });
 }
 
-fn secure(mut stream: TcpStream, configs: &[Arc<ServerConfig>; 2], seen: &Seen) -> io::Result<()> {
+/// Il primo messaggio di chi si collega, con i cinque byte che ne dicono la lunghezza.
+fn read_start(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+    let mut start = vec![0; 5];
+    stream.read_exact(&mut start)?;
+    let length = u16::from_be_bytes([start[3], start[4]]);
+    start.resize(5 + usize::from(length), 0);
+    stream.read_exact(&mut start[5..])?;
+    Ok(start)
+}
+
+fn secure(
+    mut stream: TcpStream,
+    configs: &[Arc<ServerConfig>; 2],
+    seen: &Seen,
+    names: &Seen,
+) -> io::Result<()> {
+    let start = read_start(&mut stream)?;
+    if let Some(name) = hidden::visible_name(&start) {
+        names.lines().push(format!("visibile {name}"));
+    }
+    if let Some(mut connection) = hidden::accept(&start, &configs[0].alpn_protocols) {
+        let name = connection.server_name().unwrap_or_default();
+        names.lines().push(format!("nascosto {name}"));
+        connection.complete_io(&mut stream)?;
+        return talk(StreamOwned::new(connection, stream), "https", seen);
+    }
     let mut acceptor = Acceptor::default();
+    let mut start = &*start;
     let accepted = loop {
-        if acceptor.read_tls(&mut stream)? == 0 {
+        let count = if start.is_empty() {
+            acceptor.read_tls(&mut stream)?
+        } else {
+            acceptor.read_tls(&mut start)?
+        };
+        if count == 0 {
             return Ok(());
         }
         match acceptor.accept() {

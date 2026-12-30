@@ -16,8 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nova_net_simulator::Router;
-use nova_net_simulator::sites::Sites;
-use nova_net_simulator::{time, tls};
+use nova_net_simulator::sites::{BANK, OLD, SHOP, Sites};
+use nova_net_simulator::{hidden, time, tls};
 
 use crate::Error;
 use crate::qmp::{self, Qmp};
@@ -77,6 +77,52 @@ pub(crate) fn start_sites(directory: &Path) -> io::Result<()> {
     let mut router = Router::with_internet(ROUTER, Arc::new(move |_, port| sites.dial(port)));
     router.has_v6 = false;
     serve_then(directory, router, move |_| Some(seen.all()))
+}
+
+/// Come [`start_sites`]. Il resoconto dice chi ha potuto leggere il nome di ogni sito, compreso chi osserva il cavo.
+pub(crate) fn start_hidden(directory: &Path) -> io::Result<()> {
+    let sites = Sites::start()?;
+    let names = sites.names.clone();
+    let mut router = Router::with_internet(ROUTER, Arc::new(move |_, port| sites.dial(port)));
+    router.has_v6 = false;
+    // Nelle domande in chiaro ogni parte di un nome è separata dalle altre.
+    let watched = [SHOP, OLD, BANK].map(|name| name.split('.').next().unwrap_or(name));
+    router.watched = watched.map(|text| (text, false)).into();
+    serve_then(directory, router, move |router| {
+        let [plain, encrypted] = router.asked_names();
+        let plain = plain.iter().map(|name| format!("in chiaro {name}"));
+        let encrypted = encrypted.iter().map(|name| format!("cifrato {name}"));
+        let seen = router.watched.iter().filter(|(_, is_seen)| *is_seen);
+        let seen = seen.map(|(text, _)| format!("sul cavo {text}"));
+        Some(
+            plain
+                .chain(encrypted)
+                .chain(names.all())
+                .chain(seen)
+                .collect(),
+        )
+    })
+}
+
+/// Il nome del negozio lo ha letto solo chi ospita il sito. Gli altri due non lo nascondono, e si deve vedere: altrimenti
+/// la prova non dimostrerebbe nulla.
+pub(crate) fn check_hidden(directory: &Path) -> Result<(), Error> {
+    let report = read_report(directory)?;
+    let seen: BTreeSet<_> = report.lines().map(String::from).collect();
+    let mut expected = BTreeSet::from([
+        format!("visibile {}", hidden::PUBLIC),
+        format!("nascosto {SHOP}"),
+        format!("visibile {OLD}"),
+        format!("visibile {BANK}"),
+        "sul cavo vecchio".into(),
+        "sul cavo banca".into(),
+    ]);
+    expected.extend([SHOP, OLD, BANK].map(|name| format!("cifrato {name}")));
+    if seen == expected {
+        println!("Nome nascosto: visibile solo a chi ospita il sito");
+        return Ok(());
+    }
+    Err(format!("nomi inattesi: {seen:#?}").into())
 }
 
 /// Come [`start`], solo con indirizzi IPv4 e con il server dell'ora. L'orologio della macchina virtuale parte due ore

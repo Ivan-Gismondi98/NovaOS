@@ -11,8 +11,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
-use nova_net_client::names::{Answer, Order, State, send_answer};
-use nova_net_client::{Addresses, Error as NetworkError, Network, Stream};
+use nova_net_client::names::{Answer, Order, State, Wanted, send_answer};
+use nova_net_client::{Addresses, Error as NetworkError, Keys, Network, Stream};
 use nova_rt::CallError;
 use nova_rt::ipc::{Channel, Handle};
 use nova_service::{MAX_MESSAGE, Manager, Reply, Request, Resources, Service};
@@ -42,7 +42,7 @@ type Server = (IpAddr, String);
 enum Task {
     /// Il server scelto è un altro, o nessuno.
     Use(Option<Server>),
-    Ask(u16, String),
+    Ask(u16, String, Wanted),
 }
 
 #[derive(Debug)]
@@ -133,7 +133,7 @@ fn forward(channel: &Channel, tasks: &Sender<Task>) -> Result<(), CallError> {
         let order = Order::decode(received.kind, &buffer[..received.length]);
         let task = match order.ok_or(CallError::Argument)? {
             Order::Use(server) => Task::Use(server.map(|(address, name)| (address, name.into()))),
-            Order::Ask(id, name) => Task::Ask(id, name.into()),
+            Order::Ask(id, name, wanted) => Task::Ask(id, name.into(), wanted),
         };
         tasks.send(task).map_err(|_| CallError::Closed)?;
     }
@@ -180,10 +180,18 @@ impl Worker {
                         self.tell(&Answer::State(state(result)))
                     }
                 }
-                Task::Ask(id, name) => {
-                    let result = self.translate(&name);
+                Task::Ask(id, name, Wanted::Addresses) => {
+                    let result = self.retry(|worker| worker.translate(&name));
                     let addresses = result.iter().flatten().copied();
                     let is_told = self.tell(&Answer::Addresses(id, Addresses::new(addresses)));
+                    is_told && self.tell(&Answer::State(state(result.map(drop))))
+                }
+                Task::Ask(id, name, Wanted::Keys) => {
+                    let result = self.retry(|worker| worker.find_keys(&name));
+                    // Troppo lunghe per un messaggio: sono di un tipo che non si sa ancora usare.
+                    let keys = result.as_ref().ok();
+                    let keys = keys.map(|keys| Keys::new(keys).unwrap_or(Keys::NONE));
+                    let is_told = self.tell(&Answer::Keys(id, keys));
                     is_told && self.tell(&Answer::State(state(result.map(drop))))
                 }
             };
@@ -209,35 +217,54 @@ impl Worker {
     }
 
     /// Un server chiude le connessioni ferme: una vecchia che non funziona si riapre, una volta sola.
-    fn translate(&mut self, name: &str) -> Result<Vec<IpAddr>, Error> {
+    fn retry<T>(&mut self, ask: impl Fn(&mut Self) -> Result<T, Error>) -> Result<T, Error> {
         let was_open = self.connection.is_some();
-        match self.ask(name) {
-            Err(Error::Network) if was_open => self.ask(name),
+        match ask(self) {
+            Err(Error::Network) if was_open => ask(self),
             result => result,
         }
     }
 
-    fn ask(&mut self, name: &str) -> Result<Vec<IpAddr>, Error> {
+    /// Una domanda, su una connessione che si chiude se non va a buon fine.
+    fn ask<T>(
+        &mut self,
+        question: impl FnOnce(&mut Connection<Limited>, u16) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         if self.connection.is_none() {
             self.open()?;
         }
+        self.next = self.next.wrapping_add(1);
+        let connection = self.connection.as_mut().ok_or(Error::Network)?;
+        connection.channel().end.set(nova_rt::now() + ANSWER);
+        let result = question(connection, self.next);
+        if matches!(result, Err(error) if error != Error::Name) {
+            self.connection = None;
+        }
+        result
+    }
+
+    fn find_keys(&mut self, name: &str) -> Result<Vec<u8>, Error> {
+        match self.ask(|connection, id| connection.ask_keys(id, name)) {
+            Err(Error::Name) => Ok(Vec::new()),
+            result => result,
+        }
+    }
+
+    fn translate(&mut self, name: &str) -> Result<Vec<IpAddr>, Error> {
         let status = self.network.status().map_err(|_| Error::Network)?;
         let has_v6 = status.addresses_v6[0].is_some();
         let has_v4 = status.address.is_some();
+        if !has_v4 && !has_v6 {
+            return Err(Error::Network);
+        }
         // Prima IPv4, se la rete lo usa.
         let kinds = [(Kind::V4, has_v4), (Kind::V6, has_v6)];
         let mut found = Vec::new();
         for (kind, _) in kinds.into_iter().filter(|(_, is_used)| *is_used) {
-            self.next = self.next.wrapping_add(1);
-            let connection = self.connection.as_mut().ok_or(Error::Network)?;
-            connection.channel().end.set(nova_rt::now() + ANSWER);
-            match connection.ask(self.next, name, kind) {
+            match self.ask(|connection, id| connection.ask(id, name, kind)) {
                 Ok(addresses) => found.extend(addresses),
                 Err(Error::Name) => return Ok(Vec::new()),
-                Err(error) => {
-                    self.connection = None;
-                    return Err(error);
-                }
+                Err(error) => return Err(error),
             }
         }
         Ok(found)

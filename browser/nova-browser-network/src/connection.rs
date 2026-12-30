@@ -7,8 +7,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use nova_engine_client::{MAX_PART, Replies, Reply, WINDOW};
-use nova_tls::{Refusal, Session};
+use nova_tls::{HiddenName, Refusal, Rejection, Session};
 
+use crate::keys::Known;
 use crate::{Reason, Server, System, is_public};
 
 /// Il servizio di rete interroga fino a tre traduttori, per dieci secondi ciascuno.
@@ -25,6 +26,8 @@ pub(crate) enum Stage<S: System> {
     /// Attende il proprio turno.
     Queued,
     Resolving(S::Lookup),
+    /// Cerca le chiavi per nascondere il nome, con gli indirizzi già trovati.
+    FindingKeys(S::Lookup, VecDeque<IpAddr>),
     /// Con gli altri indirizzi da provare.
     Connecting(S::Channel, VecDeque<IpAddr>),
     Securing(S::Channel, Box<Session>),
@@ -37,6 +40,12 @@ pub(crate) struct Connection<S: System> {
     pub(crate) can_multiplex: bool,
     pub(crate) is_multiplexed: bool,
     pub(crate) stage: Stage<S>,
+    /// Le chiavi con cui nascondere il nome del sito, se ne pubblica.
+    hidden: Option<HiddenName>,
+    /// Il server ha già detto che quelle di prima erano vecchie: una seconda volta non gli si crede.
+    has_new_keys: bool,
+    /// L'ultimo indirizzo provato.
+    address: Option<IpAddr>,
     /// Inizio di questa fase.
     pub(crate) since: Instant,
     /// Ultimo passaggio di dati, e se erano in arrivo.
@@ -97,6 +106,9 @@ impl<S: System> Connection<S> {
             can_multiplex,
             is_multiplexed: false,
             stage: Stage::Queued,
+            hidden: None,
+            has_new_keys: false,
+            address: None,
             since: now,
             last: (now, false),
             checked: now,
@@ -183,6 +195,7 @@ impl<S: System> Connection<S> {
             }
             match system.connect(SocketAddr::new(address, self.server.port)) {
                 Ok(channel) => {
+                    self.address = Some(address);
                     self.enter(Stage::Connecting(channel, addresses));
                     return Ok(());
                 }
@@ -198,7 +211,7 @@ impl<S: System> Connection<S> {
             Stage::Queued => return None,
             Stage::Open(..) if self.last.1 && self.outgoing.is_empty() => return None,
             Stage::Open(..) => return Some(self.checked.max(self.last.0) + SILENCE),
-            Stage::Resolving(_) => LOOKUP,
+            Stage::Resolving(_) | Stage::FindingKeys(..) => LOOKUP,
             Stage::Connecting(_, others) if others.is_empty() => ANSWER,
             Stage::Connecting(..) => ANSWER_WITH_OTHERS,
             Stage::Securing(..) => SECURING,
@@ -220,7 +233,8 @@ impl<S: System> Connection<S> {
     pub(crate) fn step(
         &mut self,
         system: &mut S,
-        session: impl FnOnce(&str, bool) -> io::Result<Session>,
+        known: &mut Known,
+        session: impl FnOnce(&str, bool, Option<&HiddenName>) -> io::Result<Session>,
         opened: impl FnOnce(&Self),
         number: u32,
         replies: &Replies,
@@ -231,6 +245,17 @@ impl<S: System> Connection<S> {
             Stage::Resolving(lookup) => match system.addresses(lookup) {
                 Some(addresses) => {
                     let addresses = VecDeque::from(addresses?);
+                    self.find_keys(system, known, addresses)?;
+                }
+                None if is_late => return Err(Reason::Silent.into()),
+                None => return Ok(false),
+            },
+            Stage::FindingKeys(lookup, addresses) => match system.keys(lookup) {
+                // Senza sapere se il sito ha chiavi non ci si collega: chi blocca la domanda leggerebbe il nome.
+                Some(keys) => {
+                    self.hidden = HiddenName::read(&keys?);
+                    known.remember(&self.server.host, self.hidden.clone());
+                    let addresses = mem::take(addresses);
                     self.connect(system, addresses, Reason::Unknown)?;
                 }
                 None if is_late => return Err(Reason::Silent.into()),
@@ -249,9 +274,13 @@ impl<S: System> Connection<S> {
                 self.connect(system, others, reason)?;
             }
             Stage::Securing(channel, session) => {
-                let has_moved = session
-                    .exchange(channel)
-                    .map_err(|error| End::Failed(reason(&error)))?;
+                let has_moved = match session.exchange(channel) {
+                    Ok(has_moved) => has_moved,
+                    Err(error) => {
+                        self.change_keys(system, known, &error)?;
+                        return Ok(true);
+                    }
+                };
                 if session.is_ready() {
                     self.is_multiplexed = session.protocol() == Some(crate::links::MULTIPLEXED);
                     self.open(opened);
@@ -266,9 +295,54 @@ impl<S: System> Connection<S> {
         Ok(true)
     }
 
+    /// Prima di collegarsi a un sito cifrato chiede se pubblica chiavi per nasconderne il nome. Con un'altra porta le
+    /// pubblicherebbe sotto un altro nome, che nessuno usa.
+    fn find_keys(
+        &mut self,
+        system: &mut S,
+        known: &Known,
+        addresses: VecDeque<IpAddr>,
+    ) -> Result<(), End> {
+        if self.is_encrypted && self.server.port == 443 {
+            match known.find(&self.server.host) {
+                Some(hidden) => self.hidden = hidden,
+                None if addresses.is_empty() => {}
+                None => {
+                    let lookup = system.find_keys(&self.server.host)?;
+                    self.enter(Stage::FindingKeys(lookup, addresses));
+                    return Ok(());
+                }
+            }
+        }
+        self.connect(system, addresses, Reason::Unknown)
+    }
+
+    /// Dopo un errore si ricollega, una volta sola, se chi ospita il sito ha dimostrato che le chiavi sono altre o che non
+    /// nasconde più i nomi. Altrimenti la connessione finisce.
+    fn change_keys(
+        &mut self,
+        system: &mut S,
+        known: &mut Known,
+        error: &io::Error,
+    ) -> Result<(), End> {
+        let failed = End::Failed(reason(error));
+        let (Some(rejection), false, Some(address)) =
+            (Rejection::of(error), self.has_new_keys, self.address)
+        else {
+            return Err(failed);
+        };
+        self.has_new_keys = true;
+        self.hidden = match rejection {
+            Rejection::Others(keys) => Some(keys),
+            Rejection::Unsupported => None,
+        };
+        known.remember(&self.server.host, self.hidden.clone());
+        self.connect(system, VecDeque::from([address]), Reason::Silent)
+    }
+
     fn secure(
         &mut self,
-        session: impl FnOnce(&str, bool) -> io::Result<Session>,
+        session: impl FnOnce(&str, bool, Option<&HiddenName>) -> io::Result<Session>,
         opened: impl FnOnce(&Self),
     ) -> Result<bool, End> {
         if !self.is_encrypted {
@@ -276,7 +350,7 @@ impl<S: System> Connection<S> {
             return Ok(true);
         }
         // Un nome che nessun certificato può contenere.
-        let session = session(&self.server.host, self.can_multiplex)
+        let session = session(&self.server.host, self.can_multiplex, self.hidden.as_ref())
             .map_err(|_| End::Failed(Reason::Unknown))?;
         if let Stage::Connecting(channel, _) = mem::replace(&mut self.stage, Stage::Queued) {
             self.enter(Stage::Securing(channel, Box::new(session)));

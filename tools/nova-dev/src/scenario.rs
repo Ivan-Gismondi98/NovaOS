@@ -3818,6 +3818,28 @@ pub(crate) const ALL: &[Scenario] = &[
         ],
     },
     Scenario {
+        name: "browser-nome-nascosto",
+        description: "NOVA Browser nasconde il nome dei siti che lo permettono: sul cavo si legge solo quello di chi li ospita",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: false,
+        devices: Devices::Desktop(Script::BrowserHidden),
+        processor: Processor::Modern,
+        processors: 2,
+        // QEMU finisce solo se la macchina si spegne davvero.
+        exit_code: 0,
+        messages: &[
+            "Scrivania di mario",
+            "Motore pronto in",
+            "Scrivania terminata: exit code: 0",
+            "Scrivania di anna",
+            "Motore pronto in",
+            "Scrivania terminata: exit code: 11",
+            "Sistema chiuso",
+            "Spegnimento del computer",
+        ],
+    },
+    Scenario {
         name: "browser-memoria",
         description: "NOVA Browser su un computer senza memoria per il motore: non si apre, e le altre applicazioni restano",
         program: Program::Kernel,

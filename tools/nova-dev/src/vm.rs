@@ -186,6 +186,9 @@ pub(crate) fn boot(
             if matches!(script, Script::BrowserSites | Script::Craft(crafts::BRAVE)) {
                 network::start_sites(&work_dir.0)?;
             }
+            if script == Script::BrowserHidden {
+                network::start_hidden(&work_dir.0)?;
+            }
             if script == Script::NetworkTime {
                 network::start_time(&work_dir.0)?;
             }
@@ -339,6 +342,7 @@ pub(crate) fn boot(
         Devices::Desktop(Script::BrowserSites) => Some(desktop::check_browser_sites),
         Devices::Desktop(Script::BrowserFaults) => Some(desktop::check_browser_faults),
         Devices::Desktop(Script::BrowserHistory) => Some(desktop::check_browser_history),
+        Devices::Desktop(Script::BrowserHidden) => Some(desktop::check_browser_hidden),
         Devices::Desktop(Script::BrowserMemory) => Some(desktop::check_browser_memory),
         Devices::Desktop(Script::Craft(index)) => Some(desktop::CHECKS_OF_CRAFTS[index]),
         Devices::Desktop(Script::ClaudeCode) => Some(desktop::check_claude_code),
@@ -533,6 +537,7 @@ pub(crate) fn boot(
             volume::check_download(&work_dir.0)?;
             volume::check_engine_programs(&work_dir.0)?;
         }
+        Devices::Desktop(Script::BrowserHidden) => network::check_hidden(&work_dir.0)?,
         Devices::Desktop(Script::BrowserHistory) => volume::check_history(&work_dir.0)?,
         Devices::Desktop(Script::Repairs) => repairs::check_window(&work_dir.0)?,
         Devices::Desktop(Script::Heard) => sound::check_desktop(&work_dir.0)?,
@@ -893,6 +898,7 @@ fn qemu_args(
                 | Script::BrowserSites
                 | Script::BrowserFaults
                 | Script::BrowserHistory
+                | Script::BrowserHidden
                 | Script::Tools,
             ),
         ) => "2048",
@@ -1623,6 +1629,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                     | Script::Suspension(_)
                     | Script::Browser
                     | Script::BrowserSites
+                    | Script::BrowserHidden
                     | Script::Craft(crafts::BRAVE)
             )
             | Devices::Portable { .. }
@@ -1658,6 +1665,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
                         | Script::NetworkTime
                         | Script::Names
                         | Script::BrowserSites
+                        | Script::BrowserHidden
                         | Script::Craft(crafts::BRAVE)
                 )
             )

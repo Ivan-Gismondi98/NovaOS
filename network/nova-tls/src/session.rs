@@ -96,7 +96,7 @@ impl Client {
         let name = ServerName::try_from(name.to_owned())
             .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error))?;
         let mut connection =
-            ClientConnection::new(Arc::clone(&self.0), name).map_err(io::Error::other)?;
+            ClientConnection::new(Arc::clone(&self.config), name).map_err(io::Error::other)?;
         connection.set_buffer_limit(Some(MAX_WAITING));
         Ok(Session {
             connection,
