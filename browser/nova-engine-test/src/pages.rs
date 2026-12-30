@@ -389,6 +389,14 @@ fn check_controls<M: Motor>(browser: &mut Browser<M>) {
     });
     browser.send(Command::Paste("perché".into()));
     browser.wait("incolla", title("Campo: perché"));
+    for (area, text, expected) in [
+        (place(235), "due parole", "Foglio: due parole"),
+        (place(285), "ciao", "Messaggio: ciao"),
+    ] {
+        browser.click(area);
+        browser.send(Command::Paste(text.into()));
+        browser.wait("incolla in un riquadro", title(expected));
+    }
     println!("Puntatore, combinazioni di tasti, copia e incolla");
 
     browser.click(choice);

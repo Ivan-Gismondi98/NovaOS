@@ -171,7 +171,6 @@ Servono a `graphics/prototype`, che gira su Linux e nelle prove e non viene dist
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |  | https://github.com/briansmith/ring |
 | `roxmltree` | 0.21.3 | MIT OR Apache-2.0 |  | https://github.com/RazrFalcon/roxmltree |
 | `rsa` | 0.10.0 | MIT OR Apache-2.0 |  | https://github.com/RustCrypto/RSA |
-| `rsext4` | 0.9.2 | Apache-2.0 |  | https://github.com/Starry-OS/rsext4 |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT |  | https://github.com/rust-lang/rustc-hash |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |  | https://github.com/djc/rustc-version-rs |
 | `rustls` | 0.23.49 | Apache-2.0 OR ISC OR MIT |  | https://github.com/rustls/rustls |

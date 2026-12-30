@@ -184,7 +184,7 @@ In WSL2 un testo copiato o tagliato in NOVA OS si incolla in Windows, e vicevers
 - Passa solo testo, fino a 1 MiB.
 - Windows riceve subito ciò che si copia in NOVA OS. NOVA OS legge gli appunti di Windows solo quando ci si incolla qualcosa.
 - Le password copiate da RustyVault non escono.
-- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
+- Se ne occupa un PowerShell che si apre e si chiude con la finestra. Se si ferma prima, alla copia successiva ne parte un altro, e un messaggio lo dice. Fuori da WSL gli appunti restano separati, e un messaggio lo dice.
 
 La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --ignored`: usa gli appunti veri, e alla fine rimette il testo che c'era.
 

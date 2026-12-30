@@ -57,6 +57,26 @@ diff -ruN a/dom/document/document.rs b/dom/document/document.rs
              ever_had_favicon_link: Cell::new(false),
              websockets: DOMTracker::new(),
              active_media_elements: Default::default(),
+diff -ruN a/dom/document/editing.rs b/dom/document/editing.rs
+--- a/dom/document/editing.rs	2026-12-30 12:59:33.124875520 +0000
++++ b/dom/document/editing.rs	2026-12-30 12:59:33.140521522 +0000
+@@ -191,6 +191,16 @@
+                         event.mark_as_handled();
+                     }
+                 },
++                // Un riquadro modificabile, che non è un campo. Fuori da lì il comando non fa nulla.
++                ClipboardEventType::Paste
++                    if matches!(editing_context, EditingContext::Document(_)) =>
++                {
++                    if let Some(text) = clipboard_event.text_content() &&
++                        self.perform_editing_action(cx, &EditingAction::InsertText(text))
++                    {
++                        event.mark_as_handled();
++                    }
++                },
+                 ClipboardEventType::Paste => {
+                     if editing_context.has_selection_or_cursor() &&
+                         editing_context.pasting_enabled() &&
 diff -ruN a/dom/event/mouseevent.rs b/dom/event/mouseevent.rs
 --- a/dom/event/mouseevent.rs	2026-12-30 00:37:38.759175453 +0000
 +++ b/dom/event/mouseevent.rs	2026-12-30 00:37:38.889408526 +0000
