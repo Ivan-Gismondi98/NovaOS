@@ -15,16 +15,20 @@ use nova_linux_signals::{Ends, KILL, Link};
 use nova_net_client::SERVICE;
 use nova_program::startup::{Kind, send};
 use nova_rt::ipc::{Channel, Event, Handle};
+use nova_rt::pipe::{Reader, Writer};
 use nova_rt::process::{Launch, Outcome, Process, Program};
 use nova_rt::{CallError, Rights};
 use nova_terminal_client::{self as terminal, Terminal};
 
+use crate::consoles;
 use crate::files::Files;
 
 /// Numero di chi ha avviato il primo processo, che non è un programma per Linux.
 pub(crate) const OUTSIDE: u64 = 1;
 /// Processi avviati e non ancora attesi: se ne possono attendere 64 insieme.
 const MAX_CHILDREN: usize = 60;
+/// Servizio con cui un processo riceve il programma da eseguire in quelli che avvierà.
+pub(crate) const TRANSLATOR: &str = "traduttore";
 /// Il limite vero è quello di chi ha avviato l'applicazione.
 const MAX_PAGES: u64 = u64::MAX;
 /// Attesa massima perché il nuovo processo legga ognuno dei propri dati.
@@ -131,7 +135,8 @@ pub(crate) struct Processes {
     next: u64,
     /// Percorso del traduttore, da eseguire in ogni nuovo processo.
     path: Vec<u8>,
-    translator: Option<Program>,
+    /// In comune con chi ha avviato questo processo: ogni copia occuperebbe memoria del kernel.
+    pub(crate) translator: Option<Program>,
     terminal: Option<Rc<Terminal>>,
     /// Segnalato quando un altro processo invia un segnale a questo.
     inbox: Option<Rc<Event>>,
@@ -228,23 +233,38 @@ impl Processes {
         [ignored, blocked]: [u64; 2],
     ) -> Result<(), Errno> {
         let inbox = self.inbox()?;
-        if self.translator.is_none() {
-            let content = files.read_whole(&self.path)?;
-            let program = Program::from_file(&content).map_err(|_| Errno::NoMemory)?;
-            self.translator = Some(program);
-        }
-        let translator = self.translator.as_ref().ok_or(Errno::NoMemory)?;
+        let translator = translator(&mut self.translator, &self.path, files)?;
         let is_copy = matches!(content, Content::Copy(_));
         let created = Link::new(&inbox, ignored, blocked);
         let (link, ends, others) = created.map_err(|_| Errno::NoMemory)?;
         let (process, channel) = start(translator, [number, self.number], is_copy)?;
-        let added = match &self.terminal {
-            Some(terminal) => terminal.add(number, others, &process).map_err(convert),
-            None => Ok(()),
+        let terminal = self.terminal.as_deref();
+        // Una copia che trova aperto un terminale nuovo sta per usarlo al posto di quello di questo processo.
+        let console = is_copy.then(|| files.free_console()).flatten();
+        let added = match (&console, terminal) {
+            (Some((_, console)), _) => {
+                if let Some(terminal) = terminal {
+                    let _ = terminal.remove(number);
+                }
+                let member = console.reserve(self.number).map_err(convert);
+                member.and_then(|member| {
+                    let added = console.add(member, others, &process);
+                    added.map(|()| Some(member)).map_err(convert)
+                })
+            }
+            (None, Some(terminal)) => {
+                let added = terminal.add(number, others, &process);
+                added.map(|()| None).map_err(convert)
+            }
+            (None, None) => Ok(None),
         };
-        let result = added.and_then(|()| {
-            let terminal = self.terminal.as_deref();
-            give(&channel, &self.path, path, content, files, ends, terminal)
+        let result = added.and_then(|member| {
+            let member = console
+                .zip(member)
+                .map(|((path, _), member)| (path, member));
+            let files = (files, member);
+            let translator = (&self.path[..], translator);
+            give(&channel, translator, path, content, files, ends, terminal)
         });
         if let Err(error) = result {
             let _ = process.stop();
@@ -259,6 +279,37 @@ impl Processes {
         };
         self.children.push((number, state));
         Ok(())
+    }
+
+    /// Avvia il processo che segue un nuovo terminale, vedere [`consoles`]. Non è tra quelli che il programma conosce.
+    pub(crate) fn start_console(
+        &mut self,
+        files: &mut Files,
+        streams: (Reader, Writer),
+        terminal: Channel,
+    ) -> Result<(), Errno> {
+        let translator = translator(&mut self.translator, &self.path, files)?;
+        let (process, channel) = start(translator, [0; 2], false)?;
+        let service = consoles::SERVICE.as_bytes();
+        let parts = [
+            (Kind::Input, &b""[..], Some(streams.0.0)),
+            (Kind::Output, b"", Some(streams.1.0)),
+            (Kind::Service, service, Some(terminal.0)),
+            (Kind::End, b"", None),
+        ];
+        let mut parts = parts.into_iter();
+        let result =
+            parts.try_for_each(|(kind, data, handle)| send(&channel, kind, data, handle, TIMEOUT));
+        result.map_err(|_| {
+            let _ = process.stop();
+            Errno::Io
+        })
+    }
+
+    /// Da ora questo processo appartiene a un altro terminale, in cui ha un altro numero.
+    pub(crate) fn adopt(&mut self, terminal: Rc<Terminal>, number: u64) {
+        self.terminal = Some(terminal);
+        self.number = number;
     }
 
     /// Cerca i processi sospesi o ripresi. Vero se ce ne sono di nuovi.
@@ -426,6 +477,19 @@ fn copies<'a>(processes: impl Iterator<Item = &'a Process>) -> Result<Vec<Handle
         .map_err(|_| Errno::NoMemory)
 }
 
+/// Il programma da eseguire in ogni nuovo processo, letto la prima volta che serve.
+fn translator<'a>(
+    program: &'a mut Option<Program>,
+    path: &[u8],
+    files: &mut Files,
+) -> Result<&'a Program, Errno> {
+    if program.is_none() {
+        let content = files.read_whole(path)?;
+        *program = Some(Program::from_file(&content).map_err(|_| Errno::NoMemory)?);
+    }
+    program.as_ref().ok_or(Errno::NoMemory)
+}
+
 fn start(
     translator: &Program,
     arguments: [u64; 2],
@@ -452,10 +516,10 @@ fn start(
 /// Consegna al nuovo processo tutto ciò che deve avere.
 fn give(
     channel: &Channel,
-    translator: &[u8],
+    (translator, program): (&[u8], &Program),
     path: &[u8],
     content: Content<'_>,
-    files: &mut Files,
+    (files, member): (&mut Files, Option<(Vec<u8>, u64)>),
     signals: Ends,
     terminal: Option<&Terminal>,
 ) -> Result<(), Errno> {
@@ -504,11 +568,15 @@ fn give(
         let channel = terminal.share().map_err(convert)?;
         send(Kind::Service, terminal::SERVICE.as_bytes(), Some(channel.0))?;
     }
+    let rights = Rights::START | Rights::DUPLICATE | Rights::TRANSFER;
+    if let Ok(program) = program.0.duplicate(rights) {
+        send(Kind::Service, TRANSLATOR.as_bytes(), Some(program))?;
+    }
     for handle in signals {
         send(Kind::Signals, b"", Some(handle))?;
     }
     send(Kind::Directory, &files.paths.current, None)?;
-    for file in files.inheritance(is_copy)? {
+    for file in files.inheritance(is_copy, member)? {
         let mut handles = file.handles.into_iter();
         send(Kind::File, &file.data, handles.next())?;
         for handle in handles {

@@ -83,9 +83,9 @@ const MAXIMUM_OWN_PAGES: u64 = 7200;
 const OWN_SHARE: u64 = 32;
 /// Pagine che i servizi devono lasciare alla sessione.
 const SESSION_PAGES: u64 = 4000;
-/// Thread della sessione e di tutte le applicazioni: tre quarti di quelli del kernel, perché il motore delle pagine da
-/// solo ne usa circa 90. Gli altri restano ai servizi, qualunque cosa faccia l'utente.
-const SESSION_THREADS: u32 = 192;
+/// Thread della sessione e di tutte le applicazioni: tre quarti di quelli del kernel, perché VSCodium da solo ne
+/// usa più di 110. Gli altri restano ai servizi, qualunque cosa faccia l'utente.
+const SESSION_THREADS: u32 = 768;
 /// Tempo concesso ai dischi di una scheda revocata per chiudersi, prima di chiedere se fermarla comunque.
 const CLOSE_CARD_TIMEOUT: Duration = Duration::from_secs(10);
 /// Pagine che la sessione lascia alla schermata di sblocco.

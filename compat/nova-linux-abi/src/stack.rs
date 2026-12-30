@@ -27,6 +27,8 @@ pub enum Auxiliary {
     Random = 25,
     /// Indirizzo del nome del file eseguito.
     FileName = 31,
+    /// Indirizzo di [`crate::clock_library`].
+    ClockLibrary = 33,
 }
 
 /// Gli argomenti non entrano nello stack.

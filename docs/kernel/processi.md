@@ -50,7 +50,7 @@ Chi avvia un processo ne sceglie i limiti, che non possono superare i propri.
 | Thread nello stesso momento | Facoltativo, più i 32 di ogni processo, o fino a 128 se chi avvia li concede | Processo e discendenti |
 | Tempo di processore | Facoltativo, in millesimi di un processore | Processo e discendenti |
 | Urgenza | Uguale a chi avvia, in secondo piano o a riposo. In tempo reale solo se chi avvia ha il permesso | Processo e discendenti |
-| Handle e oggetti del kernel | 256 e 256 | Ogni processo |
+| Handle e oggetti del kernel | 256 e 256; 1024 e 1024 per chi può avere più di 32 thread | Ogni processo |
 
 Con un limite di thread o di tempo il processo apre un [gruppo](thread.md#gruppi), quindi non ottiene più tempo avviando altri thread o altri programmi. Superato il limite di thread, l'avvio fallisce e nient'altro cambia.
 
@@ -81,7 +81,7 @@ Un programma chiama il kernel con `int 0x80`. **L'interfaccia è provvisoria**: 
 
 ## Thread
 
-Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): oggi ne riceve 96 solo il [motore di NOVA Browser](../browser/motore.md). Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
+Un programma parte con un thread e può averne fino a 32, che condividono memoria e handle. Chi lo avvia può concedergliene fino a 128 (`CommandExt::many_threads`): il [motore di NOVA Browser](../browser/motore.md) ne riceve 112. I programmi Linux che dichiarano quanta memoria usano ne dividono 384 tra i propri processi, vedere la [decisione 0330](../decisions/0330-programmi-con-molti-thread.md). I processi che dividono le pagine con chi li avvia (`SHARE_PAGES`) possono averne quanti lui. Le scelte e i motivi sono nella [decisione 0020](../decisions/0020-thread-dei-programmi.md).
 
 - **Lo stack lo crea il kernel**, anche più grande della memoria del processo, che conta solo la parte usata. Sotto resta una pagina assente e nessuno può toglierlo prima della fine del thread.
 - **La fine si attende** con l'handle restituito all'avvio.
@@ -101,6 +101,7 @@ Un processo avviato con l'opzione `CAN_PLACE` può eseguire un programma scritto
 |---|---|
 | `PlaceMemory` | Aggiunge memoria azzerata a un indirizzo scelto dal programma, tra 64 KiB e 1 TiB. Ogni pagina si occupa al primo uso |
 | `PlacePages` | Aggiunge una parte di [pagine da condividere](memoria-condivisa.md#pagine-da-condividere) con altri processi |
+| `SealPages` | Rende definitivo il contenuto di quelle pagine, che da allora si può eseguire |
 | `ProtectMemory` | Ne cambia i permessi, fino a renderla irraggiungibile, e ne conserva il contenuto |
 | `RedirectCalls` | Fa proseguire le istruzioni `syscall` del thread in una funzione dello stesso programma, su un altro stack |
 | `InterruptProgram` | Porta il thread a una funzione, sullo stesso stack, quando è segnalato un evento o arriva un istante mentre esegue quest'area. Vedere la decisione [0162](../decisions/0162-interruzione-dei-programmi.md) |

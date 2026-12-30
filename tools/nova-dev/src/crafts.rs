@@ -34,9 +34,11 @@ enum Origin {
     NotepadRR,
     /// Un archivio con il programma, chi esegue le estensioni e i loro file.
     RSCode,
+    /// Un archivio con il programma, il motore di Chromium e i loro file.
+    VSCodium,
 }
 
-pub(crate) const CRAFTS: [Craft; 20] = [
+pub(crate) const CRAFTS: [Craft; 21] = [
     Craft {
         name: "wordcraft",
         title: "WordCraft",
@@ -218,6 +220,15 @@ pub(crate) const CRAFTS: [Craft; 20] = [
         memory: 2048,
         origin: Origin::RSCode,
     },
+    Craft {
+        name: "codium",
+        title: "VSCodium",
+        description: "Scrive programmi: Visual Studio Code senza le parti riservate di Microsoft",
+        version: "1.143.17232",
+        sha256: "ca1895aa040bd91a09c709d79eac7862d8c1aa0237fdc25b503deeb8bcd87efd",
+        memory: 4096,
+        origin: Origin::VSCodium,
+    },
 ];
 
 /// Posizioni in [`CRAFTS`].
@@ -228,6 +239,7 @@ pub(crate) const PDFCRAFT: usize = 3;
 pub(crate) const SOUNDCRAFT: usize = 14;
 pub(crate) const NOTEPADRR: usize = 18;
 pub(crate) const RSCODE: usize = 19;
+pub(crate) const VSCODIUM: usize = 20;
 
 const SOURCE: &str = "https://github.com/storytold";
 const NOTEPADRR_SOURCE: &str = "https://github.com/0xymg/notepadrr/releases/download/v1.0.3";
@@ -236,10 +248,54 @@ const RSCODE_SOURCE: &str = "https://github.com/rokartur/rscode/releases/downloa
 const RSCODE_PACKAGE: &str = "RSCode-1.151.0.6-linux-x64.tar.gz";
 /// I file di RSCode, che li cerca accanto a sé.
 const RSCODE_FILES: &str = "resources/app";
+const VSCODIUM_SOURCE: &str = "https://github.com/VSCodium/vscodium/releases/download";
+/// Ciò che non serve: chi avvia il programma su Linux, chi lo chiude in un recinto del suo kernel e chi invia a Internet
+/// le informazioni sugli errori.
+const VSCODIUM_UNUSED: [&str; 3] = ["bin", "chrome-sandbox", "chrome_crashpad_handler"];
+/// Si caricano durante l'esecuzione.
+const VSCODIUM_LOADED: [&str; 6] = [
+    "libsoftokn3.so",
+    "libfreeblpriv3.so",
+    "libnssckbi.so",
+    "libfreebl3.so",
+    // La serve chi legge la disposizione dei tasti.
+    "libxkbfile.so.1",
+    // La serve il componente del terminale interno.
+    "libutil.so.1",
+];
+/// Il programma tiene su disco ciò che prepara per disegnare solo se può vederlo in memoria mentre lo cambia, e qui non
+/// si può. NOVA OS isola già l'applicazione, e non ha i recinti del kernel di Linux. Senza `--jitless` il programma chiederebbe
+/// memoria insieme modificabile ed eseguibile, che NOVA OS vieta.
+const VSCODIUM_START: &str = "#!/bin/sh\n\
+    export SHELL=/usr/bin/bash\n\
+    exec /applicazione/codium --no-sandbox --no-zygote --disable-gpu \
+    --disable-gpu-shader-disk-cache --ozone-platform=wayland \
+    --js-flags=--jitless --force-disable-user-env \
+    --user-data-dir=/dati/codium --extensions-dir=/dati/codium-estensioni \"$@\"\n";
 /// I processi con cui WebKit mostra le pagine, che RSCode usa per le anteprime.
 const PAGES: &str = "usr/lib/x86_64-linux-gnu/webkit2gtk-4.1";
+/// Ciò che GTK cerca per le proprie finestre: come riconoscere un'immagine, e le impostazioni con i loro valori. Senza si
+/// interrompe appena ne apre una. Con il pacchetto di Ubuntu che li crea.
+const GTK_FILES: [(&str, &str); 2] = [
+    ("usr/share/mime/mime.cache", "shared-mime-info"),
+    (
+        "usr/share/glib-2.0/schemas/gschemas.compiled",
+        "libgtk-3-common",
+    ),
+];
 /// Chi non ha caratteri propri usa quelli del sistema.
 const FONTS: &str = "usr/share/fonts/truetype/dejavu";
+/// Senza queste impostazioni un programma che chiede un carattere a larghezza fissa ne riceve uno qualsiasi.
+const FONT_SETTINGS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>/usr/share/fonts</dir>
+  <cachedir>/dati/caratteri</cachedir>
+  <alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
+  <alias><family>serif</family><prefer><family>DejaVu Serif</family></prefer></alias>
+  <alias><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
+</fontconfig>
+"#;
 /// Disegna con il processore ciò che di solito fa una scheda grafica.
 const DRIVER: &str = "libvulkan_lvp.so";
 /// Il programma le carica durante l'esecuzione, quindi non risultano tra le sue.
@@ -257,7 +313,7 @@ const KEYBOARD: &str = "usr/share/X11/xkb";
 
 /// Spazio da aggiungere al disco di una macchina virtuale.
 pub(crate) const fn space(index: usize) -> u64 {
-    if index == RSCODE {
+    if index >= RSCODE {
         1500 << 20
     } else {
         700 << 20
@@ -294,6 +350,7 @@ impl Craft {
             Origin::ArtCraft => "ArtCraft Team",
             Origin::NotepadRR => "Yunus Melih Gözütok",
             Origin::RSCode => "Artur Rok",
+            Origin::VSCodium => "VSCodium",
         };
         // Le altre applicazioni suonano, ma non registrano.
         let microphone = match *name {
@@ -365,6 +422,17 @@ impl Craft {
             )?;
             return Ok(folder.join("RSCode-linux-x64"));
         }
+        if self.origin == Origin::VSCodium {
+            let title = format!("VSCodium-linux-x64-{version}.tar.gz");
+            let folder = output.join("originali").join(format!("{name}-{version}"));
+            unpack(
+                &format!("{VSCODIUM_SOURCE}/{version}/{title}"),
+                &output.join(title),
+                self.sha256,
+                &folder,
+            )?;
+            return Ok(folder);
+        }
         let title = format!("{name}-{version}-linux-x86_64");
         let archive = output.join(format!("{title}.tar.gz"));
         let folder = output.join("originali");
@@ -426,6 +494,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     }
     let program = folder.join(nova_app_manifest::PROGRAM);
     let is_rscode = craft.origin == Origin::RSCode;
+    let is_vscodium = craft.origin == Origin::VSCodium;
     let mut sources: Vec<PathBuf> = LOADED.map(linux::library).into();
     if is_rscode {
         fs::copy(original.join(name), &program)?;
@@ -448,6 +517,26 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             })?;
             sources.push(from);
         }
+    } else if is_vscodium {
+        image::execute(
+            Command::new("cp")
+                .arg("--recursive")
+                .arg("--dereference")
+                .arg(original.join("."))
+                .arg(&folder),
+        )?;
+        for name in VSCODIUM_UNUSED {
+            let path = folder.join(name);
+            if path.is_dir() {
+                fs::remove_dir_all(path)?;
+            } else {
+                fs::remove_file(path)?;
+            }
+        }
+        fs::write(&program, VSCODIUM_START)?;
+        linux::copy_shell_with_tools(&system)?;
+        sources.push(original.join(name));
+        sources.extend(VSCODIUM_LOADED.map(linux::library));
     } else {
         fs::copy(original.join("bin").join(name), &program)?;
     }
@@ -474,11 +563,28 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             .into());
         }
     }
-    sources.push(program);
+    if !is_vscodium {
+        sources.push(program);
+    }
     linux::copy_libraries(&sources, &system)?;
     let libraries = system.join("lib/x86_64-linux-gnu");
     for library in LOADED {
         fs::copy(linux::library(library), libraries.join(library))?;
+    }
+    if is_vscodium {
+        for library in VSCODIUM_LOADED {
+            fs::copy(linux::library(library), libraries.join(library))?;
+        }
+        for (file, package) in GTK_FILES {
+            let (from, to) = (Path::new("/").join(file), system.join(file));
+            if !from.exists() {
+                return Err(format!("{} assente. Installare {package}", from.display()).into());
+            }
+            fs::create_dir_all(to.parent().unwrap_or(&system))?;
+            fs::copy(from, to)?;
+        }
+        // Resta accanto al programma, che lo cerca lì.
+        fs::remove_file(libraries.join("libffmpeg.so"))?;
     }
     // Chi suona usa le descrizioni di ALSA.
     let has_sound = libraries.join("libasound.so.2").exists();
@@ -500,6 +606,11 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
                 .arg(fonts)
                 .arg(system.join("usr/share/fonts")),
         )?;
+        if is_vscodium {
+            let folder = system.join("etc/fonts");
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("fonts.conf"), FONT_SETTINGS)?;
+        }
     }
     let keyboard = Path::new("/").join(KEYBOARD);
     if !keyboard.is_dir() {
@@ -529,6 +640,16 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             )?;
         }
         conditions
+    } else if is_vscodium {
+        let conditions = output.join("originali").join(format!("{name}-condizioni"));
+        fs::create_dir_all(&conditions)?;
+        for file in ["LICENSE.txt", "ThirdPartyNotices.txt"] {
+            fs::copy(
+                original.join(RSCODE_FILES).join(file),
+                conditions.join(file),
+            )?;
+        }
+        conditions
     } else {
         original.join("share/doc").join(name)
     };
@@ -538,6 +659,17 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
         &[
             (has_sound, format!("{}/alsa.conf", linux::SOUND_FILES)),
             (needs_fonts, format!("/{FONTS}/DejaVuSans.ttf")),
+            // Il file che si copia nasce durante l'installazione da questi, e non appartiene a nessun pacchetto.
+            (
+                is_vscodium,
+                String::from("/usr/share/mime/packages/freedesktop.org.xml"),
+            ),
+            (
+                is_vscodium,
+                String::from(
+                    "/usr/share/glib-2.0/schemas/org.gtk.Settings.FileChooser.gschema.xml",
+                ),
+            ),
         ],
     )?;
     write(&folder.join("licenze.txt"), text.as_bytes())?;

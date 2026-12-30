@@ -12,7 +12,7 @@ use nova_rt::Rights;
 use nova_rt::device::Device;
 use nova_rt::ipc::{Channel, Handle, Message, wait};
 use nova_rt::memory::{Mapping, SharedMemory};
-use nova_rt::process::{Launch, Outcome, Process, Program};
+use nova_rt::process::{Launch, Limits, MANY_THREADS, Outcome, Process, Program};
 use nova_vfs::{Error as FileError, Kind, Position};
 
 use crate::drivers::Session;
@@ -32,6 +32,11 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(60));
 const LAUNCH: Launch = Launch {
     pages: 1500,
     stack_pages: 128,
+    many_threads: true,
+    limits: Limits {
+        threads: MANY_THREADS,
+        ..Limits::NONE
+    },
     ..Launch::ORDINARY
 };
 
@@ -427,6 +432,9 @@ fn check_large(client: &Client) {
     client.succeed(Request::Close { file });
 }
 
+/// Messaggi che un canale tiene in attesa.
+const STORED: usize = 8;
+
 fn limit_clients(service: &Service, client: &Client) {
     client.write("segreto", b"riservato");
     // Un client che vede solo una cartella, e solo in lettura.
@@ -467,12 +475,35 @@ fn limit_clients(service: &Service, client: &Client) {
         missing.receive(&mut [], TIMEOUT).is_err(),
         "client accettato"
     );
-    // Il servizio attende tutti i client insieme.
-    let others: [Channel; nova_rt::MAX_WAIT - 1] =
-        core::array::from_fn(|_| service.connect("", Access::READ));
-    let last = &others[others.len() - 1];
+    // Il servizio attende tutti i client insieme. Sono più degli handle di questo processo: attendono in altri canali.
+    let share = Request::Share {
+        access: Access::READ,
+        path: b"",
+    };
+    let mut stores = [const { None }; nova_rt::MAX_WAIT / STORED];
+    let mut count = 0;
+    let refusal = loop {
+        let handle = match client.exchange(share, None) {
+            (Reply::Shared, Some(handle)) => handle,
+            (reply, _) => break reply == Reply::Error(Error::Limit),
+        };
+        let store = stores[count / STORED].get_or_insert_with(|| ok(Channel::pair()));
+        count += 1;
+        let mut message = Message {
+            handles: [Some(handle), None, None, None],
+            ..Message::default()
+        };
+        ok(store[0].send(&mut message, None));
+    };
+    assert!(
+        refusal && count > nova_rt::MAX_WAIT * 9 / 10,
+        "limite errato"
+    );
+    let last = service.connect("", Access::READ);
     assert!(last.receive(&mut [], TIMEOUT).is_err(), "limite assente");
-    drop(others);
+    drop(stores);
+    // Intanto il servizio si accorge di chi se n'è andato.
+    reader.expect_content("linux.txt", FROM_LINUX);
 
     // Chi non segue il protocollo perde solo il proprio canale.
     let intruder = service.connect("", Access::ALL);
