@@ -9,22 +9,26 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use nova_desktop::Part;
 use nova_display_protocol::control::{Program, Rights};
 use nova_display_protocol::{Button, EventKind, Modifiers, Panel, Place, Request, Size};
 use nova_install_plan::{Mode, Plan, Sizes, inspect};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR};
-use nova_preferences::Preferences;
+use nova_preferences::{Applications, Preferences};
 use nova_setup::{
     BORDER, Computer, Documents, Drive, End, Existing, Fix, News, Place as Destination, Saved,
-    Setup,
+    Secrets, Setup,
 };
 use nova_ui::theme::base;
 use nova_ui::{Application as _, View};
 use nova_window_manager::{ClientId, WindowKey};
+use zeroize::Zeroizing;
 
 use crate::comune::{self, Desk, Outcome, SCREEN};
-use crate::session::{self, Picture};
+use crate::session::{self, Picture, Session};
 
+const INPUT_READY: &str = "attendi Dispositivi di input pronti: 3";
+const ENTER: (u16, &str) = (0x28, "ret");
 const NOW: Duration = Duration::ZERO;
 const MIB: u64 = (1 << 20) / SECTOR as u64;
 const SMALL: u64 = 512 * MIB;
@@ -46,6 +50,11 @@ const PROBLEMS: usize = 1;
 const STICK: u64 = 64 << 20;
 const FREE: u64 = STICK - (200 << 10);
 const LETTER: u64 = 700_001;
+/// Frase dei dati cifrati, e chiave di recupero: la stessa di `nova-setup-test` e di `tools/nova-dev`.
+const PHRASE: &str = "otto gatti sul tetto";
+const RECOVERY: &str = "7KQ2-M9XV-4TBD-R8HN-C3WF-6JYP-5GSZ";
+/// Password del primo utente.
+const PASSWORD: &str = "gelato";
 
 #[derive(Default)]
 struct World {
@@ -53,6 +62,7 @@ struct World {
     fixes: Vec<Fix>,
     saves: Vec<(usize, usize)>,
     end: Option<End>,
+    secrets: Option<Secrets>,
 }
 
 struct Fake(Rc<RefCell<World>>);
@@ -64,8 +74,13 @@ impl Computer for Fake {
         self.0.borrow_mut().news.pop_front()
     }
 
-    fn install(&mut self, number: usize, _plan: &Plan) {
+    fn recovery_key(&mut self) -> Option<Zeroizing<String>> {
+        Some(String::from(RECOVERY).into())
+    }
+
+    fn install(&mut self, number: usize, _plan: &Plan, secrets: Option<Secrets>) {
         assert_eq!(number, 1, "disco sbagliato");
+        self.0.borrow_mut().secrets = secrets;
     }
 
     fn check_documents(&mut self, number: usize) {
@@ -319,6 +334,18 @@ impl Room {
         self.settle()
     }
 
+    fn write(&mut self, text: &str) -> Outcome {
+        for letter in text.chars() {
+            self.line(&match letter {
+                ' ' => "tasti spc".into(),
+                _ => format!("tasti {letter}"),
+            });
+            self.desk.windows.text(letter);
+            self.settle()?;
+        }
+        Ok(())
+    }
+
     /// Il servizio grafico si interrompe e riparte, senza che l'assistente perda il punto a cui era arrivato.
     fn interrupt_graphics(&mut self) -> Outcome {
         let (x, y) = (SCREEN.0 as i32 - 1, 0);
@@ -367,6 +394,102 @@ pub(crate) fn install(output: &Path) -> Outcome<String> {
         return Err("il computer non si riavvia".into());
     }
     Ok(room.actions)
+}
+
+/// Installa cifrando i documenti. Poi il computer riparte dal disco, chiede la frase e lascia creare il primo utente.
+pub(crate) fn install_encrypted(output: &Path) -> Outcome<String> {
+    let mut room = Room::new(output)?;
+    let drives = vec![drive(0, SMALL, &[])?, drive(1, LARGE, &[OTHER])?];
+    // Si attende di nuovo dopo il riavvio.
+    room.line(INPUT_READY);
+    room.tell(News::Drives(drives), "Dischi esaminati: 2")?;
+    room.look("benvenuto")?;
+    room.key(0x28, "ret")?;
+    // Ogni schermata va attesa: i clic arrivano più in fretta di quanto si disegni.
+    room.look("dove")?;
+    room.click("Su tutto il disco, cancellando ciò che contiene")?;
+    room.look("tutto-il-disco")?;
+    room.click("Continua")?;
+    room.look("si-cancella")?;
+    room.click("Cifra documenti e applicazioni (sperimentale)")?;
+    room.look("cifra")?;
+    room.click("Ho capito: ciò che è elencato andrà perso")?;
+    room.look("conferma")?;
+    room.click("Continua")?;
+    room.look("frase")?;
+    room.write("corta")?;
+    room.key(0x28, "ret")?;
+    room.write("corta")?;
+    room.key(0x28, "ret")?;
+    room.look("frase-corta")?;
+    for _ in "corta".chars() {
+        room.key(0x2a, "backspace")?;
+    }
+    room.write(PHRASE)?;
+    room.key(0x2b, "tab")?;
+    for _ in "corta".chars() {
+        room.key(0x2a, "backspace")?;
+    }
+    room.write(PHRASE)?;
+    room.look("frase-scritta")?;
+    room.key(0x28, "ret")?;
+    room.look("chiave")?;
+    room.click("L'ho copiata")?;
+    room.look("riscrivi")?;
+    let copy = RECOVERY.replace('-', "").to_lowercase();
+    let (first, last) = copy.split_at(copy.len() - 1);
+    room.write(first)?;
+    room.key(0x28, "ret")?;
+    room.look("chiave-sbagliata")?;
+    room.write(last)?;
+    room.key(0x28, "ret")?;
+    let secrets = room.world.borrow_mut().secrets.take();
+    let secrets = secrets.ok_or("i dati non si cifrano")?;
+    if (&**secrets.phrase, &**secrets.recovery) != (PHRASE, RECOVERY) {
+        return Err("frase o chiave diverse da quelle scritte".into());
+    }
+    room.line("con-calma");
+    room.tell(News::Installed([1, 0, 0]), "NOVA OS installato: 1.0.0")?;
+    room.look("installato")?;
+    room.click("Riavvia")?;
+    let mut actions = room.actions;
+
+    actions += "puntatore-al-centro\n";
+    actions += &format!("{INPUT_READY}\n");
+    let mut locked = Session::start_at_phrase("accensione", PHRASE, output.into())?;
+    let session = &mut locked;
+    session.look("frase")?;
+    session.write("sette gatti")?;
+    session.key(ENTER)?;
+    session.look("errata")?;
+    session.write(PHRASE)?;
+    session.key(ENTER)?;
+    // Con i dati aperti il sistema ricomincia, e con esso lo schermo.
+    actions += &locked.end_at_phrase()?;
+
+    actions += "puntatore-al-centro\n";
+    let mut mario = Session::start_at_login("primo", None, output.into())?;
+    let session = &mut mario;
+    session.look("benvenuto")?;
+    session.write("mario")?;
+    session.key(ENTER)?;
+    session.write(PASSWORD)?;
+    session.key(ENTER)?;
+    session.write(PASSWORD)?;
+    session.key(ENTER)?;
+    let mut applications = Applications::initial();
+    applications.arrange(&["impostazioni".into()]);
+    session.enter("mario", Some(PASSWORD), "", applications)?;
+    session.look("scrivania")?;
+    session.click(Part::Bar, session.name)?;
+    session.look("utente")?;
+    session.click(Part::Menu, "Esci")?;
+    actions += &mario.end(nova_desktop::End::LogOut)?.0;
+
+    let mut last = Session::start_at_login("ultimo", Some(("", "")), output.into())?;
+    last.look("accesso")?;
+    last.click_guard("Spegni")?;
+    Ok(actions + &last.end_at_login()?)
 }
 
 /// Come sopra, con la sola tastiera e ascoltando il lettore dello schermo.

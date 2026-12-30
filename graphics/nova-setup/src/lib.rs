@@ -24,4 +24,4 @@ pub use save::{Place, Saved};
 pub use secrets::Secrets;
 pub use setup::{BORDER, Computer, Drive, End, Failure, News, Setup};
 #[cfg(target_os = "nova")]
-pub use system::{Options, run};
+pub use system::{Options, new_recovery_key, run};

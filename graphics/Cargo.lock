@@ -1531,6 +1531,7 @@ dependencies = [
  "rusty-store",
  "rusty-terminal",
  "rusty-vault",
+ "zeroize",
 ]
 
 [[package]]

@@ -46,6 +46,13 @@ const MAX_NAME: usize = 96;
 pub struct Options {
     /// Lo stesso disegno su ogni processore, ma più lento: serve alle prove.
     pub portable: bool,
+    /// Chiave di recupero dei dati cifrati. Solo le prove ne usano una già nota.
+    pub recovery_key: fn() -> Option<Zeroizing<String>>,
+}
+
+/// Una chiave di recupero diversa ogni volta.
+pub fn new_recovery_key() -> Option<Zeroizing<String>> {
+    nova_encrypted_volume::new_recovery_key(random).ok()
 }
 
 macro_rules! log {
@@ -91,6 +98,7 @@ enum Order {
 struct System {
     orders: Sender<Order>,
     news: Receiver<News>,
+    recovery_key: fn() -> Option<Zeroizing<String>>,
 }
 
 impl System {
@@ -113,7 +121,7 @@ impl Computer for System {
     }
 
     fn recovery_key(&mut self) -> Option<Zeroizing<String>> {
-        nova_encrypted_volume::new_recovery_key(random).ok()
+        (self.recovery_key)()
     }
 
     fn install(&mut self, number: usize, plan: &Plan, secrets: Option<Secrets>) {
@@ -158,7 +166,11 @@ pub fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
     thread::Builder::new()
         .stack_size(STACK)
         .spawn(move || work(&owner, &received, &sender))?;
-    let mut setup = Setup::new(Box::new(System { orders, news }));
+    let mut setup = Setup::new(Box::new(System {
+        orders,
+        news,
+        recovery_key: options.recovery_key,
+    }));
     let place = nova_ui::Center { border: BORDER };
     let mut connect = || {
         let end = Instant::now() + DISPLAY_LIMIT;

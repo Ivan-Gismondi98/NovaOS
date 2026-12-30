@@ -258,8 +258,11 @@ fn install(
     };
     let plan = Plan::new(found, Mode::WholeDisk, &sizes, identifier).map_err(Problem::Plan)?;
     let folders: Vec<_> = folders.iter().map(String::as_str).collect();
-    nova_installer::install(disk, &plan, source, &folders, content, now, show)
-        .map_err(Problem::Install)
+    let data = nova_installer::Data {
+        folders: &folders,
+        encryption: None,
+    };
+    nova_installer::install(disk, &plan, source, data, content, now, show).map_err(Problem::Install)
 }
 
 fn identifier() -> Guid {
