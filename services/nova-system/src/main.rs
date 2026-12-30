@@ -26,6 +26,7 @@ mod known;
 mod lock;
 mod login;
 mod look;
+mod phrase;
 mod programs;
 mod services;
 mod session;
@@ -68,7 +69,7 @@ use look::Look;
 use services::{Services, SoundAnswer};
 use session::{Launch, Session};
 use slots::{Disk, Slots};
-use volumes::Volumes;
+use volumes::{Key, Volumes};
 
 /// Byte di una pagina.
 const PAGE: u64 = 4096;
@@ -219,16 +220,23 @@ extern "C" fn start(_: u64, _: u64, channel: u64) -> ! {
     };
     let mut failures = Failures::default();
     let mut action = STARTED;
+    let mut key = None;
     loop {
         let started = nova_rt::now();
         let mut is_trial = false;
-        let problem = match run(&resources, action, &mut is_trial) {
-            Ok(end) => {
+        let problem = match run(&resources, action, &mut is_trial, key.take()) {
+            Ok(End::Unlocked(found)) => {
+                // Da capo, questa volta con i dati: i servizi avviati per chiederla sono già chiusi.
+                key = Some(found);
+                continue;
+            }
+            Ok(End::Closed) => {
                 log!("Sistema chiuso");
-                nova_rt::exit(match end {
-                    End::Closed => 0,
-                    End::Restart => system::RESTART_CODE,
-                })
+                nova_rt::exit(0)
+            }
+            Ok(End::Restart) => {
+                log!("Sistema chiuso");
+                nova_rt::exit(system::RESTART_CODE)
             }
             Err(problem) => problem,
         };
@@ -256,14 +264,22 @@ const STARTED: &str = "sistema-avviato";
 enum End {
     Closed,
     Restart,
+    /// La frase dei dati cifrati è giusta.
+    Unlocked(Key),
 }
 
 /// Avvia tutto e gestisce le sessioni, una alla volta. `action` è l'operazione da registrare.
 /// All'uscita i componenti si chiudono nell'ordine inverso, così le modifiche ai file raggiungono il
 /// disco. `is_trial` resta vero finché la versione del sistema non ha superato la prova.
-fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Result<End, Problem> {
+fn run(
+    resources: &Resources,
+    action: &'static str,
+    is_trial: &mut bool,
+    key: Option<Key>,
+) -> Result<End, Problem> {
     let own = (resources.pages / OWN_SHARE).clamp(MINIMUM_OWN_PAGES, MAXIMUM_OWN_PAGES);
-    let used = own + DEVICE_PAGES + volumes::PAGES;
+    let vault = key.as_ref().map_or(0, |_| volumes::VAULT_PAGES);
+    let used = own + DEVICE_PAGES + volumes::PAGES + vault;
     let pages = resources.pages.saturating_sub(used);
     let mut devices = Devices::start(resources)?;
     // Un controller USB può arrivare in seguito.
@@ -303,7 +319,10 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         system_volume,
         data_volume,
         resources.seal,
+        key.as_ref(),
     )?;
+    drop(key);
+    let is_locked = volumes.is_locked;
     let limit = pages.saturating_sub(SESSION_PAGES);
     let clock = resources.machine.as_ref().map(|machine| {
         let rights = Rights::WRITE | Rights::FOCUS | Rights::TRANSFER | Rights::DUPLICATE;
@@ -318,7 +337,11 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
     };
     let mut services = Services::start(resources, &base, limit)?;
     services.audit.record(action, "sistema", Outcome::Success);
-    let (known_cards, is_unreadable) = KnownCards::load(&base.volumes);
+    let (known_cards, is_unreadable) = if is_locked {
+        (KnownCards::default(), false)
+    } else {
+        KnownCards::load(&base.volumes)
+    };
     let mut system = System {
         pages: pages.saturating_sub(services.pages),
         resources,
@@ -331,6 +354,13 @@ fn run(resources: &Resources, action: &'static str, is_trial: &mut bool) -> Resu
         known_cards,
         sounds_session: None,
     };
+    if is_locked {
+        return Ok(match phrase::ask(&mut system, data_volume)? {
+            phrase::Answer::Open(key) => End::Unlocked(key),
+            phrase::Answer::Restart => End::Restart,
+            phrase::Answer::ShutDown => End::Closed,
+        });
+    }
     if is_unreadable {
         let audit = &mut system.services.audit;
         audit.record("schede-illeggibili", "sistema", Outcome::Failure);

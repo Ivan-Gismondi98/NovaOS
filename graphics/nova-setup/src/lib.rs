@@ -11,6 +11,7 @@
 
 mod repair;
 mod save;
+mod secrets;
 mod setup;
 #[cfg(target_os = "nova")]
 mod system;
@@ -20,6 +21,7 @@ mod view;
 pub use nova_install_plan as plan;
 pub use repair::{Documents, Existing, Fix, Trouble};
 pub use save::{Place, Saved};
+pub use secrets::Secrets;
 pub use setup::{BORDER, Computer, Drive, End, Failure, News, Setup};
 #[cfg(target_os = "nova")]
-pub use system::{Options, run};
+pub use system::{Options, new_recovery_key, run};

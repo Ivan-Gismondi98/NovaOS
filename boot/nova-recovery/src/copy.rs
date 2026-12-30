@@ -82,6 +82,7 @@ pub fn save_documents<S: Disk, T: Disk>(
     now: Now,
     show: &mut dyn FnMut(u64),
 ) -> Result<Saved, Error> {
+    report.data()?;
     let mut area = Area::new(target, destination.partition);
     let is_ext4 = nova_filesystem::is_present(&mut &mut area).map_err(refused)?;
     if is_ext4 {
@@ -120,7 +121,7 @@ fn copy<S: Disk>(
     let folder = files.create(root, partial_name, Kind::Directory);
     let folder = folder.map_err(refused)?.node;
 
-    let mut area = Area::read_only(source, report.parts.data);
+    let mut area = Area::read_only(source, report.data()?);
     let rescued = nova_ext4_check::rescue_folder(
         &mut &mut area,
         HOMES.as_bytes(),

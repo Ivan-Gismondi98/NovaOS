@@ -73,6 +73,7 @@ nova-wifi-protocol = { path = "../../network/nova-wifi-protocol" }
 nova-vfs = { path = "../../storage/nova-vfs" }
 nova-window-manager = { path = "../nova-window-manager" }
 png = "=0.18.1"
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 rusty-disks = { path = "../rusty-disks" }
 rusty-photos = { path = "../rusty-photos" }
 rusty-files = { path = "../rusty-files" }

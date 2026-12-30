@@ -616,9 +616,14 @@ impl Services {
         let mut audit = Audit::new();
         let mut refuse = |name: &str| audit.record("servizio-escluso", name, Outcome::Failure);
 
-        forget_vpn(base);
+        if !base.volumes.is_locked {
+            forget_vpn(base);
+        }
         let mut folder = open(base)?;
-        let texts = read_declarations(folder.as_mut(), &mut refuse)?;
+        let mut texts = read_declarations(folder.as_mut(), &mut refuse)?;
+        if base.volumes.is_locked {
+            keep_for_phrase(&mut texts);
+        }
         let mut declarations = Vec::new();
         let mut report = Vec::new();
         let mut note = |name: &str, state| {
@@ -1298,6 +1303,29 @@ fn read_declarations(
         }
     }
     Ok(texts)
+}
+
+/// Lascia solo i servizi che servono a chiedere la frase dei dati cifrati: lo schermo e ciò da cui dipende, se non usa
+/// cartelle dei dati.
+fn keep_for_phrase(texts: &mut Vec<(String, String)>) {
+    let mut wanted = Vec::from([String::from(nova_display_client::SERVICE)]);
+    let mut kept = Vec::new();
+    while let Some(name) = wanted.pop() {
+        let Some(index) = texts.iter().position(|(found, _)| *found == name) else {
+            continue;
+        };
+        let (name, text) = texts.swap_remove(index);
+        let Ok(declaration) = Declaration::parse(&name, &text) else {
+            continue;
+        };
+        if !(declaration.folders.iter()).all(|(_, path)| crate::Volumes::is_of_system(path)) {
+            continue;
+        }
+        let others = declaration.definition.dependencies();
+        wanted.extend(others.map(|other| String::from(other.name)));
+        kept.push((name, text));
+    }
+    *texts = kept;
 }
 
 /// Nomi dei servizi, in ordine alfabetico: quello del disco può cambiare.

@@ -5,6 +5,7 @@ use std::process::exit;
 use std::time::Duration;
 
 use nova_display_client::Door;
+use nova_file_protocol::owner::Locked;
 use nova_identity_client::{
     Error, Identity, Refusal as Refused, Reply, Request as Question, Ticket,
 };
@@ -18,7 +19,8 @@ const NOW: Option<Duration> = Some(Duration::ZERO);
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(10));
 
 struct System {
-    identity: Identity,
+    /// Assente finché i dati sono cifrati.
+    identity: Option<Identity>,
     /// Verso chi avvia il sistema.
     system: Channel,
     /// La richiesta non è partita.
@@ -41,7 +43,7 @@ pub fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
     };
     let door = Door(service(nova_display_client::SERVICE)?);
     let system = System {
-        identity: Identity(service(nova_identity_client::SERVICE)?),
+        identity: service(nova_identity_client::SERVICE).ok().map(Identity),
         system: service(system::SERVICE)?,
         failure: None,
         asked: options.asked,
@@ -58,6 +60,9 @@ impl System {
         let mut data = [0; system::MAX_USER];
         let failed = |error| format!("programma iniziale: {error:?}");
         let received = self.system.receive(&mut data, TIMEOUT).map_err(failed)?;
+        if (received.protocol, received.kind) == (system::PROTOCOL, system::ASK_PHRASE) {
+            return Ok(Purpose::OpenData);
+        }
         let is_known = (received.protocol, received.kind) == (system::PROTOCOL, system::LOG_IN);
         if !is_known {
             return Err("programma iniziale: richiesta sconosciuta".into());
@@ -66,10 +71,32 @@ impl System {
         if !name.is_empty() {
             return Ok(Purpose::Unlock(name.into()));
         }
-        match self.identity.ask(&Question::Status, TIMEOUT) {
+        let identity = self
+            .identity
+            .as_ref()
+            .ok_or("servizio delle identità assente")?;
+        match identity.ask(&Question::Status, TIMEOUT) {
             Ok((Reply::Answer(true), _)) => Ok(Purpose::LogIn),
             Ok((Reply::Answer(false), _)) => Ok(Purpose::SetUp),
             other => Err(format!("servizio delle identità: {other:?}")),
+        }
+    }
+
+    /// Esito della frase. Se è giusta chi avvia il sistema chiude questo programma.
+    fn phrase_answer(&self) -> Option<Result<(), Refusal>> {
+        let mut result = [0];
+        match self.system.receive(&mut result, NOW) {
+            Err(CallError::TimedOut) => None,
+            Ok(received) if received.kind == system::PHRASE_CHECKED => {
+                Some(match (result[0], Locked::from_byte(result[0])) {
+                    (0, _) => Ok(()),
+                    (_, Some(Locked::Secret)) => Err(Refusal::Phrase),
+                    (_, Some(Locked::Damaged | Locked::Unsupported)) => Err(Refusal::Damaged),
+                    (_, Some(Locked::Memory)) => Err(Refusal::Memory),
+                    _ => Err(Refusal::Unavailable),
+                })
+            }
+            _ => exit(1),
         }
     }
 
@@ -90,11 +117,23 @@ impl Accounts for System {
     fn ask(&mut self, request: Request<'_>) {
         (self.asked)(request);
         let question = match request {
+            Request::OpenData { phrase } => {
+                let mut message = Message {
+                    protocol: system::PROTOCOL,
+                    kind: system::PHRASE,
+                    data: phrase.as_bytes(),
+                    ..Message::default()
+                };
+                let is_sent = self.system.send(&mut message, TIMEOUT).is_ok();
+                self.failure = (!is_sent).then_some(Refusal::Unavailable);
+                return;
+            }
             Request::SetUp { name, password } => Question::SetUp { name, password },
             Request::LogIn { name, password } => Question::LogIn { name, password },
             Request::Guest => Question::LogInAsGuest,
         };
-        let is_sent = self.identity.send(&question, TIMEOUT).is_ok();
+        let identity = self.identity.as_ref();
+        let is_sent = identity.is_some_and(|identity| identity.send(&question, TIMEOUT).is_ok());
         self.failure = (!is_sent).then_some(Refusal::Unavailable);
     }
 
@@ -102,7 +141,10 @@ impl Accounts for System {
         if let Some(failure) = self.failure.take() {
             return Some(Err(failure));
         }
-        let refusal = match self.identity.receive(NOW) {
+        let Some(identity) = &self.identity else {
+            return self.phrase_answer();
+        };
+        let refusal = match identity.receive(NOW) {
             Err(Error::Call(CallError::TimedOut)) => return None,
             Ok((Reply::Ticket(Ticket(ticket)), _)) => self.finish(system::OPEN_SESSION, &ticket),
             // Il servizio si è interrotto, e questo canale con lui: chi avvia il sistema ne darà un altro.

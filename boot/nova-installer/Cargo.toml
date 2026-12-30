@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 nova-boot-slots = { path = "../nova-boot-slots" }
 nova-disk-format = { path = "../../storage/nova-disk-format" }
+nova-encrypted-volume = { path = "../../storage/nova-encrypted-volume" }
 nova-filesystem = { path = "../../storage/nova-filesystem" }
 nova-install-plan = { path = "../nova-install-plan" }
 nova-package = { path = "../../applications/nova-package" }

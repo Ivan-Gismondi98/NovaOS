@@ -503,3 +503,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0354](0354-disco-cifrato-luks2.md) | Disco cifrato nel formato LUKS2 | Piano approvato, dettagli da rivedere |
 | [0355](0355-chiave-del-disco-in-un-processo.md) | La chiave del disco in un processo a parte | Piano approvato, dettagli da rivedere |
 | [0356](0356-pagine-gia-usate.md) | Le pagine già usate si riassegnano per prime | Da rivedere |
+| [0357](0357-installazione-cifrata.md) | Installazione con i dati cifrati e frase all'accensione | Piano approvato, dettagli da rivedere |
