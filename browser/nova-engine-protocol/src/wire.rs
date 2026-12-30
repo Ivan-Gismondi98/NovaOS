@@ -6,7 +6,7 @@ use crate::{
     Answer, Area, Button, Choice, Command, Cursor, Event, Header, Key, MAX_ADDRESS, MAX_CHOICE,
     MAX_CHOICES, MAX_CLIPBOARD, MAX_COOKIES, MAX_FOUND, MAX_HEADER, MAX_HEADERS, MAX_HOST,
     MAX_LENGTH, MAX_PART, MAX_SITES, MAX_TEXT, Modifiers, OWN_TABS, Point, Question, Reply,
-    Request, SCALES, Site, Size, Step, Traces, WINDOW, ZOOMS,
+    Request, SCALES, SOUND_FRAME, Site, Size, Step, Traces, WINDOW, ZOOMS,
 };
 
 const HEAD: usize = 5;
@@ -86,6 +86,10 @@ impl Writer {
     }
 
     fn long(&mut self, number: u32) {
+        self.0.extend(number.to_le_bytes());
+    }
+
+    fn huge(&mut self, number: u64) {
         self.0.extend(number.to_le_bytes());
     }
 
@@ -280,6 +284,10 @@ impl Reader<'_> {
 
     fn long(&mut self) -> Option<u32> {
         self.take().map(u32::from_le_bytes)
+    }
+
+    fn huge(&mut self) -> Option<u64> {
+        self.take().map(u64::from_le_bytes)
     }
 
     fn flag(&mut self) -> Option<bool> {
@@ -619,6 +627,11 @@ impl Message for Command {
                 35
             }
             Self::Finish => 36,
+            Self::Heard(sound, count) => {
+                writer.long(*sound);
+                writer.huge(*count);
+                37
+            }
             Self::Download(number, is_wanted) => {
                 writer.long(*number);
                 writer.flags(&[*is_wanted]);
@@ -693,6 +706,7 @@ impl Message for Command {
             34 => Self::Restore(reader.text(MAX_COOKIES)?),
             35 => Self::Programs(reader.bytes(MAX_PART)?),
             36 => Self::Finish,
+            37 => Self::Heard(reader.long()?, reader.huge()?),
             _ => return None,
         })
     }
@@ -842,6 +856,15 @@ impl Message for Event {
                 writer.bytes(part, MAX_PART)?;
                 28
             }
+            Self::Sound(sound, part) => {
+                writer.long(*sound);
+                writer.bytes(part, MAX_PART)?;
+                29
+            }
+            Self::Hush(sound) => {
+                writer.long(*sound);
+                30
+            }
         })
     }
 
@@ -918,6 +941,15 @@ impl Message for Event {
                 passing: reader.text(MAX_COOKIES)?,
             },
             28 => Self::Programs(reader.bytes(MAX_PART)?),
+            29 => {
+                let sound = reader.long()?;
+                let part = reader.bytes(MAX_PART)?;
+                Self::Sound(
+                    sound,
+                    Some(part).filter(|part| part.len().is_multiple_of(SOUND_FRAME))?,
+                )
+            }
+            30 => Self::Hush(reader.long()?),
             _ => return None,
         })
     }

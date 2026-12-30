@@ -10,9 +10,11 @@
 mod cookies;
 mod downloads;
 mod drawing;
+mod film;
 mod find;
 mod fonts;
 mod input;
+mod media;
 mod network;
 mod output;
 mod page;
@@ -57,6 +59,9 @@ const DATA: StorageType = StorageType::Local.union(StorageType::Session);
 
 /// Le funzioni che i siti danno per scontate e che Servo 0.9 non ha: animazioni e lavori a tempo perso.
 const MISSING: &str = include_str!("mancanze.js");
+
+/// I film che la pagina consegna a tratti, come fa YouTube.
+const FILM: &str = include_str!("film.js");
 
 /// Servo 0.9 mostra una notifica solo quando arriva una sua immagine: chi non ne ha ne riceve una vuota, che non si vede.
 const NOTIFICATIONS: &str = r#"
@@ -124,6 +129,7 @@ fn read_commands(sender: &Sender<Signal>, network: &Network, downloads: &Downloa
             Ok(Command::Link(connection, reply)) => network.receive(connection, reply),
             // Servono prima del primo disegno.
             Ok(Command::Programs(part)) => programs::receive(&part),
+            Ok(Command::Heard(sound, count)) => media::hear(sound, count),
             Ok(Command::Download(number, is_wanted)) => downloads.answer(number, is_wanted),
             Ok(command) => {
                 let _ = sender.send(Signal::Command(command));
@@ -203,6 +209,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(reason) = programs::connect() {
         eprintln!("{reason}");
     }
+    // Il primo che si presenta resta: Servo ha solo il proprio, che non riproduce nulla.
+    media::prepare(output.clone());
     let servo = ServoBuilder::default()
         .preferences(preferences())
         .event_loop_waker(Box::new(Waker(sender)))
@@ -211,6 +219,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Le richieste che non sono di una scheda.
     servo.set_delegate(Rc::new(Page::new(FIRST_TAB, shared.clone())));
     let scripts = Rc::new(UserContentManager::new(&servo));
+    // Prima degli altri: prende le funzioni preparate da `film.rs`.
+    let _ = script::nova::PREPARE.set(film::define);
+    scripts.add_script(Rc::new(UserScript::from(FILM)));
     scripts.add_script(Rc::new(UserScript::from(NOTIFICATIONS)));
     scripts.add_script(Rc::new(UserScript::from(MISSING)));
     let readying = Readying::begin(&servo, &canvas);

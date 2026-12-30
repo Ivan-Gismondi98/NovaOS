@@ -152,7 +152,8 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         "linux-shell" => check_files(info, Behavior::RunLinuxShell),
         "linux-terminale" => check_files(info, Behavior::RunLinuxTerminal),
         "linux-thread" => check_files(info, Behavior::RunLinuxThreads),
-        "volumi" | "settori-grandi" => check_volumes(info),
+        "volumi" | "settori-grandi" => check_volumes(info, Behavior::UseVolumes),
+        "disco-cifrato" => check_volumes(info, Behavior::UseEncryptedVolume),
         "sistema" => check_system(info),
         "identita"
         | "finestre"
@@ -241,6 +242,7 @@ pub(crate) fn run(name: &str, info: &BootInfo<'_>) -> ! {
         | "terminale"
         | "browser"
         | "browser-siti"
+        | "browser-video"
         | "browser-guasti"
         | "browser-cronologia"
         | "browser-memoria"
@@ -2100,7 +2102,7 @@ fn check_linux_network(info: &BootInfo<'_>) {
 }
 
 /// Partizioni usate tramite il gestore dei volumi.
-fn check_volumes(info: &BootInfo<'_>) {
+fn check_volumes(info: &BootInfo<'_>, behavior: Behavior) {
     let [disk] = disks();
     let [manager, driver, storage, volumes, faulty] =
         ["dispositivi", "driver-disco", "file", "volumi", "programma"]
@@ -2110,8 +2112,8 @@ fn check_volumes(info: &BootInfo<'_>) {
     send(&near, 0, &[], [volumes, faulty]);
     let test = Setup {
         capability: Some(capability(Object::Endpoint(far))),
-        pages: 30 * PROCESS_PAGES,
-        ..Setup::new(module(info, "programma"), Behavior::UseVolumes, 0)
+        pages: 45 * PROCESS_PAGES,
+        ..Setup::new(module(info, "programma"), behavior, 0)
     }
     .start();
     expect_success(&test, "gestore dei volumi");

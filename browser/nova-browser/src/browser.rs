@@ -1152,8 +1152,8 @@ impl Browser {
             Event::Downloaded(number, is_complete) => self.downloads.finish(number, is_complete),
             // Restano a chi legge i messaggi.
             Event::Tab(_) | Event::Closed => {}
-            // Resta a chi ha la rete.
-            Event::Link(..) => {}
+            // Restano a chi ha la rete e a chi riproduce i suoni.
+            Event::Link(..) | Event::Sound(..) | Event::Hush(_) => {}
             Event::Ready => {
                 self.is_ready = true;
                 if let Some(start) = self.started {

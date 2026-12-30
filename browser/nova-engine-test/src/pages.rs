@@ -149,6 +149,8 @@ impl<M: Motor> Browser<M> {
             | Event::Loading
             | Event::Visit(_)
             | Event::Link(..)
+            | Event::Sound(..)
+            | Event::Hush(_)
             | Event::Found(..) => {}
         }
         true

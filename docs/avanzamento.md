@@ -430,6 +430,8 @@ Peso 8, in corso.
 - QEMU, `browser`: testo cercato in una pagina
 - QEMU, `browser`: pagine ingrandite e rimpicciolite
 - QEMU, `browser-siti`: file scaricati dai siti e salvati dove vuole l'utente
+- QEMU, `browser-video`: audio e video nei formati liberi
+- QEMU, `browser-video`: film consegnati a tratti dalla pagina, come fa YouTube
 - QEMU, `browser-cronologia`: cronologia conservata e cifrata, con ricerca ed eliminazione per pagina, sito o periodo
 - da fare: Web Shield
 - da fare: siti reali provati
@@ -460,7 +462,8 @@ Peso 4, non iniziata.
 - QEMU, `arm64-processori`: memoria, interrupt e più processori
 - QEMU, `arm64-isolamento`: programmi isolati, chiamate di sistema e difese dall'esecuzione speculativa
 - da fare: interrupt dei dispositivi, sospensione e core di tipo diverso
-- da fare: driver
+- QEMU, `arm64-driver`: driver
+- da fare: isolamento dei dispositivi con SMMU
 - da fare: programmi per Linux su ARM64
 - da fare: sistema completo in emulazione
 - da fare: prove su dispositivi fisici

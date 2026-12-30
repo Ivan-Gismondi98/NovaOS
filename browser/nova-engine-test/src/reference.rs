@@ -30,8 +30,10 @@ pub(crate) fn run() {
         panic!("uso: nova-engine-test <motore> <immagine>");
     };
     let size = Size::new(640, 480).unwrap();
-    let mut motor =
-        Local::start(Path::new(&program), size, |replies| Ok(no_network(replies))).unwrap();
+    let mut motor = Local::start(Path::new(&program), "Europe/Rome", size, |replies| {
+        Ok(no_network(replies))
+    })
+    .unwrap();
     assert_eq!(motor.next(LIMIT).unwrap(), Some(Event::Ready));
     let seen = check(motor);
     println!("Prima pagina in {:?}", seen.first);

@@ -28,6 +28,7 @@ Si eseguono insieme tanti bersagli quanti sono i processori. Il seme, mostrato a
 | Bersaglio | Che cosa legge |
 |---|---|
 | `partizioni`, `fat`, `exfat`, `ntfs` | Tabelle delle partizioni e dischi esterni |
+| `volume-cifrato` | Intestazione di un [disco cifrato](../storage/volumi-cifrati.md) |
 | `fat-scrittura`, `exfat-scrittura` | Dischi esterni, modificandoli |
 | `ext4-lettura`, `ext4-scrittura` | Dischi del sistema, anche modificandoli |
 | `ext4-riparazione` | Dischi del sistema danneggiati, da controllare e correggere |

@@ -42,7 +42,7 @@ Sotto ogni risposta la pagina dice che cosa è stato letto. Cestino, file nascos
 
 Con il permesso «Domande precedenti» il computer ne ricorda venti. Si vedono in fondo alla pagina, anche ad AI spenta, e si cancellano una alla volta o tutte insieme.
 
-![Impostazioni di NOVA OS, pagina Intelligenza artificiale: i permessi per documenti e domande precedenti sono accesi, e sotto c'è la domanda ricordata](../design/prototipo/nova-os-intelligenza-permessi.jpg)
+![Impostazioni di NOVA OS, pagina Intelligenza artificiale: i permessi per documenti e domande precedenti sono accesi, finché non si tolgono](../design/prototipo/nova-os-intelligenza-permessi.jpg)
 
 *Schermata reale in QEMU, con il modello minuscolo delle prove.*
 

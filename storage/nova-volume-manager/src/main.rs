@@ -17,10 +17,10 @@ macro_rules! log {
 }
 
 mod external;
+mod vault;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
 use core::cell::RefCell;
 use core::fmt;
 use core::iter;
@@ -40,12 +40,14 @@ use nova_sealed_volume::Seal;
 use nova_volumes::external::Losses;
 use nova_volumes::{
     ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSE_CARD, CLOSED, Catalog,
-    DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN,
-    MAX_SOURCES, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase, REFUSED, Refusal,
-    SET_PROGRAM, VOLUME,
+    DISK_LOST, DISK_READY, END, Ended, Id, LIST, LOCK, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS,
+    MAX_OPEN, MAX_SOURCES, MAX_UNLOCKED, OPEN, OPENED, OpenRequest, PROTECT, PROTOCOL, Phase,
+    REFUSED, Refusal, SET_PROGRAM, UNLOCK, VOLUME,
 };
 
 use external::{Client, Source};
+use vault::Vault;
+use zeroize::Zeroizing;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -61,12 +63,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Tempo concesso a un driver per consegnare un disco già pronto.
 const TAKE_TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
     let Some(owner) = Handle::from_raw(owner).map(Channel) else {
@@ -81,6 +78,7 @@ extern "C" fn start(_: u64, _: u64, owner: u64) -> ! {
         catalog: Catalog::default(),
         losses: Losses::default(),
         waiting: Vec::new(),
+        vaults: Vec::new(),
         closing: Vec::new(),
     };
     manager.run();
@@ -316,6 +314,24 @@ impl Slot {
             repair: None,
         }
     }
+
+    /// Canale limitato a una partizione.
+    fn share(&self, partition: Partition, can_change: bool) -> Result<Channel, Refusal> {
+        let (first, sectors) = (partition.first, partition.sectors);
+        let channel = if can_change {
+            self.disk.share(first, sectors)
+        } else {
+            self.disk.share_read_only(first, sectors)
+        };
+        channel.map_err(|_| Refusal::Busy)
+    }
+
+    fn is_encrypted(&mut self, partition: Partition) -> Result<bool, Refusal> {
+        let mut sector = [0; SECTOR];
+        let result = self.disk.read(partition.first, &mut sector);
+        result.map_err(|_| Refusal::Busy)?;
+        Ok(nova_encrypted_volume::is_first_sector(&sector))
+    }
 }
 
 struct Manager {
@@ -329,6 +345,8 @@ struct Manager {
     catalog: Catalog<Service>,
     losses: Losses,
     waiting: Vec<Waiting>,
+    /// Volumi cifrati aperti, o la cui frase si sta provando.
+    vaults: Vec<Vault>,
     /// Schede che si stanno fermando.
     closing: Vec<ClosingCard>,
 }
@@ -361,6 +379,7 @@ impl Manager {
                 self.collect();
             }
             self.check_services();
+            self.check_vaults();
             self.resume();
             self.answer_clients();
             if !self.answer() {
@@ -371,7 +390,8 @@ impl Manager {
 
     /// Vero se un driver ha segnalato dischi nuovi.
     fn wait(&self) -> bool {
-        const MAX: usize = 1 + 2 * MAX_SOURCES + 2 * MAX_DISKS + MAX_ACTIVE + MAX_CLIENTS;
+        const MAX: usize =
+            1 + 2 * MAX_SOURCES + 2 * MAX_DISKS + MAX_ACTIVE + MAX_CLIENTS + MAX_UNLOCKED;
         let mut handles = [&self.owner.0; MAX];
         let mut count = 1;
         let sources = || self.sources.iter().flatten();
@@ -392,7 +412,8 @@ impl Manager {
             Some(&service.process.0)
         });
         let preparations = self.preparations().map(|service| &service.process.0);
-        let services = services.chain(preparations);
+        let vaults = self.vaults.iter().map(|vault| &vault.owner.0);
+        let services = services.chain(preparations).chain(vaults);
         for handle in events.chain(channels).chain(disks).chain(services) {
             handles[count] = handle;
             count += 1;
@@ -547,8 +568,9 @@ impl Manager {
 
     /// Esegue al massimo una richiesta. Falso se il canale è chiuso.
     fn answer(&mut self) -> bool {
-        let mut buffer = [0; MAX_OPEN];
-        let received = match self.owner.receive(&mut buffer, NOW) {
+        // Può contenere la frase di un volume.
+        let mut buffer = Zeroizing::new([0; MAX_OPEN]);
+        let received = match self.owner.receive(&mut buffer[..], NOW) {
             Ok(received) => received,
             Err(CallError::TimedOut) => return true,
             Err(_) => return false,
@@ -579,6 +601,8 @@ impl Manager {
             (PROTOCOL, OPEN, None) => self.open(data),
             (PROTOCOL, CLOSE, None) => self.close(data, true),
             (PROTOCOL, PROTECT, None) => self.protect(data),
+            (PROTOCOL, UNLOCK, None) => self.unlock(data),
+            (PROTOCOL, LOCK, None) => self.lock(data),
             _ => Err(Refusal::Request),
         };
         if let Err(reason) = result {
@@ -606,6 +630,7 @@ impl Manager {
         let table = read_table(&mut disk, false)?;
         let count = self.add_partitions(number, &table);
         self.disks[number as usize] = Some(Slot::new(disk, false, 0));
+        self.return_disk(number);
         self.tell_ready(number, count);
         Ok(())
     }
@@ -672,16 +697,15 @@ impl Manager {
             }
             let program = self.program.as_ref().ok_or(Refusal::Request)?;
             let slot = self.disks[entry.disk as usize]
-                .as_ref()
+                .as_mut()
                 .ok_or(Refusal::Missing)?;
-            let (first, sectors) = (entry.partition.first, entry.partition.sectors);
             let can_change = !entry.is_protected && (!slot.is_external || can_change);
-            let partition = if !can_change {
-                slot.disk.share_read_only(first, sectors)
-            } else {
-                slot.disk.share(first, sectors)
+            let mut vaults = self.vaults.iter();
+            let partition = match vaults.find(|vault| vault.volume == *id && vault.is_open) {
+                Some(vault) => vault.connect().map_err(|_| Refusal::Busy)?,
+                None if slot.is_encrypted(entry.partition)? => return Err(Refusal::Locked),
+                None => slot.share(entry.partition, can_change)?,
             };
-            let partition = partition.map_err(|_| Refusal::Busy)?;
             let seal = entry.seal;
             let mut waiting = self.waiting.iter();
             let kept = match waiting.position(|waiting| waiting.volume == *id) {
@@ -713,7 +737,7 @@ impl Manager {
             seal => Some(Seal::decode(seal).ok_or(Refusal::Request)?),
         };
         let entry = self.catalog.find(id).ok_or(Refusal::Missing)?;
-        if matches!(entry.phase, Phase::Active { .. }) {
+        if entry.is_in_use() || self.vaults.iter().any(|vault| vault.volume == *id) {
             return Err(Refusal::Busy);
         }
         entry.is_protected = true;
@@ -759,6 +783,9 @@ impl Manager {
                 log!("Un servizio dei file non ha finito in tempo");
                 let _ = process.stop();
             }
+        }
+        for vault in self.vaults.drain(..) {
+            vault.stop(end.saturating_sub(nova_rt::now()));
         }
     }
 }

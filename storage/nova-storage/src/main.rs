@@ -4,6 +4,8 @@
 //! secondo `nova_file_protocol::owner`. Quando chiude il proprio canale il servizio conclude il lavoro
 //! e termina. Dopo un errore di scrittura termina senza altre modifiche: un nuovo avvio riparte
 //! dall'ultimo stato coerente.
+//!
+//! Lo stesso programma, avviato un'altra volta, tiene la chiave di un volume cifrato: vedere [`encryption`].
 
 #![no_std]
 #![no_main]
@@ -11,16 +13,16 @@
 extern crate alloc;
 
 mod disk;
+mod encryption;
 mod keeper;
 
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
 use core::mem;
 use core::time::Duration;
 
-use disk::{Direct, Partition};
+use disk::Partition;
 use keeper::Keeper;
 use nova_block_client::RemoteDisk;
 use nova_disk_format::{Format, Label, Seed};
@@ -36,6 +38,7 @@ use nova_rt::memory::{Mapping, SharedMemory};
 use nova_rt::{CallError, MAX_WAIT, log_format};
 use nova_sealed_volume::Seal;
 use nova_vfs::{Error as FileError, FileSystem};
+use zeroize::Zeroizing;
 
 #[global_allocator]
 static HEAP: Heap = Heap::new();
@@ -64,12 +67,7 @@ enum Files {
     Prepared,
 }
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 /// Il primo argomento serve alle prove: se non è zero il servizio s'interrompe dopo aver eseguito quel numero di richieste,
 /// senza rispondere all'ultima.
@@ -121,14 +119,17 @@ fn now() -> u64 {
 const NEW: usize = 1 + size_of::<Seed>();
 
 fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
-    let mut data = [0; NEW + Label::MAX_LENGTH];
-    let received = owner.receive(&mut data, None);
+    let mut data = Zeroizing::new([0; size_of::<u32>() + owner::MAX_SECRET]);
+    let received = owner.receive(&mut data[..], None);
     let received = received.map_err(|_| Error::Request)?;
     let (owner::PROTOCOL, kind, [Some(disk), board, clients, None]) =
         (received.protocol, received.kind, received.handles)
     else {
         return Err(Error::Request);
     };
+    if kind == owner::UNLOCK {
+        encryption::run(owner, Channel(disk), &data[..received.length]);
+    }
     let disk = RemoteDisk::new(Channel(disk)).map_err(|_| FileError::Device)?;
     let content = &data[..received.length];
     let keeper = board.and_then(|board| Keeper::new(board, clients, owner));
@@ -136,7 +137,7 @@ fn mount(owner: &Channel) -> Result<(Files, Option<Keeper>), Error> {
         owner::MOUNT if !content.is_empty() => {
             Partition::sealed(disk, &Seal::decode(content).ok_or(Error::Request)?)?
         }
-        _ => Partition::Plain(Direct(disk)),
+        _ => Partition::Plain(disk),
     };
     let is_new = matches!(kind, owner::PREPARE | owner::FORMAT);
     let files = if is_new {

@@ -1,0 +1,8 @@
+<!-- L'ora della pagina è quella del fuso scelto dall'utente, d'inverno e d'estate. -->
+<script>
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const shifts = [0, 6].map((month) => new Date(2026, month, 1).getTimezoneOffset());
+const time = new Date(Date.UTC(2026, 6, 1, 10)).toLocaleTimeString("it-IT");
+document.title = `Fuso ${zone} ${shifts} ${time}`;
+document.body.append(document.title);
+</script>
