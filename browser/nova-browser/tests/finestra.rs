@@ -469,6 +469,29 @@ fn a_page_arriving_does_not_mix_with_a_new_address() {
     assert_eq!(test.window.address(), "altro.it");
 }
 
+/// Dopo «Torna indietro» il motore può parlare ancora della pagina di prima, mentre l'utente ne chiede un'altra.
+#[test]
+fn late_news_of_the_old_page_do_not_cancel_the_new_one() {
+    let mut test = Test::with_page();
+    test.window.visit("esempio.it");
+    test.commands();
+    test.tell([
+        Event::Address {
+            address: format!("{SITE}moduli.html"),
+            has_back: true,
+            has_forward: false,
+        },
+        Event::Title("Moduli".into()),
+        Event::Loaded,
+    ]);
+    assert_eq!(test.window.address(), "https://esempio.it");
+    assert!(test.window.has("Interrompi"));
+    // Il motore riparte se la pagina non comincia mai.
+    test.window.browser.set_longest_load(std::time::Duration::ZERO);
+    test.window.settle();
+    assert!(test.window.has("La pagina si è chiusa"));
+}
+
 #[test]
 fn a_page_can_be_stopped_before_it_starts() {
     let mut test = Test::with_page();

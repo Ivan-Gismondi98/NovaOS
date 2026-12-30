@@ -87,6 +87,14 @@ impl Shared {
     }
 }
 
+/// Una pagina chiesta dal browser, che Servo non ha ancora cominciato.
+struct Wanted {
+    address: Url,
+    /// Quante volte si può ancora chiedere.
+    attempts: u32,
+    last: Instant,
+}
+
 /// Le pagine di una scheda.
 pub(crate) struct Page {
     pub(crate) tab: u32,
@@ -97,8 +105,8 @@ pub(crate) struct Page {
     request: Cell<Option<u32>>,
     /// Ultima azione dell'utente sulla pagina.
     acted: Cell<Option<Instant>>,
-    /// Pagina chiesta dal browser, finché Servo non la comincia, e quante volte si può ancora chiedere. Vedere [`Page::open`].
-    wanted: RefCell<Option<(Url, u32)>>,
+    /// Pagina chiesta dal browser, finché Servo non la comincia. Vedere [`Page::open`].
+    wanted: RefCell<Option<Wanted>>,
     /// La pagina mostrata, mentre se ne attende un'altra.
     leaving: RefCell<Option<Url>>,
     /// Server dell'ultima pagina intera chiesta: le sue parti possono partire prima che il suo indirizzo cambi.
@@ -177,7 +185,11 @@ impl Page {
     /// Servo tralascia in silenzio una pagina chiesta mentre ne sta aprendo un'altra, e non dice quando ha rinunciato alla
     /// precedente. Per questo si chiede di nuovo con [`Page::insist`], finché non comincia.
     pub(crate) fn open(&self, view: &WebView, address: Url) {
-        *self.wanted.borrow_mut() = Some((address.clone(), ATTEMPTS));
+        *self.wanted.borrow_mut() = Some(Wanted {
+            address: address.clone(),
+            attempts: ATTEMPTS,
+            last: Instant::now(),
+        });
         if let Some(request) = self.request.take()
             && self.shared.resources().abandon(request)
         {
@@ -191,14 +203,18 @@ impl Page {
         self.wanted.borrow().is_some()
     }
 
-    /// Da chiamare ogni [`PAUSE`] mentre [`Page::is_waiting`]. Se la pagina è già cominciata, Servo tralascia la richiesta.
+    /// Da chiamare spesso mentre [`Page::is_waiting`]: ripete la richiesta ogni [`PAUSE`]. Se la pagina è già cominciata,
+    /// Servo la tralascia.
     pub(crate) fn insist(&self, view: &WebView) {
         let mut wanted = self.wanted.borrow_mut();
-        if let Some((address, attempts)) = &mut *wanted {
-            view.load(address.clone());
-            *attempts -= 1;
+        if let Some(wanted) = &mut *wanted
+            && wanted.last.elapsed() >= PAUSE
+        {
+            view.load(wanted.address.clone());
+            wanted.attempts -= 1;
+            wanted.last = Instant::now();
         }
-        wanted.take_if(|(_, attempts)| *attempts == 0);
+        wanted.take_if(|wanted| wanted.attempts == 0);
     }
 
     fn is_leaving(&self, address: &Url) -> bool {
@@ -207,7 +223,7 @@ impl Page {
 
     fn is_wanted(&self, address: &Url) -> bool {
         let wanted = self.wanted.borrow();
-        wanted.as_ref().is_some_and(|(wanted, _)| wanted == address)
+        wanted.as_ref().is_some_and(|wanted| wanted.address == *address)
     }
 
     /// Manda un evento di questa scheda.

@@ -279,6 +279,12 @@ impl Tabs {
         }
     }
 
+    fn insist(&self) {
+        for (view, page) in self.open.values() {
+            page.insist(view);
+        }
+    }
+
     fn work(mut self, signals: &Receiver<Signal>) {
         loop {
             let is_waiting = self.open.values().any(|(_, page)| page.is_waiting());
@@ -296,9 +302,7 @@ impl Tabs {
                     continue;
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    for (view, page) in self.open.values() {
-                        page.insist(view);
-                    }
+                    self.insist();
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -309,6 +313,8 @@ impl Tabs {
                     self.perform(command);
                 }
             }
+            // Una pagina che si muove di continuo risveglia il motore prima che l'attesa finisca.
+            self.insist();
             self.servo.spin_event_loop();
             let opened = self.shared.opened.take();
             for Opened { page, request } in opened {

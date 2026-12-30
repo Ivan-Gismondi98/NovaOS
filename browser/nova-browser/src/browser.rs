@@ -1312,6 +1312,14 @@ impl Browser {
                 if !is_possible(&address) {
                     return Err(Broken::Format);
                 }
+                // Il motore parla ancora della pagina di prima, e quella chiesta dall'utente deve ancora cominciare.
+                let is_old = address == self.tab.page.address
+                    && self.tab.visit.is_none()
+                    && self.tab.waiting.as_ref().is_some_and(|one| *one != address);
+                if is_old {
+                    (self.tab.page.has_back, self.tab.page.has_forward) = (has_back, has_forward);
+                    return Ok(());
+                }
                 if address != self.tab.page.address {
                     // Il motore manda subito dopo quello della nuova pagina.
                     self.tab.page.title.clear();
