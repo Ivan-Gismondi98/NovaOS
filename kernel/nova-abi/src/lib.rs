@@ -3,8 +3,9 @@
 //! **Interfaccia provvisoria:** può cambiare in ogni versione. I programmi usano la libreria
 //! `nova-rt`, mai direttamente questi numeri.
 //!
-//! Una chiamata passa il numero in `rax` e fino a tre argomenti in `rdi`, `rsi`, `rdx`, poi usa
-//! l'interrupt [`VECTOR`]. Il risultato torna in `rax`; gli altri registri non cambiano.
+//! Su x86-64 una chiamata passa il numero in `rax` e fino a tre argomenti in `rdi`, `rsi`, `rdx`, poi usa
+//! l'interrupt [`VECTOR`]. Il risultato torna in `rax`. Su ARM64 il numero va in `x8` e gli argomenti in `x0`, `x1`,
+//! `x2`, l'istruzione è `svc` con [`VECTOR`] e il risultato torna in `x0`. Gli altri registri non cambiano.
 
 #![no_std]
 #![forbid(unsafe_code)]
