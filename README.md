@@ -53,7 +53,7 @@ Su 357 voci, 8 sono complete, 281 funzionano solo in QEMU e 68 sono da fare.
 | 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
-| 16 | Browser e gestore delle password | `███░░░░░░░` 35% | 0 | 15 | 6 | 8 | in corso |
+| 16 | Browser e gestore delle password | `███░░░░░░░` 38% | 0 | 16 | 5 | 8 | in corso |
 | 17 | AI facoltativa | `░░░░░░░░░░` 5% | 0 | 1 | 8 | 6 | non iniziata |
 | 18 | ARM64 | `█░░░░░░░░░` 18% | 0 | 3 | 5 | 4 | non iniziata |
 | 19 | Qualità, sicurezza, distribuzione e supporto | `███░░░░░░░` 31% | 3 | 1 | 7 | 6 | non iniziata |
