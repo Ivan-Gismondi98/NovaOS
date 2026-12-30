@@ -51,6 +51,46 @@ pub mod owner {
     /// Contiene altri canali, e ognuno di questi i client, come li scrive e li legge `nova-storage`.
     pub const CLIENTS: u32 = 7;
 
+    /// Al posto di [`MOUNT`]: apre un volume cifrato, e poi ne serve il contenuto con il protocollo `nova_block`, come
+    /// farebbe il driver di un disco. Handle: un canale verso la partizione. Dati: i KiB che il calcolo può occupare, su 4
+    /// byte, e la frase, al massimo [`MAX_SECRET`] byte. Risposta: [`READY`] senza dati, oppure [`FAILED`] con un
+    /// [`Locked`]. I [`CLIENT`] non hanno dati: il loro canale raggiunge tutto il contenuto.
+    pub const UNLOCK: u32 = 8;
+    /// Dopo [`UNLOCK`], se il disco era sparito: un canale nuovo verso la stessa partizione.
+    pub const DISK: u32 = 9;
+    pub const MAX_SECRET: usize = 512;
+
+    /// Perché un volume cifrato non si apre.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(u8)]
+    pub enum Locked {
+        /// La frase non è una di quelle del volume.
+        Secret = 1,
+        /// Le chiavi sul disco sono rovinate.
+        Damaged,
+        /// Non è un volume cifrato, o lo è in un modo sconosciuto.
+        Unsupported,
+        /// La frase richiede più memoria di quella concessa.
+        Memory,
+        /// Il disco non risponde, o il servizio si è interrotto.
+        Device,
+    }
+
+    impl Locked {
+        #[must_use]
+        pub fn from_byte(byte: u8) -> Option<Self> {
+            [
+                Self::Secret,
+                Self::Damaged,
+                Self::Unsupported,
+                Self::Memory,
+                Self::Device,
+            ]
+            .into_iter()
+            .find(|reason| *reason as u8 == byte)
+        }
+    }
+
     /// Codice di uscita di un servizio che non ha potuto rendere permanenti tutte le modifiche.
     pub const LOST_CHANGES: u32 = 3;
 }

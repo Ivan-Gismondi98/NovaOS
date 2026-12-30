@@ -39,6 +39,14 @@ pub const CLOSE: u32 = 5;
 /// che legge. Risposta: nessuna, oppure [`REFUSED`], anche se il volume è già in uso.
 pub const PROTECT: u32 = 13;
 
+/// Apre un volume cifrato di un disco interno, che da allora si usa come gli altri finché il gestore non si chiude o
+/// arriva [`LOCK`]. Se il disco sparisce e torna non serve ripetere la frase. Dati: identificatore, i KiB di memoria che il
+/// calcolo può occupare, su 4 byte, e la frase. Risposta: [`REFUSED`], oppure [`UNLOCKED`] quando il calcolo è finito.
+pub const UNLOCK: u32 = 20;
+/// Dimentica la chiave di un volume cifrato, che non dev'essere in uso. Dati: identificatore. Risposta: nessuna, oppure
+/// [`REFUSED`].
+pub const LOCK: u32 = 22;
+
 /// Aggiunge un driver che consegna dischi collegati a computer acceso, con il protocollo `nova_block::removable`.
 /// Il gestore li prende appena arrivano e li usa solo in lettura. Handle: un canale già limitato ai dischi e
 /// l'evento che ne segnala di nuovi. Risposta: nessuna, oppure [`REFUSED`]. Per ogni disco segue un
@@ -70,6 +78,10 @@ pub const OPENED: u32 = 9;
 pub const REFUSED: u32 = 10;
 /// Dati: identificatore e un byte, zero se tutte le modifiche sono permanenti.
 pub const CLOSED: u32 = 11;
+/// Dati: identificatore e un byte, zero se il volume è aperto, altrimenti `nova_file_protocol::owner::Locked`.
+pub const UNLOCKED: u32 = 21;
+/// Il servizio che conservava la chiave si è interrotto: serve di nuovo la frase. Dati: identificatore.
+pub const LOCKED: u32 = 23;
 /// Un disco non risponde più. Può arrivare in qualunque momento. Dati: il suo numero, su 4 byte.
 pub const DISK_LOST: u32 = 12;
 
@@ -79,6 +91,8 @@ pub const MAX_SOURCES: usize = 4;
 pub const MAX_CLIENTS: usize = 6;
 /// Volumi in uso insieme. Il driver di un disco accoglie altri client, come il gestore stesso.
 pub const MAX_ACTIVE: usize = 7;
+/// Volumi cifrati aperti insieme.
+pub const MAX_UNLOCKED: usize = 2;
 /// Volumi conosciuti.
 pub const MAX_VOLUMES: usize = 64;
 
@@ -102,6 +116,8 @@ pub enum Refusal {
     Request,
     /// Il disco non ha una tabella delle partizioni valida.
     Table,
+    /// Il volume è cifrato: prima serve [`UNLOCK`].
+    Locked,
 }
 
 impl Refusal {
@@ -115,6 +131,7 @@ impl Refusal {
             Self::Limit,
             Self::Request,
             Self::Table,
+            Self::Locked,
         ]
         .into_iter()
         .find(|refusal| *refusal as u8 == byte)
@@ -275,7 +292,7 @@ mod tests {
         assert_eq!(long.encode(&mut buffer), None);
         assert_eq!(OpenRequest::decode(&[1; 18 + MAX_PATH]), None);
         assert_eq!(OpenRequest::decode(&[4; 17]), None);
-        assert_eq!(Refusal::from_byte(7), None);
-        assert_eq!(Refusal::from_byte(6), Some(Refusal::Table));
+        assert_eq!(Refusal::from_byte(8), None);
+        assert_eq!(Refusal::from_byte(7), Some(Refusal::Locked));
     }
 }

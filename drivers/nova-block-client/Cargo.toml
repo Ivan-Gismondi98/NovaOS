@@ -14,6 +14,7 @@ bench = false
 [dependencies]
 nova-block = { path = "../nova-block" }
 nova-rt = { path = "../../userland/nova-rt" }
+nova-vfs = { path = "../../storage/nova-vfs" }
 
 [lints]
 workspace = true

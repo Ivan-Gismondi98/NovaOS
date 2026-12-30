@@ -13,8 +13,12 @@ test = false
 bench = false
 
 [dependencies]
+nova-block = { path = "../../drivers/nova-block" }
 nova-block-client = { path = "../../drivers/nova-block-client" }
 nova-disk-format = { path = "../nova-disk-format" }
+nova-disk-server = { path = "../../drivers/nova-disk-server" }
+nova-driver = { path = "../../drivers/nova-driver" }
+nova-encrypted-volume = { path = "../nova-encrypted-volume" }
 nova-fat = { path = "../nova-fat" }
 nova-ntfs = { path = "../nova-ntfs" }
 nova-file-protocol = { path = "../nova-file-protocol" }
@@ -23,6 +27,7 @@ nova-filesystem = { path = "../nova-filesystem" }
 nova-rt = { path = "../../userland/nova-rt" }
 nova-sealed-volume = { path = "../nova-sealed-volume" }
 nova-vfs = { path = "../nova-vfs" }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [lints]
 workspace = true
