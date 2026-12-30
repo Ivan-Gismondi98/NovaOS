@@ -135,9 +135,10 @@ pub(crate) fn check_sites(directory: &Path, expected: &str) -> Result<(), Error>
     let report = read_report(directory)?;
     let [seen, expected] = [&*report, expected].map(|text| text.lines().collect::<BTreeSet<_>>());
     let more: Vec<_> = seen.difference(&expected).collect();
-    // L'icona di un sito non si chiede se la pagina cambia prima.
-    let less = expected.difference(&seen);
-    let less: Vec<_> = less.filter(|line| !line.contains("/favicon.ico")).collect();
+    // L'icona di un sito non si chiede se la pagina cambia prima, e la prova interrompe `muto` appena può: su un computer
+    // lento anche prima che la richiesta parta.
+    let is_certain = |line: &&&str| !line.contains("/favicon.ico") && !line.contains("/muto ");
+    let less: Vec<_> = expected.difference(&seen).filter(is_certain).collect();
     if more.is_empty() && less.is_empty() {
         println!("Visite ai siti: {}, come su Linux", seen.len());
         return Ok(());
