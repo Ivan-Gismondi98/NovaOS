@@ -1,8 +1,8 @@
 //! Ricerca delle tabelle ACPI che servono al kernel.
 
 use nova_acpi::{
-    DeviceIsolation, FirmwareCalls, HEADER_SIZE, Nodes, PciConfiguration, PowerOff, PowerRegisters,
-    PowerTimer, Processors, ResetRegister, Sleep, Table, table_length,
+    DeviceIsolation, FirmwareCalls, HEADER_SIZE, MessageRoutes, Nodes, PciConfiguration, PowerOff,
+    PowerRegisters, PowerTimer, Processors, ResetRegister, Sleep, Table, table_length,
 };
 use nova_boot_protocol::{BootInfo, PhysRange, Rsdp};
 
@@ -20,6 +20,7 @@ pub(crate) struct AcpiTables<'a> {
     pub(crate) nodes: Option<Nodes<'a>>,
     pub(crate) pci: Option<PciConfiguration>,
     pub(crate) isolation: Option<DeviceIsolation<'a>>,
+    pub(crate) message_routes: Option<MessageRoutes<'a>>,
 }
 
 /// Legge le tabelle. Ignora quelle non valide, segnalandole.
@@ -71,6 +72,9 @@ pub(crate) fn read_tables<'a>(info: &BootInfo<'a>) -> AcpiTables<'a> {
             b"MCFG" => PciConfiguration::parse(&table).map(|area| tables.pci = area),
             b"DMAR" | b"IVRS" => {
                 DeviceIsolation::parse(&table).map(|unit| tables.isolation = Some(unit))
+            }
+            b"IORT" => {
+                MessageRoutes::parse(&table).map(|routes| tables.message_routes = Some(routes))
             }
             _ => Ok(()),
         };

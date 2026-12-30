@@ -23,8 +23,6 @@ mod sessions;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
-
 use files::Files;
 use nova_program::files::{Error, Folder};
 use nova_rt::heap::Heap;
@@ -48,12 +46,7 @@ const CATALOG: &[u8] = b"catalogo.txt";
 const MAX_CATALOG: usize = 64 << 10;
 const TRANSFER: usize = 1 << 18;
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     nova_service::run::<SoundManager>(manager)

@@ -1,0 +1,14 @@
+diff --git a/src/crc32c/arm64.rs b/src/crc32c/arm64.rs
+--- a/src/crc32c/arm64.rs
++++ b/src/crc32c/arm64.rs
+@@ -41,6 +41,10 @@ use core::arch::aarch64::{__crc32cb, __crc32cd, __crc32ch, __crc32cw};
+ #[inline]
+ #[allow(dead_code)]
+ pub fn has_hardware_crc32() -> bool {
++    // User programs cannot read this register: only Linux emulates the access.
++    if !cfg!(target_os = "linux") {
++        return false;
++    }
+     let mut reg_val: u64;
+     unsafe {
+         // mrs: Move from System Register to general purpose register

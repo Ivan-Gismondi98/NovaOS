@@ -1,7 +1,7 @@
 //! Interrupt: controller GICv3, timer generico e messaggi tra processori.
 //!
-//! Il controller ha una parte comune, una per ogni processore e alcuni registri di sistema. I dispositivi non inviano ancora
-//! interrupt: servirà la parte che riceve i loro messaggi, vedere `missing.rs`.
+//! Il controller ha una parte comune, una per ogni processore e alcuni registri di sistema. Gli interrupt dei
+//! dispositivi passano dalla parte che ne riceve i messaggi, vedere `messages.rs`.
 
 use core::arch::asm;
 use core::hint;
@@ -9,8 +9,10 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
-use super::{processors, read_register};
-use crate::{ControllerArea, ControllerId, FirmwareClock, Interrupt, InterruptError};
+use super::{messages, processors, read_register};
+use crate::{
+    ControllerArea, ControllerId, DEVICE_INTERRUPTS, FirmwareClock, Interrupt, InterruptError,
+};
 
 /// Numeri degli interrupt. I primi 16 sono messaggi tra processori.
 pub(super) const WAKE: u32 = 0;
@@ -46,7 +48,8 @@ const MAX_POLLS: u32 = 1_000_000;
 
 /// Indirizzi virtuali delle parti dei processori, zero finché il controller non è pronto.
 static OWN_START: AtomicU64 = AtomicU64::new(0);
-/// Lunghezza totale.
+/// Indirizzo fisico e lunghezza totale.
+static OWN_PHYSICAL: AtomicU64 = AtomicU64::new(0);
 static OWN_LENGTH: AtomicU64 = AtomicU64::new(0);
 static HANDLER: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
@@ -59,6 +62,7 @@ pub fn interrupt_controller(
     if !has_registers || areas.iter().any(|area| area.length < own::SIZE / 2) {
         return Err(InterruptError::Unsupported);
     }
+    OWN_PHYSICAL.store(areas[1].start, Ordering::Relaxed);
     OWN_LENGTH.store(areas[1].length, Ordering::Relaxed);
     Ok(areas)
 }
@@ -120,7 +124,7 @@ unsafe fn wait_until_written(control: u64) -> Result<(), InterruptError> {
     })
 }
 
-fn poll(condition: impl Fn() -> bool) -> Result<(), InterruptError> {
+pub(super) fn poll(condition: impl Fn() -> bool) -> Result<(), InterruptError> {
     for _ in 0..MAX_POLLS {
         if condition() {
             return Ok(());
@@ -144,7 +148,7 @@ pub(super) fn init_processor() -> Result<(), InterruptError> {
     const ASLEEP: u32 = 1 << 1;
     const CHILDREN_ASLEEP: u32 = 1 << 2;
     const PRIORITY: u32 = 0x8080_8080;
-    let base = own_area()?;
+    let (base, _) = own_area()?;
     // SAFETY: l'indirizzo è quello dei registri di questo processore, mappati per sempre.
     unsafe {
         write(base + own::POWER, read(base + own::POWER) & !ASLEEP);
@@ -180,21 +184,26 @@ pub(super) fn init_processor() -> Result<(), InterruptError> {
     if read_register!("s3_0_c12_c12_5") & 1 == 0 {
         return Err(InterruptError::Unsupported);
     }
+    // Se non riesce, gli interrupt dei dispositivi vanno agli altri processori.
+    let _ = messages::init_processor();
     Ok(())
 }
 
 /// Cerca la parte del processore corrente. Sono una dopo l'altra e ognuna indica il proprio processore.
-fn own_area() -> Result<u64, InterruptError> {
+/// Restituisce l'indirizzo virtuale e quello fisico.
+pub(super) fn own_area() -> Result<(u64, u64), InterruptError> {
     /// La parte ha altre due pagine.
     const IS_LARGE: u64 = 1 << 1;
     const IS_LAST: u64 = 1 << 4;
-    let mut base = OWN_START.load(Ordering::Relaxed);
+    let start = OWN_START.load(Ordering::Relaxed);
+    let mut base = start;
     let end = base + OWN_LENGTH.load(Ordering::Relaxed);
     while base + own::SIZE <= end {
         // SAFETY: l'indirizzo sta nell'area indicata dal firmware, mappata per sempre.
         let kind = unsafe { ((base + own::KIND) as *const u64).read_volatile() };
         if kind >> 32 == u64::from(processors::current_id()) {
-            return Ok(base);
+            let physical = OWN_PHYSICAL.load(Ordering::Relaxed) + (base - start);
+            return Ok((base, physical));
         }
         if kind & IS_LAST != 0 {
             break;
@@ -257,6 +266,9 @@ pub(super) fn dispatch() -> bool {
         STOP => {
             processors::stop_if_requested();
             return true;
+        }
+        messages::FIRST.. if number - messages::FIRST < DEVICE_INTERRUPTS as u32 => {
+            Interrupt::Device((number - messages::FIRST) as usize)
         }
         // Gli altri sono spenti: è un errore del controller.
         _ => Interrupt::ControllerError(number),
@@ -386,7 +398,7 @@ fn check_ready() {
 /// # Safety
 ///
 /// `address` deve essere un registro mappato, da 32 bit.
-unsafe fn read(address: u64) -> u32 {
+pub(super) unsafe fn read(address: u64) -> u32 {
     // SAFETY: garantito da chi chiama.
     unsafe { (address as *const u32).read_volatile() }
 }
@@ -394,7 +406,7 @@ unsafe fn read(address: u64) -> u32 {
 /// # Safety
 ///
 /// Come [`read`], e il registro deve comandare solo il controller.
-unsafe fn write(address: u64, value: u32) {
+pub(super) unsafe fn write(address: u64, value: u32) {
     // SAFETY: garantito da chi chiama.
     unsafe { (address as *mut u32).write_volatile(value) };
 }

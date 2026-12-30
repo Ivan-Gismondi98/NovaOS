@@ -24,6 +24,7 @@ mod heap;
 mod isolation;
 mod limine;
 mod memory;
+mod messages;
 mod object;
 mod panic;
 mod pipe;
@@ -82,6 +83,7 @@ fn kernel_main(info: *const RawBootInfo) -> ! {
         memory::set_nodes(nodes);
     }
     time::init(&tables, info.date());
+    messages::init(&tables);
     let page = tables.sleep.and_then(|_| memory::low_page(&info));
     suspend::init(tables.sleep, page);
     let place = processors::start(&info, &tables);
@@ -114,7 +116,7 @@ fn first_thread(raw: &RawBootInfo) {
     };
     if let Some(missing) = nova_hal::MISSING {
         println!(
-            "Avvio incompleto su {}: mancano {missing}",
+            "Avvio incompleto su {}: manca {missing}",
             nova_hal::ARCHITECTURE
         );
     }

@@ -1,7 +1,7 @@
 //! Prove del kernel per ARM64, sulla macchina `virt` di QEMU con firmware UEFI.
 //!
-//! Il kernel è lo stesso di x86-64, compilato per un altro processore. I driver e il programma iniziale non sono ancora
-//! disponibili: questi scenari usano solo il programma di prova e il gestore dei servizi.
+//! Il kernel è lo stesso di x86-64, compilato per un altro processore. Il programma iniziale non è ancora
+//! disponibile: questi scenari provano le singole parti del sistema.
 
 use std::env;
 use std::ffi::OsString;
@@ -40,7 +40,7 @@ pub(crate) fn is_available() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-/// Opzioni di QEMU per avviare `image`.
+/// Opzioni di QEMU per avviare `image`, senza i dispositivi della prova.
 pub(crate) fn qemu_args(
     code: &Path,
     vars: &Path,
@@ -108,7 +108,7 @@ mod tests {
     use crate::scenario::{ALL, Devices, Program};
 
     #[test]
-    fn arm64_scenarios_have_the_prefix_and_no_devices() {
+    fn arm64_scenarios_have_the_prefix_and_supported_devices() {
         for scenario in ALL {
             let is_arm64 = scenario.program == Program::Arm64Kernel;
             assert_eq!(
@@ -117,7 +117,12 @@ mod tests {
                 "{}",
                 scenario.name
             );
-            assert!(!is_arm64 || scenario.devices == Devices::None);
+            // La macchina `virt` non ha i dispositivi integrati dei PC.
+            assert!(
+                !is_arm64 || !matches!(scenario.devices, Devices::Ps2 | Devices::Nodes),
+                "{}",
+                scenario.name
+            );
         }
     }
 
