@@ -94,6 +94,8 @@ pub(crate) enum Devices {
     Volume,
     /// Come [`Self::Volume`], usato tramite il gestore dei volumi. Con NVMe il disco ha settori da 4096 byte.
     Volumes(Interface),
+    /// Come [`Self::Volumes`], con la prima partizione cifrata.
+    EncryptedVolume,
     /// Come [`Self::Volume`], usato dal sistema completo, avviato dal suo programma iniziale.
     System,
     /// Come [`Self::System`], con un programma di accesso e una sessione che provano le identità.
@@ -1747,6 +1749,26 @@ pub(crate) const ALL: &[Scenario] = &[
             "Volume protetto provato",
             "Servizio dei file ripreso",
             "Servizi interrotti provati",
+            KERNEL_FINISHED,
+        ],
+    },
+    Scenario {
+        name: "disco-cifrato",
+        description: "un volume LUKS2 aperto con la frase, perso, ritrovato e bloccato",
+        program: Program::Kernel,
+        optional_data: false,
+        programs: true,
+        devices: Devices::EncryptedVolume,
+        // Ha le istruzioni AES.
+        processor: Processor::Modern,
+        processors: 2,
+        exit_code: KERNEL_SUCCESS,
+        messages: &[
+            "Senza la frase il volume non si apre",
+            "Volume cifrato aperto e modificato",
+            "Disco cifrato perso e ritrovato",
+            "Volume bloccato e riaperto con la chiave di recupero",
+            "Velocità misurata",
             KERNEL_FINISHED,
         ],
     },

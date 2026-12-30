@@ -57,7 +57,13 @@ pub fn is_encrypted<D: Disk>(disk: &mut D) -> Result<bool, DiskError> {
         return Ok(false);
     }
     disk.read(0, &mut sector)?;
-    Ok(sector.starts_with(&FIRST))
+    Ok(is_first_sector(&sector))
+}
+
+/// Come [`is_encrypted`], per chi ha già letto il primo settore.
+#[must_use]
+pub fn is_first_sector(sector: &[u8]) -> bool {
+    sector.starts_with(&FIRST)
 }
 
 impl Header {
@@ -153,14 +159,15 @@ impl Header {
             let mut split = split_area();
             disk.read(slot.offset / SECTOR as u64, &mut split)?;
             let key = VolumeKey(unlock(&mut split, &with));
-            if self.is_key(&key)? {
+            if self.accepts(&key)? {
                 return Ok(key);
             }
         }
         Err(result)
     }
 
-    fn is_key(&self, key: &VolumeKey) -> Result<bool, Error> {
+    /// Vero se `key` è la chiave di questo volume. Serve quando un disco torna dopo essere sparito.
+    pub fn accepts(&self, key: &VolumeKey) -> Result<bool, Error> {
         let expected = &self.metadata.fingerprint;
         let mut hash = [0; HASH];
         stretch(&*key.0, &expected.salt, expected.iterations, &mut hash)?;

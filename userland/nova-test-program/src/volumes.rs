@@ -114,7 +114,7 @@ impl Manager {
         );
     }
 
-    fn add_disk(&self, disk: Channel) {
+    pub(crate) fn add_disk(&self, disk: Channel) {
         self.send(ADD_DISK, &0_u32.to_le_bytes(), Some(disk.0));
         let answer = self.receive();
         assert!(
@@ -123,7 +123,7 @@ impl Manager {
         );
     }
 
-    fn volume(&self, index: u32) -> Option<Volume> {
+    pub(crate) fn volume(&self, index: u32) -> Option<Volume> {
         self.send(LIST, &index.to_le_bytes(), None);
         let answer = self.receive();
         match answer.kind {
@@ -139,7 +139,7 @@ impl Manager {
         assert!(states == expected.map(Some), "stato errato");
     }
 
-    fn request(&self, id: Id, access: Access, path: &str) {
+    pub(crate) fn request(&self, id: Id, access: Access, path: &str) {
         let request = OpenRequest {
             id,
             access,
@@ -164,7 +164,7 @@ impl Manager {
         }
     }
 
-    fn close(&self, id: Id) {
+    pub(crate) fn close(&self, id: Id) {
         self.send(CLOSE, &id, None);
         let answer = self.receive();
         let mut expected = [0; 17];

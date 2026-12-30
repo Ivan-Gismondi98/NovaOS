@@ -1,5 +1,6 @@
 //! Dalla frase alla chiave dei dati.
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -30,9 +31,15 @@ const MAX_ITERATIONS: u32 = 20_000_000;
 /// Blocchi di AES elaborati insieme: `aes` è molto più veloce che con uno alla volta.
 const TOGETHER: usize = 32;
 
+/// AES per i dati: lo stesso risultato, con le istruzioni che il processore offre.
+enum Engine {
+    Processor(Box<nova_processor_aes::Aes256>),
+    Ordinary(Box<Aes256>),
+}
+
 /// AES-256-XTS di IEEE 1619, per lunghezze multiple di un blocco: i settori lo sono sempre.
 pub(crate) struct Cipher {
-    data: Aes256,
+    data: Engine,
     /// Cifra il numero del settore, da cui dipende ogni suo blocco.
     tweak: Aes256,
 }
@@ -40,40 +47,59 @@ pub(crate) struct Cipher {
 impl Cipher {
     pub(crate) fn new(key: &[u8; KEY]) -> Self {
         let (halves, _) = key.as_chunks::<{ KEY / 2 }>();
+        let data = match nova_processor_aes::Aes256::new(&halves[0]) {
+            Some(data) => Engine::Processor(Box::new(data)),
+            None => Engine::Ordinary(Box::new(Aes256::new(&halves[0].into()))),
+        };
         Self {
-            data: Aes256::new(&halves[0].into()),
+            data,
             tweak: Aes256::new(&halves[1].into()),
         }
     }
 
     pub(crate) fn encrypt(&self, sector: u64, data: &mut [u8]) {
-        self.transform(sector, data, |blocks| self.data.encrypt_blocks(blocks));
+        self.transform(sector, data, |blocks| match &self.data {
+            Engine::Processor(data) => data.encrypt(blocks),
+            Engine::Ordinary(data) => {
+                let blocks = AesBlock::cast_slice_from_core_mut(blocks);
+                data.encrypt_blocks(blocks);
+            }
+        });
     }
 
     pub(crate) fn decrypt(&self, sector: u64, data: &mut [u8]) {
-        self.transform(sector, data, |blocks| self.data.decrypt_blocks(blocks));
+        self.transform(sector, data, |blocks| match &self.data {
+            Engine::Processor(data) => data.decrypt(blocks),
+            Engine::Ordinary(data) => {
+                let blocks = AesBlock::cast_slice_from_core_mut(blocks);
+                data.decrypt_blocks(blocks);
+            }
+        });
     }
 
-    fn transform(&self, sector: u64, data: &mut [u8], action: impl Fn(&mut [AesBlock])) {
+    fn transform(&self, sector: u64, data: &mut [u8], action: impl Fn(&mut [[u8; 16]])) {
         let mut tweak = AesBlock::from(u128::from(sector).to_le_bytes());
         self.tweak.encrypt_block(&mut tweak);
         let mut tweak = u128::from_le_bytes(tweak.into());
         let (blocks, _) = data.as_chunks_mut::<16>();
         for blocks in blocks.chunks_mut(TOGETHER) {
             let mut tweaks = [0; TOGETHER];
-            let mut parts = [AesBlock::default(); TOGETHER];
-            for ((block, part), place) in blocks.iter().zip(&mut parts).zip(&mut tweaks) {
+            for (block, place) in blocks.iter_mut().zip(&mut tweaks) {
                 *place = tweak;
-                *part = (u128::from_le_bytes(*block) ^ tweak).to_le_bytes().into();
+                combine_block(block, tweak);
                 // Moltiplica per x nel campo di XTS.
                 tweak = tweak << 1 ^ if tweak >> 127 == 1 { 0x87 } else { 0 };
             }
-            action(&mut parts[..blocks.len()]);
-            for ((block, part), tweak) in blocks.iter_mut().zip(parts).zip(tweaks) {
-                *block = (u128::from_le_bytes(part.into()) ^ tweak).to_le_bytes();
+            action(blocks);
+            for (block, tweak) in blocks.iter_mut().zip(tweaks) {
+                combine_block(block, tweak);
             }
         }
     }
+}
+
+fn combine_block(block: &mut [u8; 16], tweak: u128) {
+    *block = (u128::from_le_bytes(*block) ^ tweak).to_le_bytes();
 }
 
 /// La chiave dei dati. Non si salva mai: sul disco è sempre cifrata.
@@ -246,16 +272,24 @@ mod tests {
             }
         }
         let plain: Vec<u8> = (0..SECTOR).map(|index| index as u8).collect();
-        let mut data = plain.clone();
-        let cipher = Cipher::new(&key);
-        cipher.encrypt(0xff, &mut data);
         let first = [
             0x1c, 0x3b, 0x3a, 0x10, 0x2f, 0x77, 0x03, 0x86, 0xe4, 0x83, 0x6c, 0x99, 0xe3, 0x70,
             0xcf, 0x9b,
         ];
-        assert_eq!(data[..16], first);
-        assert_eq!(Sha256::digest(&data)[..4], [0xe9, 0x7e, 0x97, 0x4f]);
-        cipher.decrypt(0xff, &mut data);
-        assert_eq!(data, plain);
+        // Con le istruzioni del processore, se ci sono, e senza.
+        let half = key[..KEY / 2].try_into().unwrap_or([0; KEY / 2]);
+        let ordinary = Engine::Ordinary(Box::new(Aes256::new(&half.into())));
+        for engine in [None, Some(ordinary)] {
+            let mut cipher = Cipher::new(&key);
+            if let Some(engine) = engine {
+                cipher.data = engine;
+            }
+            let mut data = plain.clone();
+            cipher.encrypt(0xff, &mut data);
+            assert_eq!(data[..16], first);
+            assert_eq!(Sha256::digest(&data)[..4], [0xe9, 0x7e, 0x97, 0x4f]);
+            cipher.decrypt(0xff, &mut data);
+            assert_eq!(data, plain);
+        }
     }
 }

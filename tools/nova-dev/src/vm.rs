@@ -14,10 +14,10 @@ use crate::cli::{DesktopOptions, VmOptions};
 use crate::desktop::Script;
 use crate::scenario::{Devices, Interface, Medium, Program, Scenario, Second};
 use crate::{
-    Error, arm64, backups, components, crafts, desktop, disk, external, host_text, hotplug, input,
-    installation, installed, interaction, known_cards, linux, local_store, messages, network,
-    portable, preferences, qmp, repairs, screen, sdk, secure_boot, sharing, sound, std_library,
-    suspension, timing, usb, volume, wifi, windows,
+    Error, arm64, backups, components, crafts, desktop, disk, encrypted, external, host_text,
+    hotplug, input, installation, installed, interaction, known_cards, linux, local_store,
+    messages, network, portable, preferences, qmp, repairs, screen, sdk, secure_boot, sharing,
+    sound, std_library, suspension, timing, usb, volume, wifi, windows,
 };
 
 const DEFAULT_QEMU: &str = "qemu-system-x86_64";
@@ -81,6 +81,7 @@ pub(crate) fn boot(
             volume::use_large_sectors(&work_dir.0)?;
         }
         Devices::Volume | Devices::Volumes(_) => volume::create(&work_dir.0, &[])?,
+        Devices::EncryptedVolume => encrypted::create(&work_dir.0)?,
         Devices::Programs => volume::create(&work_dir.0, &std_library::programs()?)?,
         Devices::Shell => volume::create_shell(&work_dir.0, &std_library::programs()?)?,
         Devices::Linux => volume::create(&work_dir.0, &linux::programs()?)?,
@@ -469,6 +470,7 @@ pub(crate) fn boot(
         }
         Devices::Volume => volume::check(&work_dir.0)?,
         Devices::Volumes(_) => volume::check_managed(&work_dir.0)?,
+        Devices::EncryptedVolume => encrypted::check(&work_dir.0)?,
         Devices::Programs => volume::check_programs(&work_dir.0)?,
         Devices::Shell => volume::check_shell(&work_dir.0)?,
         Devices::Linux | Devices::LinuxNetwork => volume::check_linux(&work_dir.0)?,
@@ -1054,6 +1056,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
             | Devices::ExternalDisks
             | Devices::Volume
             | Devices::Volumes(_)
+            | Devices::EncryptedVolume
             | Devices::Programs
             | Devices::Shell
             | Devices::Linux
@@ -1294,6 +1297,7 @@ fn device_args(devices: Devices, directory: &Path) -> Result<Vec<OsString>, Erro
         Devices::Disks(_)
         | Devices::Volume
         | Devices::Volumes(_)
+        | Devices::EncryptedVolume
         | Devices::Programs
         | Devices::Shell
         | Devices::Linux

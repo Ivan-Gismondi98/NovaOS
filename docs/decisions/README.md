@@ -496,3 +496,4 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0352](0352-cronologia-del-browser.md) | Cronologia di NOVA Browser, cifrata, per 30 giorni | Da rivedere |
 | [0353](0353-wifi-802-11n.md) | Wi-Fi: velocità di 802.11n, con i gruppi di messaggi rimessi in ordine dopo la decifratura | Da rivedere |
 | [0354](0354-disco-cifrato-luks2.md) | Disco cifrato nel formato LUKS2 | Piano approvato, dettagli da rivedere |
+| [0355](0355-chiave-del-disco-in-un-processo.md) | La chiave del disco in un processo a parte | Piano approvato, dettagli da rivedere |

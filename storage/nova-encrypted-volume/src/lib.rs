@@ -23,7 +23,7 @@ mod metadata;
 use nova_vfs::DiskError;
 
 pub use disk::EncryptedDisk;
-pub use header::{Header, LENGTH, format, is_encrypted};
+pub use header::{Header, LENGTH, format, is_encrypted, is_first_sector};
 pub use keys::{Cost, VolumeKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
