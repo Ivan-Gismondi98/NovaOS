@@ -1883,7 +1883,106 @@ fn check_profiles(info: &BootInfo<'_>) {
     // Il limite è più alto, ma un ritardo del computer ospite conta come tempo usato: basta che nessuno resti fermo.
     assert!((40..=140).contains(&contended), "secondo piano fermo");
     assert!(first > 800, "applicazioni rallentate");
+    check_application_profiles(file);
     println!("Profili provati");
+}
+
+/// Come le applicazioni si dividono il tempo conteso, tutte ordinarie: ogni profilo cambia una cosa sola, e con gli altri
+/// quella resta uguale.
+fn check_application_profiles(file: &'static [u8]) {
+    const PROGRAMS: u64 = 8;
+    let program = Program::from_boot(file);
+    let whole = |processes: &[&Arc<Process>]| -> Vec<u64> {
+        let time = |process: &Arc<Process>| process.usage().map_or(0, |usage| usage.processor);
+        processes.iter().map(|process| time(process)).collect()
+    };
+    // Millesimi del tempo di tutte, mentre se lo contendono.
+    let measure = |time: &dyn Fn() -> Vec<u64>| -> Vec<u64> {
+        sleep(200);
+        let before = time();
+        sleep(3000);
+        let used: Vec<_> = time().iter().zip(before).map(|(a, b)| a - b).collect();
+        let all: u64 = used.iter().sum();
+        used.iter().map(|time| time * 1000 / all).collect()
+    };
+    let near = |share: u64, expected: u64| share.abs_diff(expected) <= expected / 5;
+    for profile in [
+        Profile::Balanced,
+        Profile::Gaming,
+        Profile::Creative,
+        Profile::Development,
+        Profile::Balanced,
+    ] {
+        threads::set_profile(profile);
+
+        // Un gioco e un altro programma, con gli stessi thread. La finestra in uso passa poi al secondo.
+        let threads = nova_hal::online_processors() as u64;
+        let pair = [(); 2].map(|()| spin(file, threads, Class::Interactive, UNLIMITED));
+        assert!(pair[0].set_focus(), "applicazione non riconosciuta");
+        let first = measure(&|| whole(&[&pair[0], &pair[1]]));
+        assert!(pair[1].set_focus(), "applicazione non riconosciuta");
+        let second = measure(&|| whole(&[&pair[0], &pair[1]]));
+        let favored = if profile == Profile::Gaming { 800 } else { 500 };
+        println!(
+            "{profile:?}: l'applicazione in uso riceve {} millesimi, poi l'altra {}",
+            first[0], second[1]
+        );
+        assert!(
+            near(first[0], favored) && near(second[1], favored),
+            "applicazione in uso"
+        );
+        assert!(first[1] > 100 && second[0] > 100, "applicazione ferma");
+        threads::set_focus(None);
+        pair.iter().for_each(|process| end(process));
+
+        // Un rendering con quattro thread, e altre con uno solo.
+        let mut all = Vec::from([spin(file, 4, Class::Interactive, UNLIMITED)]);
+        all.extend((0..threads).map(|_| spin(file, 1, Class::Interactive, UNLIMITED)));
+        let shares = measure(&|| whole(&all.iter().collect::<Vec<_>>()));
+        let equal = 1000 / (threads + 1);
+        let render = if profile == Profile::Creative {
+            4000 / (threads + 4)
+        } else {
+            equal
+        };
+        println!("{profile:?}: un'applicazione con quattro thread, poi con uno: {shares:?}");
+        assert!(near(shares[0], render), "applicazione con più thread");
+        assert!(
+            shares[1..].iter().all(|share| *share > 100),
+            "applicazione ferma"
+        );
+        all.iter().for_each(|process| end(process));
+
+        // Un ambiente di sviluppo con un thread proprio, e i programmi che ha avviato.
+        let [near_end, far] = endpoints();
+        let editor = Setup {
+            capability: Some(capability(Object::Endpoint(far))),
+            pages: 40 * PROCESS_PAGES,
+            limits: Some(UNLIMITED),
+            ..Setup::new(file, Behavior::SpinWithPrograms, PROGRAMS)
+        }
+        .start();
+        send_program(&near_end, &program, 0, &[]);
+        let shares = measure(&|| {
+            let own = editor.processor_time();
+            Vec::from([own, whole(&[&editor])[0].saturating_sub(own)])
+        });
+        println!("{profile:?}: un'applicazione, e i programmi che ha avviato: {shares:?}");
+        // Senza il profilo le spetta un nono.
+        let expected = if profile == Profile::Development {
+            400..=600
+        } else {
+            80..=200
+        };
+        assert!(
+            expected.contains(&shares[0]),
+            "applicazione con altri programmi"
+        );
+        assert!(shares[1] > 400, "programmi avviati fermi");
+        send(&near_end, 0, &[], []);
+        expect_success(&editor, "applicazione con altri programmi");
+    }
+    expect_no_objects();
 }
 
 /// Un programma che ne avvia altri senza fine si ferma al proprio limite, e gli altri lavorano.

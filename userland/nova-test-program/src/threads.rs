@@ -384,17 +384,23 @@ pub(crate) fn end(manner: u64) -> ! {
     sleep_forever(0)
 }
 
+extern "C" fn work(_: usize) -> ! {
+    loop {
+        spin_loop();
+    }
+}
+
 /// Occupa il processore con il numero di thread indicato, senza fine.
 pub(crate) fn spin(count: u64) -> ! {
-    extern "C" fn work(_: usize) -> ! {
-        loop {
-            spin_loop();
-        }
-    }
     for _ in 1..count {
         start(work, 0);
     }
     work(0)
+}
+
+/// Occupa il processore con un altro thread, finché il programma non finisce.
+pub(crate) fn start_work() {
+    start(work, 0);
 }
 
 /// Avvia thread che attendono la fine del programma, finché il kernel lo consente, e li conta.

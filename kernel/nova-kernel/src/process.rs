@@ -18,7 +18,7 @@ use crate::deferred::{self, Work};
 use crate::memory::{MemoryError, UserSpace};
 use crate::object::{Account, Capability, Charge, Event, Object, ThreadEnd};
 use crate::sync::Mutex;
-use crate::threads::{self, SpawnError};
+use crate::threads::{self, Membership, SpawnError};
 use crate::wait::{AddressWaiters, Waiters, wait_for};
 use nova_memory::{Budget, CROSSED};
 
@@ -195,7 +195,10 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
     });
     let running = Arc::clone(&process);
     let [first, second] = launch.arguments;
-    threads::spawn_in_group(launch.class, Affinity::ANY, launch.limits, move || {
+    let membership = launch
+        .limits
+        .map_or(Membership::NewProcess, Membership::NewGroup);
+    threads::spawn_in_group(launch.class, Affinity::ANY, membership, move || {
         running.add_current_thread();
         // SAFETY: il punto di ingresso è in un segmento eseguibile e lo stack è appena stato
         // mappato, entrambi nella memoria utente del processo.
@@ -362,8 +365,17 @@ impl Process {
         self.outcome.lock().unwrap_or(Outcome::Stopped)
     }
 
+    /// Da qui in poi è l'applicazione che l'utente sta usando. Falso se è finito, o se non ha un gruppo proprio: allora
+    /// è solo una parte di chi lo ha avviato.
+    pub(crate) fn set_focus(&self) -> bool {
+        let threads = self.threads.lock();
+        let thread = threads.first().copied().filter(|_| self.has_group);
+        threads::set_focus(thread);
+        thread.is_some()
+    }
+
     /// Assente se il processo è finito.
-    fn usage(&self) -> Option<Usage> {
+    pub(crate) fn usage(&self) -> Option<Usage> {
         let budget = self.space.lock().budget()?;
         let processor = if self.has_group {
             // Un thread qualunque: appartengono tutti allo stesso gruppo.

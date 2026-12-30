@@ -31,6 +31,8 @@ impl Rights {
     pub const READ: Self = Self(1 << 10);
     /// Scrivere memoria condivisa. Vale solo insieme a [`Self::READ`].
     pub const WRITE: Self = Self(1 << 11);
+    /// Indicare al computer quale applicazione l'utente sta usando.
+    pub const FOCUS: Self = Self(1 << 12);
 
     #[must_use]
     pub const fn contains(self, other: Self) -> bool {

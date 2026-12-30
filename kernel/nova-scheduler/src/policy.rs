@@ -1,13 +1,34 @@
 //! Profilo di sistema: quanto spazio ha il lavoro in secondo piano, che comprende le classi
-//! [`Class::Background`](crate::Class::Background) e [`Class::Idle`](crate::Class::Idle).
+//! [`Class::Background`](crate::Class::Background) e [`Class::Idle`](crate::Class::Idle), e come i gruppi si dividono
+//! il tempo conteso.
 
 use crate::WINDOW;
 
 /// Un turno più breve costerebbe più del lavoro svolto.
 const MIN_TURN: u64 = 100_000;
 
-/// Regole che un profilo può cambiare. Le classi prioritarie e quella interattiva non cambiano mai, e nessuna classe
-/// può restare senza tempo.
+/// Parti di tempo conteso che spettano a chi compete nello stesso gruppo, o fuori da ogni gruppo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Weights {
+    /// L'applicazione in uso, rispetto alle altre.
+    pub(crate) foreground: u64,
+    /// Thread attivi che contano nel peso di un gruppo, al massimo: con uno il numero dei thread non conta.
+    pub(crate) threads: u64,
+    /// Un thread del processo che ha aperto il gruppo, rispetto a uno dei processi che ha avviato.
+    pub(crate) own: u64,
+}
+
+impl Weights {
+    /// Ogni gruppo vale quanto un thread.
+    pub(crate) const EQUAL: Self = Self {
+        foreground: 1,
+        threads: 1,
+        own: 1,
+    };
+}
+
+/// Regole che un profilo può cambiare. Le classi prioritarie non cambiano mai, e nessun thread può restare senza tempo:
+/// i pesi si dividono solo il tempo conteso.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy {
     /// Quante volte meno tempo di un thread interattivo riceve uno di classe Background, se il processore è conteso.
@@ -17,6 +38,7 @@ pub struct Policy {
     /// Nanosecondi di ogni [`WINDOW`], per ciascun processore, che il lavoro in secondo piano può usare in tutto, anche se
     /// nessun altro ne ha bisogno. Il resto del tempo il processore può riposare.
     background_limit: Option<u64>,
+    weights: Weights,
 }
 
 impl Policy {
@@ -24,21 +46,51 @@ impl Policy {
         background_divisor: 8,
         idle_divisor: 64,
         background_limit: None,
+        weights: Weights::EQUAL,
     };
     /// Il secondo piano cede quasi tutto alle applicazioni in uso.
     pub const PERFORMANCE: Self = Self {
         background_divisor: 32,
         idle_divisor: 256,
         background_limit: None,
+        weights: Weights::EQUAL,
     };
     /// Il secondo piano usa al massimo un quarto dei processori.
     pub const EFFICIENCY: Self = Self {
         background_limit: Some(WINDOW / 4),
         ..Self::BALANCED
     };
+    /// L'applicazione in uso ha quattro parti di tempo, ogni altra una.
+    pub const GAMING: Self = Self {
+        weights: Weights {
+            foreground: 4,
+            ..Weights::EQUAL
+        },
+        ..Self::BALANCED
+    };
+    /// Un'applicazione ha una parte di tempo per ogni thread che lavora, fino a quattro, in uso o no.
+    pub const CREATIVE: Self = Self {
+        weights: Weights {
+            threads: 4,
+            ..Weights::EQUAL
+        },
+        ..Self::BALANCED
+    };
+    /// Nel tempo di un'applicazione, un suo thread ha otto parti e uno dei programmi che ha avviato una.
+    pub const DEVELOPMENT: Self = Self {
+        weights: Weights {
+            own: 8,
+            ..Weights::EQUAL
+        },
+        ..Self::BALANCED
+    };
 
     pub(crate) fn background_divisor(&self) -> u64 {
         self.background_divisor
+    }
+
+    pub(crate) fn weights(&self) -> Weights {
+        self.weights
     }
 
     pub(crate) fn idle_divisor(&self) -> u64 {

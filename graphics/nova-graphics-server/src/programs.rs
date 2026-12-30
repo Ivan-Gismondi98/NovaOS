@@ -43,6 +43,8 @@ impl Contents for Memories {
 struct Program {
     client: ClientId,
     channel: Channel,
+    /// Assente se non è un'applicazione. Serve solo a indicarla al kernel.
+    process: Option<Handle>,
     /// Dove scrivere l'immagine dello schermo che attende.
     capture: Option<Mapping>,
     /// Vuole sapere com'è fatto ogni schermo, adesso e a ogni cambiamento.
@@ -76,17 +78,27 @@ impl Programs {
         self.programs.iter().map(|program| &program.channel.0)
     }
 
+    /// Processo dell'applicazione a cui appartiene la finestra con il focus.
+    pub(crate) fn focused_process(&self, windows: &WindowManager) -> Option<(ClientId, &Handle)> {
+        let client = windows.focused()?.client;
+        let mut programs = self.programs.iter();
+        let program = programs.find(|program| program.client == client)?;
+        Some((client, program.process.as_ref()?))
+    }
+
     /// Restituisce il canale da consegnare a un nuovo programma, se c'è posto.
     pub(crate) fn add(
         &mut self,
         windows: &mut WindowManager,
         program: control::Program,
+        process: Option<Handle>,
     ) -> Option<Channel> {
         let [channel, far] = Channel::pair().ok()?;
         let client = windows.connect(program)?;
         self.programs.push(Program {
             client,
             channel,
+            process,
             capture: None,
             follows_screens: false,
             wants_screens: false,

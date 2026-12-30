@@ -85,7 +85,7 @@ Peso 2, conclusa.
 - QEMU, `isolamento`: istruzioni AVX nei programmi, con registri separati
 - QEMU, `messaggi`: un programma rinuncia per sempre a file, rete e altri servizi, e non riesce a riottenerli
 - QEMU, `profili`: profili di sistema Balanced, Performance ed Efficiency, scelti nelle Impostazioni
-- da fare: profili di sistema Gaming, Creative e Development
+- QEMU, `profili`: profili di sistema Gaming, Creative e Development, scelti nelle Impostazioni
 
 ## Fase 6: Comunicazione e servizi isolati
 

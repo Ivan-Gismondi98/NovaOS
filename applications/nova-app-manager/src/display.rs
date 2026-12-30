@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use nova_display_client::{Access, Control, Door, Error, Program, Wish, answer_door};
-use nova_rt::CallError;
+use nova_display_client::{Control, Door, Error, Program, Wish, answer_door};
 use nova_rt::ipc::{Channel, Handle};
+use nova_rt::{CallError, Rights};
 
 /// Ingresso consegnato a un programma, visto da qui.
 pub(crate) struct Entrance {
@@ -39,16 +39,19 @@ impl Display {
         });
     }
 
-    fn open(&mut self, program: Program) -> Result<Channel, Error> {
+    /// `process` serve a sapere quale applicazione l'utente sta usando.
+    fn open(&mut self, program: Program, process: Option<&Handle>) -> Result<Channel, Error> {
+        // Senza diritti: chi lo riceve non può né fermare né misurare il programma.
+        let process = || process.and_then(|process| process.duplicate(Rights::TRANSFER).ok());
         if let Some(control) = &self.control {
-            match control.share(Access::Windows(program)) {
+            match control.share_application(program, process()) {
                 // Il servizio si è interrotto dall'ultima volta.
                 Err(Error::Closed) => self.control = None,
                 result => return result,
             }
         }
         let control = Control(self.door.open()?);
-        let channel = control.share(Access::Windows(program));
+        let channel = control.share_application(program, process());
         self.control = Some(control);
         channel
     }
@@ -71,14 +74,15 @@ impl Entrance {
     }
 
     /// Risponde al programma, se ha chiesto qualcosa: finestre, o con `choose` un file, vero se da salvare. Falso se
-    /// l'ingresso non serve più.
+    /// l'ingresso non serve più. `process` è il programma, se è un'applicazione.
     pub(crate) fn answer(
         &self,
         display: &mut Display,
+        process: Option<&Handle>,
         choose: impl FnOnce(bool) -> Result<Channel, Error>,
     ) -> bool {
         answer_door(&self.channel, |wish| match wish {
-            Wish::Display => display.open(self.program),
+            Wish::Display => display.open(self.program, process),
             Wish::File => choose(false),
             Wish::Place => choose(true),
         })

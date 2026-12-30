@@ -163,14 +163,25 @@ pub(crate) fn spawn(
     affinity: Affinity,
     work: impl FnOnce() + Send + 'static,
 ) -> Result<Handle, SpawnError> {
-    spawn_in_group(class, affinity, None, work)
+    spawn_in_group(class, affinity, Membership::Same, work)
 }
 
-/// Come [`spawn`]. Con `limits` il thread apre un nuovo gruppo, interno a quello corrente.
+/// Rapporto tra un nuovo thread e quello che lo avvia.
+#[derive(Clone, Copy)]
+pub(crate) enum Membership {
+    /// Dello stesso processo, o del kernel.
+    Same,
+    /// Di un nuovo processo nello stesso gruppo.
+    NewProcess,
+    /// Di un nuovo processo, che apre un gruppo interno a quello corrente.
+    NewGroup(Limits),
+}
+
+/// Come [`spawn`], anche per un nuovo processo.
 pub(crate) fn spawn_in_group(
     class: Class,
     affinity: Affinity,
-    limits: Option<Limits>,
+    membership: Membership,
     work: impl FnOnce() + Send + 'static,
 ) -> Result<Handle, SpawnError> {
     if !(0..MAX_PROCESSORS).any(|index| nova_hal::is_online(index) && affinity.0 >> index & 1 != 0)
@@ -192,7 +203,19 @@ pub(crate) fn spawn_in_group(
         let mut threads = THREADS.lock();
         let current = threads.scheduler.running(nova_hal::processor_index());
         let group = current.and_then(|id| threads.scheduler.group(id));
-        if let Ok(id) = threads.scheduler.add(class, affinity, group, limits) {
+        let scheduler = &mut threads.scheduler;
+        let is_descendant = match membership {
+            Membership::Same => current.is_some_and(|id| scheduler.is_descendant(id)),
+            // Un processo fuori da ogni gruppo non discende da un'applicazione.
+            Membership::NewProcess => group.is_some(),
+            Membership::NewGroup(_) => false,
+        };
+        let result = match membership {
+            Membership::NewGroup(limits) => scheduler.add(class, affinity, group, Some(limits)),
+            _ if is_descendant => scheduler.add_descendant(class, affinity, group),
+            _ => scheduler.add(class, affinity, group, None),
+        };
+        if let Ok(id) = result {
             break (threads, id);
         }
         if has_cleaned {
@@ -535,12 +558,15 @@ pub(crate) fn on_wake() {
     }
 }
 
-/// Cambia lo spazio del lavoro in secondo piano, da subito e per tutti i programmi.
+/// Cambia come i programmi si dividono il tempo, da subito e per tutti.
 pub(crate) fn set_profile(profile: Profile) {
     let policy = match profile {
         Profile::Balanced => Policy::BALANCED,
         Profile::Performance => Policy::PERFORMANCE,
         Profile::Efficiency => Policy::EFFICIENCY,
+        Profile::Gaming => Policy::GAMING,
+        Profile::Creative => Policy::CREATIVE,
+        Profile::Development => Policy::DEVELOPMENT,
     };
     let mut threads = THREADS.lock();
     threads.scheduler.set_policy(policy);
@@ -552,6 +578,11 @@ pub(crate) fn set_profile(profile: Profile) {
     }
     // tools/nova-dev cerca questa riga.
     println!("Profilo di sistema: {profile:?}");
+}
+
+/// Indica l'applicazione in uso con un thread del suo processo.
+pub(crate) fn set_focus(id: Option<ThreadId>) {
+    THREADS.lock().scheduler.set_foreground(id);
 }
 
 /// Tempo di processore usato da un thread, in nanosecondi, fino al suo ultimo cambio.
