@@ -306,6 +306,18 @@ const LOADED: [&str; 5] = [
     "libwayland-cursor.so.0",
     "libxkbcommon.so.0",
 ];
+/// Dove Ubuntu tiene le librerie.
+const LIBRARIES: &str = "usr/lib/x86_64-linux-gnu";
+/// File di Ubuntu che servono a ogni applicazione, e il pacchetto che li contiene.
+const NEEDED: [(&str, &str); 6] = [
+    (DRIVER, "mesa-vulkan-drivers"),
+    ("libvulkan.so.1", "libvulkan1"),
+    ("libwayland-client.so.0", "libwayland-client0"),
+    ("libwayland-cursor.so.0", "libwayland-cursor0"),
+    ("libxkbcommon.so.0", "libxkbcommon0"),
+    ("../../share/X11/xkb", "xkb-data"),
+];
+const FONTS_NEEDED: (&str, &str) = ("../../share/fonts/truetype/dejavu", "fonts-dejavu-core");
 /// Dice alla seconda di usare la prima.
 const DRIVERS: &str = "usr/share/vulkan/icd.d/lvp_icd.json";
 /// Le disposizioni della tastiera, senza le quali il programma si interrompe.
@@ -390,6 +402,34 @@ impl Craft {
             return Err(String::from_utf8_lossy(&result.stderr).into_owned().into());
         }
         Ok(String::from_utf8(result.stdout)?)
+    }
+
+    /// I pacchetti di Ubuntu che mancano per preparare questa applicazione.
+    fn missing(&self) -> Vec<&'static str> {
+        let others: &[(&str, &str)] = match self.origin {
+            Origin::ArtCraft => &[],
+            Origin::NotepadRR => &[
+                ("libxkbcommon-x11.so.0", "libxkbcommon-x11-0"),
+                FONTS_NEEDED,
+            ],
+            Origin::RSCode => &[
+                ("webkit2gtk-4.1/WebKitWebProcess", "libwebkit2gtk-4.1-0"),
+                FONTS_NEEDED,
+            ],
+            Origin::VSCodium => &[
+                ("libgtk-3.so.0", "libgtk-3-0t64"),
+                ("libnss3.so", "libnss3"),
+                ("libxkbfile.so.1", "libxkbfile1"),
+                FONTS_NEEDED,
+            ],
+        };
+        let folder = Path::new("/").join(LIBRARIES);
+        NEEDED
+            .iter()
+            .chain(others)
+            .filter(|(file, _)| !folder.join(file).exists())
+            .map(|(_, package)| *package)
+            .collect()
     }
 
     /// Cartella con il programma ufficiale, controllato: contiene `bin` e `share`.
@@ -480,6 +520,10 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     if path.is_some() && key.public() == volume::system_key().public() {
         return Err("la chiave di prova non può firmare un pacchetto da pubblicare".into());
     }
+    let missing = craft.missing();
+    if !missing.is_empty() {
+        return Err(format!("mancano dei pacchetti di Ubuntu: {}", missing.join(", ")).into());
+    }
     let output = output();
     fs::create_dir_all(&output)?;
     let original = craft.download(&output)?;
@@ -509,12 +553,7 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             "injected-bundle/libwebkit2gtkinjectedbundle.so",
         ] {
             let from = Path::new("/").join(PAGES).join(file);
-            fs::copy(&from, pages.join(file)).map_err(|error| {
-                format!(
-                    "{}: {error}. Installare libwebkit2gtk-4.1-0",
-                    from.display()
-                )
-            })?;
+            fs::copy(&from, pages.join(file))?;
             sources.push(from);
         }
     } else if is_vscodium {
@@ -552,17 +591,6 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
             )?;
         }
     }
-    for library in LOADED {
-        let path = linux::library(library);
-        if !path.is_file() {
-            return Err(format!(
-                "{} assente. Installare mesa-vulkan-drivers, libvulkan1, libwayland-client0, \
-                 libwayland-cursor0 e libxkbcommon0",
-                path.display()
-            )
-            .into());
-        }
-    }
     if !is_vscodium {
         sources.push(program);
     }
@@ -594,11 +622,6 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
     let needs_fonts = craft.origin != Origin::ArtCraft;
     if needs_fonts {
         let fonts = Path::new("/").join(FONTS);
-        if !fonts.is_dir() {
-            return Err(
-                format!("{} assente. Installare fonts-dejavu-core", fonts.display()).into(),
-            );
-        }
         fs::create_dir_all(system.join("usr/share/fonts"))?;
         image::execute(
             Command::new("cp")
@@ -613,9 +636,6 @@ pub(crate) fn create(name: &str, path: Option<&Path>) -> Result<(), Error> {
         }
     }
     let keyboard = Path::new("/").join(KEYBOARD);
-    if !keyboard.is_dir() {
-        return Err(format!("{} assente. Installare xkb-data", keyboard.display()).into());
-    }
     image::execute(
         // Un pacchetto non contiene collegamenti.
         Command::new("cp")
