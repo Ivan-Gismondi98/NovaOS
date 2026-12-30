@@ -6,7 +6,7 @@ use std::{env, fs};
 
 use nova_engine_client::{Broken, Command, Event, Local, Size, no_network};
 
-use crate::pages::{Motor, check};
+use crate::pages::{Motor, check, wait_ready};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -34,14 +34,7 @@ pub(crate) fn run() {
         Ok(no_network(replies))
     })
     .unwrap();
-    // Al primo avvio il motore consegna anche i programmi con cui disegna, da conservare.
-    let first = loop {
-        match motor.next(LIMIT).unwrap() {
-            Some(Event::Programs(_)) => {}
-            event => break event,
-        }
-    };
-    assert_eq!(first, Some(Event::Ready));
+    wait_ready(&mut motor, LIMIT);
     let seen = check(motor);
     println!("Prima pagina in {:?}", seen.first);
     fs::write(image, seen.image).unwrap();
