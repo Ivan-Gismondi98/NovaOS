@@ -316,9 +316,10 @@ impl Tabs {
                     self.perform(command);
                 }
             }
-            // Una pagina che si muove di continuo risveglia il motore prima che l'attesa finisca.
-            self.insist();
             self.servo.spin_event_loop();
+            // Una pagina che si muove di continuo risveglia il motore prima che l'attesa finisca. Va dopo aver sentito Servo:
+            // la pagina può essere già partita, e chiederla di nuovo la farebbe ricominciare.
+            self.insist();
             let opened = self.shared.opened.take();
             for Opened { page, request } in opened {
                 self.add(request.builder(self.canvas.context()), page);
