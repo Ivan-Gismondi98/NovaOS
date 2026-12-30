@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Error;
-use crate::scenario::{Processor, Scenario};
+use crate::scenario::{Devices, Processor, Scenario};
 use crate::vm::option_value;
 
 /// Inizio del nome degli scenari. Il kernel riceve il resto, uguale a quello della stessa prova su x86-64.
@@ -98,6 +98,19 @@ pub(crate) fn qemu_args(
         ),
     );
     add("-device", "virtio-blk-pci,drive=esp".into());
+    if scenario.devices == Devices::Direct {
+        // Come su x86-64: un dispositivo che si può ripristinare e uno, collegato al primo bus, che non si può.
+        add(
+            "-device",
+            "pcie-root-port,id=port0,chassis=1,hotplug=off".into(),
+        );
+        for bus in ["port0", "pcie.0"] {
+            add(
+                "-device",
+                format!("virtio-rng-pci,disable-legacy=on,bus={bus}"),
+            );
+        }
+    }
     args.extend(["-nodefaults", "-no-reboot"].map(OsString::from));
     Ok(args)
 }
@@ -105,10 +118,10 @@ pub(crate) fn qemu_args(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{ALL, Devices, Program};
+    use crate::scenario::{ALL, Program};
 
     #[test]
-    fn arm64_scenarios_have_the_prefix_and_no_devices() {
+    fn arm64_scenarios_have_the_prefix_and_supported_devices() {
         for scenario in ALL {
             let is_arm64 = scenario.program == Program::Arm64Kernel;
             assert_eq!(
@@ -117,7 +130,8 @@ mod tests {
                 "{}",
                 scenario.name
             );
-            assert!(!is_arm64 || scenario.devices == Devices::None);
+            let is_supported = matches!(scenario.devices, Devices::None | Devices::Direct);
+            assert!(!is_arm64 || is_supported, "{}", scenario.name);
         }
     }
 

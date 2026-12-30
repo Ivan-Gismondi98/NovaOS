@@ -547,6 +547,11 @@ impl ContiguousPages {
         self.start
     }
 
+    /// Indirizzo per il kernel.
+    pub(crate) fn kernel_address(&self) -> u64 {
+        self.start + with(|memory| memory.direct_map)
+    }
+
     pub(crate) fn length(&self) -> u64 {
         self.pages as u64 * PAGE_SIZE
     }

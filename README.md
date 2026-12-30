@@ -107,7 +107,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 
 *Schermate reali in QEMU, affiancate.*
 
-- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi. Lì mancano ancora i driver e quindi tutto il resto del sistema.
+- Lo stesso kernel si avvia anche su **ARM64**, il tipo di processore di molti portatili recenti, in un computer simulato: memoria protetta, quattro processori e programmi isolati funzionano, con le difese dagli attacchi speculativi, e un programma può usare un dispositivo. Lì mancano ancora i driver e quindi tutto il resto del sistema.
 
 **Limiti:** Limine, scritto in C, è una soluzione temporanea fino a NOVA Boot Manager. Il caricatore in Rust è provato solo con il firmware di QEMU. Alcune varianti degli attacchi speculativi restano possibili. I core di tipo diverso sono provati solo con dati simulati. Il risparmio dei profili è misurato in tempo di processore, non in watt, e nessuno di essi riguarda la scheda grafica o il disco. La sospensione richiede una scheda grafica con un driver proprio, oggi solo quella VirtIO, e nessun disco esterno collegato. Manca Secure Boot.
 

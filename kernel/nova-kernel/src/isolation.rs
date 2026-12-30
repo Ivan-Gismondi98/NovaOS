@@ -24,6 +24,7 @@ use nova_memory::Budget;
 
 use crate::device::{self, Route};
 use crate::memory::{self, ContiguousPages, MemoryError, TablePages};
+use crate::messages;
 use crate::time;
 
 static UNITS: Lock<Option<Units>> = Lock::new(None);
@@ -431,7 +432,7 @@ impl Boundary {
 /// Messaggio con cui il dispositivo `source` genera l'interrupt `number`. Con l'isolamento attivo lo
 /// stesso messaggio inviato da un altro dispositivo viene rifiutato.
 pub(crate) fn connect_interrupt(number: usize, source: u16) -> Result<InterruptMessage, CallError> {
-    let direct = nova_hal::device_message(number);
+    let direct = messages::connect(number, source)?;
     let connect = |unit: &mut dyn Unit| unit.connect(interrupt(number), source, direct);
     with_unit(source, connect).unwrap_or(Ok(direct))
 }
@@ -440,6 +441,7 @@ pub(crate) fn connect_interrupt(number: usize, source: u16) -> Result<InterruptM
 pub(crate) fn disconnect_interrupt(number: usize, source: u16) {
     // Se l'unità non risponde, l'interrupt trova comunque il posto vuoto: vedere `on_interrupt`.
     with_unit(source, |unit| unit.disconnect(interrupt(number)));
+    messages::disconnect(number);
 }
 
 fn interrupt(number: usize) -> u16 {

@@ -7,10 +7,12 @@
 #![forbid(unsafe_code)]
 
 mod isolation;
+mod messages;
 
 use core::ops::Range;
 
 pub use isolation::{DeviceIsolation, Function, Vendor};
+pub use messages::{MessageRoute, MessageRoutes};
 
 /// Intestazione comune a tutte le tabelle.
 pub const HEADER_SIZE: usize = 36;
@@ -367,6 +369,20 @@ pub struct InterruptAreas {
     pub processors: Range<u64>,
 }
 
+/// Parte del controller degli interrupt che riceve i messaggi dei dispositivi, su ARM64 (ITS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MessageUnit {
+    /// Con cui la indica [`MessageRoute`].
+    pub id: u32,
+    /// Indirizzo fisico dei registri.
+    pub start: u64,
+}
+
+impl MessageUnit {
+    /// Lunghezza dei registri.
+    pub const LENGTH: u64 = 128 * 1024;
+}
+
 /// Tabella MADT: processori e controller degli interrupt.
 #[derive(Clone, Copy, Debug)]
 pub struct Processors<'a>(&'a [u8]);
@@ -412,6 +428,25 @@ impl<'a> Processors<'a> {
                 _ => return None,
             };
             (flags & ENABLED != 0).then_some(id)
+        })
+    }
+
+    /// Parti che ricevono i messaggi dei dispositivi su ARM64. Salta quelle con un indirizzo non valido.
+    pub fn message_units(&self) -> impl Iterator<Item = MessageUnit> + use<'a> {
+        const UNIT: u8 = 15;
+        const ALIGNMENT: u64 = 64 * 1024;
+        self.entries().filter_map(|entry| {
+            if entry[0] != UNIT {
+                return None;
+            }
+            let start = read_u64(entry, 8).ok()?;
+            let is_valid = start != 0
+                && start.is_multiple_of(ALIGNMENT)
+                && start.checked_add(MessageUnit::LENGTH).is_some();
+            is_valid.then_some(MessageUnit {
+                id: read_u32(entry, 4).ok()?,
+                start,
+            })
         })
     }
 
@@ -640,6 +675,34 @@ mod tests {
         let mut bytes = good;
         bytes[40] ^= 1;
         assert_eq!(Table::parse(&bytes).unwrap_err(), AcpiError::Checksum);
+    }
+
+    #[test]
+    fn arm64_message_units_are_read() {
+        let unit = |id: u32, start: u64| {
+            let mut entry = Vec::from([15, 20, 0, 0]);
+            entry.extend(id.to_le_bytes());
+            entry.extend(start.to_le_bytes());
+            entry.extend([0; 4]);
+            entry
+        };
+        let mut body = Vec::from([0; 8]);
+        for entry in [
+            unit(3, 0x808_0000),
+            unit(4, 0),
+            unit(5, 0x808_0001),
+            unit(6, u64::MAX - 0xffff),
+            Vec::from([15, 8, 0, 0, 0, 0, 0, 0]),
+        ] {
+            body.extend(entry);
+        }
+        let bytes = table(b"APIC", &body);
+        let list = Processors::parse(&Table::parse(&bytes).unwrap()).unwrap();
+        let expected = MessageUnit {
+            id: 3,
+            start: 0x808_0000,
+        };
+        assert_eq!(list.message_units().collect::<Vec<_>>(), [expected]);
     }
 
     #[test]

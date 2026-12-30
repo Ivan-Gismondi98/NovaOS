@@ -374,6 +374,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `arm64-tempo`, `arm64-thread`, `arm64-processori` | Come sopra, con timer, due e quattro processori |
 | `arm64-virtualizzazione` | Come `arm64-processori`, con il kernel al livello di eccezione 2 |
 | `arm64-processo`, `arm64-isolamento`, `arm64-messaggi`, `arm64-thread-programmi`, `arm64-condivisa`, `arm64-quote`, `arm64-servizi` | Come gli scenari senza prefisso, con [programmi](../kernel/arm64.md#programmi) compilati per ARM64 |
+| `arm64-dispositivi` | Come `dispositivi`, con gli interrupt che passano dal controller ITS |
 | `arm64-difese`, `arm64-difese-thread` | Come sopra, con un processore esposto a Meltdown |
 | `arm64-spegnimento-diretto` | Il kernel ferma gli altri processori e spegne la macchina attraverso il firmware |
 | `uefi` | Il firmware esegue il programma UEFI, senza loader né kernel |
