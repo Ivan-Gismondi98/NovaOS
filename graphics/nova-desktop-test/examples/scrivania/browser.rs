@@ -66,12 +66,21 @@ pub(crate) fn open(engine: PathBuf, is_allowed: bool, user: &str, services: Serv
     let file = env::temp_dir().join(format!("nova-browser-{}-{user}", process::id()));
     let own = file.with_extension("dati");
     fs::create_dir_all(&own).unwrap_or_else(|error| panic!("{error}"));
+    // Come nel gestore delle applicazioni: un cambio vale dalla prossima apertura.
+    let zone = services.time_zone().name();
     let mut network = INTERNET.get_or_init(Internet::default).local.clone();
     if !is_allowed {
         network.obstacle = Arc::new(Mutex::new(Some(Reason::Forbidden)));
     }
     let mut browser = Browser::new(Box::new(move |size, _| {
-        start_local(&engine, size, network.clone(), &[AUTHORITY], no_speakers())
+        start_local(
+            &engine,
+            zone,
+            size,
+            network.clone(),
+            &[AUTHORITY],
+            no_speakers(),
+        )
     }))
     .with_choices(file.clone())
     .with_cookies(Safe {

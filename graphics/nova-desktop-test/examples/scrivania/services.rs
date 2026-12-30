@@ -21,7 +21,7 @@ use nova_package::{MAX_HEAD, Package, SecretKey};
 use nova_package_protocol::{Application, Refusal as PackageRefusal};
 use nova_permissions::firewall::{self, Firewall, NameServer, Place, Router};
 use nova_permissions::{Evaluation, Profile, Resource, Rule, rule};
-use nova_preferences::{Gestures, Preferences};
+use nova_preferences::{Gestures, Preferences, TimeZone};
 use nova_sound::{Direction, Name};
 use nova_system_sounds::protocol::{Outcome, Request};
 use nova_system_sounds::{Catalog, Preferences as SoundPreferences, Volume, Wave};
@@ -570,6 +570,10 @@ impl Services {
     pub(crate) fn has_chosen(&self) -> bool {
         let world = self.0.borrow();
         world.chosen.is_some() || world.updates.chosen.is_some() || world.package.chosen.is_some()
+    }
+
+    pub(crate) fn time_zone(&self) -> TimeZone {
+        self.0.borrow().preferences.time_zone
     }
 
     /// Preferenze, se loro o la data sono cambiate dall'ultima volta.

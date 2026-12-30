@@ -195,6 +195,7 @@ fn main() {
             let speakers = Arc::clone(&speakers);
             start_local(
                 program.as_ref(),
+                "Europe/Rome",
                 size,
                 system.clone(),
                 &[&authority],
