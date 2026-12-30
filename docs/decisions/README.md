@@ -487,3 +487,5 @@ I chiarimenti vanno riportati in una nuova revisione della specifica, senza modi
 | [0336](0336-rinuncia-ai-permessi.md) | Un processo può rinunciare per sempre ai propri permessi | Da rivedere |
 | [0337](0337-recinto-dei-programmi-linux.md) | I programmi per Linux possono chiudere i propri processi in un recinto | Da rivedere |
 | [0338](0338-brave.md) | Brave nella versione ufficiale per Linux | Da rivedere |
+| [0340](0340-installazioni-insieme.md) | Più applicazioni si installano insieme | Da rivedere |
+| [0341](0341-installare-senza-password.md) | Un amministratore può installare senza riscrivere la password | Da rivedere |

@@ -65,6 +65,8 @@ pub(crate) enum Client {
 enum Purpose {
     Session,
     Installation,
+    /// Installare senza rimuovere, da chi non ha riscritto la password.
+    Download,
     Firewall,
     Clock,
     Vpn,
@@ -81,6 +83,8 @@ struct Pending {
 pub(crate) struct Identity {
     files: Files,
     accounts: Accounts,
+    /// Amministratori che installano senza riscrivere la password.
+    trusted: Vec<u32>,
     throttle: Throttle,
     pending: Vec<Pending>,
     audit: Audit,
@@ -94,6 +98,7 @@ impl Identity {
         let mut files = Files::open(folder)?;
         Ok(Self {
             accounts: files.load()?,
+            trusted: files.load_trusted()?,
             files,
             throttle: Throttle::default(),
             pending: Vec::new(),
@@ -113,6 +118,9 @@ impl Identity {
             Client::Packages => match request {
                 Request::RedeemInstallation(ticket) => {
                     self.redeem_administrator(ticket, Purpose::Installation)
+                }
+                Request::RedeemDownload(ticket) => {
+                    self.redeem_administrator(ticket, Purpose::Download)
                 }
                 _ => Err(Refusal::Denied),
             },
@@ -323,6 +331,10 @@ impl Identity {
                     Err(refusal) => Err(refusal),
                 }
             }
+            Request::AsksPassword => Ok((Reply::Answer(!self.is_trusted(user)), None)),
+            Request::AuthorizeDownload if self.is_trusted(user) => self
+                .issue(user, Purpose::Download)
+                .map(|ticket| (Reply::Ticket(ticket), None)),
             Request::Administer { .. } if role != Role::Administrator => {
                 self.audit
                     .record(manager, "amministrazione", &name, Outcome::Denied);
@@ -337,6 +349,27 @@ impl Identity {
             _ => Err(Refusal::Denied),
         };
         Ok(result)
+    }
+
+    /// Il ruolo si controlla ogni volta: il numero può restare nell'elenco se il computer si spegne nel momento sbagliato.
+    fn is_trusted(&self, user: u32) -> bool {
+        let account = self.accounts.get(user);
+        account.is_some_and(|account| account.user.role == Role::Administrator)
+            && self.trusted.contains(&user)
+    }
+
+    fn set_trusted(&mut self, user: u32, is_trusted: bool) -> Result<(), Problem> {
+        if self.trusted.contains(&user) == is_trusted {
+            return Ok(());
+        }
+        let mut trusted = self.trusted.clone();
+        trusted.retain(|known| *known != user);
+        if is_trusted {
+            trusted.push(user);
+        }
+        self.files.save_trusted(&trusted)?;
+        self.trusted = trusted;
+        Ok(())
     }
 
     fn administer(
@@ -365,6 +398,18 @@ impl Identity {
             Request::AuthorizeDevice => {
                 let ticket = self.issue(administrator, Purpose::Device);
                 return Ok(ticket.map(Reply::Ticket));
+            }
+            Request::SetAsksPassword(asks) => {
+                let account = self.accounts.get(administrator);
+                let name = account.map_or(UNKNOWN.into(), |account| account.user.name.clone());
+                self.set_trusted(administrator, !asks)?;
+                let action = if asks {
+                    "password-per-installare"
+                } else {
+                    "installa-senza-password"
+                };
+                self.audit.record(manager, action, &name, Outcome::Success);
+                return Ok(Ok(Reply::Done));
             }
             Request::GetUser(index) => {
                 let account = self.accounts.users().get(index as usize);
@@ -408,6 +453,9 @@ impl Identity {
             Request::DeleteUser { name } => {
                 let id = self.accounts.find(name).map(|account| account.user.id);
                 let result = self.change(|accounts| accounts.delete_user(name))?;
+                if let (Ok(()), Some(id)) = (result, id) {
+                    self.set_trusted(id, false)?;
+                }
                 if let (Ok(()), Some(id)) = (result, id)
                     && self.secrets.send(manager, &Secret::Delete(id)) != Some(Ok(()))
                 {
@@ -421,7 +469,13 @@ impl Identity {
                 result
             }
             Request::SetRole { name, role } => {
-                self.change(|accounts| accounts.set_role(name, role))?
+                let id = self.accounts.find(name).map(|account| account.user.id);
+                let result = self.change(|accounts| accounts.set_role(name, role))?;
+                // Chi torna amministratore ricomincia con la password.
+                if let (Ok(()), Some(id), false) = (result, id, role == Role::Administrator) {
+                    self.set_trusted(id, false)?;
+                }
+                result
             }
             Request::SetPassword { name, password } => match new_password(name, password) {
                 // Senza la password precedente i segreti di questo utente restano chiusi.

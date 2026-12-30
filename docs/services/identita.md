@@ -32,7 +32,7 @@ Il servizio non chiede mai "chi sei?": lo dice il canale da cui arriva la richie
 |---|---|---|
 | Sistema | Programma iniziale | Chiedere un canale di accesso, aprire sessioni |
 | Accesso | Programma che chiede nome e password | Creare il primo utente, accedere, entrare come ospite |
-| Sessione | Sessione dell'utente | Sapere chi è, controllare e cambiare la propria password |
+| Sessione | Sessione dell'utente | Sapere chi è, controllare e cambiare la propria password. Se un amministratore [lo ha scelto](#installare-senza-password), autorizzare un'installazione |
 | Amministrazione | Sessione di un amministratore, dopo la password | Gestire utenti e gruppi, autorizzare l'[installazione](../apps/pacchetti.md#installazione) di applicazioni |
 | Pacchetti | Servizio dei pacchetti | Sapere quale amministratore ha rilasciato un'autorizzazione |
 
@@ -75,6 +75,16 @@ La password compare come punti, anche per un lettore dello schermo. La schermata
 
 I numeri casuali arrivano dal processore o, se non li offre, [dal kernel](../kernel/processi.md#numeri-casuali). Se nessuno dei due ne ha, il servizio rifiuta di creare password e biglietti.
 
+## Installare senza password
+
+Un amministratore può scegliere, dal canale di amministrazione, che la propria sessione autorizzi le installazioni senza riscrivere la password. All'inizio non è così per nessuno.
+
+- Il biglietto che si ottiene ha uno scopo a parte: il servizio dei pacchetti lo accetta solo per installare, e quello degli aggiornamenti lo rifiuta.
+- La scelta è in `identita/senza-password.txt`, con il numero di chi l'ha fatta. Se il file manca o è alterato, la password serve a tutti.
+- Chi perde il ruolo di amministratore o viene eliminato perde anche la scelta.
+
+I motivi sono nella [decisione 0341](../decisions/0341-installare-senza-password.md).
+
 ## Cartelle personali
 
 La sessione vede come `/dati` solo la cartella del proprio utente, `utenti/<numero>` sul volume. Non riceve quella degli altri, quindi non può chiederla.
@@ -89,7 +99,7 @@ Un file alterato ferma il servizio. Non diventa mai un elenco vuoto, che permett
 
 ## Operazioni registrate
 
-Nel [registro delle operazioni](registro-delle-operazioni.md), con l'esito: `accesso`, `sblocco`, `amministrazione`, `password-modificata`, `password-sostituita`, `account-creato`, `account-eliminato`, `ruolo-modificato`, `gruppo-creato`, `gruppo-eliminato`, `membro-aggiunto`, `membro-tolto`, `registro-letto`. Un nome che non esiste compare come `sconosciuto`, perché potrebbe essere una password scritta nel posto sbagliato.
+Nel [registro delle operazioni](registro-delle-operazioni.md), con l'esito: `accesso`, `sblocco`, `amministrazione`, `password-modificata`, `password-sostituita`, `account-creato`, `account-eliminato`, `ruolo-modificato`, `gruppo-creato`, `gruppo-eliminato`, `membro-aggiunto`, `membro-tolto`, `registro-letto`, `installa-senza-password`, `password-per-installare`. Un nome che non esiste compare come `sconosciuto`, perché potrebbe essere una password scritta nel posto sbagliato.
 
 ## Prove
 
