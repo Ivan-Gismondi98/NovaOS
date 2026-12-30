@@ -93,6 +93,12 @@ impl<S> Entry<S> {
         }
     }
 
+    /// Un servizio lo usa, o sta finendo.
+    #[must_use]
+    pub fn is_in_use(&self) -> bool {
+        matches!(self.phase, Phase::Active { .. })
+    }
+
     /// Il servizio da usare, oppure `None` se va avviato.
     pub fn usable(&self, now: Duration) -> Result<Option<&S>, Refusal> {
         match &self.phase {

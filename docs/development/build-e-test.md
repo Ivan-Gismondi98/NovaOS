@@ -90,10 +90,11 @@ Questa pagina descrive i comandi di sviluppo disponibili oggi. Il workspace cont
 | OVMF | verificato con 2024.02 (Ubuntu 24.04) | `cargo nova run`, `scenarios`, `vm` |
 | mtools | verificato con 4.0.43 (Ubuntu 24.04) | prove di `nova-fat`; `cargo nova image`, `run`, `scenarios` |
 | QEMU per ARM64 e firmware AAVMF | verificati con 8.2.2 e 2024.02 (Ubuntu 24.04) | scenari `arm64-*`, tralasciati con un messaggio se manca QEMU |
-| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `appunti-condivisi`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
+| e2fsprogs | verificato con 1.47.0 (Ubuntu 24.04, già presente) | prove del filesystem in `cargo nova check` e `test`; scenari `file`, `volumi`, `disco-cifrato`, `settori-grandi`, `sistema`, `identita`, `permessi`, `pacchetti`, `applicazioni`, `archivio`, `spegnimento`, `supporto`, `supporto-usb`, `recupero`, `riparazione`, `riparazione-esterna`, `installazione`, `installazione-nvme`, `installazione-sata`, `sistema-usb`, `sistema-usb2`, `versione-nuova`, `copie`, `versione-errata`, `aggiornamento`, `aggiornamento-rete`, `std`, `shell`, `shell-dal-vivo`, `appunti-condivisi`, `linux`, `linux-audio`, `linux-comandi`, `linux-dinamico`, `linux-pacchetti`, `linux-rete`, `linux-segnali`, `linux-shell`, `linux-strumenti`, `linux-terminale`, `linux-thread`, `motore`, `motore-isolato`, `due-schermi`, `grafica`, `finestre`, `finestre-firmware`, `interazione`, `interazione-usb`, `componenti`, `riservatezza`, `schermo-riserva` e `tempi-finestre` |
 | dosfstools, ntfs-3g | verificati con 4.2 e 2022.10.3 (Ubuntu 24.04) | prove di `nova-volume-name` in `cargo nova check` e `test` |
 | sbsigntool, python3-virt-firmware, openssl | verificati con 0.9.4, 24.1.1 e 3.0.13 (Ubuntu 24.04) | scenario `avvio-protetto`, con chiavi di prova create e poi eliminate |
 | exfatprogs | verificato con 1.2.2 (Ubuntu 24.04), facoltativo | controllo dei volumi exFAT nelle prove |
+| cryptsetup | verificato con 2.7.0 (Ubuntu 24.04), facoltativo | confronto dei volumi cifrati nelle prove di `nova-encrypted-volume` |
 | curl, tar, gzip, sha256sum | quelli di Ubuntu 24.04 | download e verifica di Limine |
 
 Con `rustup` installato, `rustup toolchain install` eseguito nella cartella del repository scarica la versione di Rust corretta, con rustfmt, clippy, i target del kernel e di UEFI e i sorgenti della libreria standard usati da rust-analyzer.
@@ -245,6 +246,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `schermo-blocco` | [Messaggi del kernel sullo schermo](../kernel/hal.md#messaggi-sullo-schermo), poi il motivo di un blocco, letti da due immagini dello schermo di QEMU |
 | `file` | File e cartelle di un disco creato da Linux, con permessi, interruzioni e disco che scompare. Al termine li controlla Linux |
 | `volumi` | [Gestore dei volumi](../storage/volumi.md): partizioni aperte, chiuse, perse e ritrovate |
+| `disco-cifrato` | [Volume cifrato](../storage/volumi-cifrati.md): frase, chiave di recupero, disco perso e ritrovato, blocco, velocità |
 | `settori-grandi` | Le stesse operazioni su un disco NVMe con [settori da 4096 byte](../drivers/dischi.md#settori-da-4096-byte) |
 | `sistema` | [Sistema completo](../services/avvio-del-sistema.md) con i servizi dichiarati sul disco e il [registro delle operazioni](../services/registro-delle-operazioni.md), che riparte dopo ogni interruzione |
 | `identita` | [Utenti](../services/identita.md): accessi riusciti e rifiutati, sessioni, cartelle personali e amministrazione |
@@ -352,6 +354,7 @@ La parte su Windows si prova in WSL con `cargo test -p nova-dev host_text -- --i
 | `browser` | [NOVA Browser](../browser/nova-browser.md) con Servo: pagine, moduli, siti esclusi, dita e ingrandimento. Richiede lo stesso pacchetto |
 | `browser-guasti` | NOVA Browser con un motore che si interrompe, si blocca o usa troppa memoria |
 | `browser-cronologia` | NOVA Browser con pagine da ricordare: si cercano, restano cifrate dopo la chiusura, si eliminano, e un altro utente non le vede |
+| `browser-nome-nascosto` | NOVA Browser [nasconde il nome](../network/connessioni-cifrate.md#nome-del-sito-nascosto) dei siti che lo permettono: la rete simulata lo cerca in ogni pacchetto |
 | `browser-memoria` | NOVA Browser su un computer senza memoria sufficiente: non si apre, e lo spiega |
 | `linux-dinamico` | Lo stesso programma, con le librerie dinamiche di Ubuntu |
 | `linux-pacchetti` | [Applicazioni per Linux](../apps/pacchetti.md#applicazioni-per-linux) installate e avviate con i permessi |
