@@ -1938,6 +1938,54 @@ fn mario_codium(session: &mut Session) -> Outcome {
     close_craft(session)
 }
 
+fn mario_brave(session: &mut Session) -> Outcome {
+    session.look("vuota")?;
+    session.click(Part::Dock, "Brave")?;
+    session.line("cambia aperta 200000");
+    session.line("riposa 90");
+    session.line("cambia ferma 0");
+    // La sua pagina che dice quali protezioni sono accese.
+    type_address(session, "brave://sandbox");
+    session.line("cambia protezione 5000");
+    // Le regole del pacchetto, per esempio quella che non salva le password.
+    type_address(session, "brave://policy");
+    session.line("cambia regole 5000");
+    type_address(session, "http://negozio.prova/");
+    session.line("cambia negozio 5000");
+    type_address(session, "http://negozio.prova/ricevuta");
+    // Brave chiede dove salvare.
+    choose_in_craft(session, "salva", 100_000)?;
+    session.line("cambia scaricato 2000");
+    type_address(session, "http://negozio.prova/film");
+    session.line("cambia pagina 5000");
+    session.point_at(524, 400)?;
+    session.line("premi");
+    session.line("rilascia");
+    session.line("riposa 20");
+    session.line("scorre film 5000");
+    // Tra una schermata e l'altra le immagini cambiano da sole.
+    session.line("scorre film-dopo 1000");
+    close_craft(session)
+}
+
+/// Scrive un indirizzo nella barra di un browser per Linux, sulla tastiera italiana.
+fn type_address(session: &mut Session, address: &str) {
+    session.line("tasti ctrl l");
+    session.line("riposa 3");
+    for letter in address.chars() {
+        match letter {
+            '.' => session.line("tasti dot"),
+            ':' => session.line("tasti shift dot"),
+            '-' => session.line("tasti slash"),
+            '/' => session.line("tasti shift 7"),
+            _ => session.line(&format!("tasti {letter}")),
+        }
+        session.line("riposa 1");
+    }
+    session.line("tasti ret");
+    session.line("riposa 45");
+}
+
 fn close_craft(session: &mut Session) -> Outcome {
     session.close_window()?;
     session.line("con-calma");
@@ -4555,9 +4603,9 @@ fn accesso(output: &Path) -> Outcome<String> {
     let session = &mut guest;
     session.look("accesso")?;
     session.click_guard("Ospite")?;
-    // Su questo disco RustyFiles non è installata.
+    // Su questo disco delle iniziali c'è solo Impostazioni.
     let mut applications = Applications::initial();
-    applications.toggle_favorite(FILES);
+    applications.arrange(&["impostazioni".into()]);
     session.enter(GUEST, None, "", applications)?;
     session.look("vuota")?;
     session.click(Part::Bar, session.name)?;
@@ -5009,6 +5057,7 @@ fn main() -> Outcome {
             vec![("mario", "", mario_codium, End::ShutDown)],
             &["codium"],
         ),
+        Some("brave") => (vec![("mario", "", mario_brave, End::ShutDown)], &["brave"]),
         Some(name) if let Some(craft) = CRAFTS[4..].iter().find(|craft| craft.0 == name) => (
             vec![("mario", "", mario_opens_craft, End::ShutDown)],
             std::slice::from_ref(&craft.0),
