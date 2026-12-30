@@ -83,6 +83,7 @@ Peso 2, conclusa.
 - QEMU, `thread-programmi`: più thread nello stesso programma
 - QEMU, `quote`: limiti di memoria, thread e tempo
 - QEMU, `isolamento`: istruzioni AVX nei programmi, con registri separati
+- QEMU, `messaggi`: un programma rinuncia per sempre a file, rete e altri servizi, e non riesce a riottenerli
 - QEMU, `profili`: profili di sistema Balanced, Performance ed Efficiency, scelti nelle Impostazioni
 - da fare: profili di sistema Gaming, Creative e Development
 

@@ -149,7 +149,8 @@ fn kinds(call: Call) -> [Kind; 3] {
         | Call::Now
         | Call::Date
         | Call::CreateEvent
-        | Call::CreatePages => [Any; 3],
+        | Call::CreatePages
+        | Call::Confine => [Any; 3],
         Call::Log => [Address, Length, Any],
         Call::Sleep => [Time, Any, Any],
         Call::Map | Call::CreateMemory => [Length, Any, Any],
@@ -443,6 +444,8 @@ fn make_call(random: &mut Random, number: u64, generation: u64) {
     match call {
         // Finirebbe subito la prova.
         Some(Call::Exit | Call::ExitThread) => return,
+        // Rifiuterebbe quasi tutte le successive: vedere `run`.
+        Some(Call::Confine) => return,
         // Un testo breve potrebbe essere valido, e riempire il registro.
         Some(Call::Log) => arguments[1] = arguments[1].max(64),
         Some(Call::Unmap) if is_ours(arguments[0]) => return,
@@ -551,6 +554,10 @@ pub(crate) fn run(handle: u64, argument: u64) {
     HANDLES[Class::Channel as usize][0].store(handle, Ordering::Relaxed);
     if generation == 0 {
         receive_objects(handle);
+    }
+    // Alcuni lavorano chiusi in un recinto, con i numeri degli handle che avevano.
+    if argument % 20 == 7 {
+        assert!(nova_rt::process::confine().is_ok(), "recinto rifiutato");
     }
     let steps = if generation == 0 { 8000 } else { 300 };
     for _ in 0..steps {

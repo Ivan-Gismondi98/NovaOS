@@ -42,6 +42,8 @@ pub(crate) struct Process {
     has_group: bool,
     area_start: u64,
     handles: Lock<HandleTable<Object>>,
+    /// Vedere [`nova_abi::Call::Confine`]. Cambia una volta sola, con il blocco degli handle.
+    is_confined: AtomicBool,
     account: Arc<Account>,
     /// Thread partiti e non ancora finiti.
     threads: Lock<Vec<ThreadId>>,
@@ -177,6 +179,7 @@ pub(crate) fn launch(image: Image, launch: Launch) -> Result<Arc<Process>, Proce
         _charge: launch.charge,
         area_start: image.area_start,
         handles: Lock::new(handles),
+        is_confined: AtomicBool::new(false),
         account: Account::with_limit(limit),
         threads: Lock::new(Vec::with_capacity(1)),
         thread_count: AtomicUsize::new(1),

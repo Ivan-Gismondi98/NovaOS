@@ -178,6 +178,30 @@ impl<T> HandleTable<T> {
         capabilities.map(Capability::object)
     }
 
+    /// Toglie le capability il cui oggetto non soddisfa `keep`. Chi chiama le elimina fuori dal proprio blocco.
+    pub fn remove_unless(
+        &mut self,
+        keep: impl Fn(&T) -> bool,
+    ) -> Result<Vec<Capability<T>>, CapabilityError> {
+        let mut removed = Vec::new();
+        // Prima lo spazio: da qui in poi non può fallire.
+        let count = self.objects().filter(|object| !keep(object)).count();
+        removed
+            .try_reserve_exact(count)
+            .map_err(|_| CapabilityError::Limit)?;
+        for slot in &mut self.slots {
+            let taken = slot
+                .capability
+                .take_if(|capability| !keep(&capability.object));
+            if let Some(capability) = taken {
+                slot.generation = slot.generation.checked_add(1).unwrap_or(1);
+                self.used -= 1;
+                removed.push(capability);
+            }
+        }
+        Ok(removed)
+    }
+
     /// Aggiunge una capability e restituisce il suo handle, mai zero. Se non c'è posto la elimina.
     pub fn insert(&mut self, capability: Capability<T>) -> Result<u64, CapabilityError> {
         if self.used == self.limit {
