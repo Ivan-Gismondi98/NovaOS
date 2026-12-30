@@ -22,6 +22,8 @@ const TICK: Duration = Duration::from_millis(10);
 /// In quanti secondi le immagini seguono il suono. Un dispositivo può prenderne 100 o 200 millesimi per volta: seguito
 /// alla lettera, il film si fermerebbe e salterebbe più volte al secondo.
 const FOLLOWING: f64 = 0.5;
+/// Di quanti secondi le immagini possono precedere il suono uscito. Se il suono si ferma, dopo tanto lo attendono.
+const FORWARD: f64 = 0.25;
 /// Se il suono consegnato non esce per tutto questo tempo, non c'è nessuno che lo riproduce: si prosegue con l'orologio.
 const SILENT: Duration = Duration::from_millis(700);
 
@@ -349,9 +351,10 @@ impl Stage {
         }
     }
 
-    /// Comincia a contare da dove si è.
-    fn start(&mut self) {
-        self.base = self.position;
+    /// Comincia a contare da dove si è, o dal suono che esce per primo se è lì vicino: così restano insieme.
+    fn start(&mut self, sound: Option<f64>) {
+        let near = sound.filter(|sound| (sound - self.position).abs() < 1.0);
+        self.base = near.unwrap_or(self.position);
         self.is_deaf = self.is_silent;
         self.heard = self.speaker.heard();
         self.sent = self.heard;
@@ -397,7 +400,7 @@ impl Stage {
                     lead + (found - lead) * part
                 });
                 self.lead = Some((lead, now));
-                self.base + (elapsed + lead).max(0.0) * self.rate
+                self.base + (elapsed + lead).clamp(0.0, played + FORWARD) * self.rate
             }
         } else if has_sound {
             // Il suono non esce: si riparte da qui con l'orologio.
@@ -472,7 +475,8 @@ impl Stage {
             }
             let is_running = wishes.is_playing && !is_waiting && !has_ended && self.rate > 0.0;
             if is_running && self.since.is_none() {
-                self.start();
+                let has_sound = !self.is_silent && !ready.sound.is_empty();
+                self.start(has_sound.then_some(ready.sound_start));
             } else if !is_running && self.since.is_some() {
                 self.now();
                 self.rewind(&mut ready);
@@ -613,10 +617,12 @@ impl Stage {
 
     /// Rimette in attesa il suono consegnato e non uscito. Se non lo si ha più è silenzio: immagini e suono restano insieme.
     fn rewind(&mut self, ready: &mut reader::Ready) {
-        let gap = ((ready.sound_start - self.position) * f64::from(RATE)).round() as usize;
         if !self.info.has_sound || self.sent <= self.heard {
             return;
         }
+        // Le immagini possono essere un poco avanti o indietro: conta il suono.
+        let heard = self.speaker.heard().clamp(self.heard, self.sent);
+        let gap = ((self.sent - heard) as f64 * self.rate).round() as usize;
         for _ in 0..gap.min(RATE as usize) {
             ready
                 .sound
