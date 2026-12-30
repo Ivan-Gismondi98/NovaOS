@@ -11,7 +11,6 @@
 extern crate alloc;
 
 use alloc::string::String;
-use core::arch::naked_asm;
 use core::time::Duration;
 
 use nova_audit_log::Result as Outcome;
@@ -53,12 +52,7 @@ const TRANSFER: usize = 4096;
 #[global_allocator]
 static HEAP: Heap = Heap::new();
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 extern "C" fn start(_: u64, _: u64, manager: u64) -> ! {
     nova_service::run::<ClockService>(manager)

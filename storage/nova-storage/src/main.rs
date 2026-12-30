@@ -19,7 +19,6 @@ mod keeper;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::arch::naked_asm;
 use core::mem;
 use core::time::Duration;
 
@@ -68,12 +67,7 @@ enum Files {
     Prepared,
 }
 
-/// Il kernel allinea lo stack a 16 byte, ma una funzione se lo aspetta dopo una `call`.
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-unsafe extern "C" fn _start() -> ! {
-    naked_asm!("call {start}", "ud2", start = sym start)
-}
+nova_rt::entry_point!(start);
 
 /// Il primo argomento serve alle prove: se non è zero il servizio s'interrompe dopo aver eseguito quel numero di richieste,
 /// senza rispondere all'ultima.

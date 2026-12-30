@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use super::{port, processors, registers};
 use crate::{
     ControllerArea, ControllerId, DEVICE_INTERRUPTS, FirmwareClock, Interrupt, InterruptError,
-    InterruptMessage, PAGE_SIZE, disable_interrupts, restore_interrupts,
+    InterruptMessage, MessageMemory, PAGE_SIZE, disable_interrupts, restore_interrupts,
 };
 
 /// Numeri assegnati agli interrupt. I primi 32 appartengono alle eccezioni.
@@ -125,18 +125,44 @@ pub fn controller_id() -> ControllerId {
     ControllerId(read(register::IDENTIFIER) >> 24)
 }
 
-/// Messaggio con cui un dispositivo genera [`Interrupt::Device`] sul processore corrente.
+/// Messaggio con cui un dispositivo genera [`Interrupt::Device`] sul processore corrente. Il controller di x86-64 non distingue
+/// i dispositivi.
 ///
 /// # Panics
 ///
 /// Se `index` non è minore di [`DEVICE_INTERRUPTS`].
 #[must_use]
-pub fn device_message(index: usize) -> InterruptMessage {
+pub fn connect_device(index: usize, _device: u32) -> Option<InterruptMessage> {
     assert!(index < DEVICE_INTERRUPTS, "interrupt inesistente");
-    InterruptMessage {
+    Some(InterruptMessage {
         address: 0xfee0_0000 | u64::from(controller_id().0) << 12,
         value: u32::from(FIRST_DEVICE) + index as u32,
-    }
+    })
+}
+
+/// Su x86-64 non serve: il messaggio arriva sempre, e chi lo riceve controlla se l'interrupt è assegnato.
+pub fn disconnect_device(_index: usize) {}
+
+/// Su x86-64 i messaggi arrivano ai processori senza un altro controller.
+///
+/// # Safety
+///
+/// Nessuna condizione su x86-64.
+pub unsafe fn message_memory(_registers: u64, _processors: usize) -> Result<u64, InterruptError> {
+    Err(InterruptError::Unsupported)
+}
+
+/// Come [`message_memory`].
+///
+/// # Safety
+///
+/// Nessuna condizione su x86-64.
+pub unsafe fn init_messages(
+    _registers: u64,
+    _physical: u64,
+    _memory: MessageMemory,
+) -> Result<(), InterruptError> {
+    Err(InterruptError::Unsupported)
 }
 
 /// Invia un messaggio a un altro processore.
