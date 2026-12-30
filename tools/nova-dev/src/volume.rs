@@ -1660,7 +1660,10 @@ fn prepare_desktop<'a>(
         | Script::BrowserMemory => {
             let is_real = !matches!(
                 script,
-                Script::BrowserFaults | Script::BrowserHistory | Script::BrowserMemory
+                Script::BrowserFaults
+                    | Script::BrowserHistory
+                    | Script::BrowserHidden
+                    | Script::BrowserMemory
             );
             install_browser(directory, programs, script)?;
             if script == Script::BrowserSites {
