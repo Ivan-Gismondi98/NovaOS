@@ -32,7 +32,7 @@ Una funzione compare qui solo quando esistono il codice, le prove e un documento
 <!-- avanzamento: inizio, scritto da `cargo nova progress` -->
 **Totale: `███░░░░░░░` 36% fatto, 64% da fare.**
 
-Su 353 voci, 8 sono complete, 274 funzionano solo in QEMU e 71 sono da fare.
+Su 355 voci, 8 sono complete, 276 funzionano solo in QEMU e 71 sono da fare.
 
 | Fase | Contenuto | Avanzamento | Complete | Solo QEMU | Da fare | Peso | Stato |
 |---|---|---|---:|---:|---:|---:|---|
@@ -50,7 +50,7 @@ Su 353 voci, 8 sono complete, 274 funzionano solo in QEMU e 71 sono da fare.
 | 11 | Audio | `████░░░░░░` 42% | 0 | 18 | 3 | 2 | conclusa |
 | 12 | Schermo, finestre e input | `███░░░░░░░` 35% | 0 | 5 | 2 | 4 | conclusa |
 | 13 | Desktop e applicazioni native | `████░░░░░░` 46% | 0 | 92 | 7 | 8 | in corso |
-| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 38% | 0 | 13 | 4 | 3 | conclusa |
+| 14 | Pacchetti, applicazioni e aggiornamenti | `███░░░░░░░` 39% | 0 | 15 | 4 | 3 | conclusa |
 | 14B | Compatibilità con Linux | `███░░░░░░░` 37% | 0 | 21 | 7 | 3 | conclusa |
 | 15 | Installazione, riparazione e copie di sicurezza | `████░░░░░░` 43% | 0 | 14 | 2 | 3 | in corso |
 | 16 | Browser e gestore delle password | `███░░░░░░░` 34% | 0 | 13 | 6 | 8 | in corso |
@@ -458,7 +458,12 @@ Per un computer vero c'è ora il driver della [Realtek RTL8821CE](docs/network/w
 
 *Schermate reali in QEMU, affiancate.*
 
-- RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ogni installazione chiede la password di un amministratore. La connessione può essere cifrata, e ciò che arriva è sempre firmato. Un archivio di NOVA OS non c'è ancora.
+- RustyStore cerca, installa e aggiorna le applicazioni degli archivi che aggiungi con indirizzo e chiave. Ne installa fino a quattro insieme e mette le altre in fila. Ogni installazione chiede la password di un amministratore, che può [toglierla per sé](docs/apps/impostazioni.md#installare-senza-password) nelle Impostazioni. La connessione può essere cifrata, e ciò che arriva è sempre firmato. Un archivio di NOVA OS non c'è ancora.
+
+![Impostazioni di NOVA OS: la domanda prima di installare senza password, e RustyStore che aggiorna senza chiederla](docs/design/prototipo/nova-os-senza-password.jpg)
+
+*Schermate reali in QEMU, affiancate.*
+
 - Con `cargo nova desktop`, RustyStore offre WordCraft e Claude Code [preparati sul proprio computer](docs/apps/rustystore.md#applicazioni-preparate-su-questo-computer), senza passare dalla rete. Restano disponibili anche se il sistema si apre da un'altra copia del repository, e un archivio vuoto o che non risponde lo dice.
 
 ![RustyStore in NOVA OS: WordCraft e Claude Code nell'archivio di questo computer, e la pagina di Claude Code prima di installarlo](docs/design/prototipo/nova-os-archivio-locale.jpg)

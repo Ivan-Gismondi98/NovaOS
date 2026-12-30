@@ -1,6 +1,6 @@
 # Kernel su ARM64
 
-Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Avvia programmi isolati, poi si ferma e lo scrive: **mancano i driver e il programma iniziale**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md) e [0340](../decisions/0340-programmi-su-arm64.md).
+Lo stesso kernel di x86-64 si compila per ARM64 e si avvia nella macchina `virt` di QEMU, con firmware UEFI e Limine. Avvia programmi isolati, poi si ferma e lo scrive: **mancano i driver e il programma iniziale**, quindi non c'è ancora un sistema da usare. Nessun computer ARM64 fisico è stato provato. Le scelte sono nelle decisioni [0296](../decisions/0296-kernel-su-arm64.md), [0297](../decisions/0297-memoria-e-processori-su-arm64.md) e [0347](../decisions/0347-programmi-su-arm64.md).
 
 ## Che cosa funziona
 

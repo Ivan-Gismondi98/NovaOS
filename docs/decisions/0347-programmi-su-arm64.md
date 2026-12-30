@@ -1,4 +1,4 @@
-# 0340 — Programmi isolati e difese dall'esecuzione speculativa su ARM64
+# 0347 — Programmi isolati e difese dall'esecuzione speculativa su ARM64
 
 - **Stato:** Da rivedere
 - **Data:** 30 dicembre 2026

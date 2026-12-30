@@ -45,8 +45,8 @@ pub enum Request<'a> {
     ReadFont(&'a str),
 
     // Amministrazione.
-    /// Chiede la memoria in cui scrivere il pacchetto. Finché il canale resta aperto, nessun altro può
-    /// averla.
+    /// Chiede la memoria in cui scrivere un pacchetto. Ogni canale ne ha una, e alcuni pacchetti possono arrivare
+    /// insieme. Se i posti sono finiti riceve [`Refusal::Busy`] finché un altro canale non si chiude.
     Attach,
     /// Comincia dall'intestazione, che occupa i primi byte della memoria.
     Begin(u32),
@@ -97,7 +97,7 @@ pub enum Refusal {
     Denied,
     /// Richiesta non valida, o fuori posto.
     Request,
-    /// Un altro amministratore sta installando qualcosa.
+    /// Si stanno già installando troppe applicazioni insieme.
     Busy,
     /// Il pacchetto è alterato, incompleto o non si può interpretare.
     Package,

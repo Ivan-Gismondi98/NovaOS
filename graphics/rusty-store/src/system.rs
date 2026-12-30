@@ -3,10 +3,10 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread::{Builder, JoinHandle};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::Builder;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nova_identity_client::{
@@ -14,14 +14,17 @@ use nova_identity_client::{
     Request as IdentityRequest, Role,
 };
 use nova_package_client::{Error as PackageError, Packages};
-use nova_package_protocol::Application;
+use nova_package_protocol::{
+    Application, Refusal, Reply as PackageReply, Request as PackageRequest,
+};
 use nova_repository::{Error as IndexError, Index};
 use nova_repository_client::{Address, Error, InstallError, install};
-use nova_rt::ipc::Channel;
+use nova_rt::CallError;
+use nova_rt::ipc::{Channel, Handle};
 use nova_ui::Options;
 
 use crate::archive::{Archive, read_archives, write_archives};
-use crate::{Failure, Installation, Job, MINIMUM, SIZE, Services, TITLE};
+use crate::{Event, Failure, Job, MINIMUM, SIZE, Services, TITLE};
 
 /// Dati di quest'applicazione, diversi per ogni utente.
 const FOLDER: &str = "/dati";
@@ -39,10 +42,70 @@ pub fn options() -> Result<Options<'static>, &'static str> {
     })
 }
 
-/// Servizi con cui si installa. Durante un'installazione li ha il thread che la fa.
+/// Canale verso un servizio, con le risposte non arrivate in tempo: si scartano prima di chiedere altro, così non si
+/// confondono con quelle seguenti.
+struct Link<C> {
+    channel: C,
+    late: usize,
+}
+
+impl<C> Link<C> {
+    fn exchange<T, E>(
+        &mut self,
+        send: impl FnOnce(&C) -> Result<(), E>,
+        receive: impl Fn(&C) -> Result<T, E>,
+        is_late: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        while self.late > 0 {
+            match receive(&self.channel) {
+                Err(error) if is_late(&error) => return Err(error),
+                _ => self.late -= 1,
+            }
+        }
+        send(&self.channel)?;
+        let answer = receive(&self.channel);
+        if answer.as_ref().is_err_and(is_late) {
+            self.late += 1;
+        }
+        answer
+    }
+}
+
+impl Link<Packages> {
+    fn ask(
+        &mut self,
+        request: &PackageRequest<'_>,
+    ) -> Result<(PackageReply, Option<Handle>), PackageError> {
+        self.exchange(
+            |packages| packages.send(request, TIMEOUT),
+            |packages| packages.receive(TIMEOUT),
+            |error| *error == PackageError::Call(CallError::TimedOut),
+        )
+    }
+}
+
+impl Link<Identity> {
+    fn ask(
+        &mut self,
+        request: &IdentityRequest<'_>,
+    ) -> Result<(IdentityReply, Option<Identity>), IdentityError> {
+        self.exchange(
+            |identity| identity.send(request, TIMEOUT),
+            |identity| identity.receive(TIMEOUT),
+            |error| *error == IdentityError::Call(CallError::TimedOut),
+        )
+    }
+}
+
+/// Servizi con cui si installa, usati anche dai thread che chiedono i permessi.
 struct Access {
-    packages: Packages,
-    identity: Identity,
+    packages: Mutex<Link<Packages>>,
+    identity: Mutex<Link<Identity>>,
+}
+
+/// Un thread interrotto a metà di una richiesta non lascia nulla di incoerente.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Default)]
@@ -52,30 +115,41 @@ struct Shared {
     must_stop: AtomicBool,
 }
 
-struct Worker {
-    shared: Arc<Shared>,
-    thread: JoinHandle<(Access, Result<(), (usize, Failure)>)>,
-}
+/// Ciò che un thread ha finito, con il canale con cui si può installare altro.
+type News = (u32, Event, Option<Packages>);
 
 type Fetched = (u32, Result<Index, String>);
 
 pub struct System {
-    /// Assente se un servizio non risponde più: una risposta in ritardo si confonderebbe con un'altra.
-    access: Option<Access>,
-    worker: Option<Worker>,
+    /// Assente se non sono arrivati i canali.
+    access: Option<Arc<Access>>,
+    workers: Vec<(u32, Arc<Shared>)>,
+    /// Canali con cui installare. Valgono fino alla prossima novità: il servizio ne ammette pochi.
+    ready: Vec<(u32, Packages)>,
+    news: (Sender<News>, Receiver<News>),
     fetched: (Sender<Fetched>, Receiver<Fetched>),
 }
 
 impl System {
     #[must_use]
     pub fn new(packages: Option<Channel>, identity: Option<Channel>) -> Self {
-        let access = packages.zip(identity).map(|(packages, identity)| Access {
-            packages: Packages(packages),
-            identity: Identity(identity),
+        let access = packages.zip(identity).map(|(packages, identity)| {
+            Arc::new(Access {
+                packages: Mutex::new(Link {
+                    channel: Packages(packages),
+                    late: 0,
+                }),
+                identity: Mutex::new(Link {
+                    channel: Identity(identity),
+                    late: 0,
+                }),
+            })
         });
         Self {
             access,
-            worker: None,
+            workers: Vec::new(),
+            ready: Vec::new(),
+            news: channel(),
             fetched: channel(),
         }
     }
@@ -106,13 +180,13 @@ impl Services for System {
     }
 
     fn installed(&mut self) -> Option<Vec<Application>> {
+        let mut packages = lock(&self.access.as_ref()?.packages);
         let mut found = Vec::new();
         loop {
-            let packages = &self.access.as_ref()?.packages;
-            match packages.get(found.len() as u32, TIMEOUT) {
-                Ok(Some(application)) => found.push(application),
-                Ok(None) => return Some(found),
-                Err(_) => self.access = None,
+            match packages.ask(&PackageRequest::Get(found.len() as u32)) {
+                Ok((PackageReply::Application(application), _)) => found.push(application),
+                Err(PackageError::Refused(Refusal::NotFound)) => return Some(found),
+                _ => return None,
             }
         }
     }
@@ -121,13 +195,16 @@ impl Services for System {
         let Some(access) = &self.access else {
             return false;
         };
-        match access.identity.ask(&IdentityRequest::WhoAmI, TIMEOUT) {
-            Ok((IdentityReply::User(user), _)) => user.role == Role::Administrator,
-            _ => {
-                self.access = None;
-                false
-            }
-        }
+        let answer = lock(&access.identity).ask(&IdentityRequest::WhoAmI);
+        matches!(answer, Ok((IdentityReply::User(user), _)) if user.role == Role::Administrator)
+    }
+
+    fn asks_password(&mut self) -> bool {
+        let Some(access) = &self.access else {
+            return true;
+        };
+        let answer = lock(&access.identity).ask(&IdentityRequest::AsksPassword);
+        !matches!(answer, Ok((IdentityReply::Answer(false), _)))
     }
 
     fn fetch(&mut self, id: u32, archive: &Archive) {
@@ -147,41 +224,72 @@ impl Services for System {
         self.fetched.1.try_recv().ok()
     }
 
-    fn install(&mut self, password: &str, jobs: Vec<Job>) {
-        let Some(access) = self.access.take() else {
-            return;
-        };
-        let shared = Arc::new(Shared::default());
-        let password = password.to_owned();
-        let copy = shared.clone();
-        let started = Builder::new().name("installazione".into()).spawn(move || {
-            let result = install_all(&access, &password, &jobs, &copy);
-            (access, result)
+    fn authorize(&mut self, id: u32, password: Option<&str>) {
+        let sender = self.news.0.clone();
+        let password = password.map(str::to_owned);
+        let started = self.access.clone().and_then(|access| {
+            let ask = move || {
+                let (result, channel) = match administer(&access, password.as_deref()) {
+                    Ok(channel) => (Ok(()), Some(channel)),
+                    Err(failure) => (Err(failure), None),
+                };
+                // Se la finestra è chiusa non serve più a nessuno.
+                let _ = sender.send((id, Event::Authorized(result), channel));
+            };
+            Builder::new().name("permesso".into()).spawn(ask).ok()
         });
-        self.worker = started.ok().map(|thread| Worker { shared, thread });
+        if started.is_none() {
+            let event = Event::Authorized(Err(Failure::Unavailable));
+            // Il ricevitore è in questa struttura.
+            let _ = self.news.0.send((id, event, None));
+        }
     }
 
-    fn installation(&mut self) -> Installation {
-        let finished = self.worker.take_if(|worker| worker.thread.is_finished());
-        if let Some(worker) = finished {
-            let Ok((access, result)) = worker.thread.join() else {
-                return Installation::Ended(Err((0, Failure::Unavailable)));
-            };
-            self.access = Some(access);
-            return Installation::Ended(result);
+    fn install(&mut self, id: u32, jobs: Vec<Job>) -> bool {
+        let own = self.ready.iter().position(|(owner, _)| *owner == id);
+        if self.ready.is_empty() {
+            return false;
         }
-        match &self.worker {
-            Some(Worker { shared, .. }) => Installation::Running(
+        let (_, administrator) = self.ready.swap_remove(own.unwrap_or(0));
+        let shared = Arc::new(Shared::default());
+        self.workers.push((id, shared.clone()));
+        let sender = self.news.0.clone();
+        let started = Builder::new().name("installazione".into()).spawn(move || {
+            let result = install_all(&administrator, &jobs, &shared);
+            let is_lost = matches!(result, Err((_, Failure::Unavailable)));
+            let administrator = (!is_lost).then_some(administrator);
+            let _ = sender.send((id, Event::Ended(result), administrator));
+        });
+        if started.is_err() {
+            let event = Event::Ended(Err((0, Failure::Unavailable)));
+            let _ = self.news.0.send((id, event, None));
+        }
+        true
+    }
+
+    fn event(&mut self) -> Option<(u32, Event)> {
+        self.ready.clear();
+        let (id, event, channel) = self.news.1.try_recv().ok()?;
+        self.ready.extend(channel.map(|channel| (id, channel)));
+        if let Event::Ended(_) = event {
+            self.workers.retain(|(worker, _)| *worker != id);
+        }
+        Some((id, event))
+    }
+
+    fn progress(&self, id: u32) -> (usize, u64) {
+        let worker = self.workers.iter().find(|(worker, _)| *worker == id);
+        worker.map_or((0, 0), |(_, shared)| {
+            (
                 shared.job.load(Ordering::Relaxed),
                 shared.bytes.load(Ordering::Relaxed),
-            ),
-            None => Installation::Ended(Err((0, Failure::Unavailable))),
-        }
+            )
+        })
     }
 
-    fn stop(&mut self) {
-        if let Some(worker) = &self.worker {
-            worker.shared.must_stop.store(true, Ordering::Relaxed);
+    fn stop(&mut self, id: u32) {
+        if let Some((_, shared)) = self.workers.iter().find(|(worker, _)| *worker == id) {
+            shared.must_stop.store(true, Ordering::Relaxed);
         }
     }
 }
@@ -225,27 +333,38 @@ fn explain(error: Error) -> String {
     }
 }
 
-/// Un canale con cui installare, in cambio della password.
-fn administer(access: &Access, password: &str) -> Result<Packages, Failure> {
-    let request = IdentityRequest::Administer { password };
-    let administration = match access.identity.ask(&request, TIMEOUT) {
-        Ok((_, Some(administration))) => administration,
+/// Un canale con cui installare, in cambio della password se serve.
+fn administer(access: &Access, password: Option<&str>) -> Result<Packages, Failure> {
+    let answer = match password {
+        None => lock(&access.identity).ask(&IdentityRequest::AuthorizeDownload),
+        Some(password) => {
+            let request = IdentityRequest::Administer { password };
+            let answer = lock(&access.identity).ask(&request);
+            match answer {
+                Ok((_, Some(administration))) => {
+                    administration.ask(&IdentityRequest::AuthorizeInstallation, TIMEOUT)
+                }
+                other => other,
+            }
+        }
+    };
+    let ticket = match answer {
+        Ok((IdentityReply::Ticket(ticket), _)) => ticket.0,
         Err(IdentityError::Refused(refusal)) => {
-            return Err(match refusal {
-                IdentityRefusal::Wrong => Failure::Password,
-                IdentityRefusal::Blocked(seconds) => Failure::Blocked(seconds),
-                IdentityRefusal::Denied => Failure::NotAdministrator,
+            return Err(match (refusal, password) {
+                (IdentityRefusal::Wrong, _) | (IdentityRefusal::Denied, None) => Failure::Password,
+                (IdentityRefusal::Blocked(seconds), _) => Failure::Blocked(seconds),
+                (IdentityRefusal::Denied, Some(_)) => Failure::NotAdministrator,
                 _ => Failure::Unavailable,
             });
         }
         _ => return Err(Failure::Unavailable),
     };
-    let answer = administration.ask(&IdentityRequest::AuthorizeInstallation, TIMEOUT);
-    let Ok((IdentityReply::Ticket(ticket), _)) = answer else {
-        return Err(Failure::Unavailable);
-    };
-    let packages = access.packages.administer(ticket.0, TIMEOUT);
-    packages.map_err(package_failure)
+    match lock(&access.packages).ask(&PackageRequest::Administer(ticket)) {
+        Ok((PackageReply::Shared, Some(channel))) => Ok(Packages(Channel(channel))),
+        Ok(_) => Err(Failure::Unavailable),
+        Err(error) => Err(package_failure(error)),
+    }
 }
 
 fn package_failure(error: PackageError) -> Failure {
@@ -256,12 +375,10 @@ fn package_failure(error: PackageError) -> Failure {
 }
 
 fn install_all(
-    access: &Access,
-    password: &str,
+    administrator: &Packages,
     jobs: &[Job],
     shared: &Shared,
 ) -> Result<(), (usize, Failure)> {
-    let administrator = administer(access, password).map_err(|failure| (0, failure))?;
     let installer = administrator.installer(TIMEOUT);
     let installer = installer.map_err(|error| (0, package_failure(error)))?;
     for (number, job) in jobs.iter().enumerate() {
@@ -273,7 +390,7 @@ fn install_all(
             shared.bytes.store(bytes, Ordering::Relaxed);
             !shared.must_stop.load(Ordering::Relaxed)
         };
-        install(&address, &job.entry, &administrator, &installer, progress).map_err(|error| {
+        install(&address, &job.entry, administrator, &installer, progress).map_err(|error| {
             let failure = match error {
                 InstallError::Download(error) => Failure::Download(explain(error)),
                 InstallError::Service(error) => package_failure(error),
