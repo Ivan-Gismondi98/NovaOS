@@ -18,6 +18,8 @@ use crate::interaction::User;
 use crate::screen::save;
 use crate::{Error, cargo, image, progress, std_library};
 
+/// Quelle per cui il kit compila.
+const ARCHITECTURES: [Architecture; 2] = [Architecture::X86_64, Architecture::Arm64];
 /// Workspace da cui vengono le librerie copiate.
 const WORKSPACES: [&str; 2] = ["", "graphics"];
 const LIBRARY: &str = "graphics/nova-app";
@@ -40,14 +42,15 @@ pub(crate) fn create(folder: &Path) -> Result<(), Error> {
 }
 
 fn fill(root: &Path, kit: &Kit) -> Result<(), Error> {
-    copy_folder(
-        &std_library::library(root, Architecture::X86_64)?,
-        &kit.0.join(kit::SYSROOT),
-    )?;
     let targets = kit.0.join(kit::TARGETS);
     fs::create_dir(&targets)?;
-    let target = format!("{}.json", kit::TARGET);
-    fs::copy(root.join("userland").join(&target), targets.join(&target))?;
+    for architecture in ARCHITECTURES {
+        // In ogni libreria i file stanno in una cartella con il nome del target: possono stare insieme.
+        let library = std_library::library(root, architecture)?;
+        copy_folder(&library, &kit.0.join(kit::SYSROOT))?;
+        let target = format!("{}.json", kit::target(architecture.processor()));
+        fs::copy(root.join("userland").join(&target), targets.join(&target))?;
+    }
     fs::copy(
         root.join("userland/nova-rt/x86_64.ld"),
         targets.join(kit::LINKER_SCRIPT),
@@ -185,11 +188,19 @@ const EXAMPLES: [(&str, &str); 6] = [
 
 /// Fa ciò che farebbe chi riceve il kit: crea dei progetti dai modelli, ne esegue le prove e li impacchetta in `output`,
 /// senza rete. Usa soltanto il programma e i file del kit.
-pub(crate) fn create_packages(directory: &Path, output: &Path) -> Result<(), Error> {
+pub(crate) fn create_packages(
+    directory: &Path,
+    output: &Path,
+    architecture: Architecture,
+) -> Result<(), Error> {
     let root = progress::root().canonicalize()?;
-    // La cartella ha il nome della libreria standard: se cambia, Cargo non riusa ciò che dipendeva dalla precedente.
-    let library = std_library::library(&root, Architecture::X86_64)?;
-    let version = library.file_name().ok_or("libreria senza nome")?;
+    // La cartella ha i nomi delle librerie standard: se cambiano, Cargo non riusa ciò che dipendeva dalle precedenti.
+    let mut version = String::new();
+    for architecture in ARCHITECTURES {
+        let library = std_library::library(&root, architecture)?;
+        let name = library.file_name().and_then(|name| name.to_str());
+        version += name.ok_or("libreria senza nome")?;
+    }
     let shared = root.join("target/nova/kit");
     let folder = shared.join(version);
     if folder.exists() {
@@ -208,8 +219,9 @@ pub(crate) fn create_packages(directory: &Path, output: &Path) -> Result<(), Err
         )
     };
     tool(&["key".as_ref(), &key])?;
-    let [template_option, key_option, output_option] =
-        ["--template", "--key", "--output"].map(Path::new);
+    let [template_option, key_option, output_option, processor_option] =
+        ["--template", "--key", "--output", "--processor"].map(Path::new);
+    let processor = architecture.processor().name();
     for (name, template) in EXAMPLES {
         let project = directory.join(name);
         let package = output.join(format!("{name}.nova"));
@@ -222,6 +234,8 @@ pub(crate) fn create_packages(directory: &Path, output: &Path) -> Result<(), Err
             &key,
             output_option,
             &package,
+            processor_option,
+            processor.as_ref(),
         ])?;
     }
     Ok(())
@@ -229,6 +243,25 @@ pub(crate) fn create_packages(directory: &Path, output: &Path) -> Result<(), Err
 
 /// Usa le finestre con la tastiera.
 pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    use_windows(
+        directory,
+        log,
+        end,
+        "Risposta completa. Può contenere errori",
+    )
+}
+
+/// Come [`check`], su ARM64: il programma dei modelli linguistici non c'è, e l'applicazione lo dice.
+pub(crate) fn check_arm64(directory: &Path, log: &Path, end: Instant) -> Result<(), Error> {
+    use_windows(
+        directory,
+        log,
+        end,
+        "Domanda non riuscita: il servizio non risponde",
+    )
+}
+
+fn use_windows(directory: &Path, log: &Path, end: Instant, answer: &str) -> Result<(), Error> {
     // Prima QEMU può non essere ancora pronto.
     wait_for(log, "Pacchetti del kit installati", end)?;
     let mut user = User::connect("kit", directory, log, end)?;
@@ -288,7 +321,7 @@ pub(crate) fn check(directory: &Path, log: &Path, end: Instant) -> Result<(), Er
             7,
             "Consenti di usare l'intelligenza artificiale nelle Impostazioni",
         ),
-        (8, "Risposta completa. Può contenere errori"),
+        (8, answer),
     ] {
         open(&mut user, number)?;
         change(&mut user, "c")?;

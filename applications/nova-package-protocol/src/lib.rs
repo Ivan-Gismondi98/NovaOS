@@ -12,7 +12,7 @@ extern crate alloc;
 use alloc::string::String;
 use core::time::Duration;
 
-use nova_app_manifest::{Kind, Platform, Version};
+use nova_app_manifest::{Kind, Platform, Processor, Version};
 use nova_package::{Author, MAX_HEAD, PublicKey};
 
 /// Identifica il protocollo; i 16 bit bassi sono la versione.
@@ -103,6 +103,8 @@ pub enum Refusal {
     Package,
     /// Richiede almeno questa versione di NOVA OS.
     System(Version),
+    /// I suoi programmi sono per quest'altro processore.
+    Processor(Processor),
     /// Firma diversa da quella attesa.
     Publisher,
     /// È già installata questa versione, successiva.
@@ -369,10 +371,12 @@ impl Refusal {
             Self::Limit => 10,
             Self::Full => 11,
             Self::Unavailable => 12,
+            Self::Processor(_) => 13,
         };
         writer.bytes(&[code])?;
         match self {
             Self::System(version) | Self::Older(version) => writer.version(*version),
+            Self::Processor(processor) => writer.bytes(processor.name().as_bytes()),
             Self::Missing(name) | Self::Needed(name) => writer.bytes(name.as_bytes()),
             _ => Some(()),
         }
@@ -394,6 +398,7 @@ impl Refusal {
             10 => Self::Limit,
             11 => Self::Full,
             12 => Self::Unavailable,
+            13 => Self::Processor(Processor::from_name(reader.text()?)?),
             _ => return None,
         })
     }
@@ -467,6 +472,8 @@ mod tests {
             Refusal::Busy,
             Refusal::Package,
             Refusal::System(VERSION),
+            Refusal::Processor(Processor::X86_64),
+            Refusal::Processor(Processor::Arm64),
             Refusal::Publisher,
             Refusal::Older(VERSION),
             Refusal::Missing("motore".into()),

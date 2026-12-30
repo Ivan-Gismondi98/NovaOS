@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nova-app-manifest = { path = "../nova-app-manifest" }
 nova-package = { path = "../nova-package" }
 nova-repository = { path = "../nova-repository" }
 nova-tls = { path = "../../network/nova-tls" }
@@ -16,7 +17,6 @@ nova-tls = { path = "../../network/nova-tls" }
 nova-package-client = { path = "../nova-package-client" }
 
 [dev-dependencies]
-nova-app-manifest = { path = "../nova-app-manifest" }
 nova-net-simulator = { path = "../../network/nova-net-simulator" }
 
 [lints]

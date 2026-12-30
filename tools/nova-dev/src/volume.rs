@@ -9,6 +9,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
+use nova_app_manifest::Processor;
 use nova_backup::{Archive, Existing, RecoveryKey};
 use nova_package::{SecretKey, hand_over};
 use nova_partition::{Guid, LINUX_DATA, Partition, SECTOR, Size};
@@ -575,7 +576,7 @@ pub(crate) fn create_permissions(
                     permesso = microfono: Dettare un testo\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = notifiche: Avvisarti alla fine di una stampa\n";
-    fs::write(application.join("applicazione.txt"), manifest)?;
+    write_manifest(&application, &manifest, architecture)?;
     fs::copy(
         find(programs, "prova-permessi")?,
         application.join("programma"),
@@ -606,7 +607,7 @@ pub(crate) fn create_packages(
         let manifest = format!(
             "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
         );
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         if name == "editor" {
             fs::copy(program, folder.join(nova_app_manifest::PROGRAM))?;
             // Uno solo supera la memoria con cui arriva un pacchetto: gli altri rallenterebbero la prova.
@@ -635,6 +636,9 @@ pub(crate) fn create_packages(
         &heir,
         &format!("{needs}{change}\n"),
     )?;
+    // Non è per questo computer.
+    let other = other_processor(architecture);
+    create("altro-processore", "altrove", "1.0.0", &owner, &other)?;
     create("editor-vecchia-chiave", "editor", "4.0.0", &owner, needs)?;
     let altered = create("editor-alterato", "editor", "2.1.0", &owner, needs)?;
     let mut content = fs::read(&altered)?;
@@ -672,7 +676,7 @@ pub(crate) fn create_applications(
         let manifest = format!(
             "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
         );
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         fs::write(folder.join("risorse/compito"), task)?;
         let program = folder.join(nova_app_manifest::PROGRAM);
         fs::copy(test, &program)?;
@@ -709,12 +713,13 @@ pub(crate) fn create_restored(
     }
     let folder = content.join("programmi/applicazioni").join(NAME);
     fs::create_dir_all(folder.join("risorse"))?;
-    fs::write(
-        folder.join(nova_app_manifest::FILE),
-        format!(
+    write_manifest(
+        &folder,
+        &format!(
             "identificativo = {NAME}\nnome = Collegata\nversione = 1.0.0\neditore = Prova\n\
              permesso = rete: Provare la rete\n"
         ),
+        architecture,
     )?;
     fs::write(folder.join("risorse/compito"), "collegarsi")?;
     fs::copy(
@@ -733,14 +738,14 @@ pub(crate) fn create_kit(
     architecture: Architecture,
 ) -> Result<(), Error> {
     let content = content_path(directory);
-    intelligence::add(&content, find(programs, "intelligenza")?)?;
+    intelligence::add(&content, find(programs, "intelligenza")?, architecture)?;
     intelligence::install_trial(&content)?;
     let choices = content.join("utenti/1000/intelligenza");
     fs::create_dir_all(&choices)?;
     fs::write(choices.join("scelta.txt"), "accesa\nprova\n")?;
     let packages = content_path(directory).join("programmi/pacchetti");
     fs::create_dir_all(&packages)?;
-    sdk::create_packages(directory, &packages)?;
+    sdk::create_packages(directory, &packages, architecture)?;
     create_with_desktop(directory, programs, "prova-pacchetti", architecture)
 }
 
@@ -767,7 +772,7 @@ pub(crate) fn create_fonts(
     ] {
         let folder = installed.join(name);
         fs::create_dir_all(folder.join("risorse"))?;
-        fs::write(folder.join(nova_app_manifest::FILE), manifest(name, 1, ""))?;
+        write_manifest(&folder, &manifest(name, 1, ""), architecture)?;
         fs::write(folder.join("risorse/compito"), task)?;
         fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
         package::seal(&folder, &SecretKey::new(&[1; 32]))?;
@@ -778,7 +783,7 @@ pub(crate) fn create_fonts(
             .collect();
         fs::create_dir_all(folder)?;
         let text = manifest(name, version, "tipo = caratteri\n");
-        fs::write(folder.join(nova_app_manifest::FILE), text)?;
+        write_manifest(&folder, &text, architecture)?;
         fs::write(folder.join(nova_package::FONT), font)?;
         fs::write(folder.join(nova_package::FONT_LICENSE), "Prova\n")?;
         Ok(())
@@ -920,7 +925,7 @@ pub(crate) fn create_linux_applications(
             "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n\
              ambiente = linux\n{rest}"
         );
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         if let Some(script) = script {
             fs::write(folder.join(nova_app_manifest::PROGRAM), script)?;
         }
@@ -957,7 +962,7 @@ pub(crate) fn create_linux_tools(
          ambiente = linux\npermesso = rete: Provare la rete\n\
          permesso = connessioni-in-ingresso: Offrire pagine\n{microphone}"
     );
-    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    write_manifest(&folder, &manifest, architecture)?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     add_translator(directory, find(linux, "linux")?)?;
     create_with_desktop(directory, programs, "prova-pacchetti", architecture)
@@ -1008,7 +1013,7 @@ pub(crate) fn create_sharing(
                     editore = Prova\n\
                     permesso = schermo: Aggiungere immagini dello schermo\n\
                     permesso = appunti: Incollare ciò che copi altrove\n";
-    fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+    write_manifest(&folder, &manifest, architecture)?;
     fs::copy(test, folder.join(nova_app_manifest::PROGRAM))?;
     package::seal(&folder, &SecretKey::new(&[1; 32]))?;
     create_with_desktop(directory, programs, "prova-condivisione", architecture)
@@ -1039,7 +1044,7 @@ pub(crate) fn create_repository(
         let manifest = format!(
             "identificativo = {name}\nnome = {name}\nversione = {version}\neditore = Prova\n{rest}"
         );
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         fs::write(folder.join(nova_app_manifest::PROGRAM), version)?;
         Ok(())
     };
@@ -1054,6 +1059,8 @@ pub(crate) fn create_repository(
         ("disegno", "1.0.0", "richiede = motore 1.0.0\n"),
         ("editor", "1.1.0", ""),
         ("editor", "2.0.0", ""),
+        // Più recente, ma non per questo computer.
+        ("editor", "3.0.0", &other_processor(architecture)),
     ] {
         let file = format!("{name}-{version}");
         let folder = directory.join("pacchetti").join(&file);
@@ -1110,6 +1117,37 @@ fn create_with_test(
         directory,
         &["accesso", "sessione"].map(|name| (name, program.clone())),
     )
+}
+
+/// Riga del manifesto di un'applicazione che su `architecture` non si può usare.
+fn other_processor(architecture: Architecture) -> String {
+    let other = match architecture {
+        Architecture::X86_64 => Architecture::Arm64,
+        Architecture::Arm64 => Architecture::X86_64,
+    };
+    format!("processore = {}\n", other.processor().name())
+}
+
+/// Il manifesto di un'applicazione compilata per `architecture`, se non dichiara già un processore. Quello di x86-64 si
+/// può sottintendere; caratteri e modelli non ne hanno uno.
+fn manifest_for(text: &str, architecture: Architecture) -> String {
+    let mut lines = text.lines();
+    let is_known = lines.any(|line| {
+        ["tipo = caratteri", "tipo = modello"].contains(&line) || line.starts_with("processore")
+    });
+    let processor = architecture.processor();
+    if is_known || processor == Processor::default() {
+        text.into()
+    } else {
+        format!("{}\nprocessore = {}\n", text.trim_end(), processor.name())
+    }
+}
+
+/// Scrive [`manifest_for`] nella cartella dell'applicazione.
+fn write_manifest(folder: &Path, text: &str, architecture: Architecture) -> Result<(), Error> {
+    let text = manifest_for(text, architecture);
+    fs::write(folder.join(nova_app_manifest::FILE), text)?;
+    Ok(())
 }
 
 pub(crate) fn find<'a>(programs: &'a [(&str, PathBuf)], test: &str) -> Result<&'a PathBuf, Error> {
@@ -1649,7 +1687,7 @@ fn prepare_desktop<'a>(
         } else if matches!(script, Script::Notifications | Script::Heard) {
             manifest += "permesso = notifiche: Ricorda ciò che scrivi.\n";
         }
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         fs::copy(
             find(programs, "prova-scrivania")?,
             folder.join(nova_app_manifest::PROGRAM),
@@ -1730,7 +1768,7 @@ fn prepare_desktop<'a>(
         }
         Script::Store => {
             install_system(&content, programs, "rustystore", STORE)?;
-            publish_packages(directory, programs)?;
+            publish_packages(directory, programs, architecture)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = rustystore\n")
         }
         Script::Vault => {
@@ -1799,7 +1837,7 @@ fn prepare_desktop<'a>(
             linux::copy_window(&folder)?;
             let manifest = "identificativo = finestre\nnome = Finestre\nversione = 1.0.0\n\
                             editore = Prova\nambiente = linux\nfinestre = sì\n";
-            fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+            write_manifest(&folder, &manifest, architecture)?;
             package::seal(&folder, &SecretKey::new(&[1; 32]))?;
             add_translator(directory, &linux::translator(architecture)?)?;
             (&[(1001, DEEP_BLUE)][..], "preferita = finestre\n")
@@ -1925,7 +1963,7 @@ fn prepare_desktop<'a>(
             install_system(&content, programs, "nova-assistant", ASSISTANT)?;
             install_files(&content, programs)?;
             if script == Script::Assistant {
-                intelligence::add(&content, find(programs, "intelligenza")?)?;
+                intelligence::add(&content, find(programs, "intelligenza")?, architecture)?;
                 intelligence::install_trial(&content)?;
             }
             let favorites = "preferita = nova-assistant\npreferita = rustyfiles\n";
@@ -1933,7 +1971,7 @@ fn prepare_desktop<'a>(
         }
         Script::Intelligence => {
             install_documents(&content, &[])?;
-            intelligence::add(&content, find(programs, "intelligenza")?)?;
+            intelligence::add(&content, find(programs, "intelligenza")?, architecture)?;
             intelligence::install_trial(&content)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
@@ -1944,7 +1982,7 @@ fn prepare_desktop<'a>(
         Script::Packages => {
             install_documents(&content, &[])?;
             install_chooser(&content, programs)?;
-            add_packages(directory, &content, programs)?;
+            add_packages(directory, &content, programs, architecture)?;
             (&[(1001, DEEP_BLUE)][..], "")
         }
         Script::Sounds => (&[(1001, COSMIC), (1002, DEEP_BLUE)][..], ""),
@@ -2156,7 +2194,7 @@ fn prepare_real<'a>(
     add_services(directory, architecture)?;
     add_voice(&content, architecture)?;
     natural_voice::add(&content, None)?;
-    intelligence::add(&content, find(programs, "intelligenza")?)?;
+    intelligence::add(&content, find(programs, "intelligenza")?, architecture)?;
     let content = [
         ("accesso", "accesso-di-sistema"),
         ("scrivania", "scrivania-di-sistema"),
@@ -2283,6 +2321,7 @@ fn add_packages(
     directory: &Path,
     content: &Path,
     programs: &[(&str, PathBuf)],
+    architecture: Architecture,
 ) -> Result<(), Error> {
     let chosen = directory.join("scelte");
     fs::create_dir_all(&chosen)?;
@@ -2300,7 +2339,7 @@ fn add_packages(
     ] {
         let folder = directory.join("pacchetti").join(file);
         fs::create_dir_all(&folder)?;
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         let target = folder.join(nova_app_manifest::PROGRAM);
         match program {
             Some(program) => drop(fs::copy(program, target)?),
@@ -2387,14 +2426,18 @@ const PUBLISHED: [(&str, &str); 3] = [
 
 /// Prepara l'archivio, e la chiave che l'utente deve scrivere. Li legge anche `graphics/nova-desktop-test`,
 /// `examples/scrivania/store.rs`.
-fn publish_packages(directory: &Path, programs: &[(&str, PathBuf)]) -> Result<(), Error> {
+fn publish_packages(
+    directory: &Path,
+    programs: &[(&str, PathBuf)],
+    architecture: Architecture,
+) -> Result<(), Error> {
     let archive = repository_path(directory);
     fs::create_dir_all(&archive)?;
     let program = find(programs, "prova-scrivania")?;
     for (name, manifest) in PUBLISHED {
         let folder = directory.join("pacchetti").join(name);
         fs::create_dir_all(&folder)?;
-        fs::write(folder.join(nova_app_manifest::FILE), manifest)?;
+        write_manifest(&folder, &manifest, architecture)?;
         fs::copy(program, folder.join(nova_app_manifest::PROGRAM))?;
         let output = archive.join(format!("{name}.nova"));
         package::write(&folder, &SecretKey::new(&[1; 32]), &output)?;
@@ -3668,10 +3711,11 @@ fn expect_archive(volume: &Path) -> Result<Vec<u8>, Error> {
 }
 
 /// Applicazioni installate da RustyStore, e l'archivio aggiunto, che resta di chi lo ha aggiunto.
-pub(crate) fn check_store(directory: &Path) -> Result<(), Error> {
+pub(crate) fn check_store(directory: &Path, architecture: Architecture) -> Result<(), Error> {
     let volume = extract(directory)?;
     for (name, manifest) in PUBLISHED {
         let path = format!("/programmi/applicazioni/{name}/applicazione.txt");
+        let manifest = manifest_for(manifest, architecture);
         expect_file(&volume, &path, manifest.as_bytes())?;
     }
     let operations = read_operations(&volume)?;

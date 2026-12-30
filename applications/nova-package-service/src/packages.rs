@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use nova_app_manifest::Version;
+use nova_app_manifest::{Processor, Version};
 use nova_audit_log::Result as Outcome;
 use nova_identity_client::{
     Error as IdentityError, Identity, Refusal as IdentityRefusal, Reply as IdentityReply,
@@ -112,7 +112,7 @@ impl PackageService {
             );
         }
         Ok(Self {
-            packages: Packages::open(Files::open(folder)?, system, project)?,
+            packages: Packages::open(Files::open(folder)?, system, Processor::OWN, project)?,
             installers: [const { None }; MAX_INCOMING],
             copy: Vec::new(),
             next_id: 0,
@@ -385,6 +385,7 @@ fn refusal<T>(result: Result<T, Error<files::Error>>) -> Result<Result<T, Refusa
     Ok(Err(match rule {
         Rule::Package(_) | Rule::Content => Refusal::Package,
         Rule::System(version) => Refusal::System(version),
+        Rule::Processor(processor) => Refusal::Processor(processor),
         Rule::Publisher => Refusal::Publisher,
         Rule::Older(version) => Refusal::Older(version),
         Rule::Missing(name) => Refusal::Missing(name),

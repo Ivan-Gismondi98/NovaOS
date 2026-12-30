@@ -7,6 +7,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use nova_app_manifest::Processor;
 use nova_identity_client::{
     Error as LoginError, Identity, Refusal as LoginRefusal, Reply as Login, Request as Ask,
 };
@@ -206,6 +207,11 @@ pub(crate) fn run() {
     // Nessuno di questi tentativi cambia l'applicazione installata.
     check_refusal(install("editor-alterato"), Refusal::Package);
     check_refusal(install("editor-estraneo"), Refusal::Publisher);
+    let foreign = File::open("altro-processore").package.manifest.processor;
+    assert_ne!(foreign, Processor::OWN);
+    let refused = install("altro-processore");
+    check_refusal(refused, Refusal::Processor(foreign));
+    println!("Pacchetto per un altro processore rifiutato");
     let update = File::open("editor-2");
     let expected = Proposal {
         author: Author::Known,

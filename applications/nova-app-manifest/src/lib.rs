@@ -58,6 +58,8 @@ pub struct Manifest {
     pub system: Version,
     pub kind: Kind,
     pub platform: Platform,
+    /// Per caratteri e modelli non conta: vedi [`Self::runs_on`].
+    pub processor: Processor,
     /// Si usa da un terminale, e si apre nella sua finestra. Tra i programmi di NOVA OS per ora vale solo per la shell del
     /// sistema: uno installato non si avvia.
     pub uses_terminal: bool,
@@ -109,6 +111,49 @@ pub enum Platform {
     Linux,
 }
 
+/// Processore per cui sono compilati i programmi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Processor {
+    /// Vale anche se il manifesto non dice nulla: i primi pacchetti erano tutti così.
+    #[default]
+    X86_64,
+    Arm64,
+}
+
+impl Processor {
+    /// Quello per cui è compilato questo programma.
+    pub const OWN: Self = if cfg!(target_arch = "aarch64") {
+        Self::Arm64
+    } else {
+        Self::X86_64
+    };
+
+    /// Nome nel manifesto.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::X86_64 => "x86-64",
+            Self::Arm64 => "arm64",
+        }
+    }
+
+    /// Nome per l'utente.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::X86_64 => "Intel o AMD",
+            Self::Arm64 => "ARM",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::X86_64, Self::Arm64]
+            .into_iter()
+            .find(|processor| processor.name() == name)
+    }
+}
+
 /// Altra applicazione necessaria, in una versione compatibile con questa.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Requirement {
@@ -152,6 +197,7 @@ impl Manifest {
         let mut system = None;
         let mut kind = None;
         let mut platform = None;
+        let mut processor = None;
         // Vero se si usa da un terminale, falso se apre finestre proprie: l'una o l'altra cosa.
         let mut terminal = None;
         let mut engine = None;
@@ -204,6 +250,10 @@ impl Manifest {
                 "ambiente" => {
                     let value = (value == "linux").then_some(Platform::Linux);
                     platform.replace(value.ok_or(error)?).is_some()
+                }
+                "processore" => {
+                    let value = Processor::from_name(value).ok_or(error)?;
+                    processor.replace(value).is_some()
                 }
                 key @ ("terminale" | "finestre") => {
                     let value = (value == "sì").then_some(key == "terminale");
@@ -269,6 +319,7 @@ impl Manifest {
         // Caratteri e modelli non si avviano: ciò che riguarda un programma sarebbe un errore.
         if kind.is_some_and(|kind| !kind.is_program())
             && (platform.is_some()
+                || processor.is_some()
                 || engine.is_some()
                 || !requirements.is_empty()
                 || !permissions.is_empty())
@@ -284,6 +335,7 @@ impl Manifest {
             system: system.unwrap_or_default(),
             kind: kind.unwrap_or_default(),
             platform: platform.unwrap_or_default(),
+            processor: processor.unwrap_or_default(),
             uses_terminal: terminal == Some(true),
             opens_windows: terminal == Some(false),
             uses_engine: engine.is_some(),
@@ -299,6 +351,12 @@ impl Manifest {
     pub fn has_window(&self) -> bool {
         self.kind == Kind::Application
             && (self.platform == Platform::Nova || self.uses_terminal || self.opens_windows)
+    }
+
+    /// Si può usare su un computer con questo processore. Caratteri e modelli vanno bene per tutti.
+    #[must_use]
+    pub fn runs_on(&self, processor: Processor) -> bool {
+        !self.kind.is_program() || self.processor == processor
     }
 
     /// Può soddisfare una richiesta di `other`: è adatta la versione, e il sistema è lo stesso.
@@ -398,6 +456,7 @@ mod tests {
         assert!(other.satisfies(&other, &required) && !manifest.satisfies(&other, &required));
         for more in [
             "ambiente = linux",
+            "processore = arm64",
             "richiede = motore 1.0.0",
             "permesso = rete: Aggiornarsi",
         ] {
@@ -443,6 +502,28 @@ mod tests {
     }
 
     #[test]
+    fn programs_are_for_one_processor() {
+        let parse = |rest: &str| Manifest::parse(&format!("{BASE}{rest}\n"));
+        let old = parse("").unwrap();
+        assert_eq!(old.processor, Processor::X86_64);
+        assert_eq!(parse("processore = x86-64").unwrap(), old);
+        let new = parse("processore = arm64").unwrap();
+        assert!(new.runs_on(Processor::Arm64) && !new.runs_on(Processor::X86_64));
+        assert!(old.runs_on(Processor::X86_64) && !old.runs_on(Processor::Arm64));
+        for data in ["tipo = caratteri", "tipo = modello"] {
+            let data = parse(data).unwrap();
+            assert!(data.runs_on(Processor::Arm64) && data.runs_on(Processor::X86_64));
+        }
+        let service = parse("tipo = servizio\nprocessore = arm64").unwrap();
+        assert!(service.runs_on(Processor::Arm64) && !service.runs_on(Processor::X86_64));
+        for wrong in ["processore = ARM64", "processore = riscv64", "processore ="] {
+            assert_eq!(parse(wrong), Err(Error::Line(5)), "{wrong}");
+        }
+        let twice = "processore = arm64\nprocessore = x86-64";
+        assert_eq!(parse(twice), Err(Error::Repeated(6)));
+    }
+
+    #[test]
     fn a_manifest_describes_the_application() {
         let text = "# Editor\n\nidentificativo = editor\nnome=Editor di testo\r\n\
                     versione = 1.2.3\neditore = Anna & Figli\ndescrizione = Scrive = bene\n\
@@ -468,6 +549,7 @@ mod tests {
             system: Version::parse("0.4.0").unwrap(),
             kind: Kind::Application,
             platform: Platform::Linux,
+            processor: Processor::X86_64,
             uses_terminal: false,
             opens_windows: false,
             uses_engine: false,

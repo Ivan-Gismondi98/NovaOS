@@ -81,6 +81,32 @@ fn a_bad_index_is_not_signed() {
     assert_eq!(wrong.build(&key(9)), Err(Error::Content));
 }
 
+#[test]
+fn each_processor_sees_its_own_packages() {
+    let mut both = index(vec![
+        entry("editor", "2.0.0", "processore = arm64\n"),
+        entry("font", "1.0.0", "tipo = caratteri\n"),
+        entry("editor", "1.0.0", ""),
+        entry("solo", "1.0.0", ""),
+    ]);
+    let data = both.build(&key(9)).unwrap();
+    let read = Index::parse(&data, &key(9).public(), 0, NOW).unwrap();
+    assert_eq!(read, both);
+    let seen = |processor| {
+        let index = read.clone().for_processor(processor);
+        let editor = index.find("editor").unwrap();
+        (index.entries.len(), editor.manifest.version.major)
+    };
+    assert_eq!(seen(Processor::X86_64), (3, 1));
+    assert_eq!(seen(Processor::Arm64), (2, 2));
+    // Gli stessi caratteri valgono per tutti.
+    let mixed = vec![
+        entry("editor", "1.0.0", "tipo = caratteri\n"),
+        entry("editor", "1.0.0", "processore = arm64\n"),
+    ];
+    assert_eq!(index(mixed).build(&key(9)), Err(Error::Content));
+}
+
 fn names(plan: Result<Vec<&Entry>, PlanError>) -> Vec<String> {
     let name = |entry: &Entry| entry.manifest.name.clone();
     plan.unwrap().into_iter().map(name).collect()

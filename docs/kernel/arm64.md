@@ -63,6 +63,7 @@ Il programma iniziale, i servizi, il desktop e le applicazioni di NOVA OS sono g
 | Scenario | Che cosa prova |
 |---|---|
 | `arm64-sistema` | Avvio dal disco, ripresa dopo l'interruzione di ogni componente, chiusura |
+| `arm64-kit`, `arm64-archivio` | Applicazioni compilate per ARM64 con il [kit](../development/kit-applicazioni.md), e scaricate da un archivio che contiene anche quelle per x86-64 |
 | `arm64-std`, `arm64-shell` | Libreria standard e script di shell |
 | `arm64-identita`, `arm64-permessi`, `arm64-pacchetti` | Utenti, applicazioni isolate, pacchetti firmati |
 | `arm64-copie`, `arm64-riparazione-esterna` | Copie di sicurezza e riparazione di un disco USB |
@@ -104,7 +105,7 @@ Si eseguono programmi per Linux ARM64, senza modificarli: vedere [Programmi per 
 
 - Manca la sospensione: il desktop non la offre.
 - Mancano l'installazione, gli aggiornamenti e Secure Boot, che usano programmi UEFI solo per x86-64.
-- Il kit di sviluppo e RustyStore preparano applicazioni solo per x86-64: un pacchetto non dichiara ancora l'architettura.
+- Un'applicazione va compilata per ARM64: quelle per x86-64 sono [rifiutate](../apps/pacchetti.md#manifesto). I programmi di ArtCraft e gli altri scaricati per le prove esistono solo per x86-64.
 - La voce naturale richiede un processore x86-64; resta l'altra voce, non provata qui.
 - Il programma dei modelli linguistici esiste solo per x86-64: su ARM64 l'intelligenza artificiale locale risponde che non è disponibile.
 - Le connessioni cifrate preferiscono ChaCha20 ad AES: un programma non può sapere se il processore ha istruzioni per AES.

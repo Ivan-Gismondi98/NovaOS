@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::{env, fs};
 
-use nova_app_manifest::{FILE, Manifest, PROGRAM};
+use nova_app_manifest::{FILE, Manifest, PROGRAM, Processor};
 
 use crate::Error;
-use crate::kit::{APPLICATION_LIBRARY, Kit, LOCK, TARGET, quote};
+use crate::kit::{APPLICATION_LIBRARY, Kit, LOCK, quote, target};
 
 /// File che un'applicazione porta con sé, in una cartella del progetto.
 const FILES: &str = "file";
@@ -125,16 +125,47 @@ pub fn create(kit: &Kit, folder: &Path, template: &Template) -> Result<(), Error
 
 /// Manifesto di un progetto.
 pub fn manifest(project: &Path) -> Result<Manifest, Error> {
-    let path = project.join(FILE);
-    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    Manifest::parse(&text)
-        .map_err(|error| format!("{}: manifesto errato: {error:?}", path.display()).into())
+    parse(project, &read_manifest(project)?)
 }
 
-/// Compila l'applicazione e ne restituisce la cartella, completa di manifesto e file.
-pub fn build(kit: &Kit, project: &Path, is_online: bool) -> Result<PathBuf, Error> {
+fn read_manifest(project: &Path) -> Result<String, Error> {
+    let path = project.join(FILE);
+    fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()).into())
+}
+
+fn parse(project: &Path, text: &str) -> Result<Manifest, Error> {
+    Manifest::parse(text).map_err(|error| {
+        let path = project.join(FILE);
+        format!("{}: manifesto errato: {error:?}", path.display()).into()
+    })
+}
+
+/// Lo stesso manifesto, per un altro processore: un progetto solo basta per tutti.
+fn for_processor(text: &str, processor: Processor) -> String {
+    const KEY: &str = "processore";
+    let is_other = |line: &&str| {
+        let key = line.split_once('=').map(|(key, _)| key.trim());
+        key != Some(KEY)
+    };
+    let mut lines: Vec<_> = text.lines().filter(is_other).collect();
+    let line = format!("{KEY} = {}", processor.name());
+    // Quello predefinito si può sottintendere.
+    if processor != Processor::default() {
+        lines.push(&line);
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Compila l'applicazione per un processore e ne restituisce la cartella, completa di manifesto e file.
+pub fn build(
+    kit: &Kit,
+    project: &Path,
+    processor: Processor,
+    is_online: bool,
+) -> Result<PathBuf, Error> {
     let project = &project.canonicalize()?;
-    manifest(project)?;
+    let text = for_processor(&read_manifest(project)?, processor);
+    parse(project, &text)?;
     let arguments = [
         "build",
         "--release",
@@ -143,14 +174,14 @@ pub fn build(kit: &Kit, project: &Path, is_online: bool) -> Result<PathBuf, Erro
         "json-render-diagnostics",
     ];
     let output = kit
-        .nova(&arguments, project, is_online)?
+        .nova(&arguments, project, processor, is_online)?
         .current_dir(project)
         .stderr(Stdio::inherit())
         .output()?;
     if !output.status.success() {
         return Err("compilazione non riuscita".into());
     }
-    let programs = executables(&String::from_utf8(output.stdout)?);
+    let programs = executables(&String::from_utf8(output.stdout)?, target(processor));
     let [program] = programs.as_slice() else {
         return Err(format!("serve un solo programma, trovati {}", programs.len()).into());
     };
@@ -163,7 +194,7 @@ pub fn build(kit: &Kit, project: &Path, is_online: bool) -> Result<PathBuf, Erro
         copy_folder(&files, &folder)?;
     }
     fs::create_dir_all(&folder)?;
-    fs::copy(project.join(FILE), folder.join(FILE))?;
+    fs::write(folder.join(FILE), text)?;
     fs::copy(program, folder.join(PROGRAM))?;
     Ok(folder)
 }
@@ -204,7 +235,7 @@ fn run(
 }
 
 /// Programmi nei messaggi di Cargo, che sono in formato JSON.
-fn executables(messages: &str) -> Vec<PathBuf> {
+fn executables(messages: &str, target: &str) -> Vec<PathBuf> {
     const KEY: &str = "\"executable\":\"";
     let messages = messages
         .lines()
@@ -215,7 +246,7 @@ fn executables(messages: &str) -> Vec<PathBuf> {
         Some(PathBuf::from(path.replace("\\\\", "\\")))
     });
     paths
-        .filter(|path| path.components().any(|part| part.as_os_str() == TARGET))
+        .filter(|path| path.components().any(|part| part.as_os_str() == target))
         .collect()
 }
 
@@ -239,6 +270,16 @@ mod tests {
     use std::process;
 
     use super::*;
+
+    #[test]
+    fn a_project_is_for_any_processor() {
+        let text = "nome = Editor\nprocessore = x86-64\nversione = 1.0.0";
+        let plain = "nome = Editor\nversione = 1.0.0\n";
+        assert_eq!(for_processor(text, Processor::X86_64), plain);
+        let other = for_processor(text, Processor::Arm64);
+        assert_eq!(other, format!("{plain}processore = arm64\n"));
+        assert_eq!(for_processor(&other, Processor::Arm64), other);
+    }
 
     #[test]
     fn every_template_makes_a_valid_project() {
@@ -268,7 +309,7 @@ mod tests {
 {"reason":"compiler-artifact","executable":"/p/target/x86_64-unknown-nova/release/mia"}
 {"reason":"build-finished","success":true}"#;
         assert_eq!(
-            executables(messages),
+            executables(messages, target(Processor::X86_64)),
             [Path::new("/p/target/x86_64-unknown-nova/release/mia")]
         );
     }

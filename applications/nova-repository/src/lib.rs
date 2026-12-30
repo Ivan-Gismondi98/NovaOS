@@ -23,7 +23,7 @@ mod plan;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use nova_app_manifest::Manifest;
+use nova_app_manifest::{Kind, Manifest, Processor};
 use nova_package::{PublicKey, SIGNATURE, SecretKey};
 
 pub use plan::{Installed, PlanError};
@@ -64,13 +64,21 @@ pub struct Entry {
     pub path: String,
 }
 
+impl Entry {
+    /// Ciò che distingue un pacchetto dagli altri dell'archivio.
+    #[must_use]
+    pub fn place(&self) -> (&str, Processor) {
+        (&self.manifest.name, self.manifest.processor)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Index {
     pub name: String,
     pub number: u64,
     /// Secondi dal 1970.
     pub expires: u64,
-    /// In ordine di identificativo, uno per applicazione.
+    /// In ordine di identificativo e di processore, uno per ogni coppia.
     pub entries: Vec<Entry>,
 }
 
@@ -148,8 +156,14 @@ impl Index {
     fn is_valid(&self) -> bool {
         let is_sorted = self
             .entries
-            .is_sorted_by(|one, other| one.manifest.name < other.manifest.name);
+            .is_sorted_by(|one, other| one.place() < other.place());
+        // Caratteri e modelli sono gli stessi per tutti: non possono dividere il nome con un'applicazione.
+        let is_unique = self.entries.windows(2).all(|pair| {
+            let is_data = |entry: &Entry| entry.manifest.kind != Kind::Application;
+            pair[0].manifest.name != pair[1].manifest.name || !pair.iter().any(is_data)
+        });
         is_sorted
+            && is_unique
             && self.entries.iter().all(|entry| is_valid_path(&entry.path))
             && !self.name.chars().any(char::is_control)
     }
@@ -157,7 +171,7 @@ impl Index {
     /// Scrive e firma l'indice, dopo averne messo in ordine i pacchetti.
     pub fn build(&mut self, key: &SecretKey) -> Result<Vec<u8>, Error> {
         self.entries
-            .sort_by(|one, other| one.manifest.name.cmp(&other.manifest.name));
+            .sort_by(|one, other| one.place().cmp(&other.place()));
         let name_length = u8::try_from(self.name.len()).map_err(|_| Error::Content)?;
         let mut content = Vec::new();
         content.extend(self.number.to_le_bytes());
@@ -184,6 +198,15 @@ impl Index {
         Ok(data)
     }
 
+    /// Toglie ciò che non si può usare su un computer con questo processore. Va fatto prima di scegliere.
+    #[must_use]
+    pub fn for_processor(mut self, processor: Processor) -> Self {
+        self.entries
+            .retain(|entry| entry.manifest.runs_on(processor));
+        self
+    }
+
+    /// Dopo [`Self::for_processor`], che lascia un solo pacchetto con ogni nome.
     #[must_use]
     pub fn find(&self, name: &str) -> Option<&Entry> {
         let position = self
