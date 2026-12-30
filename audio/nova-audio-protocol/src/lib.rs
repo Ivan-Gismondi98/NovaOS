@@ -15,7 +15,7 @@ use nova_sound::{Direction, Name};
 /// Nome del servizio.
 pub const SERVICE: &str = "audio";
 /// I 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x4155_0001;
+pub const PROTOCOL: u32 = 0x4155_0002;
 /// Byte di una richiesta, al massimo.
 pub const MAX_LENGTH: usize = 8;
 /// Byte di una risposta, al massimo.
@@ -167,6 +167,25 @@ impl Tone {
     }
 }
 
+/// Come si comporta un programma quando parla il lettore dello schermo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    /// Il suo suono non cambia.
+    #[default]
+    Ordinary = 0,
+    /// È la voce del lettore dello schermo.
+    Voice = 1,
+    /// Si abbassa mentre parla [`Self::Voice`].
+    Yielding = 2,
+}
+
+impl Role {
+    fn decode(code: u8) -> Option<Self> {
+        let all = [Self::Ordinary, Self::Voice, Self::Yielding];
+        all.into_iter().find(|role| *role as u8 == code)
+    }
+}
+
 /// Da dove viene il suono, rispetto a chi ascolta.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Position(i8);
@@ -231,6 +250,9 @@ pub enum Request {
     /// Sceglie il dispositivo con cui riprodurre o registrare, finché non viene tolto, oppure [`AUTOMATIC`].
     /// Serve [`Access::can_control`]. Risposta: [`reply::DONE`].
     Choose(Direction, u32),
+    /// Cambia il ruolo di chi lo chiede e di chi ha creato. Per [`Role::Voice`] serve [`Access::can_control`]. Risposta:
+    /// [`reply::DONE`].
+    SetRole(Role),
 }
 
 impl Request {
@@ -264,6 +286,10 @@ impl Request {
                 (9, 1)
             }
             Self::Choose(direction, device) => (10, with_target(device, &direction.encode())),
+            Self::SetRole(role) => {
+                data[0] = role as u8;
+                (11, 1)
+            }
         }
     }
 
@@ -273,6 +299,7 @@ impl Request {
             (1, []) => return Some(Self::Play),
             (2, []) => return Some(Self::Record),
             (9, &[position]) => return Some(Self::Device(position)),
+            (11, &[role]) => return Role::decode(role).map(Self::SetRole),
             (3, &[flags]) => return Access::decode(flags).map(Self::Share),
             (7, &[bass, treble]) => {
                 return Tone::new(bass as i8, treble as i8).map(Self::SetTone);
@@ -450,6 +477,9 @@ mod tests {
             Request::Device(3),
             Request::Choose(Direction::Capture, 9),
             Request::Choose(Direction::Playback, AUTOMATIC),
+            Request::SetRole(Role::Ordinary),
+            Request::SetRole(Role::Voice),
+            Request::SetRole(Role::Yielding),
         ] {
             let mut data = [0; MAX_LENGTH];
             let (kind, length) = request.encode(&mut data);
@@ -476,6 +506,8 @@ mod tests {
             (9, &[]),
             (10, &[1, 0, 0, 0, 2]),
             (11, &[]),
+            (11, &[3]),
+            (12, &[]),
         ] {
             assert_eq!(Request::decode(kind, data), None);
         }

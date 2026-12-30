@@ -15,7 +15,7 @@ use nova_sound::Broken;
 use nova_sound_port::{Receiver, Sender};
 
 pub use nova_audio_protocol::{
-    AUTOMATIC, Access, Device, Position, Refusal, SERVICE, Status, Tone, Use, Volume, WHOLE,
+    AUTOMATIC, Access, Device, Position, Refusal, Role, SERVICE, Status, Tone, Use, Volume, WHOLE,
 };
 pub use nova_sound::{CHANNELS, Direction, Frame, Name, PERIOD, Period, RATE, SILENCE, SLOTS};
 
@@ -106,6 +106,11 @@ impl Audio {
     pub fn set_position(&self, target: u32, position: Position) -> Result<(), Error> {
         let request = Request::SetPosition(target, position);
         self.ask(request, reply::DONE).map(drop)
+    }
+
+    /// Cambia il ruolo di questo programma e di quelli che ha creato.
+    pub fn set_role(&self, role: Role) -> Result<(), Error> {
+        self.ask(Request::SetRole(role), reply::DONE).map(drop)
     }
 
     /// Cambia i permessi di un programma creato da questo. Le porte non più permesse si chiudono subito.
