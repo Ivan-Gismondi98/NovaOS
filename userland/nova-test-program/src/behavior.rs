@@ -74,6 +74,8 @@ behaviors! {
     Pipes,
     /// Scambia pacchetti e handle in una coda, anche con richieste errate.
     Queues,
+    /// Si chiude in un recinto e tenta di uscirne.
+    Confined,
     /// Crea oggetti e canali annidati fino al limite, poi esce senza chiuderli.
     LeaveObjects,
     /// Risponde a ogni messaggio finché il canale resta aperto.

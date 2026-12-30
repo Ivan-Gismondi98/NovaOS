@@ -41,7 +41,7 @@ Su 350 voci, 8 sono complete, 272 funzionano solo in QEMU e 70 sono da fare.
 | 2 | Protocollo di avvio e HAL | `████░░░░░░` 40% | 0 | 4 | 1 | 1 | conclusa |
 | 3 | Memoria | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
 | 4 | Processori, interrupt e timer | `███░░░░░░░` 37% | 0 | 6 | 2 | 2 | conclusa |
-| 5 | Thread, processi e scheduler | `████░░░░░░` 42% | 0 | 6 | 1 | 2 | conclusa |
+| 5 | Thread, processi e scheduler | `████░░░░░░` 43% | 0 | 7 | 1 | 2 | conclusa |
 | 6 | Comunicazione e servizi isolati | `█████░░░░░` 50% | 0 | 3 | 0 | 2 | conclusa |
 | 7 | Driver e dispositivi virtuali | `████░░░░░░` 42% | 0 | 27 | 5 | 4 | conclusa |
 | 8 | Archiviazione, filesystem e libreria standard | `████░░░░░░` 46% | 0 | 15 | 1 | 3 | conclusa |
@@ -95,6 +95,7 @@ così più lavori in parallelo non si ostacolano. Regole: "Come si aggiorna ques
 - Occupa la memoria degli stack solo quando serve, e quella copiata da `fork` solo quando cambia: aprire molti thread o processi costa poco.
 - Avvisa chi gestisce le applicazioni quando la memoria sta finendo, senza che debba controllarla di continuo.
 - I programmi comunicano con messaggi e memoria condivisa. Raggiungono solo le risorse che hanno ricevuto.
+- Un programma può rinunciare per sempre a file, rete, finestre e altri programmi prima di leggere dati di cui non si fida. Per ora la funzione è pronta nel kernel e provata in QEMU: nessuna applicazione la usa ancora.
 - Legge i programmi caricati all'avvio dove si trovano, senza copiarli: resta più memoria per quelli grandi.
 - Applica difese da Meltdown, Spectre e attacchi simili, scelte in base al processore.
 - Permette ai programmi le istruzioni AVX e AVX2, che velocizzano video, cifratura e pagine web, solo dove non espongono dati di altri.

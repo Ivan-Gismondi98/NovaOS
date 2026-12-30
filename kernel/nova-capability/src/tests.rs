@@ -98,3 +98,19 @@ fn derivation_depth_is_limited() {
     }
     assert_eq!(capability.derive(ALL).err(), Some(CapabilityError::Limit));
 }
+
+#[test]
+fn unwanted_objects_leave_together_and_their_handles_die() {
+    let mut table = HandleTable::new(4);
+    let handles = [1, 2, 3, 4].map(|object| table.insert(Capability::new(object, ALL)).unwrap());
+    let removed = table.remove_unless(|object| object % 2 == 0).unwrap();
+    assert!(removed.iter().map(Capability::object).eq(&[1, 3]));
+    assert_eq!(table.available(), 2);
+    assert!(table.get(handles[1]).is_ok() && table.get(handles[3]).is_ok());
+    // Il posto si riusa, il numero no.
+    let next = table.insert(Capability::new(6, ALL)).unwrap();
+    assert_ne!(next, handles[0]);
+    for lost in [handles[0], handles[2]] {
+        assert_eq!(table.get(lost).err(), Some(CapabilityError::Invalid));
+    }
+}
