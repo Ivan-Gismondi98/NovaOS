@@ -439,7 +439,10 @@ pub(crate) fn prepare(
             name: "impronte del volume alterate",
             part: system,
             volume: changed("impronte.img", list.ok_or("volume errato")? as usize)?,
-            expected: &[TRIAL_STARTED, "Volume del sistema alterato: elenco delle impronte"],
+            expected: &[
+                TRIAL_STARTED,
+                "Volume del sistema alterato: elenco delle impronte",
+            ],
             forbidden: CONFIRMED,
         },
     ];

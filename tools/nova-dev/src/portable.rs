@@ -92,7 +92,11 @@ pub(crate) fn create(output: &Path, gib: u64, work: &Path, boot_image: &Path) ->
     let (system_volume, data) = system_volume(work, &volume::system_key().public())?;
     let boot = work.join("avvio.img");
     image::seal(boot_image, &system_volume, &boot)?;
-    let release = Release::build((&boot, &image::selector_path(boot_image)), &system_volume, &data)?;
+    let release = Release::build(
+        (&boot, &image::selector_path(boot_image)),
+        &system_volume,
+        &data,
+    )?;
 
     let sector = SECTOR as u64;
     let mut disk = create_empty(output, gib * GIB / sector)?;

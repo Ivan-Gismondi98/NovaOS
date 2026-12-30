@@ -34,8 +34,8 @@ use nova_rt::CallError;
 use nova_rt::heap::Heap;
 use nova_rt::ipc::{Channel, Event, Handle, Message, wait};
 use nova_rt::process::{Launch, Outcome, Process, Program};
-use nova_volumes::external::Losses;
 use nova_sealed_volume::Seal;
+use nova_volumes::external::Losses;
 use nova_volumes::{
     ADD_CLIENT, ADD_DISK, ADD_EXTERNAL_DISK, ADD_SOURCE, CLOSE, CLOSE_CARD, CLOSED, Catalog,
     DISK_LOST, DISK_READY, END, Ended, Id, LIST, MAX_ACTIVE, MAX_CLIENTS, MAX_DISKS, MAX_OPEN,

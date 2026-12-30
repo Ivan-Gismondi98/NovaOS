@@ -148,7 +148,11 @@ pub(crate) fn create(
     volume::format_sealed(&system, &system_volume, SIZES.system * SECTOR as u64)?;
     let boot = directory.join("avvio.img");
     image::seal(boot_image, &system_volume, &boot)?;
-    let release = Release::build((&boot, &image::selector_path(boot_image)), &system_volume, &data)?;
+    let release = Release::build(
+        (&boot, &image::selector_path(boot_image)),
+        &system_volume,
+        &data,
+    )?;
     if devices.has_medium() {
         let system = [&release.head[..], &release.content].concat();
         let content = nova_install_medium::build(
