@@ -396,6 +396,7 @@ pub(crate) fn check_natural_voice(directory: &Path) -> Result<(), Error> {
     let expected: Vec<i16> = samples.map(|sample| i16::from_le_bytes(*sample)).collect();
     let played = read_played(directory)?;
     let likeness = natural_likeness(&played, &expected);
+    println!("«{NATURAL_PHRASE}»: somiglianza {likeness:.3}");
     if likeness < NATURAL_LIKENESS {
         return Err(format!(
             "«{NATURAL_PHRASE}» non detta per intero: somiglianza {likeness:.3}, minima {NATURAL_LIKENESS}"

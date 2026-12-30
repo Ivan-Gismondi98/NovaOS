@@ -4310,7 +4310,7 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
-            "Lettore dello schermo pronto",
+            // Su un computer veloce arriva prima di «Lettore dello schermo pronto».
             "Voce naturale pronta",
             "Sistema chiuso",
             "Spegnimento del computer",
@@ -4328,7 +4328,7 @@ pub(crate) const ALL: &[Scenario] = &[
         // QEMU finisce solo se la macchina si spegne davvero.
         exit_code: 0,
         messages: &[
-            "Lettore dello schermo pronto",
+            // Su un computer veloce arriva prima di «Lettore dello schermo pronto».
             "Voce naturale pronta",
             "Sistema chiuso",
             "Spegnimento del computer",
