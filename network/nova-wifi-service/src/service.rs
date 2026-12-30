@@ -14,8 +14,8 @@ use nova_wifi::{
     Ssid, Unsupported, Wireless,
 };
 use nova_wifi_protocol::{
-    Failure, MAX_LENGTH, Network, PROTOCOL, Phase, Reply as Answer, Request as Question, Security,
-    State,
+    Failure, MAX_LENGTH, Network, PROTOCOL, Phase, Reply as Answer, Request as Question, Saved,
+    Security, State,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -33,8 +33,8 @@ const LAST_RETRY: Duration = Duration::from_secs(20);
 
 pub struct Service {
     radio: Option<Radio>,
-    /// Indirizzo della radio dato dal costruttore: serve solo a riconoscerla, e non si trasmette mai.
-    card: [u8; 6],
+    /// Indirizzo dato dal costruttore all'ultima radio. Si trasmette solo alle reti per cui l'utente lo ha scelto.
+    card: Option<Address>,
     /// Resta anche se la radio si ferma: ripartendo torna alla stessa rete.
     wireless: Option<Wireless>,
     outlet: Outlet,
@@ -76,7 +76,7 @@ impl nova_service::Service for Service {
     fn start(_: &mut Manager, resources: Resources) -> Result<Self, CallError> {
         let mut service = Self {
             radio: None,
-            card: [0; 6],
+            card: None,
             wireless: None,
             outlet: Outlet::default(),
             audit: Audit::default(),
@@ -227,14 +227,16 @@ impl Service {
         };
         self.retry = (nova_rt::now(), FIRST_RETRY);
         match &mut self.wireless {
-            Some(wireless) if self.card == radio.address => wireless.restart(nova_rt::now()),
+            Some(wireless) if self.card == Some(Address(radio.address)) => {
+                wireless.restart(nova_rt::now())
+            }
             // Un'altra scheda: la rete va scelta di nuovo.
             wireless => {
                 *wireless =
                     new_address().and_then(|address| Wireless::new(address, &radio.channels));
             }
         }
-        self.card = radio.address;
+        self.card = Some(Address(radio.address));
     }
 
     fn answer<'a>(
@@ -255,7 +257,31 @@ impl Service {
                 let list = memory.list().map_err(unavailable)?;
                 let ssid = list.get(index as usize).ok_or(Failure::NotFound)?;
                 name.extend(ssid.as_bytes());
-                return Ok(Answer::Saved(name));
+                let record = memory.record(ssid).ok_or(Failure::NotSaved)?;
+                return Ok(Answer::Saved(Saved {
+                    ssid: name,
+                    address: record.address(self.card).map(|address| address.0),
+                    is_card: record.uses_card,
+                }));
+            }
+            Question::ChooseAddress { ssid, is_card } => {
+                let ssid = Ssid::new(ssid).ok_or(Failure::Request)?;
+                let memory = memory.ok_or(Failure::NotSaved)?;
+                let address = memory.choose_address(&ssid, is_card, self.card)?;
+                let wireless = self.wireless.as_mut();
+                if let Some(address) = address
+                    && let Some(wireless) = wireless
+                    && let Some(choice) = wireless.target().filter(|choice| choice.ssid == ssid)
+                {
+                    // Una scheda presenta un indirizzo alla volta: per cambiarlo si entra di nuovo.
+                    let choice = Choice {
+                        address,
+                        ..choice.clone()
+                    };
+                    wireless.connect(choice, now);
+                    self.chooser = Some(user.into());
+                }
+                return Ok(Answer::Done);
             }
             Question::Forget(ssid) => {
                 let ssid = Ssid::new(ssid).ok_or(Failure::Request)?;
@@ -309,7 +335,8 @@ impl Service {
                     None => Credentials::None,
                 };
                 // Una rete già conservata ritrova lo stesso computer, anche se la password è cambiata.
-                let known = memory.as_ref().and_then(|memory| memory.address(&ssid));
+                let known = memory.as_ref().and_then(|memory| memory.record(&ssid));
+                let known = known.and_then(|record| record.address(self.card));
                 let address = known.or_else(new_address).ok_or(Failure::NoRadio)?;
                 if let Some(memory) = &mut memory {
                     memory.chosen(&ssid, now);
@@ -332,7 +359,8 @@ impl Service {
             Question::ConnectSaved(ssid) => {
                 let ssid = Ssid::new(ssid).ok_or(Failure::Request)?;
                 let memory = memory.ok_or(Failure::NotSaved)?;
-                let choice = memory.load(&ssid).ok_or(Failure::NotSaved)?;
+                let choice = self.card.and_then(|card| memory.load(&ssid, card));
+                let choice = choice.ok_or(Failure::NotSaved)?;
                 memory.chosen(&ssid, now);
                 self.fresh = None;
                 wireless.connect(choice, now);
@@ -367,6 +395,7 @@ impl Service {
             | Question::OpenSession(_)
             | Question::Share
             | Question::GetSaved(_)
+            | Question::ChooseAddress { .. }
             | Question::Forget(_) => Err(Failure::Denied),
         }
     }
@@ -436,7 +465,7 @@ impl Service {
         if wireless.phase() == RadioPhase::Connected {
             // Da qui si sa anche se la rete ammette WPA3.
             if let (Some(fresh), Some(choice)) = (self.fresh.take(), wireless.target()) {
-                memory.save(choice, &fresh.passphrase);
+                memory.save(choice, fresh);
             }
             self.trial = None;
             return;
@@ -453,7 +482,9 @@ impl Service {
         let (searches, is_searching) = wireless.searches();
         if !is_searching && searches != self.searches {
             self.searches = searches;
-            if let Some(choice) = memory.choose(wireless.networks()) {
+            if let Some(card) = self.card
+                && let Some(choice) = memory.choose(wireless.networks(), card)
+            {
                 self.trial = Some(choice.ssid.clone());
                 self.chooser = Some(user.clone());
                 wireless.connect(choice, now);

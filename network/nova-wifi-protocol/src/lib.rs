@@ -10,7 +10,7 @@
 /// Nome del servizio.
 pub const SERVICE: &str = "wifi";
 /// Protocollo delle richieste; i 16 bit bassi sono la versione.
-pub const PROTOCOL: u32 = 0x5746_0003;
+pub const PROTOCOL: u32 = 0x5746_0004;
 /// Spazio per ogni richiesta e ogni risposta.
 pub const MAX_LENGTH: usize = 128;
 /// Byte del nome di una rete, che può non essere testo.
@@ -30,6 +30,7 @@ const CONNECT_SAVED: u32 = 9;
 const GET_SAVED: u32 = 10;
 const FORGET: u32 = 11;
 const GET_ADDRESS: u32 = 12;
+const CHOOSE_ADDRESS: u32 = 13;
 
 const CARD: u32 = 1;
 const SHARED: u32 = 2;
@@ -69,8 +70,13 @@ pub enum Request<'a> {
     /// Lascia la rete. Il servizio non si collega più da solo, finché non se ne sceglie un'altra o non si accede di
     /// nuovo.
     Disconnect,
-    /// Nome della rete conservata alla posizione indicata.
+    /// Rete conservata alla posizione indicata.
     GetSaved(u32),
+    /// Con quale indirizzo il computer si presenta a una rete conservata. Se la rete è in uso, si ricollega.
+    ChooseAddress {
+        ssid: &'a [u8],
+        is_card: bool,
+    },
     /// Elimina una password conservata. Se la rete è in uso, la lascia.
     Forget(&'a [u8]),
     State,
@@ -135,6 +141,7 @@ impl<'a> Request<'a> {
             Self::Share => SHARE,
             Self::ConnectSaved(_) => CONNECT_SAVED,
             Self::GetSaved(_) => GET_SAVED,
+            Self::ChooseAddress { .. } => CHOOSE_ADDRESS,
             Self::Forget(_) => FORGET,
         }
     }
@@ -154,6 +161,9 @@ impl<'a> Request<'a> {
             }
             Self::ConnectSaved(ssid) | Self::Forget(ssid) => {
                 is_ssid(ssid).then(|| write(buffer, &[ssid]))?
+            }
+            Self::ChooseAddress { ssid, is_card } => {
+                is_ssid(ssid).then(|| write(buffer, &[&[(*is_card).into()], ssid]))?
             }
             Self::Connect {
                 ssid,
@@ -195,6 +205,12 @@ impl<'a> Request<'a> {
             (GET_SAVED, data) => {
                 let index = u32::from_le_bytes(data.try_into().ok()?);
                 Some(Self::GetSaved(index))
+            }
+            (CHOOSE_ADDRESS, [is_card @ (0 | 1), ssid @ ..]) if is_ssid(ssid) => {
+                Some(Self::ChooseAddress {
+                    ssid,
+                    is_card: *is_card == 1,
+                })
             }
             (FORGET, ssid) if is_ssid(ssid) => Some(Self::Forget(ssid)),
             (SHARE, []) => Some(Self::Share),
@@ -309,6 +325,16 @@ pub struct Network<'a> {
     pub security: Security,
 }
 
+/// Una rete conservata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Saved<'a> {
+    pub ssid: &'a [u8],
+    /// Indirizzo con cui il computer si presenta. Manca se non è ancora stato scelto, o senza la scheda.
+    pub address: Option<[u8; 6]>,
+    /// È quello dato dal costruttore alla scheda, uguale in tutte le reti che lo usano.
+    pub is_card: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply<'a> {
     /// Indirizzo della scheda, con gli handle di `nova_ethernet_port::Port::create`.
@@ -319,8 +345,7 @@ pub enum Reply<'a> {
     Refused(Failure),
     Network(Network<'a>),
     State(State<'a>),
-    /// Nome di una rete conservata.
-    Saved(&'a [u8]),
+    Saved(Saved<'a>),
 }
 
 impl<'a> Reply<'a> {
@@ -335,7 +360,12 @@ impl<'a> Reply<'a> {
                 let start = [network.signal.cast_unsigned(), network.security as u8];
                 (NETWORK, write(buffer, &[&start, network.ssid]))
             }
-            Self::Saved(ssid) => (SAVED, is_ssid(ssid).then(|| write(buffer, &[ssid]))?),
+            Self::Saved(saved) => {
+                // Una scheda con un indirizzo di soli zeri non esiste.
+                let address = saved.address.unwrap_or_default();
+                let parts: [&[u8]; 3] = [&[saved.is_card.into()], &address, saved.ssid];
+                (SAVED, is_ssid(saved.ssid).then(|| write(buffer, &parts))?)
+            }
             Self::State(state) => {
                 let start = [
                     state.phase as u8,
@@ -356,7 +386,14 @@ impl<'a> Reply<'a> {
         match (kind, data) {
             (CARD, data) => Some(Self::Card(data.try_into().ok()?)),
             (SHARED, []) => Some(Self::Shared),
-            (SAVED, ssid) if is_ssid(ssid) => Some(Self::Saved(ssid)),
+            (SAVED, [is_card @ (0 | 1), rest @ ..]) => {
+                let (address, ssid) = rest.split_first_chunk()?;
+                is_ssid(ssid).then_some(Self::Saved(Saved {
+                    ssid,
+                    address: (*address != [0; 6]).then_some(*address),
+                    is_card: *is_card == 1,
+                }))
+            }
             (DONE, []) => Some(Self::Done),
             (REFUSED, &[failure]) => Failure::from_byte(failure).map(Self::Refused),
             (NETWORK, &[signal, security, ref ssid @ ..]) => {
@@ -424,6 +461,14 @@ mod tests {
             Request::ConnectSaved(b"Casa"),
             Request::Disconnect,
             Request::GetSaved(3),
+            Request::ChooseAddress {
+                ssid: &[0xff; MAX_SSID],
+                is_card: true,
+            },
+            Request::ChooseAddress {
+                ssid: b"Casa",
+                is_card: false,
+            },
             Request::Forget(&[0; MAX_SSID]),
             Request::Share,
             Request::State,
@@ -467,6 +512,9 @@ mod tests {
             (GET_NETWORK, &[1]),
             (CONNECT_SAVED, &[]),
             (FORGET, &[1; MAX_SSID + 1]),
+            (CHOOSE_ADDRESS, &[]),
+            (CHOOSE_ADDRESS, &[1]),
+            (CHOOSE_ADDRESS, &[2, b'a']),
             (99, &[]),
         ] {
             assert!(Request::decode(kind, data).is_none());
@@ -483,7 +531,13 @@ mod tests {
         check(Reply::Card([2, 0, 0, 0, 0, 1]));
         check(Reply::Shared);
         check(Reply::Done);
-        check(Reply::Saved(b"Casa"));
+        for (address, is_card) in [(None, true), (Some([2, 0, 0, 0, 0, 1]), false)] {
+            check(Reply::Saved(Saved {
+                ssid: b"Casa",
+                address,
+                is_card,
+            }));
+        }
         for failure in Failure::ALL {
             check(Reply::Refused(*failure));
         }

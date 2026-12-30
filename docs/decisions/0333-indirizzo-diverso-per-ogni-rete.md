@@ -19,6 +19,9 @@ Ogni scheda Wi-Fi ha un indirizzo dato dal costruttore, e i messaggi radio lo co
 | Ricerca | Un indirizzo nuovo ogni volta che si cerca senza essere collegati | Due ricerche non dicono di venire dallo stesso computer |
 | Ricerca durante un collegamento | Con l'indirizzo della rete in uso | La scheda ne ha uno solo: cambiandolo perderebbe i messaggi della rete |
 | Password sbagliata | L'indirizzo non si conserva. Se la rete era già conservata si riusa il suo | Una rete a cui cambia la password deve ritrovare lo stesso computer |
+| Indirizzo della scheda | L'utente può sceglierlo per una singola rete conservata, nelle Impostazioni | Alcune reti ammettono solo i computer in un elenco, dove spesso c'è già quell'indirizzo |
+| Ritorno all'altro | Quello riservato alla rete resta conservato | Cambiando idea il router ritrova lo stesso computer |
+| Indirizzo IP di prima | Quando cambia quello della scheda Wi-Fi si lascia subito | Usato anche solo per un istante, direbbe che il computer è lo stesso |
 | Forma | Casuale, con i due bit che indicano una sola scheda e nessun costruttore | È ciò che prevede la norma, e non può coincidere con una scheda venduta |
 | Numeri dei messaggi | Ripartono con il nuovo indirizzo | Continuando dai precedenti direbbero che il computer è lo stesso |
 | Chi sceglie | Il servizio Wi-Fi. Il driver riceve solo l'indirizzo da usare | Il driver non sa in quale rete si trova |
@@ -33,7 +36,9 @@ Il servizio di rete chiede l'indirizzo a ogni nuovo collegamento. I driver delle
 
 ## Conseguenze
 
-- Una rete che ammette solo gli indirizzi in un elenco rifiuta il computer finché non vi si aggiunge quello nuovo. Per ora NOVA OS non lo mostra e non permette di usare quello del costruttore: serve una voce nella pagina Wi-Fi.
+- Una rete che ammette solo gli indirizzi in un elenco rifiuta il computer finché non vi si aggiunge quello nuovo, che si legge nella pagina Wi-Fi. In alternativa si sceglie lì quello della scheda.
+- La scelta è possibile solo dopo che la rete ha accettato la password: una rete nuova con un elenco rifiuta quindi il primo collegamento.
+- Le reti per cui si sceglie l'indirizzo della scheda possono riconoscere lo stesso computer, e così chi le ascolta.
 - Le reti conservate prima di questa modifica ricevono un indirizzo la prima volta che si usano.
 - Due utenti dello stesso computer hanno indirizzi diversi sulla stessa rete.
 - L'ultima parte degli indirizzi IPv6 cambia a ogni avvio, ma non passando da una rete all'altra. La vede solo chi gestisce le reti a cui ci si collega, o i siti visitati.

@@ -42,6 +42,8 @@ mod program {
     /// Non dice il proprio nome. La password è la stessa.
     const HIDDEN: &[u8] = b"NOVA nascosta";
     const ROUTER: Ipv4Addr = Ipv4Addr::new(10, 0, 9, 1);
+    /// Indirizzo dato dal costruttore alla scheda.
+    const FACTORY: [u8; 6] = [0x52, 0x54, 0, 0x4e, 0x4f, 0x56];
     const ECHO: u16 = 7;
     /// Porta che spegne il router per qualche secondo.
     const CONTROL: u16 = 11;
@@ -97,6 +99,43 @@ mod program {
         let mut answer = [0; TEXT.len()];
         stream.read_exact(&mut answer).unwrap();
         assert_eq!(answer, TEXT);
+    }
+
+    fn names(wifi: &Wifi) -> Vec<Vec<u8>> {
+        let saved = wifi.saved().unwrap();
+        saved.into_iter().map(|network| network.ssid).collect()
+    }
+
+    /// Il computer si presenta con l'indirizzo della scheda solo alla rete per cui lo si chiede.
+    fn choose_address(wifi: &Wifi) {
+        let (name, router) = WPA3[0];
+        let find = |name: &[u8]| {
+            let mut saved = wifi.saved().unwrap().into_iter();
+            saved.find(|network| network.ssid == name).unwrap()
+        };
+        let (before, other) = (find(name), find(NAME));
+        assert!(!before.is_card && before.address.is_some() && before.address != other.address);
+        // Non è in uso: vale dal prossimo collegamento.
+        wifi.choose_address(name, true).unwrap();
+        wifi.connect_saved(name).unwrap();
+        phase_of(wifi, Phase::Connected);
+        echo(&mut reach(router, ECHO));
+        let network = find(name);
+        assert_eq!((network.address, network.is_card), (Some(FACTORY), true));
+        assert_eq!(find(NAME), other);
+        // Una password riscritta non cambia la scelta.
+        wifi.connect(name, Some(WPA3_PASSPHRASE), false).unwrap();
+        phase_of(wifi, Phase::Connected);
+        assert_eq!(find(name), network);
+        // È in uso: si ricollega con l'indirizzo di prima.
+        wifi.choose_address(name, false).unwrap();
+        assert_ne!(wifi.state().unwrap().phase, Phase::Connected);
+        phase_of(wifi, Phase::Connected);
+        echo(&mut reach(router, ECHO));
+        assert_eq!(find(name), before);
+        let refused = Err(Error::Refused(Failure::NotSaved));
+        assert_eq!(wifi.choose_address(b"assente", true), refused);
+        println!("Wi-Fi: indirizzo della scheda scelto e lasciato");
     }
 
     fn search(wifi: &Wifi) {
@@ -181,7 +220,7 @@ mod program {
 
         // Dimenticata quella resta la nascosta, che va chiamata per nome.
         wifi.forget(name).unwrap();
-        assert_eq!(wifi.saved().unwrap(), [HIDDEN]);
+        assert_eq!(names(wifi), [HIDDEN]);
         assert_ne!(wifi.state().unwrap().phase, Phase::Connected);
         let state = phase_of(wifi, Phase::Connected);
         assert_eq!(&*state.ssid, HIDDEN);
@@ -309,11 +348,12 @@ mod program {
         println!("Wi-Fi: rete nascosta");
 
         // Si conservano solo le reti che hanno accettato la password.
-        let saved = || wifi.saved().unwrap();
+        let saved = || names(wifi);
         while saved().len() < 4 {
             sleep(Duration::from_millis(20));
         }
         assert_eq!(saved(), [NAME, WPA3[0].0, WPA3[1].0, HIDDEN]);
+        choose_address(wifi);
         wifi.connect_saved(NAME).unwrap();
         phase_of(wifi, Phase::Connected);
         wifi.forget(NAME).unwrap();

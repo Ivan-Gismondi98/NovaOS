@@ -188,7 +188,7 @@ Peso 4, conclusa.
 - QEMU, `permessi`: firewall con regole e reti pubbliche o private
 - QEMU, `permessi`: connessioni cifrate TLS 1.3, con la verifica del server
 - QEMU, `nomi-cifrati`: nomi DNS cifrati con il server scelto da un amministratore, mai in chiaro
-- QEMU, `wifi`: indirizzo della scheda Wi-Fi diverso in ogni rete
+- QEMU, `wifi`: indirizzo della scheda Wi-Fi diverso in ogni rete, oppure quello del costruttore se lo si sceglie
 - da fare: altre protezioni della riservatezza, come il nome del sito nascosto all'inizio delle connessioni
 - da fare: Network Performance Engine
 
